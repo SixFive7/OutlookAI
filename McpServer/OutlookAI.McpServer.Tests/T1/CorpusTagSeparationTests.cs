@@ -10,38 +10,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The measurement corpus and the live tier's test artifacts carry DIFFERENT subject tags,
-/// and this file is the mechanism that keeps it that way.
-///
+/// The measurement corpus and the live tests' own items carry different subject tags, and neither tag contains the
+/// other.
 /// <para>
-/// <b>The defect it closes.</b> <c>CorpusPlan.SubjectTag</c> was the live tier's artifact tag
-/// - literally the same constant, then in the incident tooling deleted on 2026-11-18 (Q170) - and <c>CorpusPlan.BuildSubject</c> put it at the front of
-/// every corpus subject. The live tier's post-run artifact sweep walks every store in
-/// <c>expectedStoreDisplayNames</c>, counts subjects containing that tag and calls
-/// <c>DeleteTaggedArtifactsUntilStableZero</c> on anything above zero; its folder set - Drafts,
-/// Inbox, Sent Items, the Outbox, Deleted Items and the Sync Issues subtree - takes in three of
-/// the corpus's four populated folders, Inbox, Sent Items and Deleted Items: 18,337 of its
-/// 20,000 items on the documented layout. (The corpus plan puts nothing in the Outbox, and its
-/// fourth folder, Junk Email, is not swept.) So a live run was one sweep away from deleting
-/// nearly all of the measurement corpus, through the tested helpers, inside the safety
-/// rules, with nothing to stop it. Declaring the corpus store a bystander turned that into a
-/// write-guard refusal - safe, but a run whose normal outcome is a refusal gets muted.
+/// The live tests end with a sweep that deletes every item with their tag from the Inbox, Sent Items, Deleted Items
+/// and other folders of the stores they use. A corpus under that tag would lose nearly all its items to tested code
+/// that breaks no rule.
 /// </para>
-///
 /// <para>
-/// <b>Why a test and not a comment.</b> The two constants live in the same assembly and
-/// nothing about the type system stops one being assigned from the other again; the audit
-/// behind <c>Docs/magic-numbers.md</c> found a "keep these in step" comment that had already
-/// become false. A test fails the build.
-/// </para>
-///
-/// <para>
-/// <b>And why it tests the FRAGMENTS, not just the tags.</b> The sweep does not match the
-/// bracketed tag. It matches the bracket-free text, in a DASL <c>LIKE '%OutlookAI-McpTest%'</c>
-/// prefilter and then in a <c>Contains</c> - because a <c>[</c> inside a LIKE pattern opens a
-/// character class, which is the mechanism that destroyed real mail in the 2026-07-25 incident.
-/// A test that only compared <c>"[OutlookAI-Corpus]" != "[OutlookAI-McpTest]"</c> would pass
-/// for a corpus tag of <c>"[X-OutlookAI-McpTest-Corpus]"</c>, which the sweep would still eat.
+/// The texts without brackets are compared as well, because the sweep searches by them: in a LIKE pattern a <c>[</c>
+/// opens a set of characters. A corpus tag <c>"[X-OutlookAI-McpTest-Corpus]"</c> differs from the live tests' tag,
+/// and the sweep would still find it.
 /// </para>
 /// </summary>
 public sealed class CorpusTagSeparationTests
@@ -50,17 +29,14 @@ public sealed class CorpusTagSeparationTests
     private static readonly DateTime Anchor = new(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
-    /// The bracket-free text the live sweep matches on, as a LITERAL rather than as
-    /// <c>LiveOutlookTestMailer.TagText</c>, the tag's one spelling (Q154), which the sweep counts
-    /// with: pinned as written here, a change to the constant that let the corpus in fails this file
-    /// instead of moving the pin along with it.
+    /// The text without brackets that the sweep searches for. It is written out here and not taken from
+    /// <c>LiveOutlookTestMailer.TagText</c>, so that a change there which lets the corpus in makes these tests fail.
     /// </summary>
     private const string SweepMatchText = "OutlookAI-McpTest";
 
     /// <summary>
-    /// What the live tier's sweep takes for an artifact: a subject that carries
-    /// <see cref="LiveOutlookTestMailer.SubjectTag"/>, matched ordinally, as every sweep in
-    /// <see cref="LiveOutlookTestMailer"/> spells it.
+    /// What the live tests delete as their own: a subject that carries
+    /// <see cref="LiveOutlookTestMailer.SubjectTag"/>, letter for letter.
     /// </summary>
     private static bool IsSweptAsArtifact(string? subject)
         => LiveOutlookTestMailer.CarriesSubjectTag(subject);
@@ -75,8 +51,8 @@ public sealed class CorpusTagSeparationTests
     {
         Assert.NotEqual(LiveOutlookTestMailer.SubjectTag, CorpusPlan.SubjectTag);
 
-        // Neither may CONTAIN the other either. Equality alone would still permit
-        // "[OutlookAI-McpTest-Corpus]", which an ordinal Contains on the artifact tag matches.
+        // To be different is not enough: "[OutlookAI-McpTest][Corpus]" differs too, and a search for the live tests'
+        // tag finds it.
         Assert.DoesNotContain(LiveOutlookTestMailer.SubjectTag, CorpusPlan.SubjectTag, StringComparison.Ordinal);
         Assert.DoesNotContain(CorpusPlan.SubjectTag, LiveOutlookTestMailer.SubjectTag, StringComparison.Ordinal);
     }
@@ -84,7 +60,7 @@ public sealed class CorpusTagSeparationTests
     [Fact]
     public void NeitherTagCarriesTheOthersBracketFreeFragment()
     {
-        // This is the property the sweep actually depends on - see the class remarks.
+        // The sweep's filter searches by these texts.
         Assert.DoesNotContain(LiveArtifactSweep.TagText, CorpusPlan.SubjectTag, StringComparison.Ordinal);
         Assert.DoesNotContain(LiveArtifactSweep.TagText, CorpusPlan.CorpusTagOpen, StringComparison.Ordinal);
         Assert.DoesNotContain(CorpusPlan.DaslCountFragment, LiveOutlookTestMailer.SubjectTag, StringComparison.Ordinal);
@@ -107,9 +83,8 @@ public sealed class CorpusTagSeparationTests
     [Fact]
     public void NoCorpusSubjectContainsTheTextTheArtifactSweepMatchesForAnyCorpusId()
     {
-        // The id is operator-supplied and lands inside the subject. It is restricted to ASCII
-        // letters, digits, '-' and '_', which cannot spell the artifact fragment on their own -
-        // but an id may legitimately contain "McpTest", so this pins the tag, not the id.
+        // A person chooses the id, and it stands in the subject. It may hold letters, digits, '-' and '_', so it may
+        // well contain "McpTest".
         foreach (string id in new[] { "vm1", "corpus-b", "a_b", "McpTest", "OutlookAI" })
         {
             string subject = Plan(id).BuildSubject(1);
@@ -122,22 +97,19 @@ public sealed class CorpusTagSeparationTests
     [Fact]
     public void AnArtifactSubjectIsNotACorpusItem()
     {
-        // The other direction. An artifact carrying its own tag must never parse as a corpus
-        // item, or corpus-teardown could delete the live tier's leftovers - a store it was
-        // never pointed at, deleting items no corpus manifest recorded.
+        // The other way round: a teardown may never take an item of the live tests for one of its corpus.
         string artifact = LiveOutlookTestMailer.SubjectTag + " r7-draft-seed";
         Assert.False(CorpusPlan.TryParseOrdinal(artifact, CorpusId, out _));
         Assert.Equal(CorpusSubjectKind.NotCorpus, CorpusPlan.ClassifySubject(artifact, CorpusId, out _));
     }
 
-    // ------------------------------------------------------------------ the load-bearing paths
+    // ------------------------------------------------------------------ what deletes, counts and probes
 
     [Fact]
     public void TheDeleteAndRewriteGuardsFollowTheNewTag()
     {
-        // corpus-teardown selects by EntryID allowlist AND ordinal tag match, both required
-        // (AGENTS.md mailbox-safety rule 2). Both keys are re-checked here against the CURRENT
-        // tag, because a tag change that missed either turns a safety guard into a no-op.
+        // A teardown deletes an item only when its EntryID is on the list and its subject carries the tag. Both keys
+        // are tried with the tag that the tool writes: a key that looks for another tag protects nothing.
         HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ID-1" });
         string subject = Plan().BuildSubject(42);
 
@@ -157,16 +129,13 @@ public sealed class CorpusTagSeparationTests
     [Fact]
     public void TheCensusAndProbeFiltersStillSelectACorpusSubject()
     {
-        // The census walks a GetTable LIKE prefilter on DaslCountFragment and the placement
-        // and date probes narrow to DaslSubjectFragment. Both are supersets by construction -
-        // this is the assertion that they are still supersets of what BuildSubject writes.
+        // The census and the probes search by these two texts, so what BuildSubject writes has to contain both.
         CorpusPlan plan = Plan();
         string subject = plan.BuildSubject(1_234);
         Assert.Contains(CorpusPlan.DaslCountFragment, subject, StringComparison.Ordinal);
         Assert.Contains(CorpusPlan.DaslSubjectFragment(CorpusId, 1_234), subject, StringComparison.Ordinal);
 
-        // The probe item is deletable by the same two keys as a corpus item, so its subject
-        // has to carry the current tag too.
+        // A probe item is deleted by the same two keys, so its subject carries the tag as well.
         string probe = CorpusPlan.SubjectTag + CorpusPlan.CorpusTagOpen + CorpusId + "#"
             + CorpusPlan.ProbeOrdinal.ToString("D7", System.Globalization.CultureInfo.InvariantCulture)
             + "] placement probe";
@@ -175,13 +144,13 @@ public sealed class CorpusTagSeparationTests
         Assert.False(IsSweptAsArtifact(probe));
     }
 
-    // ------------------------------------------------------------------ old-tagged corpora
+    // ------------------------------------------------------------------ a corpus with the old tag
 
     [Fact]
     public void AnOldTaggedCorpusIsRecognisedRatherThanUnmatched()
     {
-        // The point of the Legacy value: without it an old corpus is simply not found, and a
-        // census reports every ordinal missing - which reads as "the build never ran".
+        // Without the answer Legacy such a corpus would not be found at all, and the census would call every item
+        // missing, as if nothing had been built.
         Assert.Equal(
             CorpusSubjectKind.Legacy,
             CorpusPlan.ClassifySubject(LegacySubject(7), CorpusId, out int ordinal));
@@ -191,8 +160,7 @@ public sealed class CorpusTagSeparationTests
     [Fact]
     public void AnOldTaggedCorpusIsStillRefusedByEveryWritePredicate()
     {
-        // Recognised is not the same as addressable. Nothing in this build may delete or
-        // rewrite a legacy item, which is what makes the refusal safe.
+        // Found, and still no item that the tool may delete.
         Assert.False(CorpusPlan.TryParseOrdinal(LegacySubject(7), CorpusId, out _));
     }
 
@@ -207,9 +175,8 @@ public sealed class CorpusTagSeparationTests
     [Fact]
     public void CarryingBothTagsCountsAsCurrent()
     {
-        // A mail client, or a half-finished migration, could leave both on one item. The
-        // current tag is the one this build wrote, and a later arrival does not take that
-        // away - so the item stays deletable by its own manifest.
+        // An item can carry both tags. The corpus tag makes it an item of the corpus, so a teardown can still delete
+        // it.
         string both = LiveOutlookTestMailer.SubjectTag + Plan().BuildSubject(7);
         Assert.Equal(CorpusSubjectKind.Current, CorpusPlan.ClassifySubject(both, CorpusId, out int ordinal));
         Assert.Equal(7, ordinal);
@@ -219,8 +186,7 @@ public sealed class CorpusTagSeparationTests
     [Fact]
     public void TheLegacyTagIsAFrozenLiteralNotAliasedToTheCurrentOne()
     {
-        // If these were ever made equal the legacy branch would become unreachable and an old
-        // corpus would go back to being silently unmatched.
+        // With equal tags the answer Legacy could not be given, and a corpus with the old tag would go unseen.
         Assert.NotEqual(CorpusPlan.SubjectTag, CorpusPlan.LegacySubjectTag);
         Assert.Equal("[OutlookAI-McpTest]", CorpusPlan.LegacySubjectTag);
     }

@@ -9,17 +9,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the measurement-corpus generator (RemediationTools). Everything the corpus tool
-/// decides is decided here, in pure code, and everything here is pinned: the size
-/// distribution, the date spread, the seeding, the store refusals, the teardown selection
-/// rule, the manifest format and the date-fidelity verdicts. Only the COM calls themselves
-/// are outside this tier, and they carry no decisions.
+/// What the corpus tool decides before it writes an item: sizes, dates, the same result for the same seed, which
+/// stores it refuses, what a teardown may delete, the form of the manifest, and whether a store keeps the dates it is
+/// given. What Outlook does with the calls is not covered.
 /// <para>
-/// Two of these groups are safety tests rather than behaviour tests. The store refusals
-/// decide whether tens of thousands of items may be written into a mailbox, and the
-/// teardown rule decides what may be deleted - and the incident this project carries scars
-/// from was a delete selected by a shell-side subject pattern, so the ordinal-matching
-/// tests below are load-bearing.
+/// Two groups protect mail. The refusals decide in which store tens of thousands of items may be written. The
+/// teardown's rule decides what may be deleted: a pattern over subjects can match real mail.
 /// </para>
 /// </summary>
 public class CorpusGeneratorTests
@@ -56,16 +51,14 @@ public class CorpusGeneratorTests
             }
         }
 
-        // A seed that changed nothing would mean the seed is not wired in at all.
+        // A seed that changes nothing is not used.
         Assert.True(differences > 190, $"only {differences} of 200 items changed with the seed");
     }
 
     [Fact]
     public void Describe_DoesNotDependOnHowManyItemsWereAskedFor()
     {
-        // The property that makes "build 20 000 more" an ADDITION rather than a rewrite:
-        // nothing in the derivation of item N knows the total. Proven by describing the
-        // same ordinals from a plan used for a small corpus and a huge one.
+        // Nothing in the making of item N knows how many items were asked for, so a corpus can be added to.
         CorpusPlan plan = Plan();
         CorpusPlanReport small = plan.Report(1, 100);
         CorpusPlanReport large = plan.Report(1, 50_000);
@@ -81,10 +74,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Draw_PinsItsSequence()
     {
-        // A regression guard on the generator itself. If someone swaps SplitMix64 for
-        // System.Random - whose seeded sequence is explicitly not stable across framework
-        // versions - every corpus built before that change becomes unreproducible, and
-        // nothing else in this suite would notice.
+        // The same arguments give the same number, and each of them counts.
         Assert.Equal(CorpusPlan.Draw(1, 1, 1), CorpusPlan.Draw(1, 1, 1));
         Assert.NotEqual(CorpusPlan.Draw(1, 1, 1), CorpusPlan.Draw(1, 1, 2));
         Assert.NotEqual(CorpusPlan.Draw(1, 1, 1), CorpusPlan.Draw(1, 2, 1));
@@ -111,9 +101,8 @@ public class CorpusGeneratorTests
         string body = a.BuildBody(spec);
         Assert.Equal(body, b.BuildBody(b.Describe(99)));
 
-        // ASCII matters for the measurement: the sweep's byte budget escapes non-ASCII to
-        // \uXXXX, so a corpus that smuggled in accented text would move a different number
-        // of bytes than its character counts imply.
+        // Other characters are written as \uXXXX in an answer, so the number of bytes would no longer follow from the
+        // number of characters.
         Assert.All(body, c => Assert.True(c < 128, $"non-ASCII char U+{(int)c:X4} in body"));
     }
 
@@ -139,12 +128,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void SubjectTag_IsNotTheLiveTiersArtifactTag()
     {
-        // The inverse of what this file used to assert. They WERE the same constant, so that
-        // the project's tested artifact purge could find corpus items - and that put ~21 000
-        // corpus items one artifact sweep away from deletion. T1's CorpusTagSeparationTests
-        // owns the full invariant, in both directions and on the bracket-free fragments the
-        // sweep actually matches; this is the one-line version, here because this is the file
-        // anyone editing the generator's tags is already reading.
+        // The live tests' sweep may never select a corpus item. CorpusTagSeparationTests holds the whole rule.
         Assert.NotEqual(LiveOutlookTestMailer.SubjectTag, CorpusPlan.SubjectTag);
     }
 
@@ -185,9 +169,8 @@ public class CorpusGeneratorTests
         Assert.True(report.BodiesAtLeast24Kb > 2_000, $"only {report.BodiesAtLeast24Kb} bodies >= 24 KB");
         Assert.True(report.BodiesAtLeast96Kb > 200, $"only {report.BodiesAtLeast96Kb} bodies >= 96 KB");
 
-        // The median must sit far below the mean - that IS the tail. A uniform corpus would
-        // put them within a few per cent of each other and would tell the sweep measurement
-        // nothing about what a real mailbox costs.
+        // A median far below the mean is the long tail of a real mailbox. Bodies of one size would not show what a
+        // large one costs.
         var sizes = new List<int>(40_000);
         CorpusPlan plan = Plan();
         for (int ordinal = 1; ordinal <= 40_000; ordinal++)
@@ -204,8 +187,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void BodySizes_ReachPastTheSweepBodyCapSoCappingCanBeObserved()
     {
-        // A corpus that stopped below OutlookComSession.SweepBodyCharsCap could never show
-        // what capping costs, nor that the itemsBodyCapped counter is wired at all.
+        // Without a body over the cap, the corpus could never show what cutting costs.
         CorpusPlanReport report = Plan().Report(1, 40_000);
         Assert.True(
             report.BodiesOverSweepBodyCap > 0,
@@ -244,8 +226,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Dates_MakeTheSevenDayAndSixtyDayWindowsSelectDifferentVolumes()
     {
-        // The whole reason the corpus exists: if these two numbers were equal, no window
-        // measurement taken against it would mean anything.
+        // If the two periods held the same mails, nothing measured over them would mean anything.
         CorpusPlanReport report = Plan().Report(1, 40_000);
         int within7 = report.WithinDays[7];
         int within60 = report.WithinDays[60];
@@ -295,8 +276,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void Plan_RefusesALocalAnchor()
     {
-        // A local anchor moves with the VM's time zone and across DST, so the same seed
-        // would describe a different corpus after a rollback.
+        // A local anchor moves with the machine's time zone and with daylight saving, so the same seed would give
+        // another corpus.
         Assert.Throws<ArgumentException>(() =>
             new CorpusPlan(new CorpusPlanOptions("vm1", 1, new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Local))));
     }
@@ -406,8 +387,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Store_AllowlistMatchesWholeNamesOnlyAndNeverAPattern()
     {
-        // A prefix, a suffix or a wildcard must not match. The whole point of the incident
-        // that shaped these rules is that a pattern matched more than it was meant to.
+        // A prefix, a suffix or a wildcard does not match: a pattern can match more than was meant.
         Assert.Equal(
             CorpusStoreRefusal.NotOnAllowlist,
             CorpusSafety.EvaluateStore(GoodFacts("Corpus PST (production)"), new[] { "Corpus PST" }));
@@ -465,7 +445,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Store_RefusedWhenAFactCouldNotBeRead()
     {
-        // Fail-closed: a store nothing is known about is exactly the store not to write to.
+        // A store of which something is not known is not written to.
         foreach (CorpusStoreFacts facts in new[]
                  {
                      GoodFacts() with { IsDataFileStore = null },
@@ -499,10 +479,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void Store_ExplanationNamesTheBoundProfileAndNotOnlyTheStore()
     {
-        // 2026-09-16: five corpus-build attempts were refused with "store '(unnamed store)'
-        // ... profile accounts: 1" and nothing else. The tool logs on with the DEFAULT profile
-        // and does not attach to the Outlook on screen, so the store name alone cannot tell an
-        // operator whether the thing being vetted is the thing they meant.
+        // The tool logs on with the default profile, which need not be that of the Outlook on the screen. The store's
+        // name alone does not say which profile was looked at.
         string text = CorpusSafety.Explain(
             CorpusStoreRefusal.ProfileCanSend,
             GoodFacts() with { DisplayName = null },
@@ -515,8 +493,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Store_ExplanationSaysSoWhenTheProfileNameCouldNotBeRead()
     {
-        // Unreadable is a THIRD answer, not a blank: "which profile?" left empty reads as
-        // "there isn't one", and an operator would stop looking at the question that matters.
+        // An empty place would read as "there is no profile".
         string refusal = CorpusSafety.Explain(
             CorpusStoreRefusal.NotOnAllowlist,
             GoodFacts("Production Mailbox"),
@@ -546,8 +523,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Profile_RefusedWhenAnAccountDeliversIntoTheTargetStore()
     {
-        // The case that actually happened: a build put 5 532 items into the target store's
-        // Outbox. On a profile with an account that is 5 532 queued messages.
+        // Items that end up in the Outbox would be sent by a profile with an account.
         Assert.Equal(
             CorpusStoreRefusal.TargetIsAccountDeliveryStore,
             CorpusSafety.EvaluateProfile(new CorpusProfileFacts(2, 1, 0)));
@@ -556,10 +532,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void Profile_RefusedWhenAnyAccountExistsEvenIfNoneDeliversHere()
     {
-        // Stricter than "no account delivers into the target", because the object model
-        // cannot express the requirement any other way: SendUsingAccount is set per item, so
-        // any account can send a message that lives anywhere. "No account can send from this
-        // store" is only provable as "no account can send".
+        // An account can send a mail from any store, because SendUsingAccount is set per mail. So only a profile
+        // without accounts cannot send from this one.
         Assert.Equal(
             CorpusStoreRefusal.ProfileCanSend,
             CorpusSafety.EvaluateProfile(new CorpusProfileFacts(1, 0, 0)));
@@ -579,9 +553,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void Profile_UnprovableOutranksDeliveringSoTheWeakerVerdictIsNeverReported()
     {
-        // An account whose delivery store could not be read might be delivering here. The
-        // refusal has to be the one that says nothing is proven, not the one that says
-        // "one account delivers here" as though the rest had been cleared.
+        // An account whose delivery store did not read may deliver here, so the answer is "not proven" and not "one
+        // account delivers here".
         Assert.Equal(
             CorpusStoreRefusal.ProfileUnprovable,
             CorpusSafety.EvaluateProfile(new CorpusProfileFacts(3, 1, 1)));
@@ -594,13 +567,12 @@ public class CorpusGeneratorTests
             CorpusStoreRefusal.None,
             CorpusSafety.Evaluate(GoodFacts(), NoAccounts(), new[] { "Corpus PST" }));
 
-        // A local .pst is not sufficient on its own - it can be an account's delivery store.
+        // A local data file is not enough: it can be where an account delivers.
         Assert.Equal(
             CorpusStoreRefusal.TargetIsAccountDeliveryStore,
             CorpusSafety.Evaluate(GoodFacts(), new CorpusProfileFacts(1, 1, 0), new[] { "Corpus PST" }));
 
-        // The store verdict is reported first when both fail, because a wrong target is the
-        // more likely operator mistake and its message is the more useful one.
+        // The store comes first when both fail: a wrong store is the likelier mistake.
         Assert.Equal(
             CorpusStoreRefusal.NotOnAllowlist,
             CorpusSafety.Evaluate(GoodFacts("Other"), new CorpusProfileFacts(1, 1, 0), new[] { "Corpus PST" }));
@@ -643,9 +615,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_DoesNotRequireTheSentFlagItself()
     {
-        // The flag is a means, not the goal. An item that sits in the Inbox and appears in
-        // its table is measurable whether or not MSGFLAG_UNSENT happened to clear, and
-        // demanding the flag would reject a rung that works.
+        // What counts is that the item is in the folder and in its table, not how it came there.
         Assert.True(CorpusPlacement.IsUsable(
             PlacementProbe(CorpusPlacementMethod.DraftsThenMove, sentFlag: false)));
     }
@@ -653,9 +623,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_FolderTableIsTheDecidingSignal()
     {
-        // An item can be parented correctly and still be missing from the table the sweep
-        // reads. That case would produce a corpus that looks right in Outlook and measures
-        // as an empty store, which is the failure mode this whole probe exists to catch.
+        // An item can have the right parent and still be missing from the table that the check of recent mail reads.
+        // Such a corpus looks right in Outlook and measures as an empty store.
         Assert.False(CorpusPlacement.IsUsable(
             PlacementProbe(CorpusPlacementMethod.InPlaceWithSentFlag, parentMatches: true, inTable: false)));
     }
@@ -686,9 +655,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_LadderKeepsThePlainSaveAsAControlRung()
     {
-        // InPlaceOnly is what the first real build did, and it is kept so the probe RECORDS
-        // what the store does with a plain saved item rather than assuming the one observed
-        // failure generalises. It is last, so it is never chosen over a rung that works.
+        // InPlaceOnly shows what the store does with an item that is only saved. It is last, so it is never chosen
+        // over one that works.
         Assert.Equal(CorpusPlacementMethod.InPlaceOnly, CorpusPlacement.Ladder[^1]);
         Assert.Equal(CorpusPlacementMethod.InPlaceWithSentFlag, CorpusPlacement.Ladder[0]);
         Assert.Equal(4, CorpusPlacement.Ladder.Length);
@@ -753,23 +721,19 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_ANonDefaultStore_IsProbedOnlyWithTheRungMeasuredToStayInIt()
     {
-        // OAI-UNINDEXED, 2026-09-24: a new unsent mail item's first save lands in the profile's DEFAULT
-        // store's Drafts - both InPlace rungs ("Could not open the item" in the target), and the target's
-        // own Drafts too (the date probe's ObjectModel item, created there for DraftsThenMoveWithSentFlag,
-        // was found in Corpus B's Drafts). And 2026-09-27, against the hub: InPlaceReceived printed
-        // store=OTHER, PostAsNote store=target landedIn=Inbox parentMatches=True inFolderTable=True. So on
-        // another store only PostAsNote is probed, and a probe writes only where it is aimed.
+        // In a store that is not the profile's default one, the first save of a new unsent mail lands in the default
+        // store's Drafts, also with InPlaceReceived. Only PostAsNote stays where it is aimed, so nothing else is
+        // tried there.
         Assert.Equal(CorpusPlacement.Ladder, CorpusPlacement.LadderFor(targetIsDefaultStore: true));
         Assert.Equal(new[] { CorpusPlacementMethod.PostAsNote }, CorpusPlacement.LadderFor(targetIsDefaultStore: false));
         Assert.Empty(CorpusPlacement.Ladder.Intersect(CorpusPlacement.NonDefaultStoreLadder));
 
-        // The retired rung is in NO ladder, so nothing probes or builds with it - and a probe result
-        // naming it is never chosen, whatever it says.
+        // InPlaceReceived is in no ladder, and a result that names it is never chosen.
         Assert.DoesNotContain(CorpusPlacementMethod.InPlaceReceived, CorpusPlacement.LadderFor(true));
         Assert.DoesNotContain(CorpusPlacementMethod.InPlaceReceived, CorpusPlacement.LadderFor(false));
         Assert.Equal(CorpusPlacementMethod.None, CorpusPlacement.Choose(new[] { PlacementProbe(CorpusPlacementMethod.InPlaceReceived) }));
 
-        // The default store's ladder is exactly what it was: the measurement corpus is untouched.
+        // The ladder of the default store.
         Assert.Equal(
             new[]
             {
@@ -788,13 +752,12 @@ public class CorpusGeneratorTests
             Assert.False(CorpusPlacement.RequiresMove(method));
         }
 
-        // The retired InPlaceReceived keeps its facts, so the record of what it did still reads: it wrote
-        // PR_MESSAGE_FLAGS BEFORE the first save - and its item was filed in the default store all the same.
+        // InPlaceReceived writes PR_MESSAGE_FLAGS before the first save, which does not keep its item in the store.
         Assert.True(CorpusPlacement.WritesFlagsBeforeSave(CorpusPlacementMethod.InPlaceReceived));
         Assert.True(CorpusPlacement.WritesSentFlag(CorpusPlacementMethod.InPlaceReceived));
         Assert.False(CorpusPlacement.CreatesAsPost(CorpusPlacementMethod.InPlaceReceived));
 
-        // PostAsNote makes a post - created in the sent state - and converts it: nothing to clear.
+        // Outlook makes a post in the sent state, so PostAsNote has no flag to clear.
         Assert.True(CorpusPlacement.CreatesAsPost(CorpusPlacementMethod.PostAsNote));
         Assert.False(CorpusPlacement.WritesFlagsBeforeSave(CorpusPlacementMethod.PostAsNote));
         Assert.False(CorpusPlacement.WritesSentFlag(CorpusPlacementMethod.PostAsNote));
@@ -822,8 +785,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_AnItemInAFolderNobodyCanSee_IsUnusable_AndTheBuildIsRefused()
     {
-        // The bystander's build: GetDefaultFolder(olFolderInbox) returned the PST's nameless non-IPM
-        // root, the probe printed "target= landedIn=" and said VERIFIED, and 172 items sat invisible.
+        // For a data file without an Inbox GetDefaultFolder returns the nameless root above the folders that Outlook
+        // shows. An item there is in its folder and in the folder's table, and nobody can see it.
         CorpusPlacementProbe hidden = new(
             CorpusPlacementMethod.DraftsThenMoveWithSentFlag, string.Empty, true, true, false, string.Empty, null, TargetVisible: false);
         Assert.False(CorpusPlacement.IsUsable(hidden));
@@ -877,9 +840,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_WhatTheHubProbeMeasured_DecidesPostAsNote()
     {
-        // The two lines OAI-UNINDEXED printed on 2026-09-27, as the decision sees them: a rung that went
-        // to another store, and the post that stayed. The build proceeds with the post, and says which
-        // rung wrote outside - so a log shows the transient write the probe of an unknown rung costs.
+        // One whose first save went to another store, and the post that stayed: the build goes on with the post.
         CorpusPlacementProbe inPlace = new(
             CorpusPlacementMethod.InPlaceReceived, "Inbox", false, false, false, null,
             "its first save landed in another store", true, WroteOutsideTargetStore: true, TargetVisible: true);
@@ -933,8 +894,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void MayDelete_RefusesAnAllowlistedIdWhoseSubjectDoesNotCarryTheTags()
     {
-        // The id half alone is not enough: an EntryID can be mistyped, recycled, or point at
-        // an item that is no longer the one that was recorded.
+        // The id alone is not enough: an EntryID can be mistyped, or stand for another item by now.
         HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ABC123" });
         Assert.False(CorpusSafety.MayDelete("ABC123", "Quarterly figures", allowlist, CorpusId));
         Assert.False(CorpusSafety.MayDelete("ABC123", null, allowlist, CorpusId));
@@ -959,10 +919,9 @@ public class CorpusGeneratorTests
     [Fact]
     public void MayDelete_RefusesEverySubjectAWildcardMatchWouldHaveSwallowed()
     {
-        // The incident, reproduced as a test. A shell-side "-like '*[OutlookAI-Corpus:vm1]*'"
-        // reads the brackets as a CHARACTER CLASS, so it matches any subject containing any
-        // one of those letters - which is nearly every subject in a mailbox. The sanctioned
-        // predicate is an ordinal Contains, so each of these is a plain non-match.
+        // A pattern such as "-like '*[OutlookAI-Corpus:vm1]*'" reads the brackets as a set of characters. It then
+        // matches nearly every subject in a mailbox, and a delete by it takes real mail. The rule looks for the text
+        // itself, which is in none of these.
         HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ABC123" });
         foreach (string subject in new[]
                  {
@@ -1008,9 +967,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void EntryIdAllowlist_IgnoresCase()
     {
-        // EntryIDs come back from Outlook as hex and the case is not guaranteed to survive a
-        // round trip. An allowlist that failed to match its own entries would fail SAFE, but
-        // it would leave items behind that the operator was told had been removed.
+        // An EntryID can come back with its hex digits in the other case. A list that missed its own entries would
+        // leave items behind.
         HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "abc123", string.Empty, "  " });
         Assert.True(CorpusSafety.MayDelete("ABC123", TaggedSubject(1), allowlist, CorpusId));
         Assert.Single(allowlist);
@@ -1086,8 +1044,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Manifest_AcceptsAContinuationThatSimplyWantsMoreItems()
     {
-        // Requirement 4: a corpus can be ADDED to. The count is deliberately absent from the
-        // compatibility comparison because item N does not depend on it.
+        // More items can be asked for later. The number is not compared, because item N does not depend on it.
         CorpusManifest manifest = CorpusManifest.Create(Header());
         Assert.Equal(
             CorpusManifestMismatch.None,
@@ -1154,8 +1111,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void DateProbe_ExclusionIsWhatProvesTheDateActuallySelects()
     {
-        // A property that reads back correctly but does not drive a DASL restriction would
-        // pass a read-back-only check and then make every window measurement wrong.
+        // A date that reads back and does not select would pass a check of the reading alone, and every measurement
+        // over a period would be wrong.
         Assert.False(CorpusDateFidelity.IsUsable(
             Probe(CorpusDateWriteMethod.PropertyAccessorDates, Anchor, selected: true, excluded: false)));
     }
@@ -1237,10 +1194,8 @@ public class CorpusGeneratorTests
     [Fact]
     public void DateLadder_NoLongerCarriesTheMessageFlagWrite()
     {
-        // Regression guard for the coupling that cost a 40 000 item build. The MSGFLAG_UNSENT
-        // write decides where an item LIVES; it used to be a rung of the DATE ladder, so
-        // --allow-undated silently disabled it and every item was filed as a draft. The two
-        // ladders are now disjoint concerns, and this test fails if anyone re-merges them.
+        // The message flag decides where an item lives, not what date it has. As a step of this ladder it would be
+        // left out together with the dates, and every item would be filed as a draft.
         Assert.Equal(2, CorpusDateFidelity.Ladder.Length);
         Assert.DoesNotContain(
             CorpusDateFidelity.Ladder,
@@ -1264,11 +1219,9 @@ public class CorpusGeneratorTests
     [Fact]
     public void Decide_StatesTheUndatedConsequenceAsACountAndNotAsAnAllRecentCorpus()
     {
-        // The message this replaces said the items "would carry a received time of roughly
-        // now". An operator reasoned - reasonably, from that text - that an all-recent corpus
-        // is still the sweep's worst case, overrode the guard, and lost the build. The
-        // premise was wrong: an item whose delivery time the folder table does not carry is
-        // not selected by ANY window, so the sweep sees fewer items, not more.
+        // Said as a number, because "the items are dated now" reads as the hardest case for the check of recent mail,
+        // and it is the opposite: an item whose delivery time the folder's table does not carry is in no period at
+        // all.
         (_, string message) =
             CorpusDateFidelity.Decide(CorpusDateWriteMethod.None, allowUndated: false, itemCount: 40_000);
         Assert.Contains("0 of 40,000 items", message, StringComparison.Ordinal);
@@ -1306,8 +1259,8 @@ public class CorpusGeneratorTests
         Assert.True(options.Execute);
         Assert.Equal("Corpus PST", options.Store);
 
-        // Repeatable rather than comma-separated: a store display name may contain a comma,
-        // and this list is the guard deciding where tens of thousands of items may be written.
+        // Given once per store and not as a list with commas: a store's name may hold a comma, and this list decides
+        // where tens of thousands of items may be written.
         Assert.Equal(new[] { "Corpus PST", "Second, with a comma" }, options.AllowStores);
     }
 
@@ -1336,10 +1289,8 @@ public class CorpusGeneratorTests
     [InlineData("ar-SA")]
     public void Options_ParseTheAnchorTheSameWayUnderEveryCulture(string culture)
     {
-        // The locale defect this project has already been bitten by: a date read in the
-        // machine's culture made 5 September out of 9 May. An anchor is the origin of every
-        // date in the corpus, so a locale-dependent parse would silently shift the whole
-        // corpus on a differently-configured VM.
+        // Read in the machine's culture, 9 May can become 5 September. Every date of the corpus counts from the
+        // anchor, so on such a machine the whole corpus would move.
         CultureInfo original = Thread.CurrentThread.CurrentCulture;
         try
         {
@@ -1365,15 +1316,14 @@ public class CorpusGeneratorTests
     [Fact]
     public void PlanCommand_ReportsWithoutTouchingOutlook()
     {
-        // corpus-plan is the pre-flight: it must be runnable anywhere, including CI.
+        // corpus-plan only looks ahead, so it runs on any machine.
         CorpusOptions options = CorpusOptions.Parse(new[]
         {
             "--corpus-id", "vm1", "--seed", "4242", "--anchor", "2026-08-01", "--count", "2000",
         });
 
-        // Under a culture that groups with '.' rather than ',', to pin that the report is
-        // written under the invariant culture. It is saved beside measurement results and
-        // compared across machines, so the same figure has to produce the same string.
+        // Dutch groups with '.' and not ','. The report is kept beside results and compared between machines, so the
+        // same number has to give the same text.
         CultureInfo original = Thread.CurrentThread.CurrentCulture;
         string text;
         try

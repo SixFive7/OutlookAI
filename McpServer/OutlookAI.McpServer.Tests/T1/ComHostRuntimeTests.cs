@@ -7,10 +7,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The COM host runs on the server's own .NET (Q172). The installed server's apphost finds the private
-/// runtime setup puts in %LOCALAPPDATA%\OutlookAI\dotnet; the COM host's keeps the default search, which
-/// would not find it, so the server starts it with DOTNET_ROOT_X64 and DOTNET_ROOT naming the runtime
-/// the server itself runs on - three folders above System.Private.CoreLib's.
+/// The COM host runs on the server's own .NET. The installed server finds the private runtime that setup puts in
+/// %LOCALAPPDATA%\OutlookAI\dotnet; the COM host uses .NET's default search, which does not find it. So the server
+/// starts it with DOTNET_ROOT_X64 and DOTNET_ROOT naming the runtime that the server itself runs on, three folders
+/// above System.Private.CoreLib's.
 /// </summary>
 public sealed class ComHostRuntimeTests : IDisposable
 {

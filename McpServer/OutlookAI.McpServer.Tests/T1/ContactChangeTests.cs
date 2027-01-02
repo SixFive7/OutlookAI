@@ -415,7 +415,7 @@ public sealed class ContactChangeTests : IDisposable
         Assert.StartsWith($"{700 - shown} entries, from entry {shown + 1} on, do not fit in this answer. All of them were done.", done.LeftOut, StringComparison.Ordinal);
         Assert.Null(done.NotAttempted);
 
-        // An undo that is refused for every contact, and one that is not.
+        // An undo that is refused for every contact but one.
         _contacts.All.Skip(1).ToList().ForEach(c => _contacts.Touch(c, "JobTitle", "Planner"));
         ContactUndoOutcome undone = _service.UndoContactChanges(done.Run!);
         Assert.Equal(1, undone.Done);
@@ -777,7 +777,7 @@ public sealed class ContactChangeTests : IDisposable
         }
         else
         {
-            // It has another id since, so it is made again, and the answer says where the first one may be.
+            // It has another id now, so it is made again, and the answer says where the first one may be.
             Assert.True(undone.Entries[0].MadeAgain);
             Assert.Contains(action == "move" ? "Contacts/Suppliers" : "Deleted Items", undone.Entries[0].Error, StringComparison.Ordinal);
         }

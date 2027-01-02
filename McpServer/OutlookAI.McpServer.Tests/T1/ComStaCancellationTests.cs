@@ -6,48 +6,28 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the STA cancellation PROTOCOL - the half of the corpus tool's threading that can be
-/// tested without Outlook.
+/// How a run of the corpus tool on an STA thread is stopped, as far as that can be tested without Outlook.
 /// <para>
-/// <b>What went wrong, and what these tests hold shut.</b> The old runner threw
-/// <c>TimeoutException</c> the moment <c>Thread.Join(timeout)</c> returned false and returned
-/// to the caller while the thread kept running. It was a background thread, so nothing joined
-/// it and nothing cancelled it: it went on holding its Outlook references and driving the
-/// store until the process exited. For the placement and date probes - which CREATE AND
-/// DELETE MAIL - that is an abandoned COM session mutating a store the caller has been told
-/// it stopped touching, and a caller that retries then has two writers against one store. It
-/// fired twice on the measurement guest on 2026-09-16, both times during a cold Outlook
-/// start, which is the case that is slow rather than stuck.
+/// The corpus tool creates and deletes items. A runner that only stopped waiting would leave a thread at work in a
+/// store that its caller believes is free, and a second run would then write into the same store beside it. So a run
+/// that is told to stop ends between two items, the runner waits for it, and its error says whether the thread ended
+/// and how far the work got. Starting Outlook has a limit of its own, because a slow start is no hang.
 /// </para>
 /// <para>
-/// <b>The COM half cannot be tested here and is not pretended to be.</b> What is pinned is
-/// everything that decides behaviour: that a signalled run stops at a loop boundary and not
-/// mid-item, that the runner WAITS and reports acknowledged and not-acknowledged as different
-/// outcomes, that a stopped write says how far it got, and that a cold start is judged by its
-/// own allowance rather than by the work bound.
-/// </para>
-/// <para>
-/// <b><see cref="Stop_NotAcknowledgedWhenTheBodyNeverChecks"/> is the control.</b> It runs a
-/// body with no cancellation check - the defect, reproduced deliberately - and requires the
-/// runner to report NOT ACKNOWLEDGED. Its sibling
-/// <see cref="Stop_AcknowledgedAtTheLoopBoundaryAndSaysHowFarItGot"/> differs only by having
-/// the check, so neither can pass vacuously: delete the check from
-/// <see cref="ComStaCheckpoint.Steps{T}"/> and the sibling flips to this one's verdict and
-/// fails.
+/// <see cref="Stop_NotAcknowledgedWhenTheBodyNeverChecks"/> and
+/// <see cref="Stop_AcknowledgedAtTheLoopBoundaryAndSaysHowFarItGot"/> belong together: one body never asks whether it
+/// may go on, the other does. Without the check in <see cref="ComStaCheckpoint.Steps{T}"/> the second gets the answer
+/// of the first and fails.
 /// </para>
 /// </summary>
 public class ComStaCancellationTests
 {
-    /// <summary>
-    /// A bound wide enough that no scheduling hiccup can trip it, for the tests that are not
-    /// about expiry.
-    /// </summary>
+    /// <summary>A limit that no pause of the machine reaches, for the tests that are not about a limit.</summary>
     private static readonly TimeSpan Generous = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// The silence a test deliberately lets happen. One second, because the runner polls every
-    /// 250 ms and the bodies below report their first steps in microseconds: no realistic
-    /// pause can get between them and the bound.
+    /// The silence a test lets happen. One second, because the runner looks every 250 ms and the bodies below report
+    /// their first steps in microseconds.
     /// </summary>
     private static readonly TimeSpan ShortSilence = TimeSpan.FromSeconds(1);
 
@@ -80,9 +60,7 @@ public class ComStaCancellationTests
     [Fact]
     public void Run_RunsTheWorkOnAnStaThread()
     {
-        // The whole reason this class exists rather than a Task: Outlook's object model is
-        // apartment-threaded, and a runner that quietly stopped setting STA would work in the
-        // tests and fail on the one machine that matters.
+        // Outlook's object model needs an STA thread, and no other test here would notice that it is missing.
         ApartmentState state = ComStaRunner.Run(
             "test operation",
             Budget(Generous, Generous),
@@ -108,9 +86,7 @@ public class ComStaCancellationTests
     [Fact]
     public void Run_RecordsTheProfileTheRunBound()
     {
-        // The name is carried on the checkpoint because ONE place reads it - the same place
-        // that ends the cold-start phase - and two things need it: this message, and the
-        // corpus refusal that used to name only the store.
+        // The corpus tool's refusals name this profile, so that somebody sees which Outlook they are about.
         string? bound = ComStaRunner.Run(
             "test operation",
             Budget(Generous, Generous),
@@ -128,10 +104,9 @@ public class ComStaCancellationTests
     [Fact]
     public void Stop_AcknowledgedAtTheLoopBoundaryAndSaysHowFarItGot()
     {
-        // The body writes three items, then simulates a COM call that does not return
-        // promptly - no steps are reported while it runs, which is exactly the silence the
-        // work bound is looking for. When it does return, the loop's own enumerator refuses
-        // the fourth item.
+        // The body writes three items and then stands in for a COM call that takes long: no step is reported
+        // meanwhile, which is what the limit watches for. When the call returns, the loop does not give out a fourth
+        // item.
         int written = 0;
         var stalled = new ManualResetEventSlim(false);
 
@@ -159,8 +134,8 @@ public class ComStaCancellationTests
         Assert.True(expiry.Acknowledged, expiry.Message);
         Assert.Equal(ComStaPhase.Working, expiry.Phase);
 
-        // How far it got. THREE, not 1 000: the loop stopped at the boundary after the item it
-        // had finished, which for the corpus build is the point the manifest already describes.
+        // Three and not 1,000: the loop stopped after the item it had finished, and that is as far as the manifest
+        // goes.
         Assert.Equal(3, written);
         Assert.Contains("3 'build item' step(s)", expiry.Progress, StringComparison.Ordinal);
         Assert.Contains("3 'build item' step(s)", expiry.Message, StringComparison.Ordinal);
@@ -172,9 +147,8 @@ public class ComStaCancellationTests
     [Fact]
     public void Stop_NotAcknowledgedWhenTheBodyNeverChecks()
     {
-        // THE CONTROL. This body is the old defect: it takes the work, goes quiet, and never
-        // asks whether it may continue. The runner must not describe that as a clean stop -
-        // it is the state where a COM session really is still live against the store.
+        // This body never asks whether it may go on. The runner may not call that stopped: the thread is still at
+        // work in the store.
         var release = new ManualResetEventSlim(false);
         try
         {
@@ -195,15 +169,13 @@ public class ComStaCancellationTests
             Assert.Contains("STILL RUNNING", expiry.Message, StringComparison.Ordinal);
             Assert.Contains("STILL HOLDS OUTLOOK REFERENCES", expiry.Message, StringComparison.Ordinal);
 
-            // The operator instruction is part of the contract, not decoration: a retry while
-            // the abandoned session lives is two writers against one store.
+            // The instruction belongs to the error: a second run now would be two writers in one store.
             Assert.Contains("Do NOT re-run", expiry.Message, StringComparison.Ordinal);
             Assert.Contains("1 'placement rung' step(s)", expiry.Message, StringComparison.Ordinal);
         }
         finally
         {
-            // Never leave the thread parked: it is a background thread, so it would outlive
-            // this test exactly the way the defect outlived its caller.
+            // It is a background thread, which would go on after this test.
             release.Set();
         }
     }
@@ -241,9 +213,8 @@ public class ComStaCancellationTests
     [Fact]
     public void ColdStart_IsJudgedByItsOwnAllowanceAndSaysSo()
     {
-        // A run that never reaches OutlookBound is still starting Outlook. The old flat bound
-        // could not say that, and "Corpus STA operation timed out" sent an operator looking
-        // for a stuck write that had never begun.
+        // A run that never reaches OutlookBound is still starting Outlook. The error says so, or somebody looks for a
+        // write that hangs and had not begun.
         var release = new ManualResetEventSlim(false);
         try
         {
@@ -270,10 +241,8 @@ public class ComStaCancellationTests
     [Fact]
     public void ColdStart_IsNotChargedToTheWorkBound()
     {
-        // The direction the maintainer accepted: a cold start is not a hang. Here the start
-        // takes five times the work bound and the run still succeeds, because the work clock
-        // does not begin until Outlook has answered - the same rule the product side keeps in
-        // BudgetedSessionProxy.
+        // The start takes five times the limit for the work and the run still succeeds: the clock for the work begins
+        // when Outlook has answered. BudgetedSessionProxy keeps the same rule in the product.
         TimeSpan coldStart = TimeSpan.FromMilliseconds(1000);
         TimeSpan workBound = TimeSpan.FromMilliseconds(200);
 
@@ -326,8 +295,7 @@ public class ComStaCancellationTests
     [Fact]
     public void Checkpoint_RefusesAnUnlabelledStep()
     {
-        // The label is what the progress report is made of. A blank one would turn "it got as
-        // far as 1 234 'build item' steps" into a number with nothing attached.
+        // The label tells how far a run got. Without one the error gives a bare number.
         Assert.Throws<InvalidOperationException>(
             () => ComStaRunner.Run(
                 "test operation",
@@ -345,9 +313,7 @@ public class ComStaCancellationTests
         Assert.Equal(TimeSpan.FromMinutes(10), budget.Work);
         Assert.Equal(ComStaBudget.DefaultGrace, budget.Grace);
 
-        // Ten minutes, and the number is not arbitrary - see ComStaBudget.DefaultStartup for
-        // where it comes from. Pinned because a silently shrunk cold-start allowance would
-        // reintroduce exactly the failure this work removed.
+        // A shorter limit would report a slow start of Outlook as a fault.
         Assert.Equal(TimeSpan.FromMinutes(10), ComStaBudget.DefaultStartup);
         Assert.Equal(TimeSpan.FromSeconds(60), ComStaBudget.DefaultGrace);
     }
@@ -355,8 +321,8 @@ public class ComStaCancellationTests
     [Fact]
     public void Budget_KeepsAnUnboundedWorkBoundUnbounded()
     {
-        // The corpus BUILD passes null on purpose: a build of tens of thousands of items runs
-        // for hours and must not be abandoned mid-write. It still gets the cold-start bound.
+        // A build passes null: it runs for hours with tens of thousands of items, and breaking it off half way leaves
+        // a store that no manifest describes. The limit for starting Outlook still holds.
         ComStaBudget budget = ComStaBudget.Resolve(null, null, null);
         Assert.Null(budget.Work);
         Assert.Equal(ComStaBudget.DefaultStartup, budget.Startup);
@@ -375,9 +341,7 @@ public class ComStaCancellationTests
     [Fact]
     public void Budget_ZeroMeansUnbounded()
     {
-        // The escape hatch for a machine where a cold start really does take longer than
-        // anyone has budgeted for. It has to be reachable without a rebuild: the alternative
-        // an operator reaches for otherwise is to stop using the bound at all.
+        // The way out for a machine where Outlook starts slower than the limit allows, without a new build.
         ComStaBudget budget = ComStaBudget.Resolve(TimeSpan.FromMinutes(10), "0", "0");
         Assert.Null(budget.Startup);
         Assert.Null(budget.Work);
@@ -417,9 +381,8 @@ public class ComStaCancellationTests
     }
 
     /// <summary>
-    /// Stands in for a COM call that does not return promptly: it reports nothing while it
-    /// runs, which is what the work bound is watching for, and it gives up eventually so a
-    /// failing test cannot hang the suite.
+    /// Stands in for a COM call that takes long: it reports nothing while it runs. It gives up after 30 s, so that a
+    /// failing test does not hang the suite.
     /// </summary>
     private static void SpinUntilStopping(ComStaCheckpoint checkpoint)
     {

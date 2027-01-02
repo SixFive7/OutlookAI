@@ -11,19 +11,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Soak fix 22 (D49). The window-selection rule behind the invisible compose surface.
+/// Which window is hidden after a draft's editor was brought up. A wrong choice takes a window off the screen that
+/// the person is looking at.
 /// <para>
-/// This function is the SAFETY boundary of the whole feature: promotion hides a real
-/// top-level window of a running OUTLOOK.EXE, and the user may well be looking
-/// at one of them. The rule is therefore pure and pinned here rather than left implicit
-/// in the COM path, and it is expressed against Win32 <c>IsWindowVisible</c> - which is
-/// TRUE for a minimized window and TRUE for a DWM-cloaked one, so "the user's Outlook is
-/// minimized" can never be mistaken for "this window is mine to hide".
-/// </para>
-/// <para>
-/// Until 2026-12-21 there was a second rule, which picked the hidden windows to move off the screen before the
-/// activation. The promotion moves none any more; what sees to every window's place is
-/// <see cref="OpenedWindowsTests"/>'s.
+/// The rule goes by Windows' <c>IsWindowVisible</c>, which is true for a minimized window and for one the desktop
+/// hides itself, so a minimized Outlook is never taken for a window that OutlookAI may hide. Where each window stands
+/// is <see cref="OpenedWindowsTests"/>' subject.
 /// </para>
 /// </summary>
 public class ComposeSurfaceTests
@@ -32,8 +25,8 @@ public class ComposeSurfaceTests
         => new ComposeSurface.WindowState(new IntPtr(handle), visible);
 
     /// <summary>
-    /// Outlook's main window that stood maximized before it was minimized came back at its normal size with goto_folder and
-    /// show_search_results: its own WindowState was set to that.
+    /// goto_folder and show_search_results show a minimized Outlook again, and one that was maximized has to come
+    /// back maximized.
     /// </summary>
     [Theory]
     [InlineData(3, 3)] // SW_MAXIMIZE
@@ -94,8 +87,8 @@ public class ComposeSurfaceTests
     [Fact]
     public void Hide_LeavesAWindowTheUserOpenedMeanwhile()
     {
-        // The user opens a mail while the draft's window is up for a moment. It became visible during the
-        // promotion too, and hiding it would take the user's mail off the screen.
+        // The user opens a mail while the draft's window shows for a moment. Hiding it too would take that mail off
+        // the screen.
         var before = new[] { W(1, false), W(2, true), W(3, false) };
         var after = new[] { W(1, true), W(2, true), W(3, true), W(99, true) };
 
@@ -107,8 +100,8 @@ public class ComposeSurfaceTests
     [InlineData(777)] // or named one that is no top-level window of its own
     public void Hide_WithTheDraftsWindowUnknown_TakesWhateverThePromotionShowed(int named)
     {
-        // Activate may also materialise a window that did not exist at entry. The rule is a set
-        // difference over VISIBLE handles precisely so a brand-new handle is covered.
+        // Activate may also make a window that was not there before. The rule compares what is visible, so a new
+        // window counts.
         var before = new[] { W(1, false), W(2, true) };
         var after = new[] { W(1, true), W(2, true), W(99, true) };
 
@@ -118,8 +111,7 @@ public class ComposeSurfaceTests
     [Fact]
     public void Hide_NeverTakesAWindowTheUserAlreadyHadOpen_TheDraftsOwnIncluded()
     {
-        // The whole windowed-Outlook case: every window was visible before, so promotion
-        // has nothing to hide and the user's session is untouched - a draft the user is looking at too.
+        // Every window was visible before, so nothing is hidden, also not a draft the user is looking at.
         var windows = new[] { W(1, true), W(2, true), W(3, true) };
 
         Assert.Empty(ComposeSurface.SelectWindowsToHide(windows, windows, Draft));
@@ -139,7 +131,7 @@ public class ComposeSurfaceTests
     [Fact]
     public void Hide_TakesNothing_WhenItIsNotKnownWhatShowedBefore()
     {
-        // With the first look missing, a window that shows may be the user's: until 2026-12-21 every one of them was hidden then.
+        // Without the first look, any window that shows may be the user's.
         Assert.Empty(ComposeSurface.SelectWindowsToHide(null, new[] { W(1, true), W(5, true) }, Draft));
         Assert.Empty(ComposeSurface.SelectWindowsToHide(null, new[] { W(5, true) }, IntPtr.Zero));
         Assert.Empty(ComposeSurface.SelectWindowsToHide(new[] { W(1, false) }, null, Draft));
@@ -148,8 +140,7 @@ public class ComposeSurfaceTests
     [Fact]
     public void Hide_NeverTakesAWindowThatWasVisible_InAnyArrangement()
     {
-        // Property check across every arrangement of three windows, the draft's named and not: a handle selected for
-        // hiding is by construction NOT visible at entry, the invariant the safety argument rests on.
+        // Every arrangement of three windows, with the draft's window named and not.
         for (int mask = 0; mask < 8; mask++)
         {
             var before = new[]

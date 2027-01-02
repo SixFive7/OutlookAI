@@ -7,13 +7,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the three pure decisions that keep a synthetic measurement corpus honest over time:
-/// whether it can still answer the windows it was cut for (<see cref="CorpusFreshness"/>),
-/// how it is moved forward without being regenerated (<see cref="CorpusReanchor"/>), and
-/// whether what is in the store is what the plan describes (<see cref="CorpusCensus"/>).
+/// Whether a made-up mailbox still has mail in the periods it was made for (<see cref="CorpusFreshness"/>), and
+/// whether the store holds what the plan says (<see cref="CorpusCensus"/>).
 /// <para>
-/// The live tier refuses a corpus on these decisions and probes the mail sink before its first send, so its
-/// settings classes and its probe are pinned here too. None of it needs Outlook, a mailbox or a settings file.
+/// The live tests refuse a mailbox by these answers, and look for the mail sink before their first send, so their
+/// settings and that look are tested here too.
 /// </para>
 /// </summary>
 public class CorpusFreshnessTests
@@ -66,10 +64,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void Freshness_SixWeeksOnTheSevenDayWindowIsEmptyAndTheCheckFails()
     {
-        // The whole reason this exists. At six weeks the corpus still holds thousands of
-        // items and a test asking about the last seven days gets a perfectly valid answer of
-        // "none" - so it passes, and the measurement it was performing stopped happening
-        // weeks ago without anything going red.
+        // After six weeks the store still holds thousands of mails, and a question about the last seven days rightly
+        // finds none. A test that asks it would pass and measure nothing.
         CorpusFreshnessReport report =
             CorpusFreshness.Evaluate(Plan(), 4_000, TimeSpan.Zero, Anchor.AddDays(42));
 
@@ -120,8 +116,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void Freshness_HonoursTheWindowsTheCallerActuallyTests()
     {
-        // A machine that never asks about a seven-day window is not broken by one having
-        // emptied. It says so by naming its own windows.
+        // A machine that never asks about seven days is not broken when that period is empty. It names its own
+        // periods.
         CorpusFreshnessReport all =
             CorpusFreshness.Evaluate(Plan(), 4_000, TimeSpan.Zero, Anchor.AddDays(42));
         CorpusFreshnessReport narrow =
@@ -160,11 +156,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void Freshness_PlannedCountsAgreeWithThePlanReportItselfl()
     {
-        // The same quantity is computed in two places - the plan report's WithinDays, which
-        // is the sheet a measurement is read against, and the freshness check's own
-        // at-anchor column. Two places means they can drift, and a drift here would be
-        // invisible: the check would still refuse at the right moment and would tell the
-        // reader the corpus once held a number of items it never held.
+        // The plan's report and this check both count the items of a period. If their counts could differ, the check
+        // would speak of numbers that the corpus never held.
         CorpusPlan plan = Plan();
         CorpusPlanReport sheet = plan.Report(1, 4_000);
         CorpusFreshnessReport freshness =
@@ -180,8 +173,7 @@ public class CorpusFreshnessTests
     [Fact]
     public void Freshness_LiveCountsAreThePlannedOnesShiftedByTheCorpusAge()
     {
-        // And the live column must be the same function of a moved clock, so a corpus that
-        // has aged by exactly one window's width reports the next window's population.
+        // On the day of the anchor, what is still in each period is what was planned for it.
         CorpusPlan plan = Plan();
         CorpusPlanReport sheet = plan.Report(1, 4_000);
         CorpusFreshnessReport onAnchor =
@@ -215,8 +207,7 @@ public class CorpusFreshnessTests
         CorpusPlan plan = Plan();
         CorpusManifest manifest = ManifestFor(plan, 500, TimeSpan.FromDays(42));
 
-        // Twenty items whose date write went somewhere else entirely. A mean would move; a
-        // mode does not, which is the point.
+        // Twenty items with a wrong date. A mean would move with them, and the most common shift does not.
         for (int ordinal = 1; ordinal <= 20; ordinal++)
         {
             manifest.Add(new CorpusManifestItem(
@@ -416,8 +407,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void Census_CatchesTheWholeCorpusFiledAsDrafts()
     {
-        // The first real build's second fault: 40 000 items, zero failures reported, every
-        // one of them in Drafts, and the sweep therefore selecting six.
+        // Outlook can file every item as a draft and report no failure. The check of recent mail then finds nearly
+        // none of them.
         CorpusPlan plan = Plan();
         CorpusCensusReport report = CorpusCensus.Compare(
             plan,
@@ -433,9 +424,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void Census_SplitsOutboxStraysByThePlannedReadState()
     {
-        // The diagnosis the first build never got. 5 532 of 40 000 items were queued for
-        // delivery, and 5 532 is exactly the plan's unread count for that shape - so the
-        // split is what turns a coincidence into a cause, or kills the theory outright.
+        // Outlook can also queue unread items for sending. When every stray in the Outbox is an item that the plan
+        // wants unread, writing the read state is the cause.
         CorpusPlan plan = Plan();
         var sightings = new List<CorpusSighting>();
         for (int ordinal = 1; ordinal <= 2_000; ordinal++)
@@ -463,8 +453,7 @@ public class CorpusFreshnessTests
     [Fact]
     public void Census_ReportsTheUnreadPopulationTheOutboxCountHasToBeMatchedAgainst()
     {
-        // 5,532 is not an estimate: it is what the plan for the corpus that was built
-        // produces, and it is exactly the number of items that landed in the Outbox.
+        // The number of unread items in the plan of 40,000, against which the strays in an Outbox are held.
         CorpusPlanReport report = Plan().Report(1, 40_000);
         Assert.Equal(5_532, report.UnreadItems);
     }
@@ -488,9 +477,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void Placement_AnUnansweredTableCheckIsNotAFailedRung()
     {
-        // The second generator defect. Against a folder holding tens of thousands of items
-        // the probe's table walk hit its row cap, reported the item ABSENT, and the build
-        // refused a placement that works. The refusal was right about what it saw.
+        // The walk of a large folder's table can end at its row limit before it meets the item. That is no answer,
+        // and may not read as "the item is not there".
         var inconclusive = new CorpusPlacementProbe(
             CorpusPlacementMethod.InPlaceWithSentFlag, "Inbox",
             ParentIsTargetFolder: true, TargetFolderTableContainsIt: false, SentFlagSet: true,
@@ -531,8 +519,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void ProbeFragment_IsBracketFreeAndSelectsOneOrdinal()
     {
-        // Bracket-free is a safety rule, not a style: a '[' inside a DASL LIKE pattern opens
-        // a character class, which is the mechanism that once destroyed real mail.
+        // No brackets: in a DASL LIKE pattern a '[' opens a set of characters, which matches nearly every subject,
+        // and real mail would be selected.
         string fragment = CorpusPlan.DaslSubjectFragment("vm1", CorpusPlan.ProbeOrdinal);
         Assert.DoesNotContain('[', fragment);
         Assert.DoesNotContain(']', fragment);
@@ -600,9 +588,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void LiveSettings_AcceptMachineProfileSpelledAsAString()
     {
-        // The documented example spells it "Portable". Without a string enum converter that
-        // threw inside Load, before any test ran, so a correctly written settings file made
-        // the whole live tier refuse to start with an error about JSON.
+        // The documented example spells it "Portable". A settings file written like that must not keep the live tests
+        // from starting.
         const string json = """
         {
           "machineProfile": "Portable",
@@ -657,9 +644,8 @@ public class CorpusFreshnessTests
     [Fact]
     public void Sink_ProbeNamesTheHalfThatIsMissingRatherThanTheFirstFailure()
     {
-        // A sink that accepts mail and cannot hand it back is the exact failure this design
-        // exists to avoid, so the message has to name the retrieval half even when it is the
-        // second thing checked.
+        // A sink that takes mail and cannot hand it back would leave the tests waiting, so the message names that
+        // half, also when it is the second one asked.
         using var submit = new LoopbackListener();
         int deadPort = LoopbackListener.ReserveAndRelease();
         (bool reachable, string message) = LiveMailSink.Probe(new MailSinkSettings

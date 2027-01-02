@@ -8,13 +8,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins every branch of the COM-host supervision policy.
-/// <para>
-/// These decisions are the load-bearing part of the fix for the 2026-08-15 hang, and
-/// they are deliberately pure so they can be pinned here. The alternative - observing
-/// them only through a genuinely wedged Outlook - is not reproducible, not safe on a
-/// machine holding real mail, and impossible in CI.
-/// </para>
+/// Every branch of the decisions that keep an Outlook that hangs from hanging the server. They are pure functions,
+/// because an Outlook that hangs cannot be had on demand, and not safely on a machine with real mail.
 /// </summary>
 public sealed class ComHostPolicyTests
 {
@@ -29,9 +24,8 @@ public sealed class ComHostPolicyTests
         Assert.Equal(DispatchVerdict.Dispatch, verdict);
     }
 
-    // The state arrives as an int because ComHostState is internal - the supervision types
-    // are not a supported surface - and a public [Theory] parameter cannot be less
-    // accessible than the method carrying it.
+    // The state comes as an int: ComHostState is internal, and a parameter of a public test method may not be less
+    // accessible than the method.
     [Theory]
     [InlineData((int)ComHostState.None)]
     [InlineData((int)ComHostState.Starting)]
@@ -138,9 +132,8 @@ public sealed class ComHostPolicyTests
     [Fact]
     public void Breaker_ToleratesASingleTimeout()
     {
-        // One timeout is not evidence of a wedged Outlook - a single slow operation, a
-        // cold start behind a big OST, a transient stall. Opening on the first would make
-        // the server refuse work it could have done.
+        // One timeout can be a single slow operation, or the start of an Outlook with a large mailbox. Refusing after
+        // the first would refuse work that Outlook can do.
         Assert.Equal(BreakerVerdict.Closed, ComHostPolicy.DecideBreaker(new BreakerInput(1, 0)));
     }
 
@@ -150,9 +143,7 @@ public sealed class ComHostPolicyTests
         BreakerVerdict verdict = ComHostPolicy.DecideBreaker(
             new BreakerInput(ComHostPolicy.UnresponsiveTimeoutThreshold, 0));
 
-        // Measured on a genuinely wedged Outlook: search, list_accounts and list_folders
-        // each burned their full 120 s budget, independently, every time. Bounding each
-        // call is necessary but not sufficient - the server has to remember.
+        // Without this every call to an Outlook that hangs would wait out its own full deadline.
         Assert.Equal(BreakerVerdict.Open, verdict);
     }
 
@@ -167,8 +158,8 @@ public sealed class ComHostPolicyTests
     [Fact]
     public void Breaker_GoesHalfOpenWhenTheCooldownElapses()
     {
-        // It must re-probe rather than latch: a user who restarts Outlook has to be picked
-        // up automatically, without restarting the server.
+        // Outlook is asked again after the pause, so that one the user restarted is found without a restart of the
+        // server.
         Assert.Equal(
             BreakerVerdict.HalfOpen,
             ComHostPolicy.DecideBreaker(new BreakerInput(5, ComHostPolicy.UnresponsiveCooldownMilliseconds)));
@@ -177,9 +168,8 @@ public sealed class ComHostPolicyTests
     [Fact]
     public void Breaker_StaysHalfOpenIndefinitelyUntilSomethingSucceeds()
     {
-        // Long after the cooldown it is still HalfOpen, never Open again by the passage of
-        // time alone. Only an actual probe outcome moves it: success resets the count to
-        // zero, failure re-stamps the clock.
+        // Time alone never closes the gate again. A success sets the count to zero, and another timeout starts a new
+        // pause.
         Assert.Equal(
             BreakerVerdict.HalfOpen,
             ComHostPolicy.DecideBreaker(new BreakerInput(99, ComHostPolicy.UnresponsiveCooldownMilliseconds * 100)));
@@ -188,8 +178,8 @@ public sealed class ComHostPolicyTests
     [Fact]
     public void Breaker_CooldownIsShortEnoughToBeUnnoticeable()
     {
-        // The cost of a stale-open breaker is a user waiting after fixing Outlook. Keep it
-        // well under a minute, and far below the operation budget it exists to avoid.
+        // This is how long a user who has repaired Outlook can still be refused, so it stays under a minute and far
+        // below the deadline it saves.
         Assert.True(ComHostPolicy.UnresponsiveCooldownMilliseconds <= 60_000);
         Assert.True(ComHostPolicy.UnresponsiveCooldownMilliseconds < ComHostPolicy.DefaultOperationDeadlineMilliseconds);
     }
@@ -273,8 +263,7 @@ public sealed class ComHostPolicyTests
     [InlineData(-1L)]
     public void Deadline_NonPositiveOverride_FallsBackToTheDefault(long invalid)
     {
-        // A zero deadline would mean "fail before starting", which is never what a caller
-        // passing a bad value meant.
+        // A deadline of zero would fail every call before it starts.
         Assert.Equal(
             ComHostPolicy.DefaultOperationDeadlineMilliseconds,
             ComHostPolicy.DeadlineFor(ComHostOperationClass.Operation, invalid));
@@ -286,8 +275,8 @@ public sealed class ComHostPolicyTests
         long health = ComHostPolicy.DeadlineFor(ComHostOperationClass.HealthProbe, null);
         long operation = ComHostPolicy.DeadlineFor(ComHostOperationClass.Operation, null);
 
-        // outlook_health is asked precisely when Outlook may be unresponsive. If it waited
-        // the ordinary budget it would reproduce the very symptom it exists to report.
+        // outlook_health is asked when Outlook does not respond. With the ordinary deadline it would hang along with
+        // it.
         Assert.True(health < operation, $"health probe {health} ms must be shorter than an operation {operation} ms");
         Assert.Equal(ComHostPolicy.HealthProbeDeadlineMilliseconds, health);
     }
@@ -304,8 +293,7 @@ public sealed class ComHostPolicyTests
     [Fact]
     public void Budgets_AreFiniteAndOrdered()
     {
-        // The single property that matters most: every budget is finite. An infinite one
-        // anywhere here is the 2026-08-15 hang coming back.
+        // A deadline that is missing anywhere here lets one call hang the server.
         Assert.True(ComHostPolicy.HealthProbeDeadlineMilliseconds > 0);
         Assert.True(ComHostPolicy.ConnectDeadlineMilliseconds > 0);
         Assert.True(ComHostPolicy.DefaultOperationDeadlineMilliseconds > 0);
@@ -345,7 +333,7 @@ public sealed class ComHostPolicyTests
     // ---------------------------------------------------------------- once a request has its turn
 
     [Theory]
-    [InlineData(false, 1_000, ComHostPolicy.DefaultOperationDeadlineMilliseconds)]     // a second left is no reason to end a move half way
+    [InlineData(false, 1_000, ComHostPolicy.DefaultOperationDeadlineMilliseconds)]     // a second left does not end a move half way
     [InlineData(false, 290_000, ComHostPolicy.DefaultOperationDeadlineMilliseconds)]
     [InlineData(false, 900_000, 900_000)]                                             // more than that, asked for, stands
     [InlineData(true, 1_000, 1_000)]                                                  // a read has what it was given

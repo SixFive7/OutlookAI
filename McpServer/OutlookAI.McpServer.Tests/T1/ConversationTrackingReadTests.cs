@@ -5,15 +5,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The product never reads <c>PR_CONVERSATION_INDEX_TRACKING</c> (PidTagConversationIndexTracking,
-/// 0x3016). On 2026-10-03 a diagnostic read of it, made on every draft snapshot through the item's
-/// PropertyAccessor (commit <c>9ba6ba3</c>), was the one change whose removal stopped OUTLOOK.EXE
-/// (Office LTSC 2024, 16.0.17932) crashing on the test guest: with it, four of four full live runs of
-/// the branch merged with master <c>60140e4</c> crashed Outlook in the drafting collection
-/// (ntdll.dll and OLMAPI32.DLL access violations); with only that read removed, the same run did
-/// not. OutlookAI must never crash a user's Outlook, so the read stays out - this pins it.
+/// The product never reads <c>PR_CONVERSATION_INDEX_TRACKING</c> (0x3016). Reading it from a draft through the item's
+/// PropertyAccessor made Outlook crash (Office LTSC 2024, 16.0.17932), with access violations in ntdll.dll and
+/// OLMAPI32.DLL.
 /// <para>
-/// Read out of the sources, because the failure needs a real Outlook. Nothing here touches one.
+/// This test reads the sources, because the crash needs a real Outlook.
 /// </para>
 /// </summary>
 public sealed class ConversationTrackingReadTests

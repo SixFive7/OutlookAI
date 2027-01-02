@@ -8,36 +8,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the one thing that stopped <c>corpus-build</c> ever checking its own work.
+/// A corpus manifest can be read while it is still open for writing.
 /// <para>
-/// <b>What happened, measured on the unindexed test guest 2026-09-16.</b> A 20,000-item build
-/// wrote every item and every manifest line - 20,001 lines, 0 unparseable, 20,000 distinct
-/// EntryIDs, last ordinal 20000, a 1,024 MB store - and then died with
-/// <c>IOException: The process cannot access the file '...corpus-vm-unindexed.jsonl' because it
-/// is being used by another process</c>, exit 1.
+/// At the end of a build the tool reads the manifest back for its census, the one check that every item is where the
+/// plan puts it. <see cref="File.ReadLines(string)"/> cannot open a file that is open for writing, also not when the
+/// same program holds it, so with such a read the build would end in an error instead of a census.
 /// </para>
 /// <para>
-/// The other process was itself. <c>RunBuild</c> held the manifest open for append through the
-/// whole run (a using DECLARATION, disposed only at method exit) and then called the census,
-/// which read the manifest back with <see cref="File.ReadLines(string)"/>. That overload opens
-/// <c>FileAccess.Read, FileShare.Read</c>, and <c>FileShare.Read</c> refuses to coexist with an
-/// existing WRITE handle - so the read could not succeed while the build was the one asking.
-/// It is deterministic, not a race: no third party and no timing is needed to reproduce it.
-/// </para>
-/// <para>
-/// The cost was not the exit code. The census is the guard that exists BECAUSE a build once
-/// created 40,000 items, put every one of them in Drafts, and reported success - see the
-/// comment above <c>RunCensusPass</c>. For as long as this stood, that guard had never once run
-/// inside a build, and no test could have noticed: every test that reads a manifest reads one
-/// nobody is holding.
-/// </para>
-/// <para>
-/// Two fixes were applied and both are pinned here: the reader tolerates a live writer
-/// (<see cref="CorpusManifest.ReadFile"/>), and the build scopes its writer so the census reads
-/// a finished file. <see cref="ReadFile_ReadsAManifestThatIsStillOpenForAppend"/> is the one
-/// that fails if the reader is put back to <c>File.ReadLines</c>;
-/// <see cref="FileReadLines_CannotReadAFileHeldOpenForWrite"/> is the control that proves the
-/// first test is testing something real rather than passing vacuously.
+/// <see cref="FileReadLines_CannotReadAFileHeldOpenForWrite"/> is the control: it shows that the first test depends
+/// on how <see cref="CorpusManifest.ReadFile"/> shares the file.
 /// </para>
 /// </summary>
 public sealed class CorpusManifestSharedReadTests
@@ -54,20 +33,14 @@ public sealed class CorpusManifestSharedReadTests
         "PropertyAccessorDates",
         "DraftsThenMoveWithSentFlag"));
 
-    /// <summary>
-    /// THE REGRESSION. A build reads its own manifest back while still appending to it, so the
-    /// reader must accept a file another handle holds open for write. Revert
-    /// <c>CorpusManifest.ReadFile</c> to <c>File.ReadLines</c> and this test throws the exact
-    /// IOException the VM produced.
-    /// </summary>
+    /// <summary>The build holds the manifest open while it adds lines, and a read in that time succeeds.</summary>
     [Fact]
     public void ReadFile_ReadsAManifestThatIsStillOpenForAppend()
     {
         string path = NewTempPath();
         try
         {
-            // Exactly what CorpusCommands.OpenManifest does: StreamWriter on the path, header
-            // written and flushed, then held open for the duration of the build.
+            // As CorpusCommands.OpenManifest does it: a StreamWriter that stays open after the header.
             using (var writer = new StreamWriter(path, append: false))
             {
                 writer.WriteLine(Header());
@@ -83,7 +56,7 @@ public sealed class CorpusManifestSharedReadTests
                     writer.Flush();
                 }
 
-                // The census's read, performed while the writer above is still open.
+                // The read, while the writer above is still open.
                 CorpusManifest read = CorpusManifest.ReadFile(path);
 
                 Assert.Equal(3, read.Items.Count);
@@ -98,10 +71,8 @@ public sealed class CorpusManifestSharedReadTests
     }
 
     /// <summary>
-    /// THE CONTROL. Proves the share mode is what the test above turns on: the same read
-    /// through <see cref="File.ReadLines(string)"/>, against the same still-open writer, throws.
-    /// Without this, a future change that made the writer close early would leave the
-    /// regression test passing for the wrong reason.
+    /// The control: with the same writer open, <see cref="File.ReadLines(string)"/> throws. If the writer closed too
+    /// early, the test above would pass without proving anything, and this one would fail.
     /// </summary>
     [Fact]
     public void FileReadLines_CannotReadAFileHeldOpenForWrite()
@@ -124,9 +95,8 @@ public sealed class CorpusManifestSharedReadTests
     }
 
     /// <summary>
-    /// A manifest read mid-append sees a PREFIX of the truth, never a corrupt one - which is
-    /// what makes tolerating the live writer safe. The writer flushes per line, so the reader
-    /// sees whole lines only; a torn trailing line is already reported rather than thrown.
+    /// A manifest read while it is being written holds the lines so far and no broken one, because the writer flushes
+    /// after every line. That makes it safe to read it then.
     /// </summary>
     [Fact]
     public void ReadFile_MidAppend_SeesThePrefixWrittenSoFar()

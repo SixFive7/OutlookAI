@@ -6,16 +6,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the undated probe's two additions after OAI-UNINDEXED, 2026-09-27: the SECOND read of an
-/// undated item's received date - the folder's own table, restricted by the store - and the report of
-/// a delivery time Outlook refused to remove.
+/// The second look at whether an appointment, contact or task has a received date: the folder's own table, beside the
+/// item's PropertyAccessor.
 /// <para>
-/// <b>Why.</b> That day the PropertyAccessor read a delivery time on every appointment, contact and task
-/// saved into a PST, and refused to delete it for an appointment (<c>UnauthorizedAccessException</c>,
-/// "does not support this operation") - a refusal that escaped the probe and ended the run. Whether the
-/// store holds the value, or only the object model reports one, is the question the maintainer's
-/// decision turns on; the table answers it without writing, and the refusal is now a column rather than
-/// a crash.
+/// In a data file the PropertyAccessor reads a delivery time on each of them, and Outlook refuses to remove it
+/// (<c>UnauthorizedAccessException</c>). The table says, without a write, whether the store holds that value too, and
+/// the refusal is part of the answer instead of the end of the run.
 /// </para>
 /// </summary>
 public sealed class CorpusUndatedTableTests
@@ -43,8 +39,8 @@ public sealed class CorpusUndatedTableTests
     [Fact]
     public void TheFilters_NameTheProbeOrdinal_NotTheWholeCorpus_TheControl()
     {
-        // The control: a filter that selected the whole corpus is what once made a populated folder look
-        // like a placement failure (the walk hit its row cap first). Both name the ONE probe ordinal.
+        // A filter that selects the whole corpus meets the row limit before it meets the probe item. Both name that
+        // one item.
         foreach (bool dated in new[] { false, true })
         {
             string filter = CorpusUndatedTable.Filter(Id, dated);
@@ -78,7 +74,7 @@ public sealed class CorpusUndatedTableTests
         Assert.Contains(" removalRefused=UnauthorizedAccessException: does not support this operation.", line, StringComparison.Ordinal);
         Assert.DoesNotContain("error=", line, StringComparison.Ordinal);
 
-        // The control: an item with nothing refused and no table answer says so, and prints no refusal.
+        // The control: nothing was refused and the table gave no answer.
         string plain = CorpusUndatedFidelity.Line(measured with { DeliveryTimeRemovalRefused = null, StoreTableSaysUndated = null });
         Assert.Contains(" tableUndated=(unknown) ", plain, StringComparison.Ordinal);
         Assert.DoesNotContain("removalRefused", plain, StringComparison.Ordinal);
@@ -111,8 +107,8 @@ public sealed class CorpusUndatedTableTests
     [Fact]
     public void AnUndatedItem_TheTableAgreesWith_OrCouldNotAnswerFor_Proceeds_TheControl()
     {
-        // The control: the second read refuses only a CONTRADICTION. Agreement passes, and so does a table
-        // that could not answer - the PropertyAccessor's read stays the criterion it always was.
+        // The control: only a contradiction is refused. When the table cannot answer, what the PropertyAccessor read
+        // decides.
         IReadOnlyList<CorpusItemKind> kinds = new[] { CorpusItemKind.Contact };
         foreach (bool? table in new bool?[] { true, null })
         {

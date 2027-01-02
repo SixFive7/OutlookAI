@@ -7,19 +7,16 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <see cref="CorpusDefaultFolders"/> - how the corpus tool finds a store's default folders
-/// without ever calling the lookup that CREATES a missing one on a PST (Q84, decision (c),
-/// 2026-09-24) - and <see cref="CorpusFolderVisibility"/>, which refuses a folder nobody can see.
+/// How the corpus tool finds a store's default folders (<see cref="CorpusDefaultFolders"/>), and that it files
+/// nothing in a folder nobody can see (<see cref="CorpusFolderVisibility"/>).
 /// <para>
-/// Both halves answer a defect measured on OAI-UNINDEXED the same day: <c>GetDefaultFolder</c>
-/// created Drafts and Junk Email in the bystander PST during its build, and for that PST's Inbox it
-/// returned the nameless non-IPM ROOT, where 172 items were then built out of sight.
+/// In a data file <c>GetDefaultFolder</c> makes a folder that is missing, and for one without an Inbox it returns the
+/// nameless root above the folders that Outlook shows. Items filed there are out of sight. So on a data file the tool
+/// calls it only for a folder that <c>PR_VALID_FOLDER_MASK</c> proves is there, which is the rule of
+/// <see cref="SpecialFolders"/>.
 /// </para>
 /// <para>
-/// Driven through a fake <see cref="ISpecialFolderStore"/> that records every
-/// <c>GetDefaultFolder</c> call: on a PST the only ones allowed are for a folder
-/// <c>PR_VALID_FOLDER_MASK</c> has proven present - <see cref="SpecialFolders"/>' own rule, which this
-/// resolver goes through for every mail folder. No COM, no Outlook.
+/// The store is made up and records every such call.
 /// </para>
 /// </summary>
 public sealed class CorpusDefaultFolderTests
@@ -32,14 +29,14 @@ public sealed class CorpusDefaultFolderTests
     [Fact]
     public void TheDesignations_AreTheMsOxosfldPropertiesOfEachFolder()
     {
-        // PidTagIpmAppointmentEntryId 0x36D0, PidTagIpmContactEntryId 0x36D1, PidTagIpmTaskEntryId
-        // 0x36D4, each PT_BINARY (0x0102). A wrong tag reads "absent" for a Calendar that exists,
-        // and the build would then file the population in a stand-in beside it.
+        // The properties that hold the entry ids of the Calendar, Contacts and Tasks folders ([MS-OXOSFLD]), each
+        // binary. With a wrong one a Calendar that is there reads as missing, and the build files its items in a
+        // stand-in beside it.
         Assert.Equal("http://schemas.microsoft.com/mapi/proptag/0x36D00102", CorpusDefaultFolders.DesignationSchema(Calendar));
         Assert.Equal("http://schemas.microsoft.com/mapi/proptag/0x36D10102", CorpusDefaultFolders.DesignationSchema(Contacts));
         Assert.Equal("http://schemas.microsoft.com/mapi/proptag/0x36D40102", CorpusDefaultFolders.DesignationSchema(Tasks));
 
-        // Every mail folder is SpecialFolders' own, and so has no designation here.
+        // Mail folders are found by SpecialFolders, so they have none here.
         foreach (int mailFolder in new[] { Drafts, SpecialFolders.OlFolderInbox, SpecialFolders.OlFolderSentMail,
             SpecialFolders.OlFolderDeletedItems, SpecialFolders.OlFolderOutbox, SpecialFolders.OlFolderJunk })
         {
@@ -66,8 +63,8 @@ public sealed class CorpusDefaultFolderTests
     [Fact]
     public void AStoreWithNoInboxAndNoDesignation_IsAbsent_AndNothingIsAskedFor()
     {
-        // The bystander's shape: a PST attached with AddStoreEx, whose mask proves no Inbox. The
-        // build files the kind in a stand-in; GetDefaultFolder(9) would have MADE a Calendar.
+        // A data file attached with AddStoreEx, which has no Inbox. The build puts the items in a stand-in;
+        // GetDefaultFolder(9) would make a Calendar.
         FakeStore pst = FakeStore.PstWithInbox();
         pst.ValidMask = SpecialFolders.FolderIpmWastebasketValid;
 
@@ -92,8 +89,8 @@ public sealed class CorpusDefaultFolderTests
     [Fact]
     public void ADesignationThatWillNotRead_IsUnreadable_NeverAbsent()
     {
-        // Reading a failure as absence would let a census skip a folder whose items it should
-        // count, and let a build put a stand-in beside a Calendar that is there.
+        // Read as missing, a folder that could not be read would be skipped by a census that has to count it, and
+        // would get a stand-in beside it in a build.
         FakeStore pst = FakeStore.PstWithInbox();
         pst.InboxProperties[CorpusDefaultFolders.TaskEntryIdSchema] = PropertyRead.Failure();
 
@@ -140,11 +137,8 @@ public sealed class CorpusDefaultFolderTests
     [Fact]
     public void EveryMailFolder_IsSpecialFoldersAnswer_SoAPstIsNeverAskedForOneItLacks()
     {
-        // The corpus scan, the probes and the build all come through here now - Inbox, Sent Items,
-        // Deleted Items, Outbox, Drafts and Junk Email alike. On the bystander's shape (only Deleted
-        // Items proven by the mask) the Inbox and Sent Items are ABSENT without a single creating call,
-        // Deleted Items is asked for because the mask proves it, and Junk Email - identified through
-        // the Inbox's PR_ADDITIONAL_REN_ENTRYIDS, which a store without an Inbox has none of - is absent.
+        // A data file with Deleted Items alone. No other mail folder is asked for, because asking would make it. Junk
+        // Email is found through a property of the Inbox, which is not there.
         FakeStore bystander = FakeStore.PstWithInbox();
         bystander.ValidMask = SpecialFolders.FolderIpmWastebasketValid;
 
@@ -166,8 +160,7 @@ public sealed class CorpusDefaultFolderTests
     [Fact]
     public void AnExchangeMailbox_IsResolvedAsSpecialFoldersResolvesIt()
     {
-        // Every folder of an Exchange mailbox is a server default folder; there the plain call is
-        // the right one, exactly as in the product.
+        // An Exchange mailbox has all of its default folders, so each is asked for by kind, as the product does.
         FakeStore exchange = FakeStore.PstWithInbox();
         exchange.ExchangeStoreType = 0;
 
@@ -179,9 +172,8 @@ public sealed class CorpusDefaultFolderTests
     [Fact]
     public void TheStandInForAnyFolder_IsNamedSoReindexAttributesItToThatFolder()
     {
-        // The build files a folder the store lacks - or has only invisibly - in the root child
-        // StandInName(id), and a reindex with no manifest reads the id back off the name: both halves
-        // must agree for every folder a population or its probes can need a stand-in for.
+        // The build puts what would go in a missing folder into a child of the root with this name, and a reindex
+        // without a manifest reads the folder back from the name.
         foreach (int folderId in new[] { SpecialFolders.OlFolderInbox, SpecialFolders.OlFolderSentMail, Calendar, Contacts, Tasks, Drafts })
         {
             string name = CorpusFolderIds.StandInName(folderId);
@@ -205,13 +197,12 @@ public sealed class CorpusDefaultFolderTests
     [Fact]
     public void WhatGetDefaultFolderReturnedForTheBystandersInbox_IsNotVisible()
     {
-        // OAI-UNINDEXED, 2026-09-24: the PST's non-IPM ROOT - display name empty, and its parent is
-        // not a folder at all, so the walk ends before it reaches the root folder Outlook draws.
+        // What GetDefaultFolder answers for the Inbox of a data file without one: a root without a name, whose parent
+        // is no folder.
         Assert.False(CorpusFolderVisibility.IsVisible(string.Empty, new string?[] { null }, Root));
         Assert.False(CorpusFolderVisibility.IsVisible(null, Array.Empty<string?>(), Root));
 
-        // A named folder hung off that invisible root - where the bystander's two "Inbox" subfolders
-        // were created - is no more visible for having a name.
+        // A folder with a name below that root is not visible either.
         Assert.False(CorpusFolderVisibility.IsVisible("Projects", new[] { "NONIPMROOT", null }, Root));
         Assert.False(CorpusFolderVisibility.IsVisible("Projects", new[] { "NONIPMROOT" }, Root));
     }

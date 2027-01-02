@@ -7,15 +7,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins, from the source, that the cross-store residue sweep AFTER the probes runs even when a probe
-/// throws - in <c>corpus-probe</c>, <c>corpus-build</c> and <c>corpus-reanchor</c> alike.
+/// After its probes the corpus tool looks in the other stores of the profile for items that a probe left there, also
+/// when a probe throws. A probe that failed is the one that leaves something behind, so the look may not be skipped
+/// then.
 /// <para>
-/// <b>Why.</b> On OAI-UNINDEXED, 2026-09-27, <c>corpus-probe</c>'s undated probe threw, and the sweep
-/// written after it as a plain statement never ran: the one check that a probe left nothing in
-/// another store was skipped on exactly the run that needed it. <c>corpus-build</c> and
-/// <c>corpus-reanchor</c> already had theirs in a <c>finally</c>; the probe verb now does too, and this
-/// test holds all three there. No pure test can reach it - the probes need a live Outlook - so it
-/// reads the source.
+/// The test reads the source, because the probes need a real Outlook.
 /// </para>
 /// </summary>
 public sealed class CorpusProbeSweepFinallyTests
@@ -43,9 +39,8 @@ public sealed class CorpusProbeSweepFinallyTests
     [Fact]
     public void TheSweepsBeforeTheProbes_AreNotInAFinally_TheControl()
     {
-        // The control: the scan tells the two apart. A sweep before the probes runs first, outside any
-        // try, so it is never the first statement of a finally - if the scan said it was, the test
-        // above would be proving nothing.
+        // The control: this look comes before the probes and outside any try. If the reader took it for the first
+        // statement of a finally, the test above would prove nothing.
         string source = Source();
         List<int> sites = Sites(source, BeforeCall);
         Assert.Equal(3, sites.Count);

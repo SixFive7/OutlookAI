@@ -8,18 +8,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the one write a bystander ever gets (Q138, Q219): the confirmed leftover's pin and selection - its EntryID
-/// AND its subject, both exactly - the gate that allows it only on the Exchange VM's test-account profile, only in
-/// its one bystander and only from Deleted Items, the purge's read-back verdict, the count tripwire accepting that
-/// one tagged departure and no other, and the sweep's pre-run count coming down by it. That no derived filter selects the
-/// one-off test is <c>LiveTierInventoryTests</c>' to pin. Nothing here touches an Outlook: the EntryIDs are made up.
+/// The purge of one confirmed item from Deleted Items: an item is chosen by its EntryID and its subject together,
+/// both exactly, and after the delete it has to read as gone. The count tripwire accepts that one tagged departure
+/// and no other, and the sweep's count from before the run comes down by it. Nothing here touches an Outlook: the
+/// EntryIDs are made up.
 /// </summary>
 public sealed class ConfirmedLeftoverTests
 {
     private const string Hub = "test-account@example.invalid";
     private const string Bystander = "bystander@example.invalid";
 
-    // Made-up 70-byte Exchange-shaped EntryIDs: flags, a provider id, the message type, then two halves.
+    // Made up, in the form of Exchange's 70-byte EntryIDs: flags, a provider id, the message type, then two halves.
     private const string Synthetic =
         "00000000AAAABBBBCCCCDDDDEEEEFFFF0000111107001111222233334444555566667777888800000000010A000011112222333344445555666677778888000000001234567800";
     private const string Other =
@@ -154,7 +153,7 @@ public sealed class ConfirmedLeftoverTests
         // After a delete: no row is the item, none carries its subject, and the folder lost exactly that one item.
         Assert.True(DeletedItemsPurge.ReadsGone(true, ConfirmedLeftoverOutcome.NotPresent, 0, 5, 4));
 
-        // Run 10's failure: the delete returned and a row with the subject stayed - not gone, whatever the count says.
+        // The delete returned and a row with the subject stayed: not gone, whatever the count says.
         Assert.False(DeletedItemsPurge.ReadsGone(true, ConfirmedLeftoverOutcome.NotPresent, 1, 5, 5));
         Assert.False(DeletedItemsPurge.ReadsGone(true, ConfirmedLeftoverOutcome.NotPresent, 1, 5, 4));
         Assert.False(DeletedItemsPurge.ReadsGone(true, ConfirmedLeftoverOutcome.Found, 0, 5, 4));
@@ -262,7 +261,7 @@ public sealed class ConfirmedLeftoverTests
         Assert.True(twice.Failed);
         Assert.Single(twice.Failures);
 
-        // A folder counted, not identified: a decrease fails as before, confirmation or not.
+        // A folder that was only counted: a decrease fails, confirmed or not.
         Dictionary<string, IReadOnlyDictionary<string, FolderCensus>> before = Census(Array.Empty<CensusItem>());
         Dictionary<string, IReadOnlyDictionary<string, FolderCensus>> after = Census(Array.Empty<CensusItem>());
         before[Bystander] = new Dictionary<string, FolderCensus>(StringComparer.Ordinal) { ["Sent Items"] = FolderCensus.CountOnly(1, CensusCountReason.AbovePerFolderLimit) };

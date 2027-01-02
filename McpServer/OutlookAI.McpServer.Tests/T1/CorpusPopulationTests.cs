@@ -14,23 +14,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the curated fixture POPULATIONS the corpus generator builds into a test guest's hub,
-/// bystander and identity stores (Q70, 2026-09-24) - and pins them against the live tests that
-/// read those stores rather than against a description of them.
+/// The made-up mailboxes (populations) that the corpus tool builds in a test guest's hub, bystander and identity
+/// stores, held against the live tests that read those stores.
 /// <para>
-/// <b>Why the demands are restated here.</b> Every one of the 21 hub tests, 15 corpus-content
-/// tests and 4 weak-on-a-VM tests the populations exist for makes an exact demand of its store:
-/// at most 99 searchable hub rows, a term in every subject of one folder and in no body, a
-/// conversation the newest item belongs to, an attachment of each kind the old kind filter
-/// dropped. A population that misses one does not fail at build time - it fails, or worse passes
-/// having proved nothing, in a live run on a guest, which is the most expensive place to find out.
-/// So each demand is checked here against the plan itself, with the SAME selection rules the live
-/// test uses - <see cref="HubCorpus.RankedCleanTerms"/> is called directly on a synthetic walk of
-/// the plan - and a change to the generator that breaks one fails CI instead.
+/// Those tests ask something exact of their store: fewer than 100 hits in a search of the hub, a word that is in
+/// every subject of one folder and in no body, a conversation that holds the newest mail, an attachment of each kind.
+/// A mailbox that misses one is built all the same, and then a live test fails on it, or passes and proves nothing.
+/// So each demand is checked here on the plan, and where it can be by the live test's own rule:
+/// <see cref="HubCorpus.RankedCleanTerms"/> runs on a walk made from the plan.
 /// </para>
 /// <para>
-/// Pure: no Outlook, no mailbox, no guest. The populations' COM half is guest-only and is listed
-/// in the report the work behind this class produced.
+/// What Outlook does with the writes is not covered.
 /// </para>
 /// </summary>
 public sealed class CorpusPopulationTests
@@ -42,15 +36,14 @@ public sealed class CorpusPopulationTests
     private const string IdentityStore = "identity@vm.invalid";
 
     /// <summary>
-    /// The live search tool's top-100 ceiling on hub hits (Phase7...Search_TopOne_OnHubStore wants
-    /// 2..99), minus room for the tagged drafts other tests leave in the hub while a run is going.
+    /// The live test Search_TopOne_OnHubStore wants 2 to 99 hits in the hub. This leaves room for the drafts that
+    /// other tests keep there during a run.
     /// </summary>
     private const int HubSearchRowCeiling = 80;
 
     /// <param name="undated">
-    /// Switch the population's UNDATED items on - off by default since 2026-10-03 (Q98 (a),
-    /// <see cref="CorpusPlanOptions.IncludeUndatedItems"/>). Every test about those items asks for
-    /// them, so the machinery they test stays pinned for the day they come back.
+    /// Adds all three undated kinds without a planned date (<see cref="CorpusPlanOptions.IncludeUndatedItems"/>). No
+    /// switch of the command line asks for them: only these tests do.
     /// </param>
     /// <param name="contacts">
     /// The indexed guest's undated CONTACTS (Q98 (f), <see cref="CorpusPlanOptions.IncludeUndatedContacts"/>).
@@ -80,9 +73,8 @@ public sealed class CorpusPopulationTests
     private static string Body(CorpusPlan plan, int ordinal) => plan.BuildBody(plan.Describe(ordinal));
 
     /// <summary>
-    /// What <c>OutlookComSession.WalkStoreMailItems</c> would return for the built store: every MAIL
-    /// item (OlObjectClass 43) - the dated mail; since population version 2 there are no undated
-    /// drafts - and none of the appointments, contacts and tasks, which are other classes.
+    /// What <c>OutlookComSession.WalkStoreMailItems</c> would return for the built store: the mail (OlObjectClass
+    /// 43), and none of the appointments, contacts and tasks.
     /// </summary>
     private static List<ComWalkedItem> MailWalk(CorpusPlan plan)
         => Ordinals(plan)
@@ -100,8 +92,8 @@ public sealed class CorpusPopulationTests
             }).ToList();
 
     /// <summary>
-    /// The ground truth the completeness oracle and <c>LivePhase3Fixture.TestHubCorpus</c> derive
-    /// terms from: the mail walk with ReceivedTime - every item of it, now that no draft is planned.
+    /// What the completeness oracle and <c>LivePhase3Fixture.TestHubCorpus</c> take their terms from: the mail of the
+    /// walk that has a ReceivedTime, which is all of it.
     /// </summary>
     private static List<ComWalkedItem> Walk(CorpusPlan plan)
         => MailWalk(plan).Where(i => i.ReceivedTime.HasValue).ToList();
@@ -109,7 +101,7 @@ public sealed class CorpusPopulationTests
     /// <summary>The ordinals of the dated items - everything <see cref="CorpusPlan.Enrich"/> answers for.</summary>
     private static IEnumerable<int> Dated(CorpusPlan plan) => Ordinals(plan).Where(o => !plan.Describe(o).IsUndated);
 
-    /// <summary>The ordinals of the UNDATED items.</summary>
+    /// <summary>The ordinals of the undated items.</summary>
     private static IEnumerable<int> Undated(CorpusPlan plan) => Ordinals(plan).Where(o => plan.Describe(o).IsUndated);
 
     private static IEnumerable<string> Tokens(string text, int min = 4, int max = int.MaxValue)
@@ -117,13 +109,13 @@ public sealed class CorpusPopulationTests
             .Select(m => m.Value.ToLowerInvariant())
             .Where(t => t.Length >= min && t.Length <= max);
 
-    // ================================================================ the default is untouched
+    // ================================================================ the measurement corpus has no population
 
     [Fact]
     public void TheMeasurementCorpusShapeKey_IsExactlyTheOneTestbedJsonRecords()
     {
-        // The corpus every published measurement rests on is reproduced by four parameters and the
-        // default shape. Adding populations must not move a single byte of that shape's key.
+        // The measurement corpus is made again from the values in testbed.json. With another key the tool refuses the
+        // manifest of a corpus that is already built.
         string path = Path.Combine(RepoPaths.RepoRoot(), "Testbed", "testbed.json");
         JsonObject corpus = JsonNode.Parse(File.ReadAllText(path))!["corpus"]!.AsObject();
         var options = new CorpusPlanOptions(
@@ -171,43 +163,34 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheHubPopulation_ContentDigestIsPinned()
     {
-        // The whole population - subjects, bodies, dates, folders, read state, senders, recipients,
-        // every attachment byte and every conversation index - rendered canonically and hashed. A
-        // change here is a change to what a rebuild produces from the same seed: bump
-        // CorpusPopulation.Version with it, so an old manifest is refused rather than extended.
-        // This is the hub as it is BUILT since 2026-10-03 (Q98 (a)): its fifty-six dated items.
+        // Everything that a rebuild from the same seed gives: subjects, bodies, dates, folders, read state, senders,
+        // recipients, attachments and conversation indexes. A change here needs a new CorpusPopulation.Version, so
+        // that an old manifest is refused and not continued.
         Assert.Equal(PinnedHubDigest, Sha256(Render(Hub())));
     }
 
-    /// <summary>
-    /// Recorded 2026-10-03 from population format version 2 with its undated items switched OFF (Q98 (a),
-    /// <see cref="CorpusPlanOptions.IncludeUndatedItems"/>): ordinals 1-56, the dated items alone.
-    /// </summary>
+    /// <summary>The hub as it is built, population version 2: its fifty-six dated items, ordinals 1 to 56.</summary>
     private const string PinnedHubDigest = "F53EEF8213C6B98AE1BD8DE5F649AC3854C9DE7BE0E4102FDC98D30911771F9D";
 
     [Fact]
     public void TheHubPopulationWithItsUndatedItems_IsStillVersionTwo_Unchanged()
     {
-        // The switch moves nothing when it is ON: the population with its undated items is byte for
-        // byte the one version 2 was pinned at, so the day they come back they come back as they were.
+        // The hub with all three undated kinds. The all-kinds population has the same items at the same ordinals, and
+        // there an appointment and a task get a date as well.
         Assert.Equal(PinnedHubDigestWithUndatedItems, Sha256(Render(Hub(undated: true))));
     }
 
     /// <summary>
-    /// Recorded 2026-09-24 from population format version 2 - version 1 plus twelve undated items: four
-    /// appointments, four contacts and four tasks, ordinals 57-68. (A first cut of version 2 carried three
-    /// unsent drafts among them, digest 522DFD26...E668A8; it was never built, and the drafts went the same
-    /// day - see <see cref="CorpusItemKind"/>.) Version 1's was
-    /// D9B4032E9EF1C84264834E29C52E23921E9F1EB33548F057655D5ED70A972EC0; the fifty-six dated items are
-    /// unchanged, which <see cref="TheDatedHubItems_AreExactlyVersionOnes"/> holds.
+    /// The dated items of <see cref="PinnedHubDigest"/>, then four appointments, four contacts and four tasks,
+    /// ordinals 57 to 68.
     /// </summary>
     private const string PinnedHubDigestWithUndatedItems = "A791C745CBF20C5505001E086E20003AB518790354D693F21E486FE670874D24";
 
     [Fact]
     public void ByDefault_NoPopulationCarriesAnUndatedItem_AndEachIsAPrefixOfTheOneThatDoes()
     {
-        // THE SWITCH, and its decision: off since 2026-10-03 (Q98 (a)) - in a PST every undated kind is
-        // dated, and Outlook will not remove the date (Docs/live-tier-on-the-vm.md section 3b).
+        // Off by default: in a data file Outlook gives an item of each of these kinds a delivery time and refuses to
+        // remove it.
         Assert.False(new CorpusPlanOptions("x", 1, Anchor).IncludeUndatedItems);
 
         foreach ((CorpusPlan built, CorpusPlan full, int dated, int undated) in new[]
@@ -225,9 +208,8 @@ public sealed class CorpusPopulationTests
             Assert.Empty(built.Population.UndatedFolderIds);
             Assert.Equal(undated, Undated(full).Count());
 
-            // A PREFIX: the undated items are the last ordinals, and every item before them is the same
-            // item either way - which is why the shape key does not change with the switch, and why a
-            // population built without them can be torn down by a tool that has it on.
+            // The undated items come last and every item before them is the same. So the switch is not in the shape
+            // key, and a tool with the switch on can tear down a population that was built without them.
             Assert.Equal(full.Options.ShapeKey, built.Options.ShapeKey);
             Assert.Equal(Enumerable.Range(1, dated), Dated(full));
             foreach (int o in Ordinals(built))
@@ -238,14 +220,13 @@ public sealed class CorpusPopulationTests
             }
         }
 
-        // The control: the undated probe has nothing to probe, and says so - a build is not refused for
-        // undated kinds it does not carry.
+        // The control: with no undated kind there is nothing to probe, and the build is not refused for it.
         (bool proceed, string message) = CorpusUndatedFidelity.Decide(Hub().Population!.UndatedKinds, Array.Empty<CorpusUndatedProbe>());
         Assert.True(proceed, message);
         Assert.Contains("carries no undated item", message, StringComparison.Ordinal);
 
-        // And the command line has no way to turn them on: what corpus-probe, corpus-build and
-        // Reset-HubPopulation.ps1 plan is the hub of 56 and the bystander of 300.
+        // No switch of the command line turns them on: what the tool plans here is a hub of 56 and a bystander of
+        // 300.
         foreach ((string population, string store, int items) in new[] { ("hub", HubStore, 56), ("bystander", BystanderStore, 300), ("identity", IdentityStore, 8) })
         {
             CorpusOptions cli = CorpusOptions.Parse(new[] { "--population", population, "--store", store, "--corpus-id", population + "-x", "--seed", "1", "--anchor", "2026-10-03T08:00:00Z" });
@@ -257,8 +238,8 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheDatedHubItems_AreExactlyVersionOnes()
     {
-        // Adding the undated items must not have moved a single dated one: version 1's digest, taken
-        // over the same fields version 1 rendered, is reproduced by the first fifty-six ordinals.
+        // The digest of version 1, which had no undated items, over the fields it rendered: the dated items are the
+        // same in both versions.
         CorpusPlan hub = Hub();
         var sb = new StringBuilder();
         foreach (int o in Dated(hub))
@@ -481,15 +462,14 @@ public sealed class CorpusPopulationTests
         Assert.Contains("  undated               : 12", sheet, StringComparison.Ordinal);
     }
 
-    // ================================================================ all three kinds, the indexed guest's way (D62 (b))
+    // ================================================================ all three kinds, dated as the index needs it
 
     [Fact]
     public void TheAllKindsPopulation_IsVersion2sFullSet_AtItsOrdinals_AndOnlyTheAppointmentsAndTasksGainADate()
     {
-        // The maintainer's answer to D62, 2026-10-03: (b), all three kinds. Version 2's full set comes back on the
-        // indexed guest at its own ordinals and counts - four of each in the hub, fourteen of each in the bystander -
-        // and every item is the one the full set describes, except that an appointment and a task now carry a
-        // PLANNED delivery time. The contacts stay as the index leaves them: undated.
+        // The full undated set at its own ordinals: four of each kind in the hub, fourteen in the bystander. Only an
+        // appointment and a task differ, by a planned delivery time. In a data file the Windows index gives those two
+        // the time of their creation as received date, and gives a contact none (measured on the indexed guest).
         foreach ((CorpusPlan built, CorpusPlan full, CorpusPlan allKinds, int dated, int perKind) in new[]
         {
             (Hub(), Hub(undated: true), AllKindsHub(), 56, 4),
@@ -513,7 +493,8 @@ public sealed class CorpusPopulationTests
                 Assert.Equal(want == null, got == null);
                 if (want != null)
                 {
-                    // The same appointment at the same hour, the same contact under the same name - only the date.
+                    // The same appointment at the same hour, the same contact under the same name: only the date is
+                    // added.
                     Assert.Equal(want, got! with { DeliveryUtc = null });
                     Assert.Null(want.DeliveryUtc);
                     bool dates = got.Kind is CorpusItemKind.Appointment or CorpusItemKind.Task;
@@ -526,12 +507,13 @@ public sealed class CorpusPopulationTests
                 }
             }
 
-            // The dated items are the default's, so the hub's newest - the frontier's - is untouched.
+            // The dated items are those of the default, so the hub's newest mail is the same.
             Assert.Equal(
                 built.Report(1, built.FixedItemCount!.Value).NewestReceivedUtc,
                 allKinds.Report(1, allKinds.FixedItemCount!.Value).NewestReceivedUtc);
 
-            // IN THE SHAPE KEY: the appointments and tasks carry a date neither other undated option gives them.
+            // In the shape key, because the appointments and tasks have a date that the full undated set does not
+            // give them.
             Assert.Equal(built.Options.ShapeKey + CorpusPlanOptions.AllKindsShapeKeyMarker, allKinds.Options.ShapeKey);
             Assert.True(CorpusPlanOptions.ShapeKeyCarriesAllKinds(allKinds.Options.ShapeKey));
             Assert.False(CorpusPlanOptions.ShapeKeyCarriesUndatedContacts(allKinds.Options.ShapeKey));
@@ -543,10 +525,9 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheAllKindsDates_AreOlderThanEveryDatedItem_DistinctAndFixedByTheAnchor()
     {
-        // D126 (decided on the maintainer's behalf, 2026-10-03): one day beyond the oldest dated item the population
-        // can hold, one hour further back per ordinal. So under DateReceived DESC every appointment and task sorts
-        // after ALL the population's mail - never the frontier, never a "most recent" hit - and where it sorts is
-        // the plan's, not the build clock's.
+        // One day older than the oldest dated item the population can hold, and one hour more per ordinal. So with
+        // the newest first every appointment and task sorts after all the mail, is never the newest or a recent hit,
+        // and its place comes from the plan and not from the time of the build.
         foreach ((CorpusPlan plan, long oldestDays) in new[] { (AllKindsHub(), 60L), (AllKindsBystander(), 730L) })
         {
             CorpusPopulation population = plan.Population!;
@@ -559,7 +540,7 @@ public sealed class CorpusPopulationTests
             Assert.Equal(planned.Count, planned.Distinct().Count());
             Assert.All(planned, d => Assert.Equal(DateTimeKind.Utc, d.Kind));
 
-            // Fixed by the anchor: another anchor moves every one of them by exactly the same amount.
+            // Another anchor moves every one of them by the same amount.
             CorpusPlan later = new(plan.Options with { AnchorUtc = Anchor.AddDays(3) });
             foreach (int o in Undated(plan).Where(o => population.PlannedDeliveryUtc(o) != null))
             {
@@ -567,9 +548,9 @@ public sealed class CorpusPopulationTests
             }
         }
 
-        // Which store the widened-search test can contest (T2/OrderKeyContest, D74): the bystander's fourteen undated
-        // contacts clear the twelve it needs; the hub's four do not - its search must stay under 100 hits, and the
-        // hub is where the frontier and the "most recent" reads look, so its non-mail rows stay twelve in all.
+        // The test of the widened search needs twelve undated rows in its store (T2/OrderKeyContest). The bystander's
+        // fourteen contacts are enough, and the hub's four are not. The hub gets no more of them, because a search of
+        // it has to stay under 100 hits.
         Assert.Equal(14, Undated(AllKindsBystander()).Count(o => AllKindsBystander().Describe(o).Kind == CorpusItemKind.Contact));
         Assert.NotNull(OrderKeyContest.Size(14));
         Assert.Null(OrderKeyContest.Size(4));
@@ -614,8 +595,8 @@ public sealed class CorpusPopulationTests
         Assert.Contains("took the delivery time written to them", message, StringComparison.Ordinal);
         Assert.Contains("plannedDelivery=" + CorpusManifest.FormatUtc(written), CorpusUndatedFidelity.Line(measured[0]), StringComparison.Ordinal);
 
-        // A write Outlook refused, a read-back of another instant, or none at all: the build would not date the item
-        // where the plan puts it, so it is refused before a single item is made.
+        // After a write that Outlook refused, or a date that reads back otherwise or not at all, the build could not
+        // date the item as planned. So it is refused before an item is made.
         foreach ((Func<CorpusUndatedProbe, CorpusUndatedProbe> spoil, string why) in new (Func<CorpusUndatedProbe, CorpusUndatedProbe>, string)[]
         {
             (p => p with { DeliveryWriteRefused = "UnauthorizedAccessException: does not support this operation" }, "Outlook refused the write"),
@@ -659,7 +640,7 @@ public sealed class CorpusPopulationTests
         Assert.Contains("8 appointment(s) and task(s) carry their planned delivery time", message, StringComparison.Ordinal);
         Assert.Contains("the 4 contact(s)", message, StringComparison.Ordinal);
 
-        // A task dated at its creation instead - the build clock - is a fault, not a note.
+        // A task that carries the time of its creation is a fault, not a note.
         int task = Undated(hub).Last();
         Assert.Equal(CorpusItemKind.Task, hub.Describe(task).Kind);
         seen[task - 1] = seen[task - 1] with { DeliveryUtc = Anchor.AddSeconds(45) };
@@ -691,8 +672,8 @@ public sealed class CorpusPopulationTests
             + "the plan, 8 of them at their planned instant in the index)", message, StringComparison.Ordinal);
         Assert.Equal(Anchor.AddMinutes(-1), all.NewestIndexedUtc);
 
-        // An appointment the index dates at its creation - the premise D62 (b) rests on, broken - is NOT ready:
-        // every wait ends in a refusal rather than a run on a hub whose order is not the plan's.
+        // An appointment that the index dates at its creation is not ready. The wait then ends in a refusal, and not
+        // in a run on a hub with another order than the plan's.
         List<CorpusIndexedRow> rows = AsPlanned();
         int appointment = Undated(hub).First();
         Assert.Equal(CorpusItemKind.Appointment, hub.Describe(appointment).Kind);
@@ -828,29 +809,28 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void AnOwnerWhoseNameIsAnAddress_IsAddedAsTheBareAddress_AndEveryoneElseByNameAndAddress()
     {
-        // OAI-UNINDEXED, 2026-09-24: Outlook's resolver refused "tier@vm.invalid <tier@vm.invalid>", and
-        // every RECEIVED item of three populations carried one unresolved, address-less To row. The
-        // CONTROL is the sent items' "Kester Wren <kester.wren@margie.invalid>", which resolved.
+        // Outlook does not resolve "tier@vm.invalid <tier@vm.invalid>": the recipient stays without an address. It
+        // does resolve the control, "Kester Wren <kester.wren@margie.invalid>".
         CorpusMailboxOwner owner = CorpusMailboxOwner.ForStore(HubStore);
         Assert.Equal(HubStore, new CorpusCorrespondent(owner.Name, owner.Address).ToRecipientSpec());
         Assert.Equal("Kester Wren <kester.wren@margie.invalid>",
             new CorpusCorrespondent("Kester Wren", "kester.wren@margie.invalid").ToRecipientSpec());
 
-        // Case-blind, and any name the resolver could read as an address part is dropped too.
+        // Upper and lower case count as the same, and a name that could be read as a part of an address is left out.
         Assert.Equal("tier@vm.invalid", new CorpusCorrespondent("TIER@VM.INVALID", "tier@vm.invalid").ToRecipientSpec());
         Assert.Equal("x@vm.invalid", new CorpusCorrespondent("someone@else.invalid", "x@vm.invalid").ToRecipientSpec());
         Assert.Equal("x@vm.invalid", new CorpusCorrespondent("A <b>", "x@vm.invalid").ToRecipientSpec());
 
-        // The header form is untouched: attachments and the plan's own rendering still carry Name <address>.
+        // In a header, for attachments and the plan's own text, the form stays Name <address>.
         Assert.Equal(HubStore + " <" + HubStore + ">", new CorpusCorrespondent(owner.Name, owner.Address).ToAddressSpec());
 
-        // Every correspondent a population writes keeps its display name on the row.
+        // A correspondent keeps its display name in the recipient row.
         foreach (CorpusCorrespondent c in CorpusPopulation.Correspondents.Append(CorpusPopulation.NoticeSender))
         {
             Assert.Equal(c.ToAddressSpec(), c.ToRecipientSpec());
         }
 
-        // And a hub item addressed to its owner is exactly the case: the owner is a To row of every received item.
+        // The owner is in the To line of received mail in the hub, so this is no rare case.
         CorpusPlan hub = Hub();
         Assert.Contains(Dated(hub), o => hub.Enrich(o)!.Recipients.Any(r =>
             r.Kind == CorpusRecipientKind.To && string.Equals(r.Person.Address, HubStore, StringComparison.Ordinal)
@@ -875,10 +855,9 @@ public sealed class CorpusPopulationTests
     [InlineData(CorpusPopulationKind.Identity, IdentityStore)]
     public void EveryReceivedItemIsAddressedToTheOwner_AndEverySentItemIsFromThem(CorpusPopulationKind kind, string store)
     {
-        // What makes a small store findable at all: IndexSearchService.TryDiscoverStoreScopeByAddress
-        // looks for mail whose recipient address or sender contains the store's name, and
-        // MailService does the same for any store named as an address. The 2000-row sample that
-        // finds big stores misses small ones.
+        // How a small store is found at all: IndexSearchService.TryDiscoverStoreScopeByAddress looks for mail whose
+        // recipient address or sender contains the store's name. The sample of rows that finds large stores misses
+        // small ones.
         CorpusPlan plan = Plan(kind, store);
         int received = 0;
         int sent = 0;
@@ -911,13 +890,12 @@ public sealed class CorpusPopulationTests
         int items = hub.FixedItemCount!.Value;
         int attachments = Dated(hub).Sum(o => hub.Enrich(o)!.Attachments.Count);
 
-        // Phase7...Search_TopOne_OnHubStore: 2..99 search rows (messages AND attachment rows), with
-        // room left for the drafts other tests leave in the hub mid-run. EVERY item counts, the
-        // undated ones included: since gap B3 a store-scoped search admits every item class, so an
-        // appointment is a search hit exactly as a mail is.
+        // Search_TopOne_OnHubStore wants 2 to 99 hits, mails and attachments together, with room for the drafts that
+        // other tests keep in the hub during a run. Every item counts, because a search of a store returns items of
+        // every class.
         Assert.InRange(items + attachments, 2, HubSearchRowCeiling);
 
-        // Room below one page of 100 for the drafts other tests leave in the hub mid-run.
+        // Below one page of 100, with the same room.
         Assert.InRange(items, 5, 100 - 20);
     }
 
@@ -930,9 +908,8 @@ public sealed class CorpusPopulationTests
         Assert.True(ranked.Count >= 3, $"only {ranked.Count} clean terms");
         Assert.Contains(walk, i => HubCorpus.WordRegex(ranked[^1]).IsMatch(HubCorpus.TextOf(i)));
 
-        // No undated item is MAIL any more (population version 2 dropped the drafts), so the COM walk
-        // and its ReceivedTime-filtered ground truth are the same set: the appointments, contacts and
-        // tasks are other classes and never reach the walk at all.
+        // Every mail has a ReceivedTime, so the walk and what the oracle compares with are the same set.
+        // Appointments, contacts and tasks are other classes and never reach the walk.
         List<ComWalkedItem> mail = MailWalk(Hub());
         Assert.Equal(0, mail.Count(i => i.ReceivedTime == null));
         Assert.Equal(mail.Count, walk.Count);
@@ -942,10 +919,9 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void SubjectWordsNeverOccurInABody_AndBodyWordsNeverInASubject()
     {
-        // LiveSearchInTests.AllTiers_SubjectOnlyAndBodyOnlyTerms and LiveSweepScopeTests' two-term
-        // probe both need a word that is in one field and - as a SUBSTRING, which is stricter than
-        // the word breaker - nowhere in the other. Held for the whole vocabulary, not just "some" -
-        // and over the populations WITH their undated items, which add to what is checked.
+        // LiveSearchInTests.AllTiers_SubjectOnlyAndBodyOnlyTerms and the probe of two terms in LiveSweepScopeTests
+        // need a word that is in one field and nowhere in the other, also not as a part of a word. Checked for the
+        // whole vocabulary, and with the undated items, which add words to it.
         foreach (CorpusPlan plan in new[] { Hub(undated: true), Bystander(undated: true), Identity() })
         {
             List<string> subjects = Ordinals(plan).Select(o => plan.Describe(o).Subject.ToLowerInvariant()).ToList();
@@ -976,12 +952,10 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheUndatedVocabulary_AndEverythingADatedItemCarries_NeverMeet()
     {
-        // The live tests that derive terms from the hub's MAIL - the oracle and the subject/body
-        // separation - compare against ground truth drawn from received
-        // mail only. An undated row carrying one of those terms would be a hit that ground truth
-        // cannot contain; a dated item carrying an undated word would be the reverse. So the two
-        // vocabularies are disjoint as SUBSTRINGS, in both directions, against every text a dated
-        // item carries - subject, body, attachment text and names, and every address and name.
+        // The live tests that take terms from the hub's mail compare with received mail alone. An undated item with
+        // such a term would be a hit that they do not expect. So neither vocabulary has a word of the other, also not
+        // as a part of a word, in any text that a dated item carries: subject, body, attachments and their names,
+        // people and addresses.
         foreach (CorpusPlan plan in new[] { Hub(undated: true), Bystander(undated: true), Identity() })
         {
             var datedText = new StringBuilder();
@@ -1007,9 +981,9 @@ public sealed class CorpusPopulationTests
                 Assert.DoesNotContain(word, dated, StringComparison.Ordinal);
             }
 
-            // ...and no dated term of four letters or more - what every term picker extracts - is in
-            // an undated item's text, the corpus tags aside: those are in every subject by design,
-            // and every picker that meets them in an undated row excludes that row by class or by date.
+            // Nor has an undated item a word of four letters or more from a dated one, which is what every test picks
+            // its terms from. Only the words of the corpus tag are in every subject. A test that meets those in an
+            // undated item leaves the item out by its class or its date.
             var tagTokens = new HashSet<string>(
                 Tokens(CorpusPlan.SubjectTag + CorpusPlan.CorpusTagOpen + plan.Options.CorpusId), StringComparer.Ordinal);
             var datedTokens = new HashSet<string>(Tokens(dated), StringComparer.Ordinal);
@@ -1027,12 +1001,8 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheUndatedItems_AreFourOfEachKindInTheHub_FourteenOfEachInTheBystander_NoneForIdentity()
     {
-        // LiveOrderKeyCollationTests measure where a row with NO received date sorts. The hub carries
-        // every undated kind a population can build - appointments, contacts and tasks, classes that
-        // have no received date at all - and the bystander carries the VOLUME: WidenedSearch's
-        // order-key refetch can only be told apart from its absence when more undated rows sort ahead
-        // of a TOP 25 cut than its over-fetch to TOP 60 leaves room for, and the hub's search must
-        // stay under 100 hits. With the switch ON - off since 2026-10-03 (Q98 (a)).
+        // LiveOrderKeyCollationTests measure where a row without a received date sorts. The hub has every undated
+        // kind, and the bystander has the number that takes, because a search of the hub has to stay under 100 hits.
         CorpusPlan hub = Hub(undated: true);
         Assert.Equal(new[] { CorpusItemKind.Appointment, CorpusItemKind.Contact, CorpusItemKind.Task }, CorpusItemKinds.Undated);
         Assert.Equal(CorpusItemKinds.Undated, hub.Population!.UndatedKinds);
@@ -1047,14 +1017,12 @@ public sealed class CorpusPopulationTests
         Assert.Equal(CorpusItemKinds.Undated, bystander.Population!.UndatedKinds);
         Assert.Equal(42, Undated(bystander).Count());
 
-        // No margin over a fixed TOP 25 any more (D74, 2026-10-03): the widened-search test SIZES its search from
-        // the undated rows it counts (T2/OrderKeyContest), and a store is contested once it holds twelve - which
-        // every undated set the bystander can carry clears: forty-two here, fourteen contacts where only the
-        // contacts are undated (the all-kinds population, below).
+        // The test of the widened search sizes its search by the undated rows it counts, and needs twelve
+        // (T2/OrderKeyContest).
         Assert.NotNull(OrderKeyContest.Size(Undated(bystander).Count()));
 
-        // No undated item is MAIL: an unsent mail item's first save is filed in the profile's DEFAULT
-        // store's Drafts (OAI-UNINDEXED, 2026-09-24), and a population is never built in the default store.
+        // None of them is mail. Outlook files a new unsent mail in the Drafts of the profile's default store at its
+        // first save, and a population is never built in the default store.
         foreach (CorpusPlan plan in new[] { hub, bystander })
         {
             Assert.DoesNotContain(Undated(plan), o => plan.Describe(o).Kind == CorpusItemKind.Mail);
@@ -1086,7 +1054,7 @@ public sealed class CorpusPopulationTests
             Assert.Equal(spec.Kind, detail.Kind);
             if (spec.Kind == CorpusItemKind.Appointment)
             {
-                // In the past relative to the anchor, so a reminder could never be due - and there is none.
+                // In the past as seen from the anchor, so that no reminder can be due.
                 Assert.True(detail.AppointmentStartUtc < Anchor, $"ordinal {o} starts at {detail.AppointmentStartUtc:O}");
                 Assert.Contains(detail.AppointmentMinutes, new int?[] { 30, 60 });
                 Assert.Equal(0, detail.AppointmentStartUtc!.Value.Minute);
@@ -1097,8 +1065,8 @@ public sealed class CorpusPopulationTests
                 Assert.Null(detail.AppointmentMinutes);
             }
 
-            // A contact's name carries the subject, tags and all, so whichever of its fields Outlook
-            // derives PR_SUBJECT from, the two-key rule can still find and delete it.
+            // A contact's name carries the whole subject with its tags. So from whichever field Outlook makes the
+            // contact's subject, a teardown can still find and delete it.
             Assert.Equal(spec.Kind == CorpusItemKind.Contact ? spec.Subject : null, detail.ContactFullName);
         }
 
@@ -1112,8 +1080,8 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void EveryHubItemOffersTheCrossColumnSplitTheSweepScopeTestLooksFor()
     {
-        // LiveSweepScopeTests.SelectCrossColumnProbe: a hub item with a UNIQUE subject, a 5-20 letter
-        // subject token absent from its own body, and a body token absent from its own subject.
+        // LiveSweepScopeTests.SelectCrossColumnProbe looks for an item with a subject that no other has, a word of 5
+        // to 20 letters in it that is not in its own body, and a word in its body that is not in its own subject.
         CorpusPlan hub = Hub();
         List<string> subjects = Ordinals(hub).Select(o => hub.Describe(o).Subject).ToList();
         Assert.Equal(subjects.Count, subjects.Distinct(StringComparer.Ordinal).Count());
@@ -1129,11 +1097,9 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void NothingOutsideAnItemsOwnPlainText_CarriesATermTheOracleCouldPick()
     {
-        // The completeness oracle derives its terms from subjects and bodies, and TOLERATES only a
-        // bounded number of index matches on an item whose plain text lacks the term (attachment
-        // text, address fields, file names - System.Search.Contents reads all of them). So no
-        // subject or body token of the hub may appear in an item's attachments, file names or
-        // addresses unless that item's own subject or body carries it too.
+        // The completeness oracle takes its terms from subjects and bodies, and allows only a few hits on an item
+        // that has the term in neither, because the index also reads attachments, file names and addresses. So a word
+        // of the hub's subjects and bodies is in those fields of an item only when that item's own text has it too.
         CorpusPlan hub = Hub();
         var plainTokens = new HashSet<string>(
             Dated(hub).SelectMany(o => Tokens(hub.Describe(o).Subject + "\n" + Body(hub, o))), StringComparer.Ordinal);
@@ -1181,21 +1147,21 @@ public sealed class CorpusPopulationTests
         {
             CorpusItemEnrichment e = hub.Enrich(o)!;
 
-            // Every member is found by the term in its SUBJECT - as a clean word...
+            // Every member is found by the term in its subject, as a whole word.
             Assert.Matches(HubCorpus.WordRegex(probe.SubjectTerm), hub.Describe(o).Subject);
 
-            // ...and never in its body, not even as the stem the prefix test searches for.
+            // It is never in the body, also not as the half word that test searches for.
             string body = Body(hub, o).ToLowerInvariant();
             Assert.DoesNotContain(probe.SubjectTerm, body, StringComparison.Ordinal);
             Assert.DoesNotContain(Tokens(body, 1), t => t.StartsWith(stem, StringComparison.Ordinal));
 
-            // The expectation is derived by SENDER: every member, and nothing else in the folder,
-            // comes from the one sender whose name and address carry the fragment as a word.
+            // The tests know what to expect by the sender: every member, and nothing else in the folder, comes from
+            // the one sender whose name and address carry the fragment as a word.
             Assert.Equal(CorpusPopulation.NoticeSender, e.Sender);
             Assert.Contains(probe.SenderFragment, Tokens(e.Sender.Name, 1));
             Assert.StartsWith(probe.SenderFragment + "@", e.Sender.Address, StringComparison.Ordinal);
 
-            // Attachment rows would enter both counts through a different door; there are none.
+            // Rows of attachments would be counted as well. There are none.
             Assert.Empty(e.Attachments);
         }
 
@@ -1211,9 +1177,9 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheProbeTerm_HitsBodiesAndOneTextAttachmentWhoseParentCarriesItToo()
     {
-        // probeTerm on a guest names this word: LiveMailServiceTests.AttachmentHit_ReadParent_SaveToScratch
-        // needs an ATTACHMENT hit for it, and the oracle guard above needs that attachment's parent to
-        // carry it in plain text as well.
+        // A guest's probeTerm names this word. LiveMailServiceTests.AttachmentHit_ReadParent_SaveToScratch needs an
+        // attachment that carries it, and the check for the oracle above needs it in the text of that attachment's
+        // mail too.
         CorpusPlan hub = Hub();
         Assert.Contains(CorpusPopulation.ProbeTerm, CorpusPopulation.BodyVocabulary);
         int carriers = 0;
@@ -1232,9 +1198,8 @@ public sealed class CorpusPopulationTests
         Assert.Equal(1, carriers);
         Assert.Contains(Ordinals(hub), o => Body(hub, o).Contains(CorpusPopulation.ProbeTerm, StringComparison.Ordinal));
 
-        // Never in an undated item: QuerySetLatency and the MCP-shaped probe search it across stores,
-        // and the attachment-hit tests read the parent of the hit it produces. (Asked of the hub WITH its
-        // undated items, which the hub as built does not carry - Q98 (a).)
+        // Never in an undated item: other tests search for it in every store, and read the mail of the attachment
+        // they find. Asked of the hub with its undated items, because the hub as it is built has none.
         CorpusPlan full = Hub(undated: true);
         Assert.NotEmpty(Undated(full));
         Assert.DoesNotContain(Undated(full), o => (full.Describe(o).Subject + Body(full, o)).Contains(CorpusPopulation.ProbeTerm, StringComparison.OrdinalIgnoreCase));
@@ -1243,9 +1208,9 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheHubCarriesEveryAttachmentKindTheOldKindFilterDropped_AndAMultiAttachmentMail()
     {
-        // LiveAttachmentKindRecallTests (recovered kinds must exist; one previously-dropped extension
-        // must come back from search) and LiveIndexSearchTests.FilterShapes (has-attachments in the
-        // FIRST indexed store, which is the hub).
+        // LiveAttachmentKindRecallTests need each of these kinds, and
+        // LiveIndexSearchTests.FilterShapes_ReadAndAttachmentFlags_WorkUnder2s needs a mail with attachments in the
+        // first indexed store, which is the hub.
         CorpusPlan hub = Hub();
         string[] previouslyDropped = { ".png", ".ics", ".eml" };
         List<CorpusAttachment> all = Dated(hub).SelectMany(o => hub.Enrich(o)!.Attachments).ToList();
@@ -1275,10 +1240,9 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheNewestHubItemIsOneMinuteBeforeTheAnchor_AndBelongsToAConversation()
     {
-        // LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier can only catch a local-time
-        // misreading of the frontier when the frontier is younger than the machine's UTC offset;
-        // a hub rebuilt against the moment a run starts puts it one minute old. And
-        // LiveMailServiceTests.Thread picks the most recent hit with a conversation id.
+        // LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier can see that a date was read as local time only
+        // while the newest mail is younger than the machine's offset from UTC.
+        // LiveMailServiceTests.Thread_IndexPath_AndComFallback picks the newest hit that has a conversation.
         CorpusPlan hub = Hub();
         int newest = Ordinals(hub).OrderByDescending(o => hub.Describe(o).ReceivedUtc).First();
         Assert.Equal(Anchor.AddMinutes(-1), hub.Describe(newest).ReceivedUtc);
@@ -1343,11 +1307,9 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheBystanderIsAFewHundredItems_EveryFolderInsideTheCensusIdentityBudget()
     {
-        // The census identity budget is 5,000 items per folder and 25,000 per store (500 and 3,000
-        // until QUESTIONS.md's Q9 (b), 2026-12-21): inside it a store is walked item by item, outside
-        // it only counted. The bystander is the one store the guard can DECIDE on, so it must be
-        // walked (Docs/live-tier-on-the-vm.md section 1.3), and at a few hundred items it is well
-        // inside both - which the 500 below holds it to, as it did when 500 was the limit.
+        // The guard against lost mail walks a store item by item up to 5,000 items in a folder and 25,000 in all
+        // (CensusIdentityPlan), and above that it only counts. It has to walk the bystander, and 500 is far below
+        // both.
         CorpusPlan bystander = Bystander();
         int items = bystander.FixedItemCount!.Value;
         Assert.InRange(items, 200, 500);
@@ -1360,8 +1322,8 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheBystanderHasAMailFolderWithPopulatedChildren_ForTheExcludeSubfoldersMeasurement()
     {
-        // LiveFolderScopeTests.PrimaryStore_ExcludeSubfolders_NarrowsExactly: in the first non-hub
-        // indexed store, a folder of 5..20,000 items with at least one populated child.
+        // LiveFolderScopeTests.PrimaryStore_ExcludeSubfolders_NarrowsExactly_AndCostsNothing needs a folder of 5 to
+        // 20,000 items with a child that holds items, in the first indexed store that is not the hub.
         CorpusPlan bystander = Bystander();
         var counts = Ordinals(bystander).GroupBy(o => bystander.Describe(o).FolderId).ToDictionary(g => g.Key, g => g.Count());
         CorpusPopulation population = bystander.Population!;
@@ -1397,9 +1359,8 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheCorpusFolderPrefix_AndTheLiveTiersTestFolderPrefix_NeverMatchEachOther()
     {
-        // LiveOutlookTestMailer.DeleteTestFolders removes folders by ITS prefix in the hub - which now
-        // holds population subfolders. The two prefixes must not be able to select each other's
-        // folders, in either direction, exactly as the two subject tags must not.
+        // LiveOutlookTestMailer.DeleteTestFolders deletes folders of the hub by its own prefix, and the population
+        // has folders there too. So neither prefix may match a folder of the other.
         string corpus = CorpusManifest.CreatedFolderPrefix;
         string artifact = LiveOutlookTestMailer.TestFolderNamePrefix;
         Assert.DoesNotContain(artifact, corpus, StringComparison.OrdinalIgnoreCase);
@@ -1458,9 +1419,8 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void ACensus_CountsTheUndatedKindsInTheirFolders_AndStillCatchesMailThatStrayedIntoDrafts()
     {
-        // The census has always read an item in Drafts as the first real build's failure - every
-        // item filed as a draft - and since population version 2 nothing is planned there at all: the
-        // undated items are appointments, contacts and tasks, each counted in its own folder.
+        // An item in Drafts means that Outlook filed it as a draft. Nothing is planned there: appointments, contacts
+        // and tasks are each counted in their own folder.
         CorpusPlan hub = Hub(undated: true);
         int count = hub.FixedItemCount!.Value;
         List<CorpusSighting> perfect = Ordinals(hub).Select(o => new CorpusSighting(o, hub.Describe(o).FolderId)).ToList();
@@ -1491,7 +1451,7 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheMeasurementCorpusCensus_StillCountsEveryDraftAsAStray()
     {
-        // Unchanged for the corpus, which plans nothing into Drafts: every item there is a stray.
+        // The measurement corpus plans nothing in Drafts either, so every item there is a stray.
         var plan = new CorpusPlan(new CorpusPlanOptions("vm-x", 7777, Anchor));
         List<CorpusSighting> sightings = Enumerable.Range(1, 40)
             .Select(o => new CorpusSighting(o, o <= 5 ? CorpusCensus.DraftsFolderId : plan.Describe(o).FolderId)).ToList();
@@ -1516,14 +1476,14 @@ public sealed class CorpusPopulationTests
         Assert.Contains("undated               : 12", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("undated items         : appointment=4, contact=4, task=4", output.ToString(), StringComparison.Ordinal);
 
-        // And the measurement corpus's sheet gains no line.
+        // The measurement corpus has no undated items and no line about them.
         var corpus = new CorpusPlan(new CorpusPlanOptions("vm-x", 7777, Anchor));
         using var corpusOutput = new StringWriter(CultureInfo.InvariantCulture);
         CorpusCommands.WriteReport(corpus, corpus.Report(1, 200), corpusOutput);
         Assert.DoesNotContain("undated", corpusOutput.ToString(), StringComparison.Ordinal);
 
-        // The hub as built (Q98 (a)) counts none, and its sheet says why there are none; the identity
-        // store, which never carried any, just says none.
+        // The hub as it is built has none, and its sheet says why. The identity store never has any, and its sheet
+        // says just that.
         CorpusPlan built = Hub();
         using var builtOutput = new StringWriter(CultureInfo.InvariantCulture);
         CorpusCommands.WriteReport(built, built.Report(1, built.FixedItemCount!.Value), builtOutput);
@@ -1542,7 +1502,7 @@ public sealed class CorpusPopulationTests
         CorpusFreshnessReport atAnchor = CorpusFreshness.Evaluate(hub, count, TimeSpan.Zero, Anchor);
         Assert.Equal(Dated(hub).Count(), atAnchor.Windows.Single(w => w.Days == 365).PlannedCount);
 
-        // Long after the anchor every window has emptied - the undated items do not keep one alive.
+        // Long after the anchor every period is empty. The undated items do not fill one.
         CorpusFreshnessReport later = CorpusFreshness.Evaluate(hub, count, TimeSpan.Zero, Anchor.AddYears(3));
         Assert.All(later.Windows, w => Assert.Equal(0, w.StillInWindow));
     }
@@ -1550,8 +1510,8 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void AScanOfAPopulationWithUndatedItems_WalksTheirFolders_WithDeletedItemsStillLast()
     {
-        // Unchanged for the measurement corpus: a read-only scan must not ask a PST for a default
-        // folder it lacks, because asking can create it.
+        // The measurement corpus: to ask a data file for a default folder that it lacks can make that folder, so a
+        // scan asks for none that the corpus does not use.
         Assert.Equal(new[] { 16, 6, 5, 23, 4, 3 }, ComCorpusMailbox.ScanFolderIdsFor(null));
         Assert.Equal(new[] { 16, 6, 5, 23, 4, 3 }, ComCorpusMailbox.ScanFolderIdsFor(Array.Empty<int>()));
 
@@ -1561,8 +1521,8 @@ public sealed class CorpusPopulationTests
         Assert.Equal(new[] { 9, 10, 13 }, Bystander(undated: true).Population!.UndatedFolderIds);
         Assert.Empty(Identity().Population!.UndatedFolderIds);
 
-        // A population built without them (Q98 (a)) scans exactly the corpus's folders: no Calendar,
-        // Contacts or Tasks is ever asked for.
+        // A population that is built without them scans the same folders as the corpus, and asks for no Calendar,
+        // Contacts or Tasks.
         Assert.Equal(new[] { 16, 6, 5, 23, 4, 3 }, ComCorpusMailbox.ScanFolderIdsFor(Hub().Population!.UndatedFolderIds));
         Assert.Empty(Bystander().Population!.UndatedFolderIds);
     }
@@ -1570,9 +1530,9 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheDraftKind_IsGone_AndItsValueIsNotReused()
     {
-        // An unsent draft's first save lands in the DEFAULT store's Drafts (OAI-UNINDEXED, 2026-09-24),
-        // so a population - never built into the default store - cannot carry one without writing into
-        // another store. Value 1 stays unused, so a manifest line of the old kind can never read as a new one.
+        // There is no draft kind. Outlook files an unsent draft in the Drafts of the profile's default store at its
+        // first save, and a population is never built there. The value 1 stands for that kind in older manifests, so
+        // no other kind may take it.
         Assert.Equal(new[] { "Mail", "Appointment", "Contact", "Task" }, Enum.GetNames<CorpusItemKind>());
         Assert.False(Enum.IsDefined(typeof(CorpusItemKind), 1));
         Assert.Null(CorpusItemKinds.UndatedKindOfFolder(CorpusCensus.DraftsFolderId));
@@ -1784,7 +1744,7 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void IndexCoverage_IsCompleteOnlyWhenEveryOrdinalHasARow()
     {
-        // The hub as built (Q98 (a)) plans no undated row; with the switch on it plans twelve, below.
+        // The hub as it is built plans no undated row. With its undated items it plans twelve, below.
         CorpusPlan built = Hub();
         CorpusIndexCoverageReport builtAll = CorpusIndexCoverage.Compare(built, 56, PerfectIndex(built), null);
         Assert.True(CorpusIndexCoverage.Decide(builtAll).Complete);
@@ -1837,7 +1797,7 @@ public sealed class CorpusPopulationTests
     [Trait("TimeZone", "Machine")]
     public void CorpusIndexed_RefusesTheMeasurementCorpus()
     {
-        // A population's size is fixed; the corpus has corpus-verify, and 160,000 rows are not a wait.
+        // Waiting for the index is for a population, whose size is fixed. The measurement corpus has corpus-verify.
         CorpusOptions corpus = CorpusOptions.Parse(new[] { "--corpus-id", "vm-x", "--seed", "1", "--anchor", "2026-09-24", "--count", "10" });
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         ArgumentException refused = Assert.Throws<ArgumentException>(() => CorpusCommands.RunIndexed(corpus, output));

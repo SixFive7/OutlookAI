@@ -5,19 +5,14 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// No compose inspector is ever opened on an object that <c>Items.Add</c>, <c>Reply</c>, <c>ReplyAll</c>
-/// or <c>Forward</c> returned: the draft creators save that object, re-open it by EntryID, and compose on
-/// the re-opened item the way update_draft revises a draft.
+/// No inspector is ever opened on the object that <c>Items.Add</c>, <c>Reply</c>, <c>ReplyAll</c> or <c>Forward</c>
+/// returned. The draft is saved, opened again by its EntryID, and its text is written there, as update_draft does.
 /// <para>
-/// Why (2026-10-04, the test guests' first crash dumps - Docs/live-tier-on-the-vm.md section 4.6): closing
-/// a compose inspector of the creator's own object crashed OUTLOOK.EXE - an access violation at
-/// <c>OLMAPI32.DLL+0x2E411</c> on Outlook's main thread, inside the client's late-bound
-/// <c>Inspector.Close</c> - about one new draft in 40 in a tight loop, and in two of fourteen
-/// compose-class suite runs, whatever else was varied. Composing on the re-opened item never crashed: none
-/// in 1,600 compositions, none in 400 update_draft revisions of one draft.
+/// Closing an inspector of the object itself crashes Outlook: an access violation in <c>OLMAPI32.DLL</c> in about one
+/// of 40 new drafts, whatever else the code does. In 1,600 drafts that were opened again first it did not happen.
 /// </para>
 /// <para>
-/// Read out of the sources, because the failure needs a real Outlook. Nothing here touches one.
+/// These tests read the sources, because the crash needs a real Outlook.
 /// </para>
 /// </summary>
 public sealed class ComposeOnReopenedDraftTests
@@ -27,8 +22,8 @@ public sealed class ComposeOnReopenedDraftTests
     private const string Surface = "McpServer/OutlookAI.Core/Com/ComposeSurface";
 
     /// <summary>
-    /// Anything that opens, uses or closes a compose inspector or its editor - as member accesses and calls,
-    /// so a name such as BodyPlacedViaWordEditor, or the "NoWordEditor" token, is not one.
+    /// Anything that opens, uses or closes an inspector or its editor. Written as calls, so that a name such as
+    /// BodyPlacedViaWordEditor or the token "NoWordEditor" is not one.
     /// </summary>
     private static readonly string[] InspectorWork =
     {
@@ -56,8 +51,7 @@ public sealed class ComposeOnReopenedDraftTests
         string body = CodeOnly(MemberBody("ComposeReopened"));
 
         int save = body.IndexOf("created.Save();", StringComparison.Ordinal);
-        // The re-open by EntryID is OpenItem, the session's one open by id since the code-sharing
-        // refactor's stage S6; that it calls GetItemFromID is pinned below.
+        // OpenItem is the one way to open an item by its id; that it calls GetItemFromID is held below.
         int reopen = body.IndexOf("OpenItem(entryId", StringComparison.Ordinal);
         int release = body.IndexOf("Release(mail);", StringComparison.Ordinal);
         int replace = body.IndexOf("mail = reopened;", StringComparison.Ordinal);
@@ -77,8 +71,9 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     /// <summary>
-    /// Outlook makes a reply or a forward in the hidden window it keeps, which can crash it when the window has had a picture in
-    /// it, so the product has the window made anew first (<see cref="OutlookAI.Core.Com.KeptComposeWindow"/>, runbook 4.15).
+    /// Outlook makes a reply or a forward in the hidden window it keeps, and can crash there when that window has
+    /// shown a picture. So the product has Outlook take a new window first
+    /// (<see cref="OutlookAI.Core.Com.KeptComposeWindow"/>).
     /// </summary>
     [Fact]
     public void EveryReplyAndForward_IsMadeInAWindowMadeAnew()
@@ -97,8 +92,8 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     /// <summary>
-    /// A draft whose text did not go in is in the mailbox all the same, and the failure has to name it. The id was taken only
-    /// after the compose, so a failure in it left a half-made draft nobody was told of.
+    /// A draft whose text did not go in is in the mailbox all the same, and the error has to name it. So its id is
+    /// handed on before anything else can fail.
     /// </summary>
     [Fact]
     public void ADraftsId_IsKnownFromItsFirstSave()
@@ -118,16 +113,12 @@ public sealed class ComposeOnReopenedDraftTests
     [Fact]
     public void InspectorsAreOpened_OnlyOnItemsOpenedByEntryId()
     {
-        // Every GetInspector in the session sits in one member. (A second, the live signature tests'
-        // TryApplySignatureOverrideToDraft, was removed on 2026-11-17: it committed with Close(olSave) on
-        // an already-saved draft, the shape measured to keep nothing, so the test that used it proved
-        // nothing - LiveSignatureTests now swaps signatures through update_draft itself.)
+        // Every GetInspector of the session stands in one member.
         Assert.Equal(
             new[] { "ReviseHeldDocument" },
             MembersContaining("GetInspector").OrderBy(m => m, StringComparer.Ordinal).ToArray());
 
-        // ... and it is handed an item only by update_draft, which opens it by EntryID, and by
-        // ComposeReopened, which re-opens it.
+        // ... which gets an item only from update_draft and ComposeReopened, and both open it by its EntryID.
         Assert.Equal(
             new[] { "ComposeReopened", "TryUpdateDraft" },
             MembersContaining("ReviseHeldDocument(").Where(m => m != "ReviseHeldDocument").OrderBy(m => m, StringComparer.Ordinal).ToArray());
@@ -161,8 +152,7 @@ public sealed class ComposeOnReopenedDraftTests
     [Fact]
     public void OpenItem_OpensByEntryId_AndNothingElse()
     {
-        // The one open by id every work item goes through (stage S6): GetItemFromID, with the store when
-        // one is given - no inspector, no display, nothing that changes the item.
+        // It changes nothing in the item and shows nothing.
         string body = CodeOnly(MemberBody("OpenItem"));
         Assert.Contains(".GetItemFromID(entryIdHex, storeId)", body, StringComparison.Ordinal);
         Assert.Contains(".GetItemFromID(entryIdHex)", body, StringComparison.Ordinal);
@@ -183,8 +173,8 @@ public sealed class ComposeOnReopenedDraftTests
     [Fact]
     public void Control_TheChecksSeeTheShapesThatCrashed()
     {
-        // The lines the 2026-10-04 fix took out of the creators - each one inspector work on the object the
-        // creator had just returned - so the scans above are known to see them.
+        // Work on an inspector, in the forms it can have in a draft creator: the checks above have to see each of
+        // them.
         string[] crashed =
         {
             "                        ComposeDraft((object)draft, body, signatureOverride);",
@@ -209,7 +199,7 @@ public sealed class ComposeOnReopenedDraftTests
         }
     }
 
-    // ------------------------------------------------------------------ question 223 (2026-12-28)
+    // ------------------------------------------------------------------ what a person has in the draft is kept
 
     /// <summary>A quoted mail or signature that the stored draft has and the editor does not show would be written over.</summary>
     [Fact]
@@ -230,9 +220,9 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     /// <summary>
-    /// A draft a person has open: what he typed there is saved before a send reads it, his window's own mail is what goes, and
-    /// a draft he is at work in is not thrown away. Which mail Outlook then sends and closes is shown by
-    /// <c>T2/LiveSendTests</c> and <c>T2/LiveDraftAsAskedTests</c>.
+    /// A draft a person has open. What they typed there is saved before a send reads it, the mail of their window is
+    /// the one that goes, and a draft they are at work in is not thrown away. Which mail Outlook then sends and
+    /// closes is shown by <c>T2/LiveSendTests</c> and <c>T2/LiveDraftAsAskedTests</c>.
     /// </summary>
     [Fact]
     public void ADraftInItsOwnWindow_IsSentAndThrownAwayThere()
@@ -259,16 +249,16 @@ public sealed class ComposeOnReopenedDraftTests
     private const string HandsOverTheStoredDraft = @"justDerived: false,\s+before, mainWindow, out opened,";
 
     /// <summary>
-    /// The window a person has the draft open in holds what he typed since the last save, and nothing else does; and closing
-    /// it ended an Outlook that had no other window. So no update closes it: the text goes in as one step that is taken back
-    /// when anything after it fails.
+    /// The window a person has the draft open in holds what they typed since the last save, and nothing else does;
+    /// and closing the only window Outlook has ends Outlook. So no update closes it: the text goes in as one step,
+    /// which is taken back when anything after it fails.
     /// </summary>
     [Fact]
     public void AnUpdate_NeverClosesThePersonsWindow_AndTakesBackWhatFailed()
     {
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
 
-        // Three closes: the direct route's, the promoted route's, and the one of a failed revision; none in his window.
+        // Three closes: those of the two routes, and the one of a failed revision. None is in the person's window.
         Assert.Equal(3, Count(body, ".Close("));
         int direct = body.IndexOf("if (error == null && !openOnScreen && route == DraftEditorRoute.Direct)", StringComparison.Ordinal);
         int promoted = body.IndexOf("else if (error == null && !openOnScreen)", StringComparison.Ordinal);
@@ -278,12 +268,14 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("if (!flushed && inspector != null && !openOnScreen)", body[last..], StringComparison.Ordinal);
         Assert.Equal(1, Count(body[last..], ".Close("));
 
-        // His window gives its editor by itself: the promotion, which activates a window and so takes the keyboard, is not for it.
+        // An open window gives its editor by itself. The promotion is not for it: that activates a window and takes
+        // the keyboard.
         Assert.Contains("? ComposeSurface.ReadEditorDirectly(inspector!, out string? editorError)", body, StringComparison.Ordinal);
         Assert.Contains(": ComposeSurface.ObtainWordEditor(", body, StringComparison.Ordinal);
 
-        // The write, the look whether the person typed meanwhile and the save are one step, which takes itself back when one of
-        // them fails (T1 DraftAsOpenedTests and OneUndoStepTests); nothing else undoes a step in his window.
+        // The write, the look whether the person typed meanwhile, and the save are one step, which takes itself back
+        // when one of them fails (DraftAsOpenedTests, OneUndoStepTests). Nothing else undoes a step in the person's
+        // window.
         Assert.Matches(
             @"if \(openOnScreen\)\s+\{\s+\(error, signatureRemoved, accountDefaultApplied, objects\) = AsOneStep\(\s+written, held!, signature == null && !removeSignature,\s+"
             + @"\(\) => WriteInto\([^;]+;\s+string\? refused = DraftEdit\.MarkChanged\(inspector!\);\s+saving = refused == null;\s+return refused \?\? DraftEdit\.Save\(inspector!\);",
@@ -318,7 +310,8 @@ public sealed class ComposeOnReopenedDraftTests
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
         int written = update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal);
 
-        // What he typed in his window's To line and subject is his, and the draft's from its save on.
+        // What the person typed in the To line and the subject of their window is theirs, and the draft's from its
+        // save on.
         int own = update.IndexOf("if (inWindow != null || opened?.OnScreen == true)", StringComparison.Ordinal);
         int taken = update.IndexOf("before.TakeHeadOf(fresh!)", StringComparison.Ordinal);
         Assert.True(own > written && taken > own && update.IndexOf("ReplaceRecipients(", StringComparison.Ordinal) > taken, "TryUpdateDraft must leave what the person typed in the draft's open window");
@@ -356,12 +349,13 @@ public sealed class ComposeOnReopenedDraftTests
 
     private static readonly string[] Writes = { "RemoveSignature(", "ApplySignature(", "WriteDraftHtml(", "WriteDraftText(", "TakeOutOfDraft(", "EmbedLinkedPictures(" };
 
-    // ------------------------------------------------------------------ Q175 (b), Q208 B (2026-11-18)
+    // ------------------------------------------------------------------ what keeps Outlook running, and its editor
 
     [Fact]
     public void Connect_MakesNoLifetimePin()
     {
-        // Q175 (b): no hidden window at connect - the pin is made when the first draft needs it. Every overload.
+        // Connecting makes no hidden window: the pin is made when the first draft needs it. This looks at every
+        // overload.
         List<string> bodies = MemberBodies("Connect");
         Assert.True(bodies.Count >= 2, "fewer Connect overloads than this test was written against - it has stopped proving anything");
         foreach (string body in bodies)
@@ -387,14 +381,14 @@ public sealed class ComposeOnReopenedDraftTests
     {
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
 
-        // One way to the editor - the route ComposeSurface decides under the registry's lock (Q208 B) - and never a
-        // promotion or an Activate of its own: that is what put a window on screen for every draft.
+        // One way to the editor, which ComposeSurface picks under the registry's lock. A promotion or an Activate of
+        // its own would put a window on the screen for every draft.
         Assert.Equal(1, Count(body, "ComposeSurface.ObtainWordEditor("));
         Assert.DoesNotContain("PromoteForWordEditor(", body, StringComparison.Ordinal);
         Assert.DoesNotContain(".Activate(", body, StringComparison.Ordinal);
 
-        // The direct route commits with Close(olSave), and the open mail is changed first: without that Outlook sees
-        // nothing to save (B2, 0 of 40). The promoted route commits the way every promoted draft of W6 and W7 did.
+        // The direct route saves with Close(olSave), after a change to the open mail: without that change Outlook
+        // sees nothing to save. The promoted route saves with CurrentItem.Save().
         int direct = body.IndexOf("route == DraftEditorRoute.Direct", StringComparison.Ordinal);
         int marked;
         int closeSave = body.IndexOf(".Close(ComposeSurface.OlSave)", StringComparison.Ordinal);
@@ -404,8 +398,9 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.True(currentItemSave > closeSave, "the promoted route's CurrentItem.Save() follows the direct route's commit");
         Assert.Equal(1, Count(body, ".Close(ComposeSurface.OlSave)"));
 
-        // Every save is marked before they are called: a failure above the mark is reported as "changed nothing".
-        // The one in a window the person has open is held by AnUpdate_NeverClosesThePersonsWindow_AndTakesBackWhatFailed.
+        // Each save is marked before it is called: a failure before the mark is reported as "changed nothing". The
+        // save in a window the person has open is held by
+        // AnUpdate_NeverClosesThePersonsWindow_AndTakesBackWhatFailed.
         int firstMark = body.IndexOf("saving = true;", direct, StringComparison.Ordinal);
         int secondMark = body.LastIndexOf("saving = true;", StringComparison.Ordinal);
         Assert.True(firstMark > marked && firstMark < closeSave, "Close(olSave) must be marked as the start of the save");
@@ -457,13 +452,12 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.True(before >= 0 && inspector > before, "the draft's text is read before its inspector is opened, or there is nothing to compare with");
         Assert.True(kept > body.LastIndexOf("DraftEdit.Save(", StringComparison.Ordinal), "the look whether the edit was kept follows both commits");
 
-        // A creator puts the text in by the HTML splice when the compose says it was not placed. When the read after the
-        // save fails, nobody knows whether it was: that is an error for the caller, never "not placed".
+        // When the compose says that the text was not placed, a creator writes it into the HTML. When the read after
+        // the save fails, nobody knows whether it was: that is an error for the caller, never "not placed".
         Assert.Contains("catch (Exception ex) when (!flushed && IsComCallFailure(ex))", body, StringComparison.Ordinal);
         Assert.Contains("OpenItem(", CodeOnly(MemberBody("ReadStoredText")), StringComparison.Ordinal);
     }
 
-    /// <summary>A member's lines, from its declaration to the next declaration.</summary>
     private static string MemberBody(string member)
     {
         return MemberBody(Session, member);
@@ -488,7 +482,8 @@ public sealed class ComposeOnReopenedDraftTests
             .Where(m => CodeOnly(m.Text).Contains(needle, StringComparison.Ordinal)).Select(m => m.Name).Distinct();
     }
 
-    /// <summary>A member's lines with the whole-line comments taken out, so a sentence about a call is not read as the call.</summary>
+    /// <summary>A member's lines without the comment lines, so that a sentence about a call is not read as the
+    /// call.</summary>
     private static string CodeOnly(string body) => SourceText.CodeOnly(body);
 
     private static int Count(string text, string needle)

@@ -10,30 +10,18 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// When a bare EntryID does not open, the service tries the OTHER stores. This pins WHEN it
-/// is allowed to, for the five loops that were still fanning out on any failure at all.
+/// When a bare EntryID does not open, the service looks in the other stores, and only then.
 /// <para>
-/// The rule is one sentence: retry only when the item could not be OPENED. Past the open,
-/// a failure is an ANSWER about an item that was found - "the attachment index is out of
-/// range", "this is not a mail item", "Outlook would not render the body" - and asking the
-/// same question of every other store cannot change it. What it CAN do is repeat the work:
-/// two of these five are classified MUTATING in <see cref="ComSessionOperations"/> because
-/// <c>open_in_outlook</c> puts a window on the user's screen (and can mark the mail read)
-/// and <c>save_attachment</c> writes a file. A blind fan-out on those is one side effect per
-/// store, over an item that had already been found, ending in a failure anyway.
+/// A failure after the item was opened is an answer about that item, and no other store can change it. Asking again
+/// can repeat the work: <c>open_in_outlook</c> puts a window on the user's screen and can mark the mail read, and
+/// <c>save_attachment</c> writes a file, once per store.
 /// </para>
 /// <para>
-/// The three draft loops were tightened first (d79bf42). These five were deliberately left
-/// alone at the time, because their COM layer did not set the "ItemNotFound" token either -
-/// tightening them without that groundwork would have made every retry dead code, which is
-/// exactly what had already happened to <c>update_draft</c> and <c>discard_draft</c>. The
-/// token is now set at every <c>GetItemFromID</c> and nowhere else, so both halves are
-/// pinned here: a non-open failure must stop at the first store, and a genuine not-found
-/// must still reach every one of them.
+/// Both halves are held here. The second one depends on the token "ItemNotFound", which the COM layer sets where an
+/// item does not open and nowhere else: without it no other store would ever be tried.
 /// </para>
 /// <para>
-/// No Outlook and no mailbox: the session is a stand-in that counts calls and answers with
-/// the token it is told to.
+/// The session is a stand-in that counts calls and answers with the token it is given.
 /// </para>
 /// </summary>
 public sealed class CrossStoreRetryScopeTests
@@ -65,8 +53,8 @@ public sealed class CrossStoreRetryScopeTests
     [MemberData(nameof(Loops))]
     public void AFailureThatIsNotAMissingItem_StopsAtTheFirstStore(string operation)
     {
-        // Anything other than the not-found token means a store opened the item and then
-        // refused. That is the answer, and the other stores cannot improve on it.
+        // Any other token means that a store opened the item and then refused. The other stores cannot improve on
+        // that.
         CountingSession session = new CountingSession("COMException 0x80040111");
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -79,9 +67,8 @@ public sealed class CrossStoreRetryScopeTests
     [MemberData(nameof(Loops))]
     public void AnItemThatIsNowhere_IsLookedForInEveryStore(string operation)
     {
-        // The other half. Tightening a loop is only safe if it still does the thing it was
-        // written for, and the way that breaks is silent: the loop stays, the token never
-        // arrives, and a draft in a non-default store answers with an opaque COM code.
+        // If the token did not arrive, the loop would stand there and never run, and an item in another store would
+        // be answered with a bare COM code.
         CountingSession session = new CountingSession(ComErrorTokens.ItemNotFound);
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -95,9 +82,7 @@ public sealed class CrossStoreRetryScopeTests
     [MemberData(nameof(Loops))]
     public void AnEmptyFailureReason_StopsAtTheFirstStore(string operation)
     {
-        // Fail-closed. A COM path that reports failure without saying why is not evidence
-        // that the item is elsewhere, and the old `result == null` guard treated it as if it
-        // were.
+        // A failure without a reason does not say that the item is elsewhere.
         CountingSession session = new CountingSession(null);
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
@@ -106,10 +91,8 @@ public sealed class CrossStoreRetryScopeTests
         Assert.Equal(1, session.CallsTo(operation));
     }
 
-    /// <summary>
-    /// Calls the tool entry point that owns each loop. All five end in failure here, which
-    /// is the point - the loop is what is being observed, not the result.
-    /// </summary>
+    /// <summary>Calls the tool that owns each loop. All five end in a failure; the loop is what is looked
+    /// at.</summary>
     private static void Drive(MailService service, string operation)
     {
         try
@@ -120,9 +103,8 @@ public sealed class CrossStoreRetryScopeTests
                     _ = service.Read(BareEntryId);
                     break;
                 case nameof(IOutlookSession.TrySaveAttachment):
-                    // A folder inside the download folder, because that is the only kind the tool
-                    // accepts (Q198 (a)), and never made: the server only reads the disk to check it,
-                    // and the folder is created inside the COM session, which here is a stand-in.
+                    // save_attachment takes only a folder inside the download folder. This one is never made: the COM
+                    // session makes it, and that is a stand-in here.
                     _ = service.SaveAttachment(BareEntryId, 1, "never-written");
                     break;
                 case nameof(IOutlookSession.TryDisplayItem):
@@ -132,8 +114,7 @@ public sealed class CrossStoreRetryScopeTests
                     _ = service.Send(BareEntryId);
                     break;
                 case nameof(IOutlookSession.TryGetMailInfo):
-                    // archive_mail reports per-item outcomes instead of throwing, so this one
-                    // returns rather than raising.
+                    // archive_mail answers per item and does not throw.
                     _ = service.ArchiveMail(new[] { BareEntryId });
                     break;
                 default:
@@ -147,9 +128,7 @@ public sealed class CrossStoreRetryScopeTests
     }
 
     /// <summary>
-    /// A session that finds nothing, counts how often it was asked, and reports the failure
-    /// reason the test chose. Built on the shared <see cref="ForwardingSession"/>, so a method
-    /// added to the contract needs no change here.
+    /// A session that finds nothing, counts how often it was asked, and gives the reason that the test chose.
     /// </summary>
     private sealed class CountingSession
     {

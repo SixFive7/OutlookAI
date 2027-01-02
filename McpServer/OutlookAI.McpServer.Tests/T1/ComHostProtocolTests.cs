@@ -11,13 +11,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the parent/child wire format.
-/// <para>
-/// Framing has one job that matters above the rest: it must be impossible to
-/// desynchronise. A desync would leave the parent waiting on a response that never
-/// parses - which presents exactly like the silent hang this whole architecture exists
-/// to remove, one layer further down and harder to see.
-/// </para>
+/// What the server and its COM host send each other. Neither side may ever lose its place in the stream: the server
+/// would wait for an answer that never parses, which looks like an Outlook that hangs. And what one side puts in a
+/// message must come out on the other, because a field that gets lost there reads as "nothing to report".
 /// </summary>
 public sealed class ComHostProtocolTests
 {
@@ -25,13 +21,10 @@ public sealed class ComHostProtocolTests
     [Trait("TimeZone", "Machine")]
     public void PerStoreSweepWindows_SurviveTheWire_WithTheirStoreNamesIntact()
     {
-        // The freshness sweep now carries one window PER STORE, keyed on the store display
-        // name, and that map crosses this pipe on every unscoped search. Two ways it could
-        // fail silently and produce a sweep that simply looks narrow: a key policy mangling
-        // the names (web defaults camel-case PROPERTY names - dictionary keys must pass
-        // through verbatim, and a store really can be called "Archive Old.pst"), and a
-        // DateTime losing its UTC kind on the way, which would shift every window by the
-        // machine's offset. Neither shows up anywhere in the payload.
+        // The check of recent mail has one window per mailbox, by the mailbox's name. Two faults here would only make
+        // the check look at less, without a word: a serializer that changes the names (the web defaults change
+        // property names, and a mailbox can be called "Archive Old.pst"), and a time that loses its UTC kind, which
+        // moves every window by the machine's offset.
         Dictionary<string, DateTime> windows = new(StringComparer.Ordinal)
         {
             ["Archive Old.pst"] = new DateTime(2026, 08, 18, 07, 20, 09, DateTimeKind.Utc),
@@ -52,8 +45,7 @@ public sealed class ComHostProtocolTests
             Assert.Equal(expected.Value, since.ToUniversalTime());
         }
 
-        // And the far side re-keys case-insensitively, because JSON gives it an ordinal map
-        // while every store comparison in this server is case-insensitive.
+        // The reading side looks names up without regard to case, as every comparison of mailboxes does.
         IReadOnlyDictionary<string, DateTime> normalized = OutlookComSession.NormalizeSweepWindows(back);
         Assert.Equal(
             windows["Archive Old.pst"],
@@ -82,8 +74,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public async Task Frame_SurvivesPayloadsFullOfNewlines()
     {
-        // The reason framing is length-prefixed rather than newline-delimited: real
-        // payloads carry mail bodies, and those are full of newlines.
+        // Mail bodies are full of line ends. That is why a frame begins with its length and does not end at a line
+        // end.
         string body = "line one\nline two\r\nline three\n\n{\"looks\":\"like json\"}\n";
         ComHostResponse sent = new ComHostResponse
         {
@@ -116,8 +108,7 @@ public sealed class ComHostProtocolTests
     [Fact]
     public async Task CleanEndOfStream_ReturnsNullRatherThanBlocking()
     {
-        // "Peer gone" must be distinguishable from "keep waiting". Getting this wrong is
-        // how a dead child becomes an indefinite wait.
+        // The other side being gone has to differ from "keep waiting", or a dead child becomes an endless wait.
         using MemoryStream empty = new MemoryStream([]);
         Assert.Null(await ComHostProtocol.ReadFrameAsync<ComHostResponse>(empty, CancellationToken.None));
     }
@@ -168,10 +159,7 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void EncodingAFrame_RecordsHowBigItWas()
     {
-        // Nobody had ever measured the largest frame this product actually produces, so
-        // "64 MB is far above any real payload" was an assumption. This is the instrument
-        // that turns it into evidence: outlook_health reports the mark and the limit
-        // together, and the ratio between them is the headroom.
+        // outlook_health reports the largest frame beside the limit, which shows how much room the limit leaves.
         string body = new string('m', 96 * 1024);
         byte[] frame = ComHostProtocol.EncodeFrame(new ComHostResponse
         {
@@ -188,9 +176,7 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void TheFrameMeter_IsAHighWaterMark_NotTheLastValue()
     {
-        // The whole point is the LARGEST payload seen. A meter that tracked the most recent
-        // one would read near zero at almost any moment it was asked, because the frame
-        // before the health call is a health call.
+        // The largest frame and not the last one: the last frame before a health call is nearly always a small one.
         _ = ComHostProtocol.EncodeFrame(new ComHostResponse
         {
             Id = 2,
@@ -207,10 +193,7 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ARefusedFrame_DoesNotMoveTheHighWaterMark()
     {
-        // A refused payload never crossed the pipe, so counting it as a frame would report a
-        // size nothing ever carried and make every later reading look closer to the ceiling
-        // than it was. It is counted separately instead, and its size is named in the error
-        // the caller receives.
+        // A refused frame never crossed the pipe, so it is counted apart, and the error names its size.
         long peak = ComHostFrameMeter.Shared.LargestFrameBytes;
         int refusals = ComHostFrameMeter.Shared.FramesRefusedTooLarge;
 
@@ -230,11 +213,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public async Task ReadingAFrame_RecordsItToo_BecauseTheBigOnesAreBuiltInTheOtherProcess()
     {
-        // The answers that get large are encoded in the CHILD, whose counters die with it -
-        // and it is restarted precisely on the degraded profiles that produce them. The
-        // parent's only view of their size is the frame it reads back, so the read path has
-        // to measure as well or health would only ever report the size of the REQUESTS this
-        // process sends, which are tiny.
+        // The large answers are built in the child, whose counts end with it. The server sees their size only when it
+        // reads them.
         byte[] frame = ComHostProtocol.EncodeFrame(
             new ComHostResponse
             {
@@ -254,9 +234,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComDraftBody_PlainText_RoundTrips()
     {
-        // ComDraftBody has a private constructor and static factories, so the serializer
-        // cannot build it without the hand-written converter. If that converter regresses,
-        // every draft tool silently loses its body across the pipe.
+        // ComDraftBody has a private constructor, so the serializer needs the converter written for it. Without that
+        // every draft tool would lose its text on the way.
         ComDraftBody original = ComDraftBody.FromText("Hello\nthere");
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
@@ -287,8 +266,7 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComDraftBody_DoesNotSerializeItsComputedFormatName()
     {
-        // FormatName is derived from IsHtml. Writing it would round-trip a phantom
-        // property that the factories would then have to ignore.
+        // FormatName is worked out from IsHtml, so it does not belong on the wire.
         string json = JsonSerializer.Serialize(ComDraftBody.FromText("x"), ComHostProtocol.Json);
 
         Assert.DoesNotContain("formatName", json, StringComparison.OrdinalIgnoreCase);
@@ -299,11 +277,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComSweepResult_CarriesItsCountersAndTheMailboxesItReadAcrossTheWire()
     {
-        // The sweep runs in the CHILD and the PARENT tells what it did. Nothing
-        // hand-writes that: the proxy reflects over IOutlookSession and serializes whatever
-        // the contract returns, so a shape the serializer cannot rebuild fails silently -
-        // the counters would come back zeroed and every search would report
-        // itself as having swept nothing.
+        // The check of recent mail runs in the child and the server reports what it did. A counter the serializer
+        // cannot build again reads as zero, and every search would say that it checked nothing.
         ComSweepResult read = RoundTrip(new ComSweepResult(
             Array.Empty<ComMailBrief>(),
             foldersSwept: 7,
@@ -317,17 +292,14 @@ public sealed class ComHostProtocolTests
         Assert.Equal(new[] { "alice@example.com/Inbox", "bob@example.com/Inbox" }, read.SweptFolders);
         Assert.Equal(new[] { "00A0", "00B0" }, read.StoresRead);
 
-        // And absent, an empty list - every reader reads it without a null check.
+        // An empty list when there is none: its readers do not check for null.
         Assert.Empty(RoundTrip(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0)).StoresRead);
     }
 
     [Fact]
     public void ComSweepResult_CarriesItsUnreadableRowCountAcrossTheWire()
     {
-        // Same hop, same reason, one level finer: rows lost INSIDE a folder that was swept
-        // (gap H1) are counted in the child and told by the parent (sweep.rowsUnreadable). A
-        // counter that does not survive the pipe reads as zero, which is exactly the silence
-        // it was added to remove.
+        // Rows that could not be read inside a folder that was checked. Lost on the way, they would read as none.
         ComSweepResult original = new ComSweepResult(
             Array.Empty<ComMailBrief>(),
             foldersSwept: 4,
@@ -344,8 +316,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComSweepResult_CarriesACutBodyAcrossTheWire()
     {
-        // Measured in the CHILD, where the body bounds are applied, and the PARENT refuses by it. Lost on the hop, the flag
-        // reads as "not cut" and a search says it found nothing in a text it did not see the end of.
+        // The child cuts a long body and the server refuses by it. Lost on the way, the flag reads as "not cut", and
+        // a search says it found nothing in a text it did not see the end of.
         ComSweepResult original = new ComSweepResult(new[] { CutBrief() }, foldersSwept: 4, foldersSkipped: 0);
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);
@@ -358,9 +330,7 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComMailBrief_OmitsTheBodyTruncationFlagWhenNothingWasCut()
     {
-        // The flag is nullable for frame size, which is the very thing the bound exists to
-        // control: an untruncated sweep of 800 items must carry this field zero times, not
-        // 800 times. Checked on the wire rather than asserted about the type.
+        // The flag is left out when it says nothing, because a check can bring 800 mails and the frame has a limit.
         string json = JsonSerializer.Serialize(CutBrief(cut: false), ComHostProtocol.Json);
 
         Assert.DoesNotContain("bodyTruncated", json, StringComparison.OrdinalIgnoreCase);
@@ -390,11 +360,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComMailBrief_CarriesTheMessageClassAcrossTheWire()
     {
-        // The snapshot is taken in the CHILD and the class decides a payload field in the
-        // PARENT (`itemClass`). Since the tiers stopped filtering by class (gap B3) this is
-        // the only thing that tells a caller a hit is a bounce report rather than mail, so
-        // losing it on the hop would return the widened result set with no way to read it -
-        // silently, because a null class is indistinguishable from ordinary mail on the wire.
+        // The kind of item is all that tells a caller that a hit is a bounce report and not a mail. Without one it
+        // reads as an ordinary mail.
         ComMailBrief original = new ComMailBrief(
             "0000000000000000000000000000000000000000000000AB",
             "alice@example.com",
@@ -421,8 +388,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComMailBrief_CarriesWhatASearchLooksInAcrossTheWire()
     {
-        // The CHILD reads the names, addresses and attachment names of a new mail, the PARENT matches the words in
-        // them. Lost on the hop, a new mail would be missed on all of them and nothing would say so.
+        // The child reads the names, addresses and attachment names of a new mail, and the server matches the words
+        // in them. Lost on the way, a new mail would be missed on all of them and nothing would say so.
         ComMailBrief original = new ComMailBrief(
             "0000000000000000000000000000000000000000000000AB",
             "alice@example.com",
@@ -455,7 +422,7 @@ public sealed class ComHostProtocolTests
             (read.SenderAddressesKnown, read.RecipientsComplete, read.RecipientAddressesKnown, read.AttachmentsComplete, read.OthersComplete));
     }
 
-    /// <summary>Lost on the way it would read as every mailbox.</summary>
+    /// <summary>Without it the check would read every mailbox.</summary>
     [Fact]
     public void TheOneMailboxOfASweep_CrossesTheWire()
     {
@@ -473,9 +440,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComMailBrief_CarriesItsFolderPathAcrossTheWire()
     {
-        // The sweep and the conversation walk read the folder's path in the CHILD,
-        // and the parent prints it as the hit's folder (Q99 follow-up, carried over). Lost on the hop, a
-        // live hit would fall back to the folder's own name without a sound.
+        // The child reads the path and the server gives it as the hit's folder. Lost on the way, the hit would have
+        // the folder's bare name.
         ComMailBrief original = new ComMailBrief(
             "0000000000000000000000000000000000000000000000AB",
             "alice@example.com",
@@ -503,10 +469,7 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void TheSweepsRefusedSortCount_CrossesTheWire()
     {
-        // The number that settles, from real sweeps rather than from a probe, whether
-        // Table.Sort is refused everywhere: it counts folders where the date COLUMN was added
-        // and the sort still threw. Measured in the child, so it only exists to a reader if
-        // it survives this hop.
+        // In how many folders Outlook refused to sort by date: counted in the child, shown by the server.
         ComSweepResult original = new ComSweepResult(
             Array.Empty<ComMailBrief>(),
             foldersSwept: 20,
@@ -523,11 +486,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComFolderTree_CarriesWhatBoundedTheWalkAcrossTheWire()
     {
-        // The walk runs in the CHILD and its bounds decide list_folders' truncated flag,
-        // its advice and whether a nextOffset is offered at all (gap G3). These used to be
-        // no part of the return value, so there was nothing to lose on the hop; now there
-        // is, and a bound that reads as false in the parent puts the payload back to
-        // reporting a cut-off tree as a complete answer.
+        // What cut the walk short decides whether list_folders says "truncated" and offers the next page. Lost on the
+        // way, a tree that was cut off would be given as whole.
         ComFolderTree original = new ComFolderTree(
             new[] { new ComFolderInfo("alice@example.com", "Inbox", "Inbox", 12, 3) },
             walkCapReached: true,
@@ -547,9 +507,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComFolderPathList_CarriesItsTruncationAcrossTheWire()
     {
-        // Same hop, and this is the one where losing the flag costs MAIL rather than a
-        // listing (gap G4): a delegate folder scope is an OR of folder names taken from this
-        // list, so the parent has to know the list is short of the mailbox's real folder set.
+        // The search of a folder in a shared mailbox goes by the folder names in this list. When the server does not
+        // know that the list is short, it leaves mail out without saying so.
         ComFolderPathList original = new ComFolderPathList(
             new[] { "Archive", "Archive/2024" }, incomplete: true);
 
@@ -564,10 +523,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComFolderPathList_CarriesItsFoldersNamesAcrossTheWire()
     {
-        // The walk runs in the child, and the delegate folder scope in the parent reads the folders'
-        // NAMES from this list: Archive > "2024/25" and Archive > 2024 > 25 have one joined path, and
-        // only the names tell them apart (Q99 follow-up, carried over). Lost on the hop, the scope
-        // would fall back to splitting the joined paths again.
+        // The search in a shared mailbox reads the folders' names from this list. Archive > "2024/25" and Archive >
+        // 2024 > 25 have the same path, and only the names tell them apart.
         ComFolderPathList original = new ComFolderPathList(
             new[] { "Archive", "Archive/2024/25", "Archive/2024", "Archive/2024/25" },
             segments: new IReadOnlyList<string>[]
@@ -589,8 +546,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComStoreDetail_CarriesTheUnreadableNameFlagAcrossTheWire()
     {
-        // The flag decides whether list_accounts prints a label as a usable store name, and
-        // whether list_folders' refusal claims a store is absent when it cannot know (G2).
+        // The flag keeps list_accounts from giving a made-up label as a mailbox's name, and list_folders from saying
+        // that a mailbox does not exist when it cannot know that.
         ComStoreDetail original = new ComStoreDetail(
             StoreNaming.LabelForUnnamedStore(3), "storeid", 3, null, nameUnreadable: true);
 
@@ -605,9 +562,9 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void AStoreThatWouldNotOpen_CrossesTheWireWithWhatItAnswered_AndItsPosition()
     {
-        // Question 243. Every snapshot here is get-only and rebuilt through its constructor on the parent's side, so a
-        // field the child writes and no constructor parameter takes is dropped without a word - and no T1 stand-in
-        // crosses the pipe, nor does any test machine have a store that will not open.
+        // The server builds each of these again through its constructor, so a field the child writes and no parameter
+        // takes is dropped without a word. No other test sees that: the stand-ins do not cross the pipe, and no test
+        // machine has a store that will not open.
         ComStoreDetail original = OutlookComSession.UnopenedStoreDetail(3, "COMException 0x80040111");
 
         ComStoreDetail read = RoundTrip(original);
@@ -631,8 +588,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void TheMailsAHitCanStandFor_CrossTheWireWhole()
     {
-        // A size or a sender that gets lost here tells two mails apart no longer, and a store that does leaves a later open to search for it
-        // (question 243 (c)). A time without its kind is an hour or more off in whoever compares it.
+        // Without the size or the sender two mails can no longer be told apart, and without the store a later open
+        // has to search for it. A time without its kind is an hour or more off for whoever compares it.
         ComMailMarks marks = new("subject", new DateTime(2026, 10, 25, 0, 30, 0, DateTimeKind.Utc), 1234, new[] { "Bob" }, new[] { "bob@example.com" });
         ComMailCandidate read = Assert.Single(RoundTrip<IReadOnlyList<ComMailCandidate>>(new[] { new ComMailCandidate("ENTRY", "STOREID", marks) }));
 
@@ -651,15 +608,15 @@ public sealed class ComHostProtocolTests
         Assert.Equal("(store 2, would not open)", unopened.DisplayName);
         Assert.Equal("COMException 0x8004011D", unopened.OpenFailure);
 
-        // And absent, an empty list - every reader reads it without a null check.
+        // An empty list when there is none: its readers do not check for null.
         Assert.Empty(RoundTrip(new ComFolderTree(Array.Empty<ComFolderInfo>())).StoresUnopened);
     }
 
     [Fact]
     public void TheFoldersASweepReadToTheirEnd_OrOnlyInPart_CrossTheWire()
     {
-        // Lost on the hop, a folder read to its end reads as one that was not and a search refuses for nothing; and one whose
-        // time was up reads as whole, and a search answers without the mail it did not read.
+        // Lost on the way, a folder that was read to its end reads as one that was not, and a search refuses for
+        // nothing. One whose time was up reads as whole, and a search answers without the mail it did not read.
         ComSweepResult sweep = RoundTrip(new ComSweepResult(
             Array.Empty<ComMailBrief>(), foldersSwept: 2, foldersSkipped: 0, foldersStoppedEarly: new[] { "0B" }, foldersReadWhole: new[] { "0A" },
             draftsNotRead: new[] { "0C" }));
@@ -717,9 +674,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public async Task Response_CarriesOutputParameters()
     {
-        // Most of the contract reports failure through `out string? error`, and the
-        // service layer branches on that string - retrying across stores only when it
-        // reads "ItemNotFound". Losing these would change behaviour, not break the build.
+        // Much of the contract reports a failure in an out parameter, and the service acts on it: it tries other
+        // mailboxes only when it reads "ItemNotFound".
         ComHostResponse sent = new ComHostResponse
         {
             Id = 5,
@@ -742,14 +698,9 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ACollectionOutputParameter_SurvivesTheExactPairOfCallsTheProxyMakes()
     {
-        // TryMoveItemToPath gained `out IReadOnlyList<string>? createdFolderPaths` so a
-        // refused move can name the folders it created before the refusal. That is the FIRST
-        // collection-typed out parameter on this contract, and it crosses the pipe by a
-        // generic pair of calls nothing had exercised: ComHostServer.CollectOutputs
-        // serializes it against the DECLARED type, RemoteSessionProxy.WriteBackOutputs
-        // deserializes it against the same one. An interface target is the part worth
-        // proving - if System.Text.Json could not construct one, the whole fix would be inert
-        // in production while every T1 test that substitutes the session stayed green.
+        // A move that is refused names the folders it had made, in an out parameter that is a list. The child writes
+        // it by its declared type and the server reads it by the same one, and that type is an interface. The tests
+        // that stand in for the session do not see whether the serializer can build one.
         IReadOnlyList<string> created = new List<string> { "Archive/2026", "Archive/2026/Acme" };
 
         JsonElement wire = JsonSerializer.SerializeToElement(created, typeof(IReadOnlyList<string>), ComHostProtocol.Json);
@@ -762,9 +713,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void AnAbsentCollectionOutputParameter_CrossesAsNullRatherThanAsAnEmptyList()
     {
-        // The distinction is load-bearing in the other direction: "no folders were created"
-        // must not arrive as an empty list that the caller then reports as a created-folder
-        // section with nothing in it.
+        // "No folders were made" may not arrive as an empty list, which the answer would show as a part with nothing
+        // in it.
         JsonElement wire = JsonSerializer.SerializeToElement(
             (IReadOnlyList<string>?)null, typeof(IReadOnlyList<string>), ComHostProtocol.Json);
 
@@ -774,8 +724,7 @@ public sealed class ComHostProtocolTests
     [Fact]
     public async Task Error_PreservesTypeHResultAndReason()
     {
-        // Guard branches on exception TYPE and ComGateway keys its disconnect-retry on
-        // HRESULTs, so a flattened error would silently downgrade both.
+        // The tools decide by the type of the exception, and the recovery after a disconnect by its HRESULT.
         ComHostResponse sent = new ComHostResponse
         {
             Id = 9,
@@ -799,21 +748,15 @@ public sealed class ComHostProtocolTests
         Assert.Equal("not_created_by_this_server", read.Error.Reason);
     }
 
-    // ------------------------------------------------- what the CHILD puts on the wire
+    // ------------------------------------------------- what the child puts on the wire
     //
-    // The three tests above pin that a faithful error survives the wire. They cannot see
-    // the defect found on 2026-08-18, which was one step earlier: the child was FILLING IN
-    // that error from a reflection wrapper, so a perfectly transmitted frame carried
-    // "TargetInvocationException" / "Exception has been thrown by the target of an
-    // invocation." / no HRESULT / no reason. Every deliberate error the session raises read
-    // the same, and the parent's exception-type mapping was unreachable in production.
+    // The proxy in the child calls the session by reflection, and reflection wraps what the session throws. The
+    // wrapper says "Exception has been thrown by the target of an invocation" and has no HRESULT and no reason, so
+    // the real failure has to come out of it before it is sent.
 
     [Fact]
     public void AFailureFromTheSession_CrossesTheRoutingProxyAsItself()
     {
-        // The routing proxy calls the session by reflection. Reflection wraps; the wrapper
-        // must not escape, or the type and HRESULT the wire cares about are gone before the
-        // wire is ever reached.
         IOutlookSession failing = ComHostFaultInjection.FaultingSession.Create("com");
         RecordingGateway gateway = new RecordingGateway(failing);
         IOutlookSession proxy = GatewayRoutingProxy.Create(gateway);
@@ -827,13 +770,9 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void TheGatewaySeesTheRealFailure_SoItsDisconnectRebuildStillFires()
     {
-        // ComGateway.Run rebuilds a dead session exactly once, and decides whether to by
-        // testing the exception it catches around the SAME call this records. Wrapped, that
-        // test could never match: a TargetInvocationException is neither a COMException nor
-        // an InvalidComObjectException, and carries no HRESULT to compare. So the one-shot
-        // disconnect recovery was dead code inside the COM host, silently, for as long as
-        // the wrapper escaped. Asserting the observed type and HRESULT rather than calling
-        // the predicate keeps this a test of what happens, not a copy of the rule.
+        // ComGateway.Run builds a session that lost its Outlook again, and decides that by the exception it catches
+        // around this call. Inside a wrapper it would never see a disconnect, and a restart of Outlook would break
+        // the server until it is restarted as well.
         IOutlookSession failing = ComHostFaultInjection.FaultingSession.Create("com");
         RecordingGateway gateway = new RecordingGateway(failing);
         IOutlookSession proxy = GatewayRoutingProxy.Create(gateway);
@@ -848,11 +787,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void UnwrappingAFailure_KeepsTheStackItWasThrownWith()
     {
-        // The unwrap is done with ExceptionDispatchInfo rather than `throw ex.InnerException`
-        // precisely so this stays true. The stack inside the session is the only record of
-        // WHERE a failure happened; a rethrow that resets it trades one kind of blindness
-        // for another, and the COM host writes uncaught failures to stderr with their full
-        // stack for exactly this reason.
+        // The stack inside the session is the only record of where a failure happened, and the COM host writes it to
+        // its log.
         IOutlookSession failing = ComHostFaultInjection.FaultingSession.Create("folder");
         IOutlookSession proxy = GatewayRoutingProxy.Create(new RecordingGateway(failing));
 

@@ -6,8 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The live drafts test's reading of which string a ConversationId is a hash of
-/// (<see cref="ConversationIdHashes"/>) - pinned here because the live test prints only its verdict.
+/// Which text a ConversationId is a hash of, as the live draft tests read it (<see cref="ConversationIdHashes"/>).
+/// Held here, because the live test only prints what it finds.
 /// </summary>
 public sealed class ConversationIdHashesTests
 {

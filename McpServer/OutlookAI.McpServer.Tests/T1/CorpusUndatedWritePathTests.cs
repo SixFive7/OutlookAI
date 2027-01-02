@@ -8,21 +8,16 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins, from the source, what the undated write path does after its first save - the one part of
-/// <c>ComCorpusMailbox.CreateUndatedItem</c> no pure test can reach, and the part the first guest runs
-/// of population v2 proved necessary.
+/// What the corpus tool does after it has saved an appointment, contact or task that is to have no received date.
 /// <para>
-/// <b>Why.</b> On OAI-UNINDEXED, 2026-09-27, the undated probe against the hub refused all three kinds:
-/// an appointment, a contact and a task, each saved once into a PST, read back CARRYING
-/// PR_MESSAGE_DELIVERY_TIME ("undated=False"). An undated item exists to carry none - the three
-/// <c>LiveOrderKeyCollationTests</c> measure where rows with no received date sort - so the write path
-/// removes the property after the first save and saves again, and the probe and the build's read-back
-/// re-open the item and check it stayed gone. The next run measured that the PropertyAccessor REFUSES
-/// that removal for an appointment (<c>UnauthorizedAccessException</c>, "does not support this
-/// operation"), and the refusal escaped the probe and ended the run - so a refusal is now returned, the
-/// probe reports it per kind, and the build records the item before it refuses. These tests hold all of
-/// that in place, and hold the removal to the undated path alone: a dated item's delivery time is what
-/// dates it.
+/// In a data file Outlook gives each of them a delivery time at that save. <c>LiveOrderKeyCollationTests</c> measure
+/// where a row without a received date sorts, so the tool tries to remove the property, saves again, and opens the
+/// item again to see that it stayed away. Outlook refuses that removal (<c>UnauthorizedAccessException</c>). The
+/// refusal is returned and not thrown, so that the probe can report it per kind, and the build can record the item
+/// before it refuses it. A mail keeps its delivery time, which is what dates it.
+/// </para>
+/// <para>
+/// The tests read the source, because these calls need a real Outlook.
 /// </para>
 /// </summary>
 public sealed class CorpusUndatedWritePathTests
@@ -68,10 +63,10 @@ public sealed class CorpusUndatedWritePathTests
         Assert.Contains("catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))", attempt, StringComparison.Ordinal);
         Assert.Contains("return ToolFailure.Describe(ex);", attempt, StringComparison.Ordinal);
 
-        // The measured shape: E_ACCESSDENIED arrives as UnauthorizedAccessException.
+        // E_ACCESSDENIED arrives as UnauthorizedAccessException.
         Assert.True(OutlookComSession.IsComCallFailure(new UnauthorizedAccessException()));
 
-        // And the probe for one kind catches the same set, so no refusal ends the whole run again.
+        // The probe of one kind catches the same failures, so a refusal does not end the run.
         string probe = MethodBody(source, "private static CorpusUndatedProbe RunOneUndatedProbe(");
         Assert.Contains("catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))", probe, StringComparison.Ordinal);
         Assert.Contains("CorpusUndatedTable.Filter(corpusId, withReceivedDate: false)", probe, StringComparison.Ordinal);
@@ -95,10 +90,9 @@ public sealed class CorpusUndatedWritePathTests
     [Fact]
     public void APlannedDeliveryTime_IsWrittenAfterTheFirstSave_ReadBack_AndJudgedOnlyAfterTheItemIsRecorded()
     {
-        // D62 (b), 2026-10-03: an all-kinds appointment or task is DATED by the plan. Its delivery time goes on
-        // after the first save - with the EntryID in hand, like the removal - is read back from the store, and
-        // a refusal is returned, not thrown; the build records the item before it judges the read-back, so a
-        // refused one is still one teardown can delete.
+        // An appointment or task that the plan dates gets its delivery time after the first save, when its EntryID is
+        // known, and the time is read back from the store. A refusal is returned and not thrown, and the build
+        // records the item before it judges the time, so that a teardown can delete a refused one.
         string source = Source();
         string body = MethodBody(source, CreateSignature);
         int entryId = body.IndexOf("string entryId = (string)item!.EntryID;", StringComparison.Ordinal);
@@ -120,7 +114,7 @@ public sealed class CorpusUndatedWritePathTests
         int judge = source.IndexOf("RequirePlannedDeliveryTime(ordinal, undatedDetail.DeliveryUtc, deliveryReadBack, deliveryRefused);", create, StringComparison.Ordinal);
         Assert.True(judge > record, "the build must RECORD the item before it judges its planned delivery time");
 
-        // The probe writes the same way, and judges the item it RE-OPENED - what the store holds.
+        // The probe writes the same way, and judges the item it opened again, which is what the store holds.
         string probe = MethodBody(source, "private static CorpusUndatedProbe RunOneUndatedProbe(");
         Assert.Contains("DeliveryReadBackUtc = plannedDeliveryUtc == null ? deliveryReadBack : ReadDeliveryTime(item!)", probe, StringComparison.Ordinal);
     }
@@ -128,8 +122,8 @@ public sealed class CorpusUndatedWritePathTests
     [Fact]
     public void ADatedItem_KeepsItsDeliveryTime_TheControl()
     {
-        // The control: the dated write path never calls the removal. Its delivery time is written on
-        // purpose, from the plan, and it is what the freshness sweep and every window count read.
+        // The control: writing a mail never calls the removal. Its delivery time comes from the plan, and every count
+        // over a period reads it.
         string source = Source();
         Assert.Single(
             System.Text.RegularExpressions.Regex.Matches(source, @"TryRemoveDeliveryTime\(\(object\)item!\)"));
