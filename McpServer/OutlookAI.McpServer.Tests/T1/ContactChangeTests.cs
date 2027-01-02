@@ -25,6 +25,7 @@ public sealed class ContactChangeTests : IDisposable
     private readonly FakeContacts _contacts = new();
     private readonly ComContactFolder _folder;
     private readonly ComContactFolder _suppliers;
+    private DateTime _now = new(2030, 3, 1, 12, 0, 0, DateTimeKind.Utc);
     private MailService _service;
 
     public ContactChangeTests()
@@ -78,9 +79,8 @@ public sealed class ContactChangeTests : IDisposable
             new[] { Creating, Copying, Changing, Copying, Moving, Copying, Moving },
             _contacts.Calls.SkipWhile(c => c != Creating).Where(c => c is Creating or Copying or Changing or Moving).Take(7));
 
-        // Ninety days from the day of the change, which may have been yesterday by now.
-        Assert.Contains(done.UndoUntil, new[] { 89, 90 }.Select(days =>
-            DateTime.UtcNow.AddDays(days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
+        // Ninety days from the day of the change.
+        Assert.Equal("2030-05-30", done.UndoUntil);
         IReadOnlyList<string> audited = AuditLines.After(AuditLog.EffectiveLogPath, auditLines).Where(line => line.Contains(done.Run!, StringComparison.Ordinal)).ToList();
         Assert.Equal(4, audited.Count);
         Assert.All(audited, line => Assert.DoesNotContain("Example", line, StringComparison.OrdinalIgnoreCase));
@@ -1079,6 +1079,7 @@ public sealed class ContactChangeTests : IDisposable
             new ContactChangeRequest { Action = "create", FolderId = FolderId("Contacts"), Fields = Fields(("FullName", "Dee Example")) },
             Entry("change", ana, ("JobTitle", "Planner")), Entry("delete", bo)).Run!;
         _contacts.Touch(ana, "JobTitle", "Other");
+        _now = _now.AddSeconds(1);
         string undo = _service.UndoContactChanges(first).Run!;
         string before = Everything();
 
@@ -1088,16 +1089,53 @@ public sealed class ContactChangeTests : IDisposable
         Assert.Equal((1, 1, 0, 1), (run.Created, run.Changed, run.Moved, run.Deleted));
         Assert.Equal("part", run.Undone);
         Assert.Null(run.NotKnown);
-        Assert.Equal(DateTimeKind.Utc, run.WhenUtc.Kind);
+        Assert.Equal((_now.AddSeconds(-1), DateTimeKind.Utc, "2030-05-30"), (run.WhenUtc, run.WhenUtc.Kind, run.UndoUntil));
         ContactRunView back = Assert.Single(runs.Runs, r => r.Run == undo);
         Assert.Equal(first, back.Undoes);
         Assert.Null(back.Undone);
-        Assert.Equal(runs.Runs.Select(r => r.Run).OrderDescending(StringComparer.Ordinal), runs.Runs.Select(r => r.Run));
         Assert.DoesNotContain("Example", JsonSerializer.Serialize(runs, OutlookTools.Json), StringComparison.Ordinal);
         Assert.Equal(before, Everything());
 
         Assert.Contains("no run", Assert.Throws<ArgumentException>(() => _service.UndoContactChanges("20200101T000000Z-abcd")).Message, StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => _service.UndoContactChanges(@"..\..\x"));
+    }
+
+    [Fact]
+    public void TheListGivesTheNewestRuns_AndSaysHowManyMoreThereAre()
+    {
+        // So late that every other test's run is past its time and goes as this one starts.
+        _now = new DateTime(2040, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        List<string> newestFirst = new() { Change(Entry("change", Add("Ana Example"), ("JobTitle", "Planner"))).Run! };
+        string journal = File.ReadAllText(JournalOf(newestFirst[0]));
+        void OneMore()
+        {
+            string run = $"{_now.AddSeconds(newestFirst.Count):yyyyMMdd'T'HHmmss'Z'}-0000";
+            Directory.CreateDirectory(ContactCopyFolder.OfRun(run));
+            File.WriteAllText(JournalOf(run), journal);
+            newestFirst.Insert(0, run);
+        }
+
+        try
+        {
+            while (newestFirst.Count < MailService.ContactRunsShown)
+            {
+                OneMore();
+            }
+
+            ContactRunsOutcome all = _service.ListContactRuns();
+            Assert.Equal(newestFirst, all.Runs.Select(r => r.Run));
+            Assert.Null(all.Older);
+
+            OneMore();
+            ContactRunsOutcome newest = _service.ListContactRuns();
+            Assert.Equal(newestFirst.SkipLast(1), newest.Runs.Select(r => r.Run));
+            Assert.Equal(1, newest.Older);
+        }
+        finally
+        {
+            _now = _now.AddDays(ContactCopies.KeptDays + 1);
+            _service.ContactCopies.RemoveOld();
+        }
     }
 
     /// <summary>Another program can hold a journal for a moment, and a file can be one this user may not read.</summary>
@@ -1108,7 +1146,7 @@ public sealed class ContactChangeTests : IDisposable
         FakeContacts.Contact bo = Add("Bo Example");
         string held = Change(Entry("change", bo, ("JobTitle", "Planner"))).Run!;
         string other = Change(Entry("change", ana, ("JobTitle", "Planner"))).Run!;
-        using (new FileStream(Path.Combine(ContactCopyFolder.OfRun(held), "journal.jsonl"), FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new FileStream(JournalOf(held), FileMode.Open, FileAccess.Read, FileShare.None))
         {
             ContactRunsOutcome runs = _service.ListContactRuns();
 
@@ -1148,7 +1186,7 @@ public sealed class ContactChangeTests : IDisposable
 
     // ------------------------------------------------------------------ helpers
 
-    private MailService NewService() => new(new DirectGateway(_contacts.Session));
+    private MailService NewService() => new(new DirectGateway(_contacts.Session)) { ContactCopies = new ContactCopies(() => _now) };
 
     private FakeContacts.Contact Add(string name, params string[] fields) => _contacts.Add(_folder, new[] { "FullName", name }.Concat(fields).ToArray());
 
@@ -1218,10 +1256,12 @@ public sealed class ContactChangeTests : IDisposable
         };
     }
 
+    private static string JournalOf(string run) => Path.Combine(ContactCopyFolder.OfRun(run), "journal.jsonl");
+
     /// <summary>Takes the last line off the journal of a run.</summary>
     private static void CutOffTheLastLine(string run)
     {
-        string journal = Path.Combine(ContactCopyFolder.OfRun(run), "journal.jsonl");
+        string journal = JournalOf(run);
         string[] lines = File.ReadAllLines(journal);
         Assert.Contains("\"outcome\"", lines[^1], StringComparison.Ordinal);
 
