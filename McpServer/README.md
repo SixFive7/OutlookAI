@@ -699,9 +699,10 @@ When the user has said up front to send without asking, one call with the user's
 and the audit log keeps the words.
 
 **The account that sends is one that delivers into the draft's mailbox** (`FindSendingAccount`), set and read back right
-before the send. Two accounts can deliver into one data file. Then it is the one the draft names, and Outlook's first
-when it names none. `SendUsingAccount` is empty once a draft is opened again, and the account's name that Outlook keeps
-with the draft is read in its place.
+before the send. Two accounts can deliver into one data file. Then it is the one the draft has in `SendUsingAccount`,
+which is asked itself what it delivers into: a list of accounts in which Outlook does not open it would leave only its
+neighbour. That property is empty once a draft is opened again, and the account's name that Outlook keeps with the draft
+is read in its place. A name that two accounts have names none, and then it is Outlook's first.
 
 **Four things hold a send on the user's words alone back once** (`SendNotices.ToThinkAboutFirst`), also after a preview,
 and the code of that answer lets it through:

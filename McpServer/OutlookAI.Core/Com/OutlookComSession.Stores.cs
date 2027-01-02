@@ -371,11 +371,7 @@ namespace OutlookAI.Core.Com
                 {
                     object? account = collection[i];
                     found.Add(account);
-                    object? deliveryStore = ComObjects.TryRead(() => (object?)((dynamic)account!).DeliveryStore, out object? read) ? read : null;
-                    deliveryStores.Add(deliveryStore == null
-                        ? (null, null)
-                        : (TryGetString(() => (string?)((dynamic)deliveryStore).StoreID), TryGetString(() => (string?)((dynamic)deliveryStore).DisplayName)));
-                    Release(deliveryStore);
+                    deliveryStores.Add(DeliveryStoreOf(account));
                 }
 
                 List<object> delivering = new List<object>();
@@ -394,6 +390,20 @@ namespace OutlookAI.Core.Com
                 Release(accounts);
                 Release(session);
             }
+        }
+
+        /// <summary>
+        /// The store an account delivers into, by its id and its name. Each is null when it did not read, and for an account that did
+        /// not open.
+        /// </summary>
+        private static (string? StoreId, string? Name) DeliveryStoreOf(object? account)
+        {
+            object? store = ComObjects.TryRead(() => (object?)((dynamic)account!).DeliveryStore, out object? read) ? read : null;
+            (string?, string?) itsOwn = store == null
+                ? (null, null)
+                : (TryGetString(() => (string?)((dynamic)store).StoreID), TryGetString(() => (string?)((dynamic)store).DisplayName));
+            Release(store);
+            return itsOwn;
         }
 
         /// <summary>Whether exactly one store of the profile has this name. Runs on the STA thread.</summary>

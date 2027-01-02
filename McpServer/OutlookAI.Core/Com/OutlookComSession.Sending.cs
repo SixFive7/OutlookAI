@@ -180,8 +180,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// The account that a mail in this mailbox goes out from, which the caller releases; null when no account
-        /// delivers into the mailbox. Of several it is the one the mail itself names. When it names none of them, it is
-        /// Outlook's first. Runs on the STA thread.
+        /// delivers into the mailbox. Of several it is the one the mail itself names: in its <c>SendUsingAccount</c>, or, because
+        /// that is empty once a draft is opened again, in the account's name that Outlook keeps with the draft. When it names none
+        /// of them, it is Outlook's first. Runs on the STA thread.
         /// </summary>
         /// <param name="others">The addresses of the other ones, when the mail does not say which it is for.</param>
         /// <param name="inFrom">The address of the account the mail names, when that one delivers into another mailbox.</param>
@@ -197,21 +198,40 @@ namespace OutlookAI.Core.Com
             others = Array.Empty<string>();
             inFrom = null;
             notOpened = null;
-            List<object> delivering = storeId == null && storeDisplayName == null
-                ? new List<object>()
-                : FindAccountsByDeliveryStore(storeId, storeDisplayName, out notOpened);
+            if (storeId == null && storeDisplayName == null)
+            {
+                return null;
+            }
+
+            // Outlook has the account on the mail itself. Among the others it is not looked for: when Outlook does not open it there,
+            // only its neighbour is left.
+            object? own = TryGetSendUsingAccount(mail);
+            if (own != null && AccountsDeliveringInto(storeId, storeDisplayName, new[] { DeliveryStoreOf(own) }, IsOneMailboxesName).Count > 0)
+            {
+                return own;
+            }
+
+            string? TextOrNone(string? text) => string.IsNullOrWhiteSpace(text) ? null : text!.Trim();
+            string? address = own == null ? null : TextOrNone(AddressOf(own));
+            Release(own);
+            List<object> delivering = FindAccountsByDeliveryStore(storeId, storeDisplayName, out notOpened);
             try
             {
-                string? named = delivering.Count == 0 ? null : AccountNamedIn(mail);
-                object? account = named == null ? null : delivering.Find(a => GoesBy(a, named));
-                if (account == null && delivering.Count > 0)
+                if (delivering.Count == 0)
+                {
+                    return null;
+                }
+
+                string? name = address == null ? TextOrNone(TryGetPropertyString(mail, AccountNameSchema)) : null;
+                object? account = name == null ? delivering.Find(a => Same(AddressOf(a), address)) : TheOneCalled(delivering, name);
+                if (account == null)
                 {
                     account = delivering[0];
                     others = delivering.Skip(1).Select(a => AddressOrName(a) ?? "an account that does not say its address").ToList();
-                    inFrom = named == null ? null : AddressOfTheAccount(named);
+                    inFrom = name == null ? address : delivering.Exists(a => Same(NameOf(a), name)) ? null : AddressOfTheAccount(name);
                 }
 
-                delivering.Remove(account!);
+                delivering.Remove(account);
                 return account;
             }
             finally
@@ -221,44 +241,41 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// What a mail says of the account it is for: the address of its <c>SendUsingAccount</c>, or the account's name
-        /// that Outlook keeps with a draft, because that property is empty once a draft is opened again. Null when it says
-        /// nothing.
+        /// The one of these accounts that a stored account name means: the only one with that name, or else the one with that
+        /// address. Null when several have the name, or none. A name is free text, and can be the address of another account.
         /// </summary>
-        private static string? AccountNamedIn(object mail)
+        private static object? TheOneCalled(List<object> accounts, string name)
         {
-            object? account = TryGetSendUsingAccount(mail);
-            string? address = account == null ? null : TryGetString(() => (string?)((dynamic)account).SmtpAddress);
-            Release(account);
-            string? named = string.IsNullOrWhiteSpace(address) ? TryGetPropertyString(mail, AccountNameSchema) : address;
-            return string.IsNullOrWhiteSpace(named) ? null : named!.Trim();
+            List<object> called = accounts.FindAll(a => Same(NameOf(a), name));
+            return called.Count == 1 ? called[0] : accounts.Find(a => Same(AddressOf(a), name));
         }
 
         /// <summary>
         /// The address of the account of the profile that goes by this name, and null when none does. When an account did not
         /// open it can be that one, and the name is the answer. Runs on the STA thread.
         /// </summary>
-        private string? AddressOfTheAccount(string named)
+        private string? AddressOfTheAccount(string name)
         {
             try
             {
-                object? account = FindAccount(a => GoesBy(a, named));
+                object? account = FindAccount(a => Same(NameOf(a), name)) ?? FindAccount(a => Same(AddressOf(a), name));
                 string? address = account == null ? null : AddressOrName(account);
                 Release(account);
                 return address;
             }
             catch (Exception ex) when (IsRefusal(ex))
             {
-                return named;
+                return name;
             }
         }
 
-        private static bool GoesBy(object account, string named) =>
-            string.Equals(TryGetString(() => (string?)((dynamic)account).SmtpAddress), named, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(TryGetString(() => (string?)((dynamic)account).DisplayName), named, StringComparison.OrdinalIgnoreCase);
+        private static bool Same(string? one, string? other) => one != null && string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
 
-        private static string? AddressOrName(object account) =>
-            TryGetString(() => (string?)((dynamic)account).SmtpAddress) ?? TryGetString(() => (string?)((dynamic)account).DisplayName);
+        private static string? AddressOf(object account) => TryGetString(() => (string?)((dynamic)account).SmtpAddress);
+
+        private static string? NameOf(object account) => TryGetString(() => (string?)((dynamic)account).DisplayName);
+
+        private static string? AddressOrName(object account) => AddressOf(account) ?? NameOf(account);
 
         /// <summary>Every name an account can stand under in the From of its own mail.</summary>
         private static IReadOnlyCollection<string> NamesOf(object? account)
