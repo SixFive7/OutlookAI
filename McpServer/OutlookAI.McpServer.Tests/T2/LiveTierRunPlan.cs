@@ -26,13 +26,12 @@ public enum GuardedCollectionPosition
 /// <b>The defect this exists to fix.</b> The store-count tripwire took its baseline in every
 /// live collection fixture but compared it in exactly one - <c>LiveLifecycleFixture</c>'s
 /// dispose, on the strength of that collection being forced last. That holds for a whole-tier
-/// run and fails for every FILTERED one. <c>--filter "FullyQualifiedName~LiveTableSortProbeTests"</c>
+/// run and fails for every FILTERED one. <c>--filter "FullyQualifiedName~LiveDefaultFoldersTests"</c>
 /// selects no LiveLifecycle test, so the fixture is never built, <c>Verify</c> is never called,
 /// and the run pays for a census that is then thrown away: the guard that stands between the
 /// suite and the incident that once destroyed real mail silently does nothing, and the run
 /// reports green. Filtered runs are not an edge case here - they are how the tier is meant to
-/// be used on a test machine, and they are the exact commands the session log hands the
-/// maintainer for the two probes.
+/// be used on a test machine.
 /// </para>
 /// <para>
 /// The collection orderer is the only vantage point that can fix it. xunit hands it the

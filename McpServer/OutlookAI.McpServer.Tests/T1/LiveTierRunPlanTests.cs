@@ -34,7 +34,7 @@ public sealed class LiveTierRunPlanTests
     [Fact]
     public void AFilteredRunOfOneCollection_VerifiesInThatCollection()
     {
-        // This is the whole point: --filter "FullyQualifiedName~LiveTableSortProbeTests"
+        // This is the whole point: --filter "FullyQualifiedName~LiveDefaultFoldersTests"
         // selects LivePhase3 alone, and LiveLifecycle - where the only Verify call used to
         // live - never runs at all.
         string[] ordered = { LiveCollections.Phase3 };

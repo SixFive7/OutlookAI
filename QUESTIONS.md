@@ -295,7 +295,7 @@ matters.
 *(b)* Fix `ReadRowDate` to match the census on the documentation alone. *(c)* Leave both; the census
 is self-consistent and the scan's error is bounded by the local offset.
 
-**Recommendation.** *(a)*, and it is nearly free: `T2/LiveTableSortProbeTests` already reports
+**Recommendation.** *(a)*, and it is nearly free: `T2/LiveTableSortProbeTests` (removed since) already reports
 `FirstRowReceivedUtc` through `ReadRowDate`. Reading the same item's `MailItem.ReceivedTime` beside
 it in that probe answers the question for both call sites in one live read. Note that the probe has
 been written and deliberately not run since 2026-08-19, so this rides along with whatever run
@@ -2527,7 +2527,7 @@ one promise for every store and is red again on the guests.
 ### 2026-10-03, autonomous - Q11 ANSWERED by measurement: a table reports a date in the zone its column spelling asks for
 
 **The measurement.** The first live runs on a test guest (`OutlookAI-Unindexed`, Office LTSC 2024
-16.0.17932, W. Europe at UTC+2) ran `T2/LiveTableSortProbeTests`, which reads the same rows through a
+16.0.17932, W. Europe at UTC+2) ran `T2/LiveTableSortProbeTests` (removed since), which reads the same rows through a
 table and through the opened items. Under the EXPLICIT built-in name `ReceivedTime` the raw table
 value equalled the opened item's own LOCAL `ReceivedTime` (13:44:18 for an item received 11:44:18Z),
 on both stores read; under the NAMESPACE reference `urn:schemas:httpmail:datereceived` the same

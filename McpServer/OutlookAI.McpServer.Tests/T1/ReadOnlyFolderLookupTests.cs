@@ -1581,7 +1581,6 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData("ResolveDefaultFolder")]
     [InlineData("CountOutboxItems")]
     [InlineData("ResolveNavigationFolder")]
-    [InlineData("ResolveProbeFolder")]
     [InlineData("TryGetDefaultFolderInfo")]
     [InlineData("ResolveArchiveFolderCore")]
     public void EveryReadOnlyLookup_GoesThroughTheResolver(string member)
