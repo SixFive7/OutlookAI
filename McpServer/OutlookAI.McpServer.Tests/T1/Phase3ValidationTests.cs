@@ -7,9 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The arguments of the thread, attachment and draft tools are checked before anything touches Outlook or the index, so these
-/// run anywhere. The gateway may not start Outlook: a check that came too late would end in an OutlookUnavailableException
-/// and not in the ArgumentException asked for here.
+/// The arguments of the tools that show something in Outlook (show_search_results, goto_folder, open_in_outlook) are checked
+/// before anything touches Outlook or the index, so these run anywhere. The gateway may not start Outlook: a check that came
+/// too late would end in an OutlookUnavailableException and not in the ArgumentException asked for here.
 /// </summary>
 public sealed class Phase3ValidationTests : IDisposable
 {

@@ -454,7 +454,7 @@ public sealed class ReadAgainTests
 
     /// <summary>
     /// The four bytes in front of the id are Windows Search's own: EF 00 00 00 in Microsoft's example, zeros in the index of
-    /// Outlook's mailboxes. Any of them has to do, or no address comes out for a mail beside others.
+    /// a test machine. Any of them has to do, or no address comes out for a mail beside others.
     /// </summary>
     [Theory]
     [InlineData(0xEF, 0x00, 0x00, 0x00)]
