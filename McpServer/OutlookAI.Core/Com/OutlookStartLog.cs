@@ -199,36 +199,46 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Starts the log again once it is full. Another process that appends at that moment keeps the file open without
-        /// delete sharing: the rename then fails, and the next line tries again.
+        /// Starts the log again once it is full, one process at a time. Another process that appends at that moment keeps the
+        /// file open without delete sharing: the rename then fails, and the next line tries again.
         /// </summary>
         private static void RotateIfFull(string path, string previousPath)
         {
             try
             {
-                FileInfo file = new FileInfo(path);
-                if (!file.Exists || file.Length < RotateAtBytes)
+                if (!IsFull(path))
                 {
                     return;
                 }
 
-                Rotate(path, previousPath);
+                using ProcessClaim? claim = ProcessClaim.Take(ProcessClaim.NameFor("OutlookStartLog", path), TimeSpan.Zero);
+                if (claim != null)
+                {
+                    Rotate(path, previousPath);
+                }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
             {
-                // Somebody is appending: rotate on a later line.
+                // No lock can be made, or somebody is appending: rotate on a later line.
             }
         }
 
-        /// <summary>Puts the log in the place of the one before it.</summary>
+        /// <summary>
+        /// Puts the log in the place of the one before it, when it is still full: another process may have done so since this
+        /// one looked, and the full one would be lost.
+        /// </summary>
         internal static void Rotate(string path, string previousPath)
         {
-            if (File.Exists(previousPath))
+            if (IsFull(path))
             {
-                File.Delete(previousPath);
+                File.Move(path, previousPath, overwrite: true);
             }
+        }
 
-            File.Move(path, previousPath);
+        private static bool IsFull(string path)
+        {
+            FileInfo file = new FileInfo(path);
+            return file.Exists && file.Length >= RotateAtBytes;
         }
     }
 }

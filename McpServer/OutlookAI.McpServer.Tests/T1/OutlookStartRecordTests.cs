@@ -271,6 +271,24 @@ public sealed class OutlookStartRecordTests
         Assert.EndsWith(" n=1", written, StringComparison.Ordinal);
     }
 
+    /// <summary>Two processes find the log full at once. The second comes when the log has begun anew.</summary>
+    [Fact]
+    public void TheSecondToFindTheLogFull_DoesNotThrowTheFullOneAway()
+    {
+        string directory = Path.Combine(AuditIsolation.ThrowawayDirectory, "rotate-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string log = Path.Combine(directory, OutlookStartLog.FileName);
+        string previous = Path.Combine(directory, OutlookStartLog.PreviousFileName);
+        File.WriteAllText(log, new string('x', (int)OutlookStartLog.RotateAtBytes));
+        OutlookStartLog.Rotate(log, previous);
+        File.WriteAllText(log, "the first line of the new log");
+
+        OutlookStartLog.Rotate(log, previous);
+
+        Assert.Equal(OutlookStartLog.RotateAtBytes, new FileInfo(previous).Length);
+        Assert.Equal("the first line of the new log", File.ReadAllText(log));
+    }
+
     // ------------------------------------------------------------------ the start lock
 
     private static string TestLockName() => @"Local\OutlookAI.Test.StartLock." + Guid.NewGuid().ToString("N");
