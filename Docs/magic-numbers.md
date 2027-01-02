@@ -162,7 +162,6 @@ literal. The settings window docks, anchors and measures its wrapped labels.
 | `0.22` | `ThemedTabControl.HoverAccentBlend` | the tint of an unselected tab under the pointer | chosen by eye | It is taste: change it when it looks wrong, and do not measure a reason for it afterwards |
 | `0.35` | `ThemePalette.RestingTab` | the fill of an unselected tab | one rule that shows the tab behind the page in both themes: the light palette's background and button are ten units apart, the dark one's 23 | Look at the light theme first, where the difference is smallest |
 | `4` dark; `0`, `3`, `5` light | `ThemeService` | what Office's `UI Theme` value means | Office's numbers | `6` and anything unknown follow Windows |
-| `3`, `6` | `SettingsDialog.PromptEditorRow`, `ButtonDetailRowCount` | which row of the button's grid holds the prompt editor, and how many rows there are | three statements have to agree about it, and all read the constant | Put a row in above the editor and nothing fails: the grid moves the editor to the next free cell, and it stops growing with the window. The `Debug.Assert` beside it does not see this either |
 | `15`; `(6F, 13F)` | `UiScale.DesignLineHeight`; `AutoScaleDimensions` in `TaskPane/AITaskPane.Designer.cs` | the two 96-DPI baselines in the add-in | the pane reads back the factor Windows applied, so neither depends on the other | Do not make them one number: each fits its own font |
 
 ---

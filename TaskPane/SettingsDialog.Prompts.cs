@@ -39,18 +39,6 @@ namespace OutlookAI.TaskPane
         /// <summary>Below the array, because static fields are set in the order of the file: above it this throws.</summary>
         private static readonly int SectionCount = Sections.Length;
 
-        // ===== The grid with a button's details =====
-
-        /// <summary>Its rows: a label, the name, a label, the prompt, the state line and the reset button.</summary>
-        private const int ButtonDetailRowCount = 6;
-
-        /// <summary>
-        /// The prompt's row in that grid, which takes all the height that is left. Put a row in above it and this has to change
-        /// too: the grid moves a control whose cell is taken to the next free one without a word, and the editor stops growing
-        /// with the window.
-        /// </summary>
-        private const int PromptEditorRow = 3;
-
         /// <summary>For a button that Add makes. Not empty, because an empty prompt is refused.</summary>
         private const string NewButtonPrompt =
             "Rewrite the draft. Keep the meaning and the tone unchanged.";
@@ -66,6 +54,8 @@ namespace OutlookAI.TaskPane
 
         // ===== Controls =====
 
+        private TableLayoutPanel _buttonsPage;
+        private TableLayoutPanel _sectionsStack;
         private TableLayoutPanel _listSide;
         private ListBox _lstButtons;
         private Button _btnAdd;
@@ -151,7 +141,7 @@ namespace OutlookAI.TaskPane
         private TableLayoutPanel BuildButtonsPage()
         {
             // One column, because ReflowWrappedLabels takes the width of a label's parent for the label's own.
-            var page = new TableLayoutPanel
+            _buttonsPage = new TableLayoutPanel
             {
                 Name = "buttonsPage",
                 Dock = DockStyle.Fill,
@@ -159,9 +149,9 @@ namespace OutlookAI.TaskPane
                 RowCount = 2,
                 Margin = Padding.Empty,
             };
-            page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            page.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _buttonsPage.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _buttonsPage.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _buttonsPage.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             Label help = NewLabel(
                 "These are the quick buttons in the AI Assistant sidebar, in this order. A button that "
@@ -228,39 +218,36 @@ namespace OutlookAI.TaskPane
                 Name = "buttonDetail",
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = ButtonDetailRowCount,
                 Margin = Padding.Empty,
             };
             detail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            for (int i = 0; i < ButtonDetailRowCount; i++)
-                detail.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            // The only row that grows with the window.
-            detail.RowStyles[PromptEditorRow] = new RowStyle(SizeType.Percent, 100F);
-
-            detail.Controls.Add(NewLabel("Button name", LabelRole.Body, wrap: false), 0, 0);
-            detail.Controls.Add(_txtName, 0, 1);
-            detail.Controls.Add(NewLabel("What it asks Claude to do", LabelRole.Body, wrap: false), 0, 2);
-            detail.Controls.Add(_txtPrompt, 0, PromptEditorRow);
-            detail.Controls.Add(_lblButtonState, 0, 4);
-            detail.Controls.Add(_btnResetButton, 0, 5);
-
-            // GetRow gives the row that was asked for, also when the grid moved the editor to another one. So this does not see
-            // a row that was put in above the editor.
-            Debug.Assert(detail.GetRow(_txtPrompt) == PromptEditorRow,
-                "The prompt editor is not in PromptEditorRow, so the row set to fill the window "
-                + "is not the editor's row. The editor will stop expanding.");
+            foreach (Control part in new Control[]
+            {
+                NewLabel("Button name", LabelRole.Body, wrap: false),
+                _txtName,
+                NewLabel("What it asks Claude to do", LabelRole.Body, wrap: false),
+                _txtPrompt,
+                _lblButtonState,
+                _btnResetButton,
+            })
+            {
+                // The prompt alone grows with the window.
+                detail.RowStyles.Add(part == _txtPrompt ? new RowStyle(SizeType.Percent, 100F) : new RowStyle(SizeType.AutoSize));
+                detail.RowCount = detail.RowStyles.Count;
+                detail.Controls.Add(part, 0, detail.RowCount - 1);
+            }
 
             body.Controls.Add(listSide, 0, 0);
             body.Controls.Add(detail, 1, 0);
 
-            page.Controls.Add(help, 0, 0);
-            page.Controls.Add(body, 0, 1);
-            return page;
+            _buttonsPage.Controls.Add(help, 0, 0);
+            _buttonsPage.Controls.Add(body, 0, 1);
+            return _buttonsPage;
         }
 
         private Panel BuildSectionsPage()
         {
-            var stack = new TableLayoutPanel
+            _sectionsStack = new TableLayoutPanel
             {
                 Name = "sectionsStack",
                 // As wide as the page and as high as its groups, so no horizontal scroll bar comes with the vertical one.
@@ -271,20 +258,20 @@ namespace OutlookAI.TaskPane
                 RowCount = SectionCount + 1,
                 Margin = Padding.Empty,
             };
-            stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _sectionsStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             for (int i = 0; i <= SectionCount; i++)
-                stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                _sectionsStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            stack.Controls.Add(NewLabel(
+            _sectionsStack.Controls.Add(NewLabel(
                 "These are the instructions OutlookAI sends to Claude along with yours. A text you leave "
                 + "alone improves with updates; one you change stays as you wrote it. A warning under a "
                 + "text is advice and does not stop you from saving it.",
                 LabelRole.Secondary, wrap: true), 0, 0);
 
             for (int i = 0; i < SectionCount; i++)
-                stack.Controls.Add(BuildSectionGroup(i), 0, i + 1);
+                _sectionsStack.Controls.Add(BuildSectionGroup(i), 0, i + 1);
 
-            return NewScroller("sectionsPage", stack);
+            return NewScroller("sectionsPage", _sectionsStack);
         }
 
         private GroupBox BuildSectionGroup(int index)
@@ -430,13 +417,8 @@ namespace OutlookAI.TaskPane
             _txtName.Margin = new Padding(0, Scaled(3), 0, gap);
             _txtPrompt.Margin = new Padding(0, Scaled(3), 0, Scaled(3));
 
-            // These two stand right on the page, without the stack that gives the other tabs their margin.
-            Control buttonsPage = FindByName(this, "buttonsPage");
-            if (buttonsPage != null)
-                buttonsPage.Padding = new Padding(pad, gap, pad, gap);
-            Control sectionsStack = FindByName(this, "sectionsStack");
-            if (sectionsStack != null)
-                sectionsStack.Padding = new Padding(pad, gap, pad, gap);
+            _buttonsPage.Padding = new Padding(pad, gap, pad, gap);
+            _sectionsStack.Padding = new Padding(pad, gap, pad, gap);
 
             for (int i = 0; i < SectionCount; i++)
             {
@@ -450,42 +432,24 @@ namespace OutlookAI.TaskPane
         // ===== Loading and saving =====
 
         /// <summary>Fills the drafts from the store, and keeps a copy to see later whether anything changed.</summary>
-        private void LoadFromStore(int select)
+        private void LoadFromStore()
         {
+            _baseline.AddRange(PromptStore.GetButtons());
+            _buttons.AddRange(_baseline.Select(button => new ButtonDraft(button)));
+
             _loading = true;
-            try
+            for (int i = 0; i < SectionCount; i++)
             {
-                _buttons.Clear();
-                _baseline.Clear();
-                foreach (PromptButton button in PromptStore.GetButtons())
-                {
-                    _buttons.Add(new ButtonDraft(button));
-                    _baseline.Add(button);
-                }
+                string text = ToEditorText(PromptStore.GetSection(Sections[i]));
+                _sectionDraft[i] = text;
+                _sectionBaseline[i] = text;
+                _sectionEditors[i].Text = text;
+            }
+            _loading = false;
 
-                for (int i = 0; i < SectionCount; i++)
-                {
-                    string text = ToEditorText(PromptStore.GetSection(Sections[i]));
-                    _sectionDraft[i] = text;
-                    _sectionBaseline[i] = text;
-                    _sectionEditors[i].Text = text;
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Prompt load: " + ex.Message);
-            }
-            finally
-            {
-                _loading = false;
-            }
-
-            RebuildButtonList(select);
-            RefreshDetailEditors();
-            RefreshDetailState();
             for (int i = 0; i < SectionCount; i++)
                 RefreshSectionState(i);
-            RefreshCommitState();
+            ShowButtons(0);
         }
 
         /// <summary>
@@ -644,6 +608,15 @@ namespace OutlookAI.TaskPane
 
         // ===== Buttons tab behaviour =====
 
+        /// <summary>Shows the buttons as they are now, with this one chosen, or the nearest there is.</summary>
+        private void ShowButtons(int select)
+        {
+            RebuildButtonList(select);
+            RefreshDetailEditors();
+            RefreshDetailState();
+            RefreshCommitState();
+        }
+
         private void RebuildButtonList(int select)
         {
             _loading = true;
@@ -655,15 +628,8 @@ namespace OutlookAI.TaskPane
                     _lstButtons.Items.Add(DisplayName(draft));
                 _lstButtons.EndUpdate();
 
-                if (_buttons.Count > 0)
-                {
-                    int index = select;
-                    if (index < 0)
-                        index = 0;
-                    if (index > _buttons.Count - 1)
-                        index = _buttons.Count - 1;
-                    _lstButtons.SelectedIndex = index;
-                }
+                // -1, none, when there is no button.
+                _lstButtons.SelectedIndex = Math.Min(select, _buttons.Count - 1);
             }
             catch (Exception ex)
             {
@@ -833,10 +799,7 @@ namespace OutlookAI.TaskPane
         private void OnAddButton(object sender, EventArgs e)
         {
             _buttons.Add(new ButtonDraft(null) { Name = UniqueNewName(ButtonsAsTyped()), Prompt = NewButtonPrompt });
-            RebuildButtonList(_buttons.Count - 1);
-            RefreshDetailEditors();
-            RefreshDetailState();
-            RefreshCommitState();
+            ShowButtons(_buttons.Count - 1);
 
             // The name is what a person changes first.
             try
@@ -869,10 +832,7 @@ namespace OutlookAI.TaskPane
 
             // Without a question, because closing without "Apply now" takes it back. No button at all is allowed.
             _buttons.RemoveAt(index);
-            RebuildButtonList(index);
-            RefreshDetailEditors();
-            RefreshDetailState();
-            RefreshCommitState();
+            ShowButtons(index);
         }
 
         private void MoveSelected(int delta)
@@ -885,23 +845,14 @@ namespace OutlookAI.TaskPane
             ButtonDraft draft = _buttons[index];
             _buttons[index] = _buttons[target];
             _buttons[target] = draft;
-
-            RebuildButtonList(target);
-            RefreshDetailEditors();
-            RefreshDetailState();
-            RefreshCommitState();
+            ShowButtons(target);
         }
 
         private void OnRestoreDefaultButtons(object sender, EventArgs e)
         {
             _buttons.Clear();
-            foreach (PromptButton button in PromptDefaults.CreateButtons())
-                _buttons.Add(new ButtonDraft(button));
-
-            RebuildButtonList(0);
-            RefreshDetailEditors();
-            RefreshDetailState();
-            RefreshCommitState();
+            _buttons.AddRange(PromptDefaults.CreateButtons().Select(button => new ButtonDraft(button)));
+            ShowButtons(0);
         }
 
         private void OnResetButtonPrompt(object sender, EventArgs e)

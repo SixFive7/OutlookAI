@@ -201,7 +201,7 @@ namespace OutlookAI.TaskPane
             ResumeLayout(false);
 
             ApplyMetrics();
-            LoadFromStore(0);
+            LoadFromStore();
 
             ApplyTheme();
             ThemeService.ThemeChanged += OnThemeChanged;
