@@ -35,14 +35,17 @@ namespace OutlookAI.Core.AddIn
         /// gave no list to read that from, as of a bounce, which has none.
         /// </summary>
         internal static List<ComRecipientInfo> Read(object item, int most, out bool complete, out bool addressesKnown) =>
-            Read(item, mail => ((dynamic)mail).Recipients, most, out complete, out addressesKnown);
+            Read(item, mail => ((dynamic)mail).Recipients, haveKinds: true, most, out complete, out addressesKnown);
 
-        /// <summary>Who gets the answers to a mail that asks for them elsewhere than at its sender; empty for one that does not.</summary>
-        internal static List<ComRecipientInfo> ReadReplyTo(object item) =>
-            Read(item, mail => ((dynamic)mail).ReplyRecipients, int.MaxValue, out _, out _);
+        /// <summary>
+        /// Who gets the answers to a mail that asks for them elsewhere than at its sender; empty for one that does not. It is
+        /// <paramref name="complete"/> when Outlook gave a name or an address for each; they are of no kind.
+        /// </summary>
+        internal static List<ComRecipientInfo> ReadReplyTo(object item, out bool complete) =>
+            Read(item, mail => ((dynamic)mail).ReplyRecipients, haveKinds: false, int.MaxValue, out complete, out _);
 
         private static List<ComRecipientInfo> Read(
-            object item, Func<object, object?> listOf, int most, out bool complete, out bool addressesKnown)
+            object item, Func<object, object?> listOf, bool haveKinds, int most, out bool complete, out bool addressesKnown)
         {
             addressesKnown = true;
             List<ComRecipientInfo> recipients = new List<ComRecipientInfo>();
@@ -63,7 +66,7 @@ namespace OutlookAI.Core.AddIn
                         ComRecipientInfo read = ReadOne(recipient!, out bool known, out bool typeKnown);
                         addressesKnown &= known;
                         recipients.Add(read);
-                        if (!typeKnown || (read.Name == null && read.Address == null))
+                        if ((haveKinds && !typeKnown) || (read.Name == null && read.Address == null))
                         {
                             unread++;
                         }

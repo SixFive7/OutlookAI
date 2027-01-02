@@ -291,13 +291,14 @@ namespace OutlookAI.Core.Com
                     dynamic draft = mail!;
                     replyToAdvice = kind == ComDerivedDraftKind.Forward ? null : AnswersElsewhere.Advice(source!, TryGetSenderSmtp(sourceItem));
 
-                    // A shared mailbox has no account that delivers into it. Outlook then chooses the account, and the
-                    // answer says so.
+                    // Outlook made the mail with the account the other one came in on. That one stays when it delivers
+                    // into this mailbox. A shared mailbox has no account that does. Outlook then chooses the account,
+                    // and the answer says so.
                     bool accountResolved = false;
                     string? pinnedAccountSmtp = null;
                     if (sourceStoreIdActual != null || sourceStoreName != null)
                     {
-                        account = FindAccountByDeliveryStore(sourceStoreIdActual, sourceStoreName);
+                        account = FindSendingAccount(mail!, sourceStoreIdActual, sourceStoreName, out _, out _);
                         if (account != null)
                         {
                             SetSendUsingAccount(mail!, account);
@@ -739,7 +740,7 @@ namespace OutlookAI.Core.Com
 
                 string? storeId = store == null ? null : TryGetString(() => (string?)((dynamic)store!).StoreID);
                 string? storeName = store == null ? null : TryGetString(() => (string?)((dynamic)store!).DisplayName);
-                account = storeId != null || storeName != null ? FindAccountByDeliveryStore(storeId, storeName) : null;
+                account = FindSendingAccount(draft, storeId, storeName, out _, out _);
                 return DecideSignature(requested, account, draft, replyOrForward: null);
             }
             finally

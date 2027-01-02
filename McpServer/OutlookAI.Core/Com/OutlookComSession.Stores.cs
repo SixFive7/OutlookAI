@@ -307,7 +307,14 @@ namespace OutlookAI.Core.Com
         /// The account of the profile with this address, which the caller releases; null when there is none. Runs on
         /// the STA thread.
         /// </summary>
-        private object? FindAccountBySmtp(string smtpAddress)
+        private object? FindAccountBySmtp(string smtpAddress) => FindAccount(
+            account => string.Equals(TryGetString(() => (string?)((dynamic)account).SmtpAddress), smtpAddress, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// The first account of the profile that <paramref name="isIt"/> picks, which the caller releases; null when it
+        /// picks none. Runs on the STA thread.
+        /// </summary>
+        private object? FindAccount(Func<object, bool> isIt)
         {
             dynamic ns = _namespace!;
             object? session = null;
@@ -321,8 +328,7 @@ namespace OutlookAI.Core.Com
                 for (int i = 1; i <= count; i++)
                 {
                     object? account = collection[i];
-                    string? smtp = TryGetString(() => (string?)((dynamic)account!).SmtpAddress);
-                    if (smtp != null && string.Equals(smtp, smtpAddress, StringComparison.OrdinalIgnoreCase))
+                    if (account != null && isIt(account))
                     {
                         return account;
                     }
@@ -341,10 +347,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The account that delivers into this store (<see cref="AccountDeliveringInto"/>), which the caller releases;
-        /// null when there is none. Runs on the STA thread.
+        /// The accounts that deliver into this store (<see cref="AccountsDeliveringInto"/>), in Outlook's order, which
+        /// the caller releases. Which of them a mail goes out from is <see cref="FindSendingAccount"/>'s to say. Runs
+        /// on the STA thread.
         /// </summary>
-        private object? FindAccountByDeliveryStore(string? storeId, string? storeDisplayName)
+        private List<object> FindAccountsByDeliveryStore(string? storeId, string? storeDisplayName)
         {
             dynamic ns = _namespace!;
             object? session = null;
@@ -368,14 +375,14 @@ namespace OutlookAI.Core.Com
                     Release(deliveryStore);
                 }
 
-                int at = AccountDeliveringInto(storeId, storeDisplayName, deliveryStores, IsOneMailboxesName);
-                object? delivers = at < 0 ? null : found[at];
-                if (at >= 0)
+                List<object> delivering = new List<object>();
+                foreach (int at in AccountsDeliveringInto(storeId, storeDisplayName, deliveryStores, IsOneMailboxesName))
                 {
+                    delivering.Add(found[at]!);
                     found[at] = null;
                 }
 
-                return delivers;
+                return delivering;
             }
             finally
             {
@@ -394,9 +401,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The position of the account that delivers into a store, by what each account's delivery store read as; -1
-        /// for none. This decides from which account a mail is sent, and with which one a reply or forward is made. A
-        /// mailbox that is no account of the profile, such as a shared one, has none, so send refuses a draft there.
+        /// The positions of the accounts that deliver into a store, by what each account's delivery store read as; none
+        /// when no account does. They decide from which account a mail is sent, and with which one a reply or forward is
+        /// made. Two accounts can share one data file, so there can be several. A mailbox that is no account of the
+        /// profile, such as a shared one, has none, so send refuses a draft there.
         /// <para>
         /// The StoreID is compared first, over all accounts. The same store can have another StoreID when it is reached
         /// another way, so the name is the second try, and only when one store of the profile has it: otherwise a draft
@@ -404,19 +412,19 @@ namespace OutlookAI.Core.Com
         /// for the tests, because no live test has a shared mailbox to write in.
         /// </para>
         /// </summary>
-        internal static int AccountDeliveringInto(
+        internal static IReadOnlyList<int> AccountsDeliveringInto(
             string? storeId,
             string? storeDisplayName,
             IReadOnlyList<(string? StoreId, string? Name)> deliveryStores,
             Func<string, bool> isOneMailboxesName)
         {
-            int First(string? value, Func<(string? StoreId, string? Name), string?> of) => value == null
-                ? -1
-                : deliveryStores.ToList().FindIndex(d => string.Equals(of(d), value, StringComparison.OrdinalIgnoreCase));
+            List<int> Those(string? value, Func<(string? StoreId, string? Name), string?> of) => Enumerable.Range(0, deliveryStores.Count)
+                .Where(i => value != null && string.Equals(of(deliveryStores[i]), value, StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
-            int byId = First(storeId, d => d.StoreId);
-            int byName = byId >= 0 ? -1 : First(storeDisplayName, d => d.Name);
-            return byName >= 0 && isOneMailboxesName(storeDisplayName!) ? byName : byId;
+            List<int> byId = Those(storeId, d => d.StoreId);
+            List<int> byName = byId.Count > 0 ? new List<int>() : Those(storeDisplayName, d => d.Name);
+            return byName.Count > 0 && isOneMailboxesName(storeDisplayName!) ? byName : byId;
         }
 
         /// <summary>The StoreID of the store an item is in; null when it does not read.</summary>

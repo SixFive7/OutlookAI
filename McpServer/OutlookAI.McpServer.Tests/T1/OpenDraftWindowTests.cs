@@ -13,11 +13,14 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class OpenDraftWindowTests
 {
-    /// <summary>The one window of these tests that shows: the build machine runs them where no window does.</summary>
-    private static readonly IntPtr OnTheScreen = new(0x1234);
+    private static readonly IntPtr OnTheScreen = StandInOutlook.OnTheScreen;
 
-    private static object? MailIn(StandInOutlook outlook, StandInMail draft, out IntPtr window, out object? mainWindow) =>
-        OpenDraftWindow.MailIn(outlook, draft, shown => shown == OnTheScreen, out window, out mainWindow);
+    private static object? MailIn(StandInOutlook outlook, StandInMail draft, out IntPtr window, out object? mainWindow)
+    {
+        object? mail = OpenDraftWindow.MailIn(outlook, draft, shown => shown == OnTheScreen, out window, out mainWindow, out string? notRead);
+        Assert.Null(notRead);
+        return mail;
+    }
 
     [Fact]
     public void AReplyInTheReadingPane_IsFoundInTheMainWindow_ThatHasIt()
@@ -72,6 +75,29 @@ public sealed class OpenDraftWindowTests
     }
 
     /// <summary>
+    /// A window with a message of Outlook's in front of it does not say what it holds. That is told, unless another window has the
+    /// draft; and a window that holds something without an id holds no draft that has one.
+    /// </summary>
+    [Fact]
+    public void AWindowThatGivesNoAnswer_IsTold_UnlessAnotherOneHasTheDraft()
+    {
+        string? NotRead(params StandInWindow[] windows)
+        {
+            StandInOutlook outlook = new();
+            outlook.Inspectors.All.AddRange(windows);
+            _ = OpenDraftWindow.MailIn(outlook, new StandInMail("A1"), _ => true, out _, out _, out string? notRead);
+            return notRead;
+        }
+
+        StandInWindow silent = new(OnTheScreen) { GivesNoAnswer = true };
+        Assert.Equal("COMException 0x80004005", NotRead(silent));
+        Assert.Equal("COMException 0x80004005", NotRead(new StandInWindow(OnTheScreen) { CurrentItem = new StandInMail("B2") }, silent));
+        Assert.Null(NotRead(silent, new StandInWindow(OnTheScreen) { CurrentItem = new StandInMail("A1") }));
+        Assert.Null(NotRead(new StandInWindow(OnTheScreen) { CurrentItem = new object() }));
+        Assert.Null(NotRead());
+    }
+
+    /// <summary>
     /// What a person typed there Outlook calls unsaved; what a program wrote in the text it does not, so the words are compared
     /// too. A picture that Outlook named anew is no change, and an Outlook that does not say counts as one.
     /// </summary>
@@ -118,48 +144,7 @@ public sealed class OpenDraftWindowTests
         Assert.Equal("COMException 0x80004005", OpenDraftWindow.Save(mail));
     }
 
-    // Public: the product binds them dynamically.
-
-    public sealed class StandInOutlook
-    {
-        public StandInWindows Explorers { get; } = new();
-
-        public StandInWindows Inspectors { get; } = new();
-    }
-
-    public sealed class StandInWindows
-    {
-        internal List<StandInWindow> All { get; } = new();
-
-        public int Count => All.Count;
-
-        public object Item(int index) => All[index - 1];
-    }
-
-    public sealed class StandInWindow : NativeWindows.IOleWindow
-    {
-        private readonly IntPtr _handle;
-
-        public StandInWindow(IntPtr handle)
-        {
-            _handle = handle;
-        }
-
-        public object? CurrentItem { get; set; }
-
-        public object? ActiveInlineResponse { get; set; }
-
-        public object? ActiveInlineResponseWordEditor { get; set; }
-
-        public int GetWindow(out IntPtr phwnd)
-        {
-            phwnd = _handle;
-            return 0;
-        }
-
-        public int ContextSensitiveHelp(bool enterMode) => 0;
-    }
-
+    /// <summary>Public, because the product binds it late.</summary>
     public sealed class StandInMail
     {
         public StandInMail(string? entryId)

@@ -316,8 +316,25 @@ namespace OutlookAI.Core.Services
         /// <summary>True when the account read back right before <c>Send()</c> was that one (status "sent").</summary>
         public bool? AccountVerified { get; set; }
 
-        /// <summary>Who the mail was sent on behalf of, when that was asked for.</summary>
+        /// <summary>
+        /// Who the mail goes out on behalf of: the name the call asked for, or the one in the draft's own From. Null for nobody.
+        /// </summary>
         public string? SentOnBehalfOf { get; set; }
+
+        /// <summary>Where the answers go, when that is not the sender.</summary>
+        public IReadOnlyList<string>? ReplyTo { get; set; }
+
+        /// <summary>The delivery time of the mail, when it is still to come: until then Outlook keeps it in the Outbox.</summary>
+        public DateTime? DeliverAfterUtc { get; set; }
+
+        /// <summary>True when the mail asks who gets it for a read receipt; null otherwise.</summary>
+        public bool? ReadReceiptRequested { get; set; }
+
+        /// <summary>True when the mail asks for a delivery receipt; null otherwise.</summary>
+        public bool? DeliveryReceiptRequested { get; set; }
+
+        /// <summary>"low" or "high"; null for normal.</summary>
+        public string? Importance { get; set; }
 
         public string? Subject { get; set; }
 
@@ -331,6 +348,12 @@ namespace OutlookAI.Core.Services
 
         /// <summary>How many there are, when the cap cut the list.</summary>
         public int? RecipientsTotal { get; set; }
+
+        /// <summary>
+        /// The recipients Outlook has no address for (preview only); null for none. At most
+        /// <see cref="MailService.UnresolvedRecipientsCap"/>.
+        /// </summary>
+        public IReadOnlyList<string>? UnresolvedRecipients { get; set; }
 
         /// <summary>
         /// The text as it would go out, with the signature and the quoted mail (preview only), from its beginning.

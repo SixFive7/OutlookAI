@@ -147,8 +147,23 @@ namespace OutlookAI.Core.Com
         public const string OpenWindowNotSaved = "OpenWindowNotSaved";
 
         /// <summary>
-        /// The person has the draft open with changes that are not saved, so it is not thrown away: the copy in Deleted Items
-        /// would not have them.
+        /// The draft is a reply that stands open in Outlook's reading pane. Outlook lets no program send or delete a mail there,
+        /// so send and discard_draft stop before they ask for it.
+        /// </summary>
+        public const string OpenInReadingPane = "OpenInReadingPane";
+
+        /// <summary>
+        /// A window of Outlook did not say which mail it holds, so nobody knows whether the person has the draft open; the
+        /// failure follows.
+        /// </summary>
+        public const string WindowsNotRead = "WindowsNotRead";
+
+        /// <summary>The mail waits in the Outbox to be sent, and from another folder it never would be, so it is not moved.</summary>
+        public const string WaitsInOutbox = "WaitsInOutbox";
+
+        /// <summary>
+        /// The person has the draft open with changes that are not saved, so it is not thrown away or moved: the copy in
+        /// Deleted Items would not have them, and the window would have no mail to save them to.
         /// </summary>
         public const string OpenWithUnsavedChanges = "OpenWithUnsavedChanges";
 

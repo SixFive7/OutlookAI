@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using OutlookAI.Core.AddIn;
 
@@ -12,7 +13,8 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>
         /// When a person has this draft open in a window, saves what they changed there, so that a send shows and sends
-        /// the draft as it is in the window. Returns whether anything was saved.
+        /// the draft as it is in the window. Returns whether anything was saved. <paramref name="error"/> is what
+        /// <see cref="SaveItsWindow"/> says.
         /// </summary>
         public bool TrySaveOpenDraft(string entryIdHex, string? storeId, out string? error)
         {
@@ -38,9 +40,9 @@ namespace OutlookAI.Core.Com
 
                     return savedNow;
                 }
-                catch (Exception ex) when (IsComCallFailure(ex))
+                catch (Exception ex) when (IsComCallFailure(ex) && !ComObjects.IsDisconnect(ex))
                 {
-                    capturedError = DescribeComFailure(ex);
+                    capturedError = ComErrorTokens.With(ComErrorTokens.OpenWindowNotSaved, DescribeComFailure(ex));
                     return false;
                 }
                 finally
@@ -56,8 +58,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Saves the window that shows <paramref name="item"/> when it holds something unsaved. <paramref name="item"/>
-        /// is then opened again, because it still has the mail as it was before. Returns why Outlook did not save it,
-        /// or null.
+        /// is then opened again, because it still has the mail as it was before. Returns null, or what a send has to
+        /// know: <see cref="ComErrorTokens.OpenWindowNotSaved"/>, <see cref="ComErrorTokens.OpenInReadingPane"/> or
+        /// <see cref="ComErrorTokens.WindowsNotRead"/>.
         /// </summary>
         /// <param name="inWindow">
         /// The mail in that window, which the caller releases; null when no window shows it.
@@ -65,8 +68,18 @@ namespace OutlookAI.Core.Com
         private string? SaveItsWindow(string entryIdHex, string? storeId, ref object? item, out object? inWindow, out bool saved)
         {
             saved = false;
-            inWindow = OpenDraftWindow.MailIn(_application!, item!, out _, out object? mainWindow);
+            inWindow = MailInItsWindow(item!, out _, out object? mainWindow, out string? notRead);
             Release(mainWindow);
+            if (notRead != null)
+            {
+                return ComErrorTokens.With(ComErrorTokens.WindowsNotRead, notRead);
+            }
+
+            if (mainWindow != null)
+            {
+                return ComErrorTokens.OpenInReadingPane;
+            }
+
             if (inWindow == null || !OpenDraftWindow.HoldsUnsaved(item!, inWindow))
             {
                 return null;
@@ -75,7 +88,7 @@ namespace OutlookAI.Core.Com
             string? error = OpenDraftWindow.Save(inWindow);
             if (error != null)
             {
-                return error;
+                return ComErrorTokens.With(ComErrorTokens.OpenWindowNotSaved, error);
             }
 
             Release(item);
@@ -86,8 +99,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// What the send tool needs to know of a draft: what it shows, whether it was sent already, and the account
-        /// that delivers into its mailbox. Changes nothing.
+        /// What the send tool needs to know of a draft: what it shows, whether it was sent already, and the account it
+        /// goes out from. Changes nothing.
         /// </summary>
         public ComSendableDraftState? TryGetSendableDraftState(string entryIdHex, string? storeId, out string? error)
         {
@@ -112,20 +125,16 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    ComDraftInfo info = SnapshotDraft(item!);
                     bool isSent = ReadsSentOrSubmitted(item!);
-
-                    string? accountSmtp = null;
-                    if (info.StoreId != null || info.StoreDisplayName != null)
+                    if (isSent && ComObjects.TryGetValue(() => (bool)((dynamic)item!).Submitted) != false)
                     {
-                        account = FindAccountByDeliveryStore(info.StoreId, info.StoreDisplayName);
-                        if (account != null)
-                        {
-                            accountSmtp = TryGetString(() => (string?)((dynamic)account!).SmtpAddress);
-                        }
+                        // It waits in the Outbox, or does not say. Nothing else of it is read: a program that touches a
+                        // waiting mail can keep it from being sent.
+                        return new ComSendableDraftState(
+                            entryIdHex, storeId, null, null, null, isSent: true, null, null, Array.Empty<ComRecipientInfo>(), recipientsComplete: false);
                     }
 
-                    return ReadSendable(item!, info, isSent, accountSmtp, !isSent && IsInDeletedItems(item!, _namespace!));
+                    return ReadToSend(item!, isSent, !isSent && IsInDeletedItems(item!, _namespace!), out account);
                 }
                 catch (Exception ex) when (IsRefusal(ex))
                 {
@@ -144,11 +153,137 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Reads what a send shows and what its content hash covers, and which parts Outlook did not give
-        /// (<see cref="ComSendableDraftState.UnreadPart"/>). The preview and the send itself both use it.
+        /// Everything a send shows of a draft and its content hash covers, with the account it goes out from, which the
+        /// caller releases. The preview and the send itself both use it. Runs on the STA thread.
+        /// </summary>
+        private ComSendableDraftState ReadToSend(object item, bool isSent, bool inDeletedItems, out object? account)
+        {
+            ComDraftInfo info = SnapshotDraft(item);
+            object? sender = FindSendingAccount(item, info.StoreId, info.StoreDisplayName, out IReadOnlyList<string> others, out string? inFrom);
+            account = sender;
+            return ReadSendable(
+                item,
+                info,
+                isSent,
+                sender == null ? null : TryGetString(() => (string?)((dynamic)sender).SmtpAddress),
+                inDeletedItems,
+                ComDraftDelivery.Read(item, () => NamesOf(sender), TimeZoneInfo.Local),
+                others,
+                inFrom);
+        }
+
+        /// <summary>The name of the account a draft is for, as Outlook keeps it with the draft (PidLidInternetAccountName).</summary>
+        private const string AccountNameSchema = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/8580001F";
+
+        /// <summary>
+        /// The account that a mail in this mailbox goes out from, which the caller releases; null when no account
+        /// delivers into the mailbox. Of several it is the one the mail itself names. When it names none of them, it is
+        /// Outlook's first. Runs on the STA thread.
+        /// </summary>
+        /// <param name="others">The addresses of the other ones, when the mail does not say which it is for.</param>
+        /// <param name="inFrom">The address of the account the mail names, when that one delivers into another mailbox.</param>
+        private object? FindSendingAccount(
+            object mail, string? storeId, string? storeDisplayName, out IReadOnlyList<string> others, out string? inFrom)
+        {
+            others = Array.Empty<string>();
+            inFrom = null;
+            List<object> delivering = storeId == null && storeDisplayName == null
+                ? new List<object>()
+                : FindAccountsByDeliveryStore(storeId, storeDisplayName);
+            try
+            {
+                string? named = delivering.Count == 0 ? null : AccountNamedIn(mail);
+                object? account = named == null ? null : delivering.Find(a => GoesBy(a, named));
+                if (account == null && delivering.Count > 0)
+                {
+                    account = delivering[0];
+                    others = delivering.Skip(1).Select(a => AddressOrName(a) ?? "an account that does not say its address").ToList();
+                    inFrom = named == null ? null : AddressOfTheAccount(named);
+                }
+
+                delivering.Remove(account!);
+                return account;
+            }
+            finally
+            {
+                delivering.ForEach(Release);
+            }
+        }
+
+        /// <summary>
+        /// What a mail says of the account it is for: the address of its <c>SendUsingAccount</c>, or the account's name
+        /// that Outlook keeps with a draft, because that property is empty once a draft is opened again. Null when it says
+        /// nothing.
+        /// </summary>
+        private static string? AccountNamedIn(object mail)
+        {
+            object? account = TryGetSendUsingAccount(mail);
+            string? address = account == null ? null : TryGetString(() => (string?)((dynamic)account).SmtpAddress);
+            Release(account);
+            string? named = string.IsNullOrWhiteSpace(address) ? TryGetPropertyString(mail, AccountNameSchema) : address;
+            return string.IsNullOrWhiteSpace(named) ? null : named!.Trim();
+        }
+
+        /// <summary>
+        /// The address of the account of the profile that goes by this name, and null when none does. When an account did not
+        /// open it can be that one, and the name is the answer. Runs on the STA thread.
+        /// </summary>
+        private string? AddressOfTheAccount(string named)
+        {
+            try
+            {
+                object? account = FindAccount(a => GoesBy(a, named));
+                string? address = account == null ? null : AddressOrName(account);
+                Release(account);
+                return address;
+            }
+            catch (Exception ex) when (IsRefusal(ex))
+            {
+                return named;
+            }
+        }
+
+        private static bool GoesBy(object account, string named) =>
+            string.Equals(TryGetString(() => (string?)((dynamic)account).SmtpAddress), named, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(TryGetString(() => (string?)((dynamic)account).DisplayName), named, StringComparison.OrdinalIgnoreCase);
+
+        private static string? AddressOrName(object account) =>
+            TryGetString(() => (string?)((dynamic)account).SmtpAddress) ?? TryGetString(() => (string?)((dynamic)account).DisplayName);
+
+        /// <summary>Every name an account can stand under in the From of its own mail.</summary>
+        private static IReadOnlyCollection<string> NamesOf(object? account)
+        {
+            if (account == null)
+            {
+                return Array.Empty<string>();
+            }
+
+            dynamic mine = account;
+            object? user = ComObjects.TryRead(() => (object?)mine.CurrentUser, out object? read) ? read : null;
+            string?[] names =
+            {
+                TryGetString(() => (string?)mine.SmtpAddress),
+                TryGetString(() => (string?)mine.DisplayName),
+                TryGetString(() => (string?)mine.UserName),
+                user == null ? null : TryGetString(() => (string?)((dynamic)user).Name),
+            };
+            Release(user);
+            return names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!.Trim()).ToList();
+        }
+
+        /// <summary>
+        /// Reads what the mail holds, and which parts Outlook did not give
+        /// (<see cref="ComSendableDraftState.UnreadPart"/>).
         /// </summary>
         internal static ComSendableDraftState ReadSendable(
-            object item, ComDraftInfo info, bool isSent, string? accountSmtp, bool inDeletedItems = false)
+            object item,
+            ComDraftInfo info,
+            bool isSent,
+            string? accountSmtp,
+            bool inDeletedItems = false,
+            ComDraftDelivery? delivery = null,
+            IReadOnlyList<string>? otherAccounts = null,
+            string? accountInFrom = null)
         {
             // Read here and not taken from SnapshotDraft, which gives a subject that did not read as none. The preview
             // shows the text and the hash covers the HTML, so when one of them did not read, the text counts as unread.
@@ -172,7 +307,10 @@ namespace OutlookAI.Core.Com
                 attachmentsComplete,
                 subjectRead,
                 textRead,
-                inDeletedItems);
+                inDeletedItems,
+                delivery,
+                otherAccounts,
+                accountInFrom);
         }
 
         /// <summary>
@@ -189,17 +327,17 @@ namespace OutlookAI.Core.Com
                 return DraftNotReadWholePrefix + unread;
             }
 
-            string currentHash = SendContentHash.Compute(
-                now.Subject, now.Recipients, now.BodyText, sentOnBehalfOfName, now.Attachments, now.BodyHtmlDigest);
-            return string.Equals(currentHash, expectedContentHash, StringComparison.Ordinal) ? null : "ContentChangedSinceToken";
+            return string.Equals(SendContentHash.Of(now, sentOnBehalfOfName), expectedContentHash, StringComparison.Ordinal)
+                ? null
+                : "ContentChangedSinceToken";
         }
 
         /// <summary>The error when Outlook did not give the whole draft. The part it did not give follows.</summary>
         public const string DraftNotReadWholePrefix = "DraftNotReadWhole:";
 
         /// <summary>
-        /// The name to write in the draft's <c>SentOnBehalfOfName</c>, and to report as the one sent for; null for
-        /// none. A name is written as the caller spelled it. <c>SentOnBehalfOfName</c> has an effect only with Exchange
+        /// The name to write in the draft's <c>SentOnBehalfOfName</c>; null for none, and then the draft keeps its own. A
+        /// name is written as the caller spelled it. <c>SentOnBehalfOfName</c> has an effect only with Exchange
         /// and a right to that mailbox, which no live test has, so a test without Outlook holds this.
         /// </summary>
         internal static string? OnBehalfOfToApply(string? requested)
@@ -212,13 +350,15 @@ namespace OutlookAI.Core.Com
         /// of this session comes in between. Before the send it saves the window the user has the draft open in, checks
         /// that the draft was not sent, and compares its content with <paramref name="expectedContentHash"/>.
         /// <para>
-        /// The sending account is the one that delivers into the draft's own mailbox, never one from the caller. It is
-        /// set and then read back, because Outlook sends from the default account when setting it failed.
+        /// The sending account is one that delivers into the draft's own mailbox (<see cref="FindSendingAccount"/>),
+        /// never one from the caller. It is set and then read back, because Outlook sends from the default account when
+        /// setting it failed.
         /// </para>
         /// <para>
         /// Every refusal comes before the send. When <c>Send()</c> itself fails, the error starts with
         /// <see cref="SendCallFailedDraftUnsentPrefix"/> when the draft still reads as unsent, and with
-        /// <see cref="SendCallFailedPrefix"/> when nobody can tell.
+        /// <see cref="SendCallFailedPrefix"/> when nobody can tell. A mail that did not go gets its own From back,
+        /// because the person who has it open would send it from what stands there.
         /// </para>
         /// </summary>
         public ComSendResult? TrySendDraft(
@@ -245,6 +385,7 @@ namespace OutlookAI.Core.Com
                 object? item = null;
                 object? inWindow = null;
                 object? account = null;
+                object? ownAccount = null;
                 try
                 {
                     item = OpenItem(entryIdHex, storeId);
@@ -263,42 +404,34 @@ namespace OutlookAI.Core.Com
 
                     // What the user typed in the draft's window after approving it counts: the hash then differs, and
                     // the send stops.
-                    string? notSaved = SaveItsWindow(entryIdHex, storeId, ref item, out inWindow, out _);
-                    if (notSaved != null)
+                    string? ofItsWindow = SaveItsWindow(entryIdHex, storeId, ref item, out inWindow, out _);
+                    if (ofItsWindow != null && !ComErrorTokens.TryRead(ofItsWindow, ComErrorTokens.WindowsNotRead, out _))
                     {
-                        capturedError = ComErrorTokens.With(ComErrorTokens.OpenWindowNotSaved, notSaved);
+                        capturedError = ofItsWindow;
                         return null;
                     }
 
-                    // Read again just before the send.
-                    ComDraftInfo info = SnapshotDraft(item!);
-                    ComSendableDraftState now = ReadSendable(item!, info, isSent: false, accountSmtp: null);
-                    capturedError = WhatStopsTheSend(now, expectedContentHash, sentOnBehalfOfName);
+                    // Read again just before the send. That a window gave no answer stops nothing here: the service says
+                    // it before it lets a send come this far.
+                    ComSendableDraftState now = ReadToSend(item!, isSent: false, inDeletedItems: false, out account);
+                    string? accountSmtp = now.ResolvedAccountSmtp;
+                    capturedError = account == null || string.IsNullOrWhiteSpace(accountSmtp)
+                        ? "NoSendingAccountForStore"
+                        : WhatStopsTheSend(now, expectedContentHash, sentOnBehalfOfName);
                     if (capturedError != null)
                     {
-                        return null;
-                    }
-
-                    account = FindAccountByDeliveryStore(info.StoreId, info.StoreDisplayName);
-                    if (account == null)
-                    {
-                        capturedError = "NoSendingAccountForStore";
-                        return null;
-                    }
-
-                    string? accountSmtp = TryGetString(() => (string?)((dynamic)account!).SmtpAddress);
-                    if (string.IsNullOrWhiteSpace(accountSmtp))
-                    {
-                        capturedError = "NoSendingAccountForStore";
                         return null;
                     }
 
                     // Send the mail of the window itself. Sending another object of it would leave the window open with
                     // a draft that was sent, and saving that window would put the draft back.
                     object toSend = inWindow ?? item!;
+                    string? onBehalfOf = OnBehalfOfToApply(sentOnBehalfOfName);
+                    string? ownName = onBehalfOf == null ? null : TryGetString(() => (string?)((dynamic)toSend).SentOnBehalfOfName) ?? string.Empty;
+                    ownAccount = TryGetSendUsingAccount(toSend);
 
                     // Read it back: when it did not take, the default account would send.
-                    SetSendUsingAccount(toSend, account);
+                    SetSendUsingAccount(toSend, account!);
                     string? readback = null;
                     object? pinned = null;
                     try
@@ -316,12 +449,12 @@ namespace OutlookAI.Core.Com
 
                     if (!string.Equals(readback, accountSmtp, StringComparison.OrdinalIgnoreCase))
                     {
+                        _ = PutFromBack(toSend, ownAccount, null);
                         capturedError = "SendIdentityVerificationFailed";
                         return null;
                     }
 
                     // Only now that the account is right: a refusal above may not leave this name on the user's draft.
-                    string? onBehalfOf = OnBehalfOfToApply(sentOnBehalfOfName);
                     if (onBehalfOf != null)
                     {
                         ((dynamic)toSend).SentOnBehalfOfName = onBehalfOf;
@@ -329,10 +462,10 @@ namespace OutlookAI.Core.Com
 
                     // Made before the send, because the draft can no longer be read after it.
                     ComSendResult sendResult = new ComSendResult(
-                        info.EntryId,
-                        info.StoreDisplayName,
+                        now.EntryId,
+                        now.StoreDisplayName,
                         accountSmtp!,
-                        onBehalfOf,
+                        onBehalfOf ?? now.Delivery.OnBehalfOf,
                         now.Subject,
                         now.Recipients);
 
@@ -343,8 +476,9 @@ namespace OutlookAI.Core.Com
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
                         // When the draft still reads as unsent, Outlook did not hand it on, and the caller can say so.
-                        capturedError = (ReadsSentOrSubmitted(toSend) ? SendCallFailedPrefix : SendCallFailedDraftUnsentPrefix)
-                            + DescribeComFailure(ex);
+                        capturedError = ReadsSentOrSubmitted(toSend)
+                            ? SendCallFailedPrefix + DescribeComFailure(ex)
+                            : SendCallFailedDraftUnsentPrefix + DescribeComFailure(ex) + PutFromBack(toSend, ownAccount, ownName);
                         return null;
                     }
 
@@ -357,6 +491,7 @@ namespace OutlookAI.Core.Com
                 }
                 finally
                 {
+                    Release(ownAccount);
                     Release(account);
                     Release(inWindow);
                     Release(item);
@@ -365,6 +500,32 @@ namespace OutlookAI.Core.Com
 
             error = capturedError;
             return result;
+        }
+
+        /// <summary>
+        /// Gives a mail that was not sent the From it had. A null is a part that was not changed, or that the mail did not
+        /// have. Returns nothing when that was done, and otherwise the words to add to the failure.
+        /// </summary>
+        private static string PutFromBack(object mail, object? account, string? onBehalfOf)
+        {
+            try
+            {
+                if (account != null)
+                {
+                    SetSendUsingAccount(mail, account);
+                }
+
+                if (onBehalfOf != null)
+                {
+                    ((dynamic)mail).SentOnBehalfOfName = onBehalfOf;
+                }
+
+                return string.Empty;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+                return ", and the From of the draft was not put back: ask the user to check it before they send it from its window";
+            }
         }
 
         /// <summary>

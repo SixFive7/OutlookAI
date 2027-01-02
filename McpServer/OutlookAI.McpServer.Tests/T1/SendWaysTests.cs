@@ -172,7 +172,7 @@ public sealed class SendWaysTests
         // The steering on the answer itself: ask, unless the user already said not to; then the code.
         Assert.StartsWith("NOT SENT.", preview.Warning, StringComparison.Ordinal);
         Assert.Contains("Unless the user has already told you to send without asking", preview.Warning, StringComparison.Ordinal);
-        Assert.Contains("show them the recipients, the subject and the text below", preview.Warning, StringComparison.Ordinal);
+        Assert.Contains("show them the account it goes out from, the recipients, the subject, the text below and any attachments by name", preview.Warning, StringComparison.Ordinal);
         Assert.Contains("confirm_token", preview.Warning, StringComparison.Ordinal);
         Assert.Contains("no time limit", preview.Warning, StringComparison.Ordinal);
 
@@ -339,7 +339,7 @@ public sealed class SendWaysTests
     [Fact]
     public void AWindowOutlookWouldNotSave_StopsTheSend_WithTheReasonAndWhatToDo()
     {
-        Draft draft = new Draft { TypedInItsWindow = "Another text", WillNotSave = "COMException 0x80004005" };
+        Draft draft = new Draft { TypedInItsWindow = "Another text", OfItsWindow = ComErrorTokens.With(ComErrorTokens.OpenWindowNotSaved, "COMException 0x80004005") };
         using MailService service = draft.Service();
         Draft sending = new Draft { SendRefusal = ComErrorTokens.With(ComErrorTokens.OpenWindowNotSaved, "COMException 0x80004005") };
         using MailService sendingService = sending.Service();
@@ -438,6 +438,115 @@ public sealed class SendWaysTests
         Assert.Equal("sent", othersCode.Status);
         Assert.Equal("wrong_confirm_token", othersCode.ConfirmTokenIgnored);
         AssertBothLinesSayTheWordsApproved(other.EntryId, "wrong_confirm_token");
+    }
+
+    // ---------------------------------------------------------------- what goes out beside the text
+
+    [Fact]
+    public void ThePreview_NamesWhatIsEasilyPassedOver_EachInItsFieldAndInWords()
+    {
+        DateTime later = DateTime.UtcNow.Date.AddYears(1).AddHours(9);
+        Draft draft = new Draft
+        {
+            Attachments = new[] { new ComAttachmentInfo(1, "order.pdf", 1234) },
+            Recipients = new[] { new ComRecipientInfo("to", "Supplier", "supplier@example.com"), new ComRecipientInfo("cc", "The team", null) },
+            Delivery = new ComDraftDelivery("The board", new[] { "Bob <bob@example.com>" }, later, true, true, 2, new[] { "its sensitivity" }),
+        };
+        using MailService service = draft.Service();
+
+        SendOutcome preview = service.Send(draft.EntryId);
+
+        Assert.Equal(("The board", later, "high"), (preview.SentOnBehalfOf, preview.DeliverAfterUtc, preview.Importance));
+        Assert.Equal((true, true), (preview.ReadReceiptRequested, preview.DeliveryReceiptRequested));
+        Assert.Equal(["Bob <bob@example.com>"], preview.ReplyTo);
+        Assert.Equal(["The team"], preview.UnresolvedRecipients);
+        string told = preview.Warning![(MailService.SendPreviewWarning + MailService.SendPreviewAlsoTell).Length..];
+        Assert.Equal(
+            "One file goes with it. Outlook gives no address for The team: it looks that up while it sends, so who gets the mail is not certain. "
+            + "Ask which address is meant, and put it in with update_draft. It goes out on behalf of The board. The answers go to "
+            + "Bob <bob@example.com>, not to the sender. It is not delivered before " + later.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            + " 09:00:00 UTC: until then Outlook keeps it in the Outbox. It asks the recipients for a read receipt. It asks for a delivery "
+            + "receipt. It is marked as of high importance. Outlook did not say its sensitivity: the user can see that in the draft itself.",
+            told);
+    }
+
+    [Fact]
+    public void APlainDraft_HasNoneOfThoseFields_AndNoWordsAboutThem()
+    {
+        Draft draft = new Draft { Delivery = new ComDraftDelivery(importance: 1, deliverAfterUtc: DateTime.UtcNow.AddHours(-1)) };
+        using MailService service = draft.Service();
+
+        foreach (SendOutcome answer in new[] { service.Send(draft.EntryId), service.Send(draft.EntryId, userDirection: UserWords) })
+        {
+            Assert.Equal((null, null, null), (answer.SentOnBehalfOf, answer.ReplyTo, answer.DeliverAfterUtc));
+            Assert.Equal((null, null, null, null), (answer.ReadReceiptRequested, answer.DeliveryReceiptRequested, answer.Importance, answer.UnresolvedRecipients));
+            Assert.DoesNotContain(MailService.SendPreviewAlsoTell, answer.Warning ?? string.Empty, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void AMailWithADeliveryTime_IsSaidToWait_AfterItsSendAndInARepeat()
+    {
+        DateTime later = DateTime.UtcNow.Date.AddYears(1);
+        Draft draft = new Draft { Delivery = new ComDraftDelivery(deliverAfterUtc: later) };
+        using MailService service = draft.Service();
+
+        SendOutcome sent = service.Send(draft.EntryId, userDirection: UserWords);
+        SendOutcome repeat = service.Send(draft.EntryId, userDirection: UserWords);
+
+        Assert.Equal((later, later), (sent.DeliverAfterUtc, repeat.DeliverAfterUtc));
+        Assert.All(new[] { sent, repeat }, answer => Assert.Contains("nobody has it before that", answer.Warning, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// What a user who said "send it" may not have meant is said once, and the same call with the code goes through. The preview
+    /// says the same, and then its own code sends.
+    /// </summary>
+    [Theory]
+    [InlineData("several_accounts", "it goes out from me@example.com, and not from second@example.com")]
+    [InlineData("another_account_in_from", "names second@example.com")]
+    [InlineData("windows_not_read", "did not say which mail it shows (COMException 0x80004005)")]
+    public void WhatTheUserMayNotHaveMeant_HoldsTheirWordsBackOnce_AndIsInThePreview(string reason, string said)
+    {
+        Draft Make() => new Draft
+        {
+            OtherAccounts = reason == "several_accounts" ? ["second@example.com"] : [],
+            AccountInFrom = reason == "another_account_in_from" ? "second@example.com" : null,
+            OfItsWindow = reason == "windows_not_read" ? ComErrorTokens.With(ComErrorTokens.WindowsNotRead, "COMException 0x80004005") : null,
+        };
+
+        Draft byWords = Make();
+        using MailService service = byWords.Service();
+        HeldBackException held = Assert.Throws<HeldBackException>(() => service.Send(byWords.EntryId, userDirection: UserWords));
+        Assert.Contains(said, held.Message, StringComparison.Ordinal);
+        Assert.Contains("reason=\"" + reason + "\"", Assert.Single(AuditLines.Of(byWords.EntryId)), StringComparison.Ordinal);
+        Assert.Equal(0, byWords.SendCalls);
+        Assert.Equal("sent", service.Send(byWords.EntryId, userDirection: UserWords, heldBackCode: HeldBackAnswer.CodeIn(held.Message)).Status);
+
+        Draft byCode = Make();
+        using MailService second = byCode.Service();
+        SendOutcome preview = second.Send(byCode.EntryId);
+        Assert.Contains(said, preview.Warning, StringComparison.Ordinal);
+        Assert.Equal("sent", second.Send(byCode.EntryId, preview.ConfirmToken).Status);
+    }
+
+    [Fact]
+    public void ADraftInTheReadingPane_IsNotSent_AndTheUserIsToldWhereTheyCan()
+    {
+        Draft draft = new Draft { OfItsWindow = ComErrorTokens.OpenInReadingPane };
+        Draft sending = new Draft { SendRefusal = ComErrorTokens.OpenInReadingPane };
+        using MailService service = draft.Service();
+        using MailService sendingService = sending.Service();
+
+        foreach (Func<SendOutcome> call in new Func<SendOutcome>[]
+        {
+            () => service.Send(draft.EntryId), () => service.Send(draft.EntryId, userDirection: UserWords), () => sendingService.Send(sending.EntryId, userDirection: UserWords),
+        })
+        {
+            SendRefusedException refusal = Assert.Throws<SendRefusedException>(call);
+            Assert.Equal("open_in_reading_pane", refusal.Reason);
+            Assert.Contains("press Send there, or Pop Out", refusal.Message, StringComparison.Ordinal);
+        }
     }
 
     // ---------------------------------------------------------------- way 2: the user's own words
@@ -547,6 +656,11 @@ public sealed class SendWaysTests
         Assert.Equal("already_sent", repeat.Status);
         Assert.True(repeat.Sent);
         Assert.NotNull(repeat.SentAtUtc);
+
+        // Outlook is not asked: the mail can wait in the Outbox, and a program that opens it there can keep it from being sent.
+        Assert.Equal(1, draft.Reads);
+        Assert.Equal(("Work", "me@example.com", draft.Subject), (repeat.Store, repeat.Account, repeat.Subject));
+        Assert.Equal("supplier@example.com", Assert.Single(repeat.Recipients!).Address);
         Assert.StartsWith("ALREADY SENT", repeat.Warning, StringComparison.Ordinal);
         Assert.Contains("Nothing was sent by this call", repeat.Warning, StringComparison.Ordinal);
         Assert.Contains("Do not write or send the mail again", repeat.Warning, StringComparison.Ordinal);
@@ -560,6 +674,24 @@ public sealed class SendWaysTests
         Assert.Equal("already_sent", second.Send(byCode.EntryId, code).Status);
         Assert.Equal("already_sent", second.Send(byCode.EntryId).Status);
         Assert.Equal(1, byCode.SendCalls);
+    }
+
+    /// <summary>The log knows the mailbox and the account, and the answer names no recipients it does not have.</summary>
+    [Fact]
+    public void ARepeat_AfterTheServerStartedAgain_IsAnsweredFromTheLog()
+    {
+        Draft draft = new Draft();
+        using (MailService before = draft.Service())
+        {
+            Assert.Equal("sent", before.Send(draft.EntryId, userDirection: UserWords).Status);
+        }
+
+        using MailService after = draft.Service();
+        SendOutcome repeat = after.Send(draft.EntryId);
+
+        Assert.Equal(("already_sent", "Work", "me@example.com"), (repeat.Status, repeat.Store, repeat.Account));
+        Assert.Equal((null, null, null), (repeat.Subject, repeat.Recipients, repeat.RecipientsTruncated));
+        Assert.Equal((1, 1), (draft.Reads, draft.SendCalls));
     }
 
     [Fact]
@@ -1036,8 +1168,20 @@ public sealed class SendWaysTests
         /// </summary>
         internal string? TypedInItsWindow { get; set; }
 
-        /// <summary>Why Outlook will not save that, or null.</summary>
-        internal string? WillNotSave { get; set; }
+        /// <summary>What the session says of the draft's window, or null; then nothing there is saved.</summary>
+        internal string? OfItsWindow { get; set; }
+
+        /// <summary>How it goes out, beside what it holds.</summary>
+        internal ComDraftDelivery Delivery { get; set; } = ComDraftDelivery.Plain;
+
+        /// <summary>The other accounts that deliver into its mailbox, when it names none of them.</summary>
+        internal IReadOnlyList<string> OtherAccounts { get; set; } = Array.Empty<string>();
+
+        /// <summary>The account in its From, when that is another mailbox's.</summary>
+        internal string? AccountInFrom { get; set; }
+
+        /// <summary>How often Outlook was asked for it.</summary>
+        internal int Reads { get; private set; }
 
         /// <summary>The draft as Outlook's object model shows it; when set, both calls read it with the product's own read and check.</summary>
         internal FakeOutlookItem? Item { get; set; }
@@ -1052,13 +1196,18 @@ public sealed class SendWaysTests
 
         internal MailService Service() => new MailService(new DirectGateway(ForwardingSession.Create(Handle)));
 
-        internal string Hash() => SendContentHash.Compute(Subject, Recipients, Body, null, Attachments, null);
+        internal string Hash() => SendContentHash.Of(State(), null);
+
+        private ComSendableDraftState State() => new ComSendableDraftState(
+            EntryId, "store-work", "Work", ThrownAwayIn ?? "Drafts", Subject, ReadsSent, TypedInItsWindow ?? Body, Account, Recipients,
+            Attachments, null, inDeletedItems: ThrownAwayIn != null, delivery: Delivery, otherAccounts: OtherAccounts, accountInFrom: AccountInFrom);
 
         private object? Handle(MethodInfo method, object?[]? args)
         {
             switch (method.Name)
             {
                 case nameof(IOutlookSession.TryGetSendableDraftState):
+                    Reads++;
                     if (Gone)
                     {
                         ProxyArgs.SetOut(method, args, "error", ComErrorTokens.ItemNotFound);
@@ -1071,16 +1220,14 @@ public sealed class SendWaysTests
                         return ReadItem();
                     }
 
-                    return new ComSendableDraftState(
-                        EntryId, "store-work", "Work", ThrownAwayIn ?? "Drafts", Subject, ReadsSent, TypedInItsWindow ?? Body, Account, Recipients,
-                        Attachments, null, inDeletedItems: ThrownAwayIn != null);
+                    return State();
 
                 case nameof(IOutlookSession.GetStoreDetails):
                     return Array.Empty<ComStoreDetail>();
 
                 case nameof(IOutlookSession.TrySaveOpenDraft):
-                    ProxyArgs.SetOut(method, args, "error", TypedInItsWindow == null ? null : WillNotSave);
-                    if (TypedInItsWindow == null || WillNotSave != null)
+                    ProxyArgs.SetOut(method, args, "error", OfItsWindow);
+                    if (TypedInItsWindow == null || OfItsWindow != null)
                     {
                         return false;
                     }

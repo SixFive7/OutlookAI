@@ -1293,9 +1293,15 @@ namespace OutlookAI.Core.Com
             bool attachmentsComplete = true,
             bool subjectRead = true,
             bool textRead = true,
-            bool inDeletedItems = false)
+            bool inDeletedItems = false,
+            ComDraftDelivery? delivery = null,
+            IReadOnlyList<string>? otherAccounts = null,
+            string? accountInFrom = null)
         {
             InDeletedItems = inDeletedItems;
+            Delivery = delivery ?? ComDraftDelivery.Plain;
+            OtherAccounts = otherAccounts ?? Array.Empty<string>();
+            AccountInFrom = accountInFrom;
             RecipientsComplete = recipientsComplete;
             AttachmentsComplete = attachmentsComplete;
             SubjectRead = subjectRead;
@@ -1334,13 +1340,31 @@ namespace OutlookAI.Core.Com
 
         public string? Subject { get; }
 
-        /// <summary><c>MailItem.Sent</c>: true for a mail that went out, which is no draft.</summary>
+        /// <summary>
+        /// Whether it was sent, or waits in the Outbox to be sent. Of one that waits nothing else is here, because nothing else of
+        /// it was read.
+        /// </summary>
         public bool IsSent { get; }
 
         /// <summary>The plain text. It goes into the confirmation code and is shown for the yes; no log gets it.</summary>
         public string? BodyText { get; }
 
         public string? ResolvedAccountSmtp { get; }
+
+        /// <summary>
+        /// The other accounts that deliver into the same mailbox, when the draft does not say from which of them it goes: then
+        /// <see cref="ResolvedAccountSmtp"/> is only Outlook's first. Empty when it is certain.
+        /// </summary>
+        public IReadOnlyList<string> OtherAccounts { get; }
+
+        /// <summary>
+        /// The account the draft's own From names, when that is another one than <see cref="ResolvedAccountSmtp"/>, which it is
+        /// sent from all the same; null otherwise.
+        /// </summary>
+        public string? AccountInFrom { get; }
+
+        /// <summary>In whose name it goes, where the answers go, when, and what it asks of who gets it.</summary>
+        public ComDraftDelivery Delivery { get; }
 
         public IReadOnlyList<ComRecipientInfo> Recipients { get; }
 
@@ -1424,7 +1448,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public string AccountSmtp { get; }
 
-        /// <summary>The other name it went out under, when one was asked for.</summary>
+        /// <summary>The other name it went out under: the one that was asked for, or else the draft's own.</summary>
         public string? SentOnBehalfOfName { get; }
 
         public string? Subject { get; }
@@ -1658,10 +1682,12 @@ namespace OutlookAI.Core.Com
             bool? conversationTopicPreserved,
             int inlineImagesDropped = 0,
             ComSignatureOutcome? signatureOutcome = null,
-            AddIn.DraftWriteReport? objects = null)
+            AddIn.DraftWriteReport? objects = null,
+            bool windowsNotRead = false)
         {
             SignatureOutcome = signatureOutcome;
             Objects = objects;
+            WindowsNotRead = windowsNotRead;
             InlineImagesDropped = inlineImagesDropped;
             Draft = draft;
             ChangedFields = changedFields;
@@ -1685,6 +1711,12 @@ namespace OutlookAI.Core.Com
         /// empty shape in its place.
         /// </summary>
         public int InlineImagesDropped { get; }
+
+        /// <summary>
+        /// True when a window of Outlook did not say which mail it holds: the person can have the draft open there, with the old
+        /// text.
+        /// </summary>
+        public bool WindowsNotRead { get; }
 
         public ComDraftInfo Draft { get; }
 

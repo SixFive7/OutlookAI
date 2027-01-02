@@ -82,8 +82,9 @@ namespace OutlookAI.Core.Com
                     }
 
                     // A draft that the user has open, in a window of its own or in the reading pane, is changed through
-                    // the mail in that window, and the window stays open.
-                    object? inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow);
+                    // the mail in that window, and the window stays open. When a window gives no answer, the stored
+                    // draft is changed and the answer says so.
+                    object? inWindow = MailInItsWindow(item!, out IntPtr openWindow, out mainWindow, out string? windowsNotRead);
                     if (inWindow != null)
                     {
                         Release(item);
@@ -375,7 +376,8 @@ namespace OutlookAI.Core.Com
                         topicPreserved,
                         imagesDropped,
                         signatureOutcome,
-                        body == null ? null : objects);
+                        body == null ? null : objects,
+                        windowsNotRead != null);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -679,13 +681,15 @@ namespace OutlookAI.Core.Com
                     }
 
                     // The user is writing in it. What they typed since the last save would be lost, because Deleted
-                    // Items gets the saved draft.
-                    inWindow = OpenDraftWindow.MailIn(_application!, item!, out IntPtr window, out object? mainWindow);
-                    bool ownWindow = inWindow != null && mainWindow == null;
+                    // Items gets the saved draft. So it stays as well when nobody knows whether they have it open.
+                    inWindow = MailInItsWindow(item!, out IntPtr window, out object? mainWindow, out string? windowsNotRead);
                     Release(mainWindow);
-                    if (inWindow != null && OpenDraftWindow.HoldsUnsaved(item!, inWindow))
+                    capturedError = windowsNotRead != null ? ComErrorTokens.With(ComErrorTokens.WindowsNotRead, windowsNotRead)
+                        : inWindow != null && OpenDraftWindow.HoldsUnsaved(item!, inWindow) ? ComErrorTokens.OpenWithUnsavedChanges
+                        : mainWindow != null ? ComErrorTokens.OpenInReadingPane
+                        : null;
+                    if (capturedError != null)
                     {
-                        capturedError = ComErrorTokens.OpenWithUnsavedChanges;
                         return null;
                     }
 
@@ -741,9 +745,9 @@ namespace OutlookAI.Core.Com
                     string? newEntryId = deletedItemsEntryId == null
                         ? null
                         : TryFindDiscardedCopy(deletedItemsEntryId, info.Subject, info.EntryId, exchangeStore);
-                    if (ownWindow && NativeWindows.IsWindowVisible(window))
+                    if (inWindow != null && NativeWindows.IsWindowVisible(window))
                     {
-                        CloseDiscarding(inWindow!);
+                        CloseDiscarding(inWindow);
                     }
 
                     return new ComDraftDiscardResult(

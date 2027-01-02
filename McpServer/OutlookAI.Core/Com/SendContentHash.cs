@@ -10,9 +10,10 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// The hash of what a draft holds, to which the confirm code of a send is bound: subject, recipients, text, the requested
-    /// send-on-behalf-of address, attachments and a digest of the HTML. A draft that changed between the preview and the send
-    /// gets another hash, and the code does not fit. It is computed again right before <c>Send()</c>, in the same step.
+    /// The hash of what a draft holds, to which the confirm code of a send is bound: subject, recipients, text, attachments, a
+    /// digest of the HTML, the sending account and how it is delivered (<see cref="ComDraftDelivery"/>). A draft that changed
+    /// between the preview and the send gets another hash, and the code does not fit. It is computed again right before
+    /// <c>Send()</c>, in the same step.
     /// <para>
     /// The attachments are in it by name and size, so that no file is added, taken off or replaced after the user agreed.
     /// </para>
@@ -23,7 +24,40 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class SendContentHash
     {
-        /// <summary>The SHA-256 of it all, in lower-case hex.</summary>
+        /// <summary>
+        /// The hash of a draft as it was read, in lower-case hex. The preview, the check of a code and the send itself all
+        /// take it from here.
+        /// </summary>
+        /// <param name="draft">The draft.</param>
+        /// <param name="sentOnBehalfOf">The name the call asks to send on behalf of; null for the one the draft itself has.</param>
+        public static string Of(ComSendableDraftState draft, string? sentOnBehalfOf)
+        {
+            if (draft == null)
+            {
+                throw new ArgumentNullException(nameof(draft));
+            }
+
+            ComDraftDelivery delivery = draft.Delivery;
+            StringBuilder canonical = new StringBuilder(Compute(
+                draft.Subject, draft.Recipients, draft.BodyText, sentOnBehalfOf ?? delivery.OnBehalfOf, draft.Attachments, draft.BodyHtmlDigest));
+            void Line(string name, string? value) =>
+                canonical.Append('\n').Append(name).Append('=').Append(value?.ToLowerInvariant());
+            void Lines(string name, IEnumerable<string> values) =>
+                values.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList().ForEach(v => Line(name, v));
+
+            Line("account", draft.ResolvedAccountSmtp);
+            Line("accountInFrom", draft.AccountInFrom);
+            Lines("otherAccount", draft.OtherAccounts);
+            Lines("replyTo", delivery.ReplyTo);
+            Line("deliverAfter", delivery.DeliverAfterUtc?.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Line("readReceipt", delivery.ReadReceiptRequested.ToString());
+            Line("deliveryReceipt", delivery.DeliveryReceiptRequested.ToString());
+            Line("importance", delivery.Importance?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Lines("unread", delivery.Unread);
+            return Hex.Sha256Lower(Encoding.UTF8.GetBytes(canonical.ToString()));
+        }
+
+        /// <summary>The same over what a mail holds, without its account and its delivery.</summary>
         public static string Compute(
             string? subject,
             IReadOnlyList<ComRecipientInfo> recipients,

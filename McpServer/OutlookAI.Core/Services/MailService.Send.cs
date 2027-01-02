@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.Core.Services
@@ -18,9 +21,13 @@ namespace OutlookAI.Core.Services
 
         /// <summary>What a preview tells the AI. It names no way around the question to the user.</summary>
         public const string SendPreviewWarning =
-            "NOT SENT. Unless the user has already told you to send without asking, show them the recipients, the subject "
-            + "and the text below, ask whether to send it, and wait for the answer. Then call send again with this id and "
-            + "confirm_token. It has no time limit, fits the draft as it is now, and works once.";
+            "NOT SENT. Unless the user has already told you to send without asking, show them the account it goes out from, "
+            + "the recipients, the subject, the text below and any attachments by name, ask whether to send it, and wait for "
+            + "the answer. Then call send again with this id and confirm_token. It has no time limit, fits the draft as it is "
+            + "now, and works once.";
+
+        /// <summary>What comes before the sentences of <see cref="SendNotices.BeforeTheSend"/>.</summary>
+        internal const string SendPreviewAlsoTell = " Tell them this about it too: ";
 
         /// <summary>What a preview adds when its text was cut.</summary>
         public const string SendPreviewBodyCutNote =
@@ -40,8 +47,9 @@ namespace OutlookAI.Core.Services
         /// Sends a saved draft that was not sent yet.
         /// <para>
         /// Without <paramref name="confirmToken"/> and <paramref name="userDirection"/> nothing is sent. The answer
-        /// shows the recipients, the subject, the text and the attachments, with the code that sends them
-        /// (<see cref="SendApproval"/>). The code fits for as long as the draft is unchanged.
+        /// shows what goes out: the account, the recipients, the subject, the text, the attachments and how it is
+        /// delivered (<see cref="SendNotices"/>), with the code that sends it (<see cref="SendApproval"/>). The code fits
+        /// for as long as the draft is unchanged.
         /// </para>
         /// <para>
         /// With <paramref name="userDirection"/>, the user's own words to send without asking, one call sends, and the
@@ -55,11 +63,11 @@ namespace OutlookAI.Core.Services
         /// answer was lost never sends twice. Refusals come as <see cref="SendRefusedException"/>.
         /// </para>
         /// <para>
-        /// A draft in Deleted Items was thrown away once. The preview says so, and who did it. A call with the user's
-        /// words is held back once (<see cref="HeldBackOnce"/>), so that the AI finds out why, and goes through with
-        /// <paramref name="heldBackCode"/> from that answer. A confirm code that fits needs no other: its preview said
-        /// the same, and the user said yes after it. The preview does not give the held-back code, which would be a way
-        /// past its own question.
+        /// A draft in Deleted Items was thrown away once, and a draft can go out from another account than the user thinks.
+        /// The preview says so. A call with the user's words is held back once for it
+        /// (<see cref="SendNotices.ToThinkAboutFirst"/>), and goes through with <paramref name="heldBackCode"/> from that
+        /// answer. A confirm code that fits needs no other: its preview said the same, and the user said yes after it. The
+        /// preview does not give the held-back code, which would be a way past its own question.
         /// </para>
         /// </summary>
         public SendOutcome Send(
@@ -77,9 +85,18 @@ namespace OutlookAI.Core.Services
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
 
+            // Before anything else, and before Outlook is asked: a draft with a "send" line went out, whatever the item reads
+            // as now. So a repeat cannot send it again, not even before Outlook marks it as submitted. And a mail that still
+            // waits in the Outbox is not opened, because a program that touches it can keep it from being sent.
+            SendHistoryEntry? earlier = _sendHistory.Latest(entryId);
+            if (earlier?.WasSent == true)
+            {
+                return AlreadySent(entryId, hitId, earlier, null);
+            }
+
             // The state of the draft that is sent or shown.
             string? openError = null;
-            string? windowNotSaved = null;
+            string? ofItsWindow = null;
             bool heldUnsaved = false;
             ComSendableDraftState? found = _gateway.Run(s =>
             {
@@ -100,7 +117,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 openError = error;
-                if (st == null || st.IsSent || !s.TrySaveOpenDraft(st.EntryId, st.StoreId, out windowNotSaved))
+                if (st == null || st.IsSent || !s.TrySaveOpenDraft(st.EntryId, st.StoreId, out ofItsWindow))
                 {
                     return st;
                 }
@@ -113,13 +130,14 @@ namespace OutlookAI.Core.Services
                 return s.TryGetSendableDraftState(st.EntryId, st.StoreId, out openError);
             });
 
-            // Before anything else decides: a draft with a "send" line went out, whatever the item reads as now. So a
-            // repeat cannot send it again, not even before Outlook marks it as submitted. On Exchange the EntryID of a
-            // sent draft no longer opens at all.
-            SendHistoryEntry? earlier = _sendHistory.Latest(found?.EntryId ?? entryId);
-            if (earlier != null && earlier.WasSent)
+            // The log has a draft under the id it reads, which can be written in another way than the one that was given.
+            if (found != null && !string.Equals(found.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
             {
-                return AlreadySent(found?.EntryId ?? entryId, found?.StoreDisplayName, found?.ResolvedAccountSmtp, found, hitId, earlier);
+                earlier = _sendHistory.Latest(found.EntryId) ?? earlier;
+                if (earlier?.WasSent == true)
+                {
+                    return AlreadySent(found.EntryId, hitId, earlier, found);
+                }
             }
 
             if (found == null)
@@ -142,7 +160,7 @@ namespace OutlookAI.Core.Services
                 // once.
                 if (earlier != null)
                 {
-                    return AlreadySent(state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp, state, hitId, earlier);
+                    return AlreadySent(state.EntryId, hitId, earlier, state);
                 }
 
                 throw RefuseSend("not_an_unsent_draft", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
@@ -158,10 +176,12 @@ namespace OutlookAI.Core.Services
                     + "from list_accounts.");
             }
 
-            if (windowNotSaved != null)
+            if (RefuseItsWindow(ofItsWindow, state, sendStarted: false) is SendRefusedException itsWindow)
             {
-                throw RefuseUnsavedWindow(windowNotSaved, state, sendStarted: false);
+                throw itsWindow;
             }
+
+            string? windowsNotRead = Com.ComErrorTokens.TryRead(ofItsWindow, Com.ComErrorTokens.WindowsNotRead, out string whyNot) ? whyNot : null;
 
             string? unread = state.UnreadPart();
             if (unread != null)
@@ -169,13 +189,12 @@ namespace OutlookAI.Core.Services
                 throw RefuseUnreadDraft(unread, state, sendStarted: false);
             }
 
-            string contentHash = SendContentHash.Compute(
-                state.Subject, state.Recipients, state.BodyText, sentOnBehalfOf, state.Attachments, state.BodyHtmlDigest);
-
+            string contentHash = SendContentHash.Of(state, sentOnBehalfOf);
+            string? onBehalfOf = sentOnBehalfOf ?? state.Delivery.OnBehalfOf;
             string? thrownAway = state.InDeletedItems ? DescribeDraftInDeletedItems(state) : null;
             if (code == null && direction == null)
             {
-                return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway, heldUnsaved);
+                return PreviewSend(state, contentHash, hitId, onBehalfOf, thrownAway, heldUnsaved, windowsNotRead);
             }
 
             // A code that does not fit refuses the call only when it comes alone. With the user's words beside it, they
@@ -201,7 +220,10 @@ namespace OutlookAI.Core.Services
             bool codeApproved = code != null && codeSetAside == null;
             string heldBackAs = HeldBackAs(state, contentHash);
             using HeldBackOnce.Attempt attempt = _heldBack.Begin(heldBackCode);
-            if (thrownAway != null && !codeApproved && attempt.HoldBack(heldBackAs) is string codeNeeded)
+            IReadOnlyList<(string Name, string Why)> first = codeApproved
+                ? Array.Empty<(string, string)>()
+                : SendNotices.ToThinkAboutFirst(state, thrownAway, windowsNotRead);
+            if (first.Count > 0 && attempt.HoldBack(heldBackAs, first.Select(r => r.Name).ToArray()) is string codeNeeded)
             {
                 try
                 {
@@ -210,7 +232,7 @@ namespace OutlookAI.Core.Services
                         ("entryId", state.EntryId),
                         ("store", state.StoreDisplayName),
                         ("account", state.ResolvedAccountSmtp),
-                        ("reason", "in_deleted_items"),
+                        ("reason", string.Join(",", first.Select(r => r.Name))),
                         ("hitId", hitId),
                         ("userDirection", direction));
                 }
@@ -220,15 +242,13 @@ namespace OutlookAI.Core.Services
                     // through.
                 }
 
-                throw new HeldBackException(
-                    "the mail was not sent, because the draft " + thrownAway + " Find out why it was thrown away, and ask "
-                    + "the user if their words do not clearly mean this mail.", codeNeeded);
+                throw new HeldBackException("the mail was not sent, because " + string.Join(" Also, ", first.Select(r => r.Why)), codeNeeded);
             }
 
             string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
                 : codeApproved ? "confirm_token"
                 : "user_direction";
-            AuditSendStarted(state, hitId, sentOnBehalfOf, approvedBy, direction, codeSetAside);
+            AuditSendStarted(state, hitId, onBehalfOf, approvedBy, direction, codeSetAside);
 
             // One call to Outlook: compare the content, set and check the account, send.
             string? sendError = null;
@@ -259,19 +279,27 @@ namespace OutlookAI.Core.Services
             }
 
             attempt.WentThrough(heldBackAs);
-            AuditSend(sent, hitId, approvedBy, direction, codeSetAside);
+            _sentHere[sent.EntryIdAtSend] = sent;
+            DateTime now = DateTime.UtcNow;
+            DateTime? deliverAfter = SendNotices.DeliverAfter(state, now);
+            AuditSend(sent, hitId, approvedBy, direction, codeSetAside, deliverAfter);
             IReadOnlyList<RecipientView> sentRecipients = CapRecipients(sent.Recipients, out int sentTotal, out bool sentTruncated);
             return new SendOutcome
             {
                 Status = "sent",
                 Sent = true,
-                Warning = heldUnsaved ? WindowHeldChanges + "The mail went out with those changes: tell the user." : null,
+                Warning = SendNotices.AfterTheSend(state, heldUnsaved, windowsNotRead, now),
                 Id = hitId,
                 EntryId = sent.EntryIdAtSend,
                 Store = sent.StoreDisplayName,
                 Account = sent.AccountSmtp,
                 AccountVerified = true,
                 SentOnBehalfOf = sent.SentOnBehalfOfName,
+                ReplyTo = ReplyToOf(state),
+                DeliverAfterUtc = deliverAfter,
+                ReadReceiptRequested = TrueOrNull(state.Delivery.ReadReceiptRequested),
+                DeliveryReceiptRequested = TrueOrNull(state.Delivery.DeliveryReceiptRequested),
+                Importance = SendNotices.ImportanceOf(state),
                 Subject = sent.Subject,
                 Recipients = sentRecipients,
                 RecipientsTruncated = sentTruncated ? true : (bool?)null,
@@ -349,8 +377,19 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
 
+        private static bool? TrueOrNull(bool value) => value ? true : (bool?)null;
+
+        private static IReadOnlyList<string>? ReplyToOf(ComSendableDraftState state) =>
+            state.Delivery.ReplyTo.Count == 0 ? null : state.Delivery.ReplyTo;
+
         private SendOutcome PreviewSend(
-            ComSendableDraftState state, string contentHash, string? hitId, string? sentOnBehalfOf, string? thrownAway, bool heldUnsaved)
+            ComSendableDraftState state,
+            string contentHash,
+            string? hitId,
+            string? onBehalfOf,
+            string? thrownAway,
+            bool heldUnsaved,
+            string? windowsNotRead)
         {
             string code = SendApproval.CodeFor(state.EntryId, contentHash);
             try
@@ -361,7 +400,7 @@ namespace OutlookAI.Core.Services
                     ("store", state.StoreDisplayName),
                     ("account", state.ResolvedAccountSmtp),
                     ("recipients", state.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("onBehalfOf", sentOnBehalfOf),
+                    ("onBehalfOf", onBehalfOf),
                     ("token", code));
             }
             catch (InvalidOperationException ex)
@@ -375,6 +414,14 @@ namespace OutlookAI.Core.Services
             (int _, string window, bool cut) = ComputeBodyWindow(text, 0, SendPreviewBodyChars);
             IReadOnlyList<AttachmentView> attachments = CapAttachments(state.Attachments, out int attachmentTotal, out bool attachmentsCut);
             string warning = cut ? SendPreviewWarning + SendPreviewBodyCutNote : SendPreviewWarning;
+            DateTime now = DateTime.UtcNow;
+            IReadOnlyList<string> tell = SendNotices.BeforeTheSend(state, onBehalfOf, windowsNotRead, now);
+            if (tell.Count > 0)
+            {
+                warning += SendPreviewAlsoTell + string.Join(" ", tell);
+            }
+
+            IReadOnlyList<string> noAddress = SendNotices.WithoutAddress(state);
             if (heldUnsaved)
             {
                 warning += " " + WindowHeldChanges + "This is the mail with those changes: say so when you ask.";
@@ -396,11 +443,17 @@ namespace OutlookAI.Core.Services
                 Store = state.StoreDisplayName,
                 Folder = state.ParentFolderName,
                 Account = state.ResolvedAccountSmtp,
-                SentOnBehalfOf = sentOnBehalfOf,
+                SentOnBehalfOf = onBehalfOf,
+                ReplyTo = ReplyToOf(state),
+                DeliverAfterUtc = SendNotices.DeliverAfter(state, now),
+                ReadReceiptRequested = TrueOrNull(state.Delivery.ReadReceiptRequested),
+                DeliveryReceiptRequested = TrueOrNull(state.Delivery.DeliveryReceiptRequested),
+                Importance = SendNotices.ImportanceOf(state),
                 Subject = state.Subject,
                 Recipients = CapRecipients(state.Recipients, out int total, out bool truncated),
                 RecipientsTruncated = truncated ? true : (bool?)null,
                 RecipientsTotal = truncated ? total : (int?)null,
+                UnresolvedRecipients = noAddress.Count == 0 ? null : noAddress.Take(UnresolvedRecipientsCap).ToList(),
                 Body = window,
                 BodyTotalChars = text.Length,
                 BodyTruncated = cut ? true : (bool?)null,
@@ -410,19 +463,31 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        private static string UtcText(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
+        internal static string UtcText(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
+
+        /// <summary>What this server sent, by the id of its draft, so that a repeated call hears of it without Outlook.</summary>
+        private readonly ConcurrentDictionary<string, ComSendResult> _sentHere =
+            new ConcurrentDictionary<string, ComSendResult>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The answer to a call for a draft that an earlier one sent: when it went, as the audit log has it. Nothing is
-        /// sent, so the call does not fail when its own line cannot be written.
+        /// The answer to a call for a draft that an earlier one sent: when it went, as the audit log has it, and what it was
+        /// where that is known. Nothing is sent, so the call does not fail when its own line cannot be written.
         /// </summary>
-        private static SendOutcome AlreadySent(
-            string entryId, string? store, string? account, ComSendableDraftState? state, string? hitId, SendHistoryEntry earlier)
+        private SendOutcome AlreadySent(string entryId, string? hitId, SendHistoryEntry earlier, ComSendableDraftState? state)
         {
+            _sentHere.TryGetValue(entryId, out ComSendResult? sent);
+            string? store = sent?.StoreDisplayName ?? state?.StoreDisplayName ?? earlier.Store;
+            string? account = sent?.AccountSmtp ?? state?.ResolvedAccountSmtp ?? earlier.Account;
             AuditSendNotDone(entryId, store, account, hitId, "already_sent");
+
+            // Of a mail that waits in the Outbox no recipient was read, and a list that is empty would say that it has none.
+            IReadOnlyList<ComRecipientInfo>? people = sent?.Recipients ?? state?.Recipients;
+            bool someMissing = sent == null && state?.RecipientsComplete == false;
+            people = someMissing && people!.Count == 0 ? null : people;
             int total = 0;
             bool truncated = false;
             string when = UtcText(earlier.TimestampUtc);
+            DateTime? deliverAfter = earlier.DeliverAfterUtc > DateTime.UtcNow ? earlier.DeliverAfterUtc : null;
             return new SendOutcome
             {
                 Status = "already_sent",
@@ -430,15 +495,18 @@ namespace OutlookAI.Core.Services
                 Warning = earlier.WasSent
                     ? "ALREADY SENT: this draft went out at " + when + ", by an earlier send call. Nothing was sent by this "
                         + "call. Do not write or send the mail again."
+                        + (deliverAfter is DateTime at ? " " + SendNotices.WaitsUntil(at) : string.Empty)
                     : "ALREADY SENT: an earlier send call handed this draft to Outlook at " + when + ", and it now reads as "
                         + "sent or waiting in the Outbox. Nothing was sent by this call. Do not write or send the mail again.",
                 Id = hitId,
                 EntryId = entryId,
                 Store = store,
                 Account = account,
-                Subject = state?.Subject,
-                Recipients = state == null ? null : CapRecipients(state.Recipients, out total, out truncated),
-                RecipientsTruncated = truncated || state?.RecipientsComplete == false ? true : (bool?)null,
+                SentOnBehalfOf = sent?.SentOnBehalfOfName,
+                DeliverAfterUtc = deliverAfter,
+                Subject = sent?.Subject ?? state?.Subject,
+                Recipients = people == null ? null : CapRecipients(people, out total, out truncated),
+                RecipientsTruncated = people != null && (truncated || someMissing) ? true : (bool?)null,
                 RecipientsTotal = truncated ? total : (int?)null,
                 SentAtUtc = earlier.WasSent ? earlier.TimestampUtc : (DateTime?)null,
             };
@@ -492,16 +560,28 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The refusal when Outlook would not save what the window of the draft holds: the stored text is not the one
-        /// the user sees.
+        /// The refusal for what <c>TrySaveOpenDraft</c> and the send itself say of the window of the draft; null when nothing
+        /// stops it. Windows that did not read stop nothing: the preview says it, and a send on the user's words is held back
+        /// once for it.
         /// </summary>
-        private static SendRefusedException RefuseUnsavedWindow(string reason, ComSendableDraftState state, bool sendStarted)
+        private static SendRefusedException? RefuseItsWindow(string? error, ComSendableDraftState state, bool sendStarted)
         {
-            return RefuseSend("open_window_not_saved", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
-                "The user has this draft open in Outlook with changes that are not saved, and Outlook would not save them ("
-                + reason + "). What would go out is not what they see, so nothing was sent. Ask them to save the draft with "
-                + "Ctrl+S, or to close its window, and then call send again.",
-                sendStarted);
+            if (string.Equals(error, Com.ComErrorTokens.OpenInReadingPane, StringComparison.Ordinal))
+            {
+                return RefuseSend("open_in_reading_pane", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                    "The user has this draft open in Outlook's reading pane, and Outlook lets no program send a mail from there. "
+                    + "Nothing was sent. Ask them to press Send there, or Pop Out, which opens it in a window of its own, and then "
+                    + "call send again.",
+                    sendStarted);
+            }
+
+            // What stands there is not what is stored.
+            return !Com.ComErrorTokens.TryRead(error, Com.ComErrorTokens.OpenWindowNotSaved, out string reason) ? null
+                : RefuseSend("open_window_not_saved", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                    "The user has this draft open in Outlook with changes that are not saved, and Outlook would not save them ("
+                    + reason + "). What would go out is not what they see, so nothing was sent. Ask them to save the draft with "
+                    + "Ctrl+S, or to close its window, and then call send again.",
+                    sendStarted);
         }
 
         /// <summary>
@@ -537,7 +617,7 @@ namespace OutlookAI.Core.Services
         /// was none or it fitted.
         /// </summary>
         private static void AuditSendStarted(
-            ComSendableDraftState state, string? hitId, string? sentOnBehalfOf, string approvedBy, string? direction,
+            ComSendableDraftState state, string? hitId, string? onBehalfOf, string approvedBy, string? direction,
             string? codeSetAside)
         {
             try
@@ -548,7 +628,7 @@ namespace OutlookAI.Core.Services
                     ("store", state.StoreDisplayName),
                     ("account", state.ResolvedAccountSmtp),
                     ("recipients", state.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
-                    ("onBehalfOf", sentOnBehalfOf),
+                    ("onBehalfOf", onBehalfOf),
                     ("approvedBy", approvedBy),
                     ("confirmTokenIgnored", codeSetAside),
                     ("userDirection", direction),
@@ -574,9 +654,9 @@ namespace OutlookAI.Core.Services
                 return RefuseUnreadDraft(sendError.Substring(OutlookComSession.DraftNotReadWholePrefix.Length), state, sendStarted: true);
             }
 
-            if (Com.ComErrorTokens.TryRead(sendError, Com.ComErrorTokens.OpenWindowNotSaved, out string notSaved))
+            if (RefuseItsWindow(sendError, state, sendStarted: true) is SendRefusedException itsWindow)
             {
-                return RefuseUnsavedWindow(notSaved, state, sendStarted: true);
+                return itsWindow;
             }
 
             if (sendError == "ContentChangedSinceToken")
@@ -605,8 +685,8 @@ namespace OutlookAI.Core.Services
 
             if (sendError == "SendIdentityVerificationFailed")
             {
-                // The account is written to the draft before it is read back, and nothing puts the old one back. So the
-                // draft can be changed although nothing was sent.
+                // The draft gets back the account it had, in the same way that has just failed. So it can be changed although
+                // nothing was sent.
                 return RefuseSend("identity_verification_failed", entryId, store, account,
                     "Outlook did not take over the account this draft has to go out from, so the send was stopped before it could leave "
                     + "from another one. Nothing was sent. This attempt may have CHANGED the account the draft is sent from: open it "
@@ -674,7 +754,8 @@ namespace OutlookAI.Core.Services
         /// The line for a mail that was sent. When it cannot be written the call fails, and its message says that the
         /// mail went.
         /// </summary>
-        private static void AuditSend(ComSendResult sent, string? hitId, string approvedBy, string? direction, string? codeSetAside)
+        private static void AuditSend(
+            ComSendResult sent, string? hitId, string approvedBy, string? direction, string? codeSetAside, DateTime? deliverAfterUtc)
         {
             try
             {
@@ -686,6 +767,7 @@ namespace OutlookAI.Core.Services
                     ("accountVerified", "true"),
                     ("recipients", sent.Recipients.Count.ToString(CultureInfo.InvariantCulture)),
                     ("onBehalfOf", sent.SentOnBehalfOfName),
+                    (SendHistory.DeliverAfterField, deliverAfterUtc?.ToString("o", CultureInfo.InvariantCulture)),
                     ("approvedBy", approvedBy),
                     ("confirmTokenIgnored", codeSetAside),
                     ("userDirection", direction),

@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
+
+using OutlookAI.Core.Com;
+using Xunit;
+
+namespace OutlookAI.McpServer.Tests.T1;
+
+/// <summary>
+/// What the session itself does with a mail that is answered, thrown away, moved or shown, on an Outlook in memory
+/// (<see cref="StandInOutlook"/>). <see cref="SendingSessionTests"/> has the sending.
+/// </summary>
+public sealed class DraftsOnTheSessionTests : IDisposable
+{
+    private const string SearchKey = "http://schemas.microsoft.com/mapi/proptag/0x300B0102";
+
+    private readonly StandInOutlook _outlook = new();
+    private readonly StandInMailbox _mailbox;
+    private readonly OutlookComSession _session;
+
+    public DraftsOnTheSessionTests()
+    {
+        _mailbox = _outlook.AddMailbox("me@example.com");
+        _session = _outlook.Session();
+    }
+
+    public void Dispose() => _session.Dispose();
+
+    // ------------------------------------------------------------------ an answer
+
+    [Theory]
+    [InlineData(ComDerivedDraftKind.Reply, "Reply")]
+    [InlineData(ComDerivedDraftKind.ReplyAll, "ReplyAll")]
+    [InlineData(ComDerivedDraftKind.Forward, "Forward")]
+    public void AnAnswer_IsMadeByTheCallOfItsKind(ComDerivedDraftKind kind, string asked)
+    {
+        StandInMailItem mail = _mailbox.Inbox.Put("The plan", new FakeOutlookRecipient("Me", "me@example.com"), new FakeOutlookRecipient("Bob", "bob@example.com", type: 2));
+
+        _ = _session.TryCreateDerivedDraft(
+            mail.EntryID, _mailbox.StoreID, kind, [], ComDraftBody.FromText("Fine."), display: false, signatureOverride: null, options: null, out _, out _);
+
+        Assert.Equal([asked], mail.Done);
+    }
+
+    // ------------------------------------------------------------------ throwing a draft away
+
+    /// <summary>The user is at work in it, or may be, and what they typed would be lost.</summary>
+    [Theory]
+    [InlineData("in a window with changes", ComErrorTokens.OpenWithUnsavedChanges)]
+    [InlineData("in the reading pane", ComErrorTokens.OpenInReadingPane)]
+    [InlineData("in a window that gives no answer", ComErrorTokens.WindowsNotRead + ":COMException 0x80004005")]
+    [InlineData("in a window without changes", null)]
+    public void ADraftTheUserMayBeWritingIn_IsNotThrownAway(string open, string? refusal)
+    {
+        StandInMailItem draft = _mailbox.Drafts.Put();
+        switch (open)
+        {
+            case "in the reading pane":
+                _outlook.Explorers.All.Add(new StandInWindow(StandInOutlook.OnTheScreen) { ActiveInlineResponse = draft.Again() });
+                break;
+            case "in a window that gives no answer":
+                _outlook.Inspectors.All.Add(new StandInWindow(StandInOutlook.OnTheScreen) { GivesNoAnswer = true });
+                break;
+            default:
+                _outlook.OpenInAWindow(draft).Saved = refusal == null;
+                break;
+        }
+
+        ComDraftDiscardResult? discarded = _session.TryDiscardDraft(draft.EntryID, _mailbox.StoreID, out string? error);
+
+        Assert.Equal(refusal, error);
+        Assert.Equal(refusal == null, discarded != null);
+        Assert.Equal(refusal == null ? ["Delete"] : [], draft.Done);
+    }
+
+}

@@ -60,6 +60,13 @@ namespace OutlookAI.Core.Com
             return result;
         }
 
+        /// <summary>Whether a window shows on the screen. The tests put another answer here: no window shows where they run.</summary>
+        private readonly Func<IntPtr, bool> _isOnScreen = NativeWindows.IsWindowVisible;
+
+        /// <summary><see cref="OpenDraftWindow.MailIn"/> of this Outlook. Runs on the STA thread.</summary>
+        private object? MailInItsWindow(object mail, out IntPtr window, out object? mainWindow, out string? notRead) =>
+            OpenDraftWindow.MailIn(_application!, mail, _isOnScreen, out window, out mainWindow, out notRead);
+
         /// <summary>
         /// Hands each open mail window and its item to <paramref name="found"/> until that says yes, and returns
         /// whether it did. A window whose item does not read is passed over. Throws when Outlook gives no list of

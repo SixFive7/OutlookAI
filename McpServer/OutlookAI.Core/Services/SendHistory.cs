@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using OutlookAI.Core.Audit;
 
 namespace OutlookAI.Core.Services
@@ -10,10 +11,14 @@ namespace OutlookAI.Core.Services
     public sealed class SendHistoryEntry
     {
         /// <summary>Creates the entry.</summary>
-        public SendHistoryEntry(string operation, DateTime timestampUtc)
+        public SendHistoryEntry(
+            string operation, DateTime timestampUtc, string? store = null, string? account = null, DateTime? deliverAfterUtc = null)
         {
             Operation = operation ?? throw new ArgumentNullException(nameof(operation));
             TimestampUtc = timestampUtc;
+            Store = store;
+            Account = account;
+            DeliverAfterUtc = deliverAfterUtc;
         }
 
         /// <summary>
@@ -24,6 +29,15 @@ namespace OutlookAI.Core.Services
 
         /// <summary>When that record was written, UTC.</summary>
         public DateTime TimestampUtc { get; }
+
+        /// <summary>The mailbox the draft was in, as that record has it.</summary>
+        public string? Store { get; }
+
+        /// <summary>The address it goes out from, as that record has it.</summary>
+        public string? Account { get; }
+
+        /// <summary>The delivery time the mail had when it was sent, UTC; null for none.</summary>
+        public DateTime? DeliverAfterUtc { get; }
 
         /// <summary>True when the record says the mail went out.</summary>
         public bool WasSent => string.Equals(Operation, SendHistory.Sent, StringComparison.Ordinal);
@@ -75,6 +89,9 @@ namespace OutlookAI.Core.Services
         /// <see cref="Started"/>: the COM layer stopped that send before Outlook was asked.
         /// </summary>
         public const string SendStartedField = "sendStarted";
+
+        /// <summary>The field of a <see cref="Sent"/> line with the delivery time of the mail, where it has one.</summary>
+        public const string DeliverAfterField = "deliverAfterUtc";
 
         /// <summary>How many of a draft's newest send lines are read; a draft has a handful.</summary>
         private const int StepsRead = 32;
@@ -142,7 +159,7 @@ namespace OutlookAI.Core.Services
             {
                 if (string.Equals(entry.Operation, Sent, StringComparison.Ordinal))
                 {
-                    return new SendHistoryEntry(Sent, entry.TimestampUtc);
+                    return EntryOf(entry);
                 }
             }
 
@@ -161,14 +178,14 @@ namespace OutlookAI.Core.Services
                 switch (entry.Operation)
                 {
                     case OutcomeUnknown:
-                        return new SendHistoryEntry(OutcomeUnknown, entry.TimestampUtc);
+                        return EntryOf(entry);
 
                     case Started when startCancelled:
                         startCancelled = false;
                         break;
 
                     case Started:
-                        return new SendHistoryEntry(Started, entry.TimestampUtc);
+                        return EntryOf(entry);
 
                     case Refused when string.Equals(FieldOf(entry, SendStartedField), "true", StringComparison.Ordinal):
                         startCancelled = true;
@@ -178,6 +195,15 @@ namespace OutlookAI.Core.Services
 
             return null;
         }
+
+        private static SendHistoryEntry EntryOf(AuditLogEntry entry) =>
+            new SendHistoryEntry(
+                entry.Operation,
+                entry.TimestampUtc,
+                FieldOf(entry, "store"),
+                FieldOf(entry, "account"),
+                DateTime.TryParse(
+                    FieldOf(entry, DeliverAfterField), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime at) ? at : (DateTime?)null);
 
         private static string? FieldOf(AuditLogEntry entry, string key)
         {

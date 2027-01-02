@@ -139,9 +139,9 @@ namespace OutlookAI.Core.Com
         /// <summary>STA-side: whether an account of the profile delivers its mail into this store.</summary>
         private bool DeliversInto(string? storeId, string? storeDisplayName)
         {
-            object? account = FindAccountByDeliveryStore(storeId, storeDisplayName);
-            Release(account);
-            return account != null;
+            List<object> delivering = FindAccountsByDeliveryStore(storeId, storeDisplayName);
+            delivering.ForEach(Release);
+            return delivering.Count > 0;
         }
 
         private static void Require(string id, string parameter)

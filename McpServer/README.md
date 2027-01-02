@@ -531,7 +531,12 @@ window, and the window's next save would put that back.
 - **`send` saves the window first** and sends the window's own mail, so the preview, the confirm code and the mail are
   what the user sees there. When the window cannot be saved, nothing is sent.
 - **`discard_draft` saves nothing.** It refuses (`open_with_unsaved_changes`) while the window holds what the stored
-  draft does not.
+  draft does not. So do `move_mail` and `archive_mail`.
+- **Outlook sends and deletes no reply that is written in the reading pane** (`open_in_reading_pane`): the user does it
+  there, or presses Pop Out first.
+- **A window that does not say which mail it shows is asked twice** and then told (`WindowsNotRead`), because the
+  draft can be open there. `discard_draft` refuses (`windows_not_read`), the preview of a send says it, a send on the
+  user's words is held back once for it, and `update_draft` says it in `windowAdvice`.
 - A hidden inspector is never the user's window: it is a draft that some OutlookAI is writing.
 
 **A hidden inspector must not get Outlook's "Message" page while Outlook shows a window.** With that page it had the
@@ -638,16 +643,36 @@ sent itself and a draft.
 `send` asks the user first (the remark on `MailService.Send`). The first call sends nothing: it shows the mail, with a
 confirm code made from its content, and the call with that code sends. The code has no time limit. It covers the
 attachments by name and size, and the HTML, because a link can be pointed elsewhere without a change in the plain text
-(`SendContentHash`).
+(`SendContentHash`). It also covers how the mail goes: the account, the name in From, where the answers go, its
+delivery time, the two receipts and the importance (`ComDraftDelivery`).
+
+**What a person easily passes over gets a sentence in the preview, and only when the mail has it** (`SendNotices`): that
+it takes files along, goes out on behalf of somebody, waits for a delivery time or asks for a receipt. The preview only
+says it: the agent decides with the user.
 
 When the user has said up front to send without asking, one call with the user's own words in `user_direction` sends,
-and the audit log keeps the words. Either way the account that sends is checked right before.
+and the audit log keeps the words.
 
-A draft in Deleted Items, or in a folder below it, was thrown away once. The preview says so and, from the audit log,
-whether `discard_draft` did it and when. Its `confirm_token` sends as ever. With `user_direction` alone such a send is
-held back once, also after a preview, and goes through with the code of that answer. The preview gives no such code,
-because it must not point at `user_direction` as a way around the question it has just put. A folder that cannot be read
-holds nothing back.
+**The account that sends is one that delivers into the draft's mailbox** (`FindSendingAccount`), set and read back right
+before the send. Two accounts can deliver into one data file. Then it is the one the draft names, and Outlook's first
+when it names none. `SendUsingAccount` is empty once a draft is opened again, and the account's name that Outlook keeps
+with the draft is read in its place.
+
+**Four things hold a send on the user's words alone back once** (`SendNotices.ToThinkAboutFirst`), also after a preview,
+and the code of that answer lets it through:
+
+- the draft is in Deleted Items or below it, so it was thrown away once. The answer says, from the audit log, whether
+  `discard_draft` did it and when. A folder that cannot be read holds nothing back;
+- several accounts deliver into its mailbox and it names none;
+- its From names the account of another mailbox;
+- a window of Outlook did not say which mail it shows.
+
+The preview says the same, and its `confirm_token` then sends. It gives no code for the words, because it must not point
+at `user_direction` as a way around the question it has just put.
+
+**A call for a draft that went out is answered from the audit log, and Outlook is not asked** (`already_sent`). The mail
+can wait in the Outbox, and a program that opens it there can keep it from being sent. For the same reason a draft that
+turns out to wait there is not read further.
 
 ### The writing rules
 
@@ -1861,11 +1886,11 @@ remain at most.
 
 `%LOCALAPPDATA%\OutlookAI\audit.log` is one file for all servers of the user. Every change has a line, with the time
 and, but for signatures, the item's EntryID. So have the steps of a send or of a repair of searches (`fix_search`),
-one of either that was refused or held back once, a refused draft call, a draft saved in the user's own window before
-it was shown or sent (`draft_window_saved`), an outcome that stayed unknown and `open_in_outlook`. No line holds a
-subject or a body: Outlook names a mail that is attached to a mail after its subject, so the line of such a file has
-its folder and `*.msg` only. Two values are free text: `userDirection`, the user's words that let a mail go out or a
-repair start without a question, and `result`, what a repair says it did. A line:
+one of either that was refused or held back once (`reason` names every cause), a refused draft call, a draft saved in
+the user's own window before it was shown or sent (`draft_window_saved`), an outcome that stayed unknown and
+`open_in_outlook`. No line holds a subject or a body: Outlook names a mail that is attached to a mail after its subject,
+so the line of such a file has its folder and `*.msg` only. Two values are free text: `userDirection`, the user's words
+that let a mail go out or a repair start without a question, and `result`, what a repair says it did. A line:
 
 ```
 ts=2030-01-31T10:11:12.345Z op=new_draft key="value" ... pid="4242" run="0a1b2c3d" seq="17" crc="89abcdef"

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Reflection;
-using System.Text.RegularExpressions;
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
@@ -15,11 +14,11 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// The writes only an Exchange profile can take and no live test makes: sending on behalf of somebody, and every write into a
 /// delegate or shared mailbox. The live tests write in the test account of the Exchange VM and nowhere else.
 /// <para>
-/// Here: which name a confirmed send writes (<see cref="OutlookComSession.OnBehalfOfToApply"/>), which account delivers into the
-/// store a draft is in (<see cref="OutlookComSession.AccountDeliveringInto"/>), that the source of the send asks both in the right
-/// order, and what the service does with them, on a stand-in session that stops every confirmed send. What Outlook and Exchange
-/// then do is for a person to see before a release (<c>Docs/release-manual-checks.md</c>). The folder lookups on Exchange are
-/// <see cref="ReadOnlyFolderLookupTests"/>'s.
+/// Here: which name a confirmed send writes (<see cref="OutlookComSession.OnBehalfOfToApply"/>), which accounts deliver into the
+/// store a draft is in (<see cref="OutlookComSession.AccountsDeliveringInto"/>), and what the service does with them, on a
+/// stand-in session that stops every confirmed send. That the send itself asks both is <see cref="SendingSessionTests"/>'s. What
+/// Outlook and Exchange then do is for a person to see before a release (<c>Docs/release-manual-checks.md</c>). The folder
+/// lookups on Exchange are <see cref="ReadOnlyFolderLookupTests"/>'s.
 /// </para>
 /// <para>The service writes audit lines for these made-up ids, into the throwaway log of this run (<c>AuditIsolation</c>).</para>
 /// </summary>
@@ -68,69 +67,7 @@ public sealed class ExchangeWritePathTests
         Assert.Equal(requested, OutlookComSession.OnBehalfOfToApply(requested));
     }
 
-    [Fact]
-    public void TheConfirmedSend_WritesOnBehalf_OnlyThroughTheSeam_AfterTheIdentityCheck_AndBeforeSend()
-    {
-        string code = CodeOf(SessionSource, nameof(OutlookComSession.TrySendDraft));
-
-        Assert.Contains("OnBehalfOfToApply(sentOnBehalfOfName)", code, StringComparison.Ordinal);
-
-        // One write, of the seam's value, and no second copy of the rule beside it.
-        MatchCollection writes = Regex.Matches(code, @"\.SentOnBehalfOfName\s*=(?!=)");
-        Assert.True(writes.Count == 1, "TrySendDraft writes SentOnBehalfOfName " + writes.Count + " times; it must write it once.");
-        Assert.Contains(".SentOnBehalfOfName = onBehalfOf;", code, StringComparison.Ordinal);
-
-        // After the sending account is verified, so that a send that stops there leaves no such name on the person's draft, and
-        // before Send(), or it is not sent.
-        int verified = code.IndexOf("\"SendIdentityVerificationFailed\"", StringComparison.Ordinal);
-        int sent = code.IndexOf(".Send();", StringComparison.Ordinal);
-        Assert.True(verified >= 0 && sent >= 0, "TrySendDraft no longer reads as the sequence this test was written for.");
-        Assert.True(verified < writes[0].Index, "SentOnBehalfOfName is written before the sending identity is verified.");
-        Assert.True(writes[0].Index < sent, "SentOnBehalfOfName is written after Send().");
-
-        // Besides the signature, the raw name stands in two places: the content hash and the seam.
-        string[] uses = code.Split('\n')
-            .Where(line => Regex.IsMatch(line, @"\bsentOnBehalfOfName\b"))
-            .Select(line => line.Trim())
-            .ToArray();
-        Assert.True(
-            uses.Length == 3,
-            "sentOnBehalfOfName is expected in the signature, the hash and the seam only; found: " + string.Join(" | ", uses));
-    }
-
-    [Fact]
-    public void TheSendingAccount_ComesFromTheDraftsOwnStore_NeverFromTheOnBehalfAddress()
-    {
-        // The address says for whom the mail is sent, and Exchange decides whether that is allowed. It never chooses the account:
-        // that is the one that delivers into the draft's store.
-        string code = CodeOf(SessionSource, nameof(OutlookComSession.TrySendDraft));
-
-        Assert.Contains("FindAccountByDeliveryStore(info.StoreId, info.StoreDisplayName)", code, StringComparison.Ordinal);
-        Assert.DoesNotContain("FindAccountBySmtp(", code, StringComparison.Ordinal);
-        Assert.DoesNotMatch(@"FindAccount\w*\([^)]*sentOnBehalfOfName", code);
-    }
-
-    // ------------------------------------------------------------------ which account delivers into a store
-
-    [Theory]
-    [InlineData(nameof(OutlookComSession.TryGetSendableDraftState))]
-    [InlineData(nameof(OutlookComSession.TrySendDraft))]
-    [InlineData(nameof(OutlookComSession.TryCreateDerivedDraft))]
-    public void EveryStoreDerivedIdentity_GoesThroughTheDeliveryStoreLookup(string member)
-    {
-        // Both steps of a send, and the account that a reply or a forward gets.
-        Assert.Contains("FindAccountByDeliveryStore(", CodeOf(SessionSource, member), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TheDeliveryStoreLookup_DecidesThroughThePredicate_AndNowhereElse()
-    {
-        string code = CodeOf(SessionSource, "FindAccountByDeliveryStore");
-
-        Assert.Contains(
-            "AccountDeliveringInto(storeId, storeDisplayName, deliveryStores, IsOneMailboxesName)", code, StringComparison.Ordinal);
-        Assert.DoesNotContain("string.Equals(", code, StringComparison.Ordinal);
-    }
+    // ------------------------------------------------------------------ which accounts deliver into a store
 
     [Fact]
     public void TheAccountsOwnStore_IsMatchedByStoreId_InAnyCase()
@@ -153,22 +90,23 @@ public sealed class ExchangeWritePathTests
     [Fact]
     public void OfTwoMailboxesOfOneName_ADraftGoesOutFromTheAccountOfItsOwn_AndFromNoneWhereNothingSaysWhich()
     {
-        (string?, string?)[] deliveryStores = { ("AA01", "Mail"), ("AA02", "Mail"), ("AA03", "Other") };
-        int AccountFor(string? storeId, string? name) =>
-            OutlookComSession.AccountDeliveringInto(storeId, name, deliveryStores, isOneMailboxesName: asked => asked == "Other");
+        (string?, string?)[] deliveryStores = { ("AA01", "Mail"), ("AA02", "Mail"), ("AA03", "Other"), ("AA01", "Mail") };
+        IReadOnlyList<int> AccountsFor(string? storeId, string? name) =>
+            OutlookComSession.AccountsDeliveringInto(storeId, name, deliveryStores, isOneMailboxesName: asked => asked == "Other");
 
-        Assert.Equal(0, AccountFor("AA01", "Mail"));
-        Assert.Equal(1, AccountFor("aa02", "Mail"));
+        // Two accounts deliver into the first.
+        Assert.Equal([0, 3], AccountsFor("AA01", "Mail"));
+        Assert.Equal([1], AccountsFor("aa02", "Mail"));
 
         // A third of that name, into which no account delivers, and a store that gives only its name.
-        Assert.Equal(-1, AccountFor("AA09", "Mail"));
-        Assert.Equal(-1, AccountFor(null, "Mail"));
-        Assert.Equal(2, AccountFor("AA03, wrapped elsewhere", "Other"));
+        Assert.Empty(AccountsFor("AA09", "Mail"));
+        Assert.Empty(AccountsFor(null, "Mail"));
+        Assert.Equal([2], AccountsFor("AA03, wrapped elsewhere", "Other"));
     }
 
     /// <summary>Whether the one account there is delivers into the store, whose name is no other mailbox's.</summary>
     private static bool IsDeliveryStoreFor(string? storeId, string? storeName, string? deliveryStoreId, string? deliveryStoreName) =>
-        OutlookComSession.AccountDeliveringInto(storeId, storeName, new[] { (deliveryStoreId, deliveryStoreName) }, _ => true) == 0;
+        OutlookComSession.AccountsDeliveringInto(storeId, storeName, new[] { (deliveryStoreId, deliveryStoreName) }, _ => true).Count == 1;
 
     [Fact]
     public void ADelegateMailbox_IsNoAccountsDeliveryStore()
@@ -243,8 +181,8 @@ public sealed class ExchangeWritePathTests
         Assert.Equal(DraftId, request.EntryId);
         Assert.Equal(OwnStoreId, request.StoreId);
         Assert.Equal("boss@example.test", request.SentOnBehalfOfName);
-        Assert.Equal(HashOf(draft, "boss@example.test"), request.ExpectedContentHash);
-        Assert.NotEqual(HashOf(draft, null), request.ExpectedContentHash);
+        Assert.Equal(SendContentHash.Of(draft, "boss@example.test"), request.ExpectedContentHash);
+        Assert.NotEqual(SendContentHash.Of(draft, null), request.ExpectedContentHash);
     }
 
     [Theory]
@@ -336,8 +274,6 @@ public sealed class ExchangeWritePathTests
 
     // ------------------------------------------------------------------ support
 
-    private const string SessionSource = "McpServer/OutlookAI.Core/Com/OutlookComSession";
-
     private static ComSendableDraftState OwnDraft() => Draft(OwnStoreId, OwnStore, resolvedAccount: OwnStore);
 
     private static ComSendableDraftState DelegateDraft() => Draft(DelegateStoreId, DelegateStore, resolvedAccount: null);
@@ -356,21 +292,6 @@ public sealed class ExchangeWritePathTests
             new[] { new ComRecipientInfo("to", "Finance", "finance@example.test") },
             attachments: null,
             bodyHtmlDigest: SendContentHash.DigestHtml("<p>Please find the figures attached.</p>"));
-    }
-
-    private static string HashOf(ComSendableDraftState draft, string? onBehalfOf)
-    {
-        return SendContentHash.Compute(
-            draft.Subject, draft.Recipients, draft.BodyText, onBehalfOf, draft.Attachments, draft.BodyHtmlDigest);
-    }
-
-    /// <summary>
-    /// The CODE of one member: the comments are dropped, because the one of the member that follows is among
-    /// its lines, and prose must never satisfy or fail a check about code.
-    /// </summary>
-    private static string CodeOf(string type, string member)
-    {
-        return SourceText.CodeOnly(SourceText.Member(SourceText.OfType(type), member, type));
     }
 
     /// <summary>What the service asked the COM layer to send.</summary>

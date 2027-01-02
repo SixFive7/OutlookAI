@@ -27,37 +27,51 @@ namespace OutlookAI.Core.Com
         /// is Outlook's main window when the draft stands in its reading pane, and null when the draft has a window of its
         /// own.
         /// </summary>
-        internal static object? MailIn(object application, object draft, out IntPtr window, out object? mainWindow) =>
-            MailIn(application, draft, NativeWindows.IsWindowVisible, out window, out mainWindow);
-
-        /// <summary>
-        /// The same, with who says whether a window is on the screen: in a session nobody is signed in to, no window is.
-        /// </summary>
+        /// <param name="isOnScreen">Whether a window shows, which no window does for a user who is not signed in.</param>
+        /// <param name="notRead">
+        /// Null, or the failure of a window that did not say which mail it holds, asked twice, when no other shows the draft:
+        /// then nobody knows whether the person has it open.
+        /// </param>
         internal static object? MailIn(
-            object application, object draft, Func<IntPtr, bool> isOnScreen, out IntPtr window, out object? mainWindow)
+            object application, object draft, Func<IntPtr, bool> isOnScreen, out IntPtr window, out object? mainWindow, out string? notRead)
         {
             window = IntPtr.Zero;
             mainWindow = null;
+            notRead = null;
             string? entryId = OutlookComSession.TryGetString(() => (string?)((dynamic)draft).EntryID);
             if (entryId == null)
             {
                 return null;
             }
 
+            // Once more when a window gave no answer: one that opens or closes meanwhile shifts the numbers of the others.
+            return Look(application, entryId, isOnScreen, out window, out mainWindow, out notRead)
+                ?? (notRead == null ? null : Look(application, entryId, isOnScreen, out window, out mainWindow, out notRead));
+        }
+
+        private static object? Look(
+            object application, string entryId, Func<IntPtr, bool> isOnScreen, out IntPtr window, out object? mainWindow, out string? notRead)
+        {
+            notRead = null;
+            mainWindow = null;
             object? mail = Find(
-                () => ((dynamic)application).Inspectors, inspector => ((dynamic)inspector).CurrentItem, entryId, isOnScreen, out window, out object? own);
+                () => ((dynamic)application).Inspectors, inspector => ((dynamic)inspector).CurrentItem, entryId, isOnScreen, out window, out object? own, ref notRead);
             OutlookComSession.Release(own);
-            return mail
-                ?? Find(
-                    () => ((dynamic)application).Explorers, explorer => ((dynamic)explorer).ActiveInlineResponse, entryId, isOnScreen, out window, out mainWindow);
+            mail ??= Find(
+                () => ((dynamic)application).Explorers, explorer => ((dynamic)explorer).ActiveInlineResponse, entryId, isOnScreen, out window, out mainWindow, ref notRead);
+            notRead = mail == null ? notRead : null;
+            return mail;
         }
 
         /// <summary>
         /// The mail with <paramref name="entryId"/> in one of the <paramref name="windows"/>, with that window; null when
-        /// none of them has it. <paramref name="mailOf"/> gives the mail a window holds.
+        /// none of them has it. <paramref name="mailOf"/> gives the mail a window holds. An Outlook that went away is the
+        /// caller's to hear of.
         /// </summary>
+        /// <param name="notRead">Set to the failure of a window that did not say which mail it holds.</param>
         private static object? Find(
-            Func<object?> windows, Func<object, object?> mailOf, string entryId, Func<IntPtr, bool> isOnScreen, out IntPtr handle, out object? window)
+            Func<object?> windows, Func<object, object?> mailOf, string entryId, Func<IntPtr, bool> isOnScreen, out IntPtr handle, out object? window,
+            ref string? notRead)
         {
             handle = IntPtr.Zero;
             window = null;
@@ -90,9 +104,9 @@ namespace OutlookAI.Core.Com
                             return found;
                         }
                     }
-                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                    catch (Exception ex) when (IsNoAnswer(ex))
                     {
-                        // A window that closed meanwhile, or that holds something without an id: not this draft's.
+                        notRead = WhyNotRead(ex) ?? notRead;
                     }
                     finally
                     {
@@ -103,8 +117,9 @@ namespace OutlookAI.Core.Com
 
                 return null;
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (IsNoAnswer(ex))
             {
+                notRead = WhyNotRead(ex) ?? notRead;
                 return null;
             }
             finally
@@ -112,6 +127,15 @@ namespace OutlookAI.Core.Com
                 OutlookComSession.Release(all);
             }
         }
+
+        private static bool IsNoAnswer(Exception ex) => OutlookComSession.IsComCallFailure(ex) && !ComObjects.IsDisconnect(ex);
+
+        /// <summary>
+        /// The failure in words; null when what was asked does not exist there: a window that holds something without an
+        /// id does not hold a draft that has one.
+        /// </summary>
+        private static string? WhyNotRead(Exception ex) =>
+            ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException ? null : OutlookComSession.DescribeComFailure(ex);
 
         /// <summary>
         /// Whether <paramref name="inWindow"/>, the mail of the window that shows <paramref name="stored"/>, holds

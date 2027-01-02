@@ -384,7 +384,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>An OlImportance value as the word the tools use.</summary>
-        private static string? ImportanceName(int? importance)
+        internal static string? ImportanceName(int? importance)
         {
             return importance switch
             {
@@ -1220,6 +1220,16 @@ namespace OutlookAI.Core.Services
                         "The user has this draft open in Outlook with changes that are not saved: they are working in it. Nothing "
                         + "was deleted. Ask them whether it may go; if so, they save the draft or close its window, and then the call "
                         + "goes through.");
+                case Com.ComErrorTokens.OpenInReadingPane:
+                    return RefuseDraft("open_in_reading_pane", operation, entryId,
+                        "The user has this draft open in Outlook's reading pane, and Outlook lets no program delete a mail from there. "
+                        + "Nothing was deleted. Ask them to press Discard there, or Pop Out, which opens it in a window of its own, and "
+                        + "then call again.");
+                case string windows when Com.ComErrorTokens.TryRead(windows, Com.ComErrorTokens.WindowsNotRead, out string unanswered):
+                    return RefuseDraft("windows_not_read", operation, entryId,
+                        "A window of Outlook did not say which mail it shows (" + unanswered + "), so the user can have this draft open "
+                        + "there and be working in it. Nothing was deleted. Call again; if it keeps happening, ask them to close the "
+                        + "draft and any message Outlook waits on.");
                 case "NotInDraftsFolder":
                     return RefuseDraft("not_in_drafts_folder", operation, entryId,
                         "That item does not stand in a Drafts folder, so it is not a draft this server may touch. "

@@ -63,7 +63,7 @@ namespace OutlookAI.Core.Com
 
         // From, where somebody sends on another's behalf.
         private const string FromNameColumn = "http://schemas.microsoft.com/mapi/proptag/0x0042001F"; // PR_SENT_REPRESENTING_NAME_W
-        private const string FromAddressColumn = "http://schemas.microsoft.com/mapi/proptag/0x5D02001F"; // PR_SENT_REPRESENTING_SMTP_ADDRESS_W
+        internal const string FromAddressColumn = "http://schemas.microsoft.com/mapi/proptag/0x5D02001F"; // PR_SENT_REPRESENTING_SMTP_ADDRESS_W
 
         /// <summary>
         /// PR_BODY_W. Not by the name "Body": Outlook 16.0.17932 takes that column and then refuses every row with

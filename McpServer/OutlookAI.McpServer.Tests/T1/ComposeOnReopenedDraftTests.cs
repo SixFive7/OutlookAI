@@ -154,7 +154,7 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.True(load > reopened.IndexOf("mail = reopened;", StringComparison.Ordinal) && load < reopened.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal));
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
         load = update.IndexOf("LoadWordUnseen(ref item, entryIdHex, storeId);", StringComparison.Ordinal);
-        int window = update.IndexOf("OpenDraftWindow.MailIn(", StringComparison.Ordinal);
+        int window = update.IndexOf("MailInItsWindow(", StringComparison.Ordinal);
         Assert.True(window >= 0 && load > window && load < update.IndexOf("DraftBefore.Read(item!)", StringComparison.Ordinal));
         Assert.Contains("if (openWindow == IntPtr.Zero && (body != null || signatureOverride != null))", update[window..load], StringComparison.Ordinal);
     }
@@ -219,33 +219,6 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("expected = DraftExpectation.OfAnUpdate(", update, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A draft a person has open. What they typed there is saved before a send reads it, the mail of their window is
-    /// the one that goes, and a draft they are at work in is not thrown away. Which mail Outlook then sends and
-    /// closes is shown by <c>T2/LiveSendTests</c> and <c>T2/LiveDraftAsAskedTests</c>.
-    /// </summary>
-    [Fact]
-    public void ADraftInItsOwnWindow_IsSentAndThrownAwayThere()
-    {
-        string send = CodeOnly(MemberBody("TrySendDraft"));
-        int saved = send.IndexOf("SaveItsWindow(entryIdHex, storeId, ref item, out inWindow, out _)", StringComparison.Ordinal);
-        int read = send.IndexOf("ReadSendable(item!", StringComparison.Ordinal);
-        int chosen = send.IndexOf("object toSend = inWindow ?? item!;", StringComparison.Ordinal);
-        Assert.True(saved >= 0 && read > saved && chosen > read, "the window must be saved before the draft is read, and its mail must go");
-        Assert.True(send.IndexOf("((dynamic)toSend).Send();", StringComparison.Ordinal) > chosen);
-        Assert.DoesNotContain("(item!, account)", send, StringComparison.Ordinal);
-
-        string save = CodeOnly(MemberBody("SaveItsWindow"));
-        Assert.True(save.IndexOf("OpenDraftWindow.HoldsUnsaved(item!, inWindow)", StringComparison.Ordinal) is int asked && asked >= 0
-            && asked < save.IndexOf("OpenDraftWindow.Save(inWindow)", StringComparison.Ordinal), "a window with nothing unsaved must not be saved: that gives its pictures new names");
-
-        string discard = CodeOnly(MemberBody("TryDiscardDraft"));
-        int unsaved = discard.IndexOf("ComErrorTokens.OpenWithUnsavedChanges", StringComparison.Ordinal);
-        int delete = discard.IndexOf("((dynamic)toDelete).Delete();", StringComparison.Ordinal);
-        Assert.True(unsaved > discard.IndexOf("OpenDraftWindow.HoldsUnsaved(item!, inWindow)", StringComparison.Ordinal) && delete > unsaved);
-        Assert.Contains("object toDelete = inWindow ?? item!;", discard, StringComparison.Ordinal);
-    }
-
     private const string HandsOverTheStoredDraft = @"justDerived: false,\s+before, mainWindow, out opened,";
 
     /// <summary>
@@ -289,7 +262,7 @@ public sealed class ComposeOnReopenedDraftTests
     public void ADraftThePersonHasOpen_IsChangedThroughTheMailInHisWindow()
     {
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
-        int found = update.IndexOf("OpenDraftWindow.MailIn(_application!, item!, out IntPtr openWindow, out mainWindow)", StringComparison.Ordinal);
+        int found = update.IndexOf("MailInItsWindow(item!, out IntPtr openWindow, out mainWindow,", StringComparison.Ordinal);
         int revise = update.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal);
         int kept = update.IndexOf("fresh = item;", StringComparison.Ordinal);
         int beside = update.IndexOf("fresh = OpenItem(entryIdHex, storeId);", StringComparison.Ordinal);

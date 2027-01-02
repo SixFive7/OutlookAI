@@ -20,7 +20,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static string? Advice(object mail, string? sender)
         {
-            List<ComRecipientInfo> asked = MailRecipients.ReadReplyTo(mail);
+            List<ComRecipientInfo> asked = MailRecipients.ReadReplyTo(mail, out _);
             if (asked.Count == 0
                 || !MailRecipients.IsSmtpAddress(sender)
                 || asked.Any(r => !MailRecipients.IsSmtpAddress(r.Address) || string.Equals(r.Address, sender, StringComparison.OrdinalIgnoreCase)))
