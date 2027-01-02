@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace OutlookAI.Core.AddIn
@@ -52,9 +53,11 @@ namespace OutlookAI.Core.AddIn
                 case 9: return Of("0%");
                 case 10: return Of("0.00%");
                 case 11: return Of("0.00E+00");
-                case 18: case 20: return Of("hh:mm");
-                case 19: case 21: return Of("hh:mm:ss");
-                case 22: return Of("yyyy-mm-dd hh:mm");
+                case 18: case 20: case 32: return Of("hh:mm");
+                case 19: case 21: case 33: return Of("hh:mm:ss");
+
+                // The four behind 22 are a date in a Japanese or Korean Excel and a time in a Chinese one, which the file does not say.
+                case 22: case 34: case 35: case 55: case 56: return Of("yyyy-mm-dd hh:mm");
                 case 37: case 38: return Of("#,##0;(#,##0)");
                 case 39: case 40: return Of("#,##0.00;(#,##0.00)");
                 case 45: case 47: return Of("mm:ss");
@@ -70,10 +73,14 @@ namespace OutlookAI.Core.AddIn
         internal static SheetNumber Of(string code)
         {
             string[] sections = Sections(code);
+
+            // Which section is for which number is then said in them, and is not read here.
+            if (sections.Any(HasCondition))
+                return General;
             SheetNumber positive = Section(sections[0]);
 
-            // The second is for what is below zero, unless the first has a condition of its own.
-            if (positive._date.Length > 0 || positive._number.Length == 0 || sections.Length < 2 || HasCondition(sections[0]))
+            // The second is for what is below zero.
+            if (positive._date.Length > 0 || positive._number.Length == 0 || sections.Length < 2)
                 return positive;
             SheetNumber negative = Section(sections[1]);
             if (negative._number.Length == 0)
@@ -122,14 +129,16 @@ namespace OutlookAI.Core.AddIn
                     + time.ToString(@"\:mm\:ss", CultureInfo.InvariantCulture);
             }
 
-            // Excel counts a 29 February 1900 that never was, so its days before March 1900 are one off from .NET's.
+            // Excel counts a 29 February 1900 that never was, day 60, so its days before that are one off from .NET's. Its first
+            // day has the number 1, and the number 0 when it counts from 1904.
             double day = from1904 ? number + 1462 : number < 60 ? number + 1 : number;
-            if (day < 0 || day >= 2958466 || (number < 1 && _date.StartsWith("y", StringComparison.Ordinal)))
+            if (day < 0 || day >= 2958466 || (number < (from1904 ? 0 : 1) && _date.StartsWith("y", StringComparison.Ordinal)))
                 return null;
 
             // .NET has no moment after the last second of the year 9999, which a file may have for "no end".
             var moment = new DateTime(DateTime.FromOADate(Math.Min(day, 2958465.99999)).AddMilliseconds(500).Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
-            return moment.ToString(_date, CultureInfo.InvariantCulture);
+            string text = moment.ToString(_date, CultureInfo.InvariantCulture);
+            return !from1904 && number >= 60 && number < 61 ? text.Replace("1900-02-28", "1900-02-29") : text;
         }
 
         private static bool HasCondition(string section)

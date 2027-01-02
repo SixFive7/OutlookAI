@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
@@ -52,8 +53,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// What was typed into a text, without what stood there before: whole lines that came, and of a line that was
-        /// changed the words from the first that differs to the last. Empty when words only went.
+        /// What was typed into a text, without what stood there before: whole lines that came, and of a line that was changed
+        /// each stretch of words that came, a word that was changed among them. Empty when words only went.
         /// </summary>
         public static string Typed(string before, string now)
         {
@@ -77,15 +78,32 @@ namespace OutlookAI.Core.AddIn
 
         private static string TypedInto(string was, string became)
         {
-            List<string> old = Pieces(was);
-            List<string> current = Pieces(became);
-            int start = 0;
-            while (start < old.Count && start < current.Count && Same(old[start], current[start]))
-                start++;
-            int kept = 0;
-            while (kept < old.Count - start && kept < current.Count - start && Same(old[old.Count - 1 - kept], current[current.Count - 1 - kept]))
-                kept++;
-            return string.Concat(current.Skip(start).Take(current.Count - start - kept)).Trim();
+            string[] old = Unnumbered(Pieces(was));
+            string[] pieces = Pieces(became);
+            string[] current = Unnumbered(pieces);
+            var stretches = new List<StringBuilder>();
+            int end = 0;
+            foreach (DraftDiff.Change change in DraftDiff.Between(old, current))
+            {
+                // Of two texts that are too long to compare, a word that is in both is left out wherever it stands: what stood
+                // there may not go.
+                HashSet<string>? stood = DraftDiff.IsNotCompared(change) ? new HashSet<string>(old, StringComparer.Ordinal) : null;
+                int from = change.New;
+
+                // Blanks that stayed between two stretches are part of what was typed; words that stayed divide it.
+                if (stretches.Count > 0 && Enumerable.Range(end, from - end).All(i => string.IsNullOrWhiteSpace(pieces[i])))
+                    from = end;
+                else
+                    stretches.Add(new StringBuilder());
+                end = change.New + change.NewCount;
+                for (int i = from; i < end; i++)
+                {
+                    if (string.IsNullOrWhiteSpace(pieces[i]) || stood?.Contains(current[i]) != true)
+                        stretches[stretches.Count - 1].Append(pieces[i]);
+                }
+            }
+
+            return string.Join("\n", stretches.Select(stretch => stretch.ToString().Trim()).Where(words => words.Length > 0));
         }
 
         private static IEnumerable<(string Was, string Now)> Lines(string before, string now)
@@ -112,11 +130,6 @@ namespace OutlookAI.Core.AddIn
             return texts.Select(Unnumbered).ToArray();
         }
 
-        private static bool Same(string one, string other)
-        {
-            return Unnumbered(one) == Unnumbered(other);
-        }
-
         /// <summary>A text with the tokens in it as they are without their numbers.</summary>
         private static string Unnumbered(string text)
         {
@@ -129,9 +142,9 @@ namespace OutlookAI.Core.AddIn
             return text.Replace("\r\n", "\n").Split(LineEnds);
         }
 
-        private static List<string> Pieces(string text)
+        private static string[] Pieces(string text)
         {
-            return Piece.Matches(text).Cast<Match>().Select(m => m.Value).ToList();
+            return Piece.Matches(text).Cast<Match>().Select(m => m.Value).ToArray();
         }
     }
 }

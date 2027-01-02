@@ -15,7 +15,8 @@ namespace OutlookAI.Core.AddIn
     /// The file is somebody else's and is read inside Outlook, so nothing in it may take more than its share: a part is
     /// unpacked as it is read and never whole, and everything stops at <see cref="MostUnpacked"/>. One word of XML may
     /// not be longer than <see cref="LongestStep"/>, elements may not nest deeper than <see cref="Deepest"/>, there may be
-    /// <see cref="MostSteps"/> of them, and the different names together have a limit too, because the reader keeps those.
+    /// <see cref="MostSteps"/> of them, and the different names together have a limit too, because the reader keeps those, as
+    /// have the long texts in attributes, because what reads them may keep those.
     /// No DTD and nothing from outside is read.
     /// </para>
     /// </summary>
@@ -26,12 +27,14 @@ namespace OutlookAI.Core.AddIn
         private const int MostSteps = 5000000;
         internal const int Deepest = 500;
         private const int MostNameCharacters = 1024 * 1024;
+        private const int MostAttributeCharacters = 2 * OfficeText.MostText;
         private const int MostParts = 20000;
 
         private readonly ZipArchive _archive;
         private readonly Dictionary<string, ZipArchiveEntry> _parts = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
         private long _unpacked;
         private int _steps;
+        private int _attributeCharacters;
 
         private OfficePackage(ZipArchive archive)
         {
@@ -205,6 +208,20 @@ namespace OutlookAI.Core.AddIn
                     throw new TooMuchTextException();
             }
 
+            /// <summary>
+            /// The text of an attribute is asked for. Short ones are not counted: a large sheet has millions, and there are no more
+            /// of them than steps.
+            /// </summary>
+            internal string Attribute(string value)
+            {
+                const int isShort = 64;
+                if (value.Length > isShort)
+                    _package._attributeCharacters += value.Length;
+                if (_package._attributeCharacters > MostAttributeCharacters)
+                    throw new TooMuchTextException();
+                return value;
+            }
+
             public override int Read(byte[] buffer, int offset, int count)
             {
                 int read = _part.Read(buffer, offset, count);
@@ -355,7 +372,7 @@ namespace OutlookAI.Core.AddIn
             for (bool more = _reader.MoveToFirstAttribute(); more; more = _reader.MoveToNextAttribute())
             {
                 if (_reader.LocalName == name && _reader.Prefix != "xmlns")
-                    value = _reader.Value;
+                    value = _part.Attribute(_reader.Value);
             }
 
             _reader.MoveToElement();
@@ -369,7 +386,7 @@ namespace OutlookAI.Core.AddIn
             for (bool more = _reader.MoveToFirstAttribute(); more; more = _reader.MoveToNextAttribute())
             {
                 if (_reader.LocalName == "id" && _reader.NamespaceURI.Length > 0)
-                    value = _reader.Value;
+                    value = _part.Attribute(_reader.Value);
             }
 
             _reader.MoveToElement();

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace OutlookAI.Core.AddIn
@@ -26,6 +27,9 @@ namespace OutlookAI.Core.AddIn
 
         private readonly OfficePackage _package;
         private readonly StringBuilder _text = new StringBuilder();
+
+        /// <summary>The styles of a Word document whose text it does not show.</summary>
+        private readonly HashSet<string> _hiddenStyles = new HashSet<string>(StringComparer.Ordinal);
 
         private OfficeText(OfficePackage package)
         {
@@ -82,12 +86,54 @@ namespace OutlookAI.Core.AddIn
         private void Document(string main)
         {
             IReadOnlyList<OfficePackage.Relation> relations = _package.RelationsOf(main);
+            foreach (OfficePackage.Relation relation in relations)
+            {
+                if (relation.Is("styles"))
+                    FindHiddenStyles(relation.Target);
+            }
+
             Each(relations, "header", "Header");
             Section("", Paragraphs(main));
             Each(relations, "footer", "Footer");
             Each(relations, "footnotes", "Footnotes");
             Each(relations, "endnotes", "Endnotes");
             Each(relations, "comments", "Comments");
+        }
+
+        /// <summary>
+        /// Finds the styles that hide their text: a style says so itself, or the one it is based on does. A style for a part of
+        /// a table has properties for its first row and the like, which are not looked at.
+        /// </summary>
+        private void FindHiddenStyles(string part)
+        {
+            var hides = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var basedOn = new Dictionary<string, string>(StringComparer.Ordinal);
+            string style = "";
+            using (OfficeXml? xml = _package.Read(part))
+            {
+                while (xml != null && xml.Next())
+                {
+                    if (xml.Starts("style"))
+                        style = xml.Attribute("styleId") ?? "";
+                    else if (xml.Starts("basedOn"))
+                        basedOn[style] = xml.Attribute("val") ?? "";
+                    else if (xml.Starts("vanish"))
+                        hides[style] = !IsFalse(xml.Attribute("val"));
+                    else if (xml.Starts("pPr") || xml.Starts("tblStylePr") || xml.Starts("rPrChange"))
+                        xml.Skip();
+                }
+            }
+
+            // Word takes ten styles on top of each other; a file can say more, and a circle.
+            const int deepest = 20;
+            foreach (string id in hides.Keys.Concat(basedOn.Keys))
+            {
+                string at = id;
+                for (int i = 0; i < deepest && !hides.ContainsKey(at) && basedOn.TryGetValue(at, out string? under); i++)
+                    at = under;
+                if (hides.TryGetValue(at, out bool hidden) && hidden)
+                    _hiddenStyles.Add(id);
+            }
         }
 
         /// <summary>The parts of a kind; the first page, the even and the odd ones often have the same header.</summary>
@@ -174,7 +220,7 @@ namespace OutlookAI.Core.AddIn
                             case "pPr":
                                 // Tab stops are in here and are no tabs; of the rest only a list's mark is text.
                                 if (IsListItem(xml))
-                                    text.Append("- ");
+                                    Add(text, "- ");
                                 continue;
                             case "rPr":
                                 SkipHiddenRun(xml);
@@ -196,14 +242,14 @@ namespace OutlookAI.Core.AddIn
                                 if (xml.Attribute("type") != null)
                                     xml.Skip();
                                 else
-                                    text.Append('[').Append(xml.Attribute("id")).Append("] ");
+                                    Add(text, "[" + xml.Attribute("id") + "] ");
                                 continue;
                             case "comment":
-                                text.Append(xml.Attribute("author")).Append(": ");
+                                Add(text, xml.Attribute("author") + ": ");
                                 continue;
                             case "footnoteReference":
                             case "endnoteReference":
-                                text.Append('[').Append(xml.Name == "footnoteReference" ? "footnote " : "endnote ").Append(xml.Attribute("id")).Append(']');
+                                Add(text, "[" + (xml.Name == "footnoteReference" ? "footnote " : "endnote ") + xml.Attribute("id") + "]");
                                 continue;
                             case "tab":
                                 text.Append('\t');
@@ -241,21 +287,33 @@ namespace OutlookAI.Core.AddIn
             return text.ToString().Trim();
         }
 
-        /// <summary>Reads the properties of a run to their end, and the run too when they hide it.</summary>
-        private static void SkipHiddenRun(OfficeXml xml)
+        /// <summary>Reads the properties of a run to their end, and the run too when they or its style hide it.</summary>
+        private void SkipHiddenRun(OfficeXml xml)
         {
             if (xml.IsEmpty)
                 return;
             int depth = xml.Depth;
-            bool hidden = false;
+            bool styleHides = false;
+            bool? itself = null;
             while (xml.Next() && xml.Depth > depth)
             {
                 // Deeper down stand the properties it had before a tracked change.
-                if (xml.Depth == depth + 1 && xml.Starts("vanish"))
-                    hidden = !IsFalse(xml.Attribute("val"));
+                if (xml.Depth != depth + 1)
+                    continue;
+                if (xml.Starts("vanish"))
+                    itself = !IsFalse(xml.Attribute("val"));
+                else if (xml.Starts("rStyle"))
+                    styleHides = _hiddenStyles.Contains(xml.Attribute("val") ?? "");
             }
 
-            while (hidden && xml.Depth >= depth && xml.Next())
+            if (itself ?? styleHides)
+                SkipRest(xml, depth);
+        }
+
+        /// <summary>Goes to the end of the run or the paragraph whose properties, at <paramref name="depth"/>, were just read.</summary>
+        private static void SkipRest(OfficeXml xml, int depth)
+        {
+            while (xml.Depth >= depth && xml.Next())
             {
             }
         }
@@ -272,16 +330,26 @@ namespace OutlookAI.Core.AddIn
                 text.Append('\n');
         }
 
-        /// <summary>Reads the properties of a paragraph to their end.</summary>
-        private static bool IsListItem(OfficeXml xml)
+        /// <summary>
+        /// Reads the properties of a paragraph to their end, and the paragraph too when its style hides it. A piece in it that
+        /// was made visible again goes with it.
+        /// </summary>
+        private bool IsListItem(OfficeXml xml)
         {
             bool item = false;
+            bool hidden = false;
             if (xml.IsEmpty)
                 return false;
             int depth = xml.Depth;
             while (xml.Next() && xml.Depth > depth)
+            {
                 item |= (xml.Starts("numId") && xml.Attribute("val") != "0") || xml.Starts("buChar") || xml.Starts("buAutoNum");
-            return item;
+                hidden |= xml.Depth == depth + 1 && xml.Starts("pStyle") && _hiddenStyles.Contains(xml.Attribute("val") ?? "");
+            }
+
+            if (hidden)
+                SkipRest(xml, depth);
+            return item && !hidden;
         }
 
         // ===== Excel =====
@@ -405,7 +473,10 @@ namespace OutlookAI.Core.AddIn
         private void Sheet(string part, List<string> strings, List<SheetNumber> formats, bool from1904)
         {
             int row = 0;
+
+            // The cell it is at, and the last one that stands in the line: one without a value does not, and takes its place.
             int column = 0;
+            int shown = 0;
             string hidden = "";
             var line = new StringBuilder();
             var hiddenColumns = new StringBuilder();
@@ -427,27 +498,28 @@ namespace OutlookAI.Core.AddIn
                         hidden = IsTrue(xml.Attribute("hidden")) ? " (hidden)" : "";
                         row = xml.Attribute("r") is string number ? Integer(number) : row + 1;
                         column = 0;
+                        shown = 0;
                         line.Clear();
                     }
                     else if (xml.Starts("c"))
                     {
                         int at = ColumnOf(xml.Attribute("r"));
-                        at = at == 0 ? column + 1 : at;
+                        column = at == 0 ? column + 1 : at;
                         string value = Cell(xml, strings, formats, from1904);
                         if (value.Length == 0)
                             continue;
 
                         // A far cell gets its column's name in front, in place of a row of empty ones.
                         const int near = 20;
-                        if (at - column <= near)
+                        if (column - shown <= near)
                         {
-                            for (int i = column; i < at; i++)
+                            for (int i = shown; i < column; i++)
                                 line.Append(" | ");
                         }
                         else
-                            line.Append(" | [column ").Append(ColumnName(at)).Append("] ");
+                            line.Append(" | [column ").Append(ColumnName(column)).Append("] ");
                         line.Append(value.Replace('\n', ' '));
-                        column = at;
+                        shown = column;
                         Check(line.Length);
                     }
                     else if (xml.Ends("row") && line.Length > 0)
@@ -478,8 +550,8 @@ namespace OutlookAI.Core.AddIn
                     formula = xml.Text();
             }
 
-            // A program that wrote the file without Excel may have left the result out.
-            if (value == null)
+            // A program that wrote the file without Excel may have left the result out, or an empty place for the number.
+            if (value == null || (value.Length == 0 && type == "n"))
                 return formula.Length == 0 ? "" : "=" + formula;
             switch (type)
             {
@@ -546,6 +618,12 @@ namespace OutlookAI.Core.AddIn
         {
             _text.Append(text);
             Check(_text.Length);
+        }
+
+        private void Add(StringBuilder text, string piece)
+        {
+            text.Append(piece);
+            Check(_text.Length + text.Length);
         }
 
         private void Add(StringBuilder text, char[] piece, int count)

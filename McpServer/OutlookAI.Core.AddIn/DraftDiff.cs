@@ -34,6 +34,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Above this many comparisons what lies between the equal ends counts as changed as a whole.</summary>
         private const int MostComparisons = 4_000_000;
 
+        /// <summary>Whether a change is so large that what it holds was not compared: words that stayed can be in it.</summary>
+        public static bool IsNotCompared(Change change) => (long)change.OldCount * change.NewCount > MostComparisons;
+
         /// <summary>
         /// The changes from <paramref name="old"/> to <paramref name="now"/>, first to last. What stays the same is as much as
         /// can be, counted in lines or words, or with <paramref name="weight"/> in what each of the old ones weighs.

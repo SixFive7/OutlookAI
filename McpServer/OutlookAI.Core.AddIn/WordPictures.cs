@@ -156,10 +156,10 @@ namespace OutlookAI.Core.AddIn
                 }
                 else if (IsStart(reader, "prstGeom"))
                 {
-                    // Rounded corners are no more than a frame.
-                    plain &= Attribute(reader, "prst").EndsWith("rect", StringComparison.OrdinalIgnoreCase);
+                    // Any other form cuts something off, rounded corners too.
+                    plain &= Attribute(reader, "prst") == "rect";
                 }
-                else if (IsStart(reader, "custGeom"))
+                else if (IsStart(reader, "custGeom") || IsStart(reader, "softEdge"))
                 {
                     plain = false;
                 }
