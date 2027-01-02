@@ -3,57 +3,40 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    The helpers this repository's scripts share, in one copy (Q154, Q166 (b), decision 215 (a)).
-    Not run on its own: dot-sourced by every script that uses one, before it does.
+    The helpers that the scripts of this repository share. Not run on its own: dot-sourced by every script that uses one.
 
 .DESCRIPTION
-    WHY ONE FILE, AND WHY HERE. The scripts used to restate these helpers word for word, as many as
-    seventeen copies of one function. Q166 (b) puts them in one file that the scripts which travel
-    together dot-source, and Tools/Checks/check-powershell-51.ps1 holds the copies a script that has
-    to reach a machine on its own keeps - marked "# travels-alone: <how>" - identical to this file.
-    Such a script keeps copies of what it needs on the machine, and no more: its self-test runs in a
-    whole checkout, and dot-sources this file inside its Invoke-SelfTest.
-    Decision 215 (a) put the file in Testbed/guest/, so that every route that carries the guest
-    scripts to a test machine - the whole folder, flat, by Testbed/host/Invoke-LiveTierOnGuest.ps1,
-    or by hand as Testbed/README.md step 4a stages them - carries it unchanged:
+    A script dot-sources this file:
 
         Testbed/guest/*.ps1    . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
         Testbed/host/*.ps1     . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
         Tools/*.ps1            . (Join-Path $PSScriptRoot '..\Testbed\guest\ScriptHelpers.ps1')
         Tools/Checks/*.ps1     . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
 
-    WHY A DOT-SOURCED .ps1 AND NOT A MODULE. Under Windows PowerShell 5.1 a .psm1 does not pass the
-    caller's error settings through: a script block a module's function runs belongs to the caller's
-    session state, so the 'Continue' that Invoke-NativeCommand sets in its own scope never reaches
-    the caller's script block, and 5.1 ends the caller on the first line a program writes to stderr.
-    Measured 2026-11-18 under Windows PowerShell 5.1 and PowerShell 7.7, a script with 'Stop' running
-    cmd.exe through Invoke-NativeCommand: from a module, 5.1 died with NativeCommandError; dot-sourced,
-    both shells came back with exit 3 and both lines of output. PowerShell 7 does not show the
-    difference.
+    It stands in Testbed/guest/ because every way to bring the guest scripts to a test machine brings that whole folder.
 
-    NOTHING HERE RUNS WHEN THE FILE IS DOT-SOURCED but the function definitions, and the file takes
-    no parameters: a param() block would bind in the caller's scope and overwrite the caller's own
-    -SelfTest switch. ASCII only, so Windows PowerShell 5.1 reads it the same without a byte order
-    mark.
+    A script that has to reach a machine on its own, marked "# travels-alone: <how>", keeps copies of what it needs there.
+    Its self-test runs in a whole checkout and dot-sources this file. Tools/Checks/check-powershell-51.ps1 fails when such a
+    copy differs from the one here, comments inside the function included.
+
+    It is a .ps1 and no module, because a script block that a module's function runs does not see the 'Continue' that
+    Invoke-NativeCommand sets: Windows PowerShell 5.1 then ends the script on the first line a program writes to stderr.
+    PowerShell 7 does not.
+
+    Dot-sourcing defines functions and runs nothing else. The file takes no parameters: a param() block would overwrite the
+    caller's own -SelfTest switch. ASCII only, so Windows PowerShell 5.1 reads it without a byte order mark.
 #>
 
-# A NATIVE PROGRAM RUNS THROUGH HERE (Q78). Under $ErrorActionPreference = 'Stop', Windows
-# PowerShell 5.1 turns the first line a native program writes to a redirected stderr - 2>$null, 2>&1
-# and *> alike - into a terminating NativeCommandError, so one warning or progress line ends the
-# script before its exit code can be read; and a script under Testbed/ or Tools/ runs behind a
-# redirection or in a remoting host as often as not, where even an unredirected call dies that way.
-# PowerShell 7 does not. Measured on the host 2026-09-24 and 2026-09-27. So, here and only here:
-#   * 'Continue' holds in THIS function's scope. The caller's 'Stop' is never changed, so there is
-#     nothing to restore and nothing else is relaxed.
-#   * The try is load-bearing. Without one, 'Continue' also demotes a terminating error inside the
-#     block - the program not being found at all - to a printed message, and the caller goes on to
-#     read a stale $LASTEXITCODE. Inside a try it stops the caller exactly as it always did.
-#     Measured in both shells.
-#   * Stderr lines come back as plain strings in both shells, never as ErrorRecords: 5.1 renders
-#     those with a position block around every line, and an empty one as an exception type name.
-#   * The exit code is left in $LASTEXITCODE, and the caller checks it.
-# Tools/Checks/check-powershell-51.ps1 fails the build on a native call under Testbed/ or Tools/, or
-# a redirected one anywhere, that does not go through a function like this one.
+# Runs a native program so that what it writes to stderr does not end the script. Under 'Stop', Windows PowerShell 5.1 turns
+# the first line a program writes to a redirected stderr (2>$null, 2>&1, *>) into a terminating NativeCommandError, before
+# the exit code can be read. In a remoting host, or when the script itself runs redirected, that happens without a
+# redirection too. PowerShell 7 does not do it.
+#   * 'Continue' holds inside this function only; the caller's 'Stop' stays as it is.
+#   * The try is needed. Without it 'Continue' also turns a program that cannot be found into a printed message, and the
+#     caller goes on with an old $LASTEXITCODE.
+#   * Lines of stderr come back as plain strings. 5.1 would write a position block around each ErrorRecord.
+#   * The exit code is in $LASTEXITCODE, and the caller checks it.
+# Tools/Checks/check-powershell-51.ps1 refuses a native call that does not go through a function like this one.
 function Invoke-NativeCommand {
     param([Parameter(Mandatory = $true)] [scriptblock] $NativeCommand)
 
@@ -68,9 +51,7 @@ function Invoke-NativeCommand {
     }
 }
 
-# A duration as a person reads it: "45 s" under a minute, "4 m 05 s" from one minute on. Whole
-# seconds, rounded down at every step, so the seconds never read 60: the build-VM runner's copy
-# rounded them instead and printed 119.6 s as "1 m 60 s".
+# A duration as a person reads it: "45 s", or "4 m 05 s" from one minute on. Rounded down, so that the seconds never read 60.
 function Format-Seconds {
     param([double] $Seconds)
     $whole = [int][Math]::Floor($Seconds)
@@ -78,13 +59,11 @@ function Format-Seconds {
     return ('{0} m {1:00} s' -f [int][Math]::Floor($whole / 60), ($whole % 60))
 }
 
-# A long-running program with its output going STRAIGHT TO FILES - never through this process's pipe -
-# and a deadline. A program that leaves children behind can hold a pipe open after it has finished,
-# and a declared timeout then never fires. .Handle is read before waiting because Start-Process
-# -PassThru otherwise loses the exit code (measured, Install-DotnetSdk.ps1). The arguments are joined
-# with spaces and quoted by nobody: quote one that needs it with Format-Argument. The result says the
-# exit code (-1 on a timeout, when the program is killed), whether it timed out, and where its two
-# logs are: <LogStem>.out.txt and <LogStem>.err.txt.
+# A long-running program with a deadline, its output written straight to files. Through a pipe, a child that the program
+# leaves behind could hold the pipe open, and the deadline would never fire. Start-Process -PassThru loses the exit code
+# unless .Handle is read before the wait. The arguments are joined with spaces as they are: quote one with Format-Argument.
+# Returns the exit code (-1 after a timeout, when the program is killed), whether it timed out, and its two logs,
+# <LogStem>.out.txt and <LogStem>.err.txt.
 function Invoke-Logged {
     param(
         [Parameter(Mandatory = $true)] [string] $FilePath,
@@ -129,8 +108,7 @@ function Format-Argument([string] $Value) {
     return $Value
 }
 
-# A list parameter's values, one each: every one split on commas, trimmed, empties dropped. "pwsh -File" hands a
-# list written 'a','b' over as the one string "a,b".
+# The values of a list parameter, one each. "pwsh -File" hands a list written 'a','b' over as the one string "a,b".
 function Split-CommaList {
     param([string[]] $Values)
     return @($Values | ForEach-Object { ([string]$_) -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -143,12 +121,9 @@ function Test-IsElevated {
     return $p.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# Whether ANOTHER process's token is elevated, by its id: 1 elevated, 0 not, -1 when it cannot be read - no
-# such process, or no right to open it or its token. TokenElevation (20) of GetTokenInformation, through
-# OpenProcess with PROCESS_QUERY_LIMITED_INFORMATION (0x1000) and OpenProcessToken with TOKEN_QUERY (8); C# 5,
-# which Windows PowerShell 5.1's Add-Type compiles. Four scripts each compiled a class of their own for it
-# until 2026-11-20 (Q154, the survey's P10). A job, or a session on another machine, that cannot dot-source
-# this file is handed the function's own text and runs it: [scriptblock]::Create($text), then -ProcessId.
+# Whether another process runs elevated, by its id: 1 elevated, 0 not, -1 when it cannot be read (no such process, or no
+# right to it). C# 5, which the Add-Type of Windows PowerShell 5.1 compiles. A job, or a session on another machine, cannot
+# dot-source this file: give it the function's text and run [scriptblock]::Create($text) with -ProcessId.
 function Get-ProcessElevation {
     param([Parameter(Mandatory = $true)] [int] $ProcessId)
     if (-not ('OaiProcessToken' -as [type])) {
@@ -179,37 +154,33 @@ public static class OaiProcessToken {
     return [OaiProcessToken]::Elevation($ProcessId)
 }
 
-# THE ELEVATION GUARD of a script whose work needs an administrator (Q154, P05): it returns in an
-# elevated session and otherwise throws a refusal that says so, then -Why - what the script writes, and
-# what an unelevated run would leave half done.
+# For a script whose work needs an administrator: returns in an elevated session, else throws a refusal with -Why, which
+# says what the script writes and what a run without the rights would leave half done.
 function Assert-Elevated([string] $Why) {
     if (Test-IsElevated) { return }
     throw "REFUSING TO RUN: this session is not elevated.`n`n$Why"
 }
 
-# THE BITNESS GUARD of a script that needs a 64-bit PowerShell - for x64 Outlook, or for the Windows
-# Search provider, which only an x64 host loads: it returns in a 64-bit process and otherwise throws a
-# refusal that says so, then -Why, then where the 64-bit Windows PowerShell is.
+# For a script that needs a 64-bit PowerShell, for x64 Outlook or for the Windows Search provider, which only an x64 process
+# loads: returns in one, else throws a refusal with -Why.
 function Assert-Bitness([string] $Why) {
     if ([Environment]::Is64BitProcess) { return }
     throw "REFUSING TO RUN: this is a 32-bit PowerShell.`n`n$Why`n`nStart Windows PowerShell from C:\Windows\System32\WindowsPowerShell\v1.0."
 }
 
-# THE OUTLOOK GUARD of a script that must not run while Outlook does: it returns when no OUTLOOK.EXE runs
-# and otherwise throws a refusal that names each one's pid, then -Why - what a running Outlook would undo
-# or break. It never closes Outlook itself: mailbox-safety rule 7 forbids taskkill on OUTLOOK.EXE outright.
+# For a script that must not run while Outlook does: returns when no OUTLOOK.EXE runs, else throws a refusal with -Why, which
+# says what a running Outlook would undo or break. It never closes Outlook itself. Never end OUTLOOK.EXE with taskkill: that
+# can damage its data files.
 function Assert-OutlookNotRunning([string] $Why) {
     $running = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue)
     if ($running.Count -eq 0) { return }
     throw ("REFUSING TO RUN: OUTLOOK.EXE is running (pid {0}).`n`n{1}`n`nQuit Outlook gracefully and run this again. DO NOT taskkill it: mailbox-safety rule 7 forbids that outright." -f (($running | ForEach-Object { $_.Id }) -join ', '), $Why)
 }
 
-# A line of progress: the time, then the message, on the console - and, where the calling script keeps
-# a log at $LogPath, the same line appended there, its folder made first. A log that cannot be written
-# does not stop the work it records. $LogPath is the calling script's own - its parameter, or a variable
-# it sets outside its functions - read as $script:LogPath. Read plainly, it was also found in a script
-# that ran the caller with &: Publish-LiveTierPayload.ps1, which keeps no log, wrote its lines into the
-# live runner's run.log too (measured 2026-11-18, in a live run and in both shells).
+# A line of progress with the time, on the console and, when the calling script keeps a log at $LogPath, in that file. It is
+# read as $script:LogPath, so that it is the calling script's own: read plainly, a script that keeps no log and is started
+# with & would find the $LogPath of the script that started it and write there. A log that cannot be written does not stop the
+# work.
 function Say([string] $m) {
     $line = "[{0:HH:mm:ss}] {1}" -f (Get-Date), $m
     Write-Host $line
@@ -226,33 +197,28 @@ function Say([string] $m) {
     }
 }
 
-# A line of a report the calling script writes out whole at its end: printed as it is, with no time,
-# and kept in $ReportLines - the list the script makes before its first line.
+# A line of a report that the calling script writes out at its end: printed, and kept in the script's own list $ReportLines.
 function Write-ReportLine([string] $Text = '') {
     Write-Host $Text
     [void] $ReportLines.Add($Text)
 }
 
-# A line printed as it is and appended to the calling script's own log, $script:LogPath, with no time
-# before it - for Build-Corpus.ps1 and Reset-HubPopulation.ps1, whose logs read as plain reports. A log
-# that cannot be written is passed over.
+# A line without a time, printed and added to the calling script's own log, $script:LogPath. A log that cannot be written is
+# passed over.
 function Write-LogLine([string] $Text) {
     Write-Host $Text
     $log = $script:LogPath
     if ($log) { Add-Content -LiteralPath $log -Value $Text -ErrorAction SilentlyContinue }
 }
 
-# A request refused before anything was touched: said as a line of progress, and the script ends with
-# 4, the exit code every runner here gives a refusal.
+# A refusal before anything was touched: says it and ends the script with 4, which every runner here uses for a refusal.
 function Stop-Refused([string] $Why) {
     Say "REFUSED: $Why"
     exit 4
 }
 
-# A run directory's name: when the run started, what it ran where the runner names that - a guest's
-# kind, a probe's scenario - and the first 12 characters of the commit. Sortable and readable in a
-# directory listing, but not unique: two runs of one commit started in the same second get the same
-# name, which New-RunDirectory then tells apart. Anything but a commit id is refused.
+# The name of a run's folder: when the run started, a label where the runner gives one, and the first 12 characters of the
+# commit. Two runs of one commit that start in the same second get the same name; New-RunDirectory tells them apart.
 function New-RunId {
     param([DateTime] $When, [string] $Sha, [string] $Label = '')
     if ($Sha -notmatch '^[0-9a-f]{12,40}$') { throw "Not a commit id: '$Sha'." }
@@ -260,14 +226,10 @@ function New-RunId {
     return ('{0:yyyyMMdd-HHmmss}-{1}' -f $When, $Sha.Substring(0, 12))
 }
 
-# A run's own directory under -Parent, made so that no other run can have it, before anything is named
-# after the run. The directory is made under a name nobody else uses and then renamed to -RunId; a
-# rename fails when the name is taken, which New-Item -Force never does, and a taken name gets -2, then
-# -3, and so on. Two runs of one commit started in the same second shared one directory until
-# 2026-11-18: stream K2's two indexed runs at 12:14:18 wrote one log, one's git worktree add failed, and
-# the other's build failed when the first deleted the tree. Returns RunId - the name the run goes by
-# from here on - and Path, the directory's full path. -Parent is made when it is missing. -MaxTries 1
-# claims the one name or refuses: Switch-AddInBuild.ps1's dev build folder, which is never reused.
+# A run's own folder under -Parent, which no other run can have. It is made under a name that nobody else uses and then
+# renamed to -RunId, because a rename fails when the name is taken and New-Item -Force does not. A taken name gets -2, then
+# -3 and so on. Two runs in one folder would write one log and delete each other's files. Returns RunId, the name the run
+# goes by from here on, and Path. -MaxTries 1 takes that one name or refuses.
 function New-RunDirectory {
     param([Parameter(Mandatory = $true)] [string] $Parent, [Parameter(Mandatory = $true)] [string] $RunId, [int] $MaxTries = 99)
     if ($RunId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw "Not a run id: '$RunId'." }
@@ -298,9 +260,8 @@ function New-RunDirectory {
     }
 }
 
-# What a passed test wrote when it did not do its work, or only part of it: a line that begins with NOT RUN or
-# PROVED NOTHING (Docs/live-tier-on-the-vm.md), bare or behind the measurements' own time stamp. A test that wrote
-# both is one that did not run. $null for a test that wrote neither. Pure.
+# What a passed test wrote when it did not do its work, or only part of it: a line that begins with NOT RUN or PROVED
+# NOTHING, bare or after a measurement's time stamp. A test that wrote both did not run. $null when it wrote neither.
 function Get-TestWorkLine {
     param([string] $Output)
     $found = $null
@@ -310,10 +271,9 @@ function Get-TestWorkLine {
     return $found
 }
 
-# What a TRX file says. Outcomes are counted from the results themselves, and the file's own
-# counters are kept beside them so a disagreement can be seen; NotExecuted is how xUnit's skips
-# arrive. Failed tests carry the first line of their message, and the passed ones that said they did
-# not do their work what they said (NotDone: name, kind, said).
+# What a TRX file says. Outcomes are counted from the results; the counters that the file itself gives stand beside them
+# (Declared), so that a difference shows. NotExecuted is how a test that xUnit skips arrives. Failed has the first line of
+# each message; NotDone the passed tests that said they did not do their work.
 function ConvertFrom-TrxText {
     param([string] $Text)
     $doc = New-Object System.Xml.XmlDocument
@@ -358,11 +318,10 @@ function ConvertFrom-TrxText {
     return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped; NotDone = $notDone.ToArray() }
 }
 
-# Several TRX files as one result - the two halves of the suite on the build VM: the counts
-# summed, each failed or skipped test, and each that did not do its work, named with the label of its file
-# ("[<label>] <test>") when that has one, the files' own counters summed when every file has them. Pure.
+# Several TRX files as one result, such as the two halves of the suite on the build VM: the counts summed, and each test
+# named with the label of its file when that has one. Declared is summed when every file has it, else $null.
 function Merge-TrxResults {
-    param([object[]] $Files)    # each: Label, Result (ConvertFrom-TrxText's)
+    param([object[]] $Files) # each: Label, Result (ConvertFrom-TrxText's)
     $counts = [ordered]@{ total = 0; passed = 0; failed = 0; skipped = 0; other = 0 }
     $declared = [ordered]@{ total = 0; passed = 0; failed = 0; notExecuted = 0 }
     $allDeclared = @($Files).Count -gt 0
@@ -383,15 +342,10 @@ function Merge-TrxResults {
     return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped; NotDone = $notDone.ToArray() }
 }
 
-# A test VM's lease, as Set-TestbedLease.ps1 writes it, judged for one run or caller: 'free' when there
-# is none, it has expired or its expiry cannot be read (Testbed/host/TestbedLeasePath.ps1's rule); 'ours'
-# when its reason is exactly the caller's own; 'gone' when the process that took it has ended
-# (Get-LeaseHolderState), which may be taken over as a free one is (2026-11-20) - so a host that
-# restarts under a run no longer holds the runs after it off until the dead run's lease expires; and
-# 'theirs' otherwise, which is never taken over. $IsAlive answers for a holder's process, given as a
-# queue ticket is: the runners and Set-TestbedLease.ps1 pass Testbed/host/TestbedPool.ps1's
-# Test-TestbedTicketAlive, which asks for its id, started at the second the lease records. A caller
-# that gives none reads every holder as alive, as every caller did before 2026-11-20.
+# What a caller may do with a test VM that has this lease, as Set-TestbedLease.ps1 writes it: 'free' when there is none, it
+# has expired or its end cannot be read; 'ours' when its reason is exactly the caller's; 'gone' when the process that took it
+# has ended, so that it may be taken over; else 'theirs', which is never taken over. $IsAlive says whether a holder's process
+# runs (Test-TestbedTicketAlive in Testbed/host/TestbedPool.ps1). Without it every holder counts as alive.
 function Get-LeaseDecision {
     param([object] $Lease, [string] $Reason, [long] $NowUnix, [scriptblock] $IsAlive = $null, [string] $ComputerName = $env:COMPUTERNAME)
     if ($null -eq $Lease) { return 'free' }
@@ -403,12 +357,9 @@ function Get-LeaseDecision {
     return 'theirs'
 }
 
-# Who holds a live lease, for Get-LeaseDecision and for Set-TestbedLease.ps1's words: 'byHand' - taken
-# from a prompt, not by a script, so no process lives as long as its holder and only its expiry or a
-# release with its reason ends it; 'noProcess' - it names none; 'elsewhere' - another computer's
-# process, which this one cannot ask about; 'alive' - its process runs, by $IsAlive, or there is no
-# $IsAlive to ask; 'gone' - that process has ended. A lease written before 2026-11-20 says neither how
-# it was taken nor when its process started, and is judged by its process id alone.
+# Who holds a live lease: 'byHand', taken from a prompt, so that no process stands for its holder and only its end or a
+# release ends it; 'noProcess', it names none; 'elsewhere', a process of another computer, which this one cannot ask about;
+# 'alive' or 'gone', by $IsAlive. Without $IsAlive a process counts as alive.
 function Get-LeaseHolderState {
     param([object] $Lease, [string] $ComputerName, [scriptblock] $IsAlive)
     if ($Lease.byHand -eq $true) { return 'byHand' }
@@ -422,27 +373,25 @@ function Get-LeaseHolderState {
     return 'gone'
 }
 
-# The exit code of work a runner ran on a guest through Register-InteractiveTask.ps1, from the line
-# the runner's own call writes after it: 'RUN-REGISTER-EXIT: <code>'. $null when there is no such line.
+# The exit code of work on a guest, from the line 'RUN-REGISTER-EXIT: <code>' that the runner writes after its call of
+# Register-InteractiveTask.ps1. $null when there is no such line.
 function Get-TaskExit([string] $Text) {
     $m = [regex]::Match($Text, 'RUN-REGISTER-EXIT: (-?\d+)')
     if ($m.Success) { return [int]$m.Groups[1].Value }
     return $null
 }
 
-# What a VM's heartbeat reads, in Get-VMIntegrationService's own words - OK, No Contact, Lost
-# Communication - or 'absent' when the VM has no heartbeat service: for Restart-Guest.ps1 and
-# Set-GuestClockFrozen.ps1, which say what they read. A wait for OK that says nothing more asks
-# Testbed/host/TestbedPool.ps1's Test-TestbedHeartbeat, one narrow query to this one's 23 WMI operations.
+# What a VM's heartbeat reads, in the words of Get-VMIntegrationService (OK, No Contact, Lost Communication), or 'absent'
+# when the VM has no heartbeat service. To wait for OK, use Test-TestbedHeartbeat in Testbed/host/TestbedPool.ps1: one small
+# query instead of the 23 WMI operations this costs.
 function Get-VmHeartbeatStatus([string] $VMName) {
     $hb = Get-VMIntegrationService -VMName $VMName -Name 'Heartbeat' -ErrorAction SilentlyContinue
     if (-not $hb) { return 'absent' }
     return [string]$hb.PrimaryStatusDescription
 }
 
-# Whether a session is a test guest's, by the two marks a guest built from the answer file carries: the
-# account logged on is one of -Users, and the computer name starts with -Prefix - Testbed/host/
-# New-AnswerFile.ps1 names a guest 'OAI-...'. An empty prefix matches nothing, never everything.
+# Whether a session is a test guest's: one of -Users is logged on, and the computer name starts with -Prefix. A guest gets
+# both from its answer file (Testbed/host/New-AnswerFile.ps1). An empty prefix matches nothing.
 function Test-GuestIdentity {
     param([string] $UserName, [string] $ComputerName, [string[]] $Users, [string] $Prefix)
     $userOk = $false
@@ -451,11 +400,9 @@ function Test-GuestIdentity {
     return ($userOk -and $machineOk)
 }
 
-# THE GUEST GUARD of a script that must touch no machine but a test guest: it returns on one - the
-# calling script's own $ExpectedUser and $ExpectedComputerNamePrefix, read as $script: variables - and
-# otherwise throws a refusal that says who is logged on where and then -Why, what the script would
-# have done to the machine. Tools/Checks/check-testbed-references.ps1 check 9 holds every guest script
-# that writes to calling a guard before its first write.
+# For a script that must touch no machine but a test guest: returns on one, by the script's own $ExpectedUser and
+# $ExpectedComputerNamePrefix, else throws a refusal that says who is logged on where, and -Why. Every guest script that
+# writes has to call a guard before its first write; Tools/Checks/check-testbed-references.ps1 checks that.
 function Assert-TestbedGuestIdentity {
     param([string] $Why)
     $users = @($script:ExpectedUser)
@@ -464,29 +411,23 @@ function Assert-TestbedGuestIdentity {
     throw ("REFUSING TO RUN.`n`n  logged on as : '{0}'          (allowed: {1})`n  computer name: '{2}'      (must start with: '{3}')`n`n{4}" -f $env:USERNAME, ($users -join ', '), $env:COMPUTERNAME, $prefix, $Why)
 }
 
-# ---- Attaching to Outlook (Q154, S7).
+# ---- Attaching to Outlook.
 
-# Whether an OUTLOOK.EXE runs in this process's own session: what an attach to a running Outlook asks before it
-# may use the class factory, and what a probe asks before it opens anything, since the Running Object Table cannot
-# tell - an Outlook that has not yet lost the focus is not in it.
+# Whether an OUTLOOK.EXE runs in this process's own session. The Running Object Table cannot say: an Outlook that has not
+# lost the focus yet is not in it.
 function Test-OutlookInThisSession {
     $session = (Get-Process -Id $PID).SessionId
     return (@(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }).Count -gt 0)
 }
 
-# Outlook's Application object, from the Outlook already running in this process's own session - never a new one.
-# Through the Running Object Table first. Office registers there only once its window has first lost the focus
-# (MK_E_UNAVAILABLE before that: the Outlook guests, 2026-11-18), and PowerShell 7 has no GetActiveObject at all, so
-# then through the class factory - Outlook runs one instance, and its class hands back the running one - but only once
-# an OUTLOOK.EXE is seen running in this session (Test-OutlookInThisSession), so the factory starts nothing. Returns
-# App ($null when it did not attach), Via - 'RunningObjectTable' or 'ClassFactory', for a log line to say - Running,
-# whether an OUTLOOK.EXE runs in this session, and Why, what stopped it, or $null. Reset-HubPopulation.ps1,
-# OutlookDialogUia.ps1's dialog helper, Measure-FolderIdResolution.ps1 and Measure-SignatureRoaming.ps1 each attached
-# their own way until 2026-11-18, and the probe could not attach where the first two could.
-# WITH -StartWithNoWindow, AND ONLY THEN, an Outlook that does not run in this session is started: through the class
-# factory, as the MCP server's OutlookAutomation.CreateApplication starts one, so that COM starts OUTLOOK.EXE with
-# -Embedding and no window. Via is then 'StartedWithNoWindow'. Measure-FolderIdResolution.ps1 asks for it, for the
-# cold read of Q216 (5); without the switch nothing here ever starts an Outlook.
+# The Application object of the Outlook that already runs in this process's own session. It starts none, unless
+# -StartWithNoWindow asks for it. First through the Running Object Table. Office registers there only after its window has
+# first lost the focus (MK_E_UNAVAILABLE before that), and PowerShell 7 has no GetActiveObject, so then through the class
+# factory: Outlook runs as one instance, and its class gives the running one. The factory would start an Outlook when none
+# runs, so an OUTLOOK.EXE has to be seen in this session first.
+# Returns App ($null when it did not attach), Via ('RunningObjectTable', 'ClassFactory' or 'StartedWithNoWindow'), Running
+# (whether an OUTLOOK.EXE runs in this session) and Why, what stopped it, or $null.
+# With -StartWithNoWindow COM starts OUTLOOK.EXE with -Embedding and without a window, as the mail server does.
 function Connect-RunningOutlook {
     param([switch] $StartWithNoWindow)
     $running = Test-OutlookInThisSession
@@ -504,26 +445,20 @@ function Connect-RunningOutlook {
     catch { return [pscustomobject]@{ App = $null; Via = $null; Running = $false; Why = "no OUTLOOK.EXE ran in this session ($((Get-Process -Id $PID).SessionId)), and its class factory started none: $($_.Exception.Message)" } }
 }
 
-# Test-OutlookInThisSession and Connect-RunningOutlook as text, for a helper process of its own that gives Outlook a
-# command which opens a modal dialog: such a process is started with -EncodedCommand, so it has no file to dot-source
-# them from, and the command returns only when the dialog closes, so the script itself cannot give it. The helper's
-# script puts its own lines after this text. OutlookDialogUia.ps1's Signatures dialog, Measure-OfflineWindow.ps1's
-# Account Settings and Connect-ExchangeAccount.ps1's Add Account dialog are opened this way (Q154; the first built this
-# text itself until 2026-12-16). Install-OutlookAIAddIn.ps1's -Verify -WithOutlook hands it to a job for the same reason.
+# Both functions above as text, for a process or a job that has no file to dot-source them from: a helper that is started
+# with -EncodedCommand puts its own lines after this text. Such a helper gives Outlook the commands that open a modal dialog,
+# because they return only when the dialog closes.
 function Get-RunningOutlookAttachText {
     return "function Test-OutlookInThisSession {`n" + ${function:Test-OutlookInThisSession} + "`n}`nfunction Connect-RunningOutlook {`n" + ${function:Connect-RunningOutlook} + "`n}`n"
 }
 
-# ---- Core's window calls, for the scripts that look at windows (Q171 (c), the survey's P10).
+# ---- The window calls of OutlookAI.Core, for the scripts that look at windows.
 
-# The text of OutlookAI.Core's NativeWindows.cs - EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
-# GetClassNameW and the rest, C# 5 with its usings inside its namespace - for a script to compile after a C#
-# source of its own in one Add-Type, in place of declaring those calls itself. Staged beside the guest scripts
-# (Invoke-LiveTierOnGuest.ps1, Invoke-TrustRemovalProbe.ps1 and Testbed/README.md step 4a stage it with them);
-# in a checkout, where Core keeps it. check-pinned-constants.ps1 #16 holds every route to staging it. A process
-# compiles it once: a second Add-Type of another source that carries it fails with TYPE_ALREADY_EXISTS (measured
-# 2026-11-20 under 5.1 and 7), so each script compiles it guarded by its own type, and none runs in a process
-# another of them compiled it in.
+# The text of NativeWindows.cs from OutlookAI.Core (EnumWindows, GetClassNameW and the rest; C# 5, its usings inside its
+# namespace), for a script to compile after a C# source of its own in one Add-Type. On a guest it is staged beside the
+# scripts; check-pinned-constants.ps1 holds every way of staging to that. A process can compile it only once: a second
+# Add-Type of another source that carries it fails with TYPE_ALREADY_EXISTS. So each script compiles it only when its own
+# type is not there yet, and no two of them run in one process.
 function Get-NativeWindowsSource {
     foreach ($candidate in @((Join-Path $PSScriptRoot 'NativeWindows.cs'), (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'))) {
         if (Test-Path -LiteralPath $candidate) { return [System.IO.File]::ReadAllText($candidate) }
@@ -545,8 +480,8 @@ function Get-TypeSource([string] $MainFile) {
     return (@($files | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`n")
 }
 
-# The whole screen as a PNG file, taken by a process in the session that shows it. Throws when the session shows none.
-# It names nothing of this file: the live runner hands its text to a guest whose commit may not have it.
+# The whole screen as a PNG file, taken by a process in the session that shows it. Throws when the session shows none. It
+# calls nothing else of this file, because the live runner sends its text to a guest whose copy of this file may be older.
 function Save-ScreenPicture([string] $Path) {
     Add-Type -AssemblyName System.Drawing, System.Windows.Forms
     $b = New-Object System.Drawing.Rectangle([System.Drawing.Point]::Empty, [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize)
@@ -556,13 +491,10 @@ function Save-ScreenPicture([string] $Path) {
     finally { $g.Dispose(); $bmp.Dispose() }
 }
 
-# ---- The measurements' helpers (Q154, S7).
+# ---- For scripts that measure.
 
-# The first -Digits hex digits - 12 unless a caller says otherwise - of the SHA-256 of a value's UTF-8, or
-# of its upper-case spelling with -IgnoreCase: enough for a measurement to say two values are equal or
-# not, and not enough to say what a value is. $null for no value. Measure-FolderIdResolution.ps1 compares
-# ids and names whatever their case; Measure-SignatureRoaming.ps1 prints a name as 8 digits, as its
-# earlier records do. Each held a copy until 2026-11-18.
+# The first -Digits hex digits of the SHA-256 of a value's UTF-8, or of its upper-case spelling with -IgnoreCase: enough to
+# say that two values are equal, without saying what they are. $null for no value.
 function Get-ShortHash {
     param([string] $Value, [ValidateRange(1, 64)] [int] $Digits = 12, [switch] $IgnoreCase)
     if ([string]::IsNullOrEmpty($Value)) { return $null }
@@ -572,11 +504,10 @@ function Get-ShortHash {
     return (-join @($bytes | ForEach-Object { $_.ToString('x2') })).Substring(0, $Digits)
 }
 
-# ---- The self-tests' helpers (Q154, S7a: P04).
+# ---- For the self-tests.
 
-# A value as a self-test prints and compares it: '<null>' for $null, an array as [a, b] item by item, and
-# anything else as its string - so $null, '' and an empty array never read alike. Add-OutlookPstStore.ps1,
-# New-OutlookProfile.ps1, Set-DefaultOutlookProfile.ps1 and New-LiveTestSettings.ps1 each held a copy.
+# A value as a self-test prints and compares it: '<null>' for $null, an array as [a, b], and anything else as its string, so
+# that $null, '' and an empty array never read alike.
 function ConvertTo-SelfTestText {
     param($Value)
 
@@ -589,19 +520,13 @@ function ConvertTo-SelfTestText {
     return [string] $Value
 }
 
-# THE SHARED ASSERTIONS (Q232 (1), decided on the maintainer's behalf on 2026-11-30): one strict set, in
-# place of the Test-Case and Check helpers the self-tests each defined - 18 and 27 copies in 7 and 14 shapes
-# on 2026-12-15 - which did not agree on what is equal: some took $null for '', most a one-item array for its
-# item, and every one that compared text did it with -ceq. A self-test calls Start-SelfTest, then
-# Assert-SelfTestEqual, Assert-SelfTestTrue and Assert-SelfTestThrows, and returns or exits with what
-# Complete-SelfTest returns. The tally is $script:SelfTestChecks and $script:SelfTestFailures, in the calling
-# script's scope. What the three assertions decide is Get-SelfTestMismatch, Get-SelfTestConditionMismatch and
-# Get-SelfTestRefusalMismatch, which count nothing, so a self-test can pin them; Tools/Install-GitHooks.ps1's
-# does.
+# The assertions. A self-test calls Start-SelfTest, then Assert-SelfTestEqual, Assert-SelfTestTrue and
+# Assert-SelfTestThrows, and exits with what Complete-SelfTest returns. The tally is in the calling script's scope. What the
+# three decide stands in the three Get-SelfTest...Mismatch functions, which count nothing, so that the self-test of
+# Tools/Install-GitHooks.ps1 can check them.
 
-# The type of the first value in $Value, or in an array's items, whose text would not show what it holds: a
-# dictionary, a list that is no array, an XML node - each reads as its type name or as its items run
-# together, so two different ones would read alike. $null when every value reads as what it is.
+# The type of a value, or of an item of an array, whose text does not show what it holds (a dictionary, a list that is no
+# array, an XML node): two different ones would read alike. $null when every value reads as what it is.
 function Get-SelfTestUnreadableType {
     param($Value)
 
@@ -617,13 +542,10 @@ function Get-SelfTestUnreadableType {
     return $null
 }
 
-# Whether two values are the same, strictly: both $null; or both arrays of the same length whose items are
-# the same, one by one; or two scalars whose texts are the same character for character. So $null, '' and an
-# empty array are three different values, a one-item array is not its item, and the string '[a, b]' is not
-# the array a, b, though ConvertTo-SelfTestText writes them alike. Character for character, not -ceq: -ceq
-# compares as a language does, and took 'ab' with a soft hyphen in it for 'ab' under both shells, and with a
-# zero-width space in it under PowerShell 7 alone (measured 2026-12-15). A scalar is compared by its text, so
-# 3 and '3' are the same, and so are $true and 'True'.
+# Whether two values are the same: both $null, two arrays of one length with the same items, or two scalars with the same
+# text. So $null, '' and an empty array differ, and an array of one item is not that item. Compared character for character:
+# -ceq compares as a language does and takes 'ab' with a soft hyphen in it for 'ab'. A scalar counts by its text, so 3 and
+# '3' are the same, and so are $true and 'True'.
 function Test-SelfTestSame {
     param($Expected, $Actual)
 
@@ -640,9 +562,8 @@ function Test-SelfTestSame {
     return [string]::Equals([string] $Expected, [string] $Actual, [System.StringComparison]::Ordinal)
 }
 
-# Whether an expected and an actual value agree (Test-SelfTestSame): $null when they do, else how they differ,
-# each written as ConvertTo-SelfTestText writes it, an empty string as ''. A value whose text would not show
-# what it holds is not compared at all: the assertion has to name its items, or its count.
+# $null when two values are the same, else how they differ. A value whose text does not show what it holds is not compared:
+# the assertion has to name its items or its count.
 function Get-SelfTestMismatch {
     param($Expected, $Actual)
 
@@ -663,9 +584,7 @@ function Get-SelfTestMismatch {
     return $mismatch
 }
 
-# Whether a condition holds, strictly: $null for a [bool] $true, else why not. $false fails, and so does
-# anything that is not a [bool] - a string, a number, an array, $null - which a looser check took for true or
-# false by its own rules.
+# $null for a [bool] $true, else why not. Anything that is no [bool] fails, so that a string or an array never counts as true.
 function Get-SelfTestConditionMismatch {
     param($Condition)
 
@@ -678,8 +597,8 @@ function Get-SelfTestConditionMismatch {
     return "expected True, got $kind, which is no bool: a condition is a comparison or a test that gives one"
 }
 
-# Whether a script block refuses: $null when it throws and its message holds $Needle, character for
-# character - any message when $Needle is empty - else why not. It runs the block, and counts nothing.
+# $null when a script block throws and its message holds $Needle character for character (any message when $Needle is empty),
+# else why not.
 function Get-SelfTestRefusalMismatch {
     param([scriptblock] $Block, [string] $Needle)
 
@@ -692,14 +611,12 @@ function Get-SelfTestRefusalMismatch {
     return $null
 }
 
-# Starts a self-test's tally.
 function Start-SelfTest {
     $script:SelfTestChecks = 0
     $script:SelfTestFailures = @()
 }
 
-# Counts one assertion and prints it: OK when $Mismatch is $null, else FAIL with it, kept for
-# Complete-SelfTest.
+# Counts one assertion and prints it: OK when $Mismatch is $null, else FAIL with it.
 function Write-SelfTestResult {
     param([string] $What, $Mismatch)
 
@@ -712,27 +629,24 @@ function Write-SelfTestResult {
     Write-Host ('  FAIL {0} - {1}' -f $What, $Mismatch)
 }
 
-# One assertion: $Actual is what $Expected says (Get-SelfTestMismatch).
 function Assert-SelfTestEqual {
     param([string] $What, $Expected, $Actual)
     Write-SelfTestResult $What (Get-SelfTestMismatch $Expected $Actual)
 }
 
-# One assertion: $Condition is a [bool] and true (Get-SelfTestConditionMismatch).
 function Assert-SelfTestTrue {
     param([string] $What, $Condition)
     Write-SelfTestResult $What (Get-SelfTestConditionMismatch $Condition)
 }
 
-# One assertion: $Block refuses, with $Needle in its message (Get-SelfTestRefusalMismatch).
+# $Block has to throw, with $Needle in its message.
 function Assert-SelfTestThrows {
     param([string] $What, [scriptblock] $Block, [string] $Needle)
     Write-SelfTestResult $What (Get-SelfTestRefusalMismatch $Block $Needle)
 }
 
-# The end of a self-test: the tally on one line, -Note after it, every failure again, and the one value it
-# returns - 0 when every assertion held, 1 when one did not, or when none ran or the tally was never started,
-# since a self-test that asserted nothing has proved nothing.
+# Ends a self-test: prints the tally with -Note after it, and every failure again. Returns 0 when every assertion held, and 1
+# when one did not, when none ran or when the tally was never started, because then nothing was proved.
 function Complete-SelfTest {
     param([string] $Note)
 
@@ -752,13 +666,10 @@ function Complete-SelfTest {
     return 0
 }
 
-# ---- The Outlook profile scripts' helpers (Q154, S7c step 3, and S7a for the ImportPRF clearance):
-# New-OutlookProfile.ps1, Set-DefaultOutlookProfile.ps1, New-TierProfile.ps1 and Build-Corpus.ps1 each
-# held a copy.
+# ---- For the scripts that make or read Outlook profiles.
 
-# The key Outlook keeps a user's own settings and profiles under. Every Outlook that OutlookAI supports uses 16.0 -
-# OfficeSettingKeys.OfficeVersion in OutlookAI.Core - and no later version is coming (question 223), so nothing looks
-# for another. Throws when the key is not there: nothing would read what a script wrote.
+# The key that holds a user's Outlook settings and profiles. Every Outlook that OutlookAI supports uses 16.0, and no later
+# version comes. Throws when the key is not there, because nothing would read what a script wrote.
 function Get-OutlookKeyPath {
     $path = 'HKCU:\Software\Microsoft\Office\16.0\Outlook'
     if (-not (Test-Path -LiteralPath $path)) {
@@ -767,7 +678,7 @@ function Get-OutlookKeyPath {
     return $path
 }
 
-# The profile names: the subkey names under <hive>\Profiles. A subkey IS a profile.
+# The names of the profiles: the subkeys of <hive>\Profiles.
 function Get-OutlookProfileName {
     param([string] $ProfilesKeyPath)
 
@@ -777,9 +688,8 @@ function Get-OutlookProfileName {
     return , $names
 }
 
-# The ProfileName= a .prf carries, read from its text. Pure. Only the [General] section counts - it is
-# where Outlook reads the name - and the first ProfileName= there wins. $null when there is none: a file
-# that names no profile is not one the calling script wrote, and nothing is decided on its behalf.
+# The ProfileName= in the text of a .prf. Outlook reads it from the [General] section, so only that one counts, and the first
+# there wins. $null when there is none.
 function Get-PrfProfileName {
     param([string] $Text)
 
@@ -801,38 +711,26 @@ function Get-PrfProfileName {
     return $null
 }
 
-# What -Verify does about ImportPRF, for New-OutlookProfile.ps1 and New-TierProfile.ps1, whose .prf files
-# both carry OverwriteProfile=Yes. Pure: the machine half gathers five facts and acts on the answer, so
-# both scripts' -SelfTest walk every branch.
+# What -Verify of New-OutlookProfile.ps1 and New-TierProfile.ps1 does about ImportPRF. Pure: the script gathers five facts and
+# acts on the answer.
 #
-# WHY -VERIFY CLEARS IT, AND WHY IT CANNOT CLEAR IT ANY EARLIER. Outlook reads ImportPRF at startup, so
-# an ImportPRF left behind is a rebuild waiting for a start - and a rebuild is what would detach a store
-# attached or filled since, a corpus store among them. Removing it closes that. But removing it BEFORE
-# Outlook has read it cancels the import itself, silently: the profile is never built.
+# Outlook reads ImportPRF when it starts. Both .prf files say OverwriteProfile=Yes, so a value that is left behind makes a
+# later start build the profile again, and that detaches every store that was attached or filled since. Taken away before
+# Outlook has read it, the import never happens, without a word.
 #
-# WHAT TELLS THE TWO APART, and it is two measured facts, not one. (1) Outlook REMOVES ImportPRF itself
-# within 5 s of the start that imports it (OAI-UNINDEXED, 2026-09-24, sampled every 5 s) - so a value
-# still set means no start has acted on it. (2) Outlook ignores ImportPRF while First-Run or FirstRun
-# exists (documented), -Execute deletes both, and Outlook writes First-Run back only once a start has
-# COMPLETED its first run: during the tier profile's first session, yes; during a start that stopped on
-# the account wizard, not in 300 s and not at shutdown. So "still set, First-Run absent" is an import
-# still to come - leave it - and "still set, First-Run present" is a value Outlook will not act on until
-# something removes First-Run again - a latent rebuild, and the only state this ever removes.
+# Two facts tell those apart. Outlook removes ImportPRF by itself within 5 s of the start that imports it, so a value that is
+# still set was not acted on. And Outlook ignores ImportPRF while First-Run or FirstRun exists; -Execute deletes both, and
+# Outlook writes First-Run back once a start has finished its first run (a start that stops at the account wizard does not).
 #
-# Decision is one of:
-#   NotSet       ImportPRF is absent. Nothing can re-import.
-#   Clear        it names THIS profile's .prf, the profile exists, and First-Run is back: the import
-#                has had its start, and all that is left is a re-import. REMOVE IT.
-#   KeepPending  it names this profile's .prf and neither First-Run nor FirstRun is there: Outlook has
-#                not started since -Execute, so the import has not happened and removing the value
-#                would cancel it. -Verify ran too early.
-#   KeepFailed   it names this profile's .prf, Outlook HAS started since (First-Run is back), and the
-#                profile is not there: the import did not take. Left as evidence - Outlook ignores it
-#                while First-Run exists.
-#   KeepOther    it names another profile's .prf, or a file whose profile name cannot be read: ANOTHER
-#                import may be pending, and removing the value would cancel that one. Left alone.
-#                Build-Corpus.ps1 refuses while ImportPRF is set, so a corpus is not built underneath
-#                it either way.
+#   NotSet       ImportPRF is not there.
+#   Clear        It names this profile's .prf, the profile exists and First-Run is back: the import is done, and what is left
+#                is the danger of a second one. The only case in which the value is removed.
+#   KeepPending  It names this profile's .prf and First-Run is not back: Outlook has not started since -Execute, and -Verify
+#                came too early.
+#   KeepFailed   It names this profile's .prf, First-Run is back and the profile is not there: the import did not take. Left
+#                as evidence; Outlook ignores it while First-Run exists.
+#   KeepOther    It names another profile's .prf, or a file whose profile name cannot be read: that import may still be to
+#                come. Build-Corpus.ps1 refuses while ImportPRF is set.
 function Resolve-ImportPrfClearance {
     param(
         [string] $ImportPrfValue,
@@ -878,14 +776,10 @@ function Resolve-ImportPrfClearance {
     }
 }
 
-# Whether one entry of a profile's account-manager key is a MAIL account. Pure; from a measurement on
-# OAI-UNINDEXED, 2026-09-24: Outlook lists every MAPI service there, wrapping data files and address books
-# under one CLSID - the account-less CorpusProfile holds {ED475414-...} 'Outlook Data File' (MSUPST MS) and
-# {ED475414-...} 'Outlook Address Book' (CONTAB) with COM Accounts.Count 0, and the tier profile's POP3
-# account is {ED475411-...}. Only a wrapper around a data file or an address book is excluded; anything
-# else - an Exchange wrapper (MSEMS), a service nobody named, an unreadable clsid - counts, so an unknown
-# shape refuses rather than slipping through. The service names are the ones section 6 of this
-# project's .prf files maps.
+# Whether one entry of a profile's account-manager key is a mail account. Outlook lists every MAPI service there and wraps
+# data files and address books under one CLSID ({ED475414-...}); a POP3 account is {ED475411-...}. Only a wrapper of a data
+# file or an address book is left out. Anything else counts, such as Exchange or an unreadable entry, so that a shape nobody
+# knows refuses. The service names are those that the .prf files beside this script map.
 function Test-IsMailAccountEntry {
     param([string] $Clsid, [string] $ServiceName)
 
@@ -893,18 +787,11 @@ function Test-IsMailAccountEntry {
     return $true
 }
 
-# ---------------------------------------------------------------------------------------------
-# THE ADD-IN'S VSTO TRUST AND ITS PAYLOAD (Q154, the survey's P08): what Testbed/guest/Install-OutlookAIAddIn.ps1,
-# Tools/Switch-AddInBuild.ps1 and Testbed/host/Publish-AddInPayload.ps1 each restated, two or three copies
-# apiece until 2026-11-20 - how the VSTO runtime keys and compares a trust entry, the key a signed manifest
-# carries, the trust entries themselves, Outlook's hard-disable list, and the payload manifest's shape.
-# ---------------------------------------------------------------------------------------------
+# ---- The add-in's VSTO trust and its payload: for Install-OutlookAIAddIn.ps1, Tools/Switch-AddInBuild.ps1 and
+# Testbed/host/Publish-AddInPayload.ps1.
 
-# The URL the VSTO runtime keys an inclusion entry by, from the registered Manifest value: the
-# `|vstolocal` suffix off, backslashes to forward slashes, file:/// in front - which is the
-# Uri.ToString() form the runtime itself writes. [MEASURED: the maintainer's workstation holds
-# `file:///C:/Users/.../OutlookAI/Setup/OutlookAI.vsto` for this installer's
-# `file:///{app}\OutlookAI.vsto|vstolocal`.] Spaces stay literal, as the runtime writes them.
+# The address under which the VSTO runtime keeps a trust entry, from the registered Manifest value: without "|vstolocal",
+# with forward slashes and file:/// in front. Spaces stay as they are, as the runtime writes them.
 function ConvertTo-InclusionUrl {
     param([string] $ManifestValue)
     if (-not $ManifestValue) { return $null }
@@ -917,7 +804,7 @@ function ConvertTo-InclusionUrl {
     return 'file:///' + $v
 }
 
-# The runtime compares entries AS URIs, and on a DOS path that comparison ignores case.
+# The runtime compares entries as URIs, and for a path on a drive that ignores case.
 function Test-SameInclusionUrl {
     param([string] $A, [string] $B)
     $x = ConvertTo-InclusionUrl $A
@@ -934,8 +821,8 @@ function ConvertTo-RsaKeyValueXml {
     return "<RSAKeyValue><Modulus>$m</Modulus><Exponent>$e</Exponent></RSAKeyValue>"
 }
 
-# The key a signed manifest (.vsto or .dll.manifest) is signed with: its ds:RSAKeyValue, every
-# occurrence the same key, as the <RSAKeyValue> string the trust store holds.
+# The key that a signed manifest (.vsto or .dll.manifest) is signed with, as the <RSAKeyValue> string a trust entry holds.
+# Throws when the manifest names two different keys.
 function Get-ManifestSigningKeyXml {
     param([Parameter(Mandatory = $true)] [string] $ManifestXml)
     $doc = New-Object System.Xml.XmlDocument
@@ -954,8 +841,7 @@ function Get-ManifestSigningKeyXml {
     return $distinct[0]
 }
 
-# A key as two hex strings with leading zero bytes dropped - the same two numbers the runtime's
-# ExportCspBlob comparison sees, without asking a crypto provider for them.
+# A key as two hex strings without leading zero bytes, so that two keys compare by their numbers, as the VSTO runtime does.
 function ConvertFrom-RsaKeyXml {
     param([string] $Xml)
     if (-not $Xml) { throw 'empty key' }
@@ -989,8 +875,7 @@ function Test-SameRsaKey {
     }
 }
 
-# Every VSTO inclusion entry under HKCU\<InclusionKey> - its subkey name, Url and PublicKey -
-# read-only; none when the key is not there.
+# Every VSTO trust entry under HKCU\<InclusionKey>. Only reads; none when the key is not there.
 function Get-InclusionEntries {
     param([string] $InclusionKey)
     $entries = @()
@@ -1008,7 +893,7 @@ function Get-InclusionEntries {
     return $entries
 }
 
-# Outlook's hard-disable list holds UTF-16 blobs naming the add-in's path or name.
+# Outlook's list of add-ins that it switched off holds UTF-16 blobs with the add-in's path or name.
 function Test-DisabledItemsMention {
     param([object[]] $Blobs)
     foreach ($b in @($Blobs)) {
@@ -1031,11 +916,9 @@ function Test-FourPartVersion {
     return $true
 }
 
-# What is wrong with an add-in payload manifest (addin-payload.json), as problems; none when it is whole.
-# Its writer, Publish-AddInPayload.ps1, also names the pinned VSTO redistributable's SHA-256 and the
-# contract files, and then the manifest must carry exactly that runtime and a hash for each. The guest's
-# installer names neither: it compares each contract file with the suite's itself, and reports a drift
-# as a finding rather than as a manifest it cannot read.
+# What is wrong with an add-in payload manifest (addin-payload.json), as a list; empty when it is whole. Its writer,
+# Publish-AddInPayload.ps1, also gives the SHA-256 of the VSTO runtime and the contract files, and then those have to be in
+# it. The guest's installer gives neither: it compares the contract files itself and reports a difference as a finding.
 function Test-PayloadManifestShape {
     param($Manifest, [string] $VstoRuntimeSha256, [string[]] $ContractFiles)
     $problems = @()

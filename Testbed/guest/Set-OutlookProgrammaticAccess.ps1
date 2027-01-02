@@ -2,243 +2,110 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    RUN ON OutlookAI-Unindexed 2026-09-24 (FROM CP-06) AND IT WORKS - PROVEN AGAINST A CONTROL.
-    ============================================================================================
-
-    Written the same day for Q80. Office LTSC 2024 16.0.17932; Defender signatures 372 days old
-    (WSC productState 0x061110, 'signatures out of date'); the tier profile running (one POP3
-    account, 'OutlookAI tier sink'); Outlook started as a program in session 1, with its POP3 logon
-    dialog on screen the whole time:
-
-      -SelfTest     43 checks, 0 failures - on the guest's Windows PowerShell 5.1, and on the host
-                    under 5.1 and 7.
-      THE CONTROL   -Verify with the nine values ABSENT: the guard prompt ("A program is trying to
-                    access email address information stored in Outlook") appeared 0.7 s after the
-                    Account.SmtpAddress read; -Verify answered Deny, the prompt closed and the read
-                    returned '' - VERDICT: PROMPTED, exit 1. So the proof below is not vacuous.
-      -Execute      Outlook closed; the key did not exist; all nine written and read back REG_DWORD.
-      -Verify       after a fresh Outlook start: SmtpAddress='tier@vm.invalid' in 16 ms, no prompt
-                    - VERDICT: NO-PROMPT, exit 0.
-      ON THE HOST   the dry run, -Execute, -Verify and -Execute -Revert each stopped at "REFUSING TO
-                    RUN. This session is logged on as '<user>'", and the host's own
-                    ...\Office\16.0\Outlook\Security policy key read identical before and after.
-
-    ONE THING THE FIRST GUEST RUN FOUND, AND FIXED. Attaching from a second process to an Outlook
-    that was started as a program (not by COM) makes COM launch a TRANSIENT 'OUTLOOK.EXE -Embedding'
-    that hands the call to the running instance and exits within seconds - seen twice (pids 524 and
-    9436). The first -Verify called that "the attach started another Outlook" and answered
-    NOT-VERIFIABLE; it now waits up to 30 s and refuses only a second Outlook that STAYS.
-
-    NOT EXERCISED ON A GUEST: -Execute -Revert.
-
-    ============================================================================================
-    RUN ON OutlookAI-Indexed 2026-09-24 (FROM CP-11-FIRSTRUN-REPAIRED): NO-PROMPT - AND WHY THAT
-    RUN, UNLIKE THE ONE ABOVE, PROVES LESS THAN IT READS.
-    ============================================================================================
-
-      -SelfTest     43 checks, 0 failures, on the guest.
-      -Execute      Outlook closed; the key did not exist; all nine written and read back REG_DWORD.
-      -Verify       SmtpAddress of both accounts ('tier@vm.invalid', 'identity@vm.invalid') in 1.5 s
-                    all told, no prompt - VERDICT: NO-PROMPT, exit 0. The same transient
-                    'OUTLOOK.EXE -Embedding' handed off and exited, as described above.
-
-    THE INTEGRITY LEVEL HAS TO MATCH. On the indexed guest Outlook runs NOT elevated - started by
-    Testbed/guest/Start-OutlookUnelevated.ps1, because an elevated Outlook never feeds the index.
-    An elevated caller cannot attach to it (Testbed/host/Restart-Guest.ps1 says why), and at the
-    time Testbed/guest/Register-InteractiveTask.ps1 ran only elevated. So there -Verify ran in a
-    one-shot scheduled task at RunLevel LIMITED in session 1 - the level Outlook itself had
-    (integrity 0x2000 for both, read from their tokens). Register-InteractiveTask.ps1 has a
-    -RunLevel switch since: -RunLevel Limited against an Outlook started unelevated, its default
-    (Highest) against one the testbed started elevated.
-
-    WHAT IT DID NOT PROVE THERE. At that moment Windows Security Center reported the antivirus
-    product state 0x061100 - "signatures up to date" - while Defender itself (Get-MpComputerStatus)
-    reported its signatures 372 days old and DefenderSignaturesOutOfDate=True. That run proves the
-    nine values are in place and that the protected read works from a Limited caller; whether the
-    guard would have prompted without them at that moment was not measured. The control on
-    OutlookAI-Unindexed (0x061110 there) remains the only proof that the policy suppresses a prompt.
-
-    AND A 0x061100 READING DOES NOT MEAN THE GUARD IS QUIET - measured on OutlookAI-Indexed
-    2026-09-27, rebuilding from CP-08B-RESTORED-BEFORE-IDENTITY with these values ABSENT: WSC read
-    0x061100 when the guest resumed (its timestamp still 2026-09-24), yet about two minutes after
-    the next boot Add-IdentityAccount.ps1 -Phase CaptureStore raised the guard prompt ("A program is
-    trying to access email address information stored in Outlook") and its COM call blocked behind
-    it until the job's time limit ended the job - and WSC then read 0x061100 again, with a
-    timestamp 16 s AFTER that read began. So WSC's view on these guests changes after a boot,
-    a single reading says nothing about the next minute, and a guest without these values can
-    prompt at any time: apply them BEFORE anything reads a guarded member, the identity route of
-    Docs/live-tier-on-the-vm.md section 2.8b included. With them written, that CaptureStore then
-    passed, and Verify read both accounts' SmtpAddress with no prompt.
-
 .SYNOPSIS
-    Auto-approves Outlook's programmatic-access prompts (the Object Model Guard) on an OFFLINE TEST
-    GUEST, through the documented Outlook security Group Policy - and then PROVES it by reading
-    Account.SmtpAddress over COM, inside a time limit, with no prompt.
+    Makes Outlook on an offline test guest answer programs without its prompt "A program is trying to access email address
+    information stored in Outlook" (the Object Model Guard), through Outlook's security Group Policy. -Verify then shows
+    that a program can read Account.SmtpAddress without that prompt.
 
 .DESCRIPTION
-    RUN ON THE GUEST. Windows PowerShell 5.1 - no ternary, no `??`. -Verify runs in the
-    INTERACTIVE session AT OUTLOOK'S OWN INTEGRITY LEVEL, through
-    Testbed/guest/Register-InteractiveTask.ps1: its default (Highest) for an Outlook the testbed
-    started elevated, -RunLevel Limited for one started by Testbed/guest/Start-OutlookUnelevated.ps1
-    (the indexed guest) - see the second run above. NEVER
-    on the maintainer's workstation: the guard below refuses there, and on that machine the Object
-    Model Guard is doing its job.
+    Runs on a test guest, in Windows PowerShell 5.1. Never run it on a PC with real mail on it, where that prompt protects
+    the mail; it refuses there.
 
-    WHY THIS EXISTS - Q80, DECIDED BY THE MAINTAINER 2026-09-24: auto-approve Outlook's
-    programmatic-access prompt on the offline test guests ONLY. Outlook's Object Model Guard lets
-    an out-of-process COM caller read protected members (Account.SmtpAddress, MailItem.Body,
-    Recipients, PropertyAccessor, ...) without a prompt only while Windows Security Center reports
-    the antivirus "Good" [MS-DOC 1]. The guests have no network, so Defender's signatures are out
-    of date (372 days old on 2026-09-24: WSC productState 0x061110, 'signatures out of date'), and
-    every out-of-process caller - the MCP server the live tier drives, every corpus verb, every
-    testbed probe - gets "A program is trying to access email address information stored in
-    Outlook", Allow / Deny: a MODAL dialog that blocks the calling COM request until a human
-    answers. On an unattended guest that is a hang (Docs/live-tier-on-the-vm.md section 8 item 23).
-    CP-05 of OutlookAI-Unindexed carries one in its saved memory.
+    Why it is needed: a program outside Outlook may read guarded members (Account.SmtpAddress, MailItem.Body, Recipients,
+    PropertyAccessor and more) without a prompt only while Windows Security Center reports the antivirus as "Good" [1]. The
+    guests have no network, so Defender's signatures are out of date. Every program that reads such a member, the MCP
+    server included, then waits behind a modal Allow / Deny prompt that nobody on a guest answers. On a PC whose antivirus
+    is current there is no such prompt, so with these values a guest behaves as such a PC does.
 
-    THE MAINTAINER'S WORKSTATION HAS NO SUCH PROMPT, because its antivirus is current, and under
-    that condition Microsoft documents that cross-process callers run WITHOUT security warnings
-    [MS-DOC 1]. Approving every guarded category here is what makes a guest behave like that
-    machine - it does not make the guest more permissive than the machine the tier is compared with.
+    Write the values before anything on the guest reads a guarded member. That Security Center says "signatures up to date"
+    (productState 0x061100) does not show that they can wait: a guest said so, and about two minutes after its next start
+    the prompt came all the same.
 
-    ============================================================================================
-    WHAT IT WRITES, AND WHERE EVERY VALUE COMES FROM
-    ============================================================================================
+    What -Execute writes, in HKCU\Software\Policies\Microsoft\Office\16.0\Outlook\Security, all REG_DWORD:
 
-    Key HKCU\Software\Policies\Microsoft\Office\16.0\Outlook\Security, all REG_DWORD:
-
-      AdminSecurityMode                    3   "Use the security policy from the GPO settings"
-                                               [MS-DOC 2]. Microsoft's current baseline reference
-                                               says the Outlook Security Mode policy "must be
-                                               enabled and the Outlook Security Policy dropdown set
-                                               to 'Use Outlook Security Group Policy'" for ANY of
-                                               the dependent Outlook security policies to apply
-                                               [MS-DOC 3]. Without it, the eight values below are
-                                               read by nothing.
-      PromptOOMAddressInformationAccess    2   reading address information - Account.SmtpAddress,
-                                               the member measured to prompt on these guests
+      AdminSecurityMode                    3   "Use the security policy from the GPO settings" [2]. Without it Outlook
+                                               reads none of the values below [3].
+      PromptOOMAddressInformationAccess    2   reading address information, such as Account.SmtpAddress
       PromptOOMAddressBookAccess           2   accessing an address book
-      PromptOOMSend                        2   sending items - the product's own two-step `send`
+      PromptOOMSend                        2   sending items
       PromptOOMMeetingTaskRequestResponse  2   responding to meeting and task requests
       PromptOOMSaveAs                      2   the Save As command
       PromptOOMFormulaAccess               2   UserProperty.Formula
       PromptOOMAddressUserPropertyFind     2   address information through UserProperties.Find
-      PromptOOMCustomAction                2   Outlook object model custom actions
+      PromptOOMCustomAction                2   custom actions of the object model
 
-    For every PromptOOM* value Microsoft documents exactly three data: 0 = Automatically deny,
-    1 = Prompt user (the default), 2 = Automatically approve [MS-DOC 2]. KB 926512 is written for
-    Outlook 2007 under ...\12.0\...; the same value names are what the current policy templates
-    configure under the version key - 16.0 is Outlook 2016 through LTSC 2024, which these guests
-    run (16.0.17932). Every category Microsoft documents for the object model is set, because the
-    point is that NO prompt can appear, as on a machine whose antivirus is current. The three
-    Simple MAPI prompts are deliberately NOT set: KB 926512 says those settings "were not added to
-    the product", and nothing in this repository uses Simple MAPI.
+    For a PromptOOM* value Microsoft documents 0, automatically deny; 1, prompt the user (the default); and 2,
+    automatically approve [2]. These are all the categories it documents for the object model. The three Simple MAPI
+    prompts are left out: that page says they "were not added to the product", and nothing here uses Simple MAPI.
 
-    WHICH ROUTE, AND WHY THIS ONE. Microsoft documents two:
+    Why not the machine-wide setting ObjectModelGuard = 2 under HKLM\SOFTWARE\Microsoft\Office\16.0\Outlook\Security [4]:
+    that turns the guard off as a whole, where these values approve each category by name. Outlook's Trust Center page can
+    change it, and cannot change a policy. And a Click-to-Run Office, which the guests have, keeps a second copy of that
+    part of the registry; which of the two it reads for this was not tested. That these values hold for one user only
+    takes nothing away: a guest has one.
 
-      A. THIS ONE - the per-user Group Policy above [MS-DOC 2, 3].
-      B. The machine-wide Trust Center setting: HKLM\SOFTWARE\Microsoft\Office\16.0\Outlook\Security
-         ObjectModelGuard = 2, "Never warn me about suspicious activity (not recommended)"
-         [MS-DOC 4], which per [MS-DOC 1] means "the Object Model Guard will be disabled".
+    What -Verify does: reading the values back would show only that they were written, not that Outlook reads them. So it
+    attaches to the running Outlook from a child job and reads Account.SmtpAddress of every account, while it watches for
+    the prompt. It says one of:
 
-    A was chosen, for four reasons:
-      1. It APPROVES each guarded category by name; B switches the guard off altogether. A
-         is the smaller statement, and it is the one this decision asked for.
-      2. It is a policy: Outlook reads it from HKCU\Software\Policies, which Office's Click-to-Run
-         registry virtualisation does not redirect. B lives under HKLM\SOFTWARE\Microsoft\Office,
-         which on a Click-to-Run install (the guests' Office is one) has a virtualised twin under
-         ...\ClickToRun\REGISTRY\MACHINE, and Microsoft's page for B names only the plain and
-         Wow6432Node paths. Which copy a C2R Outlook reads for B was NOT tested here.
-      3. A policy outranks the Trust Center: with it set, the Programmatic Access page cannot
-         override it from the UI. B IS the Trust Center setting.
-      4. Nothing is lost by its being per-user: each guest has exactly one Windows account,
-         vmadmin, the autologon account Outlook runs as (Testbed/README.md section 2).
+      NO-PROMPT       Every account's address came back within -TimeoutSeconds, and no prompt came up. Exit 0.
+      PROMPTED        The prompt came up. It answers Deny, which grants nothing, so that the prompt does not stay. Exit 1.
+      TIMED-OUT       No prompt, and no address for one or more accounts within -TimeoutSeconds. It stops its own child
+                      job and never Outlook. Exit 1.
+      NOT-VERIFIABLE  It runs in session 0, Outlook is not running, a second Outlook stayed after the attach, or the
+                      profile has no account. Exit 2.
 
-    ============================================================================================
-    WHAT -Verify PROVES, AND WHAT IT DOES NOT
-    ============================================================================================
+    Run -Verify at the integrity level Outlook runs at, because an elevated caller cannot attach to an Outlook that is not
+    elevated. Register-InteractiveTask.ps1 does both: -RunLevel Limited for an Outlook started by
+    Start-OutlookUnelevated.ps1, and its default for one that was started elevated.
 
-    NOT a read-back of the registry - that proves a value was written, not that Outlook read it.
-    It attaches to the RUNNING Outlook from a child job and reads Account.SmtpAddress for every
-    account, while the parent watches this session's windows for a guard prompt:
+    -Verify reads no mail, writes nothing, and never starts or stops Outlook. Start Outlook first, on a profile with a mail
+    account.
 
-      NO-PROMPT       every account's SmtpAddress came back non-empty within -TimeoutSeconds and
-                      no guard prompt appeared. exit 0.
-      PROMPTED        a guard prompt appeared. -Verify ANSWERS IT 'DENY' - the answer that grants
-                      nothing - so it never leaves a hang behind, and FAILS. exit 1.
-      TIMED-OUT       no prompt seen and no answer within -TimeoutSeconds. The child job is stopped
-                      (it is this script's own process; Outlook is never touched). exit 1.
-      NOT-VERIFIABLE  session 0, Outlook not running, the attach left a SECOND Outlook running, or
-                      the running profile has no account to read. exit 2. (A TRANSIENT
-                      'OUTLOOK.EXE -Embedding' that COM launches, which hands the request to the
-                      running Outlook and exits within seconds, is expected when Outlook was started
-                      as a program rather than by COM - measured - and is reported, not refused.)
+    Keep OutlookMapiInterop.ps1, ScriptHelpers.ps1 and NativeWindows.cs beside this script on the guest.
 
-    The registry values are printed beside the verdict as context, never as the verdict.
-
-    It does not start or stop Outlook, ever: start it on the profile you mean (a profile with a
-    mail account - the tier profile) first. It reads no mail item and writes nothing.
-
-    ============================================================================================
-    SOURCES
-    ============================================================================================
-
-      [MS-DOC 1] "Security Behavior of the Outlook Object Model", Microsoft Learn (Office VBA),
-                 learn.microsoft.com/en-us/office/vba/outlook/how-to/security/security-behavior-of-the-outlook-object-model
-                 - cross-process callers run without warnings when WSC reports the antivirus
-                 "Good"; Group Policy and the Trust Center override that default.
-      [MS-DOC 2] "Information about e-mail security settings" (KB 926512), Microsoft Learn,
-                 learn.microsoft.com/en-us/microsoft-365-apps/outlook/email-security/email-security-settings
-                 - AdminSecurityMode 0..3 and every PromptOOM* value with 0/1/2.
-      [MS-DOC 3] "List of settings for the Microsoft 365 Apps for Enterprise security baseline in
-                 Intune", Microsoft Learn, section "Security > Security Form Settings",
-                 learn.microsoft.com/en-us/intune/device-security/security-baselines/ref-v2-office-settings
-                 - Outlook Security Mode must be 'Use Outlook Security Group Policy' for the
-                 dependent policies to apply.
-      [MS-DOC 4] "Program is trying to send an e-mail message on your behalf" (KB 3189806),
-                 Microsoft Learn,
-                 learn.microsoft.com/en-us/troubleshoot/outlook/security/a-program-is-trying-to-send-an-email-message-on-your-behalf
-                 - the machine-wide ObjectModelGuard alternative, not used.
-
-    THE GUARD. Two axes, both required: logged on as vmadmin (the shared Assert-TestbedGuest in
-    OutlookMapiInterop.ps1 - STAGE IT BESIDE THIS SCRIPT) AND a computer name starting 'OAI-'
-    (Testbed/host/New-AnswerFile.ps1 names every guest that way). It runs before anything else
-    except -SelfTest, which reads nothing and writes nothing.
+    Sources:
+      [1] Security Behavior of the Outlook Object Model:
+          https://learn.microsoft.com/en-us/office/vba/outlook/how-to/security/security-behavior-of-the-outlook-object-model
+      [2] Information about e-mail security settings (KB 926512):
+          https://learn.microsoft.com/en-us/microsoft-365-apps/outlook/email-security/email-security-settings
+      [3] List of settings for the Microsoft 365 Apps for Enterprise security baseline in Intune, "Security Form Settings":
+          https://learn.microsoft.com/en-us/intune/device-security/security-baselines/ref-v2-office-settings
+      [4] A program is trying to send an e-mail message on your behalf (KB 3189806):
+          https://learn.microsoft.com/en-us/troubleshoot/outlook/security/a-program-is-trying-to-send-an-email-message-on-your-behalf
 
 .PARAMETER Execute
-    Write the nine values. Refused while OUTLOOK.EXE runs: Outlook reads its security policy when
-    it starts, so the next start has to be one that happens after the write. With -Revert,
-    removes exactly those nine values instead.
+    Writes the nine values. Refused while OUTLOOK.EXE runs, because Outlook reads its security policy when it starts.
 
 .PARAMETER Revert
-    With -Execute: delete the nine values this script writes, and nothing else - not the key, not
-    any other value in it.
+    With -Execute: removes the nine values instead, and nothing else in that key.
 
 .PARAMETER Verify
-    The COM proof above. Session 1, Outlook running on a profile with a mail account.
+    Shows whether a program can read an address without the prompt. Runs on the desktop, with Outlook running on a profile
+    with a mail account.
 
 .PARAMETER TimeoutSeconds
-    How long -Verify waits for the reads. Loopback COM against a local PST answers in well under a
-    second; the default is generous so that a cold Outlook is not reported as a failure.
+    How long -Verify waits for the addresses. A running Outlook answers in well under a second; the default leaves room for
+    one that has only just started.
+
+.PARAMETER OfficeVersion
+    The Office version whose key is written. 16.0 is Outlook 2016 up to LTSC 2024.
 
 .PARAMETER SelfTest
-    The pure decisions against synthetic inputs, and this file's own syntax tree. No registry, no
-    COM, no guard. Runs anywhere, the host included.
+    Checks the decisions on made-up input, and this file itself. Needs no guest, no registry and no Outlook.
 
 .PARAMETER ExpectedUser
-    The account the guest guard accepts. The default is the guard; see OutlookMapiInterop.ps1.
+    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
 
 .PARAMETER ExpectedComputerNamePrefix
-    The computer-name prefix the second axis of the guard accepts.
+    What a test guest's computer name starts with. Any other computer is refused.
 
 .PARAMETER LogPath
-    This script's own log.
+    This script's log.
 
 .EXAMPLE
-    .\Set-OutlookProgrammaticAccess.ps1 -SelfTest
-    .\Set-OutlookProgrammaticAccess.ps1                  # the plan; reads and writes nothing
-    .\Set-OutlookProgrammaticAccess.ps1 -Execute         # Outlook closed
+    .\Set-OutlookProgrammaticAccess.ps1                  # says what it would write
+    .\Set-OutlookProgrammaticAccess.ps1 -Execute         # with Outlook closed
     .\Register-InteractiveTask.ps1 -Script "& 'C:\OutlookAI-Q5\Set-OutlookProgrammaticAccess.ps1' -Verify"
 #>
 [CmdletBinding()]
@@ -256,9 +123,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ---------------------------------------------------------------------------------------------
-# Everything this script writes, in one place. HKCU only, one key, nine REG_DWORD values.
-# ---------------------------------------------------------------------------------------------
+# Everything this script writes: nine values in one key of the user's own registry.
 $PolicySubKey = "Software\Policies\Microsoft\Office\$OfficeVersion\Outlook\Security"
 
 $PolicyValues = @(
@@ -273,7 +138,7 @@ $PolicyValues = @(
     @{ Name = 'PromptOOMCustomAction';               Data = 2; Why = 'object model custom actions - automatically approve' }
 )
 
-# The documented data for a PromptOOM* value [MS-DOC 2]. Anything else is not a setting.
+# What Microsoft documents for the data of a PromptOOM* value.
 $PromptMeaning = @{ 0 = 'Automatically deny'; 1 = 'Prompt user (the default)'; 2 = 'Automatically approve' }
 
 $VerdictOk        = 'NO-PROMPT'
@@ -281,9 +146,7 @@ $VerdictPrompted  = 'PROMPTED'
 $VerdictTimedOut  = 'TIMED-OUT'
 $VerdictNotHere   = 'NOT-VERIFIABLE'
 
-# =============================================================================================
-# PURE DECISIONS. Each decides from its arguments alone, so -SelfTest can drive it anywhere.
-# =============================================================================================
+# ---- Decisions, made from their arguments alone. The self-test checks them.
 
 # Problems with what was read back, one string each. $Observed maps a value name to
 # @{ Kind = <RegistryValueKind name, or $null when absent>; Data = <the data> }.
@@ -299,8 +162,7 @@ function Get-PolicyProblems {
     return ,$problems
 }
 
-# The verdict of -Verify, from what was observed. Order matters: a prompt is the finding even if
-# the reads later returned (Deny makes them fail, or a pending prompt was answered elsewhere).
+# The verdict of -Verify. A prompt comes first, also when the reads returned: it can have been answered meanwhile.
 function Get-VerifyVerdict {
     param(
         [int]    $SessionId,
@@ -323,26 +185,24 @@ function Get-VerifyVerdict {
     return $VerdictOk
 }
 
-# The OUTLOOK.EXE pids present after the reads that were not there before. MEASURED 2026-09-24 on
-# OutlookAI-Unindexed: attaching from a second process to an Outlook that was started as a program
-# (not by COM) makes COM launch a TRANSIENT 'OUTLOOK.EXE -Embedding', which hands the request to the
-# running instance and exits within seconds - so this is judged only after that has had time to go.
+# The OUTLOOK.EXE processes that are there after the reads and were not before. When a second process attaches to an
+# Outlook that was started as a program, COM starts an 'OUTLOOK.EXE -Embedding' that hands the request to the running one
+# and exits within seconds. So judge this only after that one has had time to go.
 function Get-LastingNewPids {
     param([int[]] $Before, [int[]] $After)
     return ,@($After | Where-Object { $Before -notcontains $_ } | Sort-Object)
 }
 
-# Is this the text of an Object Model Guard prompt? Its message always opens "A program is trying
-# to ..." (access email address information / send an e-mail message on your behalf / ...).
-# Ordinal StartsWith, never -like: a bracket in a -like pattern is a character class.
+# Whether a text is that of the Object Model Guard's prompt, which always starts with "A program is trying to". Not by
+# -like, where a bracket in the pattern stands for a set of characters.
 function Test-IsGuardPromptText {
     param([string] $Text)
     if (-not $Text) { return $false }
     return $Text.TrimStart().StartsWith('A program is trying to', [System.StringComparison]::Ordinal)
 }
 
-# WSC productState, decoded the community-documented way - context only, never a verdict. The low
-# byte is the signature state: 0x00 up to date, 0x10 out of date.
+# The antivirus' productState as Windows Security Center gives it, for the log only. Its low byte tells the state of the
+# signatures: 0x00 up to date, 0x10 out of date.
 function Format-WscState {
     param([int] $ProductState)
     $sig = 'unknown'
@@ -351,9 +211,7 @@ function Format-WscState {
     return ('0x{0:X6} ({1})' -f $ProductState, $sig)
 }
 
-# =============================================================================================
-# SELF-TEST. Pure: no registry, no COM, no guard, no process.
-# =============================================================================================
+# ---- The self-test. Uses no registry and no Outlook.
 function Invoke-SelfTest {
     Start-SelfTest
 
@@ -419,9 +277,8 @@ function Invoke-SelfTest {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$parseErrors)
     Assert-SelfTestEqual 'it parses' 0 @($parseErrors).Count
     $newItems = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-Item' }, $true))
-    # New-Item -Force on an EXISTING registry key deletes every value under it - that is how CP-05
-    # lost three first-run values (New-TierProfile.ps1 banner). This file creates the key with
-    # RegistryKey.CreateSubKey, which opens an existing key and never empties it.
+    # New-Item -Force on a registry key that exists deletes every value in it. RegistryKey.CreateSubKey, which this script
+    # uses, opens such a key and leaves its values.
     Assert-SelfTestEqual 'no New-Item anywhere (CreateSubKey never empties a key)' 0 $newItems.Count
     $bytes = [System.IO.File]::ReadAllBytes($PSCommandPath)
     Assert-SelfTestEqual 'pure ASCII (Windows PowerShell 5.1 reads a BOM-less file as ANSI)' 0 (@($bytes | Where-Object { $_ -gt 127 }).Count)
@@ -444,9 +301,8 @@ function Invoke-SelfTest {
     exit (Complete-SelfTest)
 }
 
-# The guard prompt's window walk, compiled once with the window calls Core declares, which are Core's
-# (NativeWindows.cs, Get-NativeWindowsSource; Q171 (c)). Before the self-test, which compiles it under the
-# shell it runs in.
+# Finds the guard's prompt among the windows of Outlook. Compiled once, together with Core's window calls
+# (NativeWindows.cs), which it uses. Stands before the self-test, which compiles it too.
 $script:GuardWinSource = @'
 using System;
 using System.Collections.Generic;
@@ -488,25 +344,19 @@ function Add-GuardWinType {
     if (-not ('OutlookAITestbed.GuardWin' -as [type])) { Add-Type -TypeDefinition ($script:GuardWinSource + "`n" + (Get-NativeWindowsSource)) }
 }
 
-# Say and Test-GuestIdentity are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1,
-# which travels with the guest scripts (Q154, Q166 (b), decision 215 (a)) and says why: before the
-# self-test, which holds Test-GuestIdentity too. Say appends to $LogPath when there is one.
+# Say, Test-GuestIdentity, Get-NativeWindowsSource and more. Loaded before the self-test, which uses them.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 if ($SelfTest) { Invoke-SelfTest }
 
-# =============================================================================================
-# THE GUARD, FIRST - before the plan is printed and before -Verify reads anything.
-# =============================================================================================
+# ---- The guard comes first, before -Verify reads anything.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 if (-not (Test-GuestIdentity -UserName $env:USERNAME -ComputerName $env:COMPUTERNAME -Users $ExpectedUser -Prefix $ExpectedComputerNamePrefix)) {
     throw "REFUSING TO RUN: the computer name '$env:COMPUTERNAME' does not start with '$ExpectedComputerNamePrefix'. The testbed guests are named OAI-* by Testbed/host/New-AnswerFile.ps1; this script disables Outlook's programmatic-access prompts and must never run anywhere else. If you named a guest differently, pass -ExpectedComputerNamePrefix. Do not widen the default."
 }
 
-# =============================================================================================
-# READING THE MACHINE
-# =============================================================================================
+# ---- Reading the machine.
 function Read-PolicyValues {
     $observed = @{}
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($PolicySubKey, $false)
@@ -540,8 +390,7 @@ function Get-WscSummary {
     catch { return "Windows Security Center could not be read: $($_.Exception.Message)" }
 }
 
-# Visible #32770 dialogs owned by OUTLOOK.EXE in THIS session that are guard prompts: handle, the
-# Deny button's handle and control id, and the message text.
+# The guard prompts of Outlook that are open in this session: handle, message text, and the Deny button's handle and id.
 function Find-GuardPrompt {
     Add-GuardWinType
     $pids = [uint32[]]@(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
@@ -549,10 +398,8 @@ function Find-GuardPrompt {
     return @([OutlookAITestbed.GuardWin]::Dialogs($pids) | Where-Object { Test-IsGuardPromptText $_.Text })
 }
 
-# Deny grants nothing. The dialog ignores a BM_CLICK while it is not the active window (measured on
-# CP-05's orphaned prompt, 2026-09-24), so this sends the WM_COMMAND its own Deny button would send
-# - measured to close the prompt twice the same day, on that orphaned prompt and in this script's
-# own control run.
+# Answers Deny, which grants nothing. The prompt ignores BM_CLICK while it is not the active window, so this sends the
+# WM_COMMAND that its own Deny button would send.
 function Deny-GuardPrompt {
     param($Prompt)
     if ($Prompt.Deny -eq [IntPtr]::Zero) { return $false }
@@ -562,9 +409,7 @@ function Deny-GuardPrompt {
     return (-not [OutlookAI.Core.AddIn.NativeWindows]::IsWindow($Prompt.Dialog))
 }
 
-# =============================================================================================
-# MODES
-# =============================================================================================
+# ---- What each switch does.
 function Show-Plan {
     Say 'PLAN. Dry run: nothing has been read or written.'
     Say "  key: HKCU\$PolicySubKey   (REG_DWORD values; the key is created only if it is missing, and never emptied)"
@@ -598,8 +443,7 @@ function Invoke-Execute {
         exit 0
     }
 
-    # CreateSubKey opens the key when it exists and creates it when it does not. It never empties
-    # an existing key - unlike New-Item -Force, which is how CP-05 lost three values.
+    # CreateSubKey creates the key, or opens the one that exists and leaves its values. New-Item -Force would delete them.
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($PolicySubKey)
     try {
         foreach ($v in $PolicyValues) {
@@ -649,8 +493,8 @@ function Invoke-Verify {
         exit 1
     }
 
-    # The COM reads run in a child job, so a call blocked on a prompt blocks the child and not this
-    # process, which keeps watching the session's windows.
+    # A child job reads, so a call that waits behind a prompt blocks the job and not this process, which looks for the
+    # prompt.
     $reader = {
         $ErrorActionPreference = 'Stop'
         $r = [ordered]@{ PidsAfterAttach = @(); Profile = ''; Accounts = @(); Error = '' }
@@ -664,7 +508,7 @@ function Invoke-Verify {
             for ($i = 1; $i -le $accounts.Count; $i++) {
                 $a = $accounts.Item($i); $held += $a
                 $t0 = [DateTime]::UtcNow
-                $smtp = [string]$a.SmtpAddress      # THE protected read - Object Model Guard, address information
+                $smtp = [string]$a.SmtpAddress      # the guarded read
                 $ms = [int]([DateTime]::UtcNow - $t0).TotalMilliseconds
                 $r.Accounts += [pscustomobject]@{ DisplayName = [string]$a.DisplayName; SmtpAddress = $smtp; Ms = $ms }
             }
@@ -701,8 +545,8 @@ function Invoke-Verify {
     Remove-Job -Job $job -Force
     $elapsed = ((Get-Date) - $started).TotalSeconds
 
-    # A transient OUTLOOK.EXE from the attach goes away within seconds (see Get-LastingNewPids).
-    # One that is still there after this wait is a second Outlook, and nothing it answered counts.
+    # The OUTLOOK.EXE that COM starts for the attach is gone within seconds (see Get-LastingNewPids). One that is still
+    # there after this wait is a second Outlook, and the answers may have come from that one.
     $lasting = @()
     $settle = (Get-Date).AddSeconds(30)
     do {

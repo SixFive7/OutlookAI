@@ -2,359 +2,118 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    2026-09-24 (Q69), ON `OutlookAI-Indexed`: WHY NO GUEST WAS EVER INDEXED - AND THE CRAWL SCOPE
-    IS NOW WRITTEN THROUGH ITS DOCUMENTED API, IN BOTH DIRECTIONS.
-    ============================================================================================
-
-    WHY NO GUEST WAS EVER INDEXED. Every Outlook the testbed started was ELEVATED, and an elevated
-    Outlook does not use Windows Search at all. The session-1 route,
-    Testbed/guest/Register-InteractiveTask.ps1, registered every task at RunLevel Highest (still its
-    default; -RunLevel Limited since the same day); every Outlook started through it - UI watches,
-    Build-Corpus.ps1, COM starts - inherited that token.
-    A NON-elevated Outlook registers itself within seconds. Measured on OAI-INDEXED from the same
-    clean checkpoint (CP-09: no mapi16 rule, no Outlook row), same profile, a graceful restart in
-    between, only the integrity level differing:
-
-                                          ELEVATED (RunLevel Highest)   NOT elevated (Limited)
-        mapi16://{SID}/ in the crawl      no rule in 8 min, UI up       root + user INCLUDE rule
-                                                                        within 8 s of the start
-        catalog                           0 Outlook rows                crawl at once; 19,874
-                                                                        notifications in 70 s
-        Store.IsInstantSearchEnabled      False                         True
-        mssprxy.dll in OUTLOOK.EXE        not loaded                    loaded
-        per-store marker, HKCU\...\Outlook\Search   never written       written
-
-    Ruled out by evidence: the Mapi16 protocol handler (registered as on the maintainer's
-    workstation; it crawls the moment a rule exists), Outlook's search settings, Group Policy and
-    Office policy (none), the event logs (no handler failure), the 25H2 key and "Default indexed
-    paths" (Q68). Full record: Docs/live-tier-on-the-vm.md section 8 item 22.
-
-    THE CRAWL SCOPE IS NOW WRITTEN THROUGH ITS DOCUMENTED API, IN BOTH DIRECTIONS
-    (SearchCrawlScope.cs, which must be staged beside this script). -Enable -Execute adds the root
-    and a user INCLUDE rule for mapi16://{SID}/ - value for value the rule a non-elevated Outlook
-    writes, and the maintainer's (WorkingSetRules Include=1 Suppress=0 Default=0 Policy=0
-    NoContent=0 Container=0; SearchRoots ProvidesNotifications=1 Container=0). -Execute adds a user
-    EXCLUDE rule and the policy. Both ask the service afterwards (IncludedInCrawlScopeEx) and throw
-    if it disagrees. Every IID and vtable slot comes from SearchAPI.h 10.0.26100.0, cited per line
-    in that file and pinned twice (T1/SearchCrawlScopeInteropTests; -SelfTest).
-    MEASURED ON OAI-INDEXED: from a clean CP-09 (NOT-IN-SCOPE, no rule, no row),
-    -Enable -Execute wrote policy 0, restarted WSearch, and the service answered included=True
-    reason=USER; the registry then held WorkingSetRules\20 and SearchRoots\3 with exactly the values
-    above - the same key numbers the self-registering Outlook had been given on the same checkpoint.
-
-    THE CRAWL, AND HOW TO KNOW IT HAS FINISHED. The rule alone crawls nothing: with the scope in, zero
-    Outlook rows for 4 minutes with Outlook closed and for 6 with it running ELEVATED
-    (IsInstantSearchEnabled still False). Started NOT elevated (Start-OutlookUnelevated.ps1), Outlook
-    queued ~19,800 item notifications in its first minute and the 20,000-item corpus was fully
-    crawled 7.6 to 9.6 minutes after its start, four runs (9.6, 8.6, 7.6, 8.8 min to the first
-    reading with nothing left), ~3,500 items a minute at the peak; the tier profile's two small stores took
-    under three more. "Finished" is three signals that fell due in the same minute: the catalog's
-    NumberOfItemsToIndex queues all 0, GetCatalogStatus back to IDLE (it runs INCREMENTAL_CRAWL ->
-    PROCESSING_NOTIFICATIONS -> IDLE), and the Outlook row count standing still (20,030 for the
-    corpus: its 20,000 items plus folders). INDEXED requires all three across two readings, and
-    -WaitMinutes waits for them - that is build step 8c.
-
-    THE EXCLUSION, FROM THE INDEXED CHECKPOINT - AND THE ORDER IS THE FINDING. Five ways, each from
-    CP-10-INDEXED (20,048 Outlook rows: the corpus 20,028, the identity store 4, the tier store 16),
-    Outlook closed; each then watched with Outlook closed and - all but R - with a NON-elevated
-    Outlook running, the one that registers itself:
-
-      U  the user EXCLUDE rule alone (AddUserScopeRule + SaveAll). The service reports the scope
-         out at once (USER), and after a minute or two THE INDEXER PURGES THE ROWS ITSELF - no
-         rebuild; the deletions go through its notification queue - 0 Outlook rows 4.2 min after
-         the rule.
-      R  the same rule, then a WSearch restart one second later: NOTHING PURGED - 20,048 rows
-         6.5 minutes on.
-      S  this script as it stood until then (policy 1 + rule + restart, in one go): nothing purged
-         either - 20,048 rows after 6 min closed, 5 min of the self-registering Outlook, and a
-         reboot. -Execute -RebuildCatalog then took them all out at once (ISearchCatalogManager::
-         Reset; 0 rows at the first reading) and the catalog re-crawled its other 431 items in
-         about 2 minutes.
-      P  PreventIndexingOutlook = 1 alone (+ restart): NOT a crawl-scope rule - the service still
-         reports the scope IN (USER) - and it purges nothing: 20,048 rows through 6 min closed,
-         5 min of Outlook, and a reboot.
-      N  THIS SCRIPT NOW (-Execute: the rule, the wait, then the policy and the restart): the purge
-         began 1.3 to 1.9 min after the rule (20,048 -> 16,115 -> 12,879 -> 9,375 -> 4,931 -> 888 ->
-         0, half a minute apart), 0 Outlook rows 4.5 min after it, then the policy and the restart,
-         and -Verify said UNINDEXED (reason USER). Still 0 after 3 min closed, 5 min of the
-         self-registering Outlook, and a reboot. (The notification queue still held 1,623 entries
-         when the rows reached 0; it drained after the restart - the queue survives one, the
-         pending purge does not.)
-
-    So the purge of a newly excluded scope is work the service holds and LOSES IN A RESTART, and
-    does not redo afterwards: R and S still held all 20,048 rows after a reboot. Hence the order in
-    -Execute, which -SelfTest pins. Whether the policy on its own would also stop the purge is not
-    established; R shows the restart alone does.
-
-    THE EXCLUSION HOLDS AGAINST OUTLOOK. In U, S and N a non-elevated Outlook - which registers an
-    INCLUDED scope within seconds (the A/B above) - ran 5 minutes on top of the exclusion and left
-    it excluded: no rule change, nothing queued, no row back, and its own IsInstantSearchEnabled
-    read False (as it did in P, where only the policy was set). And on a guest that was NEVER
-    indexed (CP-09: no rule, no row) the policy ALONE kept a non-elevated Outlook from registering:
-    6 minutes, no root or rule added, no row, no per-store marker in HKCU\...\Outlook\Search,
-    IsInstantSearchEnabled False, and the same after a reboot. So OutlookAI-Unindexed's recorded
-    state (policy only, never indexed) holds against either kind of Outlook as it stands; what the
-    policy cannot do is exclude, or purge, a scope that something else has included.
-    EnumerateScopeRules stops listing the mapi16 rule once it excludes, while IncludedInCrawlScopeEx
-    and WorkingSetRules\<n> Include=0 both show it - which is why -Verify judges by
-    IncludedInCrawlScopeEx and prints the registry beside it.
-
-    ============================================================================================
-    2026-09-24 (Q68), ON `OutlookAI-Indexed`: THE REGISTRY HALF WAS EXERCISED, AND IT CANNOT
-    WRITE. (HISTORY - its "why" is answered by the banner above.)
-    ============================================================================================
-
-    1. THE ADMINISTRATORS GROUP CANNOT WRITE THE CRAWL-SCOPE KEYS AT ALL. Their ACL, read on
-       OAI-INDEXED (Windows 11 25H2, 26200.8037), identical on SystemIndex, WorkingSetRules, a
-       WorkingSetRules\<n> rule, SearchRoots and DefaultRules:
-           BUILTIN\Administrators   ReadKey (+CreateLink)          <- no SetValue, no CreateSubKey
-           NT AUTHORITY\SYSTEM      SetValue, CreateSubKey, ReadKey
-           NT SERVICE\WSearch       FullControl
-           NT SERVICE\TrustedInstaller FullControl
-       The exact call this script used to make on a rule - New-ItemProperty -Name Include
-       -PropertyType DWord -Force - failed from an elevated administrator session with
-       "System.Security.SecurityException: Requested registry access is not allowed." So the old
-       registry layer could never have worked. THIS STILL HOLDS: the registry is read, never
-       written; -SelfTest pins that. What changed on Q69 is that the documented writer - the Crawl
-       Scope Manager API, which runs inside WSearch - is now reachable (SearchCrawlScope.cs), and
-       both directions go through it.
-
-    2. "THE INDEXED GUEST IS NOT INDEXED, AND NEVER WAS" - no mapi16 rule anywhere, "catalog
-       reachable=True anyRow=1 mapiRows=0 mailRows=0", nine days after its corpus was built; not
-       after 10 minutes of Outlook UI on the tier profile, 8 on the corpus profile, the
-       community-reported 25H2 key, or the "Default indexed paths" policy. Every one of those
-       Outlook starts was ELEVATED - see the Q69 banner, which is the explanation.
-
-    3. So the 2026-09-16 UNINDEXED below proves that OAI-UNINDEXED holds no Outlook row, not that
-       PreventIndexingOutlook excluded anything. -Verify prints that caveat under an UNINDEXED
-       verdict whenever the service reports no rule of any kind for this account's scope.
-
-    ============================================================================================
-    RUN 2026-09-16 ON `OutlookAI-Unindexed`, AND IT WORKED. VERDICT: UNINDEXED.  (HISTORY)
-    ============================================================================================
-
-    What it did, on OAI-UNINDEXED, 64-bit elevated over PowerShell Direct, with Outlook closed:
-    a dry run first; `-Execute -RebuildCatalog` (created the policy key, set
-    `PreventIndexingOutlook = 1`, requested a catalog rebuild, restarted WSearch - never disabled
-    it); `-Verify`: two readings 10 minutes apart, `catalog reachable=True anyRow=1 mapiRows=0
-    mailRows=0`, `VERDICT: UNINDEXED`, indexer running, `wSearchStartMode` `automatic`. It
-    reported `no mapi rule for this account under WorkingSetRules - nothing to change`: that guest
-    had never had Outlook in its crawl scope either (item 2 above), so the Group Policy layer did
-    all the work, against nothing. `Assert-OutlookClosed`, now the shared `Assert-OutlookNotRunning`,
-    was added after that run.
-
 .SYNOPSIS
-    Takes a testbed guest's Outlook OUT of the Windows Search index, or with -Enable puts it IN -
-    through the Crawl Scope Manager API and the documented Group Policy value - and then proves
-    the state by asking the CATALOG, not by reading back what was written.
+    Takes a test guest's Outlook out of the Windows Search index, or with -Enable puts it in, and then asks Windows Search
+    itself which of the two is true.
 
 .DESCRIPTION
-    RUN ON THE GUEST. Windows PowerShell 5.1 - no ternary, no `??`, no `-p` on mkdir. NEEDS
-    SearchCrawlScope.cs STAGED BESIDE IT (the interop; see -InteropPath).
-    NEVER run this on the maintainer's workstation. It refuses there; see THE GUARD below.
+    Runs on a test guest, in Windows PowerShell 5.1. Never run it on a PC with real mail: there it would empty Outlook's own
+    search. It refuses there.
 
-    WHY THIS EXISTS. Docs/live-tier-on-the-vm.md section 1.3. The testbed is two guests:
-    OutlookAI-Indexed carries Corpus A and must be INDEXED, OutlookAI-Unindexed carries Corpus B
-    and must be NOT INDEXED. Half the live tier wants a populated index; the other half wants a
-    store with NO INDEX FRONTIER, which is what drives the seven-day fallback window and the
-    sweep and frame measurements. Both guests are built from the same answer file, so until
-    something sets the index state on purpose, the two halves measure the same machine.
+    The testbed needs both kinds of guest: OutlookAI-Indexed, whose mail is in the index, and OutlookAI-Unindexed, whose
+    mail is not. Both are built from the same answer file, and this script makes the difference.
 
-    WHAT "UNINDEXED" HAS TO MEAN HERE, AND WHAT IT MUST NOT MEAN. The product distinguishes
-    "the index answered and holds nothing for this store" from "the index could not be reached",
-    and they are different code paths with different payloads:
+    "Not indexed" means that Windows Search answers and has no row for the mailbox. It does not mean that Windows Search
+    cannot be reached, which gives OutlookAI other answers: outlook_health then says index.provider = "unavailable: ..."
+    and leaves index.perStore out. So this script never stops or disables the Windows Search service for good, and nothing
+    else on these guests may: the crawl scope is set and read inside that service, and a live test checks that it starts
+    automatically.
 
-      * NO ROWS FOR THE STORE is the wanted state. The scoped frontier probe RUNS and returns
-        nothing, so MailService opens EmptyIndexSweepWindow (7 days), and every search over the
-        store is refused with reason notInTheIndex or leftOutOfWindowsSearch while it holds mail
-        (question 260). outlook_health reports index.perStore[] with a row for that
-        store carrying inLocalIndex:false and no newestIndexedUtc.
+    What it needs:
+      * The user whose Outlook is meant: the rule is per Windows user (mapi16://{SID}/). A session over PowerShell Direct
+        as vmadmin is that user.
+      * A 64-bit PowerShell, because the index's OLE DB provider needs one.
+      * For -Execute: an elevated session, and Outlook closed (Testbed/host/Restart-Guest.ps1).
+      * SearchCrawlScope.cs and ScriptHelpers.ps1 beside it.
 
-      * INDEX UNREACHABLE is a DIFFERENT machine. outlook_health sets
-        index.provider = "unavailable: <exception>" and index.perStore stays NULL - and because
-        the server serialises with JsonIgnoreCondition.WhenWritingNull, the per-store block is
-        ABSENT FROM THE PAYLOAD ENTIRELY: the reading a check of the index state needs is the
-        one thing that state removes.
+    What -Execute does to take Outlook out, in this order:
+      1. Adds a user rule that excludes mapi16://{SID}/ from the crawl scope, through Windows' documented Crawl Scope
+         Manager API. The API is the only way in: an administrator may only read those registry keys. It asks the service
+         afterwards, and throws when that does not say "excluded".
+      2. Waits until the indexer has removed the Outlook rows it already has, for at most -PurgeMinutes. The indexer begins
+         that by itself a minute or two after the rule, and 20,000 rows were gone in under 5 minutes. It has to come before
+         the next steps: a restart of the service ends the removal for good, and the rows then stay, also after a reboot.
+      3. Sets the policy "Prevent indexing Microsoft Office Outlook" (PreventIndexingOutlook = 1 under
+         HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search). The policy is no crawl-scope rule: by itself it removes
+         no row and leaves the service saying "included". But Outlook reads it, turns its own instant search off, and does
+         not add itself to a crawl scope it is not in yet. So it comes beside the rule.
+      4. Restarts the service, so that it starts with the policy in place.
+    With -RebuildCatalog the whole catalog is thrown away afterwards, and step 2 is skipped.
 
-    SO THIS SCRIPT NEVER DISABLES THE WINDOWS SEARCH SERVICE, and neither should anything else
-    on these guests: (1) the crawl scope manager - the thing that both SETS and READS BACK the
-    scope - lives inside WSearch (CLSID_CSearchManager's AppID names LocalService = WSearch) and
-    is unreachable when it is stopped; (2) MailService's search path does not wrap
-    its index calls in a catch, and no test covers a throwing index client; (3)
-    T3/Phase7LiveMcpToolShapeTests.Health_OverStdio_OnThisMachine_HasOutlookVersionAndTuning
-    asserts index.wSearchStartMode == "automatic" and does not filter out on an unindexed guest.
+    What -Enable -Execute does: the policy to 0, a restart of the service, and a rule that includes mapi16://{SID}/, with a
+    search root for it when the service has none.
 
-    WHAT IT WRITES, in both directions, and how well attested each part is:
+    The rule alone indexes nothing. The crawl needs Outlook running and not elevated (Start-OutlookUnelevated.ps1): an
+    elevated Outlook does not use Windows Search. 20,000 mails take about 8 to 10 minutes from Outlook's start.
 
-      1. THE CRAWL SCOPE, THROUGH ITS API (DOC). ISearchManager -> ISearchCatalogManager ->
-         ISearchCrawlScopeManager: AddUserScopeRule for mapi16://{SID}/ - INCLUDE with -Enable,
-         EXCLUDE without - and SaveAll; when including, AddRoot for the same URL first if the
-         service has no root for it. That is what the Indexing Options dialog calls, it runs
-         inside the service (so the ReadKey-only ACL on the registry keys does not apply), and
-         the shape it leaves is the shape a non-elevated Outlook leaves when it registers itself
-         (measured, see the banner). The service is asked afterwards, with IncludedInCrawlScopeEx,
-         and the script THROWS if it does not now say what was asked.
-         EXCLUDING, THE RULE COMES FIRST AND IS LEFT ALONE UNTIL THE INDEXER HAS PURGED THE ROWS
-         CRAWLED BEFORE IT (MEASURED - banner, "THE EXCLUSION"): -Execute waits for that, up to
-         -PurgeMinutes, before it touches anything else.
-      2. THE POLICY (DOC): HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search\
-         PreventIndexingOutlook - 1 to exclude, 0 with -Enable. The Group Policy "Prevent
-         indexing Microsoft Office Outlook" from Search.admx; Microsoft Support prescribes this
-         exact registry edit. Machine-wide (HKLM, class="Machine"), and Outlook itself reads it.
-         MEASURED 2026-09-24: IT IS NOT A CRAWL-SCOPE RULE. With the policy alone the service still
-         reports the scope IN (reason USER, not GROUPPOLICY) and purges nothing; what it does do is
-         turn Outlook's own Store.IsInstantSearchEnabled off. So the user rule is what excludes,
-         and the policy is a second layer on Outlook's side - which is why it is written alongside
-         the rule, never instead of it.
-      3. A SERVICE RESTART, after the policy, and never while a purge is pending: a restart one
-         second after the exclude rule lost the purge - every row still there after a reboot (banner). The rule itself needs no
-         restart - the service answers "excluded" at once and purges on its own. The restart is
-         there so the service starts with the policy in place; whether the service acts on the
-         policy at all is not established. RESTART, never disable.
-      4. With -RebuildCatalog: ISearchCatalogManager::Reset (DOC) - the documented rebuild.
+    Then it verifies, as -Verify alone does. It asks the service what it says of the scope, looks in the catalog for any row
+    at all, for an Outlook row and for a mail, and counts the Outlook rows of each store. It does that twice, -SettleMinutes
+    apart, because one reading cannot tell "not indexed" from "not indexed yet". The verdicts:
 
-    WHAT -Verify ACTUALLY PROVES, AND WHY IT IS NOT A REGISTRY READ-BACK. Registry values prove
-    that something was written, not that the service acts on them. So -Verify asks three things:
+      INDEXED        In scope, the same number of Outlook rows twice and at least -MinimumOutlookRows, nothing left in the
+                     catalog's queues, and the catalog idle.
+      UNINDEXED      Twice no Outlook row and no mail, and a rule or the policy keeps Outlook out.
+      SETTLING       No answer yet: the readings differ, the crawl goes on, there are too few rows, or there are rows under
+                     an exclusion. Wait and run -Verify again.
+      NOT-IN-SCOPE   No Outlook row, and nothing keeps Outlook out, but no rule brings it in either. Waiting does not change
+                     that. On the indexed guest, run -Enable -Execute.
+      NO-INDEXER     Windows Search does not run, or did not answer one of the questions. That is a failure, though it looks
+                     like "no rows".
 
-      * THE SERVICE'S VIEW OF THE SCOPE - IncludedInCrawlScopeEx for mapi16://{SID}/ (included,
-        and why: USER, DEFAULT, GROUPPOLICY or UNKNOWNSCOPE), every mapi rule and root the
-        service holds, and the catalog's own counters: its status (IDLE, crawling, ...) and
-        NumberOfItemsToIndex, the "items remaining" Indexing Options shows;
-      * THE CATALOG, through the same OLE DB provider and statements the shipped server uses
-        (OutlookAI.Core/IndexSearch/WsSqlBuilder.cs): a CONTROL probe ("any row at all" - which
-        separates "no Outlook rows" from "no catalog"), a MAPI probe (a row under
-        mapi16://{SID}/), and a MAIL probe (System.Kind='email', no scope - the safety net under
-        the MAPI probe, whose predicate is a URL built at runtime);
-      * HOW MANY Outlook rows it holds, PER STORE - every row under the scope, counted and
-        grouped by the store segment of its URL.
+    Exit codes: with -Execute, 0 when the verdict is the one it was asked for or SETTLING, because the service has confirmed
+    the change by then; with -Verify, 0 for INDEXED or UNINDEXED only. Else 1, also when the rows were not gone within
+    -PurgeMinutes: it then leaves the policy and the service alone, so that the removal can go on, and can be run again.
 
-    All of it TWICE, -SettleMinutes apart, because one reading cannot tell "not indexed" from
-    "not indexed yet". Five verdicts, and the three that are not answers are named as loudly as
-    the two that are:
-
-      INDEXED        in scope, Outlook rows on both readings, the same count on both, at least
-                     -MinimumOutlookRows of them, nothing left in the catalog's queues and the
-                     catalog IDLE - the three signals that fell due in the same minute when the
-                     20,000-item corpus finished crawling (measured 2026-09-24).
-      UNINDEXED      no Outlook row and no mail row on both readings, and something EXCLUDES
-                     Outlook - the policy, or a user rule the service reports. With no rule of any
-                     kind it is printed with a caveat: only the policy is excluding, and the policy
-                     is not a crawl-scope rule (banner).
-      SETTLING       the readings disagree, the count is still moving, the catalog still has items
-                     queued, fewer rows than -MinimumOutlookRows, rows present under an exclusion
-                     (the purge question - see the banner), or in scope with nothing crawled yet.
-                     NOT an answer - wait and re-run.
-      NOT-IN-SCOPE   no Outlook row, nothing excluding Outlook, and the service reports this
-                     account's scope as outside the crawl (no rule). Waiting will not change it.
-                     A FAILURE on the indexed guest: run -Enable -Execute.
-      NO-INDEXER     any probe, the counters or the scope view failed to reach the service, or
-                     the service is not running. The state that LOOKS like success and is not.
-
-    IDEMPOTENT. Run it twice and the second run writes the same rule and policy again and still
-    runs the full verification. -Enable is the inverse, so a checkpoint can be re-taken either way.
-
-    WHAT IT NEVER DOES. It never starts Outlook, never creates an Outlook COM object, never
-    touches MAPI, never reads or writes an Outlook profile key, and never touches a mail item. It
-    never stops or disables the Windows Search service. It never WRITES a crawl-scope registry key
-    (an administrator cannot, and the API is the supported writer); it reads them for comparison.
-    Its only writes are the one policy value and the crawl scope rule through the API - plus,
-    with -RebuildCatalog, a catalog reset through the API.
-
-    THE GUARD, AND IT HAS TWO AXES ON PURPOSE. The account, because the guests autologon as
-    vmadmin and no other machine in this project does; and the computer name, because the damage
-    this script can do to a real machine - silently emptying its mail search, or indexing mail
-    somebody excluded on purpose - is not visible for weeks. Both must pass; the only way past
-    either is to name the value you mean. Restated here rather than dot-sourced from
-    OutlookMapiInterop.ps1, so this script depends on nothing but its own interop.
-
-    STARTING STATE IT EXPECTS.
-      * A guest where Windows is installed and you are logged on as -ExpectedUser. The rule is
-        per Windows account (mapi16://{SID}/, the SID of the account running this), so run it
-        AS the account whose Outlook is meant - PowerShell Direct as vmadmin is that account.
-      * ELEVATED for -Execute (the policy key is HKLM and a service is restarted). -Verify does
-        not need it.
-      * A 64-BIT PowerShell. The Search.CollatorDSO provider needs an x64 host, so a 32-bit
-        session would report NO-INDEXER on a healthy machine.
-      * OUTLOOK CLOSED for -Execute. Microsoft documents that the PST provider is "very sensitive
-        to the indexing state changing while the PST is open"; close it GRACEFULLY
-        (Testbed/host/Restart-Guest.ps1), never taskkill it. -Verify does not need it closed -
-        and the crawl needs Outlook RUNNING, NOT ELEVATED (see the banner).
+    It can be run again at any time, and undone with the other direction. It never starts Outlook, never uses Outlook or
+    MAPI, and touches no profile and no mail.
 
 .PARAMETER ExpectedUser
-    Accounts this script is allowed to run as. The guests autologon as vmadmin.
+    The users a test guest may be logged on as. Anybody else is refused.
 
 .PARAMETER ExpectedComputerNamePrefix
-    Computer-name prefix this script is allowed to run on. Testbed/host/New-AnswerFile.ps1
-    derives a guest's name by replacing 'OutlookAI-' with 'OAI-'. Do not widen it to an empty
-    string.
+    What a test guest's computer name starts with. Any other computer is refused.
 
 .PARAMETER Execute
-    Write. Without it, prints what it would do and changes nothing.
+    Writes. Without it, and without -Verify, the script only says what it would do.
 
 .PARAMETER Enable
-    The inverse: put Outlook IN the index - policy 0, and an INCLUDE user rule (plus a root) for
-    mapi16://{SID}/. Needs -Execute to write. The verification that follows will usually say
-    SETTLING: including a scope lets the gatherer start, and 20,000 items are not crawled in the
-    time this script waits - the crawl also needs Outlook running NOT elevated (banner). Re-run
-    -Verify until it says INDEXED. EXIT CODES: -Enable -Execute and -Execute exit 0 when the
-    verification that follows says SETTLING or the verdict they were aiming at, because the write
-    itself has already been proved by asking the service (a disagreement throws); -Verify on its
-    own exits 0 only on INDEXED or UNINDEXED - SETTLING is not an answer.
+    With -Execute: puts Outlook in the index instead of out of it. The verdict is usually SETTLING, because the crawl takes
+    longer than the script waits; run -Verify again until it says INDEXED.
 
 .PARAMETER Verify
-    Probe the service and the catalog and report the actual state. Safe at any time; writes
-    nothing; needs no elevation.
+    Only says what the state is. Writes nothing and needs no elevation.
 
 .PARAMETER RebuildCatalog
-    With -Execute: after the rule, the policy and the restart, ISearchCatalogManager::Reset -
-    throw the whole catalog away and re-crawl what the scope now includes. Excluding, it replaces
-    the wait for the indexer's own purge (-PurgeMinutes). The way out when rows outlived an
-    exclusion that was written in the wrong order (the banner: the pre-Q69 order left all 20,048).
+    With -Execute: throws the whole catalog away at the end, and Windows indexes again what is in scope
+    (ISearchCatalogManager::Reset). Use it when rows are left after an exclusion.
 
 .PARAMETER PurgeMinutes
-    Excluding only: how long to wait, after the rule and before the policy and the restart, for
-    the indexer to purge the Outlook rows it crawled before the exclusion. No row, no wait. If rows
-    remain when it runs out, the script STOPS there - policy not written, service not restarted -
-    and exits 1; re-run -Execute later, or -Execute -RebuildCatalog.
+    How long to wait for the indexer to remove the rows it has, before the policy and the restart.
 
 .PARAMETER SettleMinutes
-    Minutes between the two verification readings. -SettleMinutes 0 takes one reading and gives up
-    the only thing that tells "not indexed" from "not indexed yet". Use it to look, never to
-    conclude.
+    The minutes between two readings. 0 reads twice at once, which cannot tell "not indexed" from "not indexed yet".
 
 .PARAMETER WaitMinutes
-    Keep verifying, one reading every -SettleMinutes, for up to this long while the verdict is
-    SETTLING - so one call waits out a crawl and says when it FINISHED (the elapsed time is
-    printed). 0, the default, takes exactly two readings. The build step (Testbed/README.md
-    section 1, 8c) uses it.
+    How long to go on reading, every -SettleMinutes, while the verdict is SETTLING. So one call waits for a crawl and says
+    when it was done. 0 takes two readings.
 
 .PARAMETER MinimumOutlookRows
-    INDEXED also requires at least this many rows under mapi16://{SID}/. The runbook's build step
-    passes the corpus size, so "indexed" means "the corpus is in the index", not "one row is".
+    How many Outlook rows INDEXED needs. Pass the number of mails the guest has, so that one indexed mail is not enough.
 
 .PARAMETER InteropPath
-    Where SearchCrawlScope.cs is. Defaults to beside this script.
+    Where SearchCrawlScope.cs is. Without it, beside this script.
 
 .PARAMETER LogPath
-    Transcript file. Everything printed also lands here.
+    The log. Everything the script prints goes there too.
 
 .PARAMETER SelfTest
-    Pure: no registry value is read, no catalog opened, no service called. Drives the verdict
-    table through synthetic readings; asserts that this file contains no write to the crawl scope
-    manager's registry keys; and compiles SearchCrawlScope.cs with THIS PowerShell's compiler and
-    checks every interface's IID and every method's vtable slot against the header citations in
-    that file (with Marshal.GetComSlotForMethodInfo where the runtime has it - Windows PowerShell
-    5.1 does). Exit 0 only if every case passes.
+    Checks the verdicts on made-up readings, this file's own text, and SearchCrawlScope.cs compiled by this PowerShell. Reads
+    no registry and asks no service.
 
 .EXAMPLE
-    .\Set-OutlookIndexingDisabled.ps1
-    .\Set-OutlookIndexingDisabled.ps1 -Enable -Execute
-    .\Set-OutlookIndexingDisabled.ps1 -Verify -MinimumOutlookRows 20000
-    .\Set-OutlookIndexingDisabled.ps1 -Verify -SettleMinutes 1 -WaitMinutes 30 -MinimumOutlookRows 20000
     .\Set-OutlookIndexingDisabled.ps1 -Execute
-    .\Set-OutlookIndexingDisabled.ps1 -Execute -RebuildCatalog
-    .\Set-OutlookIndexingDisabled.ps1 -SelfTest
+    .\Set-OutlookIndexingDisabled.ps1 -Enable -Execute
+    .\Set-OutlookIndexingDisabled.ps1 -Verify -SettleMinutes 1 -WaitMinutes 30 -MinimumOutlookRows 20000
 #>
 [CmdletBinding()]
 param(
@@ -375,62 +134,42 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Resolved here rather than as a parameter default: Windows PowerShell 5.1 run with -File leaves
-# $PSScriptRoot empty while it evaluates parameter defaults.
+# Not as the parameter's default: Windows PowerShell 5.1 with -File leaves $PSScriptRoot empty while it works those out.
 if (-not $InteropPath) { $InteropPath = Join-Path $PSScriptRoot 'SearchCrawlScope.cs' }
 
-# ---------------------------------------------------------------------------------------------
-# Everything this script names, in one place, so the blast radius is readable without reading
-# the code. EVIDENCE is the honest label on each: DOC means Microsoft documents this value;
-# MEASURED means it was read off a real machine; INFERRED means neither.
-# ---------------------------------------------------------------------------------------------
+# The registry this script reads and writes. It writes the policy only.
 $SearchPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'
-$SearchPolicyName = 'PreventIndexingOutlook'   # EVIDENCE: DOC (Search.admx). Absent by default.
+$SearchPolicyName = 'PreventIndexingOutlook'   # documented in Search.admx
 
 $CsmRoot = 'HKLM:\SOFTWARE\Microsoft\Windows Search\CrawlScopeManager\Windows\SystemIndex'
-$WorkingSetRules = Join-Path $CsmRoot 'WorkingSetRules'   # EVIDENCE: MEASURED. Read, never written.
-$SearchRoots = Join-Path $CsmRoot 'SearchRoots'           # EVIDENCE: MEASURED. Read, never written.
+$WorkingSetRules = Join-Path $CsmRoot 'WorkingSetRules'
+$SearchRoots = Join-Path $CsmRoot 'SearchRoots'
 
 $WSearchServiceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\WSearch'
 
-# The follow flags on the rule. Outlook's OWN rule - registered by a non-elevated Outlook on
-# OAI-INDEXED, 2026-09-24 - carries Suppress=0 in the registry, as does the maintainer's; the rule
-# written here passes 0. (The API cannot report follow flags: Microsoft documents
-# ISearchScopeRule::get_FollowFlags as "Not supported", and it returns E_NOTIMPL here.)
+# The follow flags of the rule. Outlook's own rule has 0 too, by the registry; the API cannot read them back
+# (ISearchScopeRule::get_FollowFlags is documented as not supported).
 $MapiRuleFollowFlags = 0
 
-# The connection string the shipped server uses, character for character
-# (OutlookAI.Core/IndexSearch/IndexClients.cs, OleDbIndexClient.ConnectionString).
+# The connection string of the mail server (OutlookAI.Core/IndexSearch/IndexClients.cs, OleDbIndexClient.ConnectionString).
 $CollatorConnectionString = "Provider=Search.CollatorDSO;Extended Properties='Application=Windows';"
 
-# How long the row COUNT (Measure-MapiRows) may run, in seconds. It reads every Outlook row in the
-# catalog, and ADO's default command timeout of 30 s ends it with QUERY_E_TIMEDOUT (0x80041607) once
-# the catalog is large enough: MEASURED on OAI-INDEXED 2026-10-03, with the 160,000-item corpus in,
-# both readings of 180,989 rows failed at exactly 30 s on an IDLE catalog with nothing queued - and
-# a probe that fails is NO-INDEXER, so the verdict called a healthy index absent. Two hours earlier
-# 74,444 rows took 26 s. The product's own ceiling (OleDbIndexClient.DefaultCommandTimeoutSeconds,
-# 60 s) is for one search; this is a census of the whole catalog, so it gets room for a production
-# profile several times this size. The TOP 1 probes keep the default.
+# How long counting the Outlook rows may take, in seconds. It reads every row, and ADO's default of 30 s ends it with
+# QUERY_E_TIMEDOUT (0x80041607) on a large index: 74,444 rows took 26 s, and 180,989 rows more than 30. A count that fails
+# gives the verdict NO-INDEXER for a healthy index. The probes for one row keep the default.
 $CountCommandTimeoutSeconds = 900
 
-# The statements, matching OutlookAI.Core/IndexSearch/WsSqlBuilder.cs.
+# As the mail server asks it (OutlookAI.Core/IndexSearch/WsSqlBuilder.cs).
 $ProbeControlSql = 'SELECT TOP 1 System.ItemUrl FROM SystemIndex'
 $ProbeMailSql = "SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE System.Kind='email'"
 
 $ClusionReasonNames = @{ 0 = 'UNKNOWNSCOPE'; 1 = 'DEFAULT'; 2 = 'USER'; 3 = 'GROUPPOLICY' }   # SearchAPI.h:2697-2702
 $CatalogStatusNames = @{ 0 = 'IDLE'; 1 = 'PAUSED'; 2 = 'RECOVERING'; 3 = 'FULL_CRAWL'; 4 = 'INCREMENTAL_CRAWL'; 5 = 'PROCESSING_NOTIFICATIONS'; 6 = 'SHUTTING_DOWN' }   # SearchAPI.h:3720-3729
 
-# Say is one of the helpers the scripts share, dot-sourced from ScriptHelpers.ps1, which travels with the
-# guest scripts (Q154, Q166 (b), decision 215 (a)) and says why. It appends to $LogPath when there is one.
+# Say, the guards and the self-test's assertions. Say also writes to $LogPath.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
-# ---------------------------------------------------------------------------------------------
-# THE GUARD. FIRST CALL IN EVERY PATH THAT WRITES - and in -Verify too, because a verification
-# run opens a catalog connection and reads a mailbox-shaped URL list, and neither belongs on the
-# maintainer's machine either.
-# ---------------------------------------------------------------------------------------------
-# The guest guard is Assert-TestbedGuestIdentity, one of the helpers the scripts share (Q154, S7c),
-# dot-sourced from ScriptHelpers.ps1: this is what it says this script would have done elsewhere.
+# What the guards say when they refuse. They also hold for -Verify, which reads a list of mails out of the index.
 $GuestGuardWhy = @"
 This script changes whether Outlook is in the Windows Search index. On a machine with real mail
 on it that silently empties mail search - for every account, in Outlook's own search box as well
@@ -447,8 +186,6 @@ else, say so:
 Do not 'fix' this by widening either default. The defaults are the guard.
 "@
 
-# What this script gives the guards the scripts share from ScriptHelpers.ps1 (Q154, P05) as its
-# reasons: Assert-Bitness, Assert-Elevated and Assert-OutlookNotRunning.
 $BitnessWhy = @"
 The Search.CollatorDSO provider needs an x64 host (Docs/live-tier-on-the-vm.md section 2.3), so
 every catalog probe below would fail and this script would report NO-INDEXER on a machine whose
@@ -461,12 +198,9 @@ somewhere in the middle, having written some things and not others, which is the
 worse than not running at all.
 "@
 
-# EVIDENCE: MS-DOC, verbatim, from the MAPI dev article on wrapped PSTs and indexing:
-# "The PST provider is very sensitive to the indexing state changing while the PST is
-# open. If the state changes, the PST may end up kicking off an installer to repair
-# Outlook." https://learn.microsoft.com/en-us/archive/blogs/stephen_griffin/wrapped-pst-and-indexing
-# This script changes exactly that state and restarts WSearch, so it refuses while Outlook
-# runs - and says WHICH process, leaving the closing to the caller: never taskkill it.
+# Microsoft says: "The PST provider is very sensitive to the indexing state changing while the PST is open. If the state
+# changes, the PST may end up kicking off an installer to repair Outlook."
+# https://learn.microsoft.com/en-us/archive/blogs/stephen_griffin/wrapped-pst-and-indexing
 $OutlookRunningWhy = @"
 Microsoft documents that the PST provider is "very sensitive to the indexing state changing
 while the PST is open", and that if the state changes "the PST may end up kicking off an
@@ -481,15 +215,12 @@ function Get-CurrentUserSid {
     return ([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value
 }
 
-# The scope URL: one per Windows account, SID in braces, trailing slash - MEASURED on the
-# maintainer's workstation and written in exactly this form by Outlook itself on OAI-INDEXED.
+# The scope of this user's Outlook, in the form Outlook itself writes it: the SID in braces, and a slash at the end.
 function Get-MapiScopeUrl {
     return 'mapi16://{' + (Get-CurrentUserSid) + '}/'
 }
 
-# ---------------------------------------------------------------------------------------------
-# The crawl scope, through its documented API (Testbed/guest/SearchCrawlScope.cs).
-# ---------------------------------------------------------------------------------------------
+# ---- The crawl scope, through its documented API (SearchCrawlScope.cs).
 function Import-CrawlScopeInterop {
     if ('OutlookAI.Testbed.SearchScope.CrawlScope' -as [type]) { return }
     if (-not (Test-Path -LiteralPath $InteropPath)) {
@@ -502,15 +233,14 @@ writes the crawl scope through it. Copy both files:
     Testbed/host/Copy-ToGuest.ps1 -VMName <guest> -Path Testbed/guest/Set-OutlookIndexingDisabled.ps1,Testbed/guest/SearchCrawlScope.cs -Destination C:\OutlookAI-Q5\
 "@
     }
-    # Windows PowerShell 5.1's compiler rejects '#nullable' even inside an inactive #if (measured
-    # 2026-09-24), and the test project needs the directive; so it is stripped here and only here.
+    # Windows PowerShell 5.1's compiler does not take '#nullable', not even inside an inactive #if, and the test project
+    # needs that line. So it is taken out here.
     $source = [IO.File]::ReadAllText($InteropPath) -replace '(?m)^#nullable.*$', ''
     Add-Type -TypeDefinition $source
 }
 
-# What the SERVICE says about this account's Outlook scope - policy, user and default rules all
-# applied - plus every mapi rule and root it holds. Never throws: an unreachable service is a
-# reading (Reached = $false), and the verdict turns it into NO-INDEXER.
+# What the service says of this user's Outlook scope, with the policy and all rules applied, and every rule and root for
+# mapi it has. Does not throw: a service that cannot be reached is a reading too (Reached = $false).
 function Get-ScopeView {
     $url = Get-MapiScopeUrl
     try {
@@ -528,9 +258,7 @@ function Get-ScopeView {
 }
 
 function Get-CatalogCounters {
-    # Three attempts, 5 s apart: measured 2026-09-24, NumberOfItems failed with 0xC004365A for a
-    # read taken seconds after a guest restart, while WSearch was still starting. A service that is
-    # still not answering after that is reported as unreachable - NO-INDEXER, never a guess.
+    # Three attempts: in the first seconds after a restart of the guest the service fails this with 0xC004365A.
     $lastError = 'not attempted'
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {
@@ -552,10 +280,7 @@ function Get-CatalogCounters {
     }
     return [pscustomobject]@{ Reached = $false; Status = -1; StatusName = 'unreadable'; PausedReason = -1; NumberOfItems = -1; Queued = -1; Incremental = -1; Notifications = -1; HighPriority = -1; IndexerVersion = ''; Error = $lastError }
 }
-# THE WRITE. One user rule for mapi16://{SID}/ through AddUserScopeRule + SaveAll, and - when
-# including - the search root it needs (AddRoot with ProvidesNotifications, if the service has no
-# root for the URL yet). Read back from the SERVICE afterwards; throws if the service does not now
-# say what was asked. "The call returned S_OK" is not the claim this script makes.
+# Writes the user rule for this user's Outlook, and when including also the search root it needs, if there is none.
 function Set-MapiScopeRule {
     param([Parameter(Mandatory = $true)] [bool] $Include)
     Import-CrawlScopeInterop
@@ -581,10 +306,7 @@ function Assert-ScopeIs {
     }
 }
 
-# ---------------------------------------------------------------------------------------------
-# Reading the crawl scope from the REGISTRY - for comparison with the service's own view only.
-# Never written: an administrator cannot (banner), and the API above is the supported writer.
-# ---------------------------------------------------------------------------------------------
+# ---- The crawl scope in the registry, to print beside what the service says. It is only read.
 function Get-MapiRegistryRules {
     $wanted = Get-MapiScopeUrl
     $found = @()
@@ -647,12 +369,8 @@ function Get-WSearchState {
     }
 }
 
-# ---------------------------------------------------------------------------------------------
-# The catalog probes. Late-bound ADODB over Search.CollatorDSO - the fallback path the shipped
-# server carries (OutlookAI.Core/IndexSearch/IndexClients.cs, AdodbIndexClient). Returns
-# Reached = $false when the catalog could not be reached AT ALL, which is a different answer from
-# zero rows and is never conflated with it.
-# ---------------------------------------------------------------------------------------------
+# ---- The catalog, read through ADODB with Search.CollatorDSO, the second way in of the mail server (AdodbIndexClient).
+# Reached = $false says that the catalog could not be read, which is not the same as no rows.
 function Invoke-IndexProbe {
     param([Parameter(Mandatory = $true)][string] $Sql)
 
@@ -684,11 +402,8 @@ function Invoke-IndexProbe {
     }
 }
 
-# EVERY row under this account's Outlook scope, counted and grouped by store - the store is the
-# first path segment after mapi16://{SID}/, "<StoreDisplayName>($hash)". A few seconds for tens of
-# thousands of rows, about a minute for 180,000 - which is why it runs under its own command
-# timeout ($CountCommandTimeoutSeconds), set on the connection the recordset opens through.
-# Reached = $false when the catalog could not be read; never a silent zero.
+# Counts every Outlook row of this user, by store: the first part of a row's path is the store, "<display name>($hash)".
+# It can take a minute for 180,000 rows, hence its own time limit.
 function Measure-MapiRows {
     $scope = Get-MapiScopeUrl
     $connection = $null
@@ -724,8 +439,7 @@ function Measure-MapiRows {
     }
 }
 
-# The MAPI probe carries this account's SID. SCOPE is the recursive store-scope predicate the
-# product uses; the quoting matches WsSqlBuilder's.
+# Whether there is any Outlook row of this user.
 function Get-MapiProbeSql {
     return "SELECT TOP 1 System.ItemUrl FROM SystemIndex WHERE SCOPE='" + (Get-MapiScopeUrl) + "'"
 }
@@ -793,10 +507,7 @@ Automatic and start it, then run this again.
     Say ('  WSearch is now {0}' -f (Get-Service -Name 'WSearch').Status)
 }
 
-# The documented catalog rebuild: ISearchCatalogManager::Reset throws the catalog away and
-# re-crawls everything the scope now includes - what Indexing Options' Rebuild button does. It
-# replaced the SetupCompletedSuccessfully = 0 recipe, which Q68 measured working but which is a
-# registry side door; the API is the front one.
+# Throws the catalog away and has Windows index again what is in scope, as the Rebuild button of Indexing Options does.
 function Invoke-CatalogReset {
     Import-CrawlScopeInterop
     Say '  ISearchCatalogManager::Reset - the documented rebuild: the catalog is discarded and re-crawled'
@@ -804,10 +515,8 @@ function Invoke-CatalogReset {
     Say '  reset requested. -Verify is what says it has finished, not a clock.'
 }
 
-# THE PURGE, waited for rather than assumed: every Outlook row under this account's scope, counted
-# every 30 s until there are none or -Minutes have passed. The exclusion path calls it after the rule
-# and BEFORE the policy and the restart (banner, "THE EXCLUSION"). A catalog that cannot be read
-# throws - "could not count" is never "zero".
+# Waits until no Outlook row of this user is left, or until -Minutes have passed. A catalog that cannot be read throws,
+# because "could not count" is not "none".
 function Wait-OutlookRowsPurged {
     param([Parameter(Mandatory = $true)] [int] $Minutes)
     $started = Get-Date
@@ -824,16 +533,11 @@ function Wait-OutlookRowsPurged {
     }
 }
 
-# ---------------------------------------------------------------------------------------------
-# The verdict. Five states; the three that are not answers are named as loudly as the two that
-# are - a guest believed unindexed while it quietly crawls, or believed indexed while its crawl is
-# half done, produces measurements that look fine and mean nothing.
-# ---------------------------------------------------------------------------------------------
+# ---- The verdict (the help says what each means).
 function Get-Verdict {
     param($First, $Second, $Scope, $PolicyValue, $Service, [int] $MinimumRows = 1)
 
-    # EVERY probe must have REACHED the service, not just the control one. A probe that threw
-    # reports zero rows, and zero rows is the evidence UNINDEXED rests on.
+    # Every question must have been answered: one that failed reports no rows, and UNINDEXED rests on no rows.
     foreach ($reading in @($First, $Second)) {
         foreach ($probe in @($reading.Control, $reading.Mapi, $reading.Mail, $reading.Count, $reading.Counters)) {
             if (-not $probe.Reached) { return 'NO-INDEXER' }
@@ -843,7 +547,7 @@ function Get-Verdict {
     if ($Service.StartMode -eq 'disabled' -or -not $Service.IndexerRunning) { return 'NO-INDEXER' }
 
     if ($First.Control.RowCount -eq 0 -and $Second.Control.RowCount -eq 0) {
-        # The catalog answered and holds nothing at all - it is rebuilding, or empty.
+        # The catalog answers and holds nothing at all: it is being rebuilt, or it is empty.
         return 'SETTLING'
     }
 
@@ -853,8 +557,7 @@ function Get-Verdict {
     $mailSecond = ($Second.Mail.RowCount -gt 0)
     if ($mapiFirst -ne $mapiSecond -or $mailFirst -ne $mailSecond) { return 'SETTLING' }
 
-    # Excluded: the policy says so, or the SERVICE reports the scope out because of a user or
-    # policy rule. In scope: the service reports it included. Neither: no rule reaches it.
+    # Kept out: by the policy, or by a user rule (2) or Group Policy rule (3) that the service reports.
     $excluded = ($PolicyValue -eq 1) -or ((-not $Scope.Included) -and ($Scope.Reason -eq 2 -or $Scope.Reason -eq 3))
     $inScope = [bool]$Scope.Included
 
@@ -864,15 +567,11 @@ function Get-Verdict {
         return 'SETTLING'
     }
 
-    # Rows present under an exclusion: the exclusion landed after a crawl and the rows are still
-    # there. Rows present with no rule at all: the same, from a removed rule.
+    # Rows are there although Outlook is kept out, or no rule brings it in: they are from a crawl before that.
     if ($excluded -or -not $inScope) { return 'SETTLING' }
 
-    # In scope with rows: indexed only when the crawl has FINISHED - the same count on both
-    # readings, at least the minimum, nothing left in the catalog's queues, and the catalog IDLE.
-    # MEASURED on OAI-INDEXED 2026-09-24: through a 20,000-item crawl the status went
-    # INCREMENTAL_CRAWL -> PROCESSING_NOTIFICATIONS -> IDLE, and it reached IDLE in the same minute
-    # the notification queue reached 0 and the row count stopped moving.
+    # Indexed only when the crawl is done. At the end of one the catalog goes idle in the same minute in which its queue
+    # is empty and the number of rows stops changing.
     if ($First.Count.Total -ne $Second.Count.Total) { return 'SETTLING' }
     if ($Second.Count.Total -lt $MinimumRows) { return 'SETTLING' }
     if ($Second.Counters.Queued -gt 0) { return 'SETTLING' }
@@ -880,11 +579,7 @@ function Get-Verdict {
     return 'INDEXED'
 }
 
-# ---------------------------------------------------------------------------------------------
-# -SelfTest. Pure: synthetic readings through Get-Verdict, a source check that this file writes
-# no crawl-scope registry key, and a compile of the interop with this PowerShell's own compiler
-# whose IIDs and vtable slots are checked against the header citations in that file.
-# ---------------------------------------------------------------------------------------------
+# ---- The self-test. Uses no registry and no service.
 function Invoke-SelfTest {
     Start-SelfTest
     function New-Probe([bool] $Reached, [int] $Rows) { [pscustomobject]@{ Reached = $Reached; RowCount = $Rows; Error = $null } }
@@ -933,8 +628,7 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual $c[0] $c[7] $got
     }
 
-    # The invariant the Q68 fix exists for: no write cmdlet in this file touches the crawl scope
-    # manager's registry keys. Comment lines are skipped; everything else is scanned as text.
+    # Nothing here may write the crawl scope's registry keys: only the API may. Looks at every line but the comments.
     $writers = '(New-ItemProperty|Set-ItemProperty|New-Item\b|Remove-ItemProperty|Remove-Item\b|Rename-ItemProperty)'
     $targets = '(WorkingSetRules|SearchRoots|DefaultRules|CrawlScopeManager|CsmRoot|\$rule\.KeyPath)'
     $offending = @()
@@ -947,9 +641,8 @@ function Invoke-SelfTest {
     }
     Assert-SelfTestEqual 'no write cmdlet in this file targets the crawl scope manager''s registry keys' '' ($offending -join '; ')
 
-    # Every command this file calls must exist - as a function defined here, or as a command this
-    # PowerShell knows. Added 2026-09-24 after -RebuildCatalog was found calling a function that no
-    # longer existed: nothing short of running that exact switch would have noticed.
+    # Every command this file calls must exist, here or in PowerShell. A call to a function that is gone fails only in the
+    # run that makes it.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $defined = @{}
     foreach ($fd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $defined[$fd.Name] = $true }
@@ -962,9 +655,8 @@ function Invoke-SelfTest {
     }
     Assert-SelfTestEqual "every command this file calls exists ($($defined.Count) functions defined here)" '' (@($unknown | Select-Object -Unique) -join ', ')
 
-    # The exclusion's ORDER is a measured finding, not a style (banner, "THE EXCLUSION"): the rule,
-    # then the wait for the indexer's own purge, and only then the policy and the restart. Pinned on
-    # the statement block whose Say prints the exclusion's heading, in source order.
+    # The order of taking Outlook out: the rule, the wait, and only then the policy and the restart (see the help). Looks
+    # in the block that prints the heading of that part.
     $heading = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Say' -and $n.CommandElements.Count -eq 2 -and $n.CommandElements[1].Extent.Text -eq "'== Execute: taking Outlook OUT of the index =='" }, $true)
     $block = $heading
     while ($block -and -not ($block -is [System.Management.Automation.Language.StatementBlockAst])) { $block = $block.Parent }
@@ -978,8 +670,8 @@ function Invoke-SelfTest {
     }
     Assert-SelfTestEqual 'the exclusion runs the rule, the wait for the purge, the policy and the restart, in that order' $wantedOrder $seen
 
-    # The verdict is judged on the service and the scope AS OF THE READING, not as of the start: the
-    # reading loop must re-read both before it calls Get-Verdict (the stale-Stopped NO-INDEXER above).
+    # The verdict has to rest on the service and the scope as they are at that reading. So the loop reads both again
+    # before it calls Get-Verdict.
     $loop = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.WhileStatementAst] -and $n.Body.Find({ param($m) $m -is [System.Management.Automation.Language.CommandAst] -and $m.GetCommandName() -eq 'Get-Verdict' }, $true) }, $true)
     $loopOrder = @()
     if ($loop) {
@@ -990,9 +682,9 @@ function Invoke-SelfTest {
     }
     Assert-SelfTestEqual 'each reading re-reads the scope and the service before the verdict' @('Read-IndexState', 'Get-ScopeView', 'Get-WSearchState', 'Get-Verdict') $loopOrder
 
-    # The interop, compiled by THIS PowerShell's compiler. Every interface's IID must be the one its
-    # declaration cites; every method's vtable slot must be the one its line cites (":<header line>
-    # slot <n>"). T1/SearchCrawlScopeInteropTests pins those citations to SearchAPI.h itself.
+    # Compiles the interop with this PowerShell's own compiler. Each interface must have the IID, and each method the slot,
+    # that SearchCrawlScope.cs says for it (":<line in SearchAPI.h> slot <n>"). T1/SearchCrawlScopeInteropTests holds
+    # those to SearchAPI.h itself.
     $interopIsHere = Test-Path -LiteralPath $InteropPath
     Assert-SelfTestTrue "SearchCrawlScope.cs is staged beside this script: $InteropPath" $interopIsHere
     if ($interopIsHere) {
@@ -1004,8 +696,8 @@ function Invoke-SelfTest {
             $perMethodSlot = [bool]([System.Runtime.InteropServices.Marshal].GetMethod('GetComSlotForMethodInfo'))
             $checked = 0
             $bad = @()
-            # The GUIDs, pinned HERE as well as in T1/SearchCrawlScopeInteropTests - independently of
-            # the interop file, so an edited IID there fails this check too. Windows SDK 10.0.26100.0.
+            # The IIDs stand here as well, so that a wrong edit in SearchCrawlScope.cs does not pass. From SearchAPI.h
+            # of the Windows SDK 10.0.26100.0.
             $pinned = @{
                 'ISearchManager'           = 'AB310581-AC80-11D1-8DF3-00C04FB6EF69'   # SearchAPI.h:5428
                 'ISearchCatalogManager'    = 'AB310581-AC80-11D1-8DF3-00C04FB6EF50'   # SearchAPI.h:3763
@@ -1052,9 +744,7 @@ function Invoke-SelfTest {
     exit (Complete-SelfTest)
 }
 
-# =============================================================================================
-# Main
-# =============================================================================================
+# ---- The run.
 if ($SelfTest) { Invoke-SelfTest }
 
 Assert-Bitness $BitnessWhy
@@ -1089,19 +779,14 @@ if ($Execute -or $Enable) {
     if ($Enable) {
         Say '== Execute (-Enable): putting Outlook IN the index =='
         Write-PolicyValue -Value 0
-        # The policy first and a restart, then the rule - the order the measured -Enable runs used.
-        # (The policy turned out not to be a crawl-scope rule at all - banner - so this restart is
-        # belt and braces; nothing measured depends on it.)
+        # The rule comes last, so no restart follows it.
         Restart-SearchService
         Set-MapiScopeRule -Include $true
         Assert-ScopeIs -Included $true
     }
     else {
         Say '== Execute: taking Outlook OUT of the index =='
-        # THE ORDER IS THE FINDING (banner, "THE EXCLUSION"): the rule first, then - while nothing
-        # else has touched the service - the indexer's own purge of the rows crawled before it, and
-        # only then the policy and the restart. Policy + rule + restart in one go, the order this
-        # script used until Q69, left every one of 20,048 rows in place through a reboot.
+        # The order matters: the restart ends the removal of the rows for good (see the help).
         Set-MapiScopeRule -Include $false
         Assert-ScopeIs -Included $false
         $before = Measure-MapiRows
@@ -1133,11 +818,7 @@ if ($Execute -or $Enable) {
     if ($RebuildCatalog) { Invoke-CatalogReset }
 }
 
-# -------------------------------------------------------------------------------------------
-# Verification. It runs after -Execute as well as on its own, because a script that reports what
-# it set has reported nothing: the service caches its scope, the gatherer decides when to act,
-# and only the catalog knows what is actually in it.
-# -------------------------------------------------------------------------------------------
+# ---- Verification, after -Execute as well as alone: what was written does not say what the index holds.
 Say ''
 Say '== Verify =='
 
@@ -1156,7 +837,7 @@ if ($scopeView.Reached) {
     foreach ($r in $scopeView.Rules) { Say ('    rule (service): {0} included={1} default={2}' -f $r.Url, $r.Included, $r.IsDefault) }
     foreach ($r in $scopeView.Roots) { Say ('    root (service): {0} providesNotifications={1}' -f $r.Url, $r.ProvidesNotifications) }
     if ($scopeView.Rules.Count -eq 0 -and $scopeView.Reason -eq 2 -and -not $scopeView.Included) {
-        # MEASURED 2026-09-24: EnumerateScopeRules does not list a mapi16 user rule once it EXCLUDES.
+        # EnumerateScopeRules leaves a user rule for mapi16 out once it excludes.
         Say '    EnumerateScopeRules lists no mapi rule - it omits an excluding user rule (measured); the reason'
         Say '    USER above, and the registry below, are the evidence that the rule is there'
     }
@@ -1189,12 +870,9 @@ while ($true) {
     $readingNumber++
     $second = Read-IndexState
     Show-IndexState -State $second -Label "reading $readingNumber"
-    # The service's view is re-read with every reading: a waiting run must not judge the catalog of
-    # minute twenty against the scope of minute zero.
+    # Read again with every reading: a run that waits twenty minutes must not judge by the scope of its first minute.
     $scopeView = Get-ScopeView
-    # And so is the service itself. MEASURED 2026-09-24: a -Verify started seconds after a guest
-    # restart read WSearch as Stopped, then reached the catalog on both readings (IDLE, 431 items) -
-    # the first call through the API starts the service - and was judged NO-INDEXER on the stale state.
+    # The service too. Right after a restart of the guest it can read as stopped, and the first question starts it.
     $serviceNow = Get-WSearchState
     if ($serviceNow.Status -ne $service.Status -or $serviceNow.IndexerRunning -ne $service.IndexerRunning) {
         Say ('    WSearch is now: startMode={0} status={1} indexerRunning={2}' -f $serviceNow.StartMode, $serviceNow.Status, $serviceNow.IndexerRunning)

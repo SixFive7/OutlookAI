@@ -3,30 +3,32 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    On a test guest, for one run: lets a program ask for administrator rights without a prompt, and makes two small
-    services that depend on Windows Search - so that a live test can watch OutlookAI restart it.
+    On a test guest, for one run: lets a program get administrator rights without a prompt, and makes two small services
+    that depend on Windows Search, so that a live test can watch OutlookAI restart it.
 
 .DESCRIPTION
-    For T2/LiveSearchRepairTests (question 260, 2026-12-28). The repair restart_windows_search starts Windows' own net.exe
-    with administrator rights, and Windows asks the person at the PC for them. Nobody sits at a guest. The live runner runs
-    this once before the suite when it is given -SearchRepairs (Testbed/host/Invoke-LiveTierOnGuest.ps1); the checkpoint
-    restored at the end of the run takes all of it away again, so there is no undo here.
+    For T2/LiveSearchRepairTests. The repair restart_windows_search starts Windows' own net.exe with administrator rights,
+    and Windows asks the person at the PC to allow that. Nobody sits at a guest. Testbed/host/Invoke-LiveTierOnGuest.ps1
+    runs this once before the suite when it is given -SearchRepairs. The checkpoint it restores at the end of the run
+    takes all of this away again, so there is no undo here.
 
-    WHAT IT WRITES, elevated:
-      HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System, ConsentPromptBehaviorAdmin = 0: "elevate without
-        prompting". The program still asks for the rights as it does on any PC, and Windows gives them without a question
-        (measured on OutlookAI-Unindexed 2026-10-03, Docs/live-tier-on-the-vm.md, the proof of Q128, row 10). The one test that
-        watches Windows ask has the question back for as long as it takes (Serve-SearchServiceRequests.ps1, ask-for-rights).
-      <Folder>\OutlookAITestService.exe, compiled here with the .NET Framework's own compiler: a service that does nothing. Told to,
-        by the file refuse-to-start.txt beside it, it does not start.
-      Two services of it that depend on WSearch: OutlookAITestFollows, which starts whenever it is asked, and
-        OutlookAITestRefuses, which looks at that file. A user who is logged on may start both, because the suite, which runs NOT
-        elevated, has to.
+    What it writes, elevated:
+      HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System, ConsentPromptBehaviorAdmin = 0, "elevate without
+        prompting": the program asks for the rights as it does on any PC, and Windows gives them without a question. The
+        one test that watches Windows ask turns the question back on for that time (Serve-SearchServiceRequests.ps1,
+        ask-for-rights).
+      <Folder>\OutlookAITestService.exe, compiled here with the .NET Framework's own compiler: a service that does nothing.
+      Two services of that program, which depend on WSearch. OutlookAITestFollows starts whenever it is asked.
+        OutlookAITestRefuses does not start while the file refuse-to-start.txt stands beside the program. Any user who is
+        logged on may start both, because the suite has to and runs not elevated.
       <Folder>\prepared.txt, last: a test looks for it, and says when it is not there.
 
-    It says PREPARED and ends with 0, or it throws.
+    It says PREPARED and exits with 0, or it throws. It refuses a computer that is not an Outlook test guest.
 
-    WINDOWS POWERSHELL 5.1. Never on the maintainer's workstation: it refuses a computer whose name is not a test guest's.
+    Runs in Windows PowerShell 5.1.
+
+.PARAMETER Folder
+    The folder for the program and the files. The tests look in the default one.
 #>
 [CmdletBinding()]
 param([string] $Folder = 'C:\OutlookAI-Q5\search-repairs')
@@ -67,7 +69,7 @@ public sealed class OutlookAITestService : ServiceBase
 foreach ($name in @('OutlookAITestFollows', 'OutlookAITestRefuses')) {
     New-Service -Name $name -BinaryPathName "`"$program`" $name" -DependsOn 'WSearch' -StartupType Manual | Out-Null
 
-    # Windows' own rights for a new service, and RP (start) for whoever is logged on.
+    # The rights Windows gives a new service, and RP (start) for every user who is logged on.
     $said = Invoke-NativeCommand { & sc.exe sdset $name 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;AU)' 2>&1 } | Out-String
     if ($LASTEXITCODE -ne 0) { throw "sc.exe sdset $name answered ${LASTEXITCODE}: $($said.Trim())" }
     Start-Service $name

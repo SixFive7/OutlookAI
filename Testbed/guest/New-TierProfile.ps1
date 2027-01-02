@@ -2,271 +2,112 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    2026-09-24 (LATEST): OUTLOOK PROMPTS FOR THE POP3 PASSWORD, SO -StoreSinkPassword STORES ONE
-    ============================================================================================
-
-    THE QUESTION Docs/live-tier-on-the-vm.md section 2.7 left open - does Outlook, holding no POP3
-    password, log in to the sink or prompt? - WAS SETTLED ON OutlookAI-Unindexed WITH THE SINK UP AT
-    -LogLevel debug. IT PROMPTS, AND IT NEVER CONNECTS. Two starts of the tier profile, 17:08 and
-    17:13, each raised "Internet Email - tier" ("Enter your user name and password for the following
-    server", User Name 'tier', Password empty), and the sink's debug log shows NO POP3 or SMTP
-    session at all for the five minutes Outlook ran - only its once-a-minute retention scans. The
-    sink accepting any password, or none, never came into play.
-
-    So -StoreSinkPassword -Execute (Outlook CLOSED) seals a password - any value; the sink compares
-    it with nothing - into every account of the tier profile whose POP3 server is the sink: a
-    REG_BINARY 'POP3 Password' of 0x02 then a DPAPI blob (current user) of the value as UTF-16LE
-    with a terminating NUL - COMMUNITY-documented, see the section above the self-test. PROVEN at
-    the next start: the sink logged 'read CAPA', 'read USER tier', 'read PASS any-value', 'Entering
-    state TRANSACTION mailbox=tier', STAT, QUIT and 'Processing deletes mailbox=tier', and no logon
-    dialog appeared in session 1. -Verify now FAILS an account that polls the sink with no password
-    that opens to that value, and names the command that fixes it.
-
-    ORDER: the account exists only after Outlook's first start imports the .prf, and the write needs
-    Outlook closed - so it comes after the rename, after a graceful quit, before -Verify. It also
-    covers the identity account (Add-IdentityAccount.ps1): run it again once that exists.
-
-    READ THE SINK'S LOG KNOWING THIS: Inbucket writes C:\OutlookAI-Sink\inbucket.log through a 4 KB
-    buffer (measured: the file grew in exactly 4,096-byte steps and held session lines back for six
-    minutes), so a quiet sink can keep the evidence of a login out of the file for a long time, and a
-    killed sink loses it. Read it once more log has accumulated: the first read here, 75 s into the
-    no-password start, showed nothing at all, and only the later flush - retention scans and no
-    session, minute after minute - told "no connection" apart from "not written yet".
-
-    ============================================================================================
-    2026-09-24 (LATER): THE SCRIPTS ALONE NOW REBUILD THE TIER PROFILE - AND THE ORDER MATTERS
-    ============================================================================================
-
-    WHAT WAS MISSING. The route that works needs two things this directory did not provide: the
-    forcepst template, which was not the default (tier-profile.prf was, and it leaves the account
-    unbound), and ForcePSTPath, which NOTHING under Testbed/ set. Both guests had it because two
-    hand-run scratch scripts, never committed, wrote it in session 1 - run-forcepst.ps1 (OutlookAI-Indexed)
-    and guest2-chain.ps1 (OutlookAI-Unindexed), both 2026-09-15 - as
-
-        New-Item -Path 'HKCU:\Software\Microsoft\Office\16.0\Outlook' -Force
-        New-ItemProperty -Path <that key> -Name 'ForcePSTPath' -PropertyType ExpandString -Value 'C:\OutlookAI-Tier' -Force
-
-    and then ran this script with -TemplatePath pointed at a copy of the forcepst file.
-
-    THAT FIRST LINE WAS NOT HARMLESS. New-Item -Force on an EXISTING registry key deletes every
-    value and subkey under it - measured 2026-09-24 on a scratch key in the guest: a value and a
-    subkey before, nothing after. It ran straight after Set-OfficeFirstRunSuppressed.ps1 -Execute
-    had written three values INSIDE the Outlook key, and CP-05 shows exactly those three missing
-    (Options\General does not exist, so HideNewOutlookToggle and DoNewOutlookAutoMigration are
-    gone, and Preferences\UseNewOutlook is absent) while every value that script writes OUTSIDE
-    the Outlook key is present, the policy form of the new-Outlook block included. The mechanism
-    and the damage are measured; that this line caused it is inferred - it is the only thing in
-    either chain that could have. OutlookAI-Indexed ran the same line and was not checked.
-
-    WHAT CHANGED. The default template is tier-profile-forcepst.prf. -Execute writes ForcePSTPath
-    (REG_EXPAND_SZ = -WorkDir) with New-ItemProperty on the existing key - no New-Item on it - and
-    reads it back, kind included, before it sets ImportPRF. A template that names a PST service or
-    DefaultStore is refused before anything is written (Test-TierTemplateShape), and so is a POLICY
-    ForcePSTPath naming another directory (Resolve-ForcePstPathPlan). -Verify reads ForcePSTPath
-    back, reads the delivery store's file out of the account's own EntryID, and requires it to be
-    the ONE PST the tier profile references, under ForcePSTPath (Resolve-TierPstLayout).
-
-    PROVEN FROM CP-02, IN BOTH ORDERS, 2026-09-24, OAI-UNINDEXED, Office 16.0.17932.20996:
-
-      TIER FIRST - the order both guests were really built in. First-run suppression, -Execute,
-      then the machine's FIRST Outlook start: ImportPRF gone (absent at the first look, 90 s in;
-      sampled every 5 s in the other order, it was gone by the first sample), OutlookAI-Tier
-      created and made default, C:\OutlookAI-Tier\Outlook.pst minted 7 s in, the
-      POP3 password dialog up - and the account BOUND in that same start (COM: DeliveryStore
-      'Outlook Data File' <- C:\OutlookAI-Tier\Outlook.pst, Drafts resolving). Rename-OutlookStore,
-      then -Verify: all checks passed. The corpus profile by /PIM afterwards needed nothing extra.
-
-      CORPUS FIRST - the order Testbed/README.md section 1 used to give. The import then happens
-      at Outlook's SECOND start, which is the one that shows Office's one-time 'Check out our new
-      look' dialog (NUIDialog), and the account came up UNBOUND: no 'Delivery Store EntryID',
-      COM DeliveryStore NULL, and -Verify FAILED on it, as it should. It bound at the NEXT start
-      with nothing else changed; whether the dialog is the cause is inferred from one run of each
-      order, not proven. That order also leaves a stray, empty, DEFAULT profile called 'Outlook',
-      made by the /PIM start on a machine with no profile at all. So section 1 now puts the tier
-      first.
-
-    ============================================================================================
-    RUN ON BOTH GUESTS, 2026-09-15/16, AND IT WORKS. NOT A DRAFT.
-    ============================================================================================
-
-    This banner replaces the "never been executed" one, as that banner asked. It built the tier
-    profile - one Unicode PST plus a POP3 account - on `OutlookAI-Indexed` (after two PRF
-    variants) and on `OutlookAI-Unindexed` (first attempt, from the committed scripts, untouched
-    by hand). That is the step three research passes had concluded could not be done for free.
-
-    THE BUG THE FIRST RUN FOUND, because it is the reason to trust the script now and the reason
-    not to trust a verifier generally. `-Verify` reported the PRF route DEAD five times over -
-    "no profile named", "no accounts", "127.0.0.1 appears in no account value" - while its own
-    raw dump, printed directly underneath, contradicted every line. It was reading the LEGACY
-    Windows Messaging Subsystem hive; profiles moved to the Office hive at Outlook 2013. A
-    verifier reading the wrong place does not fail loudly: it reports a working route as dead,
-    and here that would have meant abandoning the only free path to a POP3 account. Fixed, and
-    the fix is why the script now prefers the modern hive and falls back to the legacy one.
-
-    WHAT MAKES THE PRF WORK, since it is not obvious and was expensive to find: the file must
-    name NO PST service and NO `DefaultStore`, and `ForcePSTPath` decides where Outlook mints
-    the store. A store Outlook MINTS is a store Outlook BINDS, and binding is the one step a
-    text file cannot perform - name the store in the file and `Account.DeliveryStore` comes back
-    NULL, after which `NewDraft` fails.
-
-    ============================================================================================
-    2026-09-24: IMPORTPRF IS MEASURED, AND -VERIFY NOW REMOVES IT; AND THIS SCRIPT HAS A GUARD
-    ============================================================================================
-
-    WHETHER OUTLOOK CLEARS ImportPRF WAS THE OPEN QUESTION, and the tier profile this script built
-    on OAI-UNINDEXED answered it before anyone asked: -Execute set ImportPRF at 2026-09-15
-    19:54:37 (its log says so), Outlook imported at 19:54:43, and ImportPRF was ABSENT the next
-    time anybody looked - with First-Run present, and the Setup key last written at 19:57:59,
-    three minutes after that start. Nothing in this repository or the scratch that drove that guest
-    ever removes the value, so Outlook did. A deliberate measurement on 2026-09-24 (a New-OutlookProfile
-    .ps1 import, sampled every 5 s) saw it go within 5 s of the start that imported it. CLEARED.
-
-    -Verify NOW REMOVES IT ANYWAY (the maintainer's call, Q66 option 2: clear it regardless of
-    the answer, and do not make the protection depend on anyone remembering a flag). It removes
-    only a value naming THIS profile's .prf, and only once First-Run is back - evidence Outlook has
-    run since -Execute deleted it - because removing it any earlier cancels the import itself. On
-    the measured path it finds nothing to remove and says so. Resolve-ImportPrfClearance decides;
-    -SelfTest walks every branch; the reasoning is in New-OutlookProfile.ps1 beside its twin.
-
-    THE GUARD. This was the one script in this directory that writes the Outlook Setup key and
-    never asked which machine it was on - and -Execute makes the next Outlook start build, and
-    DEFAULT to, a profile. It now dot-sources OutlookMapiInterop.ps1 and calls
-    Assert-TestbedGuest before anything touches the machine. STAGE OutlookMapiInterop.ps1 BESIDE
-    IT: a from-scratch chain that copies only this script and its template now fails loudly on
-    the dot-source, which is the intended failure. Proven both ways the same day: as vmadmin on
-    the guest it passes; the dry run on the maintainer's workstation stops at "REFUSING TO RUN.
-    This session is logged on as ..." and creates nothing.
-
-    -VERIFY, RUN AGAINST THE WORKING TIER PROFILE (CP-05), FAILED IT FOUR WAYS THAT WERE ALL WRONG,
-    and all four are fixed. (1) "the account manager holds at least one account" passed on ANY
-    entry, and that key also lists the profile's data file and address book - it now counts MAIL
-    accounts (Test-IsMailAccountEntry): 1, 'OutlookAI tier sink'. (2) "the account has a delivery
-    store" looked only for a value named 00180102, and this build names it 'Delivery Store
-    EntryID' - the dump directly underneath showed it bound to C:\OutlookAI-Tier\Outlook.pst.
-    (3) "a POP3 port property exists" FAILED on no port value, and the working account stores none
-    for either default port (110, 25): it now warns for a default port and fails only for a
-    non-default one that did not land. (4) "the named PST exists" demanded tier.pst, which the
-    ForcePSTPath route - the one that works - never creates: it is now not applicable when the
-    imported .prf names no PST service. (Later the same day (4) and the stray-PST scan beside it
-    were replaced by the PST-layout check described at the top of this banner.)
-
 .SYNOPSIS
-    Creates the testbed TIER profile - one POP3 account on a loopback mail sink, whose delivery
-    store Outlook mints itself under ForcePSTPath - by importing a .prf file, and then PROVES
-    whether Outlook honoured it.
+    Creates the live tests' own mail profile on an offline Outlook guest: one POP3 account on the mail sink of that machine,
+    whose data file Outlook makes itself. Also stores the account's password and checks the result.
 
 .DESCRIPTION
-    RUN ON THE GUEST. Windows PowerShell 5.1 - no ternary, no `??`, no `-p` on mkdir.
-    NEVER run this on the maintainer's workstation: it writes the Outlook Setup key and
-    ForcePSTPath, and causes the next Outlook start to build - and default to - a mail profile.
+    Runs on an Outlook test guest, under Windows PowerShell 5.1. It refuses any other machine: it makes the next Outlook
+    start build a profile and open it by default.
 
-    WHY THIS EXISTS. The tier profile needs a POP3/SMTP account pointed at a loopback sink. The
-    Outlook object model is read-only for accounts, Extended MAPI can no longer create POP3
-    services, and the one off-the-shelf component that can is excluded by the repository's
-    Dependencies rule. A .prf file plus the ImportPRF registry value is the remaining free,
-    documented, non-interactive route. The full evidence - with a source for every key - is in
-    Docs/research/pop3-account-routes.md section A.
+    The profile comes from a .prf file that Outlook imports at its next start (the registry value ImportPRF). That is the
+    way without a bought component: Outlook's object model cannot make an account, and Extended MAPI makes no POP3 account.
 
-    IT WAS AN EXPERIMENT, AND THE THREE QUESTIONS IT TURNED ON ARE ANSWERED:
+    The template names no data file and no DefaultStore. Instead the registry value ForcePSTPath says where Outlook makes
+    the data file. An account delivers into a data file that Outlook makes itself; into one that the .prf names it does not,
+    because a .prf cannot carry the binary id that binds the two, and then making a draft fails.
 
-      1. Does Outlook 16.x process a PRF's INTERNET ACCOUNT sections (3, 5 and 7) at all? YES,
-         measured 2026-09-15: the imported profile carries a genuine POP3 account
-         (CLSID_OlkPOP3Account) with the sink's host, user and address. -Verify still fails
-         loudly if no mail account appears.
-      2. Does `[General] DefaultStore=Service1` bind the POP3 account's delivery store? NO,
-         measured 2026-09-15 on OutlookAI-Indexed with tier-profile.prf: it binds the PROFILE's
-         default store and leaves PROP_ACCT_DELIVERY_STORE (PT_BINARY - no .prf can carry it)
-         unset, so DeliveryStore is NULL. The route that binds is the opposite: name NO PST
-         service and NO DefaultStore, set ForcePSTPath, and let Outlook MINT the store - a store
-         Outlook mints is a store Outlook binds. That is tier-profile-forcepst.prf, the default,
-         and this script refuses a template of the other shape (Test-TierTemplateShape).
-      3. Is the import genuinely silent? YES for the profile - but ONLY while `FirstRun` and
-         `First-Run` are absent from the Setup key, which this script deletes, and Office's own
-         first-run dialogs are a separate matter: Set-OfficeFirstRunSuppressed.ps1 runs first.
-
-    IT DOES NOT START OUTLOOK, AND THAT IS DELIBERATE. The import happens at the next Outlook
-    start, and a script that starts Outlook then owns Outlook's lifetime - which this project
-    handles carefully and never from ad-hoc code (never taskkill; release COM references BEFORE
-    any quit). So the flow is four steps, and the second is yours:
+    The steps, in this order, after Set-OfficeFirstRunSuppressed.ps1:
 
         .\New-TierProfile.ps1                 # dry run: prints the plan and changes nothing
         .\New-TierProfile.ps1 -Execute        # writes ForcePSTPath, the .prf and the Setup values
-        <start Outlook once, in session 1, and let it settle - it imports and mints the store>
+        <start Outlook once, in session 1, and let it settle: it imports the .prf and makes the data file>
         .\Rename-OutlookStore.ps1 -StoreFilePath C:\OutlookAI-Tier\Outlook.pst -DisplayName tier@vm.invalid -Execute
-        <quit Outlook gracefully - Testbed/README.md step 4d>
-        .\New-TierProfile.ps1 -StoreSinkPassword -Execute   # Outlook closed: or it prompts at every start
-        .\New-TierProfile.ps1 -Verify         # reads the profile hive and asserts; writes its log, and
-                                              # removes ImportPRF if it is still set once Outlook has run
+        <quit Outlook gracefully, Testbed/README.md step 4d>
+        .\New-TierProfile.ps1 -StoreSinkPassword -Execute
+        .\New-TierProfile.ps1 -Verify
 
-    STARTING STATE IT EXPECTS. A guest checkpoint where Office is installed and the tier profile
-    does not exist yet. -Execute asserts that state rather than assuming it: it refuses if
-    OUTLOOK.EXE is running, if the Office Setup key is missing, or if a profile of the target name
-    already exists without -Force. Re-running -Execute against the same checkpoint is safe and
-    converges; re-running it against a machine that has already imported once is what -Force is
-    for, and the .prf's `OverwriteProfile=Yes` + `BackupProfile=No` are what should stop that
-    creating a "Backup Of <name>" profile. Should. Which spelling 16.x honours is untested - if a
-    backup profile appears, try BackupProfile=False in the template.
+    Make this profile before the corpus profile, so that the import happens at the machine's first Outlook start. At a later
+    start the account came up without its data file, and had it only after one more start (Office 16.0.17932).
 
-    WHAT IT NEVER DOES: create a COM object, open a store, read or write a mail item, or touch
-    any profile other than the one named. Its registry writes are named before they are made, and
-    there are exactly these: -Execute sets ForcePSTPath (REG_EXPAND_SZ, under HKCU\...\Outlook)
-    and ImportPRF, and deletes First-Run and FirstRun (under HKCU\...\Outlook\Setup, creating that
-    key if it is missing); -Verify may remove ImportPRF again, and only in the one case
-    Resolve-ImportPrfClearance calls Clear. ForcePSTPath is left in place afterwards - it is
-    per-user, so any PST Outlook later mints by default (a /PIM profile's store, for one) lands in
-    -WorkDir too. That is how OAI-UNINDEXED's corpus store came to be
-    C:\OutlookAI-Tier\Outlook Data File - CorpusProfile.pst: its /PIM profile was made after the tier.
+    The password is needed because Outlook without one asks for it at every start and never connects to the sink, so that no
+    mail arrives and every test that waits for mail times out. The sink accepts any password.
+
+    -Execute refuses when Outlook runs, when Office has no key for this user, when a profile of that name exists and -Force
+    is not given, and when the template names a data file. It does not start Outlook.
+
+    What it writes in the registry, all under HKCU\...\Outlook: -Execute sets ForcePSTPath and Setup\ImportPRF, and deletes
+    Setup\First-Run and Setup\FirstRun, because Outlook ignores ImportPRF while one of them exists. -StoreSinkPassword writes
+    the value 'POP3 Password' of each account that reads from the sink. -Verify removes ImportPRF when it is still there
+    after the import, because a later start could then build the profile again. ForcePSTPath stays: every data file that
+    Outlook makes by default from then on lands in -WorkDir too, that of a profile made with /PIM included.
+
+    It never opens a store and never reads or writes a mail. It touches no other profile.
 
 .PARAMETER ProfileName
-    The MAPI profile to create. Also the name asserted to be the ONLY profile of that name
-    afterwards.
+    The profile to create.
 
 .PARAMETER StoreDisplayName
-    The name the hub store must end up with. The .prf names NO store - Outlook mints it as
-    'Outlook Data File' - so this is only printed, in the Rename-OutlookStore.ps1 line the next
-    steps give. The live suite treats the hub's display name as an SMTP address, so this and
-    -EmailAddress are the same string.
+    The name that the account's store has to get. Outlook calls the store it makes 'Outlook Data File', so this is only
+    printed, in the line for Rename-OutlookStore.ps1. The live tests use that name as an address, so keep it the same as
+    -EmailAddress.
+
+.PARAMETER EmailAddress
+    The account's address.
+
+.PARAMETER AccountName
+    The name of the account in Outlook.
+
+.PARAMETER DisplayName
+    The sender's name on mail from this account.
+
+.PARAMETER Pop3User
+    The POP3 user name. It has to be the part of the address before the @, which the sink uses as the mailbox name.
 
 .PARAMETER WorkDir
-    Where the rendered .prf goes AND what ForcePSTPath is set to, so it is where Outlook mints the
-    delivery store (as Outlook.pst, measured). Deliberately space-free: the ImportPRF registry
-    value takes a raw unquoted path.
+    Where the rendered .prf goes and where Outlook makes the data file (Outlook.pst). Use a path without spaces: ImportPRF
+    takes it without quotes.
 
 .PARAMETER TemplatePath
-    The .prf template. Defaults to tier-profile-forcepst.prf beside this script - the one shape
-    that produces a bound account. A template that names a PST service or DefaultStore is REFUSED
-    before anything is written; tier-profile.prf beside it is that shape, retired, kept as evidence.
+    The .prf template. Default: tier-profile-forcepst.prf beside this script. A template that names a data file or a
+    DefaultStore is refused before anything is written.
 
 .PARAMETER SinkHost
-    The loopback sink's address. Used for both POP3 and SMTP.
+    The address of the mail sink, for both POP3 and SMTP.
+
+.PARAMETER Pop3Port
+    The sink's POP3 port.
+
+.PARAMETER SmtpPort
+    The sink's SMTP port.
+
+.PARAMETER OfficeVersion
+    The version number in Office's registry paths. Every Outlook that OutlookAI supports uses 16.0.
+
+.PARAMETER LogPath
+    Where -Execute and -Verify write their report.
 
 .PARAMETER Execute
-    Actually write. Without it nothing is created or modified and the plan is printed instead.
+    Write. Without it nothing changes and the plan is printed.
 
 .PARAMETER Verify
-    Read the profile hive and assert the import worked. Touches no profile, no store and no mail
-    item. It writes its own log at -LogPath and, with no -Execute needed, removes ImportPRF when it
-    still names the tier .prf after Outlook has run (see the 2026-09-24 banner section). Safe to run
-    repeatedly.
+    Check whether Outlook imported the profile as it should, and write the report to -LogPath. Removes ImportPRF when it is
+    still set after the import, without -Execute. Touches no profile, no store and no mail. Safe to repeat.
 
 .PARAMETER SelfTest
-    Run the decision tests and exit: ImportPRF clearance, the template shape, the ForcePSTPath
-    plan, the delivery-store path and the PST layout. Touches nothing - no registry, no guard, no
-    process; the only files it opens are the two committed templates beside it, read-only.
+    Check the decisions this script makes, and exit. Touches nothing; opens only the templates beside this script.
 
 .PARAMETER ExpectedUser
-    The account the guest guard accepts. The default is the guard; see OutlookMapiInterop.ps1.
+    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
 
 .PARAMETER StoreSinkPassword
-    Store a POP3 password on every account of -ProfileName whose POP3 server is -SinkHost, so
-    Outlook logs in to the sink instead of prompting (see the first banner section). With -Execute
-    it writes, and refuses while Outlook runs; without, it reports what is stored now. Run it after
-    Outlook's first start has imported the account, and again after Add-IdentityAccount.ps1.
+    Store a POP3 password on every account of -ProfileName whose POP3 server is -SinkHost. Writes only with -Execute, and
+    refuses while Outlook runs; without -Execute it says what is stored now. Run it once Outlook has imported the account,
+    and again after Add-IdentityAccount.ps1.
 
 .PARAMETER StoredPop3Value
-    The value -StoreSinkPassword seals. Anything: the sink compares it with nothing, and its debug
-    log prints it - which is how the write is proven.
+    The password to store. Any value will do. The sink writes it in its debug log, which proves that it arrived. The sink
+    writes that log in blocks of 4 KB, so the line can come minutes later.
 
 .PARAMETER Force
     Allow -Execute to proceed when a profile of the target name already exists.
@@ -302,27 +143,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# =============================================================================================
-# PURE DECISIONS. No registry, no files, no output, so -SelfTest can walk every branch on any
-# machine. The ImportPRF clearance -Verify performs, Resolve-ImportPrfClearance, is
-# New-OutlookProfile.ps1's too: one of the helpers the scripts share, in ScriptHelpers.ps1, which
-# this file dot-sources before its self-test (Q154).
-# =============================================================================================
+# ---- Pure decisions, which -SelfTest checks. No registry, no files, no output.
 
 <#
-    What is wrong with a tier template, as a list of reasons; empty means usable. Pure.
+    What is wrong with a template, as a list of reasons; empty means usable. Pure.
 
-    THE RULE IS THE MEASUREMENT OF 2026-09-15. A .prf that names a PST service and points
-    [General] DefaultStore at it imports perfectly and leaves the POP3 account's delivery store
-    UNBOUND - DeliveryStore NULL, and NewDraft fails - because PROP_ACCT_DELIVERY_STORE is a binary
-    EntryID and a text file cannot carry one. That is tier-profile.prf, and it was measured on
-    OutlookAI-Indexed. The route that works names NO PST service and NO DefaultStore, and lets
-    Outlook MINT the delivery store under ForcePSTPath: a store Outlook mints is a store it binds.
-
-    Both halves are refused, not just the measured pair. A PST service WITHOUT DefaultStore has
-    not been measured either way, and the working route has neither - so a template carrying one
-    is a template nobody has shown to work, and the build refuses it rather than finding out at the
-    next step. A template with no internet account at all is not a tier template.
+    A template that names a data file and points [General] DefaultStore at it imports without an error and leaves the POP3
+    account without a delivery store, and making a draft then fails. The shape that works has neither, so each of the two is
+    refused on its own too. A template without an internet account is no template for this profile.
 #>
 function Test-TierTemplateShape {
     param([string] $Text)
@@ -356,14 +184,12 @@ function Test-TierTemplateShape {
 }
 
 <#
-    What -Execute does about ForcePSTPath, the value that decides where Outlook mints the tier's
-    delivery store. Pure: the caller reads the registry and hands the facts in.
+    What -Execute does about ForcePSTPath, which decides where Outlook makes the account's data file. Pure.
 
     Decision: AlreadySet | Set | Replace | RefusePolicy | RefuseKind.
-      RefusePolicy  a POLICY ForcePSTPath (HKCU or HKLM ...\Policies\...) names another directory.
-                    Policy outranks the user value, so the store would be minted there and the
-                    rename step would look in the wrong place.
-      RefuseKind    the value exists as something other than REG_EXPAND_SZ or REG_SZ.
+      RefusePolicy  a policy names another directory. It outranks the user's value, so the data file would be made there and
+                    the later steps would look in the wrong place.
+      RefuseKind    the value exists and is no string.
 #>
 function Resolve-ForcePstPathPlan {
     param(
@@ -391,11 +217,8 @@ function Resolve-ForcePstPathPlan {
 }
 
 <#
-    The .pst path inside a store EntryID, read out of the raw bytes of the account's 'Delivery
-    Store EntryID' value. A PST store's EntryID carries its file path as text - which is how the
-    2026-09-24 dump showed the working account bound to C:\OutlookAI-Tier\Outlook.pst - in the ANSI
-    or the UTF-16 form depending on the provider, so both decodings are searched. $null when
-    neither holds a path.
+    The .pst path inside a store's EntryID, from the account's 'Delivery Store EntryID' value. A data file's EntryID holds its
+    path as text, ANSI or UTF-16 by provider, so both are searched. $null when neither holds a path.
 #>
 function Get-PstPathFromEntryId {
     param([byte[]] $Bytes)
@@ -409,19 +232,12 @@ function Get-PstPathFromEntryId {
 }
 
 <#
-    Whether the tier profile's PST layout is the one the route produces: ONE .pst in the profile,
-    it is the account's delivery store, and it sits under ForcePSTPath. Pure; the caller reads the
-    profile's PST paths (Get-ProfilePstPath) and the delivery store's path out of its EntryID.
+    Whether the profile holds exactly one .pst, which is the account's delivery store and lies under ForcePSTPath. Pure.
 
     Decision: Pass | Fail | Unknown.
 
-    WHY THE PROFILE AND NOT THE DIRECTORY. Until 2026-09-24 this was a scan of Documents\Outlook
-    Files that failed on ANY .pst there - and a corpus profile built FIRST keeps its /PIM store
-    there, legitimately - while never looking in ForcePSTPath, where the import actually mints. A
-    directory holds other profiles' files: on OAI-UNINDEXED (CP-05, and the tier-first rehearsal)
-    C:\OutlookAI-Tier also holds the corpus profile's store, minted there later because
-    ForcePSTPath outlives the import. What the tier profile itself references is the only list
-    that is about the tier profile.
+    It looks at what the profile names and not at what lies in the folder: a folder can hold the data files of other
+    profiles, such as the corpus profile's.
 #>
 function Resolve-TierPstLayout {
     param([string[]] $ProfilePstPaths, [string] $DeliveryStorePath, [Parameter(Mandatory = $true)] [string] $WorkDir)
@@ -447,34 +263,18 @@ function Resolve-TierPstLayout {
 }
 
 <#
-    THE STORED POP3 PASSWORD - what -StoreSinkPassword writes, and why it has to exist at all.
+    The stored POP3 password. Microsoft does not document how Outlook keeps it. It is a REG_BINARY 'POP3 Password' in the
+    account's subkey under the profile's 9375CFF0413111d3B88A00104B2A6676 key: one byte 0x02, then a DPAPI blob
+    (CryptProtectData, current user, no entropy) of the password as UTF-16LE with a NUL at the end. Outlook 16.0.17932 sent
+    a password written like this to the sink.
 
-    MEASURED 2026-09-24 on OutlookAI-Unindexed, with the Inbucket sink up at debug level: Outlook
-    16.0.17932, holding no POP3 password, raised its "Internet Email - tier" logon dialog ("Enter
-    your user name and password for the following server") at every start of the tier profile and
-    made NO connection at all - not one line in the sink's debug log in 75 s. It prompts before it
-    connects, so the sink accepting any password, or none, never comes into play. On an unattended
-    guest that dialog is not a hang for COM, but no mail is ever collected, and every arrival wait
-    in the live tier times out.
-
-    So the account gets a stored password - ANY value, because the sink compares it with nothing.
-    The storage is COMMUNITY-DOCUMENTED and not Microsoft's: a REG_BINARY named 'POP3 Password' in
-    the account's subkey under the profile's 9375CFF0413111d3B88A00104B2A6676 key, holding one
-    marker byte 0x02 and then a DPAPI blob (CryptProtectData, current user, no entropy) of the
-    password as UTF-16LE [SecurityXploded's Outlook password notes; LaZagne's outlook module, which
-    reads it as data[1:] through CryptUnprotectData and decodes UTF-16; a 2022 borncity write-up
-    placing it under the 16.0 hive]. What no source settles is whether the plaintext carries a
-    terminating NUL; the other string values in this account key are REG_SZ on this build, so
-    there is no binary sibling to copy. The layout below is the one the guest run proved - the
-    sink's debug log shows the exact value arriving as PASS.
-
-    A DPAPI blob is sealed to this user on this machine: it is written ON the guest, as vmadmin,
-    and it dies with an admin password reset (Testbed/README.md section 4).
+    Only this user on this machine can open the blob, so it is written on the guest. A reset of the user's password by an
+    administrator makes it unreadable.
 #>
 $Pop3PasswordValueName = 'POP3 Password'
 $Pop3PasswordMarker = [byte]0x02
 
-# The plaintext Outlook's POP3 password blob seals: UTF-16LE, NUL-terminated or bare.
+# The bytes the blob seals: UTF-16LE, with or without a NUL at the end.
 function Get-SinkPasswordPlainBytes {
     param([Parameter(Mandatory = $true)] [string] $Password, [bool] $Terminated = $true)
     $text = $Password
@@ -500,8 +300,8 @@ function ConvertFrom-Pop3PasswordValue {
     return , $blob
 }
 
-# The mailbox a sink account reads - Inbucket's rule, restated from Install-MailSink.ps1: the local
-# part of the address, lowercased, cut at the first '+'.
+# The mailbox that an address has on the sink (Inbucket's rule, as in Install-MailSink.ps1): the part before the @, in lower
+# case, cut at the first '+'.
 function Get-SinkMailboxName {
     param([string] $Address)
     if ([string]::IsNullOrEmpty($Address)) { return $null }
@@ -514,11 +314,9 @@ function Get-SinkMailboxName {
 }
 
 <#
-    Which account-manager entries poll the sink, and what is wrong with each. Pure: the caller
-    reads the registry into one hashtable per entry (Key, Clsid, ServiceName, Pop3Server,
-    Pop3User, Email). An entry polls the sink when it is a mail account whose POP3 server is the
-    sink host. Its POP3 user must be its mailbox name, or it reads an empty mailbox for ever and
-    every arrival wait times out pointing nowhere (Docs/live-tier-on-the-vm.md section 2.7).
+    The accounts that read from the sink, and what is wrong with each. Pure: the caller gives one hashtable per entry (Key,
+    Clsid, ServiceName, Pop3Server, Pop3User, Email). The POP3 user has to be the mailbox name. With another one the account
+    reads an empty mailbox for ever, and every test that waits for mail times out without a hint why.
 #>
 function Select-SinkAccounts {
     param([object[]] $Entries, [Parameter(Mandatory = $true)] [string] $SinkHost)
@@ -650,60 +448,37 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1
-# beside this script (Q154, Q166 (b), decision 215 (a)) - before the self-test, which holds them too.
+# Before the self-test, which uses it too.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# EVERYTHING BELOW TOUCHES THE MACHINE. Guest only.
-# =============================================================================================
+# ---- Everything below touches the machine.
 
-# THE GUARD, added 2026-09-24. This script writes the Outlook Setup key and makes the next Outlook
-# start build (and, with DefaultProfile=Yes in the template, DEFAULT to) a profile - and until
-# now it was the one script in this directory that writes the Outlook Setup key and never asked
-# which machine it was on. Asserted before ANYTHING, including the dry run: on the maintainer's
-# workstation even -Verify reads a real profile hive and would print its account values into a
-# log.
+# Before anything else, the dry run and -Verify included: on another machine even -Verify would read a real profile and write
+# its account values into a log.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
-# ---------------------------------------------------------------------------------------------
-# Paths and constants. Every registry path this script touches is named here and nowhere else,
-# so a reader can see the whole blast radius in one place.
-# ---------------------------------------------------------------------------------------------
+# ---- Paths and constants. Every registry path this script touches is named here, so that one place shows all of it.
 
 $setupKey    = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook\Setup"
 $outlookKey  = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook"
-# PROFILES MOVED AT OUTLOOK 2013. This read the legacy Windows Messaging Subsystem path and
-# therefore found nothing on a 16.x guest - reporting "no profile named X" and "the account
-# manager holds no accounts" while the profile and a fully populated POP3 account sat in the
-# Office hive a few keys away. Measured 2026-09-15: five checks failed and the script's own raw
-# dump, printed directly underneath them, contradicted every one.
-#
-# This is the exact trap Docs/research/pop3-account-routes.md warns about - "older tooling that
-# hardcodes the WMS path will silently look in the wrong place on 16.x" - and it is worth more
-# than a one-line fix, because a verifier that reads the wrong hive does not fail loudly: it
-# reports a working route as dead, which is the most expensive wrong answer available here.
-#
-# Both paths are checked, newest first, so this keeps working on an older Outlook.
+# Outlook 2013 and later keep profiles under the Office key, older ones under the Windows Messaging Subsystem key. Read in
+# the wrong one, a profile that works looks as if it were not there.
 $profilesKeyModern = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook\Profiles"
 $profilesKeyLegacy = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows Messaging Subsystem\Profiles'
 $profilesKey = $profilesKeyLegacy
 if (Test-Path $profilesKeyModern) { $profilesKey = $profilesKeyModern }
 
-# The account-manager subkey under a profile. Stable since Outlook 2002.
+# The account-manager subkey of a profile.
 $acctMgrSubkey = '9375CFF0413111d3B88A00104B2A6676'
 
-# PROP_ACCT_DELIVERY_STORE, PT_BINARY, tag 0x00180102 - the property a .prf cannot express.
+# PROP_ACCT_DELIVERY_STORE (PT_BINARY, 0x00180102), which binds an account to its data file. A .prf cannot carry it.
 $deliveryStoreValueName = '00180102'
 
-# FORCEPSTPATH - where Outlook mints a PST nobody named, and therefore where the tier's delivery
-# store lands. REG_EXPAND_SZ under the Outlook key (not under Setup). Written by -Execute since
-# 2026-09-24; before that it was set by hand-run scratch scripts on both guests and nothing under
-# Testbed/ set it, so the working route could not be rebuilt from this directory. The policy
-# locations are READ ONLY, to refuse a build a policy would redirect.
+# Where Outlook makes a data file that nobody named: REG_EXPAND_SZ under the Outlook key, not under Setup. The policy places
+# are only read, to refuse a build that a policy would send elsewhere.
 $forcePstName = 'ForcePSTPath'
 $forcePstPolicyKeys = @(
     "HKCU:\Software\Policies\Microsoft\Office\$OfficeVersion\Outlook",
@@ -712,16 +487,12 @@ $forcePstPolicyKeys = @(
 
 $prfPath = Join-Path $WorkDir 'tier-profile.prf'
 
-# THE DEFAULT IS THE ROUTE THAT WORKS, since 2026-09-24. It used to be tier-profile.prf, which
-# names a PST service and DefaultStore and leaves the account's delivery store unbound (measured
-# 2026-09-15); every working tier profile was built by passing the forcepst file explicitly.
 if (-not $TemplatePath) {
     $TemplatePath = Join-Path $PSScriptRoot 'tier-profile-forcepst.prf'
 }
 
 <#
-    ForcePSTPath as it stands: the user value's data (unexpanded) and kind, and every policy
-    value. Reads only.
+    ForcePSTPath as it stands: the user's value, not expanded, its kind, and every policy's value. Only reads.
 #>
 function Get-ForcePstPathState {
     $current = $null
@@ -756,8 +527,7 @@ function Fail {
 }
 
 function Save-Log {
-    # A dry run creates NOTHING, including its own log directory. A "dry run" that leaves a
-    # directory behind is a dry run whose promise is already false.
+    # A dry run creates nothing, not even a folder for its log.
     if (-not ($Execute -or $Verify)) { return }
 
     $dir = Split-Path -Parent $LogPath
@@ -769,11 +539,7 @@ function Save-Log {
     Write-Host "Log: $LogPath"
 }
 
-# ---------------------------------------------------------------------------------------------
-# Reading the profile hive. Read-only, and it never opens a store: these are registry values,
-# not MAPI calls. Account property values are REG_BINARY holding either 8-bit or UTF-16LE text,
-# so a search decodes both and reports which matched.
-# ---------------------------------------------------------------------------------------------
+# ---- Reading the profile's registry values. Reads only and opens no store.
 
 function Get-ProfileNames {
     if (-not (Test-Path -LiteralPath $profilesKey)) {
@@ -788,9 +554,8 @@ function ConvertTo-ReadableText {
     if ($null -eq $Data) { return '' }
     if ($Data -is [string]) { return $Data }
 
-    # Only REG_BINARY gets the two-encoding treatment. A DWORD is a number and rendering it as
-    # text would invent a string that is not in the registry - which is exactly the kind of
-    # made-up evidence the verify step must not produce.
+    # Only REG_BINARY is decoded, as 8-bit and as UTF-16 text. A DWORD read as text would put words in the report that are not
+    # in the registry.
     if (-not ($Data -is [byte[]] -or $Data -is [System.Array])) {
         return [string] $Data
     }
@@ -827,10 +592,7 @@ function Get-AccountValueDump {
         return $result
     }
 
-    # MAIL accounts among the direct entries - Outlook lists the profile's data files and address
-    # book here too (Test-IsMailAccountEntry), so "any subkey at all" passed on a profile whose
-    # account had never landed. Measured 2026-09-24: this profile holds its POP3 account
-    # ({ED475411-...}) plus two such wrappers.
+    # Only mail accounts count: Outlook lists the profile's data files and address books under this key too.
     foreach ($entry in @(Get-ChildItem -LiteralPath $mgrPath -ErrorAction SilentlyContinue)) {
         if (Test-IsMailAccountEntry -Clsid ([string] $entry.GetValue('clsid', '')) -ServiceName ([string] $entry.GetValue('Service Name', ''))) {
             $result.MailAccountNames += [string] $entry.GetValue('Account Name', $entry.PSChildName)
@@ -852,11 +614,7 @@ function Get-AccountValueDump {
                 continue
             }
             $texts += ("{0}={1}" -f $p.Name, (ConvertTo-ReadableText $p.Value))
-            # TWO SPELLINGS OF ONE PROPERTY. The account manager on this build names its values by
-            # FRIENDLY NAME - 'Delivery Store EntryID', 'POP3 Server', 'POP3 User' - not by the hex
-            # property tag this was written against, so the 00180102 test alone FAILED the working
-            # tier profile on 2026-09-24 while its own dump, below it, showed the delivery store
-            # bound to C:\OutlookAI-Tier\Outlook.pst. Either spelling counts.
+            # The same property has two names: its hex tag, and the friendly name that Outlook 16.0.17932 writes.
             if ($p.Name -eq $deliveryStoreValueName -or $p.Name -eq 'Delivery Store EntryID') {
                 $result.HasDeliveryStore = $true
                 if ($p.Value -is [array]) {
@@ -873,10 +631,8 @@ function Get-AccountValueDump {
 }
 
 <#
-    Every .pst path the profile's own sections name: PR_PST_PATH, stored under a profile key as a
-    binary value named by its property tag - '001f6700' (UTF-16) or '001e6700' (ANSI). Reads only.
-    An empty list means none was READ, which Resolve-TierPstLayout reports as unknown, never as a
-    pass.
+    Every .pst path that the profile names: PR_PST_PATH, a binary value called '001f6700' (UTF-16) or '001e6700' (ANSI). Only
+    reads. An empty list means that none could be read, which Resolve-TierPstLayout reports as unknown.
 #>
 function Get-ProfilePstPath {
     param([string] $Profile)
@@ -897,12 +653,10 @@ function Get-ProfilePstPath {
     return , @($paths | Sort-Object -Unique)
 }
 
-# The plaintext layout -StoreSinkPassword seals - the one the guest run proved (the STORED POP3
-# PASSWORD section above the self-test says what that run was).
+# With the NUL at the end: the form that Outlook sent to the sink.
 $Pop3PasswordTerminated = $true
 
-# One value of an account-manager entry as text. On this build the entries hold REG_SZ ('POP3
-# Server', 'POP3 User', 'Email' - measured 2026-09-24); a REG_BINARY of UTF-16 is decoded too.
+# One value of an account entry as text. Outlook 16.0.17932 writes REG_SZ; a REG_BINARY of UTF-16 is decoded too.
 function Read-AccountText {
     param($Key, [string] $Name)
     $v = $Key.GetValue($Name, $null)
@@ -931,8 +685,8 @@ function Get-AccountEntries {
     return , $entries
 }
 
-# Whether a stored 'POP3 Password' opens, as this user, to the value -StoreSinkPassword writes.
-# Returns 'absent', 'unreadable' (no marker, or DPAPI refused it), 'other' or 'ours'.
+# Whether the stored password opens, as this user, to the value -StoreSinkPassword writes: 'absent', 'unreadable' (no marker,
+# or DPAPI refused it), 'other' or 'ours'.
 function Get-StoredPasswordState {
     param($Value)
     if ($null -eq $Value) { return 'absent' }
@@ -947,10 +701,8 @@ function Get-StoredPasswordState {
 }
 
 <#
-    -StoreSinkPassword: seal a POP3 password into every account of the tier profile that polls the
-    sink - the tier account, and the identity account once Add-IdentityAccount.ps1 has built it -
-    so Outlook logs in instead of raising its logon dialog. Without -Execute it reports and writes
-    nothing. Outlook must be CLOSED for -Execute: it holds the account settings while it runs.
+    Stores a POP3 password for every account of the profile that reads from the sink. Without -Execute it only reports. With
+    it Outlook has to be closed, because Outlook holds the account settings while it runs.
 #>
 function Invoke-StoreSinkPassword {
     Write-ReportLine '== Store a POP3 password on every account that polls the sink =='
@@ -999,10 +751,7 @@ function Invoke-StoreSinkPassword {
     Write-ReportLine 'account above, and no "Internet Email" logon dialog may appear in session 1.'
 }
 
-# ---------------------------------------------------------------------------------------------
-# VERIFY. Reads only. Every check either passes with evidence or fails with a reason - there is
-# no branch that prints success without having looked.
-# ---------------------------------------------------------------------------------------------
+# ---- Verify. A check passes with what it saw or fails with a reason.
 
 function Invoke-Verify {
     Write-ReportLine '== Verify: did Outlook honour the .prf? =='
@@ -1042,13 +791,8 @@ function Invoke-Verify {
         Fail 'the POP3 host reached the profile' "'$SinkHost' appears in no account value. The account subkeys exist but the section-5 values did not land - which points at a section-7 mapping problem rather than at the import as a whole."
     }
 
-    # 0x0104 is PROP_ACCT_POP3_PORT. The VALUE is in the dump at the bottom, because a port stored
-    # as a DWORD is not text and pretending to match it as text would be a check that passes for
-    # the wrong reason. MEASURED 2026-09-24 on the working tier profile: the account holds NO port
-    # value under either spelling - nor an SMTP one - with both ports at their defaults (110, 25),
-    # while its host, user and delivery store all landed. So an absent port is the shape of a
-    # default port, and it is a WARN, not a FAIL; a port the template set away from its default
-    # and that did not land would be the thing to chase, and the warning says so.
+    # 0x0104 is PROP_ACCT_POP3_PORT. Only its presence is checked; the number stands in the dump at the end. Outlook stores no
+    # port when it is the default (110, 25), so a missing default port is a warning and a missing other port a failure.
     if ($dump.Text -match '(?m)^([0-9a-fA-F]{4}0104|POP3 Port)=') {
         Pass 'a POP3 port property exists' 'read its value in the dump below'
     }
@@ -1059,9 +803,7 @@ function Invoke-Verify {
         Fail 'a POP3 port property exists' "No port value under the account, and -Pop3Port is $Pop3Port, not the default 110. Section 5's port did not land - read the dump before concluding more than that."
     }
 
-    # FORCEPSTPATH, as -Execute wrote it. The value outlives the import - it is per-user and
-    # decides where EVERY PST Outlook mints by default lands from then on - so it is reported here,
-    # where a rebuilder reads.
+    # Reported here because it stays after the import and decides where every later data file goes.
     $forceState = Get-ForcePstPathState
     if ($forceState.Current -and $forceState.Current.TrimEnd('\') -eq $WorkDir.TrimEnd('\') -and $forceState.Kind -eq 'ExpandString') {
         Pass 'ForcePSTPath names the work directory' ("REG_EXPAND_SZ '{0}' under {1}" -f $forceState.Current, $outlookKey)
@@ -1078,12 +820,7 @@ function Invoke-Verify {
         Fail 'the account has a delivery store' "No '$deliveryStoreValueName' / 'Delivery Store EntryID' value, so the account is UNBOUND and NewDraft will fail. That is what a template naming a PST service and DefaultStore produces (measured 2026-09-15); this script refuses such a template, so check which one was imported: $prfPath."
     }
 
-    # WHERE THE DELIVERY STORE IS, and whether it is the profile's only PST - read out of the
-    # account's own EntryID and the profile's own PST path values. Replaces two checks that could
-    # not pass on the working build: "the named PST exists" demanded tier.pst, which the
-    # ForcePSTPath route never creates, and "Outlook minted no PST of its own" failed on any .pst in
-    # Documents\Outlook Files - exactly where a corpus profile made FIRST keeps its /PIM store -
-    # while never looking in ForcePSTPath, where the import mints. Resolve-TierPstLayout decides.
+    # Where the delivery store is, and whether it is the profile's only .pst.
     $profilePsts = Get-ProfilePstPath -Profile $ProfileName
     Write-ReportLine ("  delivery store file (from its EntryID): {0}" -f $(if ($dump.DeliveryStorePath) { $dump.DeliveryStorePath } else { '<no readable path>' }))
     Write-ReportLine ("  PST files the tier profile references : {0}" -f $(if ($profilePsts.Count) { $profilePsts -join ', ' } else { '<none read>' }))
@@ -1097,7 +834,7 @@ function Invoke-Verify {
         default { Write-ReportLine ("  WARN the one PST is the store Outlook minted under ForcePSTPath - not shown: {0}" -f $layout.Message) }
     }
 
-    # -- the stored POP3 password (2026-09-24): without one Outlook prompts before it connects -----
+    # Without a stored password Outlook asks before it connects.
     foreach ($a in @(Select-SinkAccounts -Entries (Get-AccountEntries -Profile $ProfileName) -SinkHost $SinkHost)) {
         if ($a.Problem) { Fail "the account '$($a.Email)' can collect its mail" $a.Problem; continue }
         $entry = Get-AccountEntries -Profile $ProfileName | Where-Object { $_.Key -eq $a.Key } | Select-Object -First 1
@@ -1106,10 +843,8 @@ function Invoke-Verify {
         else { Fail "'$($a.Email)' has a stored POP3 password" "it is $state. Without one Outlook raises its logon dialog at every start and never connects to the sink (measured 2026-09-24), so no mail is ever collected. Quit Outlook and run: .\New-TierProfile.ps1 -StoreSinkPassword -Execute" }
     }
 
-    # -- ImportPRF: the one write -Verify makes, and it needs no -Execute on purpose -------------
-    # A protection that waits for somebody to remember a flag is the gap this closes. It removes
-    # only a value naming THIS profile's .prf, and only once First-Run is back - proof Outlook has
-    # started since -Execute, which deleted it - because removing it any earlier cancels the import.
+    # The one write that -Verify makes, without -Execute, so that nobody has to remember it. It removes only a value that names
+    # this profile's .prf, and only once First-Run is back: removed any earlier, it would cancel the import.
     $setupItem = Get-Item -LiteralPath $setupKey -ErrorAction SilentlyContinue
     $importNow = $null
     $firstRunPresent = $false
@@ -1146,9 +881,7 @@ function Invoke-Verify {
     if ($dump.Text) { Write-ReportLine $dump.Text } else { Write-ReportLine '<empty>' }
 }
 
-# ---------------------------------------------------------------------------------------------
-# PLAN and EXECUTE.
-# ---------------------------------------------------------------------------------------------
+# ---- The plan and -Execute.
 
 function Get-RenderedPrf {
     if (-not (Test-Path -LiteralPath $TemplatePath)) {
@@ -1156,8 +889,7 @@ function Get-RenderedPrf {
     }
     $text = Get-Content -LiteralPath $TemplatePath -Raw
 
-    # REFUSED BEFORE ANYTHING IS WRITTEN: a template that names the store leaves the account
-    # unbound, and nothing downstream says so until NewDraft fails. See Test-TierTemplateShape.
+    # Before anything is written: nothing later says that the account has no delivery store until making a draft fails.
     $shapeProblems = Test-TierTemplateShape -Text $text
     if ($shapeProblems.Count -gt 0) {
         throw ("REFUSING the template $TemplatePath - it is not the shape that produces a bound POP3 account:`n  - " +
@@ -1187,8 +919,7 @@ function Get-RenderedPrf {
             ". A token Outlook cannot parse is a value written silently wrong, so this refuses rather than shipping it.")
     }
 
-    # ASCII, CRLF, no BOM. Section A.6 item 4: every published sample is plain 8-bit text, and a
-    # UTF-8 BOM would prefix the first line.
+    # ASCII with CRLF, without a byte order mark, as every published .prf is.
     $normalised = ($text -replace "`r`n", "`n") -replace "`n", "`r`n"
     return $normalised
 }
@@ -1237,7 +968,7 @@ function Invoke-Execute {
     Write-ReportLine '== Execute =='
     Write-ReportLine ''
 
-    # -- preflight: assert the starting state rather than assuming it -------------------------
+    # -- the starting state -------------------------------------------------------------------
 
     $running = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue)
     if ($running.Count -gt 0) {
@@ -1259,8 +990,7 @@ function Invoke-Execute {
     }
     Write-ReportLine ("Profiles before: " + $(if ($existing.Count -gt 0) { $existing -join ', ' } else { '<none>' }))
 
-    # ForcePSTPath is decided BEFORE anything is written: a policy that would send the mint
-    # elsewhere is a refusal, not a surprise at the rename step.
+    # Before anything is written, because a policy can send the data file elsewhere.
     $forceState = Get-ForcePstPathState
     $forcePlan = Resolve-ForcePstPathPlan -Current $forceState.Current -CurrentKind $forceState.Kind -Wanted $WorkDir -PolicyValues $forceState.Policies
     if ($forcePlan.Decision -like 'Refuse*') { throw $forcePlan.Message }
@@ -1268,12 +998,9 @@ function Invoke-Execute {
 
     # -- render and write the .prf ------------------------------------------------------------
 
-    # Renders AND refuses a template that names the store (Test-TierTemplateShape) - before the
-    # first write below.
     $prfText = Get-RenderedPrf
 
-    # Section A.6 item 1, and ForcePSTPath's own precondition: the directory Outlook mints into
-    # must already exist - Outlook creates the .pst, not the folder.
+    # The folder has to exist: Outlook creates the .pst and not the folder.
     if (-not (Test-Path -LiteralPath $WorkDir)) {
         New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
         Write-ReportLine "Created $WorkDir"
@@ -1300,10 +1027,8 @@ function Invoke-Execute {
 
     # -- registry -----------------------------------------------------------------------------
 
-    # ForcePSTPath FIRST, then ImportPRF: the value has to be in place before the start that
-    # imports, because that start is the one that mints. The Outlook key exists - checked above -
-    # so no New-Item here: New-Item -Force on an EXISTING registry key is not a no-op, and the
-    # hand-run scripts that set this value before 2026-09-24 did exactly that to the Outlook key.
+    # ForcePSTPath before ImportPRF: the start that imports is the one that makes the data file. No New-Item on the Outlook
+    # key: with -Force it deletes every value and subkey of a key that exists.
     if ($forcePlan.Decision -ne 'AlreadySet') {
         New-ItemProperty -LiteralPath $outlookKey -Name $forcePstName -Value $WorkDir -PropertyType ExpandString -Force | Out-Null
     }
@@ -1335,7 +1060,7 @@ function Invoke-Execute {
         }
     }
 
-    # -- verify what we just wrote, rather than assuming the writes took ----------------------
+    # -- read back what was written -----------------------------------------------------------
 
     $back = Get-ItemProperty -LiteralPath $setupKey
     if ($back.ImportPRF -eq $prfPath) {
@@ -1359,9 +1084,7 @@ function Invoke-Execute {
     Show-NextSteps
 }
 
-# ---------------------------------------------------------------------------------------------
-# Entry point.
-# ---------------------------------------------------------------------------------------------
+# ---- Start.
 
 Write-ReportLine "New-TierProfile.ps1 - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 Write-ReportLine ''

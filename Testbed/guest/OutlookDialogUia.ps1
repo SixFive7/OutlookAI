@@ -3,47 +3,35 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    UI Automation over Outlook's own dialogs, for the guest probes that read them - one copy (Q154).
+    Opens, reads and closes Outlook's own dialogs through UI Automation, for the guest scripts that look at them.
     Dot-sourced; runs nothing when it is.
 
 .DESCRIPTION
-    Testbed/guest/Measure-SignatureRoaming.ps1 (R1, on the Exchange VM) and
-    Testbed/guest/Measure-SignatureDialog.ps1 (under the live runner's -SignatureSettings step, on the
-    Outlook guests) both open Outlook's Signatures and Stationery dialog and read it. This is the code
-    they share, moved here from the first on 2026-11-18:
-
-      Start-SignaturesDialog  opens the dialog by Outlook's own command,
-                              ExecuteMso('SignaturesStationeryDialog') on the active Explorer, from a
-                              helper process of its own: the command returns only when the dialog
-                              closes, so the caller must be free to read and close it meanwhile.
-      Start-Helper            that helper process, hidden, for any such command.
+      Start-SignaturesDialog  opens the Signatures and Stationery dialog by Outlook's own command.
+      Start-Helper            a hidden helper process for a command that opens a modal dialog.
       Find-TopWindow          a window by its name, top-level or owned.
       Find-Named              a control by its type and name.
       Get-UiaTree             every element under one, in the order a reader meets them.
-      Close-WithCancel        closes a dialog as Cancel does - the one way a probe closes anything.
-      Invoke-Button           presses a button: called by Close-WithCancel, for Cancel, and by
-                              nothing else (Measure-SignatureDialog.ps1 -SelfTest proves it).
+      Close-WithCancel        closes a dialog as Cancel does. The only way a script closes one.
+      Invoke-Button           presses a button. Only Close-WithCancel calls it, for Cancel;
+                              Measure-SignatureDialog.ps1 -SelfTest proves that.
       Get-SignatureFiles      the signature folder Outlook records, and its files.
 
-    Windows PowerShell 5.1. The UI Automation assemblies are the caller's to load (Add-Type
-    -AssemblyName UIAutomationClient, UIAutomationTypes) before it calls anything here but
-    Start-Helper and Get-SignatureFiles; a type named in a parameter is only resolved when the function
-    runs, so a self-test may dot-source this file on a machine that never loads them. ASCII only.
+    Windows PowerShell 5.1. A script that calls anything but Start-Helper and Get-SignatureFiles loads the UI Automation
+    assemblies first (Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes), and ScriptHelpers.ps1 for
+    Start-SignaturesDialog. Without the assemblies the file can still be dot-sourced, which a self-test does: PowerShell
+    resolves a type in a parameter only when the function runs. ASCII only.
 #>
 
-# A helper process of its own for each command that opens a modal dialog: the command returns only when
-# the dialog closes, so the probe must be free to read and Cancel it meanwhile.
+# A command that opens a modal dialog returns only when the dialog closes. So it runs in a process of its own, and the
+# script stays free to read the dialog and to cancel it.
 function Start-Helper([string] $Script) {
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
     return Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -WindowStyle Hidden -PassThru
 }
 
-# The command that opens the Signatures dialog. GetLabelMso('SignaturesStationeryDialog') reads
-# 'Signatures...' and enabled from the explorer (measured 2026-11-17 on the Exchange VM). The helper
-# attaches to the Outlook running in its session through the attach the scripts share, Connect-RunningOutlook
-# in ScriptHelpers.ps1: the Running Object Table, and the class factory once an OUTLOOK.EXE is seen in its
-# session, since an Outlook that has not yet lost the focus is not in the table (MK_E_UNAVAILABLE, the Outlook
-# guests 2026-11-18). It refuses, exit 3, when it cannot, so it never starts an Outlook.
+# What the helper runs. It attaches to the Outlook of its own session and ends with 3 when it cannot, so that it never
+# starts an Outlook.
 $OutlookSignaturesDialogHelper = @'
 $attach = Connect-RunningOutlook
 if ($null -eq $attach.App) { exit 3 }
@@ -51,9 +39,7 @@ $app = $attach.App
 try { $app.ActiveExplorer().CommandBars.ExecuteMso('SignaturesStationeryDialog') } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
 '@
 
-# Opens Outlook's Signatures and Stationery dialog by its own command; returns the helper process. The helper is a
-# process of its own, so it is handed the shared attach as text (ScriptHelpers.ps1's Get-RunningOutlookAttachText):
-# the caller must have dot-sourced ScriptHelpers.ps1 first.
+# The helper has no file to dot-source the attach from, so it gets it as text from ScriptHelpers.ps1.
 function Start-SignaturesDialog {
     return Start-Helper ((Get-RunningOutlookAttachText) + $OutlookSignaturesDialogHelper)
 }
@@ -80,8 +66,7 @@ function Find-Named($Parent, [System.Windows.Automation.ControlType] $Type, [str
     return $Parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
 }
 
-# Every element under $Element, itself first, depth first in the order a reader meets them, through the
-# control view - at most $Max of them.
+# Every element under $Element, itself first, depth first, through the control view; at most $Max of them.
 function Get-UiaTree($Element, [int] $Max = 3000) {
     $found = New-Object System.Collections.Generic.List[object]
     $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
@@ -103,14 +88,12 @@ function Invoke-Button($Button) {
     $Button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
-# Closes a dialog as Cancel does - the one way a probe ever closes anything: its own Cancel button, or,
-# where UI Automation shows none (the Signatures dialog, class bosa_sdm_Mso96, measured 2026-11-17), the
-# Escape key, posted to that one window. WM_CLOSE only when Escape left it open, as a modal dialog left
-# open would hold Outlook: on the Outlook guests on 2026-11-18, after a Signatures dialog was closed by
-# WM_CLOSE, the hub account's own signature defaults were no longer the ones made before it opened, in
-# three runs of three (Measure-SignatureDialog.ps1) - so WM_CLOSE is not taken for Cancel there.
-# Says how in the caller's report when it keeps one (Write-ReportLine and $ReportLines, ScriptHelpers.ps1),
-# else on the host; returns whether the window is gone.
+# Closes a dialog as Cancel does: its own Cancel button, or, where UI Automation shows none (the Signatures dialog, class
+# bosa_sdm_Mso96), the Escape key, posted to that one window. WM_CLOSE comes only after Escape left the dialog open, because
+# a modal dialog that stays open holds Outlook. It is no Cancel: after a Signatures dialog was closed by WM_CLOSE, the
+# account's own signature defaults were other ones than before it opened.
+# Says how it went in the report of a script that keeps one ($ReportLines), else on the console. Returns whether the window
+# is gone.
 function Close-WithCancel($Window, [string] $What) {
     $cancel = Find-Named $Window ([System.Windows.Automation.ControlType]::Button) 'Cancel'
     if ($cancel) { Invoke-Button $cancel; Start-Sleep -Seconds 2; return $true }
@@ -118,7 +101,7 @@ function Close-WithCancel($Window, [string] $What) {
         Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class OaiProbeWin { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h); }'
     }
     $handle = [IntPtr]$Window.Current.NativeWindowHandle
-    # WM_KEYDOWN and WM_KEYUP of VK_ESCAPE: the key a dialog takes as Cancel.
+    # WM_KEYDOWN and WM_KEYUP of VK_ESCAPE.
     [void][OaiProbeWin]::PostMessage($handle, 0x0100, [IntPtr]0x1B, [IntPtr]0x00010001)
     [void][OaiProbeWin]::PostMessage($handle, 0x0101, [IntPtr]0x1B, [IntPtr]([long]0xC0010001))
     Start-Sleep -Seconds 3
@@ -134,8 +117,7 @@ function Close-WithCancel($Window, [string] $What) {
     return $closed
 }
 
-# The signature folder Outlook records (Common\General\Signatures, relative to %APPDATA%\Microsoft), and
-# every file in it.
+# The signature folder Outlook records, which is relative to %APPDATA%\Microsoft, and every file in it.
 function Get-SignatureFiles {
     $folderName = 'Signatures'
     try { $v = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Name 'Signatures' -ErrorAction Stop).Signatures; if ($v) { $folderName = $v } } catch { }

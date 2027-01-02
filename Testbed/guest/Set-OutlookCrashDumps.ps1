@@ -3,60 +3,68 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Makes a test guest keep a FULL crash dump of OUTLOOK.EXE (and WINWORD.EXE) in one known folder,
-    C:\OutlookAI-Q5\crash-dumps, through Windows Error Reporting's LocalDumps key - Windows' own
-    mechanism, nothing installed.
+    Makes a test guest keep a full crash dump of OUTLOOK.EXE and WINWORD.EXE in one folder,
+    C:\OutlookAI-Q5\crash-dumps, through the LocalDumps key of Windows Error Reporting.
 
 .DESCRIPTION
-    RUN ON THE GUEST. Windows PowerShell 5.1 - no ternary, no `??`.
+    Runs on a test guest, in Windows PowerShell 5.1.
 
-    WHY (2026-10-04). OUTLOOK.EXE crashed on both Outlook guests during the live tier's compose tests
-    - `wwlib.dll` once on OutlookAI-Indexed, `OLMAPI32.DLL` on OutlookAI-Unindexed - and the guests
-    kept nothing but the Application log's one-line "Application Error" event, so there was nothing
-    to analyse (Docs/live-tier-on-the-vm.md sections 4.2f, 4.5 and 4.6). WER's LocalDumps key makes
-    WerFault.exe write the crashing process's whole memory to a folder before the process goes.
+    Without this, a guest keeps only the one-line "Application Error" event of a crash, which is not enough to find the
+    cause. With the LocalDumps key set, WerFault.exe writes the crashing process's whole memory to a folder before the
+    process goes.
 
-    WHAT IT WRITES, under HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\<program>:
+    What it writes, under HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\<program>:
       DumpFolder  REG_EXPAND_SZ  the folder (-DumpFolder)
-      DumpType    REG_DWORD      2 - a full dump: every committed page, the heap included
-      DumpCount   REG_DWORD      10 - WER keeps the newest ten per folder and deletes older ones
-    for OUTLOOK.EXE; WINWORD.EXE, in case Word ever runs as its own process (the compose editor is
-    Word INSIDE OUTLOOK.EXE - wwlib.dll in Outlook's process - so an editor crash is an OUTLOOK.EXE
-    dump); and OutlookAI.CrashDumpProbe.exe, the throwaway program -Prove crashes. It also makes the
-    folder and grants Authenticated Users Modify on it: Outlook runs NOT elevated (Testbed/README.md
-    section 4c), and a not-elevated token has the Administrators group as deny-only, so a folder only
-    administrators may write would get no dump.
+      DumpType    REG_DWORD      2, a full dump: every committed page, the heap included
+      DumpCount   REG_DWORD      10: Windows keeps the newest ten in the folder and deletes older ones
+    for three programs: OUTLOOK.EXE; WINWORD.EXE, in case Word runs as its own process (the editor of a compose window is
+    Word inside OUTLOOK.EXE, so a crash of that editor gives a dump of OUTLOOK.EXE); and OutlookAI.CrashDumpProbe.exe,
+    the program -Prove crashes. It also makes the folder and lets Authenticated Users write there: Outlook runs not
+    elevated, so a folder only administrators may write to would get no dump.
 
-    A test guest is restored from a checkpoint at every run, and the frozen checkpoints were taken
-    before this existed, so Testbed/host/Invoke-LiveTierOnGuest.ps1 runs -Execute and -Verify on
-    every run, after the restore - no checkpoint has to change, and the frozen clocks (runbook
-    section 4.5) are not touched.
+    Testbed/host/Invoke-LiveTierOnGuest.ps1 runs -Execute and -Verify in every run, after it has restored the guest's
+    checkpoint, so no checkpoint has to hold these keys.
 
-    MODES:
-      (none)    Dry run: what it would write, and what is there now. Changes nothing.
-      -Execute  Writes the keys and the folder, then verifies. ELEVATED (session 0 over PowerShell
-                Direct is).
-      -Verify   Read-only: ARMED, exit 0, or NOT-ARMED, exit 1, naming each part that is missing -
-                a key value, the folder, or Windows Error Reporting itself disabled (its Disabled
-                value, the policy's, or the WerSvc service).
-      -Prove    Proves the mechanism end to end WITHOUT touching Outlook: copies rundll32.exe to
-                OutlookAI.CrashDumpProbe.exe, runs it on kernel32's DebugBreak - an unhandled
-                breakpoint, which WER handles as a crash - and waits for a FULL dump of it in the
-                folder: PROVEN, exit 0, or NOT-PROVEN, exit 1. Run it as Outlook runs - session 1,
-                NOT elevated: Register-InteractiveTask.ps1 -RunLevel Limited - after -Execute. The
-                probe's dump and copy are deleted afterwards; its Application Error event stays.
-      -SelfTest Pure: the plan, the verdict and the dump-header reader. No registry, no file.
+    Without a switch it is a dry run: it says what it would write and what is there now, and changes nothing.
 
-    EXIT CODES: 0 ARMED / PROVEN / the dry run; 1 NOT-ARMED / NOT-PROVEN, or REFUSING TO RUN off a test
-    guest (it throws); 4 -Execute not elevated.
+    Exit codes: 0 ARMED, PROVEN or an armed dry run; 1 NOT-ARMED or NOT-PROVEN, or a refusal away from a test guest (it
+    throws); 4 -Execute without elevation.
+
+.PARAMETER Execute
+    Writes the keys and the folder, then checks them. Needs an elevated session, which one over PowerShell Direct is.
+
+.PARAMETER Verify
+    Changes nothing. Says ARMED and exits 0, or says NOT-ARMED, names each missing part and exits 1. A missing part is a
+    value of a key, the folder, or Windows Error Reporting itself when it is disabled (by its Disabled value, by policy
+    or by its service WerSvc).
+
+.PARAMETER Prove
+    Shows that a crash gives a full dump, without touching Outlook. It copies rundll32.exe to
+    OutlookAI.CrashDumpProbe.exe, runs that on kernel32's DebugBreak, which Windows handles as a crash, and waits for a
+    full dump of it: PROVEN, exit 0, or NOT-PROVEN, exit 1. Run it after -Execute and as Outlook runs: in session 1, not
+    elevated (Register-InteractiveTask.ps1 -RunLevel Limited). It deletes the probe and its dump afterwards; the
+    Application Error event stays.
+
+.PARAMETER SelfTest
+    Checks the plan, the verdict and the reader of a dump's header. Reads no registry and no dump.
+
+.PARAMETER DumpFolder
+    The folder the dumps go to.
+
+.PARAMETER ExpectedUser
+    The users a test guest may be logged on as. Anybody else is refused.
+
+.PARAMETER ExpectedComputerNamePrefix
+    What a test guest's computer name starts with. Any other computer is refused.
+
+.PARAMETER ProveTimeoutSeconds
+    How long -Prove waits for the dump.
 
 .EXAMPLE
-    # On the guest, elevated (what the runner does at every run):
+    # On the guest, elevated:
     & 'C:\OutlookAI-Q5\Set-OutlookCrashDumps.ps1' -Execute
-    # Once per guest, as Outlook runs:
+    # On the guest, as Outlook runs:
     .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 300 -Script "& 'C:\OutlookAI-Q5\Set-OutlookCrashDumps.ps1' -Prove"
-    # Anywhere, pure:
-    powershell.exe -NoProfile -File Testbed\guest\Set-OutlookCrashDumps.ps1 -SelfTest
 #>
 [CmdletBinding()]
 param(
@@ -82,13 +90,11 @@ $ProbeProgram = 'OutlookAI.CrashDumpProbe.exe'
 $Programs = @('OUTLOOK.EXE', 'WINWORD.EXE', $ProbeProgram)
 $FullDumpType = 2
 $KeptDumps = 10
-# MINIDUMP_HEADER: 'MDMP', and MiniDumpWithFullMemory in its Flags (minidumpapiset.h).
+# The first field of a dump file is 'MDMP'; MiniDumpWithFullMemory is a bit of its Flags (MINIDUMP_HEADER, minidumpapiset.h).
 $MinidumpSignature = 0x504D444D
 $MiniDumpWithFullMemory = 0x2
 
-# =============================================================================================
-# PURE DECISIONS. -SelfTest pins them.
-# =============================================================================================
+# ---- Decisions, without registry or files. The self-test checks them.
 
 # The values each program's key must hold.
 function Get-DumpPlan {
@@ -98,9 +104,8 @@ function Get-DumpPlan {
     }
 }
 
-# ARMED when every program's key holds the plan's values, the folder exists and WER is on; else the
-# parts that are not. $Observed: Keys (program -> @{DumpFolder; DumpType; DumpCount}, a missing key
-# $null), WerDisabled (the Disabled values found set, by key), WerSvcStartType, FolderExists.
+# ARMED when every program's key holds the plan's values, the folder exists and Windows Error Reporting is on; else the
+# parts that are missing. $Observed is what Read-Observed returns.
 function Get-ArmedVerdict {
     param([object[]] $Plan, [hashtable] $Observed)
     $missing = New-Object System.Collections.Generic.List[string]
@@ -119,7 +124,7 @@ function Get-ArmedVerdict {
     return [pscustomobject]@{ Verdict = $verdict; Missing = @($missing) }
 }
 
-# What a file's first 32 bytes say: a minidump at all, and a FULL one.
+# What a file's first 32 bytes say: whether it is a dump, and whether a full one.
 function Read-MinidumpHeader {
     param([byte[]] $Bytes)
     if ($null -eq $Bytes -or $Bytes.Length -lt 32) { return [pscustomobject]@{ IsMinidump = $false; Flags = 0; FullMemory = $false } }
@@ -133,8 +138,8 @@ function Read-MinidumpHeader {
 }
 
 function Invoke-SelfTest {
-    # The shared assertions (Q232 (1)) are in ScriptHelpers.ps1, dot-sourced here and only here: this script reaches
-    # a test machine without that file, and never with -SelfTest.
+    # The assertions are in ScriptHelpers.ps1, loaded only here: a run on a guest has this script without that file, and
+    # never passes -SelfTest.
     . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
     Start-SelfTest
     Write-Host "Set-OutlookCrashDumps.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Pure: no registry, no file."
@@ -192,13 +197,10 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# THE GUEST.
-# =============================================================================================
+# ---- The guest.
 
-# travels-alone: Invoke-LiveTierOnGuest.ps1 stages THIS checkout's copy beside any commit's guest scripts.
-# The guest guard: Test-GuestIdentity and Assert-TestbedGuestIdentity, copies of ScriptHelpers.ps1's that
-# Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done elsewhere.
+# travels-alone: Invoke-LiveTierOnGuest.ps1 copies this checkout's script beside the guest scripts of any commit.
+# So the guest guard below is a copy of ScriptHelpers.ps1's; Tools/Checks/check-powershell-51.ps1 holds the two identical.
 function Test-GuestIdentity {
     param([string] $UserName, [string] $ComputerName, [string[]] $Users, [string] $Prefix)
     $userOk = $false
@@ -263,7 +265,7 @@ Assert-TestbedGuestIdentity -Why $GuestGuardWhy
 $plan = @(Get-DumpPlan $DumpFolder)
 
 if ($Prove) {
-    # Session 1, NOT elevated - as Outlook runs - so the proof covers the folder's permissions too.
+    # This runs as Outlook does, in session 1 and not elevated, so it also shows that Outlook may write to the folder.
     $verdict = Get-ArmedVerdict $plan (Read-Observed)
     if ($verdict.Verdict -ne 'ARMED') { [void](Show-Verdict $verdict); Write-Host 'VERDICT: NOT-PROVEN - not armed; run -Execute first.'; exit 1 }
     $probeDir = Join-Path $env:TEMP 'OutlookAI-CrashDumpProbe'
@@ -273,12 +275,12 @@ if ($Prove) {
     $before = @(Get-ChildItem -LiteralPath $DumpFolder -Filter "$ProbeProgram.*.dmp" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     $started = Get-Date
     $process = Start-Process -FilePath $probe -ArgumentList 'kernel32.dll,DebugBreak' -PassThru -WindowStyle Hidden
-    $null = $process.Handle   # held now, or ExitCode reads empty after the exit (Start-Process -PassThru)
+    $null = $process.Handle   # read now: without it ExitCode is empty after the exit
     $dump = $null
     $deadline = (Get-Date).AddSeconds($ProveTimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
         $new = @(Get-ChildItem -LiteralPath $DumpFolder -Filter "$ProbeProgram.$($process.Id).dmp" -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.FullName })
-        # Complete once WerFault has let go of it: the probe is gone and the file opens for reading alone.
+        # The dump is complete once the probe has ended and no WerFault.exe runs any more.
         if ($new.Count -gt 0 -and $process.HasExited -and -not @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count) {
             $dump = $new[0]
             break

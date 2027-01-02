@@ -3,95 +3,96 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Before Outlook starts on an Outlook test guest, makes the signature setting an administrator deploys - a Group
-    Policy naming every account's default signature (Q200 (a)), or a default in Outlook's general mail settings
-    (Q201) - with the test signatures it names and the hub account's own defaults beside it. The live runner's
-    -SignatureSettings step; the guest's checkpoint restore undoes all of it.
+    Makes the signature setting an administrator can deploy, on an Outlook test guest before Outlook starts: a Group
+    Policy that names every account's default signature, or the same default in Outlook's general mail settings. It also
+    makes the test signatures the setting names, and the hub account's own defaults. Restoring the guest's checkpoint
+    takes all of it away.
 
 .DESCRIPTION
-    RUN ON THE GUEST, ELEVATED, WITH OUTLOOK NOT RUNNING: session 0 over PowerShell Direct, where
-    Testbed/host/Invoke-LiveTierOnGuest.ps1 -SignatureSettings runs it - after the frozen-clock guard, before it
-    starts Outlook. Windows PowerShell 5.1: no ternary, no `??`.
+    Runs on a test guest, in Windows PowerShell 5.1, elevated (a session over PowerShell Direct is), with Outlook closed.
+    Testbed/host/Invoke-LiveTierOnGuest.ps1 -SignatureSettings runs it before it starts Outlook.
 
-    WHY A STEP BEFORE OUTLOOK STARTS (decided by the maintainer 2026-11-18, Q200 (a) and Q201). Outlook reads an
-    administrator's policy and its accounts' own signature defaults when it starts: values written while it ran were
-    not seen (G1 and G2 of McpServer/OutlookAI.McpServer.Tests/T2/LiveSignatureSettingsTests.cs, 2026-11-17). The
-    live tier runs NOT elevated, and HKCU\Software\Policies is read-only there - its ACL gives the user ReadKey. So
-    the runner makes the setting here, elevated, and the checkpoint it restores at the end of the run takes every
-    part of it away again. The live test LiveSignatureSettingsTests.SetBeforeOutlookStarted_... then reads what
-    Outlook itself inserts in a new mail, a reply and a forward, and holds OutlookAI to the same.
+    Why before Outlook starts, and not in the test: Outlook reads an administrator's policy and its accounts' own defaults
+    when it starts, and does not see values written while it runs. And the live tests run not elevated, so they may only
+    read HKCU\Software\Policies. The live test LiveSignatureSettingsTests.SetBeforeOutlookStarted_... then reads which
+    signature Outlook itself puts in a new mail, a reply and a forward, and holds OutlookAI to the same.
 
-    THE SCENARIOS (-Scenario), each a plan Get-SignatureSettingsPlan returns:
-      GroupPolicy         Q200. HKCU\Software\Policies\Microsoft\Office\<major>\Common\MailSettings: NewSignature
-                          and ReplySignature, naming two test signatures.
-      Preference          Q201. HKCU\Software\Microsoft\Office\<major>\Common\MailSettings: the same two values,
-                          there not a policy but a deployed setting.
-      PreferenceNoOwnNew  Q201 again, with the hub's own default for replies instead of new mail (decided
-                          2026-11-18): the one case the first two leave open, a deployed new-mail value for an
-                          account with no new-mail default of its own.
-      NoSetting           The control: the hub's own defaults for new mail and for replies, their test
-                          signatures, and no setting at all - what Outlook's Signatures dialog and its compose
-                          windows do without one (Q156 (d), 2026-11-18).
-    The hub account gets ONE default of its own, a third test signature: for new mail under Preference, for replies
-    and forwards under GroupPolicy and PreferenceNoOwnNew. So each run ranks the setting against the account's own
-    default for one scope, and shows for the other what the setting does for an account that has none of its own.
-    (The first policy runs, 2026-11-18, gave the hub its own default for both: Outlook put the account's own in, not
-    the policy's.)
+    The hub account gets one default of its own, a third test signature: for new mail under Preference, for replies and
+    forwards under GroupPolicy and PreferenceNoOwnNew. So each run shows for one kind of mail whether the setting or the
+    account's own default wins, and for the other what the setting does for an account that has no default.
 
-    THE VALUES' KIND (-ValueKind). ExpandString, REG_EXPAND_SZ, by default: what signature vendors tell
-    administrators to write and what Outlook was reported to honour where a plain string stopped working (Microsoft
-    Q&A, 2023-2024). String, REG_SZ, measures the other. On 2026-11-18 Outlook LTSC 2024 put an account's own default
-    in a new mail, a reply and a forward, not the policy's, with either kind (Docs/live-tier-on-the-vm.md section 4.14).
-
-    WHAT -Execute DOES, in this order:
-      1. Refuses - nothing written - unless the session is 'vmadmin' on a computer named OAI-..., the guest is not
-         the Exchange VM (OAI-EXCHANGE carries its state from run to run, so nothing would undo this; its one
-         exception is below), the session
-         is elevated, OUTLOOK.EXE is not running, no value of the plan is set and no signature of the plan's names
-         is in the signature folder: it changes nothing a person or an earlier run made.
-      2. Through the shipped MCP server over stdio (McpStdioClient.ps1) - the tested route mailbox safety rule 1
-         names, which Set-AccountSignature.ps1 takes too: list_signatures, for the folder, the profile and the
-         account; manage_signature create for each signature of the plan, its HTML holding its own name, so a mail
-         shows which went in; then manage_signature set_default for the hub account's own defaults. All before
-         step 3: manage_signature refuses every write while a policy or a deployed setting names a default (Q228 (b)).
+    What -Execute does, in this order:
+      1. Refuses, and writes nothing, unless it runs elevated on a test guest as its user, Outlook is closed, none of the
+         plan's registry values is set and none of its signatures is in the signature folder. So it changes nothing that a
+         person or an earlier run made.
+      2. Makes the signatures (manage_signature create) and the hub account's own defaults (manage_signature set_default)
+         through the shipped MCP server, which is tested, and never touches the signature folder itself. Each signature's
+         HTML holds its own name, so a mail shows which one went in. This comes before step 3, because manage_signature
+         refuses every write while a policy or a deployed setting names a default.
       3. Writes the plan's two registry values.
-      4. Verifies through list_signatures and the registry: VERDICT: SET, exit 0, or VERDICT: NOT-SET with what is
-         not as planned, exit 1.
-    THE EXCHANGE VM'S SECOND PROFILE (2026-12-28; Docs/live-tier-on-the-vm.md section 4.21). NoSetting may run there,
-    in the profile 'OutlookAI-Shared' alone: the live runner makes that profile for the runs that read somebody else's
-    mailbox, and the checkpoint the next ordinary run there names takes it away again, the two defaults and the two test
-    signatures with it. Only while the four policy values that turn Office's connected experiences off stand: without
-    them this Office copies an Exchange account's signatures to its mailbox (measured 2026-11-18, section 4.4), and the
-    account of that profile is a real one.
-    -Verify does step 4 alone, read-only. Neither: a dry run - the plan, and nothing touched.
-    -SelfTest: pure - the plans, the refusal, the verdict, and the stdio client's message shapes. No server, no
-    registry, no file.
+      4. Reads everything back through list_signatures and the registry, and says VERDICT: SET, or VERDICT: NOT-SET with
+         what is not as planned.
 
-    EXIT CODES: 0 SET, or the dry run; 1 NOT-SET; 4 REFUSED - step 1, or the request itself.
+    On the Exchange VM it refuses, because that machine keeps its state from run to run and nothing would undo this. One
+    case is allowed: -Scenario NoSetting in the profile 'OutlookAI-Shared', which the live runner makes for the runs that
+    read somebody else's mailbox (Docs/live-tier-on-the-vm.md section 4.21). The next ordinary run there starts from a
+    checkpoint without that profile, its two defaults and its two test signatures. It also needs the four policy values
+    that turn Office's connected experiences off: without them Outlook LTSC 2024 copies an Exchange account's signatures
+    to its mailbox, and the account of that profile is a real one.
+
+    Without -Execute or -Verify it is a dry run: it prints the plan and touches nothing.
+
+    Exit codes: 0 SET, or the dry run; 1 NOT-SET; 4 refused.
 
 .PARAMETER Scenario
-    GroupPolicy (Q200), Preference (Q201), PreferenceNoOwnNew (Q201, the hub's own default for replies only) or
-    NoSetting (the control: the hub's own defaults, no setting).
-
-.PARAMETER Account
-    The hub account's address, whose own defaults the plan sets. Default: the hub the staged live-test settings
-    name (testHubStoreDisplayName - on the Outlook guests the hub account's address).
-
-.PARAMETER OutlookProfile
-    The profile the hub account is in: the tier profile the live tier runs on.
+    What to set:
+      GroupPolicy         NewSignature and ReplySignature, naming two test signatures, in
+                          HKCU\Software\Policies\Microsoft\Office\<version>\Common\MailSettings.
+      Preference          The same two values in HKCU\Software\Microsoft\Office\<version>\Common\MailSettings.
+      PreferenceNoOwnNew  The same as Preference, but the hub's own default is for replies instead of new mail. So the
+                          deployed value for new mail meets an account that has none of its own.
+      NoSetting           The control: no setting, and the hub's own defaults for new mail and for replies.
 
 .PARAMETER ValueKind
-    ExpandString (REG_EXPAND_SZ, the default) or String (REG_SZ): how the two registry values are written.
+    The type of the two registry values: ExpandString (REG_EXPAND_SZ), which signature vendors tell administrators to
+    write, or String (REG_SZ). With either, Outlook LTSC 2024 puts an account's own default in a mail, not the policy's.
+
+.PARAMETER Execute
+    Makes the setting and checks it.
+
+.PARAMETER Verify
+    Only step 4. Writes nothing.
+
+.PARAMETER SelfTest
+    Checks the plans, the refusals and the verdict, and the MCP client against a stand-in server. Uses no OutlookAI server
+    and no registry, and writes only the stand-in's script, in the temporary folder.
+
+.PARAMETER Account
+    The hub account's address. Without it, the hub that the staged live-test settings name (testHubStoreDisplayName).
+
+.PARAMETER OutlookProfile
+    The profile the hub account is in. The live tests run on the default one.
 
 .PARAMETER OfficeVersion
-    The Office major whose keys are written: 16.0, the Outlook guests' Office LTSC 2024. The script refuses when
-    Outlook keeps nothing under it.
+    The Office version whose keys are written. The script refuses when Outlook keeps nothing under it.
+
+.PARAMETER SettingsPath
+    The live-test settings to read the hub from. Without it, those the live runner staged.
+
+.PARAMETER ServerExe
+    The MCP server to use.
+
+.PARAMETER ReplyTimeoutSeconds
+    How long to wait for each answer of the server.
+
+.PARAMETER ExpectedUser
+    The users a test guest may be logged on as. Anybody else is refused.
+
+.PARAMETER ExpectedComputerNamePrefix
+    What a test guest's computer name starts with. Any other computer is refused.
 
 .EXAMPLE
-    # On the guest, elevated, Outlook closed - what the runner does:
     & 'C:\OutlookAI-Q5\Set-SignatureSettings.ps1' -Scenario GroupPolicy -Execute
-    # Anywhere, pure:
-    powershell.exe -NoProfile -File Testbed\guest\Set-SignatureSettings.ps1 -SelfTest
 #>
 [CmdletBinding()]
 param(
@@ -118,18 +119,16 @@ $ErrorActionPreference = 'Stop'
 
 $TestPrefix = 'OutlookAI-McpTest-'
 $ExchangeComputerName = 'OAI-EXCHANGE'
-# The Exchange VM's second profile, which the live runner makes (Invoke-LiveTierOnGuest.ps1 -SharedMailboxName), and
-# the policy values that keep an account's signatures out of its mailbox: each 2 on every test guest.
+# The Exchange VM's second profile, which the live runner makes (Invoke-LiveTierOnGuest.ps1 -SharedMailboxName), and the
+# policy values that keep an account's signatures out of its mailbox. Each is 2 on every test guest.
 $SharedProfileName = 'OutlookAI-Shared'
 $ConnectedExperiencesKey = 'Software\Policies\Microsoft\office\16.0\common\privacy'
 $ConnectedExperiencesValues = @('disconnectedstate', 'usercontentdisabled', 'downloadcontentdisabled', 'controllerconnectedservicesenabled')
 
-# =============================================================================================
-# PURE DECISIONS. -SelfTest pins them.
-# =============================================================================================
+# ---- Decisions, without a server or the registry. The self-test checks them.
 
-# What a scenario sets: the registry key (under HKCU) and its two values, the hub's own defaults, and every test
-# signature named, in the order they are made.
+# What a scenario sets: the registry key (under HKCU) and its two values, the hub's own defaults, and every test signature
+# it names, in the order they are made.
 function Get-SignatureSettingsPlan {
     param([string] $Scenario, [string] $OfficeVersion, [string] $ValueKind = 'ExpandString')
     if ($ValueKind -cne 'ExpandString' -and $ValueKind -cne 'String') { throw "'$ValueKind' is no value kind: ExpandString or String." }
@@ -154,7 +153,7 @@ function Get-SignatureSettingsPlan {
         $token = 'preference'
     }
     elseif ($Scenario -eq 'NoSetting') {
-        # The control writes no value: the deployed setting's key is only read, to be sure it holds none.
+        # The control writes no value. It only reads the deployed setting's key, to be sure that it holds none.
         $settingNew = $null
         $settingReply = $null
         $ownNew = $TestPrefix + 'Q156-Own-New'
@@ -178,16 +177,15 @@ function Get-SignatureSettingsPlan {
     }
 }
 
-# The HTML a test signature of the plan is made from: its own name, so the mail it goes into says which it is.
+# The HTML of a test signature. It holds the signature's name, so a mail says which one went into it.
 function Get-SignatureHtml {
     param([string] $Name)
     return "<p>OutlookAI signature step</p><p>$Name</p>"
 }
 
-# Why -Execute may not run here, or '' when it may. $Observed: User, Computer, Elevated, OutlookRunning,
-# ConnectedExperiencesOn (names of $ConnectedExperiencesValues that are not 2, read for the Exchange VM alone),
-# ValuesSet (names of the plan's registry values already there), SignaturesThere (the plan's names already in the
-# folder), Profiles (the profiles list_signatures names), AccountsOfProfile (the accounts of -OutlookProfile).
+# Why -Execute may not run here, or '' when it may. In $Observed, ConnectedExperiencesOn holds the names of
+# $ConnectedExperiencesValues that are not 2; ValuesSet, the names of the plan's registry values that are already set;
+# SignaturesThere, the plan's signatures that are already in the folder; AccountsOfProfile, the accounts of $Profile.
 function Get-StepRefusal {
     param([object] $Plan, [hashtable] $Observed, [string] $Account, [string] $Profile)
     if (@($ExpectedUser | Where-Object { $_ -eq $Observed.User }).Count -eq 0) { return "the session is '$($Observed.User)', not one of: $($ExpectedUser -join ', ')" }
@@ -206,16 +204,14 @@ function Get-StepRefusal {
     return ''
 }
 
-# SET when every part of the plan is in place, else NOT-SET and what is not. $Observed: Values (registry value name
-# -> its data, or $null), Kinds (registry value name -> its kind, or $null), Policy (list_signatures' policy:
-# newMessage, newMessageFrom, replyForward, replyForwardFrom), Own (the account's row: newMessage, replyForward),
-# Signatures (the names list_signatures lists).
+# SET when every part of the plan is in place, else NOT-SET and what is not. $Observed holds the values and their types as
+# Read-PlanValues returns them, and the policy, the account's row and the signatures as Read-ListedState returns them.
 function Get-SettingsVerdict {
     param([object] $Plan, [hashtable] $Observed)
     $missing = New-Object System.Collections.Generic.List[string]
     $policy = $Observed.Policy
     if (-not $Plan.WritesSetting) {
-        # The control: no value of either name, and nothing OutlookAI reads as a setting.
+        # The control: neither value is there, and OutlookAI reads no setting.
         foreach ($name in @('NewSignature', 'ReplySignature')) {
             if ($null -ne $Observed.Values[$name]) { $missing.Add("HKCU\$($Plan.Key)\$name holds '$($Observed.Values[$name])', where the control has none") }
         }
@@ -396,9 +392,9 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a call that still runs is known by its value' '5f0c2a9be1d34786a0b1c2d3e4f50617' (Get-McpStillRunningCall $slow)
     Assert-SelfTestEqual 'and a tool''s own answer is not taken for one' $true ($null -eq (Get-McpStillRunningCall ('{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"name\":\"still_running\"}"}]}}' | ConvertFrom-Json)))
 
-    # The client against a stand-in server: a Windows PowerShell that answers each request on a line of its own,
-    # after a notification that carries the request's id in its params, and takes 4 s over one called 'slow'. For
-    # what no pure check can show: the reads, a silence, the read a silence leaves waiting, and the end (Q154, S7).
+    # The client against a stand-in server, for what the checks above cannot show: reading, a silence, the read that a
+    # silence leaves waiting, and the end. The stand-in is a Windows PowerShell that answers each request on a line of its
+    # own, after a notification that carries the request's id in its params, and takes 4 s over one called 'slow'.
     $standIn = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-mcp-standin-' + [guid]::NewGuid().ToString('N') + '.ps1')
     $standInText = @'
 $reader = [Console]::In
@@ -425,7 +421,7 @@ while ($null -ne ($line = $reader.ReadLine())) {
     $s = $null
     $inputBefore = [Console]::InputEncoding
     try {
-        # The hard case for the start: a console set to UTF-8, whose byte-order mark must not reach the server.
+        # The hardest case for the start: on a console set to UTF-8 no byte-order mark may reach the server.
         [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($true)
         $s = Start-McpStdioServer -ServerExe $standInShell -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $standIn + '"') -TimeoutSeconds 30
         Assert-SelfTestEqual 'the client starts a server and initializes it, also from a UTF-8 console: request 1, then the initialized notification' 2 $s.NextId
@@ -455,9 +451,7 @@ while ($null -ne ($line = $reader.ReadLine())) {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# THE GUEST.
-# =============================================================================================
+# ---- The guest.
 
 if (-not $Scenario) { Write-Host 'REFUSED: name the setting with -Scenario GroupPolicy or -Scenario Preference.'; exit 4 }
 if (-not $PSBoundParameters.ContainsKey('Account')) {
@@ -475,8 +469,8 @@ if (-not $Execute -and -not $Verify) {
     exit 0
 }
 
-# The registry values of the plan as they stand: Values (name -> data, unexpanded, or $null) and Kinds (name -> kind,
-# or $null).
+# The plan's registry values as they are now: Values (name -> data, unexpanded, or $null) and Kinds (name -> type, or
+# $null).
 function Read-PlanValues {
     $values = @{ NewSignature = $null; ReplySignature = $null }
     $kinds = @{ NewSignature = $null; ReplySignature = $null }
@@ -491,7 +485,7 @@ function Read-PlanValues {
     return @{ Values = $values; Kinds = $kinds }
 }
 
-# What list_signatures says the setting is: the policy view, the account's row in the profile, the names listed.
+# What list_signatures says of the setting, of the account in its profile, and of the signatures there are.
 function Read-ListedState {
     param([hashtable] $Session)
     $listing = Invoke-McpTool -Session $Session -Tool 'list_signatures'
@@ -516,8 +510,7 @@ function Show-Verdict([object] $Verdict) {
     return 1
 }
 
-# The guest guard every testbed script that writes calls first (OutlookMapiInterop.ps1); Get-StepRefusal then
-# says why -Execute may not run here, with the rest of what it needs.
+# The guard comes first. Get-StepRefusal below then says whether -Execute may run here.
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
 $session = $null

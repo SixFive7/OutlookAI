@@ -2,97 +2,36 @@
 
 <#
 .SYNOPSIS
-    Runs a script in the guest's INTERACTIVE session and brings its output back. The one route
-    to anything that touches Outlook.
+    Runs a script in the guest's interactive session and brings its output and exit code back. Everything that touches
+    Outlook on a guest goes this way.
 
 .DESCRIPTION
-    RUN THIS ON THE GUEST. Windows PowerShell 5.1 - no ternary, no `??`, no `-p` on mkdir.
+    Runs on a test guest, under Windows PowerShell 5.1. It needs OutlookMapiInterop.ps1 and ScriptHelpers.ps1 beside it.
 
-    THE PROBLEM IT SOLVES. PowerShell Direct - `Invoke-Command -VMName`, which is how the host
-    reaches this guest without a network - lands in SESSION 0. Outlook can never finish starting
-    there. Every corpus verb, the MCP server, the COM host and the whole live suite therefore
-    cannot be launched directly from the host, and the failure is not a clean error: Outlook
-    half-starts and the call hangs until something times out.
+    The host reaches a guest with PowerShell Direct (Invoke-Command -VMName), which lands in session 0. Outlook never finishes
+    starting there, and a call hangs until something times out. A scheduled task with LogonType Interactive runs in the
+    session of the user who is logged on, where Outlook works. What a task writes does not come back to whoever started it,
+    so the work goes through files:
 
-    THE ROUTE. A scheduled task whose principal is registered with LogonType=Interactive runs in
-    the logged-on user's session - session 1 on this guest, which stays alive because autologon
-    is enabled. So: write the work into a job directory, start a task that runs it, and poll for
-    a sentinel file.
+        <JobRoot>\<jobId>\cmd.ps1     what the task runs: it runs the script of -ScriptPath, or work.ps1
+        <JobRoot>\<jobId>\work.ps1    the text of -Script, as a script of its own
+        <JobRoot>\<jobId>\out.txt     everything the work wrote, stdout and stderr together
+        <JobRoot>\<jobId>\exit.txt    the exit code, written last: the work has ended when this file exists
 
-    WHY A FILE AND NOT A RETURN VALUE. A scheduled task's stdout does not come back to whatever
-    started it. There is no pipe. This is the same file-based shape a host-side runner would use, and for the
-    same reason; a script that expects to read the output of a task it started will read nothing
-    and report success.
+    The exit code is the work's own "exit N"; 1 when it ended on an error or does not parse; else that of the last native
+    program it ran; else 0. This script ends with that code, or with 3 when exit.txt did not come within -TimeoutSeconds.
+    The work may then still be running.
 
-    THE CONTRACT, so a caller can drive it without reading the implementation:
+    The run level matters. Outlook that runs elevated does not use Windows Search, so nothing it holds is ever indexed, and
+    COM does not connect programs that run at different levels. So everything that starts or talks to Outlook runs at
+    -RunLevel Limited, as the live tests do (Testbed/README.md section 4c), and an installer at Highest. Work at Limited that
+    finds itself elevated all the same, with UAC off for one, runs nothing and ends with 4. When an Outlook already runs at
+    the other level, this script warns and says how to close it.
 
-        <JobRoot>\<jobId>\cmd.ps1     the wrapper the task runs. It runs -ScriptPath's script, or work.ps1.
-        <JobRoot>\<jobId>\work.ps1    an inline -Script, written as a script of its own (since 2026-09-27).
-        <JobRoot>\<jobId>\out.txt     everything the work wrote, stdout and stderr merged.
-        <JobRoot>\<jobId>\exit.txt    the exit code. ITS EXISTENCE IS THE COMPLETION SIGNAL.
+    No window shows on the guest's screen. Never use Start-Process -Verb RunAs for work like this: elevation takes the
+    keyboard focus even when the window is hidden.
 
-    exit.txt is written last, in a `finally`, so it exists even when the work throws. A job that
-    has out.txt and no exit.txt is still running or died without unwinding - those two are
-    genuinely different and this script says which by whether the deadline was reached.
-
-    WHAT exit.txt HOLDS, for -ScriptPath and -Script alike: the work's own `exit N`; 1 when it ended
-    on a terminating error - a throw, an -ErrorAction Stop, a script that does not parse; otherwise
-    the exit code of the last native program it ran; otherwise 0. (And 4 for a Limited job that
-    refused - below.) UNTIL 2026-09-27 AN INLINE -Script's `exit N` WROTE 0 (Q91): the body was
-    pasted into cmd.ps1, where `exit` ended the wrapper itself, and the `finally` recorded the 0 the
-    wrapper had started from - a failure that read as success. A body that did not parse made
-    cmd.ps1 unparseable, so no exit.txt came at all and the caller waited out -TimeoutSeconds. Both
-    measured on the host, both shells; the body now runs as work.ps1, the way a -ScriptPath script
-    always has, which ends both. On the guests every live run's suite comes back this way
-    (Docs/live-tier-on-the-vm.md section 8 item 10).
-
-    NO WINDOW, EVER. `-WindowStyle Hidden` is passed to powershell.exe, where it hides that
-    process's own console; the task settings ask for hidden as well. Do not "fix" a problem here
-    with `Start-Process -Verb RunAs`: UAC elevation takes the foreground even with a hidden
-    window, which was measured on this project and is why that verb is banned outright.
-
-    RESIDUAL RISK, stated rather than hidden: a task in an interactive session is not the same as
-    a windowless service, and a child process that creates its own window will draw one on the
-    guest's console. Nothing in the testbed should - the MCP server and the tools are console
-    apps started with CreateNoWindow - but if you see a flash on the guest, this is where to look.
-
-    THE RUN LEVEL, SINCE 2026-09-24: -RunLevel Highest (the default) or Limited. Until then every
-    job ran elevated, and that was the whole reason OutlookAI-Indexed was never indexed: an
-    ELEVATED Outlook does not use Windows Search at all - no crawl-scope rule, no item pushed,
-    Store.IsInstantSearchEnabled False (Docs/live-tier-on-the-vm.md section 8 item 22). Highest
-    stays the default because every caller written before this parameter expects it, and the
-    installers need it: Install-OutlookAIAddIn.ps1 -Phase Install refuses outright when not elevated
-    (it installs the VSTO runtime machine-wide), Install-DotnetSdk.ps1 installs under Program Files
-    and writes the machine environment. A default of Limited would have broken those, loudly,
-    mid-build. (Install-OutlookAIAddIn.ps1 -Phase FirstRun is the reverse, since 2026-10-03: it starts
-    Outlook, so it refuses an ELEVATED token and runs here at -RunLevel Limited.)
-    Limited is the filtered token a user double-clicking a program gets - NOT elevated, medium
-    integrity - and it is what the LIVE TIER runs at (Testbed/README.md section 4c), for three
-    reasons: the index tests need an index that moves while they run, which only a non-elevated
-    Outlook gives; the product itself runs non-elevated by design (ComGateway.cs, S8); and COM does
-    not attach across integrity levels, so the suite and the Outlook it drives must share one.
-    Two checks come with it. A Limited job whose token is elevated anyway (UAC off, say) REFUSES:
-    none of the work runs, out.txt says why, and the exit code is 4. And before any job starts,
-    an OUTLOOK.EXE already running at the OTHER level is named in a WARNING - not a refusal,
-    because not every job touches Outlook - with the fix: Testbed/host/Restart-Guest.ps1.
-
-    THE GUEST GUARD, SINCE 2026-09-24. This registers a scheduled task that runs whatever script
-    text it is handed, at the requested run level, in the logged-on user's session - on the maintainer's workstation
-    that is a task running as the maintainer. It now dot-sources OutlookMapiInterop.ps1 and calls
-    Assert-TestbedGuest before anything else: before the job directory is created, before cmd.ps1
-    is written, and before any task is unregistered, registered or started. For the account it is
-    always run as - vmadmin, over PowerShell Direct - the guard returns without a word and every
-    line after it is the same as before. STAGE OutlookMapiInterop.ps1 BESIDE IT, as
-    Testbed/README.md section 1 step 4a already does; copied alone it now fails loudly on the
-    dot-source. The guard checks who REGISTERS the task, here; -UserId, who the task runs AS, is
-    unchanged, and the work handed over carries its own guard when it is a guest script. Proven
-    on the maintainer's workstation the same day, under Windows PowerShell 5.1, with -Script and
-    with -ScriptPath: "REFUSING TO RUN. This session is logged on as ...", zero calls reaching a
-    tripwire that stood in for every write command, no job directory and no task. The vmadmin
-    half RAN on OAI-UNINDEXED the same day, over PowerShell Direct: the guard returned without a
-    word and three jobs ran - one at the default level (High Mandatory Level) and two at
-    -RunLevel Limited (Medium Mandatory Level); the Limited job's own cmd.ps1, run again from the
-    elevated session, refused with exit 4 and ran none of its work.
+    It refuses every machine but a guest, because on another one the task would run with the rights of whoever is logged on.
 
 .PARAMETER ScriptPath
     A .ps1 on the guest to run in session 1.
@@ -101,30 +40,30 @@
     Inline script text, as an alternative to -ScriptPath.
 
 .PARAMETER TaskName
-    Scheduled task name. One task is reused across jobs; it is registered on first use.
+    Scheduled task name. Each call registers it anew.
+
+.PARAMETER JobRoot
+    The folder that holds the job folders.
 
 .PARAMETER UserId
-    The interactive account. Defaults to the current user, which is right when this is invoked
-    over PowerShell Direct as the autologon account.
+    The user the work runs as. Default: the current one, which over PowerShell Direct is the user who is logged on.
 
 .PARAMETER TimeoutSeconds
-    How long to wait for exit.txt. Generous by default: a corpus build is ~13 minutes and a
-    600 s check of recent mail is a legal outcome, not a hang.
+    How long to wait for the work to end. Building a corpus takes about 13 minutes.
 
 .PARAMETER ExpectedUser
-    The account the guest guard accepts - who may REGISTER the task, not who it runs as (that is
-    -UserId). The default is the guard; see OutlookMapiInterop.ps1.
+    Who may register the task (Assert-TestbedGuest in OutlookMapiInterop.ps1). Who the work runs as is -UserId.
 
 .PARAMETER RunLevel
-    Highest (the default): the work runs ELEVATED, as every job did before this parameter existed -
-    what installers need. Limited: the work runs NOT elevated, at medium integrity - what the live
-    tier needs, and what anything that should feed Windows Search needs. With Limited the work
-    refuses to run (exit 4) if its token is elevated anyway. See the banner for why.
+    Highest (the default): the work runs elevated, which installers need. Limited: it runs as a program does that a person
+    starts, which Outlook and the live tests need.
+
+.PARAMETER KeepJob
+    Keep the job folder after a job that ended with 0. Any other job's folder is always kept.
 
 .EXAMPLE
-    .\Register-InteractiveTask.ps1 -ScriptPath C:\OutlookAI-Q5\guest-measure.ps1
-    .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 7200 -Script "<the live-tier lines of Testbed/README.md section 4c>"
-    .\Register-InteractiveTask.ps1 -Script "& 'C:\OutlookAI-Q5\tools\OutlookAI.RemediationTools.exe' corpus-census --store 'Outlook Data File' --allow-store 'Outlook Data File' --corpus-id vm2 --seed 7777 --anchor 2026-08-19 --count 20000"
+    .\Register-InteractiveTask.ps1 -RunLevel Limited -Script "& 'C:\OutlookAI-Q5\Set-DefaultOutlookProfile.ps1' -ListOnly"
+    .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 7200 -Script "<the live tests' lines of Testbed/README.md section 4c>"
 #>
 [CmdletBinding(DefaultParameterSetName = 'Path')]
 param(
@@ -141,18 +80,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# THE GUARD, FIRST - before the job directory, cmd.ps1 and the scheduled task. For vmadmin on a
-# guest it returns without a word and nothing below it changes. See the banner.
+# Before the job folder, the files and the task.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
 if (-not $UserId) { $UserId = "$env:USERDOMAIN\$env:USERNAME" }
 
-# OUTLOOK AND THE WORK MUST SHARE A LEVEL. COM does not attach across integrity levels - the
-# product's own rule (ComGateway.cs, S8) - so a job at one level that drives an Outlook already
-# running at the other fails on every COM call. Said up front, as a WARNING and not a refusal,
-# because not every job touches Outlook. The token is read by Get-ProcessElevation, the one the
-# scripts share from ScriptHelpers.ps1 (Q154, the survey's P10), staged beside this script.
+# COM does not connect programs at different levels, so a job that talks to an Outlook at the other level fails on every call.
+# A warning and no refusal, because not every job touches Outlook.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 $outlookNow = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)
 if ($outlookNow.Count -gt 0) {
@@ -170,10 +105,8 @@ if ($outlookNow.Count -gt 0) {
     }
 }
 
-# THE JOB'S SCRIPTS: cmd.ps1 always, and work.ps1 for an inline -Script. A function so that the
-# host can exercise exactly this code - lifted out by its syntax tree, and what it writes run under
-# both PowerShells - without running this script, whose guard refuses there (and must). Defined
-# after the guard, called once below. Returns the job's four paths.
+# Writes the job's scripts and returns its four paths. It takes everything it needs as a parameter, so that it can also be
+# lifted out and run on its own where the guard above refuses.
 function Write-InteractiveTaskJob {
     param(
         [Parameter(Mandatory = $true)] [string] $JobDir,
@@ -196,22 +129,14 @@ function Write-InteractiveTaskJob {
         $body = "& '" + ($ScriptPath -replace "'", "''") + "'"
     }
     else {
-        # AN INLINE -Script RUNS AS ITS OWN SCRIPT, work.ps1 (Q91, decided 2026-09-27) - the way a
-        # -ScriptPath script always has. Pasted into the wrapper, as it was, its `exit N` ended
-        # cmd.ps1 itself and exit.txt said 0 (the banner). As work.ps1, `exit N` ends work.ps1 alone
-        # and reaches $LASTEXITCODE; a throw still reaches the wrapper's catch; the last native
-        # program's exit code still reaches $LASTEXITCODE; and a body that does not parse fails at
-        # once, with its parse error, instead of leaving no exit.txt. Written with a byte order
-        # mark, so Windows PowerShell 5.1 reads any non-ASCII in it as UTF-8, whichever PowerShell
-        # wrote it.
+        # As a script of its own: pasted into cmd.ps1, the text's own exit would end the wrapper with 0 in exit.txt, and a
+        # text that does not parse would leave no exit.txt at all. With a byte order mark, so that Windows PowerShell 5.1 reads
+        # it as UTF-8.
         [System.IO.File]::WriteAllText($paths.Work, $Script, (New-Object System.Text.UTF8Encoding($true)))
         $body = "& '" + ($paths.Work -replace "'", "''") + "'"
     }
 
-    # The level check, Limited only: the token is read BEFORE the work, and an elevated one runs
-    # none of it - an elevated job asked to be non-elevated is the exact failure -RunLevel exists to
-    # end (the banner), and it would otherwise look like a normal run. With Highest the check is
-    # empty, $code is still 0 when the gate below is reached, and the work runs as it always did.
+    # For Limited only, and before the work. An elevated run would look like a normal one.
     $levelCheck = ''
     if ($RunLevel -eq 'Limited') {
         $levelCheck = @"
@@ -226,9 +151,7 @@ function Write-InteractiveTaskJob {
 "@
     }
 
-    # The wrapper, not the work. It exists to guarantee three things the work cannot guarantee
-    # about itself: everything it writes reaches out.txt, an exit code is recorded even when it
-    # throws, and exit.txt is written LAST so its existence really does mean "finished".
+    # The wrapper sees to three things: all output reaches out.txt, an error gives an exit code too, and exit.txt comes last.
     $wrapper = @"
 `$ErrorActionPreference = 'Continue'
 `$code = 0
@@ -266,16 +189,13 @@ $exitPath = $job.Exit
 $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($existing) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
 
-# -WindowStyle Hidden here is an argument to powershell.exe, which honours it for its own
-# console. That is NOT the same as putting it inside a -ArgumentList handed to Start-Process,
-# where it is silently a no-op - a distinction this project has been bitten by.
+# powershell.exe hides its own console with -WindowStyle Hidden. Inside an -ArgumentList for Start-Process the same words do
+# nothing.
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$cmdPath`""
 
-# Interactive is the entire point: it puts the process in the logged-on session, where Outlook
-# can actually finish starting. The run level is -RunLevel's: Highest by default, which prompts
-# for nothing because a task's elevation is granted at registration; Limited for the live tier
-# and anything else that must not be elevated (the banner says why).
+# Interactive puts the work in the session of the user who is logged on. Highest asks nobody for consent, because a task gets
+# its rights when it is registered.
 $principal = New-ScheduledTaskPrincipal -UserId $UserId -LogonType Interactive -RunLevel $RunLevel
 
 $settings = New-ScheduledTaskSettingsSet -Hidden `
@@ -289,9 +209,8 @@ Write-Host "job $jobId -> $jobDir"
 if ($RunLevel -ne 'Highest') { Write-Host "run level: $RunLevel - the work runs NOT elevated, and refuses (exit 4) if its token is elevated anyway" }
 Start-ScheduledTask -TaskName $TaskName
 
-# The wait runs on a stopwatch, never on the wall clock: on a frozen-clock guest the wall clock has twice
-# moved far ahead in the middle of a live suite, and a wall-clock deadline then ended the wait while the
-# work still ran - "No exit.txt after 9000 s" 34 min 50 s in (Docs/live-tier-on-the-vm.md section 4.5).
+# A stopwatch and not the clock: the clock of an offline Outlook guest can jump ahead in the middle of a run, and the wait
+# would then end while the work still runs.
 $waited = [System.Diagnostics.Stopwatch]::StartNew()
 while ($waited.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     if (Test-Path -LiteralPath $exitPath) { break }

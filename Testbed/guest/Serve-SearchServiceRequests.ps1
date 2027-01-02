@@ -3,17 +3,16 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    On a test guest: does to Windows Search what the live suite, which runs NOT elevated, may not - stops, starts, ends
-    and resets it, and traces what it is asked - one named request at a time, from files the suite writes.
+    On an offline Outlook guest: does to Windows Search what the live tests may not do, because they do not run elevated. It
+    stops, starts, ends, freezes and resets it, and traces what it is asked, one request at a time, from files the tests write.
 
 .DESCRIPTION
-    For the measurements of question 260 (Docs/research/q260-search-truth/), which put Windows Search into states on
-    purpose while a live test watches it from the outside, as OutlookAI would. The live runner starts it before the
-    suite when it is given -SearchServiceRequests (Testbed/host/Invoke-LiveTierOnGuest.ps1); the checkpoint restored at
-    the end of the run takes everything it did away again.
+    For the live tests of what OutlookAI does when Windows Search fails. Testbed/host/Invoke-LiveTierOnGuest.ps1
+    -SearchServiceRequests starts it before the suite, and the checkpoint that is restored at the end of the run undoes
+    everything it did.
 
-    -Start registers and starts a scheduled task of the guest's SYSTEM account that runs this file with -Serve, and says
-    SERVING. -Serve answers each <name>.request in -Folder with a <name>.answer of the same name, for -Minutes minutes:
+    -Start registers and starts a scheduled task of the SYSTEM account that runs this file with -Serve, and says SERVING.
+    -Serve answers each <name>.request in -Folder with a file <name>.answer, for -Minutes minutes. The requests:
       state         the service's status and what it accepts
       stop, start   the WSearch service, waited for
       pause         what the service answers to a pause
@@ -21,22 +20,35 @@
       reset         throws the index away, as Indexing Options > Rebuild does (ISearchCatalogManager::Reset)
       gather        the newest lines of the indexer's own log that carry a failure code
       hang-filter, hang-protocol             freezes every SearchFilterHost (reads a mail's text) or SearchProtocolHost
-                    (fetches mails) the moment it exists, as a reader that hangs would be, until hang-off
+                    (fetches mails) as soon as it exists, like a reader that hangs, until hang-off
       hang-filter-once, hang-protocol-once   freezes the first one only
-      end-filter, end-protocol               ends the first SearchFilterHost or SearchProtocolHost that is at work - 0.1 s
-                    of processor since the request - as a reader that crashes would
+      end-filter, end-protocol               ends the first SearchFilterHost or SearchProtocolHost that is at work (0.1 s of
+                    processor after the request), like a reader that crashes
       end-protocol-often   ends one SearchProtocolHost after another, each once it is at work, up to twelve, until hang-off
       end-all       ends the indexer and both of them while a mail's text is read, as when the power goes
       end-service   stops the service while a mail's text is read, as when Windows shuts down
       hang-off      freezes and ends no more, lets go of what is still frozen and says what was done to which process
-      fill-disk     a file that leaves 500 MB on C:, under the 1,024 MB of the indexer's own setting; it went on all the same
+      fill-disk     makes a file that leaves 500 MB free on C:. The indexer's own setting asks for 1,024 MB, and it goes on
+                    all the same
       free-disk     takes that file away
       ask-for-rights, give-rights   whether Windows asks the person at the PC when a program wants administrator rights, as on a
                     new PC, or gives them without a question, as Set-SearchRepairTestState.ps1 leaves it
       trace-start   an ETW session of Windows Search's own providers
       trace-stop    ends it and writes the queries it saw to trace.txt in -Folder
 
-    WINDOWS POWERSHELL 5.1. Never on the maintainer's workstation: it refuses a computer whose name is not a test guest's.
+    Windows PowerShell 5.1. It refuses every computer but the two offline Outlook guests and their clones.
+
+.PARAMETER Start
+    Register and start the task, and wait until it answers requests.
+
+.PARAMETER Serve
+    Answer requests. What the task runs.
+
+.PARAMETER Folder
+    Where the requests and the answers are.
+
+.PARAMETER Minutes
+    How long -Serve answers requests.
 #>
 [CmdletBinding()]
 param(
@@ -47,7 +59,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# Invoke-NativeCommand and the guest guard are among the helpers the scripts share (Q154).
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 # -Start runs as the guest's own user, -Serve as SYSTEM, whose name is the computer's: there the computer name decides.
@@ -76,7 +87,7 @@ if ($Start) {
 
 if (-not $Serve) { throw 'Give -Start or -Serve.' }
 
-# Windows PowerShell 5.1's compiler rejects the file's '#nullable' line (Set-OutlookIndexingDisabled.ps1 strips it too).
+# The compiler of Windows PowerShell 5.1 refuses the file's '#nullable' line.
 Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'SearchCrawlScope.cs')) -replace '(?m)^#nullable.*$', '')
 
 Add-Type -TypeDefinition @'

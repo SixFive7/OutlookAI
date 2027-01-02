@@ -3,42 +3,44 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Dot-sourced by Measure-ReleaseRehearsal.ps1: the phases of the rehearsal's practice cases - a chat of Claude Code or
-    Codex that is open across an update, the update after that one, an Outlook that is busy, a full disk, another Windows
-    user. Defines functions; runs nothing.
+    The phases of the release rehearsal's practice cases: a chat of Claude Code or Codex that is open during an update, the
+    update after that one, an Outlook that is busy, a full disk, and another Windows user. Measure-ReleaseRehearsal.ps1
+    loads this file. It defines functions and runs nothing.
 
 .DESCRIPTION
-    The cases OpenChat, NextUpdate, BusyPc and OtherPc of Testbed/host/Invoke-ReleaseRehearsal.ps1, which run only when
-    -Cases names them (2026-12-29). Docs/live-tier-on-the-vm.md section 4.19 has what each case is and what it showed.
+    The cases are OpenChat, NextUpdate, BusyPc and OtherPc of Testbed/host/Invoke-ReleaseRehearsal.ps1, which runs them only
+    when -Cases names them. Docs/live-tier-on-the-vm.md section 4.19 says what each case is.
 
-    THE CHATS ARE THE REAL PROGRAMS, never logged in. The guest has no network; they ask OpenChat.cs, on the guest, for
-    what the model says, and it says two things only: "call the mail tool", and what the tool answered. So a chat here
-    does what a person's does, but for the words of the model. Four ways a person has one:
-      terminal   Claude Code in a terminal window, typed into
-      editor     Claude Code as its VS Code extension and its SDK run it: no window, a line of JSON per question
+    The chats are the real programs, without a login. The guest has no network, so they ask OpenChat.cs, a stand-in for the
+    AI services on the guest itself. That says two things only: "call the mail tool", and what the tool answered. Everything
+    else in such a chat happens as it does for a person. The four kinds:
+      terminal   Claude Code in a terminal window
+      editor     Claude Code as its VS Code extension and its SDK run it: no window, a line of JSON for each question
       codex      Codex in a terminal window
       codexapp   Codex as its own app and its editor extension run it: codex app-server
-    "terminal" and "codex" are asked by keys put into their console, and what stands in their window is read back from it.
+    The two in a terminal are asked by keys put into their console, and what stands in their window is read from it.
 
-    THE PHASES:
-      PracticeGround   elevated, after Prepare: OpenChat compiled, the two AI apps told where it is, a task for an Outlook
-                       that runs as administrator; for the case OtherPc the other user, and .NET for the whole machine.
-      ChatUpdate       after FirstStart or KeptInstaller, Outlook open and an update ready: every chat reads mail, Outlook is
-                       closed, the update installs itself, and each chat is asked again.
-      NextReady        the candidate installed, an older .NET runtime under it, and a later version ready to install.
-      KeptInstaller    that update refused for a file in use, and taken up again without a second download.
-      Meanwhile        a chat that is asked, and one that is opened, while setup has the folder empty; a mail server started
-                       every two seconds during an update; two setups at once.
-      FullDiskUpdate   the updater's download on a full disk, and after room was made.
-      BusyOutlook      setup by double-click while Outlook has mails being written, a window of OutlookAI's or of its own that
-                       waits for an answer, or runs as administrator.
-      FullDisk         setup on a full disk: by hand, by itself, on a disk that fills up while it copies, with no room at all,
-                       and with none for the runtime.
-      MachineRuntime   a PC that has .NET 11 for every user already.
-      OtherUser        a Windows user whose folder has an apostrophe in its name: OtherUserRun, run as that user.
+    The phases:
+      PracticeGround   elevated, after Prepare: compiles OpenChat, tells the two AI apps where it is, and makes a task that
+                       starts Outlook as administrator. For the case OtherPc it also makes the other user, and puts .NET
+                       back for the whole machine.
+      ChatUpdate       Outlook is open and an update is ready. Every chat reads mail, Outlook is closed, the update installs
+                       itself, and each chat is asked again.
+      NextReady        the candidate is installed with an older .NET runtime under it, and a later version is ready to
+                       install.
+      KeptInstaller    that update is refused because a file is in use, and is taken up again without a second download.
+      Meanwhile        a chat is asked, and one is opened, while setup has the folder empty; a mail server is started every
+                       two seconds during an update; two setups run at once.
+      FullDiskUpdate   the updater downloads on a full disk, and again after room was made.
+      BusyOutlook      setup by double-click while Outlook has mails being written, has a window of OutlookAI's or of its
+                       own that waits for an answer, or runs as administrator.
+      FullDisk         setup on a full disk: by hand, by itself, on a disk that fills up while it copies, with no room at
+                       all, and with no room for the runtime.
+      MachineRuntime   a PC that already has .NET 11 for every user.
+      OtherUser        a Windows user whose folder has an apostrophe in its name; OtherUserRun runs as that user.
 
-    A CHECK SAYS WHAT A PERSON SHOULD HAVE. Where nobody knew beforehand what happens, the check still says what is wanted and
-    its record what was seen, so a FAIL here is a finding to read, not always a fault.
+    Each check says what a person should have, and its record says what was seen. Where nobody knows what should happen, a
+    FAIL is something to read and not always a fault.
 #>
 
 . (Join-Path $PSScriptRoot 'McpStdioClient.ps1')
@@ -53,14 +55,14 @@ $ChatKinds = @{
     codex    = 'Codex in a terminal'
     codexapp = 'Codex as its own app runs it'
 }
-# Claude Code's own variables: where it asks, that it needs no login for that, and nothing else over a network.
+# Claude Code's own variables: where it asks, that it needs no login for that, and that it uses the network for nothing else.
 $ClaudeVariables = @{
     ANTHROPIC_BASE_URL = "http://localhost:$ChatPort"; ANTHROPIC_AUTH_TOKEN = 'the-stand-in-asks-for-none'; ENABLE_TOOL_SEARCH = 'false'
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'; DISABLE_AUTOUPDATER = '1'
 }
-# What the two apps ask a person before or between the answers; Enter is yes to each.
+# What the two apps can ask a person before or between the answers. Enter says yes to each.
 $AppQuestions = 'Do you trust|you trust this folder|Press Enter to continue|Enter to confirm|Choose the text style|Do you want to proceed|Do you want to allow|Press enter to confirm'
-# An Outlook that runs as administrator: an elevated task has it until this file is gone, and closes it then.
+# An elevated task runs Outlook as administrator until this file is gone, and then closes it.
 $AdminOutlookTask = 'OutlookAI-OutlookAsAdministrator'
 $AdminOutlookFlag = Join-Path $Dir 'state\admin-outlook'
 $Ballast = Join-Path $Dir 'state\ballast'
@@ -68,11 +70,9 @@ $Ballast = Join-Path $Dir 'state\ballast'
 $OtherUserName = 'o''practice'
 $OtherUserFile = Join-Path $Dir 'state\other-user.txt'
 
-# =================================================================================================
-# PURE DECISIONS. -SelfTest of Measure-ReleaseRehearsal.ps1 pins them.
-# =================================================================================================
+# ---- Decisions, without a chat or a window. Measure-ReleaseRehearsal.ps1 -SelfTest checks them.
 
-# Claude Code's configuration as a person has it after the first day: its welcome is behind them, and the folder is trusted.
+# Claude Code's configuration as a person has it after the first day: past its welcome, and with the folder trusted.
 function Add-FirstDayToClaude([string] $Json, [string] $Folder) {
     $c = $Json | ConvertFrom-Json
     $c | Add-Member -NotePropertyMembers @{ hasCompletedOnboarding = $true; lastOnboardingVersion = '99.0.0'; theme = 'dark' } -Force
@@ -81,7 +81,7 @@ function Add-FirstDayToClaude([string] $Json, [string] $Folder) {
     return ($c | ConvertTo-Json -Depth 20)
 }
 
-# Codex's configuration with the stand-in as its model's provider, around what is in it.
+# Codex's configuration with the stand-in as the provider of its model, and everything that was in it.
 function Add-StandInToCodex([string] $Toml, [string] $Folder) {
     return (@(
             'model = "stand-in"', 'model_provider = "standin"', 'approval_policy = "never"', 'sandbox_mode = "danger-full-access"', 'check_for_update_on_startup = false', ''
@@ -91,7 +91,7 @@ function Add-StandInToCodex([string] $Toml, [string] $Folder) {
             "[projects.'$Folder']", 'trust_level = "trusted"', '') -join "`r`n")
 }
 
-# What came of one question to a chat, from the stand-in's log: Ok is that mail was read.
+# What came of one question to a chat, from the stand-in's log. Ok says that mail was read.
 function Get-Outcome([object[]] $Log, [string] $Tag, [int] $Seconds) {
     $mine = @($Log | Where-Object { $_.tag -eq $Tag })
     $end = @($mine | Where-Object { $_.did -eq 'answers' }) | Select-Object -Last 1
@@ -124,7 +124,7 @@ function Invoke-OpenChat([string[]] $Arguments) {
     return $p.ExitCode
 }
 
-# The lines of JSON in a file another program is writing: the last one only once it is whole.
+# The lines of JSON in a file that another program is still writing, without a last line that is not whole yet.
 function Read-JsonLines([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return @() }
     $fs = New-Object System.IO.FileStream($Path, 'Open', 'Read', 'ReadWrite')
@@ -132,8 +132,8 @@ function Read-JsonLines([string] $Path) {
     return @($text.Substring(0, $text.LastIndexOf("`n") + 1) -split "`r`n" | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
 }
 
-# Part of Measure-ReleaseRehearsal.ps1's -SelfTest, on the build VM: the pure parts, and OpenChat itself, compiled and asked as
-# the two apps ask it, with a console window of its own to read and to type into.
+# Part of Measure-ReleaseRehearsal.ps1 -SelfTest: the decisions above, and OpenChat itself, compiled and asked as the two
+# apps ask it, with a console window of its own to read and to type into.
 function Test-Practice {
     $c = Add-FirstDayToClaude '{"numStartups":1,"mcpServers":{"other":{"command":"x"}}}' 'C:\a\chat' | ConvertFrom-Json
     Assert-SelfTestTrue 'Claude Code''s first day is behind it, its folder trusted, and what stood there still stands' ($c.hasCompletedOnboarding -and $c.projects.'C:/a/chat'.hasTrustDialogAccepted -and $c.projects.'C:\a\chat'.hasTrustDialogAccepted -and $c.mcpServers.other.command -eq 'x' -and $c.numStartups -eq 1)
@@ -197,9 +197,7 @@ function Test-Practice {
     }
 }
 
-# =================================================================================================
-# THE CHATS.
-# =================================================================================================
+# ---- The chats.
 function Start-ChatService {
     foreach ($v in $ClaudeVariables.Keys) { [Environment]::SetEnvironmentVariable($v, $ClaudeVariables[$v], 'Process') }
     $script:chatService = Start-Process -FilePath $OpenChatExe -ArgumentList 'serve', $ChatPort, "`"$ChatLog`"" -PassThru
@@ -233,7 +231,7 @@ function Read-ChatStream($Chat) {
     }
 }
 
-# A program in a terminal window, as a person starts it there: in a shell, whose window keeps what the program said when it ended.
+# Starts a program in a terminal window as a person does, in a shell, so the window keeps what the program said at its end.
 function Start-InTerminal($Chat, [string] $Exe, [string] $Arguments) {
     $name = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
     $others = @(Get-Process -Name $name -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
@@ -259,7 +257,7 @@ function Start-Chat([string] $Kind, [string] $Name = $Kind) {
     }
     if ($chat.Session) { $chat.Process = $chat.Session.Process; $chat.App = $chat.Process; return $chat }
     [void]$chat.Process.Handle
-    # Its window is there once two looks at it are the same; what it asks before that is answered with Enter.
+    # Its window is ready once two looks at it are the same. What it asks before that is answered with Enter.
     $before = ''
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Seconds 2
@@ -286,7 +284,7 @@ function Invoke-Question($Chat, [int] $Seconds = 100) {
         if (-not $Chat.App -or $Chat.App.HasExited) { break }
         if ($Chat.Session) { Read-ChatStream $Chat; continue }
         Start-Sleep -Milliseconds 500
-        # Under the released version a person is asked whether the tool may be used, and says yes.
+        # The chat can ask whether the tool may be used. A person says yes.
         if ($clock.Elapsed.TotalSeconds - $looked -gt 6) { $looked = $clock.Elapsed.TotalSeconds; if ((Read-Console $Chat "chat-$tag") -match $AppQuestions) { Save-Picture "$tag-asks"; Send-Line $Chat '' } }
     }
     $o = Get-Outcome @(Read-JsonLines $ChatLog) $tag ([int]$clock.Elapsed.TotalSeconds)
@@ -300,8 +298,8 @@ function Show-Chat($Chat) {
     try { (New-Object -ComObject WScript.Shell).AppActivate($Chat.Process.Id) | Out-Null } catch { }
     Start-Sleep -Milliseconds 700
 }
-# Asked until it reads mail: a chat's first question can come before its mail server is there, whose first start after an
-# update has taken 19 s here.
+# Asks until the chat reads mail. Its first question can come before its mail server is there: after an update the first
+# start of that took 19 s on a guest.
 function Invoke-QuestionUntilOk($Chat, [int] $Most = 3, [int] $Pause = 0) {
     $tries = @()
     do { if ($tries.Count) { Start-Sleep -Seconds $Pause }; $o = Invoke-Question $Chat; $tries += $o.Text } while (-not $o.Ok -and $tries.Count -lt $Most)
@@ -316,7 +314,8 @@ function Stop-Chats {
     if ($script:chatService -and -not $script:chatService.HasExited) { $script:chatService.Kill() }
 }
 
-# What a person does in a chat that has lost its mail server, from the least on, until it reads mail: what each step brought.
+# What a person does in a chat that has lost its mail server, the smallest step first, until it reads mail. Returns what
+# each step brought.
 function Get-MailBack($Chat) {
     $steps = @()
     $did = ''
@@ -325,7 +324,7 @@ function Get-MailBack($Chat) {
         $did = '/mcp reconnect outlookai'
         Send-Line $Chat $did
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        # What is typed before that has ended is lost.
+        # What is typed before that has ended is lost, so wait for its end.
         $end = Wait-Until 90 { [regex]::Match((Read-Console $Chat 'chat-terminal-reconnected'), '(?i)(Reconnected to|Failed to reconnect|not found)[^\r\n]*').Value }
         Save-Picture 'terminal-reconnected'
         $steps += "$did, $([int]$clock.Elapsed.TotalSeconds) s: '$end'"
@@ -351,7 +350,7 @@ function Get-MailBack($Chat) {
         $Chat.Thread = [string](Invoke-McpRequest -Session $Chat.Session -Method 'thread/start' -Params @{ cwd = $ChatDir }).result.thread.id
         $o = Invoke-QuestionUntilOk $Chat
         $steps += "$did`: $($o.Text)"
-        # And the chat that lost it, after its servers were read again, as the app's settings have it do.
+        # And the chat that lost it, after its servers were read again, which the app's settings can do.
         $Chat.Thread = $old
         $r = Invoke-McpRequest -Session $Chat.Session -Method 'config/mcpServer/reload'
         $x = Invoke-Question $Chat
@@ -366,7 +365,7 @@ function Get-RuntimeRequests { return @(Read-ServerLog | Where-Object { $_.host 
 function Get-DownloadCount { return @(Read-ServerLog | Where-Object { $_.host -eq 'release-assets.githubusercontent.com' -and "$($_.status)" -eq '200' }).Count }
 function Set-RuntimeAnswer([string] $Answer) { [System.IO.File]::WriteAllText($runtimeSwitch, $Answer) }
 
-# An Outlook that a mail server started has no window to close; opened as a person opens it, it has.
+# An Outlook that a mail server started has no window to close. Opened as a person opens it, it has one.
 function Clear-Outlook {
     if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0) { return }
     if (Wait-Until 20 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 }) { return }
@@ -375,7 +374,7 @@ function Clear-Outlook {
     Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
 }
 
-# OutlookAI whole, of one version, nothing of a setup's left beside it and no setup at work.
+# Checks that OutlookAI is whole and of one version, with nothing of a setup left beside it and no setup running.
 function Add-WholeCheck([string] $What, [string] $Version) {
     [void](Wait-Until 20 { @(Get-SetupProcesses).Count -eq 0 })
     $s = Get-InstalledState
@@ -385,9 +384,7 @@ function Add-WholeCheck([string] $What, [string] $Version) {
     Add-Check $What ($s.version -eq $Version -and $odd.Count -eq 0 -and $s.loadBehavior -eq 3 -and $beside.Count -eq 0 -and @(Get-SetupProcesses).Count -eq 0) "registered $($s.version), $files files, not of that version: $($odd -join ', '); LoadBehavior $($s.loadBehavior); beside them: $($beside -join ', '); setups at work: $(@(Get-SetupProcesses).Count)"
 }
 
-# =================================================================================================
-# THE GROUND: elevated, after Prepare.
-# =================================================================================================
+# ---- The ground: elevated, after Prepare.
 function Invoke-PracticeGround {
     Assert-Elevated 'it registers a task that runs as administrator, and makes a user.'
     New-Item -ItemType Directory -Force -Path $ChatDir | Out-Null
@@ -411,7 +408,7 @@ function Invoke-PracticeGround {
     Add-Check 'an Outlook that runs as administrator can be started' ([bool](Get-ScheduledTask -TaskName $AdminOutlookTask -ErrorAction SilentlyContinue)) $AdminOutlookTask
     if (-not $config.otherUser) { return }
 
-    # .NET 11 for the whole machine, which Prepare had moved away: back where Microsoft's own installer puts it.
+    # Prepare moved .NET 11 for the whole machine away. Put it back where Microsoft's installer puts it.
     foreach ($d in @(Get-ChildItem -LiteralPath (Join-Path $state 'dotnet-aside') -Directory)) {
         foreach ($at in @('host\fxr', 'shared\Microsoft.NETCore.App', 'shared\Microsoft.WindowsDesktop.App', 'shared\Microsoft.AspNetCore.App')) {
             $prefix = $at.Replace('\', '-') + '-'
@@ -421,13 +418,13 @@ function Invoke-PracticeGround {
     $machine = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles 'dotnet\shared\Microsoft.NETCore.App') -Directory -Filter "$(([version]$config.runtimeVersion).Major).*" | ForEach-Object { $_.Name })
     Add-Check 'this PC has the mail server''s .NET for every user' ($machine.Count -gt 0) ($machine -join ', ')
 
-    # The other user: a password nobody knows, in a file of this guest's alone, which the next restore takes away.
+    # The other user. The password is in a file on this guest only, which the next restore takes away.
     $word = [Guid]::NewGuid().ToString('N') + 'Aa1!'
     [void](New-LocalUser -Name $OtherUserName -Password (ConvertTo-SecureString $word -AsPlainText -Force) -PasswordNeverExpires)
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $OtherUserName
     [System.IO.File]::WriteAllText($OtherUserFile, $word)
-    # Office's welcome is behind that user too. Its answers stand among the policies, which only an administrator writes, so
-    # they are put into the user's own part of the registry before the first sign-in.
+    # Keep Office's welcome away from that user too. The settings for that are policies, which only an administrator
+    # writes, so they go into the user's own part of the registry before the first sign-in.
     Add-PracticeType
     $folder = [OaiPractice]::MakeProfile((Get-LocalUser -Name $OtherUserName).SID.Value, $OtherUserName)
     $said = @(Invoke-NativeCommand { & reg.exe load 'HKU\OaiOtherUser' (Join-Path $folder 'NTUSER.DAT') 2>&1 })
@@ -436,18 +433,16 @@ function Invoke-PracticeGround {
     $said += @(Invoke-NativeCommand { & reg.exe unload 'HKU\OaiOtherUser' 2>&1 })
     Note ($said -join ' ')
     $rights = @(Invoke-NativeCommand { & icacls.exe $Dir /grant '*S-1-5-32-545:(OI)(CI)M' /T /Q 2>&1 }) -join ' '
-    # The two AI apps where that user can reach them.
+    # A copy of the two AI apps where that user can reach them.
     if ($config.aiApps) { New-Item -ItemType Directory -Force -Path (Join-Path $Dir 'apps') | Out-Null; foreach ($f in @($ClaudeExe, $CodexExe)) { Copy-Item -LiteralPath $f -Destination (Join-Path $Dir 'apps') } }
     Start-Service -Name seclogon
     Add-Check 'there is a second Windows user' ([bool](Get-LocalUser -Name $OtherUserName -ErrorAction SilentlyContinue)) "$OtherUserName; $rights"
 }
 
-# =================================================================================================
-# A CHAT THAT IS OPEN ACROSS AN UPDATE.
-# =================================================================================================
+# ---- A chat that is open during an update.
 function Invoke-ChatUpdate {
     $kinds = @('terminal', 'editor')
-    # Only a 3.2 registers its mail server in Codex.
+    # OutlookAI up to 3.1 does not register its mail server in Codex.
     if ((Get-AppEntries 'chats').Codex.command) { $kinds += @('codex', 'codexapp') }
     Start-ChatService
     try {
@@ -456,7 +451,7 @@ function Invoke-ChatUpdate {
             $c = Start-Chat $k
             $o = Invoke-QuestionUntilOk $c
             Add-Check "$($c.Label): the chat reads mail, before the update" $o.Ok $o.Text
-            # One that never did would say nothing about the update, and take minutes to say it.
+            # A chat that never read mail says nothing about the update, and takes minutes.
             if ($o.Ok) { $open += $c }
         }
         $old = @(Get-MailServers)
@@ -464,7 +459,7 @@ function Invoke-ChatUpdate {
         Set-RuntimeAnswer 'served'
         Add-Check 'each of them has its own mail server, of the version that is installed' ($old.Count -ge $kinds.Count -and @($old | Where-Object { $_.Version -ne $config.releasedVersion }).Count -eq 0) (Format-Servers $old)
 
-        # What the person does: closes Outlook, and leaves the chats as they are.
+        # The person closes Outlook and leaves the chats open.
         $c = Close-OutlookAsAPerson
         Add-Check 'Outlook ends when its window is closed, the chats still open' $c.Closed "$($c.Seconds) s $($c.Left)"
         $ran = Watch-Update
@@ -477,14 +472,14 @@ function Invoke-ChatUpdate {
         $still = @(Get-MailServers | Where-Object { @($old | ForEach-Object { $_.Id }) -contains $_.Id })
         Add-Check 'none of the old mail servers is left' ($still.Count -eq 0) "still there: $(Format-Servers $still)"
 
-        # What stands in the two terminals by itself, before anybody types; then each chat is asked, as a person goes on.
+        # What stands in the two terminals before anybody types. Then each chat is asked, as a person goes on.
         foreach ($c in @($open | Where-Object { -not $_.Session })) { [void](Read-Console $c "chat-$($c.Name)-after-the-update"); Show-Chat $c; Save-Picture "$($c.Name)-after-the-update" }
         $script:facts.chats = [ordered]@{}
         foreach ($c in $open) {
             $first = Invoke-Question $c
             $script:facts.chats[$c.Name] = @($first.Text)
-            # Claude Code in an editor starts a mail server that has ended at its next call; the others do not, and README.md
-            # says what a person does there. Where that changed, the README has to.
+            # Claude Code in an editor starts a mail server that has ended again at its next call. The others do not, and
+            # README.md says what a person does there. If this check fails, README.md is wrong as well.
             $goesOn = $c.Kind -eq 'editor'
             Add-Check "$($c.Label): the next question after the update $(if ($goesOn) { 'reads mail' } else { 'finds no mail server, as the README says' })" ($first.Ok -eq $goesOn) $first.Text
             if ($first.Ok) { continue }
@@ -506,11 +501,9 @@ function Invoke-ChatUpdate {
     Clear-Outlook
 }
 
-# =================================================================================================
-# THE UPDATE AFTER THIS ONE.
-# =================================================================================================
+# ---- The update after this one.
 function Invoke-NextReady {
-    # The runtime an earlier version brought: this version's own is taken from under it, and cannot be had again yet.
+    # Puts an older .NET runtime in the place of this version's own, and lets no download of the right one succeed yet.
     $own = Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet'
     Move-Item -LiteralPath $own -Destination (Join-Path $state 'dotnet-of-setup')
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -544,7 +537,7 @@ function Invoke-KeptInstaller {
     Add-UntouchedCheck 'the version that was there is as it was, and the installer waits beside it' $before $config.releasedVersion -Refused
     $o = Start-OutlookAsAPerson
     Add-Check 'Outlook opens with that version and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
-    # Its first look for an update is 30 s after its start.
+    # It looks for an update 30 s after its start.
     $polls = @(Read-ServerLog | Where-Object { $_.host -eq 'api.github.com' }).Count
     [void](Wait-Until 90 { @(Read-ServerLog | Where-Object { $_.host -eq 'api.github.com' }).Count -gt $polls })
     Start-Sleep -Seconds 15
@@ -554,9 +547,7 @@ function Invoke-KeptInstaller {
     Add-Check 'and has the update ready again without a second download' ($line -match 'installs on close|close Outlook to install' -and (Get-DownloadCount) -eq $fetched) "'$line'; downloads before $fetched, now $(Get-DownloadCount)"
 }
 
-# =================================================================================================
-# SOMETHING STARTS WHILE SETUP COPIES.
-# =================================================================================================
+# ---- Something starts while setup copies.
 function Start-SilentUpdate { return Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -ArgumentList '/SILENT', '/SP-', '/NOCANCEL', '/NORESTART', '/NORESTARTAPPLICATIONS' -PassThru }
 
 function Invoke-Meanwhile {
@@ -569,7 +560,7 @@ function Invoke-Meanwhile {
         Start-Sleep -Seconds 5
         Clear-Outlook
 
-        # Setup held still in the moment OutlookAI's folder is empty, which takes it under a second.
+        # Hold setup still at the moment OutlookAI's folder is empty, which lasts under a second.
         $s = Start-SetupUntilItWrites
         $setups = @(Get-SetupProcesses)
         foreach ($p in $setups) { [void][OaiRehearsalDesk]::NtSuspendProcess($p.Handle) }
@@ -584,7 +575,7 @@ function Invoke-Meanwhile {
         Add-Check 'setup is held while its folder is empty, and ends well once it goes on' ($s.Writes -and -not $there -and $ended -and $s.Process.ExitCode -eq 0) "the server's file was there: $there; ended $ended, exit $(if ($ended) { $s.Process.ExitCode })"
         Add-WholeCheck 'OutlookAI is whole after that' $config.candidateVersion
         Add-Check 'a question in that moment is answered, with a reason or that there are no mail tools' ($during.Answered -and -not $during.Ok) $during.Text
-        # Claude Code does not try again after a start that failed, so both chats may stay without mail: a new one has it.
+        # Claude Code does not try again after a start that failed, so both chats may stay without mail. A new one has it.
         $after = Invoke-Question $open
         Add-Check 'the chat that was asked in that moment is answered afterwards, with mail or with a reason' $after.Answered $after.Text
         $lateAfter = Invoke-Question $late
@@ -597,7 +588,7 @@ function Invoke-Meanwhile {
     [void](Wait-Until 20 { @(Get-MailServers).Count -eq 0 })
     Clear-Outlook
 
-    # An AI app that starts the mail server again and again while the update runs, as one that finds it gone does.
+    # An AI app that finds the mail server gone starts it again and again while the update runs.
     $p = Start-SilentUpdate
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $starts = @()
@@ -613,7 +604,7 @@ function Invoke-Meanwhile {
     Add-Check 'an update ends well while an AI app starts the mail server every two seconds' ($ended -and $p.ExitCode -eq 0) "ended $ended, exit $(if ($ended) { $p.ExitCode }), $took s; $($starts.Count) start(s), $noFile found no server, $ran still ran at the end"
     Add-WholeCheck 'and OutlookAI is whole' $config.candidateVersion
 
-    # The installer double-clicked twice.
+    # The installer, double-clicked twice.
     $first = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
     $page = Wait-Until 60 { @(Get-Windows | Where-Object { $_.Process -match $SetupProgram } | Where-Object { Find-Control $_ 'Install' }) | Select-Object -First 1 }
     $second = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
@@ -631,9 +622,7 @@ function Invoke-Meanwhile {
     Add-Check 'none of this asked Microsoft for a runtime that is there already' ((Get-RuntimeRequests) -eq $asked) "requests before $asked, now $(Get-RuntimeRequests)"
 }
 
-# =================================================================================================
-# SETUP AS A PERSON FOLLOWS IT, WHATEVER IT SAYS.
-# =================================================================================================
+# ---- Setup as a person follows it, whatever it says.
 
 function Add-PracticeType {
     if (([System.Management.Automation.PSTypeName]'OaiPractice').Type) { return }
@@ -681,8 +670,8 @@ public static class OaiPractice
 '@
 }
 
-# What stands in a window: the texts of its controls, and of Windows' newer message, whose own text is in no control, what
-# can be read on the screen.
+# What stands in a window: the texts of its controls. Windows' newer message box has its text in no control, so that one is
+# read from the screen.
 function Get-Said($Window) {
     $text = (@(Get-Texts $Window) -join ' | ') -replace '\s+', ' '
     if (@([OaiRehearsalDesk]::Controls($Window.Handle) | Where-Object { [OutlookAI.Core.AddIn.NativeWindows]::ClassNameOf($_) -eq 'DirectUIHWND' }).Count -gt 0) {
@@ -692,9 +681,9 @@ function Get-Said($Window) {
     return $text
 }
 
-# Setup from its first window to its end: on with every page, and each message answered with the first of -Choose it offers.
-# What each said, and how setup ended. On a message that asks again (Retry, Try again) -WhenAsked first does, once, what a
-# person does then; after -Most messages every further one is answered with Cancel.
+# Follows setup from its first window to its end. It goes on with every page, and answers each message with the first button
+# of -Choose that the message has. At the first message that offers to try again it runs -WhenAsked, which does what a person
+# does then. After -Most messages it answers every further one with Cancel. Returns what each said and how setup ended.
 function Invoke-SetupToItsEnd($Process, [string] $Label, [string[]] $Choose, [scriptblock] $WhenAsked, [int] $Most = 3, [int] $Seconds = 420) {
     Add-PracticeType
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -708,7 +697,7 @@ function Invoke-SetupToItsEnd($Process, [string] $Label, [string[]] $Choose, [sc
             $isMessage = $w.Class -eq '#32770'
             $buttons = @([OaiRehearsalDesk]::Controls($w.Handle) | Where-Object { [OutlookAI.Core.AddIn.NativeWindows]::ClassNameOf($_) -match 'Button' })
             $names = @($buttons | ForEach-Object { [string][OaiRehearsalDesk]::TextOf($_) })
-            # Setup's own window has a Cancel all the while it copies, so that one is only taken on a message.
+            # Setup's own window has a Cancel button while it copies, so Cancel is taken on a message only.
             $wanted = @('Install', 'Next', 'Finish')
             if ($isMessage) { $wanted = $Choose + @('Retry|Try again', 'OK', 'Yes') }
             if ($isMessage -and $messages.Count -gt $Most) { $wanted = @('Cancel', 'Abort', 'No', 'OK') }
@@ -727,7 +716,7 @@ function Invoke-SetupToItsEnd($Process, [string] $Label, [string[]] $Choose, [sc
                     if ($WhenAsked -and -not $did -and $names[$at].Replace('&', '') -match '^(Retry|Try again)') { $did = $true; & $WhenAsked }
                 }
             }
-            # A window of Outlook's can stand over setup's own; then the button is pressed where the pointer cannot reach it.
+            # A window of Outlook's can cover setup's. After two clicks the button is pressed by a message to it instead.
             $clicks[$key]++
             if ($clicks[$key] -lt 3) { [OaiRehearsalDesk]::ClickOn($buttons[$at]) } else { [OaiPractice]::Press($buttons[$at]) }
             Move-PointerAway
@@ -739,11 +728,9 @@ function Invoke-SetupToItsEnd($Process, [string] $Label, [string[]] $Choose, [sc
     return [pscustomobject]@{ Ended = $ended; ExitCode = $code; Said = $said; Messages = $messages; Helped = $did; Text = "ended $ended, exit $code, $([int]$clock.Elapsed.TotalSeconds) s; it said: $($said -join ' // ')" }
 }
 
-# =================================================================================================
-# AN OUTLOOK THAT IS BUSY.
-# =================================================================================================
+# ---- An Outlook that is busy.
 
-# A mail with a subject and a line typed into it, never sent and never saved by this script.
+# A mail with a subject and a typed line. This script never sends or saves it.
 function Open-TypedMail([string] $Subject, [string] $Line) {
     Start-Process -FilePath $OutlookExe -ArgumentList '/c', 'ipm.note', '/m', "`"practice@example.invalid?subject=$($Subject.Replace(' ', '%20'))`""
     $w = Wait-Until 90 { @(Get-Windows | Where-Object { $_.Class -eq 'rctrl_renwnd32' -and $_.Title.StartsWith($Subject) }) | Select-Object -First 1 }
@@ -756,7 +743,7 @@ function Open-TypedMail([string] $Subject, [string] $Line) {
     Start-Sleep -Seconds 1
     return $true
 }
-# What of those mails there is: in their windows, and in the Drafts folder Outlook itself keeps them in. Read only.
+# Where such a mail is: in its window, and in the Drafts folder, where Outlook keeps it. Only reads.
 function Find-TypedMail([string] $Subject, [string] $Line) {
     $a = Connect-RunningOutlook
     if (-not $a.App) { return $a.Why }
@@ -767,8 +754,8 @@ function Find-TypedMail([string] $Subject, [string] $Line) {
 }
 function Get-OutlookWindows { return (@(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' } | ForEach-Object { "$($_.Class) '$($_.Title)'$(if ($_.Class -eq '#32770') { " ($(Get-Said $_))" })" }) -join ', ') }
 
-# One round: setup double-clicked over that Outlook, its proposal taken, and where it asks a person to close Outlook, that is
-# done.
+# One round: setup is double-clicked while that Outlook runs, and its proposal is taken. When it asks a person to close
+# Outlook, that is done.
 function Invoke-BusyRound([string] $What, [string] $Label, [scriptblock] $CloseByHand) {
     Save-Picture "$Label-before"
     $windows = Get-OutlookWindows
@@ -784,7 +771,7 @@ function Invoke-BusyRound([string] $What, [string] $Label, [scriptblock] $CloseB
     Add-WholeCheck "$What`: OutlookAI is whole" $config.candidateVersion
     return $r
 }
-# Every window of Outlook's closed as a person closes them, what is open over the others first, mails without saving.
+# Closes every window of Outlook's as a person does: first what is open over the others, and mails without saving.
 function Close-EveryOutlookWindow {
     for ($i = 0; $i -lt 8 -and @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0; $i++) {
         foreach ($w in @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Title -and $_.Class -ne 'rctrl_renwnd32' })) { [OaiRehearsalDesk]::Close($w.Handle); Start-Sleep -Seconds 1 }
@@ -795,8 +782,8 @@ function Close-EveryOutlookWindow {
         [void](Wait-Until 15 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 -or (Get-ExplorerWindow) })
     }
 }
-# After a round: an Outlook that setup left open goes on with OutlookAI in it; then it is closed, the installer its updater
-# had waiting has nothing to do any more, and the next Outlook has the new version.
+# After a round: an Outlook that setup left open still has OutlookAI in it. After that one closes, the installer its updater
+# had waiting does nothing any more, and the next Outlook has the new version.
 function Complete-BusyRound([string] $What) {
     foreach ($w in @(Get-Windows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Title -and $_.Class -ne 'rctrl_renwnd32' })) { [OaiRehearsalDesk]::Close($w.Handle); Start-Sleep -Seconds 1 }
     if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) {
@@ -819,8 +806,8 @@ function Complete-BusyRound([string] $What) {
 }
 
 function Invoke-BusyOutlook {
-    # Two mails being written, and the updater's own setup waiting for this Outlook to close. Outlook makes the first letter
-    # of a line a capital by itself.
+    # Two mails are being written, and the updater's own setup waits for this Outlook to close. The line starts with a
+    # capital because Outlook makes the first letter of a line one.
     $what = 'Outlook with two mails being written'
     $line = 'Typed before the update'
     if (-not (Get-ExplorerWindow)) { [void](Start-OutlookAsAPerson -AnswerTrust) }
@@ -839,7 +826,7 @@ function Invoke-BusyOutlook {
     [void](Invoke-BusyRound $what 'busy-settings' { Close-EveryOutlookWindow })
     Complete-BusyRound $what
 
-    # Ctrl+Y is Outlook's "Go to Folder", which waits for an answer and lets nothing else in Outlook be done.
+    # Ctrl+Y is Outlook's "Go to Folder", a window that waits for an answer and blocks the rest of Outlook.
     $what = 'a window of Outlook''s own that waits for an answer'
     $w = Get-ExplorerWindow
     $b = [OaiRehearsalDesk]::Box($w.Handle)
@@ -857,7 +844,7 @@ function Invoke-BusyOutlook {
     $w = Wait-Until 120 { Get-ExplorerWindow }
     Start-Sleep -Seconds 10
     Add-Check "$what`: it is there" ([bool]$w) "$task $(Get-OutlookWindows)"
-    # Windows lets no program that does not run as administrator close it, so the person does.
+    # Windows lets no program that is not elevated close it, so the person does.
     [void](Invoke-BusyRound $what 'busy-administrator' { Remove-Item -LiteralPath $AdminOutlookFlag -ErrorAction SilentlyContinue })
     if (Test-Path -LiteralPath $AdminOutlookFlag) { Remove-Item -LiteralPath $AdminOutlookFlag }
     [void](Wait-Until 60 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 })
@@ -866,13 +853,11 @@ function Invoke-BusyOutlook {
     Add-Check 'Outlook ends then too' (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0) (Get-OutlookWindows)
 }
 
-# =================================================================================================
-# A FULL DISK.
-# =================================================================================================
+# ---- A full disk.
 
-# A file that takes the disk but for -Bytes, made in a moment: nothing is written into it. It takes what comes free later too.
-# What Windows says is free then is what setup reads. It is not where writing ends: on 2026-12-29 the updater's 49 MB went onto
-# a disk with 20 MB free, and setup's 22 MB onto one with 1 MB. So the checks below take either end, and none in between.
+# Makes a file that takes all of the disk but -Bytes, in a moment, because nothing is written into it. It also takes what
+# comes free later. Setup reads what Windows says is free, but a write can still succeed beyond that: 49 MB went onto a disk
+# with 20 MB free, and 22 MB onto one with 1 MB. So the checks below allow either end, and nothing in between.
 function Set-FreeSpace([long] $Bytes) {
     Add-PracticeType
     [OaiPractice]::LetGo()
@@ -927,7 +912,7 @@ function Invoke-FullDiskUpdate {
 function Stop-Setups { Get-SetupProcesses | ForEach-Object { try { $_.Kill() } catch { } } }
 
 function Invoke-FullDisk {
-    # By hand, with less room than setup wants: the person makes room when it asks, and clicks Retry.
+    # By hand, with less room than setup wants. The person makes room when it asks, and clicks Retry.
     $free = Set-FreeSpace 40MB
     try {
         $p = Start-Process -FilePath (Join-Path $Dir $config.candidateFile) -PassThru
@@ -939,7 +924,7 @@ function Invoke-FullDisk {
     Add-WholeCheck 'and OutlookAI is whole' $config.candidateVersion
     $before = @(Get-ProgramLines)
 
-    # The same as the updater starts it, with nobody at the PC.
+    # As the updater starts it, with nobody at the PC.
     $free = Set-FreeSpace 40MB
     try {
         $p = Start-SilentUpdate
@@ -966,7 +951,7 @@ function Invoke-FullDisk {
     $kept = @(Get-WhatIsBeside)
     Add-UntouchedCheck 'and the version that was there is as it was' $before $config.candidateVersion -Refused:($kept -contains $SetupCopy)
 
-    # A disk that has room when setup starts and is full a moment later, with the version before already set aside.
+    # The disk has room when setup starts and is full a moment later, when the version before is already set aside.
     $s = Start-SetupUntilItWrites
     $setups = @(Get-SetupProcesses)
     foreach ($x in $setups) { [void][OaiRehearsalDesk]::NtSuspendProcess($x.Handle) }
@@ -989,7 +974,7 @@ function Invoke-FullDisk {
     Add-Check 'with no room at all setup says so' ($r.Ended -and ($r.Said -join ' ') -match $NamesTheDisk) "$free; $($r.Text)"
     Add-UntouchedCheck 'and the version that was there is as it was' $before $config.candidateVersion -Refused:($kept -contains $SetupCopy)
 
-    # Room for OutlookAI, and none for the runtime, which has to be fetched.
+    # There is room for OutlookAI, but not for the runtime, which has to be downloaded.
     $own = Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet'
     Move-Item -LiteralPath $own -Destination (Join-Path $state 'dotnet-aside-full')
     $free = Set-FreeSpace 85MB
@@ -1009,14 +994,12 @@ function Invoke-FullDisk {
     Add-Check 'with room on the disk the installer, run again, brings the runtime' ($ran.Ok -and @((Get-InstalledState).privateRuntimes) -contains $config.runtimeVersion) "$($ran.Text); runtimes: $(@((Get-InstalledState).privateRuntimes) -join ', ')"
 }
 
-# =================================================================================================
-# ANOTHER PC: .NET 11 FOR EVERY USER, AND A USER FOLDER WITH AN APOSTROPHE.
-# =================================================================================================
+# ---- Another PC: .NET 11 for every user, and a user folder with an apostrophe.
 function Invoke-MachineRuntime {
     $asked = Get-RuntimeRequests
     $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
     Add-Check 'setup ends by itself, and says nothing of a runtime' ($ran.Ok -and $ran.Windows.Count -eq 1) $ran.Text
-    # It brings its own runtime all the same, as README.md says, here from the package that stands beside the installer.
+    # It brings its own runtime all the same, as README.md says. Here that comes from the package beside the installer.
     $s = Get-InstalledState
     Add-Check 'it brings the mail server''s own runtime all the same' ((Get-RuntimeRequests) -eq $asked -and (@($s.privateRuntimes) -join ',') -eq $config.runtimeVersion) "requests: $((Get-RuntimeRequests) - $asked); its own: $(@($s.privateRuntimes) -join ', ')"
     $o = Start-OutlookAsAPerson -AnswerTrust
@@ -1035,12 +1018,12 @@ function Invoke-MachineRuntime {
     Add-Check 'an uninstall leaves the PC''s own .NET alone' (-not (Get-InstalledState).version -and @($dotnet | Where-Object { $_ -like "$(([version]$config.runtimeVersion).Major).*" }).Count -gt 0) ($dotnet -join ', ')
 }
 
-# The phase OtherUserRun as the other user, on this same desktop, and its checks as this phase's own.
+# Runs the phase OtherUserRun as the other user, on this same desktop, and takes over its checks.
 function Invoke-OtherUser {
     Set-RuntimeAnswer 'served'
     $word = ConvertTo-SecureString ([System.IO.File]::ReadAllText($OtherUserFile)) -AsPlainText -Force
     $line = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Measure-ReleaseRehearsal.ps1')`" -Phase OtherUserRun -Dir `"$Dir`" -Execute -ExpectedUser `"$OtherUserName`""
-    # Not Start-Process: with nothing said of variables Windows makes that user's own, and this script goes by them.
+    # Not through Start-Process. Without variables of its own this gives that user's, which the script goes by.
     $start = New-Object System.Diagnostics.ProcessStartInfo "$PSHOME\powershell.exe", $line
     $start.UseShellExecute = $false
     $start.Domain = $env:COMPUTERNAME
@@ -1073,7 +1056,7 @@ function Invoke-OtherUserRun {
     if ($config.aiApps) {
         $e = Get-AppEntries 'other-user'
         Add-Check 'both AI apps have the mail server by its path in that folder' ($e.Claude.command -eq $ServerExe -and $e.Claude.rule -and $e.Codex.command -eq $ServerExe -and $e.Codex.approval -eq 'approve') $e.Text
-        # Claude Code starts every server it has for this, in a folder it trusts, and says of each whether it connected.
+        # For this Claude Code starts every server it has, in a folder it trusts, and says of each whether it connected.
         Push-Location $ChatDir
         try { $list = @(Invoke-NativeCommand { & $ClaudeExe mcp list 2>&1 }) -join ' | ' } finally { Pop-Location }
         Add-Check 'Claude Code starts it from there' ($list -match 'outlookai: [^|]*Connected') $list
@@ -1092,7 +1075,7 @@ function Invoke-OtherUserRun {
     finally { if ($server) { [void](Stop-McpStdioServer -Session $server -WaitMilliseconds 3000 -KillIfStillRunning) } }
     Add-WholeCheck 'OutlookAI is whole after that update' $config.candidateVersion
 
-    # Outlook for this user, with a data file of its own and no account.
+    # Outlook for this user, with a data file of its own and without an account.
     Start-Process -FilePath $OutlookExe -ArgumentList '/PIM', 'practice'
     $asked = @()
     $loaded = Wait-Until 240 {
@@ -1115,7 +1098,7 @@ function Invoke-OtherUserRun {
     Add-Check 'an uninstall takes it out of that folder and of both AI apps' (-not (Get-InstalledState).version -and -not (Test-Path -LiteralPath $SetupDir) -and $e.Claude.command -eq '' -and $e.Codex.command -eq '') "$($e.Text); left: $(@(Get-SetupFiles '') -join ', ')"
 }
 
-# What Measure-ReleaseRehearsal.ps1 calls on the desktop: the phase, when it is one of these.
+# Runs the phase when it is one of these. Measure-ReleaseRehearsal.ps1 calls it on the desktop.
 function Invoke-PracticePhase {
     switch ($Phase) {
         'ChatUpdate' { Invoke-ChatUpdate }

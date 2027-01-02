@@ -1,158 +1,57 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 <#
-    ============================================================================================
-    RUN ON OAI-UNINDEXED 2026-09-24 IN THIS REGISTRY FORM, FROM CP-05, AND IT WORKS.
-    ============================================================================================
+.SYNOPSIS
+    Says which Outlook profile opens by default, and makes another one the default, without a question at Outlook's start.
 
-    The banner below asked for a guest run to replace its promises with results. Every step here
-    ran from a fresh restore of CP-05-CORPUS-B-CLEAN-UNINDEXED, in session 1, on Office LTSC 2024
-    16.0.17932:
+.DESCRIPTION
+    Runs on a test guest with Outlook closed, under Windows PowerShell 5.1. It needs OutlookMapiInterop.ps1 and
+    ScriptHelpers.ps1 beside it, and refuses any other machine.
 
-      -ListOnly              hive 16.0 (5 values, 15 subkeys), DefaultProfile 'CorpusProfile',
-                             PickLogonProfile absent, profiles CorpusProfile and OutlookAI-Tier.
-      -Name NoSuchProfile    REFUSED: "no Outlook profile named 'NoSuchProfile' exists". And it
-        -Execute             wrote nothing, shown rather than asserted: DefaultProfile,
-                             PickLogonProfile, the Outlook key's value list AND the key's own
-                             last-write time (2026-09-16 02:11:42.939) read identical before and
-                             after.
-      -Name OutlookAI-Tier   with the checkpoint's Outlook still up: REFUSED by
-        -Execute             Assert-OutlookNotRunning ("OUTLOOK.EXE is running (pid 9356)"), key
-                             untouched. After a guest restart: DefaultProfile = 'OutlookAI-Tier'
-                             and PickLogonProfile = 0 (REG_DWORD), both read back. Run a second
-                             time it said AlreadyDefault and rewrote only the prompt setting.
-      Outlook's own answer   after another restart, Outlook came up on the tier profile with no
-                             profile prompt, and COM from session 1 read CurrentProfileName
-                             'OutlookAI-Tier', Accounts.Count 1 (AccountType 2 = POP3,
-                             DeliveryStore 'tier@vm.invalid'), and one store: 'tier@vm.invalid'
-                             <- C:\OutlookAI-Tier\Outlook.pst.
+    A guest has more than one profile: the live tests use one with an account, and the corpus is built in one without.
+    Going from one to the other takes this script and a restart of Outlook.
 
-    TWO THINGS IT FOUND ABOUT THE TIER PROFILE, not about this script - recorded here because this
-    is the step that makes the tier profile the one Outlook opens:
-      * every start of the tier profile raises the POP3 logon dialog ('Internet Email - tier',
-        "Enter your user name and password for the following server"): its account points at
-        127.0.0.1:110 and stores no password. It did NOT block the COM read above, which ran with
-        it on screen - but it is a modal dialog on an unattended guest, on every start.
-      * reading Account.SmtpAddress over COM raised Outlook's object-model guard - "A program is
-        trying to access email address information stored in Outlook", Allow / Deny - and THAT
-        blocks: the reading call waited on it for minutes and never returned. The same read did
-        not prompt on 2026-09-15. Defender's signatures on this guest are 372 days old (last
-        updated 2025-09-17; the guest has no network); an out-of-date antivirus is the documented
-        trigger for that guard, but it was not proven to be the trigger here.
+    It writes two values under HKCU\Software\Microsoft\Office\16.0\Outlook and reads both back:
 
-    ============================================================================================
-    THE MAPI ROUTE IS DEAD ON THIS BUILD. THIS SCRIPT WRITES THE REGISTRY INSTEAD.
-    ============================================================================================
+      DefaultProfile     the profile's name.
+      PickLogonProfile   0, so that Outlook does not ask which profile to open. An Outlook that asks cannot be used through
+                         COM: every call waits for somebody to answer. Microsoft does not document this value. When it did
+                         not work, Outlook would ask, and that shows.
 
-    WHAT HAPPENED, 2026-09-16. The first execution of this script in its life - until then it
-    carried a banner saying it had been verified by PARSING only - died before it wrote anything:
+    The name has to be that of a profile that exists, which is a subkey of ...\Outlook\Profiles. The write itself succeeds
+    with any name, and Outlook would then open at its next start with no profile to use.
 
-        Exception calling "MAPIAdminProfiles" with "2" argument(s): "Unable to cast COM object of
-        type 'System.__ComObject' to interface type 'OutlookAI.Testbed.IProfAdmin'. This operation
-        failed because the QueryInterface call on the COM component for the interface with IID
-        '{00020379-0000-0000-C000-000000000046}' failed due to the following error: No such
-        interface supported (Exception from HRESULT: 0x80004002 (E_NOINTERFACE))."
-
-    WHERE. Guest OAI-UNINDEXED, user vmadmin, 64-bit elevated Windows PowerShell 5.1, Office LTSC
-    2024 (ProPlus2024Volume / PerpetualVL2024), build 16.0.17932.20884.
-
-    WHAT THAT MEANS AND WHAT IT DOES NOT. MAPIInitialize succeeded and MAPIAdminProfiles returned
-    an object. What failed is the QueryInterface for IID_IProfAdmin on the object it returned - so
-    this is not "MAPI is missing", and it is not a mis-declared vtable either: a wrong vtable
-    produces nonsense answers or an access violation that takes the process down with no error
-    text, never a clean E_NOINTERFACE from the cast itself. THE CAUSE WAS NOT ESTABLISHED, and
-    deliberately so: exactly one setting in this project ever needed IProfAdmin, and that setting
-    has a route which is measured working.
-
-    WHAT REPLACED IT. HKCU\Software\Microsoft\Office\<major>\Outlook\DefaultProfile - a REG_SZ
-    holding the profile name. Measured working on that same guest on that same day: the value was
-    written directly, and the corpus tool then logged on to the profile the value names.
-
-    THERE IS NO MAPI FALLBACK LEFT HERE, DELIBERATELY. A second route that nobody exercises is
-    precisely the bug this file was just bitten by, twice over - the script had never run, and the
-    interop it called had never run either. One route, exercised on every run, or none.
-
-    WHAT LEAVING MAPI COSTS. The API was the contract and the registry is only the storage, so
-    this script is now pinned to a layout that has already moved once (the Windows Messaging
-    Subsystem hive -> the Office hive, at Outlook 2013). Two things hold that cost down: the hive
-    is DETECTED rather than hardcoded (below), and every write is read back and re-checked against
-    the profile list, so a layout that moves again fails loudly on the next run instead of
-    reporting success into a value that nothing reads.
-
-    HOW A PROFILE IS PROVEN TO EXIST - the other half of what MAPI used to do. The subkeys of
-    ...\Outlook\Profiles ARE the profiles; a subkey name is a profile name. This script REFUSES to
-    write a name that is not one of them. That refusal is the entire point of the rewrite: the
-    write itself always succeeds, so a blind one leaves Outlook pointing at a profile that was
-    never created, and the failure then surfaces much later as something that looks unrelated - a
-    tool that binds the wrong store, or a profile prompt with nobody there to answer it.
-
-    WHAT IT DOES. Switches which Outlook profile is the default, and switches OFF the profile
-    prompt. Those are TWO settings and both have to be right.
-
-    WHY IT MATTERS HERE. Docs/live-tier-on-the-vm.md section 1.2: corpus work happens in a profile
-    with no accounts and the tier runs in a profile that has the dummy account, and switching
-    between them is a restart of Outlook. It recurs - every corpus rebuild is another switch. And
-    section 2.5 is blunt about the second setting: A PROMPTING PROFILE CANNOT BE DRIVEN OVER COM.
-    Get the default right and leave the prompt on, and every COM call sits waiting on a dialog box
-    nobody is there to answer.
-
-    HOW THE PROMPT IS SUPPRESSED, and the honesty about it. PickLogonProfile, a DWORD under the
-    Outlook root: 0 means 'always use this profile', 1 means 'prompt for a profile to be used'.
-    That value is COMMUNITY-REPORTED, not documented by Microsoft. It is used here anyway for two
-    reasons: it is read back and verified immediately, and its failure direction is benign - get
-    it wrong and Outlook prompts, which is loud rather than silent, and which the next COM call
-    reports as a hang rather than as a wrong answer.
-
-    OUTLOOK MUST NOT BE RUNNING. The script refuses when it is, and does NOT kill it: mailbox
-    safety rule 7 forbids taskkill on OUTLOOK.EXE outright. A running Outlook also writes its own
-    view of the profile back when it closes, so killing it would trade a clean refusal for a
-    silent revert an hour later.
-
-    IDEMPOTENT. Setting the default to the profile that is already default is a no-op that still
-    verifies, and the prompt setting is written on every -Execute run regardless. Run it twice and
-    the second run reports 'already'.
-
-    WHAT IS TESTED WITHOUT A GUEST. -SelfTest exercises every decision in this script - the
-    listing, and the profile resolution with every one of its refusals - against synthetic inputs.
-    It reads no registry, starts no process and
-    is safe to run on any machine, the maintainer's workstation included. What it cannot cover is
-    the registry reads and writes themselves; those are guest-only, and the self-test prints the
-    list of them so nobody mistakes a green run for full coverage.
-
-    OutlookMapiInterop.ps1 IS STILL DOT-SOURCED, for exactly two guard functions -
-    Assert-TestbedGuest and Assert-OutlookNotRunning. NO MAPI CALL IS MADE ANYWHERE IN THIS FILE.
-    Those two are shared rather than copied on purpose: Assert-TestbedGuest is what stands between
-    this script and a real mailbox, and a copied guard is a guard that can drift.
-
-    RUN IT IN SESSION 1 (Register-InteractiveTask.ps1). Windows PowerShell 5.1 - no ternary,
-    no `??`.
+    It refuses while Outlook runs, because Outlook writes its own view of the profile back when it closes. It never ends
+    Outlook itself. A second run with the same name changes nothing.
 
 .PARAMETER Name
-    The profile to make default. It MUST already exist - see the refusal above.
+    The profile to make the default. It has to exist, unless -CreateEmpty makes it.
 
 .PARAMETER CreateEmpty
-    First make the profile, as an empty subkey of the Profiles key, and refuse when one of that name is there
-    already. An empty profile has no account: Outlook's next start opens its own account setup, exactly as its first
-    start on a machine without a profile does, and Testbed/host/Invoke-ExchangeSignIn.ps1 -Mode NewProfile answers
-    that. For the Exchange VM's second profile (Docs/live-tier-on-the-vm.md section 4.21).
+    First make the profile, as an empty subkey of the Profiles key. Refuses when one of that name is there. An empty profile
+    has no account, so Outlook's next start opens its own account setup, as on a machine without a profile. For the Exchange
+    test machine's second profile, where Testbed/host/Invoke-ExchangeSignIn.ps1 -Mode NewProfile answers that setup
+    (Docs/live-tier-on-the-vm.md section 4.21).
 
 .PARAMETER ListOnly
     Report the profiles, which one is default and what the prompt setting is. Changes nothing.
 
 .PARAMETER SelfTest
-    Run the decision tests and exit. Touches nothing: no registry, no processes, no Outlook.
+    Check the decisions, and exit. Reads no registry and runs on any machine.
 
 .PARAMETER LeavePromptAlone
-    Set the default but do not touch PickLogonProfile. For the rare case where you want the prompt
-    - which on this machine is never, so it is a switch rather than the default.
+    Do not write PickLogonProfile.
+
+.PARAMETER ExpectedUser
+    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
 
 .PARAMETER Execute
-    Without it, nothing is written.
+    Write. Without it nothing changes.
 
 .EXAMPLE
     .\Set-DefaultOutlookProfile.ps1 -ListOnly
     .\Set-DefaultOutlookProfile.ps1 -SelfTest
-    .\Set-DefaultOutlookProfile.ps1 -Name OutlookAICorpus -Execute
+    .\Set-DefaultOutlookProfile.ps1 -Name CorpusProfile -Execute
 #>
 [CmdletBinding(DefaultParameterSetName = 'Set')]
 param(
@@ -167,14 +66,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# =============================================================================================
-# PURE DECISIONS. No registry, no processes, no Outlook, no output. Everything this script
-# decides is decided here, so -SelfTest can decide it too without a guest.
-# =============================================================================================
+# ---- Pure decisions, which -SelfTest checks.
 
 <#
-    How to render PickLogonProfile for a human. $null means the value is absent, which is Outlook's
-    own default and means 'do not prompt'.
+    PickLogonProfile in words. $null means that the value is not there, and then Outlook does not ask.
 #>
 function Format-PromptSetting {
     param($Value)
@@ -186,13 +81,8 @@ function Format-PromptSetting {
 }
 
 <#
-    The profile listing, as printed. Pure, so the marker and the warning underneath it are
-    exercised without a registry.
-
-    THE WARNING IS THE INTERESTING LINE. A DefaultProfile naming a profile that is not there is
-    the exact state this script refuses to create, and a machine can arrive in it by other means -
-    a profile deleted through Mail in Control Panel, or an older tool that wrote the value blind.
-    Saying so on every run costs one comparison.
+    The list of profiles, as printed. Pure. It warns when DefaultProfile names a profile that is not there, which happens after
+    a profile was deleted in Control Panel.
 #>
 function Format-ProfileListing {
     param([string[]] $ProfileNames, [string] $CurrentDefault, [string] $ProfilesKeyPath)
@@ -205,9 +95,7 @@ function Format-ProfileListing {
 
     foreach ($profileName in $names) {
         $marker = ''
-        # Case-insensitive, like the registry itself: a default that differs only in case DOES
-        # find the profile, and marking it is not the same as calling the value correct.
-        # Resolve-DefaultProfileChange is what decides whether it gets rewritten.
+        # Without regard to case, as the registry itself: Outlook finds a profile whose name differs only in that.
         if ($profileName -eq $CurrentDefault) { $marker = '   <- DefaultProfile names this one' }
         $lines += ("  {0}{1}" -f $profileName, $marker)
     }
@@ -222,19 +110,16 @@ function Format-ProfileListing {
 }
 
 <#
-    The whole default-profile decision, made against the profile names read out of the registry.
+    What to do with the default profile. Pure.
 
     Decision is one of:
-      InvalidName    the name is empty or whitespace
-      NoProfiles     this machine has no Outlook profile at all
-      NoSuchProfile  the name is not one of them              <- the refusal this rewrite is for
-      AlreadyDefault the registry already names it, byte for byte
+      InvalidName    the name is empty or only white space
+      NoProfiles     this machine has no Outlook profile
+      NoSuchProfile  no profile has that name
+      AlreadyDefault the registry names it already, character for character
       Change         write it
 
-    ResolvedName is THE PROFILE'S OWN SPELLING, not the caller's. Registry key names match
-    case-insensitively, so -Name corpusprofile finds the key 'CorpusProfile' - and 'CorpusProfile'
-    is what gets written, because the value is read by something else entirely and there is no
-    reason to hand it a spelling that appears nowhere on the machine.
+    ResolvedName is the profile's own spelling, which is what gets written: the registry finds a key in any case.
 #>
 function Resolve-DefaultProfileChange {
     param(
@@ -329,9 +214,8 @@ above. Casing does not matter - the name written is always the profile's own spe
     }
 }
 
-# Whether -CreateEmpty may make a profile of this name: 'Create', or 'InvalidName' or 'AlreadyThere' with the refusal.
-# A registry key name may hold nearly anything, a backslash makes two keys of it, and Outlook shows a profile's name in
-# its own dialogs: so letters, digits, spaces, hyphens, underscores and dots. Pure.
+# Whether -CreateEmpty may make a profile of this name: 'Create', or 'InvalidName' or 'AlreadyThere' with the refusal. Only
+# letters, digits, spaces, hyphens, underscores and dots: a backslash would make two registry keys of it. Pure.
 function Resolve-EmptyProfile {
     param([string] $RequestedName, [string[]] $ProfileNames)
     if ($RequestedName -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}\z') {
@@ -343,9 +227,7 @@ function Resolve-EmptyProfile {
     return [pscustomobject]@{ Decision = 'Create'; Message = "an empty profile '$RequestedName', whose account Outlook asks for at its next start" }
 }
 
-# =============================================================================================
-# SELF-TEST. Pure: reads no registry, starts no process, needs no guest. Runs anywhere.
-# =============================================================================================
+# ---- Self-test.
 
 function Invoke-SelfTest {
     Start-SelfTest
@@ -446,24 +328,17 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1
-# beside this script (Q154, Q166 (b), decision 215 (a)) - before the self-test, which holds them too.
+# Before the self-test, which uses it too.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# EVERYTHING BELOW TOUCHES THE MACHINE. Guest only.
-# =============================================================================================
+# ---- Everything below touches the machine.
 
-# Dot-sourced for Assert-TestbedGuest and the reason this script gives the shared
-# Assert-OutlookNotRunning, $OutlookRewritesProfileWhy, ONLY. No MAPI call is made anywhere in this
-# script - see the banner at the top.
+# For Assert-TestbedGuest and $OutlookRewritesProfileWhy.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 
-# Asserted before ANYTHING, including the read-only paths: this script reads the Outlook profile
-# registry, and on the maintainer's workstation that is a real profile with real delegate
-# mailboxes. Refusing early costs nothing and is the whole point of the guard.
+# Before anything else, -ListOnly included: on another machine that would read a real profile.
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
 $outlookKeyPath = Get-OutlookKeyPath
@@ -478,9 +353,7 @@ Write-Host "DefaultProfile   : $currentDefault"
 Write-Host "PickLogonProfile : $(Format-PromptSetting $currentPrompt)"
 Write-Host ''
 
-# The pre-2013 hive is REPORTED and never written. Profiles moved out of it at Outlook 2013, and a
-# script that reads the wrong one does not fail loudly - it reports a working setup as broken,
-# which is what happened to New-TierProfile.ps1 on 2026-09-15.
+# The key in which Outlook before 2013 kept its profiles. Only reported, so that nobody takes it for the one that counts.
 $legacyProfilesKey = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows Messaging Subsystem\Profiles'
 if (Test-Path -LiteralPath $legacyProfilesKey) {
     $legacyDefault = (Get-ItemProperty -Path $legacyProfilesKey -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
@@ -518,9 +391,7 @@ if ($CreateEmpty) {
 $decision = Resolve-DefaultProfileChange -RequestedName $Name -ProfileNames $profileNames `
     -CurrentDefault $currentDefault -ProfilesKeyPath $profilesKeyPath
 
-# The refusals fire BEFORE the -Execute gate on purpose: a dry run that says "would set the default
-# to a profile that does not exist" has told you the useful thing, and holding that back until the
-# real run wastes the dry run entirely.
+# A refusal comes in a dry run too.
 if ($decision.Decision -eq 'InvalidName' -or $decision.Decision -eq 'NoProfiles' -or $decision.Decision -eq 'NoSuchProfile') {
     throw $decision.Message
 }
@@ -544,9 +415,7 @@ if ($decision.Decision -eq 'AlreadyDefault') {
 else {
     Set-ItemProperty -Path $outlookKeyPath -Name 'DefaultProfile' -Value $decision.ResolvedName -Type String
 
-    # READ IT BACK, ORDINALLY. A registry write cannot fail visibly - that is the whole hazard of
-    # this route - so the only evidence anything happened is the value itself, compared
-    # case-sensitively against the profile's own spelling.
+    # Read back with regard to case: Set-ItemProperty says nothing when the value is not what it should be.
     $readBack = (Get-ItemProperty -Path $outlookKeyPath -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
     if ($readBack -cne $decision.ResolvedName) {
         throw "DefaultProfile was set to '$($decision.ResolvedName)' and reads back as '$readBack'. Do not continue - something else is writing this key."
@@ -554,8 +423,7 @@ else {
     Write-Host "DefaultProfile = '$readBack' (written to $outlookKeyPath, and read back)."
 }
 
-# And the profile is STILL there afterwards. Cheap, and it catches the one ordering that would
-# otherwise slip through: a profile removed between the listing above and the write.
+# The profile can have gone between the list above and the write.
 $profilesAfter = Get-OutlookProfileName -ProfilesKeyPath $profilesKeyPath
 if ($profilesAfter -notcontains $decision.ResolvedName) {
     throw "DefaultProfile now names '$($decision.ResolvedName)' and $profilesKeyPath no longer has a subkey by that name. Do not start Outlook until that is resolved."

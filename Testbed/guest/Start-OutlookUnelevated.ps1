@@ -3,80 +3,69 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Starts Outlook in the guest's interactive session WITHOUT elevation - the only Outlook that
-    feeds the Windows Search index - on a named profile, and returns once its main window is up.
+    Starts Outlook on a named profile on a test guest's desktop, not elevated, and returns once its main window is up.
 
 .DESCRIPTION
-    RUN ON THE GUEST, from the elevated PowerShell Direct session (session 0) as the autologon
-    account. Windows PowerShell 5.1. Starts Outlook and nothing else: it reads no mail item, holds
-    no COM reference, and never quits or kills Outlook - Testbed/host/Restart-Guest.ps1 closes it.
+    Runs on a test guest, in Windows PowerShell 5.1, from the elevated PowerShell Direct session, as the user who is logged
+    on. It only starts Outlook: it reads no mail, holds no COM reference, and never quits or kills Outlook.
+    Testbed/host/Restart-Guest.ps1 closes it.
 
-    WHY IT EXISTS. Measured on OutlookAI-Indexed, 2026-09-24 (Docs/live-tier-on-the-vm.md section
-    8 item 22): an ELEVATED Outlook does not use Windows Search at all - it never adds itself to the
-    crawl scope, never pushes a store's items to the indexer, loads no Search proxy, and reports
-    Store.IsInstantSearchEnabled = False. The same Outlook started NOT elevated registers within
-    seconds and pushes every item of the stores its profile opens. Testbed/guest/
-    Register-InteractiveTask.ps1 - the testbed's route into session 1 - registered every task at
-    RunLevel Highest, so everything it started was elevated; that is why the indexed guest sat with
-    an empty index for nine days. (It takes -RunLevel Limited since 2026-09-24, and the live tier
-    runs at it; Highest is still its default.) This script is the other route: a one-shot
-    interactive task at RunLevel LIMITED, the filtered token a user double-clicking Outlook gets.
+    Why not elevated: an elevated Outlook does not use Windows Search. It never adds itself to the crawl scope, gives the
+    indexer no items and reports Store.IsInstantSearchEnabled = False. Started not elevated, the same Outlook registers
+    within seconds and gives the indexer every item of the stores its profile opens. This script starts Outlook through a
+    scheduled task that runs on the desktop at RunLevel Limited, which is how Outlook runs when a person starts it.
 
-    USE. Step 8c of Testbed/README.md section 1: with the crawl scope already set
-    (Set-OutlookIndexingDisabled.ps1 -Enable -Execute), start Outlook here once per profile and let
-    Set-OutlookIndexingDisabled.ps1 -Verify -WaitMinutes say when the crawl has finished.
+    To fill the index (Testbed/README.md section 1, step 8c): set the crawl scope
+    (Set-OutlookIndexingDisabled.ps1 -Enable -Execute), run this once for each profile, and let
+    Set-OutlookIndexingDisabled.ps1 -Verify -WaitMinutes say when the crawl is done.
 
-    WHAT IT CHECKS. Refuses if Outlook is already running - a running Outlook's integrity level is
-    whatever started it, and quitting it is Restart-Guest.ps1's job, not this script's. Refuses a
-    profile that does not exist under HKCU\...\Outlook\Profiles (Outlook would otherwise raise its
-    profile picker on an unattended desktop). Afterwards it reads the new OUTLOOK.EXE's token and
-    FAILS if it came up elevated after all, because then nothing this script exists for happened.
+    It refuses while Outlook runs, because that one may be elevated, and it refuses a profile that does not exist, because
+    Outlook would then ask which profile to open. Afterwards it reads the token of the new OUTLOOK.EXE, and fails when that
+    one is elevated after all.
 
-    THE GUARD. The autologon account and the OAI- computer-name prefix, as in every guest script
-    that changes Outlook's state.
+    Office's activation wizard: on a guest past Office's 30-day activation grace (Testbed/MEDIA.md, "The licence clocks")
+    every start with a window raises the modal "Microsoft Office Activation Wizard", and Outlook's main window does not
+    open until that is closed. This script closes it with its own Close button, or with WM_CLOSE to that one window when
+    the button cannot be pressed, and presses nothing else on it. It prints an ACTIVATION-WIZARD-DISMISSED line each time,
+    and ACTIVATION-WIZARD-DISMISSALS <n> at the end, which Testbed/host/Invoke-LiveTierOnGuest.ps1 puts in its summary. A
+    wizard that does not close fails the start.
+
+    Office's one-time hints are marked as seen before Outlook starts. A guest goes back to its checkpoint after every run,
+    so without this Outlook shows its hint "New roaming signatures" beside the first draft of each run, over the add-in's
+    pane and its buttons.
+
+    Exit codes: 0 Outlook runs, not elevated, with its main window up; 1 it does not; 2 a refusal. It throws away from a
+    test guest.
 
 .PARAMETER Profile
-    The Outlook profile to open, exactly as named under HKCU\Software\Microsoft\Office\16.0\Outlook\Profiles.
+    The Outlook profile to open, by its name under HKCU\Software\Microsoft\Office\16.0\Outlook\Profiles.
 
 .PARAMETER MaxMinutes
-    How long to wait for Outlook's main window: 20 minutes since 2026-11-18. The indexed guests' Outlook
-    took 94 to 585 s to show it on 2026-11-17, and more than the old 10 minutes in all eight runs that
-    started it between 03:49 and 05:16 host time on 2026-11-18, while the host's processors were saturated and the
-    unindexed guests' Outlook took 13 to 45 s instead of 6. When the time runs out the starter says what
-    Outlook was doing: its processor time, how much of it fell in the wait's last minute, and its visible
-    windows - so a slow start can be told from a blocked one.
-
-    EVERY WAIT HERE RUNS ON A MONOTONIC CLOCK (Stopwatch), never on the wall clock: on a frozen-clock guest
-    the wall clock has twice moved far ahead in the middle of a run (Docs/live-tier-on-the-vm.md section
-    4.5), which would end a wall-clock wait early.
+    How long to wait for Outlook's main window. On an indexed guest that took 94 to 585 s, and more than 10 minutes while
+    the host's processors were fully busy. When the time runs out, the script says what Outlook was doing: its processor
+    time, how much of it fell in the last minute, and its visible windows. That tells a slow start from a blocked one.
 
 .PARAMETER MinUptimeSeconds
-    Start Outlook only once the guest has been up this long; 0, the default, starts it at once. The
-    Exchange VM's runs pass 240: there an Outlook started within about two minutes of a boot raised the
-    Object Model Guard prompt on the first out-of-process address read although Security Center read
-    Defender up to date, and one started later did not (measured 2026-11-17; the maintainer keeps the
-    Defender preflight as the only remedy, no auto-approve policy - Q139 (a)).
+    Start Outlook only once the guest has been up this long; 0 starts it at once. Runs on the Exchange VM pass 240: there
+    an Outlook started soon after a boot puts up the Object Model Guard's prompt.
 
-    OFFICE'S ACTIVATION WIZARD. On a guest past Office's 30-day activation grace (Testbed/MEDIA.md, "The
-    licence clocks") every start with a window raises the modal "Microsoft Office Activation Wizard",
-    and the Explorer window does not open until it is closed. The starter closes it with its own Close
-    button - WM_CLOSE to that one window if the button cannot be pressed - never anything else on it,
-    and says so: an ACTIVATION-WIZARD-DISMISSED line per dismissal, and ACTIVATION-WIZARD-DISMISSALS
-    <n> at the end, which Testbed/host/Invoke-LiveTierOnGuest.ps1 records in its summary. A wizard that
-    will not close fails the start.
+.PARAMETER ExpectedUser
+    The users a test guest may be logged on as. Anybody else is refused.
 
-    OFFICE'S ONE-TIME HINTS ARE MARKED AS SEEN before Outlook starts. Measured on an offline guest,
-    2026-12-29: a guest goes back to its checkpoint after every run, so Outlook showed "New roaming
-    signatures" beside the first draft of each run, over the add-in's pane and its buttons.
+.PARAMETER ExpectedComputerNamePrefix
+    What a test guest's computer name starts with. Any other computer is refused.
+
+.PARAMETER OutlookExe
+    The Outlook to start.
+
+.PARAMETER JobRoot
+    The folder for the script the task runs and for its result.
 
 .PARAMETER SelfTest
-    Pure: checks the task definition this script builds (Interactive, RunLevel LIMITED, the profile
-    passed through quoting intact) and the refusal texts. No task, no process, any machine.
+    Checks the script the task runs, the task's run level and the waits. Starts no task and no Outlook, on any machine.
 
 .EXAMPLE
-    .\Start-OutlookUnelevated.ps1 -Profile CorpusProfile
     .\Start-OutlookUnelevated.ps1 -Profile OutlookAI-Tier
-    .\Start-OutlookUnelevated.ps1 -SelfTest
 #>
 [CmdletBinding()]
 param(
@@ -93,18 +82,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $TaskName = 'OutlookAI-Unelevated'
 
-# Office's nag once its activation grace has run out (Testbed/MEDIA.md, "The licence clocks"): a modal
-# window of OUTLOOK.EXE with exactly this title, which keeps the Explorer window from opening until it
-# is closed. Measured on OutlookAI-Exchange, 2026-11-17 - 45 days after Office was installed there,
-# 15 past its 30-day grace.
+# The modal window Office puts up once its activation grace has run out (Testbed/MEDIA.md, "The licence clocks"). It
+# belongs to OUTLOOK.EXE, has exactly this title, and keeps Outlook's main window from opening until it is closed.
 $ActivationWizardTitle = 'Microsoft Office Activation Wizard'
 
-# The hints Outlook puts over a mail's window, by the name Office keeps each under in Common\TeachingCallouts;
-# 2 is what it writes there once a person has closed one.
+# The hints Outlook puts over a mail's window, by the name Office keeps each under in Common\TeachingCallouts. 2 is what
+# Office writes there once a person has closed one.
 $TeachingCallouts = @('RoamingSigTeachingCallout', 'MeetDarkModeComposeTeachingCallout')
 
-# The starter's window walks, compiled after Core's window calls (NativeWindows.cs) in the starter's one Add-Type
-# (Q171 (c)); the self-test compiles them too.
+# What the starter needs to know about windows. It is compiled together with Core's window calls (NativeWindows.cs), which
+# it uses.
 $script:UnelevatedWinSource = @'
 using System; using System.Text; using System.Runtime.InteropServices; using OutlookAI.Core.AddIn;
 public static class OaiUnelevatedWin {
@@ -153,8 +140,8 @@ public static class OaiUnelevatedWin {
 }
 '@
 
-# travels-alone: it needs Core's NativeWindows.cs staged beside it, as Invoke-LiveTierOnGuest.ps1 stages it, wherever a run starts it from.
-# Get-NativeWindowsSource, a copy of ScriptHelpers.ps1's that Tools/Checks/check-powershell-51.ps1 check 4 holds identical.
+# travels-alone: it needs Core's NativeWindows.cs beside it, where Invoke-LiveTierOnGuest.ps1 puts it, wherever a run starts it from.
+# So the functions below that ScriptHelpers.ps1 also has are copies; Tools/Checks/check-powershell-51.ps1 holds them identical.
 function Get-NativeWindowsSource {
     foreach ($candidate in @((Join-Path $PSScriptRoot 'NativeWindows.cs'), (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'))) {
         if (Test-Path -LiteralPath $candidate) { return [System.IO.File]::ReadAllText($candidate) }
@@ -162,10 +149,9 @@ function Get-NativeWindowsSource {
     throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core\AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
 }
 
-# The script the task runs, in session 1, at RunLevel Limited: start Outlook on the profile, then
-# wait until its Explorer window (class rctrl_renwnd32) is visible. Office's activation wizard, if
-# it comes up, is closed by its own Close button - WM_CLOSE to that window alone if the button cannot
-# be pressed - and every dismissal is a line of the result. Writes result.txt last.
+# The script the task runs, in session 1, not elevated: it starts Outlook on the profile and waits until Outlook's main
+# window (class rctrl_renwnd32) is visible. If Office's activation wizard comes up, it closes that and reports it. It
+# writes result.txt last.
 function New-StarterScript([string] $Exe, [string] $ProfileName, [int] $Minutes, [string] $ResultPath) {
     $p = $ProfileName.Replace("'", "''")
     $e = $Exe.Replace("'", "''")
@@ -253,17 +239,15 @@ finally { Set-Content -LiteralPath '$r' -Value `$lines -Encoding UTF8 }
 "@
 }
 
-# How long to wait before starting Outlook so that the guest has been up -MinUptimeSeconds. Measured on
-# OutlookAI-Exchange, 2026-11-17: an Outlook started 38 s and 79 s after a boot put the Object Model Guard's
-# Allow/Deny prompt in front of the first out-of-process address read, with Security Center reading Defender
-# up to date (productState 0x061100) before the start; one started 2 min and 8 min after a boot did not. Pure.
+# How long to wait until the guest has been up -MinUptimeSeconds. On the Exchange VM an Outlook started 38 s or 79 s after
+# a boot put the Object Model Guard's Allow/Deny prompt in front of the first address read from outside Outlook, although
+# Security Center already said that Defender was up to date. One started 2 or 8 minutes after a boot did not.
 function Get-UptimeWait([double] $UptimeSeconds, [int] $MinUptimeSeconds) {
     if ($MinUptimeSeconds -le 0 -or $UptimeSeconds -ge $MinUptimeSeconds) { return 0 }
     return [int][Math]::Ceiling($MinUptimeSeconds - $UptimeSeconds)
 }
 
-# What the starter's result says about Office's activation wizard: how many times it was dismissed,
-# and whether one stayed up. Pure, so -SelfTest pins it.
+# What the starter's result says about Office's activation wizard: how many times it was closed, and whether one stayed up.
 function Get-ActivationWizardTally([string[]] $Lines) {
     $all = @($Lines | Where-Object { $null -ne $_ })
     return [pscustomobject]@{
@@ -273,13 +257,11 @@ function Get-ActivationWizardTally([string[]] $Lines) {
 }
 
 function Get-TaskDefinitionText {
-    # What Register-ScheduledTask is given, as text, so -SelfTest can pin it without registering.
+    # What Register-ScheduledTask is given, as text, for the self-test.
     return "LogonType=Interactive RunLevel=Limited Hidden=True Action=powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File <job>\start.ps1"
 }
 
-# Whether a process's token is elevated: a copy of ScriptHelpers.ps1's, which check 4 of
-# Tools/Checks/check-powershell-51.ps1 holds identical - this script travels alone (above) - and here,
-# above the -SelfTest dispatch, so that the self-test reads a real token with it.
+# Whether a process's token is elevated. Stands above the self-test, which reads a real token with it.
 function Get-ProcessElevation {
     param([Parameter(Mandatory = $true)] [int] $ProcessId)
     if (-not ('OaiProcessToken' -as [type])) {
@@ -311,12 +293,12 @@ public static class OaiProcessToken {
 }
 
 function Invoke-SelfTest {
-    # The shared assertions (Q232 (1)) are in ScriptHelpers.ps1, dot-sourced here and only here: this script reaches
-    # a test machine without that file, and never with -SelfTest.
+    # The assertions are in ScriptHelpers.ps1, loaded only here: a run on a guest has this script without that file, and
+    # never passes -SelfTest.
     . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
     Start-SelfTest
-    # The token read the verdict below rests on, against a real token: this process's own reads elevated
-    # or not, never "unreadable", and process 0, the idle process, which OpenProcess refuses, reads -1.
+    # Against real tokens: this process's own reads as elevated or not, and process 0, which Windows does not let anybody
+    # open, reads as -1.
     $own = Get-ProcessElevation -ProcessId $PID
     Assert-SelfTestTrue "the token read: this process's own token reads 0 or 1 ($own), not -1" (@(0, 1) -contains $own)
     Assert-SelfTestTrue 'and a process it cannot open reads -1, unreadable' ((Get-ProcessElevation -ProcessId 0) -eq -1)
@@ -349,7 +331,7 @@ function Invoke-SelfTest {
     $compiled = $true
     try { if (-not ('OaiUnelevatedWin' -as [type])) { Add-Type -TypeDefinition ($script:UnelevatedWinSource + "`n" + (Get-NativeWindowsSource)) } } catch { $compiled = $false; Write-Host "  compile error: $($_.Exception.Message)" }
     Assert-SelfTestTrue 'and the two compile together in this shell' ($compiled -and [bool]('OaiUnelevatedWin' -as [type]))
-    # Read off the PARSED file, so the text of this check cannot count as a use of what it forbids.
+    # Read from the parsed file, so that the text of this check does not count as a use.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $levels = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-ScheduledTaskPrincipal' }, $true) | ForEach-Object {
             $els = @($_.CommandElements | ForEach-Object { $_.Extent.Text })
@@ -378,8 +360,7 @@ if ($SelfTest) { Invoke-SelfTest }
 
 if (-not $Profile) { throw '-Profile is mandatory: name the Outlook profile to open.' }
 
-# The guest guard: Test-GuestIdentity and Assert-TestbedGuestIdentity, copies of ScriptHelpers.ps1's that
-# Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done elsewhere.
+# The guest guard.
 function Test-GuestIdentity {
     param([string] $UserName, [string] $ComputerName, [string[]] $Users, [string] $Prefix)
     $userOk = $false
@@ -440,7 +421,7 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal
 Start-ScheduledTask -TaskName $TaskName
 Write-Host "task $TaskName (Interactive, RunLevel Limited) started; job $jobDir"
 
-# On the stopwatch, like the starter's own wait: a wall clock moved ahead would end it early.
+# On a stopwatch: on a guest with a frozen clock the wall clock can move ahead during the wait, which would end it early.
 $waited = [System.Diagnostics.Stopwatch]::StartNew()
 while ($waited.Elapsed.TotalMinutes -lt ($MaxMinutes + 2) -and -not (Test-Path -LiteralPath $result)) { Start-Sleep -Seconds 2 }
 if (-not (Test-Path -LiteralPath $result)) { Write-Host "FAILED: the starter wrote nothing in $($MaxMinutes + 2) min (job kept at $jobDir)."; exit 1 }
@@ -448,7 +429,7 @@ $lines = @(Get-Content -LiteralPath $result)
 foreach ($l in $lines) { Write-Host "  $l" }
 try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false } catch { }
 
-# The one thing this script exists for: an Outlook that is NOT elevated. Read its token.
+# Outlook must not be elevated. Read its token.
 $outlook = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)
 if ($outlook.Count -eq 0) { Write-Host 'FAILED: OUTLOOK.EXE is not running after the start.'; exit 1 }
 $elevation = Get-ProcessElevation -ProcessId $outlook[0].Id
@@ -460,6 +441,6 @@ $wizard = Get-ActivationWizardTally $lines
 if ($wizard.Stuck -gt 0) { Write-Host "FAILED: Office's activation wizard ('$ActivationWizardTitle') stayed up - see the ACTIVATION-WIZARD-STUCK line above. Outlook (pid $($outlook[0].Id)) is left running."; exit 1 }
 if (-not ($lines -match '^EXPLORER-UP')) { Write-Host "FAILED: Outlook (pid $($outlook[0].Id), not elevated) showed no main window in $MaxMinutes min."; exit 1 }
 Write-Host "OK: OUTLOOK.EXE pid $($outlook[0].Id) in session $($outlook[0].SessionId), NOT elevated, profile '$Profile'. Left running - close it with Testbed/host/Restart-Guest.ps1."
-# The runner reads this line into its summary: a run that started Outlook says whether Office's nag was in the way.
+# Testbed/host/Invoke-LiveTierOnGuest.ps1 reads this line into its summary.
 Write-Host "ACTIVATION-WIZARD-DISMISSALS $($wizard.Dismissed)"
 exit 0

@@ -3,43 +3,43 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Holds a frozen Outlook test guest's clock for a whole run: turns off Windows' own hourly check of
-    the clock against the VM's hardware clock (240 (a), decided 2026-11-30).
+    Keeps the clock of an offline Outlook test guest at the time of its checkpoint for a whole run, by turning off Windows'
+    own hourly check against the hardware clock.
 
 .DESCRIPTION
-    WHY (Docs/live-tier-on-the-vm.md section 4.5c). The Outlook test guests run with their clocks
-    frozen (Q130): time synchronisation off, and every run restores a checkpoint whose clock stands
-    just after the test data was built. With no time service in control, Windows keeps periodic time
-    adjustment disabled, and then, in Microsoft's words, "the system may adjust the time of day using
-    its own internal time synchronization mechanisms" - it compares its clock with the hardware clock
-    once an hour, from one hour after boot, and corrects any gap over a minute. A VM's hardware clock
-    follows the host's real time; a restore does not take it back. Every frozen checkpoint was taken
-    less than an hour after its boot, so in any run longer than 38 minutes (the unindexed guest) or 54
-    minutes (the indexed one) after the restore, the clock jumped about 46 days to the real date - the
-    System log's "synchronized with the hardware clock", process 4 - and the guest left summer time
-    with it. Stream K2's seven long hunts all met it.
+    The offline Outlook guests get no time from the host, and every run restores a checkpoint whose clock stands just after
+    the test data was made. When no time service is in control, Windows compares its clock with the hardware clock once an
+    hour, from an hour after the boot, and corrects a difference of more than a minute. A virtual machine's hardware clock
+    follows the host's real time. So without this the clock would jump to today's date in the middle of a longer run, and the
+    test data would be old.
 
-    THE CALL, measured 2026-11-20 on OutlookAI-Unindexed2 from CP-16B-FROZEN-CLOCK: without it the
-    clock jumped 43.6 minutes after the restore; with periodic time adjustment enabled at the normal
-    rate right after the restore - SetSystemTimeAdjustment(increment, FALSE) - it did not jump in the
-    52 minutes watched, past the moment it had, and kept the host's pace to 0.1 s. Microsoft documents
-    that in that mode "the system will not interfere with the time adjustment scheme, and will not
-    attempt to synchronize time of day on its own via other techniques". It is kernel memory only:
-    every restore of the checkpoint undoes it, so Testbed/host/Invoke-LiveTierOnGuest.ps1 runs this
-    after every restore of a frozen guest, and refuses to run the tests when it did not take.
+    SetSystemTimeAdjustment(increment, FALSE) turns that check off and leaves the clock's pace as it is. It lives in memory
+    only, so a restore undoes it: Testbed/host/Invoke-LiveTierOnGuest.ps1 runs this after every restore of such a guest, and
+    runs no test when it did not take.
 
-      -Execute  Enables the time-change privilege, turns the check off and reads it back: the line
-                CLOCK-HOLD adjustment=<n> increment=<n> disabled=False, and exit 0; any other state,
-                or a call that failed (CLOCK-HOLD-FAILED <why>), exit 1. ELEVATED (session 0 over
-                PowerShell Direct is): changing it needs the right to change the system time.
-      -Verify   Read-only: the same line, and exit 0 when the check is off, 1 when it is on.
-      -SelfTest Compiles the calls, reads the state once - read-only, nothing changed - and pins the
-                line this script prints and how a state is judged.
+    Windows PowerShell 5.1 or PowerShell 7.
+
+.PARAMETER Execute
+    Turn the check off and read it back. Prints CLOCK-HOLD adjustment=<n> increment=<n> disabled=False and exits 0; exits 1
+    in any other state, or after CLOCK-HOLD-FAILED <why>. Needs an elevated session, which session 0 over PowerShell Direct
+    is.
+
+.PARAMETER Verify
+    Only read: the same line, and exit 0 when the check is off, 1 when it is on.
+
+.PARAMETER SelfTest
+    Check that the calls compile, the line this prints and how a state is judged. Reads the state once and changes nothing.
+
+.PARAMETER ExpectedUser
+    The users a test guest may be logged on as. Anybody else is refused.
+
+.PARAMETER ExpectedComputerNamePrefix
+    What a test guest's computer name starts with. Any other computer is refused.
 
 .EXAMPLE
-    # On a frozen guest, elevated, right after a restore (what the runner does at every run):
+    # On a guest, right after a restore:
     & 'C:\OutlookAI-Q5\Set-GuestClockHold.ps1' -Execute
-    # Anywhere:
+    # On any machine:
     powershell.exe -NoProfile -File Testbed\guest\Set-GuestClockHold.ps1 -SelfTest
 #>
 [CmdletBinding()]
@@ -53,9 +53,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# kernel32's time adjustment and advapi32's privilege calls, compiled once per process by Add-Type - on
-# Windows PowerShell 5.1 the .NET Framework's own csc.exe, which speaks C# 5 (nothing installed:
-# AGENTS.md, Dependencies).
+# The calls, in C# 5 for the compiler of Windows PowerShell 5.1.
 $ClockHoldSource = @'
 using System;
 using System.Runtime.InteropServices;
@@ -150,11 +148,9 @@ namespace OutlookAI.Testbed
 }
 '@
 
-# =============================================================================================
-# PURE DECISIONS. -SelfTest pins them.
-# =============================================================================================
+# ---- Pure decisions, which -SelfTest checks.
 
-# The line this script prints for a state - what Invoke-LiveTierOnGuest.ps1's Get-ClockHoldVerdict reads.
+# The line for a state. Get-ClockHoldVerdict in Invoke-LiveTierOnGuest.ps1 reads it.
 function Format-ClockHoldLine {
     param([long] $Adjustment, [long] $Increment, [bool] $Disabled)
     return "CLOCK-HOLD adjustment=$Adjustment increment=$Increment disabled=$Disabled"
@@ -167,8 +163,7 @@ function Test-ClockHeld {
 }
 
 function Invoke-SelfTest {
-    # The shared assertions (Q232 (1)) are in ScriptHelpers.ps1, dot-sourced here and only here: this script reaches
-    # a test machine without that file, and never with -SelfTest.
+    # Dot-sourced only here: on a guest this script is without that file, and never runs with -SelfTest.
     . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
     Start-SelfTest
     Write-Host "Set-GuestClockHold.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Reads the clock's adjustment once; changes nothing."
@@ -180,7 +175,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'on at another rate does not: the clock would run fast or slow' 'False' (Test-ClockHeld 156000 156250 $false)
     Assert-SelfTestEqual 'nor a state that could not be read' 'False' (Test-ClockHeld 0 0 $false)
 
-    # The calls compile under this PowerShell's compiler, and the state reads - read-only.
+    # The calls compile under this PowerShell's compiler. Only reads.
     $read = ''
     try {
         if (-not ('OutlookAI.Testbed.ClockHold' -as [type])) { Add-Type -TypeDefinition $ClockHoldSource -ErrorAction Stop }
@@ -200,13 +195,10 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# THE GUEST.
-# =============================================================================================
+# ---- The guest.
 
-# travels-alone: Invoke-LiveTierOnGuest.ps1 stages THIS checkout's copy beside any commit's guest scripts.
-# The guest guard: Test-GuestIdentity and Assert-TestbedGuestIdentity, copies of ScriptHelpers.ps1's that
-# Tools/Checks/check-powershell-51.ps1 check 4 holds identical, then what this script would have done elsewhere.
+# travels-alone: Invoke-LiveTierOnGuest.ps1 stages this checkout's copy beside the guest scripts of any commit.
+# Copies of the functions in ScriptHelpers.ps1. Tools/Checks/check-powershell-51.ps1 fails when they differ.
 function Test-GuestIdentity {
     param([string] $UserName, [string] $ComputerName, [string[]] $Users, [string] $Prefix)
     $userOk = $false

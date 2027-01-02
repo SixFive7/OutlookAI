@@ -3,52 +3,62 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Windows' own updates on the one test machine that has internet, OutlookAI-Exchange: paused while
-    tests run there, and installed to the end in the one moment that is meant for it.
+    Windows' own updates on the one test machine that has internet, OutlookAI-Exchange: paused while tests run there, and
+    installed when the host asks for it.
 
 .DESCRIPTION
-    WHY (Docs/live-tier-on-the-vm.md section 4.23). On 2026-12-30 Windows installed its monthly update
-    under a whole live run and restarted the machine 42 minutes into the tests, although the policy
-    NoAutoRebootWithLoggedOnUsers was set and somebody was logged on. What Windows went by was its active
-    hours, which had ended 14 minutes before.
+    Runs on the guest, elevated, in Windows PowerShell 5.1; a session over PowerShell Direct is elevated.
 
-    Windows' own pause does prevent it, and Microsoft says what it does: "Updates that might require a
-    restart won't be downloaded or installed until the pause ends", "Your device won't restart
-    automatically to finish installation of the updates until the pause ends", and "If updates are in
-    progress when you pause updates, those updates are canceled". Defender's signatures need no restart
-    and go on coming, which this machine needs (Testbed/README.md section 4e).
+    Without a pause Windows installs its monthly update during a live run and restarts the machine in the middle of the
+    tests. The policy NoAutoRebootWithLoggedOnUsers does not stop that, also not with somebody logged on: Windows goes by
+    its active hours (measured on Windows 11 25H2; Docs/live-tier-on-the-vm.md section 4.23).
+
+    Windows' own pause does stop it. Microsoft says: "Updates that might require a restart won't be downloaded or
+    installed until the pause ends", "Your device won't restart automatically to finish installation of the updates until
+    the pause ends", and "If updates are in progress when you pause updates, those updates are canceled". Defender's
+    signatures need no restart and go on coming, which this machine needs (Testbed/README.md section 4e).
     https://support.microsoft.com/en-us/windows/deployment/updates-lifecycle/pause-updates-in-windows
 
-      -Pause     Pauses for 35 days from now, the longest Windows allows, by the six values Settings
-                 writes, and waits until Windows itself says that it is paused since that moment:
-                 PausedQualityStatus and PausedFeatureStatus, which Microsoft documents. It ends by
-                 itself; every live run on the machine renews it. The pause leaves the Microsoft Store
-                 alone: twelve of its apps began to update by themselves on a new machine, just as Outlook
-                 was started for the first time (2026-12-31). So this also sets the policy that stops
-                 those, AutoDownload, and it stays set.
-                 https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement#allowappstoreautoupdate
-      -Install   Ends the pause, holds Windows at the version it has, and installs everything Windows
-                 would install by itself, through the Windows Update Agent. One round: what it installed
-                 can need a restart, after which there can be more. The host restarts and calls it again
-                 until it says NONE-LEFT, and then pauses again (-UpdateWindows of
-                 Testbed/host/Invoke-LiveTierOnGuest.ps1). Outlook has to be closed.
-      -Report    What Windows' event log says of updates and restarts since -Since, a time in UTC.
-      -SelfTest  The decisions, on made-up updates and events. No Windows Update, any machine.
+    Each step prints lines that Testbed/host/Invoke-LiveTierOnGuest.ps1 reads, and exits with 0 when what it was asked
+    holds, else with 1.
 
-    THE VERSION IS HELD because on 2026-12-30 Windows offered the machine its next version, 26H2, as an
-    automatic update, and the testbed's measurements are those of 25H2. It is the documented policy for
-    it - TargetReleaseVersion, ProductVersion and TargetReleaseVersionInfo - and security updates of the
-    version go on, until Microsoft ends its support. To let go of it, remove those three values under
-    HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate.
+.PARAMETER Pause
+    Pauses the updates for 35 days from now, the longest Windows allows. It writes the six values that Windows' Settings
+    writes, and waits until Windows itself says that it is paused since that moment (PausedQualityStatus and
+    PausedFeatureStatus, which Microsoft documents). The pause ends by itself; every live run on the machine renews it.
+
+    The pause leaves the Microsoft Store alone, whose apps update by themselves, also while Outlook starts. So this also
+    sets the policy that stops those updates, AutoDownload, which stays set:
+    https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement#allowappstoreautoupdate
+
+.PARAMETER Install
+    Ends the pause and installs everything Windows would install by itself, through the Windows Update Agent. Outlook has
+    to be closed. This is one round: what it installed can need a restart, after which there can be more. The host
+    restarts the machine and calls this again until it says NONE-LEFT, and then pauses again (-UpdateWindows of
+    Testbed/host/Invoke-LiveTierOnGuest.ps1).
+
+    It first holds Windows at the version it has, because Windows offers its next version as an automatic update and the
+    testbed's measurements are those of 25H2. Security updates of that version go on until Microsoft ends its support.
+    It uses the documented policy, TargetReleaseVersion, ProductVersion and TargetReleaseVersionInfo; to let go of the
+    version, remove those three values under HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate:
     https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update#targetreleaseversion
 
-    Each step prints lines the runner reads, and exits 0 when what it was asked holds, else 1.
+.PARAMETER Report
+    Says what Windows' event log holds on updates, and on restarts by Windows, since -Since.
 
 .PARAMETER Since
     With -Report: from when, as a time in UTC that .NET reads ('o').
 
+.PARAMETER SelfTest
+    Checks the decisions on made-up updates and events. Needs no Windows Update and runs on any machine.
+
+.PARAMETER ExpectedUser
+    The users the machine may be logged on as. Anybody else is refused.
+
+.PARAMETER ExpectedComputerNamePrefix
+    What the machine's name starts with. Any other computer is refused.
+
 .EXAMPLE
-    # On the guest, elevated (session 0 over PowerShell Direct is):
     & 'C:\OutlookAI-Q5\Set-WindowsUpdates.ps1' -Pause
     & 'C:\OutlookAI-Q5\Set-WindowsUpdates.ps1' -Report -Since '2026-12-30T04:00:00Z'
 #>
@@ -66,7 +76,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
-# The longest pause Windows allows; a longer one it does not take.
+# The longest pause Windows allows; it does not take a longer one.
 $PauseDays = 35
 $SettingsKey = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
 $StatusKey = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UpdatePolicy\Settings'
@@ -76,9 +86,7 @@ $PauseStarts = @('PauseUpdatesStartTime', 'PauseFeatureUpdatesStartTime', 'Pause
 $PauseEnds = @('PauseUpdatesExpiryTime', 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesEndTime')
 $ActiveHours = @('SetActiveHours', 'ActiveHoursStart', 'ActiveHoursEnd')
 
-# =============================================================================================
-# PURE DECISIONS. -SelfTest pins them.
-# =============================================================================================
+# ---- Decisions, without Windows Update. The self-test checks them.
 
 # Whether Windows says that it is paused since the moment that was written. A status of 2 is a pause that ran out.
 function Test-Paused($Status, [DateTime] $StartUtc) {
@@ -87,8 +95,8 @@ function Test-Paused($Status, [DateTime] $StartUtc) {
         [string]$Status.PausedQualityDate -eq $since -and [string]$Status.PausedFeatureDate -eq $since)
 }
 
-# What Windows would install by itself: not a driver somebody has to choose, not what was hidden, and never the next
-# version of Windows, should the policy that holds it not have been taken yet.
+# What Windows would install by itself: no driver that somebody has to choose, nothing hidden, and never the next version
+# of Windows, in case Windows has not yet taken the policy that holds the version.
 function Select-Automatic([object[]] $Updates) {
     return @($Updates | Where-Object { $_.AutoSelectOnWebSites -and -not $_.IsHidden -and @($_.Categories | Where-Object { $_.Name -eq 'Upgrades' }).Count -eq 0 })
 }
@@ -101,14 +109,16 @@ function Get-UpdateKind([string] $Title) {
     return 'windows'
 }
 
-# The day an update of Windows' own was last installed (operation 1, result 2), of Windows Update's history.
+# The day Windows last installed an update of its own, from Windows Update's history (operation 1 is an installation,
+# result 2 is that it succeeded).
 function Get-LastUpdate([object[]] $History) {
     $last = $History | Where-Object { $_.Operation -eq 1 -and $_.ResultCode -eq 2 -and (Get-UpdateKind ([string]$_.Title)) -eq 'windows' -and $_.Title -match '\bUpdate\b' } | ForEach-Object { [DateTime]$_.Date } | Sort-Object | Select-Object -Last 1
     if ($null -eq $last) { return 'never' }
     return $last.ToString('yyyy-MM-dd')
 }
 
-# A restart somebody asked for names the program: shutdown.exe is the testbed's own (Testbed/host/Restart-Guest.ps1).
+# Whether Windows itself restarted the machine. The event names the program that asked; shutdown.exe is the testbed's own
+# (Testbed/host/Restart-Guest.ps1).
 function Test-RestartByWindows([string] $Program) { return ($Program -and $Program -notmatch '(?i)\\shutdown\.exe\b') }
 
 function Invoke-SelfTest {
@@ -155,9 +165,7 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# THE GUEST.
-# =============================================================================================
+# ---- The guest.
 Assert-TestbedGuestIdentity -Why @"
 This script pauses and installs Windows' own updates and holds Windows at its version. That is meant for
 the one test machine with internet, OutlookAI-Exchange, and for no other PC.
@@ -167,14 +175,14 @@ Assert-Elevated 'Windows'' update settings are the machine''s, and only an admin
 function Get-Windows { return Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' }
 function New-UpdateSearcher { return (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher() }
 
-# A search among what Windows already knows starts its update service, which then reads the pause as it was written.
+# A search among what Windows already knows starts its update service, which then reads the pause that was written.
 function Start-UpdateService {
     $searcher = New-UpdateSearcher
     $searcher.Online = $false
     try { [void]$searcher.Search('IsInstalled=0') } catch { Write-Host "  (a search that was to start the update service: $($_.Exception.Message))" }
 }
 
-# The Windows that runs, and when Windows last installed an update of its own.
+# Which Windows runs, and when it last installed an update of its own.
 function Write-WindowsLine {
     $windows = Get-Windows
     $searcher = New-UpdateSearcher
@@ -182,16 +190,16 @@ function Write-WindowsLine {
 }
 
 if ($Pause) {
-    # The Store's apps, which the pause leaves alone. 2 is off.
+    # The pause leaves the Store's apps alone. 2 turns their automatic updates off.
     if (-not (Test-Path -LiteralPath $StoreKey)) { [void](New-Item -Path $StoreKey -Force) }
     Set-ItemProperty -LiteralPath $StoreKey -Name 'AutoDownload' -Value 2 -Type DWord
     $start = [DateTime]::UtcNow
     $end = $start.AddDays($PauseDays)
     foreach ($name in $PauseStarts) { Set-ItemProperty -LiteralPath $SettingsKey -Name $name -Value $start.ToString('yyyy-MM-ddTHH:mm:ssZ') -Type String }
     foreach ($name in $PauseEnds) { Set-ItemProperty -LiteralPath $SettingsKey -Name $name -Value $end.ToString('yyyy-MM-ddTHH:mm:ssZ') -Type String }
-    # The hours -Install sets for itself.
+    # -Install sets these.
     foreach ($name in $ActiveHours) { Remove-ItemProperty -LiteralPath $PolicyKey -Name $name -ErrorAction SilentlyContinue }
-    # Windows takes it within seconds when its update service runs, and a search starts that.
+    # Windows takes the pause within seconds when its update service runs. A search starts that service.
     $status = $null
     $held = $false
     for ($try = 1; $try -le 24 -and -not $held; $try++) {
@@ -213,8 +221,8 @@ if ($Install) {
     Set-ItemProperty -LiteralPath $PolicyKey -Name 'TargetReleaseVersion' -Value 1 -Type DWord
     Set-ItemProperty -LiteralPath $PolicyKey -Name 'ProductVersion' -Value 'Windows 11' -Type String
     Set-ItemProperty -LiteralPath $PolicyKey -Name 'TargetReleaseVersionInfo' -Value ([string]$windows.DisplayVersion) -Type String
-    # Unpaused, Windows installs by itself as well, and would restart outside its active hours: the 18 hours from now,
-    # the longest it allows, are active, and the restart is the host's.
+    # Without the pause Windows also installs by itself, and restarts outside its active hours. So the next 18 hours, the
+    # most it allows, are active, and only the host restarts the machine.
     $hour = (Get-Date).Hour
     Set-ItemProperty -LiteralPath $PolicyKey -Name 'SetActiveHours' -Value 1 -Type DWord
     Set-ItemProperty -LiteralPath $PolicyKey -Name 'ActiveHoursStart' -Value $hour -Type DWord
@@ -224,7 +232,8 @@ if ($Install) {
     $session = New-Object -ComObject Microsoft.Update.Session
     $installer = $session.CreateUpdateInstaller()
     Start-UpdateService
-    # A paused Windows offers next to nothing, which would read as nothing left; and one that installs by itself is let be.
+    # A paused Windows offers next to nothing, which would look like nothing left. And if Windows is installing by itself,
+    # wait until it is done.
     $waited = [System.Diagnostics.Stopwatch]::StartNew()
     while ($true) {
         $stillPaused = [string](Get-ItemProperty -LiteralPath $StatusKey -ErrorAction SilentlyContinue).PausedQualityStatus -eq '1'
@@ -261,7 +270,7 @@ if ($Install) {
 
 if ($Report) {
     $from = [DateTime]::Parse($Since, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
-    # 43 an installation began, 19 it succeeded, 20 it failed.
+    # Event 43: an installation began. 19: it succeeded. 20: it failed.
     $verbs = @{ 43 = 'began'; 19 = 'installed'; 20 = 'failed' }
     foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient'; Id = 19, 20, 43; StartTime = $from } -ErrorAction SilentlyContinue | Sort-Object TimeCreated)) {
         $title = [string](@(([xml]$e.ToXml()).Event.EventData.Data | Where-Object { $_.Name -eq 'updateTitle' } | ForEach-Object { $_.'#text' }) -join '')

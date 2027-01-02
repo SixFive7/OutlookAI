@@ -3,37 +3,27 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    READ-ONLY: what Outlook's own Signatures dialog lets a user do under the signature setting the live
-    runner's -SignatureSettings step made (Q156, Q200, Q201; decided 2026-11-18): whether its default
-    choice - the New messages and Replies/forwards boxes - can be changed, and whether its Delete
-    button is open for each test signature.
+    Reads what Outlook's own Signatures dialog lets a person do under the signature setting that the live runner's
+    -SignatureSettings step made: whether the default choices (New messages and Replies/forwards) can be changed, and
+    whether Delete is open for each test signature. Presses nothing but Cancel.
 
 .DESCRIPTION
-    RUN ON AN OUTLOOK TEST GUEST, in session 1 at Outlook's own integrity level, with Outlook running
-    and showing its main window. Testbed/host/Invoke-LiveTierOnGuest.ps1 -SignatureSettings runs it
-    there, in the guest task that then runs the suite: after the step made the setting and Outlook
-    started. Windows PowerShell 5.1.
+    Runs on an Outlook test guest, in session 1, not elevated, with Outlook running and its main window shown, under
+    Windows PowerShell 5.1. Testbed/host/Invoke-LiveTierOnGuest.ps1 -SignatureSettings starts it there, after the step
+    made the setting and Outlook started, and before the suite.
 
-    It opens the dialog by Outlook's own command - ExecuteMso('SignaturesStationeryDialog'), from a
-    helper process (OutlookDialogUia.ps1) - reads it through UI Automation, selects each test signature
-    (OutlookAI-McpTest-) in its list in turn to read whether Delete is enabled for it, and closes the
-    dialog as Cancel does - Escape, posted to it (OutlookDialogUia.ps1). It presses nothing but Cancel,
-    changes no box and types nothing, so the dialog keeps nothing; and it reads the dialog only once
-    the dialog has settled - its signature list enabled or holding signatures - or after -SettleSeconds,
-    saying which. The signature folder's files, every profile's per-account signature defaults and the
-    two MailSettings keys are read before and after; a change is reported and fails the reading. (On
-    2026-11-18 the first readings closed the dialog with WM_CLOSE, and afterwards the hub account's own
-    defaults were no longer the ones the step made, in three runs of three - read by the live test that
-    followed, which these readings now do themselves.)
+    It opens the dialog by Outlook's own command from a helper process (OutlookDialogUia.ps1), waits until the dialog has
+    settled, reads it through UI Automation, selects each test signature (OutlookAI-McpTest-) in the list in turn to read
+    whether Delete is enabled for it, and closes the dialog as Cancel does. It changes no box and types nothing. It reads
+    the signature folder's files, every profile's own signature defaults and the two MailSettings keys before and after.
+    A changed file fails the reading. Changed defaults are only reported: Outlook's dialog can rewrite them by itself.
 
-    The reading is a JSON file, -OutPath, which the live test
-    LiveSignatureSettingsTests.SetBeforeOutlookStarted_TheSignaturesDialog_... reads through
-    OUTLOOKAI_LIVE_SIGNATURE_DIALOG. It holds OutlookAI to the dialog: a default the dialog will not
-    let a user change, manage_signature refuses to change; a signature the dialog will not let a user
-    delete, manage_signature refuses to delete.
+    The reading is a JSON file, -OutPath. The live test LiveSignatureSettingsTests finds it through
+    OUTLOOKAI_LIVE_SIGNATURE_DIALOG and holds OutlookAI to the dialog: where the dialog does not let a person change a
+    default or delete a signature, manage_signature has to refuse it too.
 
-    EXIT CODES: 0 read and closed, the folder unchanged; 1 not read, not closed, or the folder changed;
-    4 refused - not a test guest, or no Outlook in this session. The reading is written in every case.
+    Exit codes: 0 read and closed, the folder unchanged; 1 not read, not closed, a step failed or the folder changed;
+    4 refused: not a test guest, or no Outlook in this session. The reading is written in every case.
 
 .PARAMETER OutPath
     Where the reading is written. Default C:\OutlookAI-Q5\measure\signature-dialog.json.
@@ -42,12 +32,18 @@
     How long the dialog may take to open.
 
 .PARAMETER SettleSeconds
-    How long the opened dialog may take to settle - its signature list enabled or holding a signature -
-    before it is read as it is.
+    How long the opened dialog may take to settle (its signature list enabled or holding a signature) before it is read
+    as it is.
+
+.PARAMETER ExpectedUser
+    The users a test guest may be logged on as. Anybody else is refused.
+
+.PARAMETER ExpectedComputerNamePrefix
+    What a test guest's computer name starts with. Any other computer is refused.
 
 .PARAMETER SelfTest
-    Pure: the choices made from a reading, and the read-only proof over this file's and
-    OutlookDialogUia.ps1's syntax trees. No Outlook, any machine.
+    Checks the choices made from a reading, and proves from the syntax trees of this file and OutlookDialogUia.ps1 that
+    they write nothing and press nothing but Cancel. Needs no Outlook and runs on any machine.
 #>
 [CmdletBinding()]
 param(
@@ -60,15 +56,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# Outlook's dialogs through UI Automation, and the signature folder: one copy, shared with Measure-SignatureRoaming.ps1 (Q154).
+# Outlook's dialogs through UI Automation, and the signature folder.
 . (Join-Path $PSScriptRoot 'OutlookDialogUia.ps1')
-# The guest guard, Assert-TestbedGuestIdentity, is one of the helpers the scripts share (Q154, S7c).
+# The guest guard, the attach to Outlook and the self-test's assertions.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 $TestPrefix = 'OutlookAI-McpTest-'
 $DialogName = 'Signatures and Stationery'
 
-# The dialog's controls this reads, by name: an SDM dialog (bosa_sdm_Mso96) names a box after its label.
+# The dialog's controls by name. Outlook draws this dialog itself (class bosa_sdm_Mso96) and names a box after its label.
 $AccountBoxPattern = '(?i)^\s*e-?mail account'
 $NewMessagesPattern = '(?i)^\s*new messages'
 $RepliesPattern = '(?i)^\s*replies'
@@ -76,13 +72,10 @@ $DeleteButtonPattern = '(?i)^\s*delete\s*$'
 $NewButtonPattern = '(?i)^\s*new\s*$'
 $SignatureListPattern = '(?i)^\s*select signature to edit'
 
-# =============================================================================================
-# PURE PARTS. -SelfTest pins them.
-# =============================================================================================
+# ---- Pure parts, which -SelfTest checks.
 
-# The control a reading means by a name: of the records whose name matches, a ComboBox first - a label of
-# the same name is read as Text - else the first that is not Text; $null for none. A record: Type, Name,
-# Enabled, Value.
+# The control meant by a name. A label and its box carry the same name, so the preferred type comes first, then the first
+# that is not Text. $null for none.
 function Select-DialogControl([object[]] $Controls, [string] $NamePattern, [string] $PreferredType = 'ComboBox') {
     $named = @($Controls | Where-Object { $_ -and $_.Name -and ([string]$_.Name) -match $NamePattern })
     $preferred = @($named | Where-Object { $_.Type -eq $PreferredType })
@@ -92,8 +85,7 @@ function Select-DialogControl([object[]] $Controls, [string] $NamePattern, [stri
     return $null
 }
 
-# What changed in the signature folder between two readings (relative path -> SHA-256): added, removed or
-# changed files, sorted. Empty when nothing did.
+# What changed in the signature folder between two readings (relative path -> SHA-256). Empty when nothing did.
 function Get-FolderChanges([hashtable] $Before, [hashtable] $After) {
     $changes = New-Object System.Collections.Generic.List[string]
     foreach ($k in @($Before.Keys | Sort-Object)) {
@@ -106,9 +98,8 @@ function Get-FolderChanges([hashtable] $Before, [hashtable] $After) {
     return @($changes)
 }
 
-# The exit code a reading earns: 4 refused; 1 when the dialog was not read, not closed, the signature folder
-# changed, or a step failed; 0 otherwise. Changed signature defaults are read and reported, not failed: under an
-# administrator's setting Outlook's dialog rewrites them as it opens (2026-11-18), with nothing pressed.
+# Changed signature defaults are reported and do not fail the reading: under an administrator's setting Outlook's dialog
+# rewrites them as it opens, with nothing pressed.
 function Get-DialogExitCode($Reading) {
     if ($Reading.refused) { return 4 }
     if (-not $Reading.dialogFound -or -not $Reading.closed) { return 1 }
@@ -117,17 +108,14 @@ function Get-DialogExitCode($Reading) {
     return 0
 }
 
-# A registry value as text that compares and reads: a string as it is, bytes - Outlook's per-account
-# defaults are UTF-16 with a NUL - as 'bytes:' and their text, anything else as its string. The names it
-# reads on a test guest are test signatures' and the guest's own.
+# A registry value as text. Outlook writes the defaults of an account as UTF-16 bytes with a NUL at the end.
 function ConvertTo-ValueText($Value) {
     if ($null -eq $Value) { return $null }
     if ($Value -is [byte[]]) { return 'bytes:' + [System.Text.Encoding]::Unicode.GetString($Value).TrimEnd([char]0) }
     return [string]$Value
 }
 
-# What changed between two readings of the signature defaults, value by value: 'changed <name>: <before>
-# -> <after>', 'added <name>: <after>', 'removed <name>: <before>', sorted. Empty when nothing did.
+# What changed between two readings of the signature defaults, value by value. Empty when nothing did.
 function Get-DefaultsChanges([hashtable] $Before, [hashtable] $After) {
     $changes = New-Object System.Collections.Generic.List[string]
     foreach ($k in @($Before.Keys | Sort-Object)) {
@@ -140,9 +128,9 @@ function Get-DefaultsChanges([hashtable] $Before, [hashtable] $After) {
     return @($changes)
 }
 
-# What may never happen in this file or OutlookDialogUia.ps1, read off their syntax trees so this text
-# cannot count as what it forbids: a cmdlet that writes, a late-bound member that changes a control or an
-# item, a press of anything but Cancel, a selection outside the signature list. Returns the violations.
+# What this file and OutlookDialogUia.ps1 must never do: run a cmdlet that writes, call a member that changes a control or
+# an item, press anything but Cancel, or select outside the signature list. It reads their syntax trees, so that a comment
+# that names a forbidden call does not count as one. Returns the violations.
 function Get-ReadOnlyViolations([string[]] $Paths) {
     $violations = New-Object System.Collections.Generic.List[string]
     foreach ($path in $Paths) {
@@ -225,9 +213,7 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# THE READING
-# =============================================================================================
+# ---- The reading.
 
 function ConvertTo-ControlRecord($Element) {
     $type = $null; $name = $null; $enabled = $null; $value = $null
@@ -251,13 +237,13 @@ function ConvertTo-ControlRecord($Element) {
     return [pscustomobject]@{ Type = $type; Name = $name; Enabled = $enabled; Value = $value; Element = $Element }
 }
 
-# A record as the reading writes it: no element.
+# A record as the reading writes it: without the UI Automation element.
 function ConvertTo-Plain($Record) {
     if ($null -eq $Record) { return $null }
     return [ordered]@{ type = $Record.Type; name = $Record.Name; enabled = $Record.Enabled; value = $Record.Value }
 }
 
-# Selects one signature in the dialog's list, as a click on its name does: what the dialog shows, not what
+# Selects one signature in the dialog's list, as a click on its name does. That changes what the dialog shows, and nothing
 # it keeps. Returns whether it reads as selected afterwards.
 function Select-SignatureInList($Item) {
     $pattern = $Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
@@ -266,9 +252,8 @@ function Select-SignatureInList($Item) {
     return [bool]$Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected
 }
 
-# Every profile's per-account signature defaults ('New Signature', 'Reply-Forward Signature' under each
-# profile's 9375CFF0413111d3B88A00104B2A6676 entries) and the MailSettings keys' NewSignature and
-# ReplySignature, as name -> text. Read-only.
+# Every signature default as name -> text: each profile's accounts, which Outlook keeps under 9375CFF0413111d3B88A00104B2A6676,
+# and the two MailSettings keys.
 function Get-SignatureDefaultValues {
     $values = @{}
     $profiles = 'HKCU:\Software\Microsoft\Office\16.0\Outlook\Profiles'
@@ -292,8 +277,8 @@ function Get-SignatureDefaultValues {
     return $values
 }
 
-# Waits until the dialog has settled - its signature list enabled, or holding a signature - for at most
-# $Seconds; returns the seconds it took, or $null when it did not.
+# Waits until the signature list is enabled or holds a signature, at most $Seconds. Returns the seconds it took, or $null
+# when it did not settle.
 function Wait-DialogSettled($Dialog, [int] $Seconds) {
     $started = Get-Date
     while (((Get-Date) - $started).TotalSeconds -lt $Seconds) {
@@ -353,14 +338,12 @@ $reading = [ordered]@{
 }
 $errors = New-Object System.Collections.Generic.List[string]
 
-# The guest guard, before anything touches Outlook: the shared one, by this script's $ExpectedUser and
-# $ExpectedComputerNamePrefix. Its refusal is written as the reading's, so the live test can say why.
+# Before anything touches Outlook. A refusal goes into the reading too, so that the live test can say why.
 $GuestGuardWhy = 'It opens Outlook''s Signatures dialog and reads the signature settings; that belongs on an Outlook test guest.'
 try { Assert-TestbedGuestIdentity -Why $GuestGuardWhy }
 catch { $reading['refused'] = "'$env:USERNAME' on '$env:COMPUTERNAME' is not a test guest (users: $($ExpectedUser -join ', '); computer prefix '$ExpectedComputerNamePrefix')" }
 if (-not $reading['refused']) {
-    # An OUTLOOK.EXE in this session, by its process (Test-OutlookInThisSession, ScriptHelpers.ps1): GetActiveObject
-    # cannot tell, as an Outlook that has not lost the focus is not in the Running Object Table.
+    # By its process, not with GetActiveObject: an Outlook that has not lost the focus yet is not in the Running Object Table.
     if (-not (Test-OutlookInThisSession)) {
         $reading['refused'] = "no OUTLOOK.EXE runs in this session ($((Get-Process -Id $PID).SessionId)) - the runner starts it before the suite"
     }
@@ -389,14 +372,13 @@ if ($dialog) {
         $reading['repliesForwards'] = ConvertTo-Plain (Select-DialogControl $records $RepliesPattern)
         $delete = Select-DialogControl $records $DeleteButtonPattern 'Button'
         $reading['delete'] = ConvertTo-Plain $delete
-        # The signature list and its buttons: a list a user cannot select in, and a New button that is shut, leave no
-        # signature to delete, rename or make (the control of 2026-11-18 showed both open).
+        # A list that a person cannot select in and a New button that is shut leave no signature to delete, rename or make.
         $list = Select-DialogControl $records $SignatureListPattern 'List'
         $reading['signatureList'] = ConvertTo-Plain $list
         $reading['newButton'] = ConvertTo-Plain (Select-DialogControl $records $NewButtonPattern 'Button')
         $items = @($records | Where-Object { $_.Type -eq 'ListItem' -and $_.Name })
-        # The list's items are not in the control view of this SDM dialog (the control of 2026-11-18): then no single
-        # signature is selected, and the list's own state is the reading.
+        # This dialog may show no list items to UI Automation. Then no single signature is selected, and the list's own
+        # state is the reading.
         $reading['itemsExposed'] = ($items.Count -gt 0)
         $testItems = @($items | Where-Object { ([string]$_.Name).StartsWith($TestPrefix, [StringComparison]::Ordinal) })
         $reading['otherSignatureItems'] = $items.Count - $testItems.Count
@@ -411,7 +393,7 @@ if ($dialog) {
             $perSignature.Add($entry)
         }
         # ToArray, not @(): Windows PowerShell 5.1 refuses @() of an empty List[object] as a dictionary's value
-        # ("Argument types do not match", the first readings of 2026-11-18).
+        # ("Argument types do not match").
         $reading['signatures'] = $perSignature.ToArray()
         if (-not $reading['newMessages']) { $errors.Add('no New messages box was found') }
         if (-not $reading['repliesForwards']) { $errors.Add('no Replies/forwards box was found') }
