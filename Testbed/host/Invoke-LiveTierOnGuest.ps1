@@ -1235,9 +1235,9 @@ function Format-OfficeLicenceLine {
     $next = ''
     if ($null -ne $Licence.ReArms) {
         $reArms = "; $($Licence.ReArms) re-arm(s) left"
-        $next = ' - re-arm it (TODO.md)'
+        $next = ' - re-arm it (Docs/live-tier-on-the-vm.md section 4.4a)'
         if ($Licence.ReArms -eq 0) {
-            $reArms = '; no re-arm left: a volume key the maintainer supplies is next (decision 220 (c))'
+            $reArms = '; no re-arm left: Docs/live-tier-on-the-vm.md section 4.4a says what comes next'
             $next = ''
         }
     }
@@ -1732,7 +1732,7 @@ function Invoke-SelfTest {
     $u = Get-GuestFacts 'outlookai-unindexed'
     Assert-SelfTestEqual 'the unindexed guest is one, in any case' @('OutlookAI-Unindexed', 'OAI-UNINDEXED', 'False') @($u.Name, $u.ComputerName, $u.Indexed)
     Assert-SelfTestEqual 'the unindexed guest rests on its frozen checkpoint' 'CP-18B-FROZEN-CLOCK' $u.Checkpoint
-    Write-Host '== their clones (TestbedPool.ps1, 2026-11-17) =='
+    Write-Host '== their clones (TestbedPool.ps1) =='
     Assert-SelfTestEqual 'every source of the two guest pools is a guest here, and nothing else is but the Exchange VM' ((@($TestbedPools['indexed'][0], $TestbedPools['unindexed'][0], 'OutlookAI-Exchange') | Sort-Object) -join '|') ((@($Guests.Keys) | Sort-Object) -join '|')
     foreach ($kindName in @('Indexed', 'Unindexed')) {
         $members = @(Get-KindMembers $kindName)
@@ -1754,14 +1754,14 @@ function Invoke-SelfTest {
     $runner = [System.IO.File]::ReadAllText($PSCommandPath)
     Assert-SelfTestEqual 'a clone''s settings are rendered from its source''s section' $true $runner.Contains("'New-LiveTestSettings.ps1') -VMName `$facts.Source")
     Assert-SelfTestEqual 'a lease is taken in one step with reading it' $true ($runner.Contains('$claim = Enter-TestbedLeaseClaim -VMName $Name') -and $runner.Contains('$holder = Request-GuestLease $guest.Name 60'))
-    Write-Host '== a frozen start (Q130 (a)) =='
+    Write-Host '== a frozen start =='
     Assert-SelfTestEqual 'a frozen start is verified and handed Outlook as 9a would, not restarted or rebuilt' @('frozen-clock guard', 'Outlook NOT elevated') (Get-PrepareSteps -StartIsFrozen $true -SkipHubReset $false)
     Assert-SelfTestEqual 'and -SkipHubReset changes nothing there' @('frozen-clock guard', 'Outlook NOT elevated') (Get-PrepareSteps -StartIsFrozen $true -SkipHubReset $true)
     $hubReset = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Reset-HubPopulation.ps1'))
     Assert-SelfTestEqual 'the profile a frozen start opens is the one step 9a opens' $true $hubReset.Contains("[string] `$TierProfileName = '$TierProfileName'")
     Assert-SelfTestEqual 'an unfrozen start is restarted and its hub rebuilt' @('restart', 'hub rebuild') (Get-PrepareSteps -StartIsFrozen $false -SkipHubReset $false)
     Assert-SelfTestEqual 'an unfrozen start with -SkipHubReset is only restarted' 'restart' (Get-PrepareSteps -StartIsFrozen $false -SkipHubReset $true)
-    Write-Host '== a signature setting before Outlook starts (Q200 (a), Q201) =='
+    Write-Host '== a signature setting before Outlook starts =='
     Assert-SelfTestEqual 'a frozen start makes the setting between the clock guard and Outlook''s start' @('frozen-clock guard', 'signature setting GroupPolicy, before Outlook starts', 'Outlook NOT elevated') (Get-PrepareSteps -StartIsFrozen $true -SkipHubReset $false -SignatureSettings 'GroupPolicy')
     Assert-SelfTestEqual 'no step asked for is no refusal' '' (Get-SignatureSettingsRefusal '' $true $false 'G' 'F')
     Assert-SelfTestEqual 'a frozen start of an Outlook guest may take it' '' (Get-SignatureSettingsRefusal 'Preference' $false $true '' '')
@@ -1796,7 +1796,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the dialog is read before the suite starts' $true ($runner.LastIndexOf('$($dialogLines)Set-Location') -gt 0 -and $runner.LastIndexOf('$($dialogLines)Set-Location') -lt $runner.LastIndexOf('& dotnet test McpServer'))
     Assert-SelfTestEqual 'and its reading is fetched with the results' $true $runner.Contains("-Include '*.trx', 'console.txt', 'signature-dialog.*'")
 
-    Write-Host '== the suite is built and proven on the guest once a run (2026-12-28) =='
+    Write-Host '== the suite is built and proven on the guest once a run =='
     $sdkScript = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-DotnetSdk.ps1'))
     $alreadyThere = "  already an SDK matching '11.' at C:\Program Files\dotnet\dotnet.exe - skipping the installer`r`n  dotnet: C:\Program Files\dotnet\dotnet.exe   (found via PATH)`r`nVERDICT: TEST-READY`r`nSDK-EXECUTE-EXIT 0"
     Assert-SelfTestEqual 'an SDK that was there, found by PATH and TEST-READY is not asked a second time' $false (Test-SdkCheckNeedsNewSession $alreadyThere)
@@ -1817,7 +1817,7 @@ function Invoke-SelfTest {
     $suiteLine = $runner.Substring($runner.LastIndexOf('& dotnet test McpServer'), 200)
     Assert-SelfTestEqual 'the suite runs what the check built, and builds nothing again' $true $suiteLine.Contains(' -c Release --no-build --filter ')
 
-    Write-Host '== the commit''s packages come from the store the two runners share (PackageFeedStore.ps1, 2026-12-28) =='
+    Write-Host '== the commit''s packages come from the store the two runners share (PackageFeedStore.ps1) =='
     $feedAt = $runner.LastIndexOf('[void](Get-PackageFeed -RepoRoot $tree -Sha $sha')
     $sourceAt = $runner.LastIndexOf("-OutDir (Join-Path `$runDir 'livetier') -Ref HEAD -SkipPackages")
     Assert-SelfTestEqual 'they are ready before the source is archived, which leaves them alone' $true ($feedAt -gt 0 -and $sourceAt -gt $feedAt)
@@ -1846,7 +1846,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a suffix narrows it' @('Category=Live&Requires!=DelegateStore&Requires!=CachedExchange&FullyQualifiedName~X', 'True') @($f.Filter, $f.Narrowed)
     $f = Get-LiveFilter $true '' '' $true
     Assert-SelfTestEqual 'the Exchange VM runs LiveRunFilters.ExchangeTestAccount' $FilterExchange $f.Filter
-    Assert-SelfTestEqual 'read and write again since decision 206 (a)' $false $FilterExchange.Contains('Writes=')
+    Assert-SelfTestEqual 'which reads and writes: it leaves no test out for writing' $false $FilterExchange.Contains('Writes=')
     Assert-SelfTestEqual 'and that run is not narrowed' $false $f.Narrowed
     $f = Get-LiveFilter $true '' '&Writes=Nothing' $true
     Assert-SelfTestEqual 'past Office''s grace a suffix narrows it to LiveRunFilters.ExchangeTestAccountWritesNothing' @(($FilterExchange + '&Writes=Nothing'), 'True') @($f.Filter, $f.Narrowed)
@@ -2000,7 +2000,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'every lease decision of the run asks whether a holder''s process lives, as a queue ticket''s' 4 ([regex]::Matches($runner, 'Get-LeaseDecision [^\r\n]*-IsAlive \$\{function:Test-TestbedTicketAlive\}')).Count
     Assert-SelfTestEqual 'and the run releases its lease with the reason it took it with' $true ($runner.Contains('''Set-TestbedLease.ps1'') -VMName $facts.Name -Release -Reason "$LeaseReasonPrefix $runId"'))
 
-    Write-Host '== the gate (Q195 (e), TestbedLoad.ps1) and the queue (2026-11-18, TestbedPool.ps1): before the build, and on every turn of the lease wait, asking Hyper-V nothing =='
+    Write-Host '== the gate (TestbedLoad.ps1) and the queue (TestbedPool.ps1): before the build, and on every turn of the lease wait, asking Hyper-V nothing =='
     # Looked for in the run's code only - after this function, whose own lines name the same text.
     $selfTestAst = @([System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-SelfTest' }, $false))
     $runCode = ''
@@ -2023,7 +2023,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the gate comes before the turn''s place in the queue, so a turn it holds back keeps the ticket and tries no guest' $true ($at['$look = Test-TestbedGate'] -lt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$ahead = Get-TestbedQueueTurn'] -lt $at['$held = Get-TestbedLease -VMName $guest.Name'])
     Assert-SelfTestEqual 'a run waiting for a guest holds a ticket and reads its turn on every pass' $true ($at['$ticket = Join-TestbedQueue -Run $runId'] -gt 0 -and $at['$ahead = Get-TestbedQueueTurn'] -gt $at['$ticket = Join-TestbedQueue -Run $runId'])
     Assert-SelfTestEqual 'whether a guest is free is its lease file, read before Hyper-V is asked anything about it' $true ($at['$held = Get-TestbedLease -VMName $guest.Name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$held = Get-TestbedLease -VMName $guest.Name'] -lt $at['-Ask { Get-GuestRunRefusal $guest }'])
-    Assert-SelfTestEqual 'and what does not change in a run - its checkpoints - is asked once a run; its memory is the gate''s budget, at the start (236 (d))' $true ($runCode.Contains('$refusal = Get-KeptRefusal -Kept $refusals -Name $guest.Name') -and -not $runCode.Contains('MemoryStartup') -and -not $runCode.Contains('Test-HostHasRoom'))
+    Assert-SelfTestEqual 'and what does not change in a run - its checkpoints - is asked once a run; its memory is the gate''s budget, at the start' $true ($runCode.Contains('$refusal = Get-KeptRefusal -Kept $refusals -Name $guest.Name') -and -not $runCode.Contains('MemoryStartup') -and -not $runCode.Contains('Test-HostHasRoom'))
     Assert-SelfTestEqual 'between passes it sleeps on the testbed''s files, and leaves the queue on every path' $true ($at['[void](Wait-TestbedChange)'] -gt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'] -gt $at['[void](Wait-TestbedChange)'])
     # A guest that Hyper-V refuses, and a question it does not answer.
     $kept = @{}
@@ -2239,7 +2239,7 @@ function Invoke-SelfTest {
     $green = ConvertFrom-TrxText ("<TestRun $ns><Results><UnitTestResult testName=`"A.Pass`" outcome=`"Passed`" /></Results></TestRun>")
     $empty = ConvertFrom-TrxText ("<TestRun $ns><Results></Results></TestRun>")
 
-    Write-Host '== a passed test that did not do its work is not counted as one that did (2026-12-28) =='
+    Write-Host '== a passed test that did not do its work is not counted as one that did =='
     $resultXml = { param([string] $name, [string] $outcome, [string] $output) "<UnitTestResult testName=`"$name`" outcome=`"$outcome`"><Output><StdOut>$output</StdOut></Output></UnitTestResult>" }
     $alone = 'NOT RUN: the measurement runs only in a run that selects it alone.'
     $gone = 'PROVED NOTHING: driving the pane iterated nothing - here.'
@@ -2299,7 +2299,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'nothing is empty' '' (ConvertFrom-ConsoleBytes ([byte[]]@()))
     Assert-SelfTestEqual 'the run reads its console through the decoder' $true $runCode.Contains('$consoleFacts = Read-ConsoleFacts (ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName)))')
 
-    Write-Host '== the artifact ledger''s lines (stream K2, question 9 (a)) =='
+    Write-Host '== the artifact ledger''s lines =='
     $ledgerClean = Read-ConsoleFacts ((@(
         'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
         'sweep[tier@vm.invalid]: taggedArtifacts=0',
@@ -2344,8 +2344,8 @@ function Invoke-SelfTest {
     $ledgerCs = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactLedger.cs')
     Assert-SelfTestEqual 'the lines read here are the ones the suite writes' $true ($sweepCs.Contains('public const string OutlookEndedUnexpectedly = "OUTLOOK ENDED UNEXPECTEDLY";') -and $sweepCs.Contains('public const string OutlookNotRestarted = "OUTLOOK NOT RESTARTED";') -and $sweepCs.Contains('OutlookEndedUnexpectedly + " AGAIN while') -and $sweepCs.Contains('"LEDGER SWEEP: ') -and $ledgerCs.Contains('public const string AfterRestart = "after Outlook restarted";') -and $ledgerCs.Contains('public const string StillThere = "STILL IN THE STORE";') -and $ledgerCs.Contains('" looked up by EntryID, " + Number(Found) + " found, " + Number(Removed) + " removed, "') -and $ledgerCs.Contains('+ Number(Refused) + " refused, " + Number(Still) + " " + (Still > 0 ? StillThere : "still in the store")') -and $ledgerCs.Contains('string line = "ledger sweep[" + Store + "] " + Stage + ": "') -and $ledgerCs.Contains('return "LEDGER SWEEP: "'))
 
-    Write-Host '== PROVEN (stream K2, question 9 (a)) =='
-    Assert-SelfTestEqual 'a commit without the ledger is proven by the folders'' sweep alone, as before' @('True', 'PROVEN by the folders'' sweep, 0 left in every store; the commit under test has no artifact ledger, so nothing was looked up by its EntryID') @((Get-ArtifactProof $clean 0 $false).Proven, (Get-ArtifactProof $clean 0 $false).Text)
+    Write-Host '== PROVEN =='
+    Assert-SelfTestEqual 'a commit without the ledger is proven by the folders'' sweep alone' @('True', 'PROVEN by the folders'' sweep, 0 left in every store; the commit under test has no artifact ledger, so nothing was looked up by its EntryID') @((Get-ArtifactProof $clean 0 $false).Proven, (Get-ArtifactProof $clean 0 $false).Text)
     Assert-SelfTestEqual 'with the ledger in the commit and no ledger sweep: not proven' @('False', 'NOT PROVEN - no ledger sweep ran, so no item of this run was looked up by its EntryID') @((Get-ArtifactProof $clean 0 $true).Proven, (Get-ArtifactProof $clean 0 $true).Text)
     Assert-SelfTestEqual 'a clean ledger sweep proves it' @('True', 'PROVEN - 0 left in every store after the folders'' sweep, and no item of this run still open by its EntryID (as many as 52 looked up in one sweep; 0 found and 0 removed by the ledger)') @((Get-ArtifactProof $ledgerClean 0 $true).Proven, (Get-ArtifactProof $ledgerClean 0 $true).Text)
     Assert-SelfTestEqual 'an unexpected end with the sweep after the restart proves it, and says so' @('True', 'True') @((Get-ArtifactProof $ledgerCrash 1 $true).Proven, (Get-ArtifactProof $ledgerCrash 1 $true).Text.EndsWith(', swept again after Outlook restarted'))
@@ -2356,7 +2356,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'unreadable crash events decide nothing' 'True' (Get-ArtifactProof $ledgerClean -1 $true).Proven
     Assert-SelfTestEqual 'a tagged item left by the folders'' sweep: not proven' 'False' (Get-ArtifactProof $dirty 0 $true).Proven
     Assert-SelfTestEqual 'no console: not proven' 'False' (Get-ArtifactProof $null 0 $true).Proven
-    Assert-SelfTestEqual 'a fact an older reader did not have counts none, where @() would count one' @(0, 0, 2) @((Get-FactCount $null), (Get-FactCount @()), (Get-FactCount @('a', 'b')))
+    Assert-SelfTestEqual 'a fact that is not there counts none, where @() would count one' @(0, 0, 2) @((Get-FactCount $null), (Get-FactCount @()), (Get-FactCount @('a', 'b')))
     Assert-SelfTestEqual 'the run asks git whether the commit under test has the ledger' $true ($runCode.Contains('& git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs"') -and $runCode.Contains('$hasLedger = ($LASTEXITCODE -eq 0)'))
     Assert-SelfTestEqual 'and the verdict, the green checkpoint, the summary, summary.json and the Exchange marker ledger are told' $true ($runCode.Contains('$verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger') -and $runCode.Contains('(Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq ''PASS''') -and $runCode.Contains('$artifactText = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Text') -and $runCode.Contains('-CrashDumps $crashDumpState -HasLedger $hasLedger') -and $runCode.Contains('$ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven'))
 
@@ -2374,7 +2374,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an Outlook not restarted for the second sweep fails a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerNoRestart 0 0 $true $true).Verdict
     Assert-SelfTestEqual 'an Outlook that ended again fails a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerEndless 0 0 $true $true).Verdict
     Assert-SelfTestEqual 'a full run of a commit with the ledger and no ledger sweep is FAIL' 'FAIL' (Get-LiveVerdict '' '' $green $clean 0 0 $false $true).Verdict
-    Assert-SelfTestEqual 'and of a commit without it is judged as before' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 0 $false $false).Verdict
+    Assert-SelfTestEqual 'and of a commit without it is PASS' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 0 $false $false).Verdict
     Assert-SelfTestEqual 'a full run with a clean ledger sweep is PASS' 'PASS' (Get-LiveVerdict '' '' $green $ledgerClean 0 0 $false $true).Verdict
     Assert-SelfTestEqual 'and with an unexpected end swept again after the restart too' 'PASS' (Get-LiveVerdict '' '' $green $ledgerCrash 0 0 $true $true).Verdict
     Assert-SelfTestEqual 'no TRX after the suite ran is FAIL' 'FAIL' (Get-LiveVerdict '' '' $null $clean 0 0 $false).Verdict
@@ -2384,9 +2384,9 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an unfinished run still fails on what failed' 'FAIL' (Get-LiveVerdict 'INFRA' 'the guest went away' $trx $null -1 $null $false).Verdict
     Assert-SelfTestEqual 'exit codes' @('0', '1', '2', '3', '4') @($ExitCodes['PASS'], $ExitCodes['FAIL'], $ExitCodes['BUILD'], $ExitCodes['INFRA'], $ExitCodes['REFUSED'])
 
-    Assert-SelfTestEqual 'the start names the guest it takes, for the processor budget (237 (a)), and its ticket, for the order the budget is given out in' $true ($runCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name -Ticket $ticket'))
+    Assert-SelfTestEqual 'the start names the guest it takes, for the processor budget, and its ticket, for the order the budget is given out in' $true ($runCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name -Ticket $ticket'))
 
-    Write-Host '== the clock held (240 (a), guest\Set-GuestClockHold.ps1) =='
+    Write-Host '== the clock held (guest\Set-GuestClockHold.ps1) =='
     $held = Get-ClockHoldVerdict "CLOCK-HOLD adjustment=156250 increment=156250 disabled=False`r`nCLOCK-HOLD-EXIT 0"
     Assert-SelfTestEqual 'periodic time adjustment on at the normal rate, and exit 0: held' 'True' $held.Held
     Assert-SelfTestEqual 'and the run says so' "Windows' hourly check of the clock against the VM's hardware clock is off (periodic time adjustment on, 156250 per 156250, the normal rate)" $held.Text
@@ -2414,7 +2414,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the verdict, exit code and proofs round-trip' @('FAIL', '1', 'True', 'True') @($back.verdict, $back.exitCode, $back.artifacts.proven, $back.tripwire.reported)
     $withLedger = (New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $green $ledgerCrash 1 0 $true $true) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Unindexed3' -Filter 'f' -Narrowed $true -Trx $green -Console $ledgerCrash -Crashes 1 -SuiteExit 0 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd' -HasLedger $true) | ConvertTo-Json -Depth 8
     $ledgerBack = ($withLedger | ConvertFrom-Json).artifacts
-    Assert-SelfTestEqual 'summary.json says what the ledger proved (stream K2, question 9 (a))' @('True', 'True', 'True', '1', '1', '0') @($ledgerBack.proven, $ledgerBack.ledger.inCommit, $ledgerBack.ledger.sweptAfterRestart, $ledgerBack.ledger.removed, @($ledgerBack.ledger.outlookEndedUnexpectedly).Count, $ledgerBack.ledger.leftOpenByEntryId)
+    Assert-SelfTestEqual 'summary.json says what the ledger proved' @('True', 'True', 'True', '1', '1', '0') @($ledgerBack.proven, $ledgerBack.ledger.inCommit, $ledgerBack.ledger.sweptAfterRestart, $ledgerBack.ledger.removed, @($ledgerBack.ledger.outlookEndedUnexpectedly).Count, $ledgerBack.ledger.leftOpenByEntryId)
     Assert-SelfTestEqual 'and its lists are arrays at every length' $true ($withLedger -match '"outlookEndedUnexpectedly":\s*\[' -and $withLedger -match '"notRestarted":\s*\[' -and $withLedger -match '"refusals":\s*\[')
     Assert-SelfTestEqual 'durations read as minutes and seconds' @('59 s', '1 m 00 s', '40 m 59 s') @((Format-Seconds 59.4), (Format-Seconds 60), (Format-Seconds 2459.9))
     $withDump = New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $green $clean 1 0 $false) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Indexed' -Filter 'f' -Narrowed $true -Trx $green -Console $clean -Crashes 1 -SuiteExit 0 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd' -CrashDumps ([ordered]@{ armed = $true; files = @([ordered]@{ name = 'OUTLOOK.EXE.4242.dmp'; fetched = $true }) })
@@ -2507,7 +2507,7 @@ STACK      the faulting thread
     $offAt = $runCode.IndexOf("            if (`$WithoutAddIn) {`n")
     Assert-SelfTestEqual 'the add-in goes off in the frozen start''s prepare, before the Outlook it hands the suite starts' $true ($offAt -gt 0 -and $offAt -lt $runCode.IndexOf("Invoke-Guest 'start-outlook' `"& '`$GuestRoot\Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'"))
 
-    Write-Host '== the guest''s clock around every guest call (stream K, 2026-11-18) =='
+    Write-Host '== the guest''s clock around every guest call =='
     $sample = "noise`r`nGUEST-CLOCK-BEFORE 2026-10-03T19:46:53.1234567Z W. Europe Standard Time`r`nSDK-EXECUTE-EXIT 0`r`nGUEST-CLOCK-AFTER 2026-10-03T19:47:53.6234567Z W. Europe Standard Time  `r`n"
     $r = Read-GuestClock $sample
     Assert-SelfTestEqual 'both readings are read: the UTC time, as UTC, and the zone, spaces and all' @('2026-10-03T19:46:53.1234567Z', 'W. Europe Standard Time', '2026-10-03T19:47:53.6234567Z', 'W. Europe Standard Time', 'Utc') @($r.Before.Utc.ToString('o'), $r.Before.Zone, $r.After.Utc.ToString('o'), $r.After.Zone, [string]$r.After.Utc.Kind)
@@ -2590,7 +2590,7 @@ STACK      the faulting thread
         Assert-SelfTestEqual "$name is indexed exactly when testbed.json indexes its stores" $Guests[$name].Indexed $indexed
     }
 
-    Write-Host '== Office''s licence on the Exchange VM (decision 220 (a)): read before the suite, in the summary, and past the grace only the tests that write nothing =='
+    Write-Host '== Office''s licence on the Exchange VM: read before the suite, in the summary, and past the grace only the tests that write nothing =='
     $readAt = [DateTime]::SpecifyKind([DateTime]::new(2026, 12, 15, 12, 37, 0), [DateTimeKind]::Utc)
     $family = 'Office24ProPlus2024VL_KMS_Client_AE'
     $graceOut = "GUEST-CLOCK-BEFORE 2026-12-15T12:36:58.0000000Z UTC`r`nOFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=43200 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1`r`nGUEST-CLOCK-AFTER 2026-12-15T12:37:01.0000000Z UTC`r`n"
@@ -2617,10 +2617,10 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'a Writes=Nothing beside an OR keeps nothing, so the whole goes in brackets and is kept to them' @('(Category=Live&(Writes=Nothing|FullyQualifiedName~A))&Writes=Nothing', 'True') @((Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Filter, (Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Narrowed)
     Assert-SelfTestEqual 'and one inside brackets with no OR counts as kept' @('False', 'True') @((Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Narrowed, (Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Already)
     Assert-SelfTestEqual 'Writes!=Nothing is not the clause' $true (Get-OfficeLicenceFilter 'Category=Live&Writes!=Nothing' $expired).Narrowed
-    Assert-SelfTestEqual 'the summary line says it is past the grace, that the run kept to them, and what is next' "licence    PAST OFFICE'S GRACE (LicenseStatus 5, reason 0xC004F056, 0 minute(s) left): Outlook creates no item there, so this run kept to the tests that write nothing; 3 re-arm(s) left - re-arm it (TODO.md)" (Format-OfficeLicenceLine $expired $true)
+    Assert-SelfTestEqual 'the summary line says it is past the grace, that the run kept to them, and what is next' "licence    PAST OFFICE'S GRACE (LicenseStatus 5, reason 0xC004F056, 0 minute(s) left): Outlook creates no item there, so this run kept to the tests that write nothing; 3 re-arm(s) left - re-arm it (Docs/live-tier-on-the-vm.md section 4.4a)" (Format-OfficeLicenceLine $expired $true)
     Assert-SelfTestEqual 'or that its filter already did' $true (Format-OfficeLicenceLine $expired $false).Contains('and this run''s filter already kept to the tests that write nothing')
     $none = Read-OfficeLicence "OFFICE-LICENCE-ROW status=5 reason=0xC004F056 graceMinutes=0 appReArms=0 skuReArms=0 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt
-    Assert-SelfTestEqual 'and with no re-arm left, that the maintainer''s volume key is next' "licence    PAST OFFICE'S GRACE (LicenseStatus 5, reason 0xC004F056, 0 minute(s) left): Outlook creates no item there, so this run kept to the tests that write nothing; no re-arm left: a volume key the maintainer supplies is next (decision 220 (c))" (Format-OfficeLicenceLine $none $true)
+    Assert-SelfTestEqual 'and with no re-arm left, where it says what comes next' "licence    PAST OFFICE'S GRACE (LicenseStatus 5, reason 0xC004F056, 0 minute(s) left): Outlook creates no item there, so this run kept to the tests that write nothing; no re-arm left: Docs/live-tier-on-the-vm.md section 4.4a says what comes next" (Format-OfficeLicenceLine $none $true)
     Assert-SelfTestEqual 'summary.json says the licence narrowed the run' @('expired', '0', 'True') @((New-OfficeLicenceJson $expired $true)['state'], (New-OfficeLicenceJson $expired $true)['graceMinutes'], (New-OfficeLicenceJson $expired $true)['narrowedTheRun'])
     Assert-SelfTestEqual 'a grace at no minutes is past it' 'expired' (Read-OfficeLicence "OFFICE-LICENCE-ROW status=2 reason=0x4004F00C graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).State
     Assert-SelfTestEqual 'unlicensed is past it' 'expired' (Read-OfficeLicence "OFFICE-LICENCE-ROW status=0 reason=0xC004F014 graceMinutes=0 appReArms=1 skuReArms=1 family=$family`r`nOFFICE-LICENCE-ROWS 1" $readAt).State
@@ -3361,8 +3361,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\Source.zip', '$GuestRoot\src')
 [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\NuGet.zip', '$GuestRoot\nuget-offline')
 if (Test-Path -LiteralPath '$GuestPayloadDir\AddIn.zip') { if (Test-Path -LiteralPath '$GuestRoot\addin') { Remove-Item -LiteralPath '$GuestRoot\addin' -Recurse -Force }; [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\AddIn.zip', '$GuestRoot\addin')
-    # The installer's first read, here where the guest does nothing else: beside the build of the suite it took 191 s
-    # (2026-12-29), and 3 to 19 s in the eight runs before that, which built the suite first. Later reads are quick.
+    # The installer's first read, here where the guest does nothing else: 3 to 19 s, and 191 s beside the build of the
+    # suite. Later reads are quick.
     `$read = [System.Diagnostics.Stopwatch]::StartNew(); Get-ChildItem -LiteralPath '$GuestRoot\addin' -Filter '*.exe' | Get-FileHash | Out-Null; "INSTALLER-READ `$([int]`$read.Elapsed.TotalSeconds) s" }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent '$GuestSettingsPath') | Out-Null
 Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '$GuestSettingsPath' -Force

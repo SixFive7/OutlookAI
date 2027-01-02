@@ -107,12 +107,12 @@ $legacyFlat = @(Get-ChildItem -LiteralPath $Destination -File -ErrorAction Silen
             ($n -notlike $ManifestPattern) -and (($Include | Where-Object { $n -like $_ }).Count -gt 0)
         })
 if ($legacyFlat.Count -gt 0) {
-    Write-Warning "$($legacyFlat.Count) file(s) sit directly in $Destination that a pull would now write into a per-guest subdirectory:"
+    Write-Warning "$($legacyFlat.Count) file(s) stand directly in $Destination, and nothing says which guest wrote them:"
     foreach ($l in $legacyFlat) { Write-Warning "    $($l.Name)" }
-    Write-Warning 'They are NOT touched: which guest produced them is not recorded anywhere, and that is the defect'
-    Write-Warning 'this layout exists to fix - filing them under a guess would make a stale file into a wrong'
-    Write-Warning 'attribution in the indexed-versus-unindexed comparison. Move them into the right guest'
-    Write-Warning 'directory if you know which one it was, or delete them if you do not. This repeats every pull.'
+    Write-Warning 'They are left as they are: filed under a guess, a file would put one machine''s numbers under the other'
+    Write-Warning 'when the indexed and the unindexed guest are compared. Move each into the folder of the guest that'
+    Write-Warning 'wrote it if you know which one it was, or delete it if you do not. This is said at every copy until'
+    Write-Warning 'they are gone.'
     Write-Host ''
 }
 
@@ -202,12 +202,12 @@ of plausible EntryIDs for the wrong machine looks exactly like the right one.
 
 Stopping costs you one command. Overwriting costs a store nobody can clean up.
 
-Manifests are the one part of the pull that still lands in the SHARED root, and this refusal is
-why: two manifests with the same name means two corpora share a corpus id, and a per-guest
-directory would have hidden that instead of surfacing it. They should not share one: give each
-guest its own id (vm-indexed, vm-unindexed - Testbed/README.md section 3), rebuild with it, and
-the names stop colliding. If this really is a newer copy of the SAME corpus - after a rebuild, or
-a re-anchor - move the old one aside and re-run, or pass -Force.
+Manifests are the one part of the pull that lands in the shared root, and this refusal is why:
+two manifests with the same name mean two corpora that share a corpus id, and a folder per guest
+would hide that instead of showing it. They should not share one: give each guest its own id
+(vm-indexed, vm-unindexed - Testbed/README.md section 3), rebuild with it, and the names stop
+colliding. If this really is a newer copy of the SAME corpus - after a rebuild, or a re-anchor -
+move the old one aside and re-run, or pass -Force.
 "@
             }
             elseif ($existing -ne $f.Sha256) {
@@ -245,5 +245,5 @@ Write-Host "Manifests      -> $Destination"
 if ($pulledResults) { Write-Host "Results, logs  -> $GuestDestination" }
 else { Write-Host "Results, logs  -> nothing matched this time; $GuestDestination was not created." }
 Write-Host 'Both are gitignored. The manifest is the only thing that can tear the corpus down - keep a copy off this machine too.'
-Write-Host 'The root stays shared for manifests ON PURPOSE: it is what makes a reused corpus id collide, and collide visibly.'
-Write-Host 'Everything else is per guest, because what differs about a transcript is the machine that produced it, not what it is.'
+Write-Host 'Manifests share one folder, so that two corpora with one id collide, and visibly.'
+Write-Host 'Everything else has a folder per guest, because a transcript does not say which machine wrote it.'

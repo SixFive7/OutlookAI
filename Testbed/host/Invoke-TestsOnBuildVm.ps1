@@ -392,7 +392,7 @@ function Get-GuestRefusal {
         return "the VM answers as '$User' on '$Computer', not '$BuildVmUser' on '$BuildVmComputerName'. Refusing to copy anything into it."
     }
     if (-not [string]::Equals($TimeZone, $BuildVmTimeZone, [System.StringComparison]::Ordinal)) {
-        return "the VM's time zone is '$TimeZone', not '$BuildVmTimeZone' (Q126 (a)): '$BaseCheckpointName' is not the base Testbed/README.md section 1c takes. Refusing to run the suite in the wrong zone."
+        return "the VM's time zone is '$TimeZone', not '$BuildVmTimeZone': '$BaseCheckpointName' is not the base Testbed/README.md section 1c takes. Refusing to run the suite in the wrong zone."
     }
     return ''
 }
@@ -674,7 +674,7 @@ function Invoke-SelfTest {
     Write-Host '== the only VMs it acts on: the build pool =='
     Assert-SelfTestEqual 'OutlookAI-Build is a build VM' $true (Test-IsBuildVmName 'OutlookAI-Build')
     Assert-SelfTestEqual 'in any case, as Hyper-V compares names' $true (Test-IsBuildVmName 'outlookai-build')
-    Assert-SelfTestEqual 'the pool starts with OutlookAI-Build, the one VM every run took before the pool' 'OutlookAI-Build' $BuildVmPool[0]
+    Assert-SelfTestEqual 'the pool starts with OutlookAI-Build' 'OutlookAI-Build' $BuildVmPool[0]
     Assert-SelfTestEqual 'and every clone it lists is a build VM' 0 @($BuildVmPool | Where-Object { -not (Test-IsBuildVmName $_) }).Count
     Assert-SelfTestEqual 'OutlookAI-Indexed is not' $false (Test-IsBuildVmName 'OutlookAI-Indexed')
     Assert-SelfTestEqual 'OutlookAI-Unindexed is not' $false (Test-IsBuildVmName 'OutlookAI-Unindexed')
@@ -690,15 +690,15 @@ function Invoke-SelfTest {
     try { [void](Get-PoolCandidates -Pinned 'OutlookAI-Indexed') } catch { $threw = $_.Exception.Message }
     Assert-SelfTestEqual 'and refuses any other VM' $true ($threw.Contains('not a build VM'))
     $lockNames = Get-BuildRunnerLockNames 'OutlookAI-Build'
-    Assert-SelfTestEqual 'OutlookAI-Build keeps the lock every runner took before the pool, so older checkouts'' runs and these exclude each other' 'runner.lock|runner.owner.json' "$($lockNames.Lock)|$($lockNames.Owner)"
+    Assert-SelfTestEqual 'OutlookAI-Build''s lock has no VM in its name: a checkout that knows no pool takes that one, so its runs and these exclude each other' 'runner.lock|runner.owner.json' "$($lockNames.Lock)|$($lockNames.Owner)"
     $lockNames = Get-BuildRunnerLockNames 'OutlookAI-Build2'
     Assert-SelfTestEqual 'a clone has a lock and an owner file of its own' 'runner.OutlookAI-Build2.lock|runner.OutlookAI-Build2.owner.json' "$($lockNames.Lock)|$($lockNames.Owner)"
-    Assert-SelfTestEqual 'the gate''s memory budget fits a VM only with the reserve to spare (TestbedLoad.ps1, 236 (d))' 'True|False|False' ('{0}|{1}|{2}' -f (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes 22GB -ReserveBytes 16GB), (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes 21GB -ReserveBytes 16GB), (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes -1 -ReserveBytes 16GB))
+    Assert-SelfTestEqual 'the gate''s memory budget fits a VM only with the reserve to spare (TestbedLoad.ps1)' 'True|False|False' ('{0}|{1}|{2}' -f (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes 22GB -ReserveBytes 16GB), (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes 21GB -ReserveBytes 16GB), (Test-HostHasRoom -NeedBytes 6GB -AvailableBytes -1 -ReserveBytes 16GB))
     Assert-SelfTestEqual 'the reserve kept for the maintainer is 16 GB' 16 ($TestbedHostReserveBytes / 1GB)
     Assert-SelfTestEqual 'OAI-BUILD as vmadmin in UTC is the guest a run expects' '' (Get-GuestRefusal -Computer 'OAI-BUILD' -User 'vmadmin' -TimeZone 'UTC')
     Assert-SelfTestEqual 'another computer is refused' $true ((Get-GuestRefusal -Computer 'OAI-INDEXED' -User 'vmadmin' -TimeZone 'UTC') -like "*not 'vmadmin' on 'OAI-BUILD'*")
     Assert-SelfTestEqual 'another account is refused' $true ((Get-GuestRefusal -Computer 'OAI-BUILD' -User 'tier' -TimeZone 'UTC') -like "*not 'vmadmin' on 'OAI-BUILD'*")
-    Assert-SelfTestEqual 'a guest still in W. Europe - the base before Q126 (a) - is refused, naming both zones' $true ((Get-GuestRefusal -Computer 'OAI-BUILD' -User 'vmadmin' -TimeZone 'W. Europe Standard Time') -like "*'W. Europe Standard Time', not 'UTC'*")
+    Assert-SelfTestEqual 'a guest in W. Europe is refused, naming both zones' $true ((Get-GuestRefusal -Computer 'OAI-BUILD' -User 'vmadmin' -TimeZone 'W. Europe Standard Time') -like "*'W. Europe Standard Time', not 'UTC'*")
     Assert-SelfTestEqual 'and so is GMT Standard Time, which is not UTC: it keeps British summer time' $true ((Get-GuestRefusal -Computer 'OAI-BUILD' -User 'vmadmin' -TimeZone 'GMT Standard Time') -ne '')
     Assert-SelfTestEqual 'and a zone the guest did not report' $true ((Get-GuestRefusal -Computer 'OAI-BUILD' -User 'vmadmin' -TimeZone '') -ne '')
 
@@ -729,7 +729,7 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'and the path it returns is the run directory under the parent' (Join-Path $claimScratch "$base-2") $second.Path
         $again = $null
         try { $again = New-Item -ItemType Directory -Force -Path $first.Path } catch { }
-        Assert-SelfTestEqual 'where New-Item -Force hands a second run the first one''s directory without a word, which is what went wrong' $true ($null -ne $again)
+        Assert-SelfTestEqual 'where New-Item -Force hands a second run the first one''s directory without a word' $true ($null -ne $again)
         [System.IO.File]::WriteAllText((Join-Path $claimScratch "$base-4"), 'a file, not a directory')
         Assert-SelfTestEqual 'a name a file holds is taken too' "$base-5" (New-RunDirectory -Parent $claimScratch -RunId $base).RunId
         $threw = ''
@@ -810,7 +810,7 @@ function Invoke-SelfTest {
     $leaseDecisions = [regex]::Matches($mainCode, 'Get-LeaseDecision \$lease "\$LeaseReasonPrefix \$runId" \(\[DateTimeOffset\]::UtcNow\.ToUnixTimeSeconds\(\)\) -IsAlive \$\{function:Test-TestbedTicketAlive\}\) -eq ''theirs''').Count
     Assert-SelfTestEqual 'a lease that is not a build run''s holds a member back only while its process lives, on a turn and under the claim alike' 2 $leaseDecisions
     Assert-SelfTestEqual 'a run and the janitor release a lease with the reason it was taken with' $true ($mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId"') -and $mainCode.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $JanitorRunId"'))
-    Assert-SelfTestEqual 'the start names the VM it takes, for the processor budget (237 (a)), and its ticket, for the order the budget is given out in' $true ($mainCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket'))
+    Assert-SelfTestEqual 'the start names the VM it takes, for the processor budget, and its ticket, for the order the budget is given out in' $true ($mainCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $name -Ticket $ticket'))
     Assert-SelfTestEqual 'and the janitor says who holds a lock as a queued run does, in one place' $true ($mainCode.Contains('$who = Get-LockHolder $ownerPath') -and -not $mainCode.Contains('"run $($o.runId) (pid'))
 
     Write-Host ''
@@ -863,7 +863,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'a host-side error with no result back is INFRA' 'INFRA' (Get-HostVerdict -GuestVerdict '' -InfraError 'the VM did not resume' -Trx $null -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'and names the error' 'the VM did not resume' (Get-HostVerdict -GuestVerdict '' -InfraError 'the VM did not resume' -Trx $null -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Why
     $lockedLog = 'Exception calling "Open" with "4" argument(s): "The process cannot access the file ''C:\OutlookAI-Q5\run\results\run.log'' because it is being used by another process."'
-    Assert-SelfTestEqual 'the 2026-10-03 case: a host-side error AFTER the results came back does not hide a failure - FAIL, not INFRA' 'FAIL' (Get-HostVerdict -GuestVerdict 'FAIL' -InfraError $lockedLog -Trx $trx -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
+    Assert-SelfTestEqual 'a host-side error after the results came back does not hide a failure - FAIL, not INFRA' 'FAIL' (Get-HostVerdict -GuestVerdict 'FAIL' -InfraError $lockedLog -Trx $trx -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'and a run whose results passed is PASS' 'PASS' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError $lockedLog -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'and a build failure is still BUILD' 'BUILD' (Get-HostVerdict -GuestVerdict 'BUILD-FAILED' -InfraError $lockedLog -Trx $null -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'packages that could not be staged are INFRA, naming why' $true ((Get-HostVerdict -GuestVerdict 'PACKAGES-MISSING' -InfraError 'nuget.org did not answer' -Trx $null -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Why.Contains('nuget.org did not answer'))
@@ -881,7 +881,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'no list stays no list' 0 @(Split-CommaList @()).Count
 
     Write-Host ''
-    Write-Host '== summary.json: every list is a JSON array at every length (2026-10-03: one failure came out as an object) =='
+    Write-Host '== summary.json: every list is a JSON array at every length, of one entry too =='
     $oneFailure = ConvertFrom-TrxText ($trxText -replace 'outcome="Timeout"', 'outcome="Passed"' -replace 'outcome="NotExecuted"', 'outcome="Passed"')
     $twoFailures = ConvertFrom-TrxText ($trxText -replace 'outcome="Timeout"', 'outcome="Failed"')
     function Get-SummaryJson($Trx, [object[]] $SelfTests, [object[]] $BuildErrors) {
@@ -906,7 +906,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'no TRX at all: no suite, and the test lists are still empty arrays' $true (($j -match '"suite":\s*null') -and ($j -match '"failed":\s*\[\s*\]') -and ($j -match '"skipped":\s*\[\s*\]'))
 
     Write-Host ''
-    Write-Host '== the zone pass (Q144): the marked tests again in a second zone, in the verdict and both summaries =='
+    Write-Host '== the zone pass: the marked tests again in a second zone, in the verdict and both summaries =='
     Assert-SelfTestEqual 'the second zone is not the VM''s own' $true ($ZonePassTimeZone -ne $BuildVmTimeZone)
     $zoneKnown = $true
     try { [void][System.TimeZoneInfo]::FindSystemTimeZoneById($ZonePassTimeZone) } catch { $zoneKnown = $false }
@@ -922,7 +922,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'a test that fails only in the zone pass is FAIL' 'FAIL' (ZoneVerdict -GuestVerdict 'FAIL' -ZonePass (ZoneRecord 'failed') -ZoneTrx $zoneOneFailure).Verdict
     Assert-SelfTestEqual 'and the why names the zone it failed in' $true ((ZoneVerdict -GuestVerdict 'FAIL' -ZonePass (ZoneRecord 'failed') -ZoneTrx $zoneOneFailure).Why.Contains("1 test(s) did not pass in $ZonePassTimeZone"))
     Assert-SelfTestEqual 'failures in both passes are both named' '2 test(s) did not pass; 1 test(s) did not pass in W. Europe Standard Time' (ZoneVerdict -GuestVerdict 'FAIL' -Trx $trx -ZonePass (ZoneRecord 'failed') -ZoneTrx $zoneOneFailure).Why
-    Assert-SelfTestEqual 'a zone pass that selected no test is no failure - a revision before Q144 marks none' 'PASS' (ZoneVerdict -ZonePass (ZoneRecord 'none-selected' 'no test this run selects is marked TimeZone=Machine') -ZoneTrx $null).Verdict
+    Assert-SelfTestEqual 'a zone pass that selected no test is no failure - an older revision marks none' 'PASS' (ZoneVerdict -ZonePass (ZoneRecord 'none-selected' 'no test this run selects is marked TimeZone=Machine') -ZoneTrx $null).Verdict
     Assert-SelfTestEqual 'nor is one whose TRX file holds no test' 'PASS' (ZoneVerdict -ZoneTrx $empty).Verdict
     Assert-SelfTestEqual 'a zone pass that could not switch the zone is FAIL, saying why' 'FAIL|True' ('{0}|{1}' -f (ZoneVerdict -GuestVerdict 'SUITE-BROKEN' -ZonePass (ZoneRecord 'broken' 'the VM did not reach the zone: Access is denied') -ZoneTrx $null).Verdict, (ZoneVerdict -GuestVerdict 'SUITE-BROKEN' -ZonePass (ZoneRecord 'broken' 'the VM did not reach the zone: Access is denied') -ZoneTrx $null).Why.Contains('did not complete: the VM did not reach the zone'))
     Assert-SelfTestEqual 'and a broken suite with a zone pass that never ran is still the suite''s fault' 'the suite hung, crashed or left no TRX file' (ZoneVerdict -GuestVerdict 'SUITE-BROKEN' -Trx $null -ZonePass (ZoneRecord 'skipped' 'the suite did not run to its end') -ZoneTrx $null).Why
@@ -952,7 +952,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'and adds nothing when none failed' 0 $list.Count
 
     Write-Host ''
-    Write-Host '== the private list of personal data (Q196 (c)): staged when found, and a run without it says so =='
+    Write-Host '== the private list of personal data: staged when found, and a run without it says so =='
     $pdRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-buildvm-pd-' + [guid]::NewGuid().ToString('N'))
     try {
         $checkoutDir = Join-Path $pdRoot 'worktree'
@@ -1045,7 +1045,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
 
     $sessionAt = $mainCode.IndexOf('function Get-VmSession(')
     $sessionText = $mainCode.Substring($sessionAt, $mainCode.IndexOf('function Invoke-GuestRun(') - $sessionAt)
-    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there (2026-12-28)' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession $Minutes)') -and ([regex]::Matches($mainCode, 'Open-TestbedSession -VMName \$BuildVmName')).Count -eq 1 -and $mainCode.IndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -ge 0 -and $mainCode.LastIndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -gt $mainCode.IndexOf('if ($infraError) { Wait-GuestDone -Minutes 5 }') -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
+    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession $Minutes)') -and ([regex]::Matches($mainCode, 'Open-TestbedSession -VMName \$BuildVmName')).Count -eq 1 -and $mainCode.IndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -ge 0 -and $mainCode.LastIndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -gt $mainCode.IndexOf('if ($infraError) { Wait-GuestDone -Minutes 5 }') -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
 
     Write-Host ''
     Write-Host '== every Hyper-V call names the build VM, and none stops, removes or checkpoints one =='
@@ -1092,10 +1092,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     $getVms = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-PoolVms' }, $true))
     Assert-SelfTestEqual 'members are found by name in exactly one place, Get-PoolVms, which refuses a name that is no build VM before it asks' $true ((Get-RunCalls 'Get-TestbedVms').Count -eq 1 -and $getVms.Count -eq 1 -and $getVms[0].Body.Extent.Text.IndexOf('Test-IsBuildVmName') -ge 0 -and $getVms[0].Body.Extent.Text.IndexOf('Test-IsBuildVmName') -lt $getVms[0].Body.Extent.Text.IndexOf('Get-TestbedVms'))
     Assert-SelfTestEqual 'and the state and the heartbeat by the held member''s id, one place each' '1|1' ("{0}|{1}" -f (Get-RunCalls 'Get-TestbedVmStateById').Count, (Get-RunCalls 'Wait-TestbedHeartbeat').Count)
-    Assert-SelfTestEqual 'Get-VMIntegrationService is asked nothing any more' 0 (Get-RunCalls 'Get-VMIntegrationService').Count
+    Assert-SelfTestEqual 'Get-VMIntegrationService is asked nothing' 0 (Get-RunCalls 'Get-VMIntegrationService').Count
 
     Write-Host ''
-    Write-Host '== a run that waits asks Hyper-V nothing (2026-11-18, TestbedPool.ps1) =='
+    Write-Host '== a run that waits asks Hyper-V nothing (TestbedPool.ps1) =='
     $poolTextForAlive = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedPool.ps1'))
     Assert-SelfTestEqual 'a waiting run looks again at most every 30 s; a running one asks its guest every 15 s and a heartbeat every 2 s' '30|15|2' "$TestbedWaitSeconds|$TestbedGuestPollSeconds|$TestbedHeartbeatSeconds"
     $enterPoolVm = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Enter-PoolVm' }, $true))
@@ -1105,9 +1105,9 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     foreach ($mark in @('Get-PoolVms $Candidates', 'Find-PoolVm $Candidates[$i]', '$ticket = Join-TestbedQueue', 'while ($true)', '$ahead = Get-TestbedQueueTurn', 'Get-TestbedLease -VMName $name', '[System.IO.File]::Open($script:lockPath', '[void](Wait-TestbedChange)', 'finally { Exit-TestbedQueue $ticket; if ($null -ne $since) { Remove-TestbedWaiting } }')) { $at[$mark] = $body.IndexOf($mark) }
     Assert-SelfTestEqual 'which members are on this host, their ids and virtual processors are asked once, before the queue is joined' $true ($at['Get-PoolVms $Candidates'] -ge 0 -and $at['Find-PoolVm $Candidates[$i]'] -gt $at['Get-PoolVms $Candidates'] -and $at['$ticket = Join-TestbedQueue'] -gt $at['Find-PoolVm $Candidates[$i]'] -and $at['while ($true)'] -gt $at['$ticket = Join-TestbedQueue'])
     Assert-SelfTestEqual 'and never in a turn: no Hyper-V call after the turns begin' $true ($body.LastIndexOf('Get-PoolVms') -lt $at['while ($true)'] -and $body.LastIndexOf('Find-PoolVm') -lt $at['while ($true)'] -and $body.IndexOf('Get-VM') -lt 0)
-    Assert-SelfTestEqual 'each turn reads its place in the queue, then a member''s lease and the member''s lock - the memory is the gate''s budget, at the start (236 (d))' $true ($at['$ahead = Get-TestbedQueueTurn'] -gt $at['while ($true)'] -and $at['Get-TestbedLease -VMName $name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['[System.IO.File]::Open($script:lockPath'] -gt $at['Get-TestbedLease -VMName $name'] -and -not $body.Contains('Get-HostAvailableBytes') -and -not $body.Contains('MemoryStartup'))
+    Assert-SelfTestEqual 'each turn reads its place in the queue, then a member''s lease and the member''s lock - the memory is the gate''s budget, at the start' $true ($at['$ahead = Get-TestbedQueueTurn'] -gt $at['while ($true)'] -and $at['Get-TestbedLease -VMName $name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['[System.IO.File]::Open($script:lockPath'] -gt $at['Get-TestbedLease -VMName $name'] -and -not $body.Contains('Get-HostAvailableBytes') -and -not $body.Contains('MemoryStartup'))
     $alive = [regex]::Match($poolTextForAlive, '(?s)function Test-TestbedTicketAlive \{.*?\n\}').Value
-    Assert-SelfTestEqual 'a run''s liveness is asked of its one process by its id, never by listing processes (238 (b))' $true ($alive.Contains('[System.Diagnostics.Process]::GetProcessById(') -and -not $alive.Contains('Get-Process'))
+    Assert-SelfTestEqual 'a run''s liveness is asked of its one process by its id, never by listing processes' $true ($alive.Contains('[System.Diagnostics.Process]::GetProcessById(') -and -not $alive.Contains('Get-Process'))
     Assert-SelfTestEqual 'between turns it sleeps on the testbed''s files, never on a timer of its own, and leaves the queue on every path' $true ($at['[void](Wait-TestbedChange)'] -gt $at['[System.IO.File]::Open($script:lockPath'] -and $body.IndexOf('Start-Sleep') -lt 0 -and $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $since) { Remove-TestbedWaiting } }'] -gt $at['[void](Wait-TestbedChange)'])
     $memory = Get-HostAvailableBytes
     $poolText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedPool.ps1'))
@@ -1191,7 +1191,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'queue order is the tickets'' names, whatever order they are read in' 3 $turn.Count
 
     Write-Host ''
-    Write-Host '== a revision''s packages, ready before the VM is taken (PackageFeedStore.ps1, 2026-12-28) =='
+    Write-Host '== a revision''s packages, ready before the VM is taken (PackageFeedStore.ps1) =='
     $feedFile = { param($path, $text) [pscustomobject]@{ Path = $path; Text = $text } }
     $feedProject = '<Project Sdk="Some.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OneVersion>1.0.0</OneVersion></PropertyGroup><ItemGroup><PackageReference Include="One" Version="$(OneVersion)" /></ItemGroup></Project>'
     $feedTargets = '<Project><ItemGroup><Wrapper Include="A" /></ItemGroup></Project>'
@@ -1390,7 +1390,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     }
 
     Write-Host ''
-    Write-Host '== the gate (Q195 (e), TestbedLoad.ps1): looked at before any member is touched, the start decided under its claim =='
+    Write-Host '== the gate (TestbedLoad.ps1): looked at before any member is touched, the start decided under its claim =='
     $enterPoolVm = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Enter-PoolVm' }, $true))
     $body = ''
     if ($enterPoolVm.Count -eq 1) { $body = $enterPoolVm[0].Body.Extent.Text }
@@ -1421,7 +1421,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         Assert-SelfTestEqual 'and the same computer name' $BuildVmComputerName $buildVm.computerName
         Assert-SelfTestEqual 'and the same base checkpoint' $BaseCheckpointName $buildVm.runnerBaseCheckpoint
         Assert-SelfTestEqual 'and the base checkpoint is one of its checkpoints' $true (@($buildVm.checkpoints) -contains $BaseCheckpointName)
-        Assert-SelfTestEqual 'and the same time zone (Q126 (a))' $BuildVmTimeZone $buildVm.timeZone
+        Assert-SelfTestEqual 'and the same time zone' $BuildVmTimeZone $buildVm.timeZone
         Assert-SelfTestEqual 'and the same run directory' $GuestRunRoot $buildVm.guest.runRoot
         Assert-SelfTestEqual 'and the same offline feed' $GuestFeedRoot $buildVm.guest.offlineFeed
     }
@@ -1843,7 +1843,7 @@ $requestFilter = $Filter.Trim()
 $filterShown = 'Category!=Live'
 if ($requestFilter) { $filterShown = "Category!=Live&($requestFilter)" }
 if ($SkipSuite) { Say '  suite     skipped (-SkipSuite)' } else { Say "  suite     dotnet test --filter $filterShown" }
-if (-not $SkipSuite) { Say "  zone pass the tests that can read the machine's zone, again in $ZonePassTimeZone (Q144)" }
+if (-not $SkipSuite) { Say "  zone pass the tests that can read the machine's zone, again in $ZonePassTimeZone" }
 $SelfTestInclude = @(Split-CommaList $SelfTestInclude)
 if ($SkipSelfTests) { Say '  selftests skipped (-SkipSelfTests)' }
 elseif (@($SelfTestInclude).Count -gt 0) { Say "  selftests only $(@($SelfTestInclude) -join ', ')" }

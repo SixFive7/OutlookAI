@@ -196,9 +196,9 @@ function Resolve-ExchangeAccount {
 # Outlook on the web signs in the test account only: the one testbed.json records as the hub.
 function Get-OwaAccountProblem {
     param([string] $Account, $Resolved)
-    if ([string]::IsNullOrWhiteSpace($Account)) { return 'REFUSING: Outlook on the web needs -Account hub (or the test account''s address), and only the test account may be given (Q161 (c)).' }
+    if ([string]::IsNullOrWhiteSpace($Account)) { return 'REFUSING: Outlook on the web needs -Account hub (or the test account''s address), and only the test account may be given.' }
     if ($null -ne $Resolved -and $null -eq $Resolved.Problem -and ([string]$Resolved.Role) -ceq 'hub') { return $null }
-    return "REFUSING: Outlook on the web signs in the test account only (Q161 (c)); '$Account' is not the account testbed.json records as the hub."
+    return "REFUSING: Outlook on the web signs in the test account only; '$Account' is not the account testbed.json records as the hub."
 }
 
 # What a -Step Page status says: the page kind and its texts.
@@ -334,7 +334,7 @@ if ($SelfTest) {
     Assert-SelfTestEqual 'no accounts on record refuses' $true ((Resolve-ExchangeAccount 'first@example.invalid' @(Get-ExchangeAccounts $record $fakeAddressOf)).Problem -like 'REFUSING*')
     $realAccounts = @($real.exchangeVm.accounts)
     Assert-SelfTestEqual 'testbed.json records the bystander first and the hub' 'bystander|hub' (@($realAccounts | ForEach-Object { [string]$_.role }) -join '|')
-    Assert-SelfTestEqual 'and names each by a placeholder, never by an address (Q189 (b))' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@($realAccounts | ForEach-Object { [string]$_.address }) -join '|')
+    Assert-SelfTestEqual 'and names each by a placeholder, never by an address' 'bystander@exchange-vm.invalid|hub@exchange-vm.invalid' (@($realAccounts | ForEach-Object { [string]$_.address }) -join '|')
     Assert-SelfTestEqual 'each with a credential file -AddressOf will read' 2 @($realAccounts | Where-Object { [string]$_.credentialFile -cmatch '^exchange-credentials(-[A-Za-z0-9-]+)?\.json$' }).Count
     Assert-SelfTestEqual 'a page status is read' 'MFA' (Get-PageKind (ConvertFrom-StepStatus @('STATE DONE', 'AT x', 'PAGE MFA', 'window "x"', 'TEXT More information required')))
     Assert-SelfTestEqual 'an unread page' 'UNREAD' (Get-PageKind (ConvertFrom-StepStatus @('STATE TIMEOUT', 'AT x')))
@@ -613,7 +613,7 @@ try {
         exit $exit
     }
     if ($Mode -eq 'OwaSignIn') {
-        Say "step 0: Outlook on the web for $account in an InPrivate Edge window (Q161 (c))"
+        Say "step 0: Outlook on the web for $account in an InPrivate Edge window"
         $o = Invoke-GuestStep "-Step OpenBrowser -WaitSeconds 60"
         Say "  $($o.State) $($o.Detail -join ' | ')"
         if ($o.State -ne 'DONE') { exit 1 }
