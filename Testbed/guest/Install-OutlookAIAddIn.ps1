@@ -706,11 +706,6 @@ function Read-InstallRecord {
     return $r
 }
 
-function Test-TokenElevated {
-    $p = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
-    return [bool]$p.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
 # .Handle is read before the wait, because Start-Process -PassThru otherwise loses the exit code. No -Verb RunAs:
 # this session is elevated already, and that verb takes the foreground.
 function Invoke-Installer {
@@ -744,7 +739,7 @@ Do not 'fix' this by widening either default. The defaults are the guard.
 
 function Assert-PhaseElevation {
     param([string] $ForPhase)
-    $refusal = Get-ElevationRefusal -Phase $ForPhase -Elevated (Test-TokenElevated)
+    $refusal = Get-ElevationRefusal -Phase $ForPhase -Elevated (Test-IsElevated)
     if ($refusal) { throw $refusal }
 }
 
