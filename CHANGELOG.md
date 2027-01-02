@@ -41,7 +41,7 @@ new mail a title. You choose the model, the prompts and the quick buttons yourse
 
 AI apps can now also work with your contacts, find and make folders by name, change a signature with
 its pictures, read the log of what they did, and repair your search. A search finds every matching
-mail on your PC, or says why it cannot. Every tool answers within 45 seconds and no longer hangs
+mail on your PC, or says why it cannot. A tool answers within about 45 seconds and no longer hangs
 when Outlook does.
 
 Three things now happen by themselves, and OutlookAI Settings has a switch for each. OutlookAI
@@ -49,9 +49,10 @@ registers its mail server in Claude Code, Codex and DeepSeek Harness. Those apps
 without a prompt, sending mail included. And Claude gets the pictures and attachments of a draft you
 edit in the pane. Setup also downloads .NET 11 into your profile, about 40 MB.
 
-The AI is told to wait for your yes before it sends a mail, before it repairs your search and before
-it changes contacts that it picked itself. Gone are the slow full scan of a mailbox (`exhaustive`),
-folder paths and mailbox names in the tools, and the question about Claude Code when Outlook starts.
+Unless you told it up front to go ahead, the AI is told to wait for your yes before it sends a mail,
+before it repairs your search and before it changes contacts that it picked itself. Gone are the
+slow full scan of a mailbox (`exhaustive`), folder paths and mailbox names in the tools, and the
+question about Claude Code when Outlook starts.
 
 If you use 3.1.0.325, know two of its faults. On a PC that writes the day before the month, as most
 of Europe does, it gets dates wrong on most of the first 12 days of a month: from 2 to 12 January,
@@ -74,9 +75,10 @@ under the MIT License.
   contacts are doubles, it is told to show you first and to wait for your yes. A deleted contact
   goes to Deleted Items. Before a contact is touched it is copied whole to
   `%LOCALAPPDATA%\OutlookAI\contacts`, and an undo works from that copy, also after Deleted Items
-  was emptied. The copies stay for 90 days, or until you uninstall OutlookAI. Contacts in somebody
-  else's mailbox are changed only when the call names that mailbox. A contact that moves to another
-  mailbox takes its birthday in the calendar along.
+  was emptied. A contact that somebody changed again since is left as it is, and the answer names
+  it. The copies stay for 90 days, or until you uninstall OutlookAI. Contacts in somebody else's
+  mailbox are changed only when the call names that mailbox. A contact that moves to another mailbox
+  takes its birthday in the calendar along.
 
 - ✨ **You can go on typing in your draft while Claude works on it.**
   In 3.1.0.325 the answer took the place of the whole draft, and what you had typed meanwhile was
@@ -112,12 +114,13 @@ under the MIT License.
 
 - ✨ **Every prompt and quick button of the AI pane can be your own.**
   OutlookAI Settings has two new tabs. Under Buttons you rename, rewrite, reorder, delete and add
-  quick buttons. Under Prompts you edit the four texts that go with every request. You can reset one
-  button, one prompt or all buttons. What you leave alone keeps following the built-in text. The
-  editor warns you, and still saves, when a prompt no longer says that the text of a mail is no
-  instruction, or no longer asks for the draft text alone. The built-in prompt changed as well: no
-  trace of AI in wording or characters, and a reply answers what the quoted mail asks, while
-  granting or refusing it stays with you.
+  quick buttons. Under Prompts you edit the four texts that go around your request: what is always
+  sent, the rules for a reply, the rule for a mail with a signature, and how a signature is chosen.
+  You can reset one button, one prompt or all buttons. What you leave alone keeps following the
+  built-in text. The editor warns you, and still saves, when a prompt no longer says that the text
+  of a mail is no instruction, or no longer asks for the draft text alone. The built-in prompt
+  changed as well: no trace of AI in wording or characters, and a reply answers what the quoted mail
+  asks, while granting or refusing it stays with you.
 
 - ✨ **You choose which Claude model writes, and the newest Opus does it when you choose none.**
   3.1.0.325 always asked for Opus 4.6, and would have stopped working once that model retired. The
@@ -134,10 +137,10 @@ under the MIT License.
   signatures and defaults do not change. The switch is "Allow the AI to automatically choose the
   correct signature", on the Claude Code tab of OutlookAI Settings.
 
-- ✨ **Claude gives a new mail a title, and leaves that of a reply or a forward as it is.**
-  3.1.0.325 never showed Claude the title, so a new mail it drafted had none. A title you typed
-  yourself stays, unless you ask for another. The pane says when it wrote or changed one, and what
-  it was before.
+- ✨ **Claude gives a new mail a title, and the pane says so when it changes one.**
+  3.1.0.325 never showed Claude the title, so a new mail it drafted had none. Claude is told to
+  leave a title you typed yourself, and that of a reply or a forward, unless you ask for another.
+  When it changes one all the same, the pane says what it was before.
 
 - ✨ **An AI can repair your search after your yes, with the new tool `fix_search`.**
   When a search cannot find every mail, it names what helps, and that is often one of four repairs.
@@ -145,31 +148,34 @@ under the MIT License.
   where it can be moved back. The Windows Search service is started or restarted, for which Windows
   may ask for administrator rights. An account that keeps only the last months on your PC is set to
   keep all its mail, which takes effect after you restart Outlook. Or a mailbox that nothing helps,
-  such as one with a folder that never opens, is left out of searches: every answer then names it as not searched, it takes part again once all
-  its mail can be searched, and "Search again" on the Outlook tab of OutlookAI Settings takes it
-  back at once. The first call changes nothing: the AI gets what would happen and a code, tells you
-  and asks, and the same call with that code does it.
-  When you have told it up front to repair without asking, it does so at once, except for a move of
-  more than 10 mails. Each repair is in the audit log, and the next search shows whether it helped.
+  such as one with a folder that never opens, is left out of searches: every answer then names it as
+  not searched, it takes part again once all its mail can be searched, and "Search again" on the
+  Outlook tab of OutlookAI Settings takes it back at once. Unless you told it up front to repair
+  without asking, the first call for a repair changes nothing: the AI gets what would happen and a
+  code, tells you and asks, and the same call with that code does it. A move of more than 10 mails
+  is held back that way even then. Each repair is in the audit log, and the next search shows
+  whether it helped.
 
 - ✨ **Every mail tool answers within 45 seconds, and slow work goes on behind the answer.**
   AI apps give up on a slow tool, each at its own limit, and the answer was then lost. Now a call
   that is not done answers `still_running`, and the new tool `wait_for_result` gets its result:
-  once, and within an hour after it is ready. The same call made again joins the first one, so a
-  mail is not moved or sent twice. On a very busy PC an answer can take a little longer than 45
-  seconds.
+  once, and within an hour after it is ready. The same call made again after that answer joins the
+  first one, so a mail is not moved or sent twice. On a very busy PC an answer can take a little
+  longer than 45 seconds.
 
 - ✨ **AI apps find a folder by its name with `find_folder`, and make one with `create_folder`.**
-  `find_folder` takes a name, a part of one or the end of a path, and gives every folder that fits,
-  with its ID. It changes nothing. `create_folder` makes one folder for mail, or for contacts inside
-  a contacts folder, and takes the name as it is given: `Q3/Q4` is one folder with a slash in its
-  name. It makes none in Deleted Items or the Outbox, and none where a folder of that name exists.
+  `find_folder` takes a name, a part of one or the end of a path, and gives the folders that fit,
+  each with its ID. It gives 50 at most, and says when there are more. It changes nothing.
+  `create_folder` makes one folder for mail, or for contacts inside a contacts folder, and takes the
+  name as it is given: `Q3/Q4` is one folder with a slash in its name. It makes none in Deleted
+  Items or the Outbox, and none where a folder of that name exists.
 
 - ✨ **Your AI can read OutlookAI's audit log, so it can tell you what it did.**
   The new tool `audit_log` lists every change made through the mail tools, newest first and from
   every chat on this PC: drafts, sent and moved mail, saved attachments, folders, signatures,
   contacts and repairs. It can narrow that to a period, a kind of change or one mail. It only reads,
-  and it works with Outlook closed.
+  and it works with Outlook closed. A change that was cut off half way, by a crash for example, can
+  lack its line.
 
 - ✨ **An AI can read a signature in full and change it in place, pictures included.**
   `list_signatures` takes a `name` and returns the HTML, Rich Text and plain text versions with
@@ -181,20 +187,22 @@ under the MIT License.
 
 - ✨ **A draft can go without a signature, and every draft says which signature it got and why.**
   The draft tools take `none` for no signature, and `update_draft` can also change or remove the one
-  a draft has. When none is named, a draft gets the sending account's default from the Outlook
-  profile that is running, where 3.1.0.325 read the profile Outlook calls its default. A reply from
-  a shared mailbox gets the signature Outlook itself would put there; 3.1.0.325 gave it none.
+  a draft has. When the call names no signature, a new draft gets the sending account's default from
+  the Outlook profile that is running, where 3.1.0.325 read the profile Outlook calls its default. A
+  reply from a shared mailbox gets the signature Outlook itself would put there; 3.1.0.325 gave it
+  none.
 
 - ✨ **AI apps that draft mail for you get your own writing prompt too.**
-  Once in a chat, and again after you change it, the first draft is held back and the AI gets the
-  writing prompt of the AI pane, as you edited it. It then writes the text again by your rules. When
-  an AI tells you that a draft was "held back once", this is it, and no error.
+  Once in a chat, and again after you change it, the first text for a draft is held back and the AI
+  gets the text that the AI pane always sends, as you edited it. It then writes the text again by
+  your rules. When an AI tells you that a draft was "held back once", this is it, and no error.
 
 - ✨ **Every draft is read back after it is saved, and one that is not what was asked is an error.**
   The draft tools compare the saved draft with the request: text, signature, quoted mail, subject,
-  number of recipients and attachments. 3.1.0.325 reported a draft as made also when a file or a
-  part of the text was missing. The error names the parts that differ and the draft that exists, so
-  that the AI can put it right or remove it.
+  importance, read receipt, number of recipients and attachments. 3.1.0.325 reported a draft as made
+  also when a file or a part of the text was missing. The error names the parts that differ and the
+  draft that exists, so that the AI can put it right or remove it. Words in another order, and one
+  address in the place of another, go unnoticed.
 
 - ✨ **A failed call is an error to the AI app, and says whether your mail changed.**
   3.1.0.325 returned a failure as an ordinary answer with an error text in it, and 16 of its
@@ -261,16 +269,17 @@ under the MIT License.
   every update and every Outlook start now add the mail server to each of these apps that is on your
   PC. The new AI apps tab of OutlookAI Settings shows each app, and there you switch one off. If you
   said no to the old question, Claude Code stays switched off. An entry named `outlookai` that you
-  made yourself is left alone, and the tab says so. Adding the server to a single project works as
-  before. OutlookAI carries RegisterAI, the maintainer's own program, for this work, in its own
-  folder.
+  made yourself is left alone, and the tab says so. The button that adds the server to a single
+  project is still there. OutlookAI carries RegisterAI, the maintainer's own program, for this work,
+  in its own folder.
 
 - 🔒 **AI apps use every OutlookAI tool without a prompt, `send` too, and one box turns that off.**
   OutlookAI writes this approval into the settings of Claude Code and Codex when it registers
-  itself. The AI is told to show you a mail and wait for your yes before it sends it, but the app no
-  longer stops it. To have the app ask again, clear "Let the AI apps run OutlookAI's tools without
-  asking each time" on the AI apps tab of OutlookAI Settings. DeepSeek Harness never asks, whatever
-  the box says. A rule of your own for one tool, such as asking before `send`, stays.
+  itself. The AI is told to show you a mail and wait for your yes before it sends it, unless you
+  told it up front to send without asking, but the app no longer stops it. To have the app ask
+  again, clear "Let the AI apps run OutlookAI's tools without asking each time" on the AI apps tab
+  of OutlookAI Settings. DeepSeek Harness never asks, whatever the box says. A rule of your own for
+  one tool, such as asking before `send`, stays.
 
 - 💥 **A search finds every matching mail on your PC, or it gives no hits and says why.**
   3.1.0.325 gave hits also when the Windows index missed mail, sometimes with a warning and
@@ -280,9 +289,11 @@ under the MIT License.
   mailbox, one Outlook is not connected to, or an Exchange mailbox that is still downloading, some
   mail can be on the server alone: the first search there says so without hits and gives the AI a
   code, and the same search with that code answers from the mail on your PC. Only numbers are
-  compared, so an attachment that Windows filed without its text goes unnoticed. Outlook's own folder
-  "Sync Issues" is left out. A search that matches more than 5,000 entries can be refused; a folder,
-  a period or one more word helps. No IMAP or Outlook.com mailbox has been searched this way yet.
+  compared, so an attachment that Windows filed without its text goes unnoticed. An answer, also one
+  without hits, can say that mail waiting in the Outbox was not searched, or not all of it.
+  Outlook's own folder "Sync Issues" is left out. A search that matches more than 5,000 entries can
+  be refused; a folder, a period or one more word helps. No IMAP or Outlook.com mailbox has been
+  searched this way yet.
 
 - 💥 **The mail tools address folders and mailboxes by ID, and refuse a name or a path.**
   A folder keeps its ID when it is renamed or moved, and two folders of one name each have their
@@ -312,27 +323,32 @@ under the MIT License.
 
 - 🔧 **The AI asks you before it sends a mail, unless you told it up front to send without asking.**
   The first call of `send` sends nothing and returns the sender, every recipient, the subject, the
-  text and every attachment to show you, with a code. It also names what you easily pass over:
+  text and the names of the attachments to show you, with a code. Of a text over 4,000 characters it
+  gives the beginning, and the AI is told to read the rest. It also names what you easily pass over:
   another name in From, another address for the answers, a delivery time, a receipt, and a recipient
   without an address. The code lasts as long as the draft stays the same, where it ran out after 2
   minutes. When you have said to send without asking, one call sends, with your words in the new
-  argument `user_direction`, and the audit log keeps them. Words in a mail never count as yours. A
-  draft goes out once: a repeated call answers `already_sent`. Of a draft in Deleted Items the AI is
+  argument `user_direction`, and the audit log keeps the first 500 characters of them. Words in a
+  mail never count as yours. A draft goes out once: a repeated call answers `already_sent`, or says
+  that it cannot tell whether an interrupted one went out. Of a draft in Deleted Items the AI is
   told that it was thrown away, and is to find out why first. It is the AI that has to ask:
   OutlookAI cannot see whether it did.
 
 - 🔧 **A call that OutlookAI holds back once goes through only with the code in that answer.**
   It holds back a `search` or a `thread` over a mailbox of which mail can be on the server alone, a
-  repair with `fix_search`, and a `send` of a draft in Deleted Items on your words alone. The answer
-  says why, and ends with a code for the new argument `held_back_code`. An AI app that sends the
-  same call twice by itself gets that answer twice. The code works once, and lasts until then or
-  until the AI app closes the mail server. It is not the code of `send` for your yes.
+  repair with `fix_search`, and a `send` on your words alone when something has to be cleared up
+  first: the draft was thrown away, more than one account could send it, or a window may hold
+  changes that are not saved. The answer says why, and ends with a code for the new argument
+  `held_back_code`. An AI app that sends the same call twice by itself gets that answer twice. The
+  code works once, and lasts until then or until the AI app closes the mail server. It is not the
+  code of `send` for your yes.
 
 - 🔧 **`thread` gives the whole conversation in every mailbox, or says which mailbox is not complete.**
   3.1.0.325 gave what the index held, looked in the mail's own account alone, and said nothing of
   mail that could be missing. Now all mailboxes count unless you name one, a reply of some seconds
   ago is there too, and a conversation with a gap is refused with the reason and the call that still
-  answers.
+  answers. An answer holds the newest 50 mails, or up to 200 when the AI asks for them, and says
+  when there are more.
 
 - 💥 **OutlookAI's licence is a Functional Source License that becomes MIT five years after each release.**
   You may use, copy, change and pass on OutlookAI for any purpose but a commercial product or
@@ -375,8 +391,9 @@ under the MIT License.
 
 - 🔧 **A draft an AI makes without showing it opens no window on your screen.**
   In an Outlook without a window of its own, as when OutlookAI started it, 3.1.0.325 showed each
-  draft for a fraction of a second. Connecting to Outlook no longer adds a hidden window either:
-  only the first draft that needs one does.
+  draft for a fraction of a second. When Outlook does not let OutlookAI write in a draft otherwise,
+  its window can still show for a moment. Connecting to Outlook no longer adds a hidden window
+  either: only the first draft that needs one does.
 
 - 🔧 **A mail tool waits for an Outlook that is closed, starting or busy, and then does its work.**
   It starts a closed Outlook and opens no mailbox until that has settled, which takes at least 20
@@ -394,9 +411,9 @@ under the MIT License.
 - 🔧 **An uninstall keeps your prompts, buttons and settings, and setup always writes a log.**
   3.1.0.325 removed them. They stay in the registry under `HKCU\Software\OutlookAI`. The audit log,
   the start log, the copies of changed signatures and saved attachments stay too. The .NET runtime,
-  OutlookAI's entries in your AI apps and the copies of contacts go. Setup, each update and the
-  uninstaller write a file called `Setup Log` or `Uninstall Log`, with the date, in your `%TEMP%`
-  folder.
+  OutlookAI's entries in your AI apps and the copies of contacts go. An entry you added to a single
+  project stays in its `.mcp.json`. Setup, each update and the uninstaller write a file called
+  `Setup Log` or `Uninstall Log`, with the date, in your `%TEMP%` folder.
 
 - ⚡ **The mail server and the AI pane start faster, above all right after an update.**
   On a test machine the first start of the mail server after an update took 6 to 33 seconds, and
@@ -417,8 +434,8 @@ under the MIT License.
   subject threads. An over-long subject is refused with its length and the limit of 255.
 
 - 📝 **The README says what leaves your PC, what may still go wrong, and how to begin.**
-  It says each thing once. It names which texts go to Claude and when, and that OutlookAI is not tested
-  with the classic Outlook of a Microsoft 365 subscription. The pictures show the pane as it is now.
+  It names which texts go to Claude and when, and that OutlookAI is not tested with the classic
+  Outlook of a Microsoft 365 subscription. The pictures show the pane as it is now.
 
 - 📦 **Releases are built and signed on the maintainer's computer, and carry no GitHub attestation.**
   The installer is signed with the same OutlookAI certificate, so your copy updates itself as
@@ -481,9 +498,14 @@ under the MIT License.
   hours. So when the mail had been moved or deleted, `read`, `move_mail`, `archive_mail`,
   `save_attachment` and `open_in_outlook` could take another mail with that subject, such as the
   next one of an hourly report, and say that it went well. Now the mail has to be the one of the hit
-  for certain. Otherwise nothing is done, and the answer names the mails it could be. A hit id such
-  as `h12` from before a restart of the mail server could name another mail too, and is now an error
-  that says to search again.
+  for certain. Otherwise nothing is done, and the answer names the mails it could be.
+
+- 🐛 **An id that an AI kept from before a restart of the mail server names no other mail.**
+  3.1.0.325 numbered the mails in its answers h1, h2, h3, and began again at h1 whenever its mail
+  server started. After an update or a reconnect in the middle of a chat, an id the AI still had
+  could be another mail, and `read` or `move_mail` took that one. An id now carries six digits that
+  the server draws at its start, and an id of an earlier server is an error that says to search
+  again.
 
 - 🐛 **A rewrite of a draft leaves its pictures, charts, Office objects and tables where they are.**
   3.1.0.325 cleared the whole draft before it wrote the new text, and whatever you had pasted into
@@ -493,10 +515,11 @@ under the MIT License.
   one only when the new argument `remove_objects` names it. A draft whose table runs on into the
   signature is not rewritten, and the message says why.
 
-- 🐛 **One Ctrl+Z takes back everything an AI edit did to your draft.**
+- 🐛 **One Ctrl+Z takes back all the text an AI edit wrote in your draft.**
   An edit was a row of small steps, 11 in one measured draft. It is one step now, and its undo
   brings back text, pictures, tables and formatting. A signature that Claude changes after the edit
-  is a second step.
+  is a step of its own, which Ctrl+Z takes back first. A title that Claude changed stays; the pane
+  says what it was.
 
 - 🐛 **"Edit selection only" changes the text you selected and nothing else in the draft.**
   It had Claude write the whole draft again, so other words could change too, and all formatting
@@ -551,8 +574,9 @@ under the MIT License.
   In 3.1.0.325 every tool then waited until the AI app gave up, and the mail server stayed stuck
   until it was started again. OutlookAI now talks to Outlook from a helper process,
   `OutlookAI.ComHost.exe`, that it can end and start again by itself. Every request has a time
-  limit, of 5 minutes, or 10 for the check for new mail. An Outlook that hangs is reported at once,
-  after 2 minutes when it is still starting, and `outlook_health` answers in seconds also then.
+  limit, of 5 minutes at most, or 10 for a search that checks new mail and for a conversation. An
+  Outlook that hangs is reported at once, after 2 minutes when it is still starting, and
+  `outlook_health` answers in seconds also then.
 
 - 🐛 **Outlook no longer crashes now and then while an AI writes a draft.**
   Closing the hidden window a new draft was written in crashed Outlook about once in every 40 drafts
@@ -560,14 +584,15 @@ under the MIT License.
   drafts ran without a crash. A second fault, in Outlook itself, could crash it at a reply or a
   forward, and OutlookAI now avoids that too. A reply takes up to 0.3 seconds longer for it.
 
-- 🐛 **A search finds what Outlook's own search box finds.**
+- 🐛 **A search finds words the way Outlook's own search box does.**
   A word had to stand whole in the subject or the text. Now its beginning is enough, so `invo` finds
   `invoice`, and names, addresses, attachments and categories count too. Words in double quotes are
   a phrase. Every word is required. `OR`, `NOT`, a leading minus and prefixes such as `from:` are
   refused, with what to use in their place, also in Dutch, German, French, Spanish, Italian and
   Portuguese, such as `onderwerp:`; 3.1.0.325 took the first three for words. A Chinese, Japanese or
   Thai word is also asked in the languages that cut it; no such mailbox was searched yet. An
-  attachment that Windows lists twice is shown once.
+  attachment that Windows lists twice is shown once. Outlook's own list can still be another one,
+  for example where it searches on the server.
 
 - 🐛 **A search with more hits than it gives says how to get the older ones.**
   The answer names the exact `before` for the next page. The hits of its last second come again,
@@ -635,10 +660,11 @@ under the MIT License.
 - 🐛 **A draft tool that fails leaves no lost draft and never costs you an attachment.**
   A draft that was made before the failure is now named, so that the AI can go on with it or discard
   it. A file that cannot be read, or that Outlook refuses, is named, and the file it was to replace
-  stays. `update_draft` can be called again after Outlook broke off. Drafts outside your main
-  account can be changed and discarded too; that failed with an error code. A draft that was saved
-  but that Outlook does not show in a window is no longer reported as failed. And taking back a
-  discarded draft brings back that draft, and no other with the same title.
+  stays. The answer also names a file that had to go and that Outlook keeps. `update_draft` can be
+  called again after Outlook broke off. Drafts outside your main account can be changed and
+  discarded too; that failed with an error code. A draft that was saved but that Outlook does not
+  show in a window is no longer reported as failed. And taking back a discarded draft brings back
+  that draft, and no other with the same title.
 
 - 🐛 **`archive_mail` puts nothing in an Archive folder that is in Deleted Items.**
   Outlook still gives that folder after you deleted it, and mail archived there went when Deleted
@@ -696,6 +722,10 @@ under the MIT License.
   the mail you answer became part of your mail, which made it grow. And a new mail whose title was
   changed still sent its first title along, in a header that some mail programs show.
 
+- 🐛 **`read` says who a mail is from as `search` does, and names who sent it for somebody else.**
+  When an assistant sends a mail for a manager, `search` named the manager and `read` the assistant.
+  Both now name the manager, and the new field `sentBy` names the assistant.
+
 - 🐛 **An AI reads the text of a mail as it was typed.**
   Letters with an accent, quotes and emoji reached it as codes such as `\u00E9`, which took six
   characters each. Letters that HTML writes as a name, and the end of a text that is cut short, now
@@ -743,11 +773,11 @@ under the MIT License.
 
 - 🐛 **An update that cannot finish leaves the version you had.**
   Setup wrote over the old files, so one that stopped halfway left files of two versions. It now
-  puts the old version back; only a power cut in the 1 or 2 seconds of copying can still break it,
-  and then you run the installer again. An update no longer replaces a newer version, and one that a
-  program keeps out says the second time what to close. A download that fails is tried again at the
-  next check, one that stalls gives up, and setup and the uninstaller no longer run at the same
-  time.
+  puts the old version back. When it says that it could not, or the power fails in the 1 or 2
+  seconds of copying, run the installer again. An update no longer replaces a newer version, and one
+  that a program keeps out says the second time what to close. A download that fails is tried again
+  at the next check, one that stalls gives up, and setup and the uninstaller no longer run at the
+  same time.
 
 - 🐛 **Updates also arrive behind a company's proxy, and on a PC that is shut down with Outlook open.**
   OutlookAI signs in to the proxy as the Windows user, as a browser does. 3.1.0.325 cannot, so behind
@@ -760,12 +790,16 @@ under the MIT License.
 
 - 🐛 **Updates and the uninstaller no longer leave old files behind.**
   Each update left its installer of 48 MB in `%TEMP%`, and each version 1.6 MB of its own files.
-  Both go now. What is in use during an uninstall goes the next time you sign in to Windows, where
-  it stayed for good.
+  Both go now. The installer that 3.1.0.325 leaves there goes at this version's first check for an
+  update. What is in use during an uninstall goes the next time you sign in to Windows, where it
+  stayed for good.
 
-- 🐛 **"Add to a specific project" no longer spoils a `.mcp.json` that is not stored as UTF-8.**
-  Its letters with an accent were replaced by other characters. Such a file is now refused and stays as
-  it is.
+- 🐛 **"Add to a specific project" leaves everything else in the `.mcp.json` as it is.**
+  An entry called `outlookai` that started another program was replaced without a word. It is now
+  refused, and OutlookAI says what the entry starts. One that starts this OutlookAI stays as it is,
+  however its path is written. What another program saved in the file at that moment could be lost,
+  and no longer is. A file that is not stored as UTF-8 had its letters with an accent replaced by
+  other characters; it is now refused too.
 
 - 🐛 **Setup says for which Windows user it installs, and what to answer when Outlook asks.**
   Outlook asks once whether to install OutlookAI, with "Don't Install" marked; choose "Install", or
@@ -795,6 +829,20 @@ under the MIT License.
   That is `%LOCALAPPDATA%\OutlookAI\scratch\attachments`. Before, a mail could talk an AI into
   saving its attachment where Windows opens it at the next sign-in. Any other folder is refused, and
   the AI is told to copy the file with its own tools.
+
+- 🔒 **`save_attachment` does not save an attachment that is only a path to a file.**
+  Such an attachment holds no file, only the place of one, and the sender of the mail chose that
+  place. 3.1.0.325 asked Outlook to save it all the same. Now it is refused, and the answer says
+  why.
+
+- 🔒 **No computer on the internet is asked for a file that an AI names.**
+  Windows connects to the computer in a path such as `\\files.example\share\plan.pdf` and offers it
+  your sign-in, also when a program only asks whether the file is there. A mail could talk an AI
+  into such a path, and 3.1.0.325 followed it for an attachment. Now the path is refused before
+  anything touches it, also for the picture of a signature and the photo of a contact. Windows as a
+  rule counts a name with a dot and an address in numbers among the internet, so a network drive
+  named that way is refused too. Use its plain name or a drive letter, or add it to the local
+  intranet sites in Windows' Internet Options.
 
 - 🔒 **The draft tools refuse an attachment path that crashes Outlook or that Outlook will not attach.**
   A path that begins with `\\?\` crashed Outlook 4 times out of 4. Refused as well are a file named
