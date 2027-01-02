@@ -298,7 +298,7 @@ The prompts are for the pane. The text that is always sent goes to AI apps too: 
 
 ## Updates
 
-OutlookAI updates itself. It looks for a new version every 10 minutes while Outlook is open, downloads it, checks its signature, and installs it after you have closed Outlook. It asks nothing, shows a small progress window and keeps all your settings. The pane and the mail server are always updated together.
+OutlookAI updates itself. It looks for a new version every hour while Outlook is open, downloads it, checks its signature, and installs it after you have closed Outlook. It asks nothing, shows a small progress window and keeps all your settings. The pane and the mail server are always updated together.
 
 - **Close Outlook before you shut Windows down.** When Windows closes Outlook at a shutdown, the update is not installed.
 - **Where you see it:** the line at the bottom of the pane and the **Updates** tab say "checked 4m ago", "downloading ..." or "close Outlook to install ...". **Check for updates** looks at once.

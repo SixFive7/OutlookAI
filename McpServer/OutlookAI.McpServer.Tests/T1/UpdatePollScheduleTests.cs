@@ -8,9 +8,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// When the add-in looks for an update: how long it waits before the first check, and how the time between two checks
-/// grows while they fail. Without that growth a PC that is offline would ask GitHub 144 times a day. A wrong number
-/// here shows nowhere on a PC where the checks succeed.
+/// How long the updater waits before its first check and between two. A curve that is one doubling too flat still looks like one,
+/// and no PC that is online shows it, so the numbers are written out here.
 /// </summary>
 public sealed class UpdatePollScheduleTests
 {
@@ -28,51 +27,34 @@ public sealed class UpdatePollScheduleTests
             "the settle delay is a pause before the first check, not a second poll interval.");
     }
 
-    /// <summary>What the tooltip, the README and <c>PollIntervalDescription</c> say.</summary>
+    /// <summary>
+    /// The tooltip of the version line and the README say "every hour". GitHub answers 60 requests an hour for all the PCs of an office
+    /// together, so ten PCs that asked every ten minutes took them all.
+    /// </summary>
     [Fact]
-    public void SuccessPollsAtTheBaseInterval()
+    public void AfterACheckThatSucceededTheNextComesInAnHour()
     {
-        Assert.Equal(TimeSpan.FromMinutes(10), UpdatePollSchedule.BaseInterval);
-        Assert.Equal(UpdatePollSchedule.BaseInterval, UpdatePollSchedule.DelayAfter(0));
+        Assert.Equal(TimeSpan.FromHours(1), UpdatePollSchedule.DelayAfter(0));
+        Assert.Equal("hour", UpdatePollSchedule.BaseIntervalText);
+        Assert.Contains("looks for a new version every hour while Outlook is open", File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "README.md")), StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// A change of Wi-Fi, a VPN that reconnects or one error of GitHub's must not make an update come later.
+    /// The minutes are written out and not computed from the constants, because a test that computes them as the code does cannot fail.
+    /// The first two are short: a change of Wi-Fi, a VPN that reconnects or one error of GitHub's must not make an update come later.
     /// </summary>
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void FailuresBelowTheThresholdDoNotSlowThePollDown(int failures)
-    {
-        Assert.Equal(UpdatePollSchedule.BaseInterval, UpdatePollSchedule.DelayAfter(failures));
-    }
-
-    /// <summary>
-    /// The minutes are written out and not computed from the constants, because a test that computes them as the code
-    /// does cannot fail. In all a PC that cannot reach GitHub waits 10, 10, 20, 40 and 80 minutes, and two hours each
-    /// time after that.
-    /// </summary>
-    [Theory]
+    [InlineData(1, 10)]
+    [InlineData(2, 10)]
     [InlineData(3, 20)]
     [InlineData(4, 40)]
     [InlineData(5, 80)]
     [InlineData(6, 120)]
     [InlineData(7, 120)]
     [InlineData(50, 120)]
-    public void BackoffDoublesThenStopsAtTheCeiling(int failures, int expectedMinutes)
+    public void AfterFailuresTheTimeDoubles_AndStopsAtTwoHours(int failures, int expectedMinutes)
     {
         Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), UpdatePollSchedule.DelayAfter(failures));
-    }
-
-    /// <summary>The third failure in a row, asked from both sides.</summary>
-    [Fact]
-    public void BackoffStartsAtTheThirdConsecutiveFailure()
-    {
-        Assert.Equal(3, UpdatePollSchedule.FailuresBeforeBackoff);
-        Assert.Equal(UpdatePollSchedule.BaseInterval,
-            UpdatePollSchedule.DelayAfter(UpdatePollSchedule.FailuresBeforeBackoff - 1));
-        Assert.True(UpdatePollSchedule.DelayAfter(UpdatePollSchedule.FailuresBeforeBackoff)
-            > UpdatePollSchedule.BaseInterval);
     }
 
     /// <summary>
@@ -83,7 +65,7 @@ public sealed class UpdatePollScheduleTests
     public void TheCurveIsMonotonicAndBounded()
     {
         var previous = TimeSpan.Zero;
-        for (int failures = 0; failures <= 200; failures++)
+        for (int failures = 1; failures <= 200; failures++)
         {
             var delay = UpdatePollSchedule.DelayAfter(failures);
             Assert.True(delay >= previous, $"delay went backwards at {failures} failures.");

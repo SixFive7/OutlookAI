@@ -18,8 +18,6 @@ namespace OutlookAI.Services
     /// </summary>
     internal static class UpdateService
     {
-        private static readonly TimeSpan PollInterval = UpdatePollSchedule.BaseInterval;
-
         private const string StatusDeveloperBuild = "developer build";
         private const string StatusChecking = "checking…";
 
@@ -53,9 +51,9 @@ namespace OutlookAI.Services
         private static int _checking;
 
         /// <summary>
-        /// How many checks in a row did not reach GitHub, which is what the poll slows down for (<see cref="UpdatePollSchedule"/>). A
-        /// release without an installer, or with one that is refused, does not count: GitHub answered, and the next release puts it
-        /// right.
+        /// How many checks in a row have to be made again soon (<see cref="UpdateCheck.RunAsync"/>), which is what the time to the next
+        /// one follows from (<see cref="UpdatePollSchedule"/>). A release without an installer, or with one that is refused, does not
+        /// count: asking again changes nothing, and the next release puts it right.
         /// </summary>
         private static int _consecutiveFailures;
 
@@ -124,23 +122,14 @@ namespace OutlookAI.Services
                 RaiseStateChanged();
         }
 
-        /// <summary>How often OutlookAI looks for an update, for every sentence that says so.</summary>
+        /// <summary>How often OutlookAI looks for an update, for every sentence that says so, after "every".</summary>
         public static string PollIntervalDescription
         {
-            get { return DescribeInterval(PollInterval); }
+            get { return UpdatePollSchedule.BaseIntervalText; }
         }
 
         /// <summary>How often an indicator reads <see cref="VersionLine"/> again only because time goes by. That line counts in minutes.</summary>
         public const int VersionLineTickMs = 30000;
-
-        private static string DescribeInterval(TimeSpan span)
-        {
-            int minutes = (int)Math.Round(span.TotalMinutes);
-            if (minutes >= 1)
-                return minutes == 1 ? "1 minute" : minutes + " minutes";
-            int seconds = (int)Math.Round(span.TotalSeconds);
-            return seconds == 1 ? "1 second" : seconds + " seconds";
-        }
 
         /// <summary>The line the pane and OutlookAI Settings both show: "v3.1.0.325 - checked 4m ago", or what the updater is busy with.</summary>
         public static string VersionLine()
@@ -191,7 +180,7 @@ namespace OutlookAI.Services
 
         /// <summary>
         /// Starts polling; the first check waits until Outlook has had time to start. The timer fires once, and every path out of
-        /// <see cref="RunCheckAsync"/> arms it again, because the interval grows while GitHub cannot be reached
+        /// <see cref="RunCheckAsync"/> arms it again, because the interval follows from what the check before brought
         /// (<see cref="UpdatePollSchedule.DelayAfter"/>). A path that does not would end the updater for the session, without a sign.
         /// </summary>
         public static void Start()
@@ -219,10 +208,10 @@ namespace OutlookAI.Services
             catch (ObjectDisposedException) { }
         }
 
-        /// <summary>Counts a check that did not reach GitHub, and arms the timer again.</summary>
-        private static void RecordCheckOutcome(bool reachedServer)
+        /// <summary>Counts a check that has to be made again soon, and arms the timer.</summary>
+        private static void RecordCheckOutcome(bool done)
         {
-            if (reachedServer)
+            if (done)
                 Interlocked.Exchange(ref _consecutiveFailures, 0);
             else
                 Interlocked.Increment(ref _consecutiveFailures);
@@ -305,17 +294,17 @@ namespace OutlookAI.Services
 
             return Task.Run(async () =>
             {
-                bool reachedServer = false;
+                bool done = false;
                 try
                 {
-                    reachedServer = await _check.RunAsync();
+                    done = await _check.RunAsync();
                 }
                 finally
                 {
                     // In the finally, so that nothing keeps the turn or leaves the timer unarmed: either would end the updater for
                     // the session.
                     ReleaseCheck();
-                    RecordCheckOutcome(reachedServer);
+                    RecordCheckOutcome(done);
                 }
             });
         }
