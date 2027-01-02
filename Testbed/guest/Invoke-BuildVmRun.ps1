@@ -762,7 +762,6 @@ $record = [ordered]@{
     suite         = $null
     zonePass      = $null
     selfTests     = @()
-    selfTestSkips = @()
     privateList   = $null
     missingPackages = @()
     notes         = @()

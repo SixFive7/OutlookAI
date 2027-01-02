@@ -569,7 +569,6 @@ function New-RunSummary {
         [string]   $Filter,         # '' when the suite was skipped
         [object]   $Trx,            # ConvertFrom-TrxText's result, or $null
         [object[]] $SelfTests,      # run.json's selfTests
-        [object[]] $SelfTestSkips,  # run.json's selfTestSkips
         [string]   $GuestVerdict,
         [string]   $HostError,
         [object[]] $BuildErrors,
@@ -617,7 +616,7 @@ function New-RunSummary {
         failed         = $failed
         skipped        = $skipped
         zonePass       = $zonePassSummary
-        selfTests      = [ordered]@{ run = $ran.Count; failed = $failures.Count; skippedByReason = @($SelfTestSkips | Where-Object { $null -ne $_ }).Count; failures = $failures }
+        selfTests      = [ordered]@{ run = $ran.Count; failed = $failures.Count; failures = $failures }
         guestVerdict   = $GuestVerdict
         hostError      = $HostError
         buildErrors    = @($BuildErrors | Where-Object { $null -ne $_ })
@@ -1472,8 +1471,7 @@ $zoneTrx = Read-TrxFile (Join-Path $vmDir 'trx\zone.trx') "the zone pass's TRX f
 $zonePassRequested = -not $SkipSuite
 $zonePass = $null
 $selfTests = @()
-$selfTestSkips = @()
-if ($null -ne $guestRecord) { $selfTests = @($guestRecord.selfTests); $selfTestSkips = @($guestRecord.selfTestSkips); $zonePass = $guestRecord.zonePass }
+if ($null -ne $guestRecord) { $selfTests = @($guestRecord.selfTests); $zonePass = $guestRecord.zonePass }
 $selfTestsFailed = @($selfTests | Where-Object { -not $_.passed }).Count
 $hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -TrxFaults $trxFaults
 # The verdict stands, and nothing below changes it. A run that passed drops its copies of what the commit can make
@@ -1514,7 +1512,7 @@ else { $lines.Add("suite      no TRX file - guest verdict '$guestVerdict'") }
 foreach ($l in @(Format-ZonePassLines -Requested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx)) { $lines.Add($l) }
 if ($SkipSelfTests) { $lines.Add('self-tests skipped') }
 elseif ($null -eq $guestRecord) { $lines.Add('self-tests not known - no run.json came back') }
-else { $lines.Add(("self-tests {0} run: {1} passed, {2} failed; {3} skipped by reason" -f $selfTests.Count, ($selfTests.Count - $selfTestsFailed), $selfTestsFailed, $selfTestSkips.Count)) }
+else { $lines.Add(("self-tests {0} run: {1} passed, {2} failed" -f $selfTests.Count, ($selfTests.Count - $selfTestsFailed), $selfTestsFailed)) }
 if ($personalData.Line) { $lines.Add($personalData.Line) }
 if ($null -ne $guestRecord -and $null -ne $guestRecord.machine) {
     $m = $guestRecord.machine
@@ -1558,11 +1556,6 @@ if ($selfTestsFailed -gt 0) {
     $lines.Add('FAILED SELF-TESTS')
     foreach ($s in @($selfTests | Where-Object { -not $_.passed })) { $lines.Add("  $($s.path) - exit $($s.exitCode)$(if ($s.timedOut) { ', timed out' }) - $($s.lastLine)"); $lines.Add("      log: vm\$($s.log.Replace('/', '\'))") }
 }
-if ($selfTestSkips.Count -gt 0) {
-    $lines.Add('')
-    $lines.Add('SELF-TESTS NOT RUN HERE, BY REASON')
-    foreach ($s in $selfTestSkips) { $lines.Add("  $($s.path) - $($s.reason)") }
-}
 if ($null -ne $guestRecord -and @($guestRecord.notes).Count -gt 0) {
     $lines.Add('')
     $lines.Add('NOTES FROM THE VM')
@@ -1575,7 +1568,7 @@ $lines.Add('           summary.txt and summary.json here; vm\run.log, the TRX fi
 Set-Content -LiteralPath (Join-Path $runDir 'summary.txt') -Value $lines -Encoding UTF8
 $summaryFilter = $filterShown
 if ($SkipSuite) { $summaryFilter = '' }
-$summary = New-RunSummary -RunId $runId -Verdict $hostVerdict -Revision ([ordered]@{ ref = $Ref; sha = $sha; subject = $subject; repo = $repo; uncommittedLeftOut = $dirtyCount }) -Filter $summaryFilter -Trx $trx -SelfTests $selfTests -SelfTestSkips $selfTestSkips -GuestVerdict $guestVerdict -HostError $infraError -BuildErrors $buildErrors -PackagesStaged $packagesStaged -Timings $timings -GuestPhases $guestPhases -Results $runDir -Vm $BuildVmName -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -PersonalData $personalData.State
+$summary = New-RunSummary -RunId $runId -Verdict $hostVerdict -Revision ([ordered]@{ ref = $Ref; sha = $sha; subject = $subject; repo = $repo; uncommittedLeftOut = $dirtyCount }) -Filter $summaryFilter -Trx $trx -SelfTests $selfTests -GuestVerdict $guestVerdict -HostError $infraError -BuildErrors $buildErrors -PackagesStaged $packagesStaged -Timings $timings -GuestPhases $guestPhases -Results $runDir -Vm $BuildVmName -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -PersonalData $personalData.State
 $summary['disk'] = New-RunCopyRecord $ownCopies $earlierCopies
 ($summary | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath (Join-Path $runDir 'summary.json') -Encoding UTF8
 Write-History ("end    $runId  $($hostVerdict.Verdict)  $(Format-Seconds $timings['total'])  $BuildVmName")
