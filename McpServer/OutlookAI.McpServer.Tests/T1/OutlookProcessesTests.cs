@@ -87,7 +87,8 @@ public sealed class OutlookProcessesTests
     {
         // The rule holds by construction: a lookup of OUTLOOK.EXE anywhere else would count another user's.
         // Process.GetProcessesByName stays allowed in the one generic helper, which health uses for the search
-        // indexer - a service, in session 0 for every user - and the image name itself only here.
+        // indexer - a service, in session 0 for every user - and in the add-in's updater, which looks for the mail
+        // server in its own session. The image name itself stands only here.
         Assembly[] server = { typeof(OutlookProcesses).Assembly, typeof(OutlookAI.Core.AddIn.ComObjects).Assembly, typeof(ComHostSupervisor).Assembly, typeof(OutlookTools).Assembly };
         List<string> listers = new();
         List<string> namers = new();
@@ -108,7 +109,7 @@ public sealed class OutlookProcessesTests
         }
 
         Assert.Equal(
-            new[] { typeof(OutlookProcesses).FullName + "." + nameof(OutlookProcesses.InThisSession), typeof(HealthReporting).FullName + "." + nameof(HealthReporting.TryProcessIds) }.OrderBy(n => n, StringComparer.Ordinal),
+            new[] { typeof(OutlookProcesses).FullName + "." + nameof(OutlookProcesses.InThisSession), typeof(HealthReporting).FullName + "." + nameof(HealthReporting.TryProcessIds), typeof(OutlookAI.Core.AddIn.UpdateCheck).FullName + ".IsRunning" }.OrderBy(n => n, StringComparer.Ordinal),
             listers.Distinct().OrderBy(n => n, StringComparer.Ordinal));
         Assert.Equal(new[] { typeof(OutlookProcesses).FullName }, namers.Distinct());
     }

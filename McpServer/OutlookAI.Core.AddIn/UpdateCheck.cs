@@ -349,12 +349,21 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>Whether a program of this name runs in this user's session. What another user of the PC runs does not count.</summary>
         private static bool IsRunning(string program)
         {
-            Process[] running = Process.GetProcessesByName(program);
-            foreach (Process process in running)
-                process.Dispose();
-            return running.Length > 0;
+            using (Process self = Process.GetCurrentProcess())
+            {
+                bool runs = false;
+                foreach (Process process in Process.GetProcessesByName(program))
+                {
+                    try { runs |= process.SessionId == self.SessionId; }
+                    catch (InvalidOperationException) { } // It ended meanwhile.
+                    process.Dispose();
+                }
+
+                return runs;
+            }
         }
 
         /// <summary>

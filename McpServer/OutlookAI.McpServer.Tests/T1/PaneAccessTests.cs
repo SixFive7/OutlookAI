@@ -138,7 +138,9 @@ public sealed class PaneAccessTests
     [Fact]
     public void ARequestEndsWithoutAWord_OnlyWhenItsMailIsGoneFromThePane()
     {
-        string[] cancels = Directory.GetFiles(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.Core.AddIn"), "*.cs").Select(File.ReadAllText)
+        // The updater's own time limits end no request.
+        string[] cancels = Directory.GetFiles(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "OutlookAI.Core.AddIn"), "*.cs")
+            .Where(file => Path.GetFileName(file) != "UpdateCheck.cs").Select(File.ReadAllText)
             .Append(SourceText.OfType("Services/ClaudeServices")).Append(SourceText.OfType(PaneType))
             .SelectMany(SourceText.Lines).ToArray();
         int[] thrown = Enumerable.Range(1, cancels.Length - 1).Where(i => cancels[i].Contains("throw new OperationCanceledException", StringComparison.Ordinal)).ToArray();
