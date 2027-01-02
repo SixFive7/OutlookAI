@@ -552,9 +552,10 @@ the mail is sent is not checked.
 
 Word's `Range.InsertFile` puts a signature's pictures in as links to files on this PC, and Outlook stores those links.
 The recipient then sees no picture, and the next `update_draft` loses it here too. So every linked picture above the
-quoted mail that stands in the text, one on the web too, is embedded before the draft is saved
-(`ComposeDocument.EmbedLinkedPictures`), and the pane does it for a signature it puts in. **A picture that floats
-beside the text stays a link**: the code goes by `Range.InlineShapes`, and Word keeps the floating ones elsewhere.
+quoted mail, one on the web too, is embedded before the draft is saved (`ComposeDocument.EmbedLinkedPictures`), and
+the pane does it for a signature it puts in. That goes for a picture that floats beside the text too, which Word keeps
+in `Document.Shapes` and not among the `InlineShapes` of the text. **Whether Word takes it from a floating picture in a
+draft that is opened unseen is not measured**; it refuses to say what kind of drawing one is there.
 
 Where a stored draft holds such a link, `update_draft` loses the picture for good. `inlineImagesDropped` counts them,
 and `signature` in the update puts the signature back with its pictures.

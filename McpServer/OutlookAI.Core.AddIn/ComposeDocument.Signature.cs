@@ -234,10 +234,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Stores every linked picture above the quoted mail in the mail itself and returns how many it did. Best effort: a
-        /// picture that Word refuses stays linked, and no draft fails over it. Never one in the quoted mail: that is another
-        /// person's, and what it links to on the web is not fetched for it. And never an Office object that a person linked to
-        /// its workbook, which would follow it no longer.
+        /// Stores every linked picture above the quoted mail in the mail itself, in the text and beside it, and returns how many
+        /// it did. Best effort: a picture that Word refuses stays linked, and no draft fails over it. Never one in the quoted
+        /// mail: that is another person's, and what it links to on the web is not fetched for it. And never an Office object that
+        /// a person linked to its workbook, which would follow it no longer.
         /// <para>
         /// Word's <c>Range.InsertFile</c> puts a signature's pictures in as links to the files on this PC. Outlook saves such a
         /// link as it is, so the recipient would get no picture, and when the saved draft is opened and changed again Word writes
@@ -267,6 +267,22 @@ namespace OutlookAI.Core.AddIn
 
         private static int EmbedLinkedPictures(object document, int start, int end)
         {
+            int embedded = EmbedLinkedInText(document, start, end);
+            try
+            {
+                // What floats beside the text, as a logo with text around it does, is no part of the text in Word.
+                _ = DraftObjectScan.EachFloating(document, start, end, (shape, _) =>
+                    embedded += DraftObjectScan.KindOfFloating(shape) != DraftObjectKind.EmbeddedObject && TryEmbed(shape) ? 1 : 0);
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+            }
+
+            return embedded;
+        }
+
+        private static int EmbedLinkedInText(object document, int start, int end)
+        {
             dynamic doc = document;
             int embedded = 0;
             object? range = null;
@@ -280,35 +296,19 @@ namespace OutlookAI.Core.AddIn
                 for (int i = 1; i <= count; i++)
                 {
                     object? shape = null;
-                    object? link = null;
                     try
                     {
                         shape = collection[i];
 
                         // wdInlineShapeLinkedPicture, and one that is a line across the page.
                         int type = (int)((dynamic)shape!).Type;
-                        if (type != 4 && type != 8)
-                        {
-                            continue;
-                        }
-
-                        link = ((dynamic)shape).LinkFormat;
-                        if (link == null)
-                        {
-                            continue;
-                        }
-
-                        // First, or breaking the link leaves no picture behind.
-                        ((dynamic)link!).SavePictureWithDocument = true;
-                        ((dynamic)link!).BreakLink();
-                        embedded++;
+                        embedded += (type == 4 || type == 8) && TryEmbed(shape) ? 1 : 0;
                     }
                     catch (Exception ex) when (ComObjects.IsCallFailure(ex))
                     {
                     }
                     finally
                     {
-                        ComObjects.Release(link);
                         ComObjects.Release(shape);
                     }
                 }
@@ -323,6 +323,34 @@ namespace OutlookAI.Core.AddIn
             }
 
             return embedded;
+        }
+
+        /// <summary>Stores a linked picture in the mail. False for one that is stored already, and for one that Word refuses.</summary>
+        private static bool TryEmbed(object shape)
+        {
+            object? link = null;
+            try
+            {
+                // For a stored picture Word gives null or refuses: there is nothing to do.
+                link = ((dynamic)shape).LinkFormat;
+                if (link == null)
+                {
+                    return false;
+                }
+
+                // First, or breaking the link leaves no picture behind.
+                ((dynamic)link!).SavePictureWithDocument = true;
+                ((dynamic)link!).BreakLink();
+                return true;
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+                return false;
+            }
+            finally
+            {
+                ComObjects.Release(link);
+            }
         }
     }
 }

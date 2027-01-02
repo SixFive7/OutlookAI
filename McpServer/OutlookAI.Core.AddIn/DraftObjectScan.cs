@@ -366,7 +366,7 @@ namespace OutlookAI.Core.AddIn
         /// The kind of a floating shape; a drawing where Word does not say. In a draft opened unseen it says where the
         /// shape stands and how large it is, and refuses its type (0x80004005, Office LTSC 2024).
         /// </summary>
-        private static DraftObjectKind KindOfFloating(object shape)
+        internal static DraftObjectKind KindOfFloating(object shape)
         {
             try
             {
