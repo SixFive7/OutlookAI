@@ -7,11 +7,8 @@ using Outlook = Microsoft.Office.Interop.Outlook;
 namespace OutlookAI
 {
     /// <summary>
-    /// COM automation surface exposed via COMAddIn.Object (RequestComAddInAutomationService).
-    /// Lets out-of-process callers (unattended verification, future tooling) open and close
-    /// the OutlookAI settings dialog, read tuning state, and read and press a compose window's
-    /// AI Assistant toggle without driving the ribbon UI.
-    /// Calls marshal onto Outlook's main STA thread, where all our UI lives.
+    /// What another program can ask of the add-in through COMAddIn.Object: to open and close OutlookAI Settings, whether Outlook
+    /// has to restart, and to read and press a compose window's AI Assistant toggle without driving the ribbon.
     /// </summary>
     [ComVisible(true)]
     [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
@@ -37,9 +34,8 @@ namespace OutlookAI
     [ClassInterface(ClassInterfaceType.None)]
     public sealed class AddInAutomation : IAddInAutomation
     {
-        // Out-of-process COM calls to a managed object arrive on RPC worker threads, NOT on
-        // Outlook's UI thread — all UI work must be marshaled via the add-in's UI-thread
-        // control or the dialog would be created without a message pump (a zombie window).
+        // A call from another process arrives on an RPC thread. A window made there has no message loop, so it would show and
+        // never answer.
         private static void OnUiThread(Action action)
         {
             var ui = Globals.ThisAddIn?.UiMarshalControl;
@@ -83,9 +79,8 @@ namespace OutlookAI
             return Services.OutlookTuningService.GetRestartNeeded();
         }
 
-        // Both through the ribbon's own callbacks, handed the window as Office hands it - a control whose
-        // Context is the inspector - so they bind exactly as Office's calls do. A callback that throws, as
-        // getPressed did until K2's trace found it, leaves the answer false.
+        // Through the ribbon's own callbacks, with a control whose Context is the window, so that these bind as Office's own calls
+        // do. A callback that throws leaves the answer false.
         public bool IsAIAssistantPressed(string entryId)
         {
             bool pressed = false;
@@ -103,8 +98,7 @@ namespace OutlookAI
                 Globals.ThisAddIn.RibbonCallbacks?.OnAIAssistantToggle(new WindowOnlyRibbonControl(inspector), false)));
         }
 
-        // The open inspector whose item has entryId, handed to work; nothing happens when none is open. Every
-        // reference this takes is released once, after work.
+        // Hands work the open mail window whose item has entryId, where there is one.
         private static void WithInspectorShowing(string entryId, Action<Outlook.Inspector> work)
         {
             if (string.IsNullOrEmpty(entryId))
@@ -142,10 +136,7 @@ namespace OutlookAI
         }
     }
 
-    /// <summary>
-    /// The ribbon control an automation call names a window through: the window as its Context, which
-    /// is all the ribbon's callbacks read of Office's own.
-    /// </summary>
+    /// <summary>A ribbon control with the window as its Context, which is all the ribbon's callbacks read of one.</summary>
     internal sealed class WindowOnlyRibbonControl : Microsoft.Office.Core.IRibbonControl
     {
         private readonly object _window;

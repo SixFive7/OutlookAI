@@ -40,9 +40,7 @@ namespace OutlookAI
 
         internal Microsoft.Office.Core.IRibbonUI RibbonUI { get; set; }
 
-        // Created on Outlook's main UI thread during startup; lets code that may run on a
-        // non-UI thread (the COMAddIn.Object automation surface — out-of-process COM calls
-        // arrive on RPC worker threads) marshal UI work onto the UI thread. Never shown.
+        // Made on Outlook's UI thread, so that a call from another thread can get there. Never shown.
         private System.Windows.Forms.Control _uiMarshalControl;
 
         internal System.Windows.Forms.Control UiMarshalControl
@@ -51,9 +49,8 @@ namespace OutlookAI
         }
 
         /// <summary>
-        /// Releases a COM reference through OutlookAI.Core's <see cref="ComObjects.Release"/>, and
-        /// never throws: a release that fails is logged, because the add-in releases in finally
-        /// blocks inside Outlook's own process, where an exception would replace the one that matters.
+        /// Releases a COM reference. Never throws: it is called in finally blocks, where an exception would replace the one that
+        /// matters.
         /// </summary>
         internal static void ReleaseCom(object obj)
         {
@@ -129,11 +126,10 @@ namespace OutlookAI
         }
 
         /// <summary>
-        /// Outlook opened while setup, or the uninstaller, is at work. Nothing starts under it: the updater
-        /// would fetch the version that is being installed, and the pass over the AI apps would run beside
-        /// setup's own. The start-up runs as soon as it is done, unless it was the uninstaller, after which no
-        /// install folder is recorded. The ribbon's buttons work meanwhile. Until 2026-12-28 such an Outlook had
-        /// no start-up at all, and setup can take minutes: it fetches the mail server's .NET runtime.
+        /// For an Outlook opened while setup, or the uninstaller, is at work, which can take minutes. Nothing starts under it: the
+        /// updater would fetch the version that is being installed, and the pass over the AI apps would run beside setup's own. The
+        /// start-up runs once it is done, unless no install folder is recorded then, as after the uninstaller. The ribbon's buttons
+        /// work meanwhile.
         /// </summary>
         private void StartUpOnceSetupIsDone()
         {
@@ -175,43 +171,27 @@ namespace OutlookAI
 
         private void StartUp()
         {
-            // No Claude Code warm-up here any more (Q182 (a), decided by the maintainer 2026-11-18). Every
-            // Outlook start - the ones OutlookAI's mail server makes for an agent included - ran a whole
-            // Claude Code session from inside OUTLOOK.EXE, in system32 when Outlook was started over COM,
-            // and it did not stay warm: on 2026-11-15 it sent the prompt "-" to the model and exited
-            // 3.3 s later. Nor does any request warm one up for the next since 224 (a), 2026-11-30: each
-            // starts its own process (ClaudeService.ExecutePrompt).
             UpdateService.Start();
             ThemeService.StartWatching();
 
-            // Keep the user's Outlook tuning (search / caching / OST headroom) applied.
-            // Registry-only, idempotent, and never throws out of its public surface, but
-            // guard anyway: tuning must never be able to break add-in startup.
+            // Tuning must never break the add-in's start.
             try { OutlookTuningService.ReconcileOnStartup(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Tuning reconcile: " + ex.Message); }
 
-            // What an earlier OutlookAI locked by policy unlocks by itself (question 293 (b), 2026-12-31). Off the UI thread, because
-            // it reads every account of every profile first; registry alone, like the reconcile above, and after it, because a
-            // reconcile at the start takes away the sign that Outlook has to restart.
+            // Off the UI thread, because it reads every account of every profile. After the reconcile, which at a start takes away the
+            // sign that Outlook has to restart.
             System.Threading.Tasks.Task.Run(() => OutlookTuningService.UnlockEarlierPolicy());
 
-            // Keep the mail server registered in the AI apps on this PC as OutlookAI Settings say, at
-            // every Outlook start - the maintainer's "re-done if need be on every install, update and
-            // launch" (Q250, Q252, 2026-12-15). Off the UI thread, unlike the tuning reconcile above:
-            // it runs RegisterAI, which reads every app it knows and writes only where an entry
-            // differs, and Outlook startup must not wait on it. Where the mail server's .NET runtime is
-            // missing, because setup could not download it, this pass fetches that first, which can
-            // take minutes. It touches no COM and no
-            // Outlook object model, so running it on a worker thread does not disturb the add-in's
-            // COM ownership rules.
+            // Off the UI thread: RegisterAI reads every AI app it knows, and where the mail server's .NET runtime is missing this pass
+            // fetches it first, which can take minutes. It uses no Outlook object, so a worker thread may run it.
             try
             {
                 System.Threading.Tasks.Task.Run(() => McpRegistrationService.ReconcileClients(McpClientPass.Launch));
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MCP client reconcile start: " + ex.Message); }
 
-            // Windows can be open already: Outlook opened while setup was at work, which can take minutes, or the add-in was
-            // switched on later. Each is listened to as one that opens from now on, so that its pane goes when it closes.
+            // Windows can be open already: Outlook opened while setup was at work, or the add-in was switched on later. Each is
+            // listened to like one that opens from now on, so that its pane goes when it closes.
             _inspectors = this.Application.Inspectors;
             _inspectors.NewInspector += Inspectors_NewInspector;
             try
@@ -236,19 +216,16 @@ namespace OutlookAI
                 System.Diagnostics.Debug.WriteLine("Explorer event hookup failed: " + ex.Message);
             }
 
-            // Last, once everything above has run: the start-up stamp.
+            // Last, because it says that everything above has run.
             WriteStartupStamp();
         }
 
         /// <summary>
-        /// Tells OutlookAI's mail server that the add-in has finished starting inside this Outlook (Q175 (a),
-        /// decided by the maintainer 2026-11-18): this process's id, then the time. The server opens no
-        /// mailbox in an Outlook that started less than about 20 s ago, or whose add-in has not stamped its
-        /// start, or whose main thread is busy - on 2026-11-15 an Outlook started for an agent deadlocked
-        /// because mailboxes were opened while its add-ins were still starting. The server takes the pair
-        /// as this Outlook's only when the id is this process's and the time is not before it started, so a
-        /// reader between the two writes sees no stamp rather than a wrong one. Registry only, and it never
-        /// throws: a stamp that cannot be written costs the server a longer wait, never this start.
+        /// Tells OutlookAI's mail server that the add-in has finished starting in this Outlook: this process's id, then the time.
+        /// The server waits for it before it opens a mailbox in an Outlook that has just started, because mailboxes opened while the
+        /// add-ins still start can deadlock Outlook. The server takes the pair only when the id is this process's and the time is not
+        /// before its start, so a reader between the two writes sees no stamp. One that cannot be written only makes the server wait
+        /// longer.
         /// </summary>
         private static void WriteStartupStamp()
         {
@@ -357,10 +334,7 @@ namespace OutlookAI
                 var hooked = new HookedExplorer(explorer, this);
                 var events = (Outlook.ExplorerEvents_10_Event)explorer;
 
-                // Mirror the Inspector close pattern: when the Explorer window closes, dispose its
-                // inline pane (stops the pane's timer + unsubscribes it from theme changes), unhook
-                // the events, drop it from _hookedExplorers, and release the RCW. Unlike inspector
-                // panes, the inline pane does not own the explorer RCW, so we always release here.
+                // Unlike a mail window's pane, the one here does not own the reference to its window, so that is released here.
                 Outlook.ExplorerEvents_10_CloseEventHandler closeHandler = null;
                 closeHandler = () =>
                 {
@@ -370,8 +344,7 @@ namespace OutlookAI
                         events.Close -= closeHandler;
                         RemovePaneForWindow(explorer);
                         bool wasTracked = UnhookExplorer(explorer);
-                        // Release only if we removed it from _hookedExplorers here, so we never
-                        // double-release an explorer the shutdown path already released.
+                        // Only when it was still listed: otherwise the shutdown has released it.
                         if (wasTracked)
                             ReleaseCom(explorer);
                     }
@@ -405,8 +378,7 @@ namespace OutlookAI
 
         private void Explorers_NewExplorer(Outlook.Explorer explorer)
         {
-            // _hookedExplorers takes ownership when hooked (released at shutdown); otherwise
-            // release this RCW so an already-hooked / failed-hook explorer doesn't leak.
+            // A window that is listened to is released when it closes, or at the shutdown.
             if (!HookExplorer(explorer))
                 ReleaseCom(explorer);
         }
@@ -438,8 +410,7 @@ namespace OutlookAI
                     StopWhenDone();
                     events.Close -= closeHandler;
 
-                    // The pane (if present) owns the inspector RCW and releases it on dispose;
-                    // release here only when no pane took ownership, to avoid over-releasing.
+                    // The pane owns the reference to its window and releases it when it goes. Without a pane it is released here.
                     if (!RemovePaneForWindow(inspector))
                         ReleaseCom(inspector);
                 };
@@ -588,7 +559,7 @@ namespace OutlookAI
                 (_requestLeft.Ended(pane, _clock.Elapsed) as AITaskPane)?.SayTheRequestLeft();
         }
 
-        /// <param name="context">The window, a reference of its own: a new pane keeps it, and with a pane there already it is let go of here.</param>
+        /// <param name="context">The window, a reference of its own: the pane of a mail window keeps it, and with a pane there already it is let go of here.</param>
         public void ToggleTaskPane(object context)
         {
             try
@@ -667,9 +638,6 @@ namespace OutlookAI
             return _ribbon;
         }
 
-        // Exposes a small automation object on COMAddIn.Object so out-of-process callers
-        // (unattended verification, future tooling) can open/close the settings dialog and
-        // read tuning state without driving the ribbon UI.
         private AddInAutomation _automation;
 
         protected override object RequestComAddInAutomationService()

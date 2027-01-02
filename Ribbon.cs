@@ -17,8 +17,7 @@ namespace OutlookAI
 
         public string GetCustomUI(string ribbonID)
         {
-            // Compose Inspectors keep the original XML untouched; the Explorer gets its own
-            // copy extended with the OutlookAI Settings group on the main Mail tab.
+            // Only the main window's ribbon has the OutlookAI Settings group.
             if (ribbonID == "Microsoft.Outlook.Mail.Compose")
                 return GetResourceText("OutlookAI.Ribbon.xml");
             if (ribbonID == "Microsoft.Outlook.Explorer")
@@ -41,16 +40,11 @@ namespace OutlookAI
             }
         }
 
-        // control.Context is a VARIANT - the window the ribbon belongs to - and the add-in embeds its interop
-        // types, so it is typed dynamic. Handed on as it is, it makes the whole call bound at run time and its
-        // result dynamic too: GetAIAssistantPressed's pane.Visible then bound against VSTO's own pane class,
-        // which is internal, the binder fell back to object, which has no Visible, and the callback threw on
-        // every refresh of the ribbon of a window with the pane - so the toggle never showed the pane as open
-        // (stream K2's trace of OUTLOOK.EXE, 2026-11-20). Cast to object, both calls bind when this compiles;
-        // T1 RibbonCallbackBindingTests holds every use of the context to that.
-        // Each read of the context hands the add-in a reference to the window, and Outlook keeps a closed mail's window
-        // behind, hidden, for as long as one is held: until .NET next collects its garbage, which is not soon in Outlook.
-        // So both callbacks let go of it, and of the control, which holds the window too.
+        // Context is the window the ribbon belongs to, and dynamic, because the add-in embeds its interop types. Cast to object,
+        // the calls bind when this compiles. Uncast they bind at run time, against VSTO's own pane class, which is internal, and
+        // GetAIAssistantPressed throws. T1 RibbonCallbackBindingTests holds every use of Context to the cast.
+        // Each read of Context hands over a reference to the window, and Outlook keeps a closed mail's window behind, hidden, while
+        // one is held: until .NET next collects its garbage. So both callbacks let go of it, and of the control, which holds it too.
         public void OnAIAssistantToggle(Office.IRibbonControl control, bool pressed)
         {
             Globals.ThisAddIn.ToggleTaskPane((object)control.Context);
