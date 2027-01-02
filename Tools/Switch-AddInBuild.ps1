@@ -1062,7 +1062,7 @@ function Invoke-GuardedBuild {
     return [pscustomobject]@{
         PublishDir = $publish; SigningKeyXml = $signingKeyXml; MSBuild = $msbuild; MSBuildVersion = [string]$msbuildVersion
         FolderName = $claimed.RunId; BuildDir = $BuildDir
-        HostProof = [ordered]@{ linesCompared = @($after).Count; footprints = 0; registrationUnchanged = $true; identical = $allDiff.Same }
+        HostProof = [ordered]@{ linesCompared = @($after).Count; identical = $allDiff.Same }
     }
 }
 
@@ -1428,7 +1428,6 @@ if ($dirty.Count -gt 0) { Say "NOTE the working tree has $($dirty.Count) uncommi
 $workTree = (@(Invoke-NativeCommand { & git -C $RepoRoot rev-parse --show-toplevel 2>$null }) | Out-String).Trim().Replace('/', '\')
 if (Test-IsUnderGitWorkTreeButNotWork -Path $WorkRoot -WorkTreeRoot $workTree) { throw "REFUSING: -WorkRoot $WorkRoot is inside the git working tree $workTree but not under .work\." }
 $folderName = New-DevBuildFolderName -CommitSha $commitInfo.Sha -When (Get-Date)
-$buildDir = Join-Path $WorkRoot $folderName
 
 if (-not $BuildOnly -and -not $Execute) {
     $current = Get-KeyValues $layout.AddinKey
@@ -1436,7 +1435,7 @@ if (-not $BuildOnly -and -not $Execute) {
     $changes = Get-RegistrationChanges $current (Get-TargetRegistration $spec $devFolder)
     Say "DRY RUN. Nothing is built, copied, trusted or registered. With -Execute this would:"
     Say "  1. build     $($commitInfo.Sha) - $($commitInfo.Subject)"
-    Say "               in $buildDir, from a git archive, with all three host guards and a throwaway signing key"
+    Say "               in a folder of its own under $WorkRoot, from a git archive, with all three host guards and a throwaway signing key"
     Say "  2. copy      the flattened publish output to $devFolder"
     Say "  3. record    the registration it replaces in $(Join-Path $devFolder $RecordFileName)"
     Say "  4. trust     HKCU\$InclusionKeyRel\<new guid>  Url = $(ConvertTo-InclusionUrl (Join-Path $devFolder $ManifestFileName))"

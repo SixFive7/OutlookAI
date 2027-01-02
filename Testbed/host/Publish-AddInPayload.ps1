@@ -367,8 +367,7 @@ function Get-UnnoticedPayloadFiles {
     return $missing
 }
 
-# Whether a tree's Installer.iss puts THIRD-PARTY-NOTICES.txt in OutlookAI's folder. -Ref can name a
-# commit whose installer carries no notices, and there is then nothing to hold it to.
+# Whether a tree's Installer.iss puts THIRD-PARTY-NOTICES.txt in OutlookAI's folder.
 function Test-InstallerCarriesNotices {
     param([string] $InstallerText)
     return [regex]::IsMatch($InstallerText, '(?mi)^[ \t]*Source:[ \t]*"THIRD-PARTY-NOTICES\.txt"')
@@ -815,8 +814,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $realNotices = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'THIRD-PARTY-NOTICES.txt'))
     Assert-SelfTestEqual 'the repository''s notices name the files every add-in payload carries' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('Microsoft.Office.Tools.Common.v4.0.Utilities.dll', 'Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy') -NoticesText $realNotices).Count
     Assert-SelfTestEqual 'and RegisterAI at the release this script pins, in the list and in the text under it' 'True|True' ('{0}|{1}' -f [regex]::IsMatch($realNotices, ('(?m)^  RegisterAI\\RegisterAI\.exe +RegisterAI ' + [regex]::Escape($RegisterAiVersion) + ' ')), $realNotices.Contains("release $RegisterAiVersion of"))
-    Assert-SelfTestEqual 'an installer that puts the notices in OutlookAI''s folder is held to them' $true (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"; Flags: ignoreversion`n")
-    Assert-SelfTestEqual 'one that does not put them there is not' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"publish\*`"; DestDir: `"{app}`"`n")
+    Assert-SelfTestEqual 'an installer that puts the notices in OutlookAI''s folder carries them' $true (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"; Flags: ignoreversion`n")
+    Assert-SelfTestEqual 'one that does not put them there does not' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"publish\*`"; DestDir: `"{app}`"`n")
     Assert-SelfTestEqual 'nor is one whose line for them is commented out' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`n; Source: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"`n")
     Assert-SelfTestEqual 'the repository''s Installer.iss puts them there' $true (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss'))))
 
@@ -1382,47 +1381,43 @@ if ($Release -or $WithServer) {
 Say ''
 Say '== Licence notices: every program file of another maker is named in THIRD-PARTY-NOTICES.txt =='
 $noticesPath = Join-Path $sourceDir 'THIRD-PARTY-NOTICES.txt'
-$carriesNotices = (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path $sourceDir 'Installer.iss')))) -and (Test-Path -LiteralPath $noticesPath)
-if (-not $carriesNotices) {
-    if ($Release) { throw "REFUSING TO BUILD: the installer of $commit does not put THIRD-PARTY-NOTICES.txt in OutlookAI's folder, and a release carries it." }
-    Say "  SKIPPED: the installer of $commit does not carry THIRD-PARTY-NOTICES.txt"
+if (-not (Test-Path -LiteralPath $noticesPath) -or -not (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path $sourceDir 'Installer.iss'))))) {
+    throw "REFUSING TO BUILD: the installer of $commit does not put THIRD-PARTY-NOTICES.txt in OutlookAI's folder."
 }
-else {
-    $publishRoot = Join-Path $sourceDir 'publish'
-    # The packages' own notices: each distinct one, byte for byte, from the package folders this build
-    # restored from, found through the restore records the builds above left.
-    $assetsRecords = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File -Filter 'project.assets.json' |
-        Where-Object { -not $_.FullName.StartsWith($publishRoot + '\', [System.StringComparison]::OrdinalIgnoreCase) } |
-        ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) | ConvertFrom-Json })
-    $programNames = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | Where-Object { Test-ForeignProgramFile -RelativePath $_.Name } |
-        ForEach-Object { $_.Name -replace '\.deploy$', '' } | Sort-Object -Unique)
-    $plan = Get-NoticeCopyPlan -Notices @(Get-PackageNotices -AssetsRecords $assetsRecords -FileNames $programNames)
-    if ($plan.Problems.Count -gt 0) { throw ('REFUSING TO BUILD: ' + ($plan.Problems -join '; ') + '.') }
-    $noticesOut = Join-Path $publishRoot $PackageNoticesFolder
-    foreach ($c in $plan.Copies) {
-        New-Item -ItemType Directory -Force -Path $noticesOut | Out-Null
-        $copy = Join-Path $noticesOut $c.Name
-        Copy-Item -LiteralPath $c.Source -Destination $copy -Force
-        if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne $c.Hash) { throw "The copy of $($c.Source) at $copy is not the package's file." }
-        Say ('  {0}\{1} - the notice {2} package(s) carry: {3}' -f $PackageNoticesFolder, $c.Name, @($c.Packages).Count, (@($c.Packages) -join ', '))
-    }
-    $payloadFiles = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($publishRoot.Length + 1) })
-    $unnoticed = @(Get-UnnoticedPayloadFiles -RelativePaths $payloadFiles -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
-    if ($unnoticed.Count -gt 0) {
-        throw ("REFUSING TO BUILD: the installer would carry {0} file(s) of other makers that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder - a program file with its package's licence reproduced in full, a package's own notice with the packages that carry it." -f $unnoticed.Count, ($unnoticed -join ', '))
-    }
-    $foreign = @($payloadFiles | Where-Object { Test-ForeignProgramFile -RelativePath $_ })
-    $origins = [ordered]@{}
-    $provided = Get-ProvidedFiles -AssetsRecords $assetsRecords -FileNames $programNames
-    foreach ($f in $foreign) { $origins[$f] = @(Get-PayloadFileOrigins -AssetsRecords $assetsRecords -Provided $provided -Path (Join-Path $publishRoot $f)) }
-    $registerAiPlace = "$RegisterAiPublishFolder\$RegisterAiFileName"
-    if ($origins.Contains($registerAiPlace)) { $origins[$registerAiPlace] = @("RegisterAI $RegisterAiVersion") }
-    $wrong = @(Get-WrongNotices -Origins $origins -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
-    if ($wrong.Count -gt 0) {
-        throw ('REFUSING TO BUILD: THIRD-PARTY-NOTICES.txt names another version or source than the installer carries, in {0} place(s): {1}. Correct each, and look whether the licence reproduced there is still that version''s.' -f $wrong.Count, ($wrong -join '; '))
-    }
-    Say "  OK  $($foreign.Count) program file(s) of other makers and $(@($plan.Copies).Count) package notice(s), every one named there, each file with the version it is"
+$publishRoot = Join-Path $sourceDir 'publish'
+# The packages' own notices: each distinct one, byte for byte, from the package folders this build
+# restored from, found through the restore records the builds above left.
+$assetsRecords = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File -Filter 'project.assets.json' |
+    Where-Object { -not $_.FullName.StartsWith($publishRoot + '\', [System.StringComparison]::OrdinalIgnoreCase) } |
+    ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) | ConvertFrom-Json })
+$programNames = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | Where-Object { Test-ForeignProgramFile -RelativePath $_.Name } |
+    ForEach-Object { $_.Name -replace '\.deploy$', '' } | Sort-Object -Unique)
+$plan = Get-NoticeCopyPlan -Notices @(Get-PackageNotices -AssetsRecords $assetsRecords -FileNames $programNames)
+if ($plan.Problems.Count -gt 0) { throw ('REFUSING TO BUILD: ' + ($plan.Problems -join '; ') + '.') }
+$noticesOut = Join-Path $publishRoot $PackageNoticesFolder
+foreach ($c in $plan.Copies) {
+    New-Item -ItemType Directory -Force -Path $noticesOut | Out-Null
+    $copy = Join-Path $noticesOut $c.Name
+    Copy-Item -LiteralPath $c.Source -Destination $copy -Force
+    if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne $c.Hash) { throw "The copy of $($c.Source) at $copy is not the package's file." }
+    Say ('  {0}\{1} - the notice {2} package(s) carry: {3}' -f $PackageNoticesFolder, $c.Name, @($c.Packages).Count, (@($c.Packages) -join ', '))
 }
+$payloadFiles = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($publishRoot.Length + 1) })
+$unnoticed = @(Get-UnnoticedPayloadFiles -RelativePaths $payloadFiles -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
+if ($unnoticed.Count -gt 0) {
+    throw ("REFUSING TO BUILD: the installer would carry {0} file(s) of other makers that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder - a program file with its package's licence reproduced in full, a package's own notice with the packages that carry it." -f $unnoticed.Count, ($unnoticed -join ', '))
+}
+$foreign = @($payloadFiles | Where-Object { Test-ForeignProgramFile -RelativePath $_ })
+$origins = [ordered]@{}
+$provided = Get-ProvidedFiles -AssetsRecords $assetsRecords -FileNames $programNames
+foreach ($f in $foreign) { $origins[$f] = @(Get-PayloadFileOrigins -AssetsRecords $assetsRecords -Provided $provided -Path (Join-Path $publishRoot $f)) }
+$registerAiPlace = "$RegisterAiPublishFolder\$RegisterAiFileName"
+if ($origins.Contains($registerAiPlace)) { $origins[$registerAiPlace] = @("RegisterAI $RegisterAiVersion") }
+$wrong = @(Get-WrongNotices -Origins $origins -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
+if ($wrong.Count -gt 0) {
+    throw ('REFUSING TO BUILD: THIRD-PARTY-NOTICES.txt names another version or source than the installer carries, in {0} place(s): {1}. Correct each, and look whether the licence reproduced there is still that version''s.' -f $wrong.Count, ($wrong -join '; '))
+}
+Say "  OK  $($foreign.Count) program file(s) of other makers and $(@($plan.Copies).Count) package notice(s), every one named there, each file with the version it is"
 
 # ---------------------------------------------------------------------------------------------
 Say ''
@@ -1467,7 +1462,7 @@ $manifest = [ordered]@{
         'OutlookAI.dll.manifest' = (Get-FileHash -LiteralPath (Join-Path $publish 'OutlookAI.dll.manifest') -Algorithm SHA256).Hash
     }
     signing     = [ordered]@{
-        subject          = 'CN=OutlookAI Testbed'
+        subject          = $ThrowawaySubject
         thumbprint       = $thumb
         publicKeyXml     = $signingKeyXml
         privateKeyExists = $false
@@ -1485,11 +1480,8 @@ $manifest = [ordered]@{
         msbuild = [string]$msbuildVersion
         iscc    = (Split-Path -Leaf (Split-Path -Parent $iscc))
     }
-    hostUntouched = [ordered]@{
-        linesCompared = @($after).Count
-        footprints    = 0
-        registrationUnchanged = $true
-    }
+    # Written only for a build that left nothing behind: any trace of it on this machine stopped the script above.
+    hostUntouched = [ordered]@{ linesCompared = @($after).Count }
 }
 foreach ($rel in $ContractFiles) {
     $manifest.contract[$rel] = (Get-FileHash -LiteralPath (Join-Path $sourceDir ($rel.Replace('/', '\'))) -Algorithm SHA256).Hash

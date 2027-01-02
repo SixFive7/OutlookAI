@@ -565,7 +565,7 @@ function Invoke-SelfTest {
     # ...and the functions of the file it dot-sources.
     $lease = Join-Path $PSScriptRoot 'TestbedLeasePath.ps1'
     if (Test-Path -LiteralPath $lease) { foreach ($fd in ([System.Management.Automation.Language.Parser]::ParseFile($lease, [ref] $null, [ref] $null)).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $defined[$fd.Name] = $true } }
-    $external = @('Get-VM', 'Get-VMIntegrationService')
+    $external = @('Get-VMIntegrationService')
     $unknown = @()
     foreach ($cmd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
         $name = $cmd.GetCommandName()
