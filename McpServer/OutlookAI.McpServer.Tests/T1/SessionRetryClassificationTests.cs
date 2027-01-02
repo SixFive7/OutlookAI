@@ -16,24 +16,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The COM host may re-run a failed call against a rebuilt session. This pins WHICH calls,
-/// and that the answer is decided by classification rather than by luck.
+/// Which failed calls the COM host may run again on a rebuilt session: reads, and never a change.
 /// <para>
-/// The hazard is specific. <c>ComGateway.Run</c>'s one-shot rebuild catches the
-/// RPC_E_DISCONNECTED family, and that family contains <c>RPC_S_CALL_FAILED</c>
-/// (0x800706BE) - the HRESULT whose documented meaning is that the call MAY OR MAY NOT have
-/// executed. A re-run is therefore a possible second execution. On 2026-08-18 the wrapper
-/// fix (<c>GatewayRoutingProxy</c>) made that rebuild reachable inside the COM host for the
-/// first time, and <c>TrySendDraft</c> is on the same contract, reached the same way. Until
-/// Q257 its confirm token was used up on the PARENT before the call was sent, so on a re-run
-/// none of the send guards was still standing; the in-STA checks would now run again, but a
-/// call that may already have sent is still never repeated for it. A duplicate send cannot
-/// be recalled.
+/// One of the disconnects after which <c>ComGateway.Run</c> rebuilds the session is <c>RPC_S_CALL_FAILED</c> (0x800706BE), which
+/// means that the call may or may not have been carried out. So a second run can be a second execution, and a mail that is
+/// sent twice cannot be called back.
 /// </para>
 /// <para>
-/// Two levels are pinned, because either alone would rot. The TABLE must cover the contract
-/// exactly (so a method added later cannot slip through unclassified), and the ROUTING
-/// PROXY must actually ask for what the table says (so a correct table cannot sit unread).
+/// Two things are held: the table names every call of the contract exactly once, and the routing proxy asks for what the
+/// table says.
 /// </para>
 /// </summary>
 public sealed class SessionRetryClassificationTests
@@ -41,8 +32,7 @@ public sealed class SessionRetryClassificationTests
     [Fact]
     public void EveryOperationOnTheContract_IsClassifiedExactlyOnce()
     {
-        // THE GUARD. Adding a method to IOutlookSession fails here until someone decides
-        // whether re-running it is safe. Read from the interface, never from a copy of it.
+        // A method added to IOutlookSession fails here until somebody decides whether it may run twice.
         HashSet<string> contract = ContractOperations();
         HashSet<string> classified = new(
             ComSessionOperations.ReadOnlyOperations.Concat(ComSessionOperations.MutatingOperations),
@@ -53,7 +43,6 @@ public sealed class SessionRetryClassificationTests
         Assert.Empty(ComSessionOperations.ReadOnlyOperations.Intersect(
             ComSessionOperations.MutatingOperations, StringComparer.Ordinal));
 
-        // Counted, so a rename that swaps one name for another cannot pass unnoticed.
         Assert.Equal(contract.Count, ComSessionOperations.ReadOnlyOperations.Count
             + ComSessionOperations.MutatingOperations.Count);
     }
@@ -61,12 +50,9 @@ public sealed class SessionRetryClassificationTests
     [Fact]
     public void TheSendPath_IsNotRetryable_AndTheReadThatPrecedesItIs()
     {
-        // The operation this whole classification exists for, named on its own so the intent
-        // survives any future reshuffling of the sets.
         Assert.False(ComSessionOperations.IsRetryable(nameof(IOutlookSession.TrySendDraft)));
 
-        // Its sibling reads the draft and hashes it. Nothing is consumed, so a rebuilt
-        // session may be asked the same question again.
+        // The read before it changes nothing, so it may be asked again.
         Assert.True(ComSessionOperations.IsRetryable(nameof(IOutlookSession.TryGetSendableDraftState)));
     }
 
@@ -80,22 +66,14 @@ public sealed class SessionRetryClassificationTests
     [InlineData(nameof(IOutlookSession.TrySaveAttachment))]
     public void EveryOperationThatLeavesSomethingBehind_IsNotRetryable(string operation)
     {
-        // Not just send: a re-run of any of these leaves a second draft, a second move
-        // attempt against an item that is no longer where it was, or a second file on disk.
+        // A second run would leave a second draft or a second file, or move a mail that is not where it was.
         Assert.False(ComSessionOperations.IsRetryable(operation));
     }
 
     /// <summary>
-    /// The classification reaches the CALLER too, not only the retry decision.
-    /// <para>
-    /// When one request wedges and its COM host is reclaimed, every innocent sibling dies
-    /// with the connection and is told why. That message used to end "This request itself
-    /// was not at fault; retry it." for all of them alike - correct for a read, and
-    /// actively dangerous for a mutation: the child was terminated at an unknown point, so
-    /// a killed <c>TrySendDraft</c> may already have submitted the mail and a killed
-    /// <c>TryUpdateDraft</c> may have applied part of its sequence. "Retry it" is then
-    /// advice to send twice.
-    /// </para>
+    /// When one call hangs and its COM host is ended, every other call in it fails too and is told why. A read is told that it may
+    /// try again. A change was cut off at an unknown point: the mail may have gone out already, so "retry it" would be advice to
+    /// send it twice.
     /// </summary>
     [Theory]
     [InlineData(nameof(IOutlookSession.SweepFoldersNewerThan), true)]
@@ -127,8 +105,7 @@ public sealed class SessionRetryClassificationTests
     [Fact]
     public void AnOperationNobodyClassified_IsTreatedAsMutating()
     {
-        // Fail-closed. If the guard above is ever bypassed, the cost is a read that stopped
-        // recovering from a disconnect - never a write that started duplicating itself.
+        // The safe side: a read that nobody put on the list does not recover from a disconnect, but no change runs twice.
         Assert.False(ComSessionOperations.IsRetryable("SomeMethodAddedLater"));
         Assert.False(ComSessionOperations.IsRetryable(null));
         Assert.False(ComSessionOperations.IsClassified("SomeMethodAddedLater"));
@@ -137,19 +114,16 @@ public sealed class SessionRetryClassificationTests
     [Fact]
     public void TheRebuild_MayNeverStartOutlook()
     {
-        // Q179 (c), decided by the maintainer 2026-11-18. On 2026-11-15 a hung Outlook was ended by hand,
-        // the read stuck inside it failed with a disconnect, and the rebuild started Outlook again 67 ms
-        // later, for a request whose client had left twelve minutes before. The rebuild attaches; only the
-        // next request, through its own gate, may start Outlook (Q150 (a): "on the next call").
+        // Somebody who ends a hung Outlook by hand must not get it back at once, for a request whose caller may have left long ago.
+        // The rebuild only attaches; the next request, through its own gate, may start Outlook.
         Assert.False(ComGateway.RebuildMayStartOutlook);
     }
 
     [Fact]
     public void TheRebuildsReconnect_WithNoOutlookRunning_RefusesBeforeAnyComCall()
     {
-        // Run where no Outlook exists - the build VM - so the refusal is the only thing it can meet. Asked
-        // to attach only, the connect refuses on the process list alone: no Outlook.Application request, no
-        // start lock, no thread.
+        // It needs a machine without Outlook, the build VM, so that the refusal is all it can meet: asked to attach only, the
+        // connect refuses on the list of processes alone, before any request to Outlook, start lock or thread.
         Assert.False(ComGateway.IsOutlookRunning(), "this check needs a machine with no Outlook running - the build VM");
         using ComGateway gateway = new(allowStartingOutlook: true);
 
@@ -161,8 +135,8 @@ public sealed class SessionRetryClassificationTests
     }
 
     /// <summary>
-    /// Outlook that runs as administrator is not handed to a program that does not, and the change that needed it was answered
-    /// with "it may have been done", and no word of why.
+    /// Windows does not hand an Outlook that runs as administrator to a program that does not. The change was then never made, and
+    /// the answer says so and says why: "it may have been done" would leave the user to look for a mail that is not there.
     /// </summary>
     [Fact]
     public async Task AChangeThatGotNoConnection_ChangedNothing_AndSaysWhatStandsBetweenTheTwo()
@@ -182,8 +156,9 @@ public sealed class SessionRetryClassificationTests
     }
 
     /// <summary>
-    /// A crash raises no Quit event, and the end of the process is heard later than the call it struck fails. Office LTSC 2021
-    /// crashed while a reply-all was being made (2026-12-30), and the same server went on with the Outlook that ran next.
+    /// A crash raises no Quit event, and the call it strikes fails before the end of the process is noticed. Office LTSC 2021 was
+    /// seen to crash while a reply-all was made. The change is not done again, and the same server goes on with the Outlook that
+    /// runs next.
     /// </summary>
     [Fact]
     public void WhenOutlookCrashesUnderAChange_ItIsNotDoneAgain_AndTheNextCallsGetTheOutlookThatRunsNow()
@@ -233,9 +208,8 @@ public sealed class SessionRetryClassificationTests
     [Fact]
     public void TheRoutingProxy_AsksForTheRebuildOnEveryRead_AndOnNoWrite()
     {
-        // The table read at the one place that can act on it. Every contract method is
-        // driven through the real proxy against a session that fails the way a lost Outlook
-        // does; what is asserted is the recovery the proxy requested BEFORE the call ran.
+        // Every call of the contract goes through the real proxy to a session that fails as it does when Outlook is gone. What is
+        // looked at is the recovery the proxy asked for, before the call ran.
         IOutlookSession failing = ComHostFaultInjection.FaultingSession.Create("com");
         RecordingGateway gateway = new RecordingGateway(failing);
         IOutlookSession proxy = GatewayRoutingProxy.Create(gateway);
@@ -266,23 +240,16 @@ public sealed class SessionRetryClassificationTests
             }
         }
 
-        // Both halves were actually exercised - a classification that silently collapsed to
-        // one answer would otherwise satisfy every assertion above.
+        // Both halves ran: a table with one answer for all would satisfy every assertion above.
         Assert.Equal(ComSessionOperations.ReadOnlyOperations.Count, reads);
         Assert.Equal(ComSessionOperations.MutatingOperations.Count, writes);
     }
 
-    // ------------------------------------------- the OTHER retry: store by store, in one session
+    // ------------------------------------------- the other retry: store by store, in one session
 
-    // A different question from the one above, and it had drifted in both directions at
-    // once. This is not the disconnect rebuild; it is the loop that answers "the caller gave
-    // a bare EntryID and we do not know which store it lives in". reply/replyall/forward
-    // retried on ANY failure, so a compose or Save error fanned out across every store -
-    // and creating a derived draft is not idempotent, so a run that still ended in failure
-    // could leave one orphaned draft per store, none of whose ids the caller ever learns.
-    // update_draft and discard_draft asked for the "ItemNotFound" token, which their COM
-    // layer never set - so their loop was dead code and a draft in a non-default store came
-    // back as an opaque "COMException 0x..." instead of being found.
+    // A caller can give an EntryID without the store it is in. The other stores are then tried, and only when the first answer was
+    // that the item is not there. A reply that failed for another reason can have made a draft already, so going on would leave
+    // one in every store, and the caller would learn none of their ids.
 
     [Fact]
     public void ABareEntryIdThatWasNotFound_IsLookedForInTheOtherStores()
@@ -294,9 +261,8 @@ public sealed class SessionRetryClassificationTests
     [Fact]
     public void AFailureWithAnyOtherCause_StopsAtTheFirstAttempt()
     {
-        // The tightening. Every one of these happens AFTER the item was opened, so a second
-        // attempt would repeat work rather than find something - and for a derived draft
-        // that work leaves a mail behind.
+        // Each of these comes after the item was opened, so another try finds nothing and repeats the work: for a reply, it can leave
+        // another draft.
         foreach (string? other in new[] { "AlreadySent", "NotInDraftsFolder", "COMException 0x80040111", "NoInspector", null })
         {
             Assert.False(MailService.ShouldSearchOtherStores(storeId: null, succeeded: false, error: other));
@@ -307,8 +273,7 @@ public sealed class SessionRetryClassificationTests
     [Fact]
     public void AKnownStore_IsNeverSecondGuessed()
     {
-        // The caller (or the hit cache) already said where the item lives. Not finding it
-        // there is an answer, not a reason to go looking elsewhere.
+        // The caller, or the cache of search hits, said where the item is. That it is not there is an answer.
         Assert.False(MailService.ShouldSearchOtherStores(
             storeId: "store-id", succeeded: false, error: MailService.ItemNotFoundToken));
     }
@@ -325,9 +290,7 @@ public sealed class SessionRetryClassificationTests
     [Fact]
     public void TheTokenIsSpeltExactlyAsTheComLayerSetsIt()
     {
-        // The two halves of this rule live in different assemblies and are joined by a
-        // string. That is how update_draft's retry came to be unreachable for as long as it
-        // was: nothing failed, nothing warned, the loop simply never ran.
+        // MailService also spells the word out in places (case "ItemNotFound"), so the constant must stay that word.
         Assert.Equal("ItemNotFound", MailService.ItemNotFoundToken);
     }
 
@@ -338,10 +301,7 @@ public sealed class SessionRetryClassificationTests
             StringComparer.Ordinal);
     }
 
-    /// <summary>
-    /// Placeholder arguments for a reflective call. Nothing reads them - the stand-in
-    /// session fails before it looks at anything - so the values only have to be legal.
-    /// </summary>
+    /// <summary>Arguments for a call that reads none of them: the stand-in session fails before it looks at anything.</summary>
     private static object?[] DefaultArgumentsFor(MethodInfo method)
     {
         ParameterInfo[] parameters = method.GetParameters();

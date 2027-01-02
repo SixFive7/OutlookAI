@@ -7,30 +7,21 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the split of <c>expectedStoreDisplayNames</c> into a WATCHED list and an INDEXED list
-/// (Q70, 2026-09-24), in both halves: what the loader accepts, and which consumer reads which list.
+/// The live-test settings name two lists of mailboxes: what the loader accepts, and which check reads which list.
 /// <para>
-/// <b>What the split is for.</b> The one list meant two things. It was what the count tripwire
-/// censuses, what the identity-draft grant is drawn from, what <c>list_accounts</c> exactness counts
-/// and what <c>outlook_health</c> must reach - the WATCHED stores. And every index-tier test iterated
-/// it and demanded each entry be discoverable in the Windows Search index with mail in it - the
-/// INDEXED stores. A store can honestly be the first and not the second: the identity account's
-/// store is written to and watched and holds almost nothing; every store on the unindexed guest is
-/// watched and none is indexed. With one list, such a machine could only be described falsely.
+/// <c>expectedStoreDisplayNames</c> are the watched ones. The count tripwire compares them, the grant for identity drafts is
+/// drawn from them, and <c>list_accounts</c> and <c>outlook_health</c> have to show them. <c>indexedStoreDisplayNames</c> are the
+/// ones that must be in the Windows Search index with mail in them. A store can be the first and not the second: the identity
+/// mailbox is written to and watched and holds almost nothing, and on the unindexed guest no store is indexed.
 /// </para>
 /// <para>
-/// <b>What it must not do</b> is loosen anything. Absent, the indexed list IS the watched list -
-/// exactly what every index test read before - so a Production settings file written before the split
-/// behaves as it did. Present, it may only name stores the census watches, never a delegate, and must
-/// include the hub; empty is refused on Production and, on a Portable machine, turns every index test
-/// into a refusal rather than an empty loop. The admission check (<see cref="TripwireWatchSoundness"/>)
-/// does not read the indexed list at all, and one test below says so.
+/// Without an indexed list, the watched one takes its place. An indexed list may name only stores the census watches, never a
+/// delegate's, and has to hold the hub. An empty one is refused on Production. On a Portable machine it makes every index test
+/// refuse, because a loop over no store would pass.
 /// </para>
 /// <para>
-/// <b>The consumer half is pinned from the compiled IL</b>, the way this tier already pins other
-/// wiring (<c>SweepSortWiringTests</c>, <c>TripwireReRunDriverTests</c>): a store-by-store index test
-/// that went back to the watched list would pass every other test here and quietly start demanding an
-/// index scope for the identity store.
+/// Which check reads which list is read from the compiled code. An index test that read the watched list would ask for an index
+/// scope of the identity mailbox, and no other test here would see it.
 /// </para>
 /// </summary>
 public sealed class StoreListSplitTests
@@ -175,9 +166,8 @@ public sealed class StoreListSplitTests
     [Fact]
     public void TheAdmissionCheck_DoesNotReadTheIndexedList_AtAll()
     {
-        // The census, the write allowlist and the bystander declaration decide admission; the split
-        // may not move it in either direction. The same settings admit identically whatever the
-        // indexed list says.
+        // The census, the write allowlist and the bystanders decide whether a run may start, and the indexed list must not move
+        // that either way.
         TripwireWatchReport without = Admit(Settings(null));
         TripwireWatchReport with = Admit(Settings(new List<string> { Hub, Bystander, Corpus }));
         TripwireWatchReport empty = Admit(Settings(new List<string>()));
@@ -240,17 +230,15 @@ public sealed class StoreListSplitTests
     [InlineData(typeof(LiveMoveArchiveTests))]
     public void TheWatchedListConsumers_ReadTheWatchedListAndNeverTheIndexedOne(Type consumer)
     {
-        // The census, the write allowlist, the identity grant, health's store reachability and the
-        // archive resolution over every store: each is about the stores the profile HAS.
+        // Each of these is about all stores the profile has, indexed or not.
         Assert.NotEmpty(CallsTo(consumer, nameof(LiveTestSettings.ExpectedStoreDisplayNames)));
         Assert.Empty(CallsTo(consumer, nameof(LiveTestSettings.IndexedStores), nameof(LiveTestSettings.RequireIndexedStores)));
     }
 
     /// <summary>
-    /// Every method of <paramref name="type"/> - its nested compiler-generated closures included -
-    /// whose IL calls a <see cref="LiveTestSettings"/> member named in <paramref name="members"/>
-    /// (a property's getter or a method). Tokens are RESOLVED, as in <c>SweepSortWiringTests</c>,
-    /// so a stray operand byte cannot pass for a call.
+    /// Every method of <paramref name="type"/>, its closures included, whose compiled code calls a <see cref="LiveTestSettings"/>
+    /// member named in <paramref name="members"/> (a property's getter or a method). Each call is resolved, so that bytes which
+    /// only look like one do not count.
     /// </summary>
     private static List<MethodBase> CallsTo(Type type, params string[] members)
     {
@@ -286,7 +274,7 @@ public sealed class StoreListSplitTests
                     }
                     catch (ArgumentException)
                     {
-                        // Not a real call - the bytes happened to look like one.
+                        // Bytes that only look like a call.
                     }
                 }
             }
@@ -296,8 +284,8 @@ public sealed class StoreListSplitTests
     }
 
     /// <summary>
-    /// The declared method a closure belongs to, recovered from the compiler's naming
-    /// (<c>&lt;Owner&gt;b__0_0</c>), so a read inside a lambda is charged to the test it is in.
+    /// The method a closure was written in, taken from the name the compiler gives it (<c>&lt;Owner&gt;b__0_0</c>), so that a read
+    /// inside a lambda counts for the test it is in.
     /// </summary>
     private static MethodBase OwnerOf(MethodBase method, Type declaring)
     {

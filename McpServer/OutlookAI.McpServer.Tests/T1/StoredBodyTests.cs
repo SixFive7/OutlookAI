@@ -6,12 +6,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A draft's stored HTML, read by its letters and digits (<see cref="StoredBody"/>, <see cref="DraftCharacters"/>; question
-/// 223, 2026-12-28). The stored bodies here have the shape Word was measured to store; the words are made up.
+/// A draft's stored HTML, read by its letters and digits (<see cref="StoredBody"/>, <see cref="DraftCharacters"/>). The stored
+/// bodies here have the shape in which Word stores them; the words are made up.
 /// </summary>
 public sealed class StoredBodyTests
 {
-    /// <summary>What Word puts before a stored body: styles, a comment, a title - none of it the mail's text.</summary>
+    /// <summary>What Word puts before a stored body: styles, a comment, a title. None of it is the mail's text.</summary>
     internal const string Head = "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><head><meta name=Generator content=\"Microsoft Word 15 (filtered medium)\">"
         + "<title>Not the mail</title><style><!-- p.MsoNormal {font-size:11.0pt;} --></style><!--[if gte mso 9]><xml><o:shapedefaults/></xml><![endif]--></head>";
 
@@ -36,14 +36,14 @@ public sealed class StoredBodyTests
         Assert.Equal("ONE", bare.All);
     }
 
-    /// <summary>As <see cref="OutlookAI.Core.AddIn.ComposeDocument"/> has it in the open document: the mark of a sender's signature is not the draft's.</summary>
+    /// <summary>The mark of a sender's signature is not the draft's, as <see cref="OutlookAI.Core.AddIn.ComposeDocument"/> has it in the open document.</summary>
     [Fact]
     public void ASignatureInTheQuotedMail_IsNotTheDrafts()
     {
         StoredBody senders = StoredBody.OfHtml("<body><p>One</p>" + QuoteAnchor + SignatureAnchor + "</body>");
         Assert.Equal((true, false, true, "ONE"), (senders.Marked, senders.Signature, senders.Quote, senders.Before));
 
-        // OutlookAI put its signature at the very start of the quoted mail until version 3.1.0.325, with either mark first.
+        // A draft that version 3.1.0.325 or an older one made has its signature at the very start of the quoted mail, with either mark first.
         StoredBody old = StoredBody.OfHtml("<body><p>One</p><p><a name=\"_MailOriginal\"></a><a name=\"_MailAutoSig\">Sig</a></p>" + QuoteAnchor + "</body>");
         Assert.True(old.Signature && old.Quote);
     }

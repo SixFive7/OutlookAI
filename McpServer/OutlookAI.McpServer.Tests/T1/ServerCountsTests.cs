@@ -7,8 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The server's number of items per folder against Outlook's (question 260): what the server has more is on the server alone, a folder that
-/// was whole once is not held to it again for a day, and what nobody said is not known.
+/// The server's number of items per folder against Outlook's. Where the server has more, mail is missing on this PC, and a search
+/// must not answer as if it had seen all. A folder that was whole once is not asked about again for a day, and a number that nobody
+/// gave says nothing.
 /// </summary>
 public sealed class ServerCountsTests
 {
@@ -80,7 +81,7 @@ public sealed class ServerCountsTests
         Assert.True(_counts.WasWhole(Store, here, wholeMailbox: false, Noon));
     }
 
-    /// <summary>A folder of somebody else's mailbox can leave Outlook's list while its server still has it, and its mail is in no answer then (measured 2026-12-29).</summary>
+    /// <summary>A folder of somebody else's mailbox can leave Outlook's list while its server still has it. Its mail is in no answer then.</summary>
     [Fact]
     public void AFolderThatWasWholeAndHasLeftOutlooksList_IsAskedAboutAtOnce_AndIsShortUntilItIsBackOrDeleted()
     {

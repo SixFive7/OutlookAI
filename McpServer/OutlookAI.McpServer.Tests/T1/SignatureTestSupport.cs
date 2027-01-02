@@ -7,9 +7,9 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Fakes for the signature model's two registry seams - the settings (folder value, policy, roaming,
-/// Click-to-Run) and the profiles' account lists - in the names and shapes Office writes, plus a
-/// temporary signature folder. Nothing here touches the real registry or the real Signatures folder.
+/// The registry as signatures are read from it, in memory and in the names and shapes Office writes: here the settings (folder
+/// value, policy, roaming, Click-to-Run), and below the profiles' account lists; and a temporary signature folder. Nothing here
+/// touches the real registry or the real Signatures folder.
 /// </summary>
 internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
 {
@@ -17,8 +17,7 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
     private readonly Dictionary<(SignatureRegistryHive, string, string), object> _values = new();
 
     /// <summary>
-    /// Office LTSC 2021 by default - a build that predates roaming, so roaming is OFF and a suffixed
-    /// name is just a name. Tests that need roaming say so.
+    /// Office LTSC 2021 unless a test says otherwise: it cannot roam, so a name with an address behind it is just a name.
     /// </summary>
     public FakeSignatureSettings()
     {
@@ -46,7 +45,7 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
     /// <summary>Microsoft 365 Apps on a roaming build.</summary>
     public FakeSignatureSettings Microsoft365() => WithBuild("16.0.18129.20158", "O365ProPlusRetail");
 
-    /// <summary>Office LTSC 2024, the testbed's: it roams where policy allows it (E2's R3 run 2), so off unless Outlook's own copies show it.</summary>
+    /// <summary>Office LTSC 2024: signatures count as not roaming unless Outlook's own copies show that they do.</summary>
     public FakeSignatureSettings Ltsc2024() => WithBuild("16.0.17932.20884", "ProPlus2024Volume");
 
     public FakeSignatureSettings RoamingSwitchedOff(bool policy = false, bool temporaryToggleName = false)
@@ -219,7 +218,7 @@ internal sealed class FakeProfileAccountRegistry : IProfileAccountRegistry
         }, newSignature, replySignature);
     }
 
-    /// <summary>An Exchange account as measured: no Email value, the Account Name is the address it was added under.</summary>
+    /// <summary>An Exchange account as Outlook writes it: no Email value, and as Account Name the address it was added under.</summary>
     public static Dictionary<string, object?> Exchange(string accountName, string? newSignature = null, string? replySignature = null)
     {
         return With(new Dictionary<string, object?>

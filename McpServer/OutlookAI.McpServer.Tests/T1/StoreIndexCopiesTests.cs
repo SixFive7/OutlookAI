@@ -13,11 +13,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what the store map makes of an index store that carries the name of a profile store tied to another one of the
-/// name - the stale copy Windows Search keeps of an Outlook data file that was rebuilt (measured by stream A on the
-/// Exchange guest, 2026-11-17: the old copy of the mailbox as a second root of the same name and folder paths beside
-/// the live one), or another profile's store of the same name. No mailbox is tied to it, so no search reads it, and the
-/// answer names it. Every name, address and hash here is synthetic.
+/// What the store map makes of a place in the index with the name of a store in the profile, while that store is tied to
+/// another place of the same name. It can be the old copy that Windows Search keeps after an Outlook data file was rebuilt,
+/// with the same name and folder paths as the live one, or a store of another profile. No mailbox is tied to it, so no search
+/// reads it, and the answer names it. Every name, address and hash here is made up.
 /// </summary>
 public sealed class StoreIndexCopiesTests
 {
@@ -56,15 +55,15 @@ public sealed class StoreIndexCopiesTests
         Assert.Same(LiveCopy, copies.Live);
         Assert.Same(OldCopy, Assert.Single(copies.Copies));
 
-        // Control: the live copy alone - nothing to say.
+        // The live copy alone: nothing to say.
         Assert.Empty(StoreIndexMatcher.Match(new[] { Mailbox() }, new[] { LiveCopy }).Copies);
     }
 
     [Fact]
     public void ADataFilesLeftoverAtAnOldPath_OrAnotherProfilesStoreOfItsName_IsLeftOutTheSameWay()
     {
-        // A PST tied by name and hash; the index also holds a root of its own name under another hash - the file
-        // at an earlier path, or another profile's store called the same (runbook section 8 item 24's decoy).
+        // A data file tied by name and hash. The index also holds a place of its own name under another hash: the same file at
+        // an earlier path, or a store of another profile called the same.
         StoreScopeInfo own = IndexRoot("Outlook Data File", StoreHash.Compute(Pst(@"C:\OutlookAI-Tier\Outlook.pst")));
         StoreScopeInfo other = IndexRoot("Outlook Data File", StoreHash.Compute(Pst(@"C:\Other\Outlook.pst")));
         StoreIndexMap map = StoreIndexMatcher.Match(
@@ -78,8 +77,7 @@ public sealed class StoreIndexCopiesTests
     [Fact]
     public void OfAStoreThatNothingTies_NoPlaceIsACopy()
     {
-        // Two index stores of its name and neither is its own: it is refused, so none stands beside a live one. Until
-        // 2026-12-28 both were read, because nothing said which was live.
+        // Two places of its name in the index, and neither is its own: it is refused, so none stands beside a live one.
         StoreIndexIdentity untied = Mailbox(signature: "0E0F1011");
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { untied }, new[] { OldCopy, LiveCopy });
         Assert.Equal(StoreIndexMatchKind.None, map.Stores[0].Kind);

@@ -5,13 +5,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Every source file of the repository names OutlookAI's licence in one line, so that a file copied out
-/// of the repository does not lose it: an SPDX line, as a comment, above everything else in the file. No
-/// line names the copyright holder, because that name stands in <c>LICENSE</c> alone (Q186 (a)).
+/// Every source file of the repository names OutlookAI's licence in one line, so that a file copied out of the repository
+/// does not lose it: an SPDX line, as a comment, above everything else in the file. It names no copyright holder, because
+/// that name stands in <c>LICENSE</c> alone.
 /// <para>
-/// <b>When this fails on a file you made:</b> put the line it names at the top of the file, with an empty
-/// line below it. In a script that empty line has a job: PowerShell takes comments that touch as one, and a
-/// help block that touches another comment is not read as help.
+/// <b>When this fails on a file you made:</b> put the line it names at the top of the file, with an empty line below it. In a
+/// script that empty line has a job: PowerShell takes comments that touch as one, and a help block that touches another
+/// comment is not read as help.
 /// </para>
 /// </summary>
 public sealed class SourceLicenceLineTests

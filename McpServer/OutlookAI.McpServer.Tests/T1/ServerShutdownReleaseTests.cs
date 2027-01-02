@@ -7,26 +7,18 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The shutdown release must not become a reason to START Outlook.
+/// The release at shutdown makes nothing.
 /// <para>
-/// <c>ServerRuntime</c> holds its gateway in a <c>Lazy</c>, so the obvious spelling of
-/// "dispose the gateway on the way out" - <c>Gateway.Dispose()</c> - CREATES one in a server
-/// that never needed it. That is a real cost in the common case: a session that only ever
-/// called <c>list_signatures</c>, or no tool at all, would build a supervisor and a dispatch
-/// proxy at the last possible moment and then throw them away. The guard is one
-/// <c>IsValueCreated</c> check, and an <c>IsValueCreated</c> check is exactly the kind of
-/// line a later edit deletes as redundant, so it is pinned.
+/// <c>ServerRuntime</c> holds its gateway in a <c>Lazy</c>, so a plain <c>Gateway.Dispose()</c> on the way out would make one in a
+/// server that never needed Outlook, only to throw it away. One <c>IsValueCreated</c> check keeps that from happening.
 /// </para>
 /// <para>
-/// Whole thing in ONE test method on purpose. <c>ServerRuntime</c> is process-wide static
-/// state and the release is deliberately once-only, so a second test method calling it would
-/// be testing the second call whichever order xunit chose. Nothing else in this assembly
-/// touches <c>ServerRuntime</c>, which is what makes the first assertion below meaningful.
+/// All of it is one test method: <c>ServerRuntime</c> is static state of the process and releases once, so a second method
+/// would test the second call in whichever order xunit runs them. For the first assertion to hold, no other test of this
+/// assembly may use <c>ServerRuntime.Service</c> or <c>ServerRuntime.Gateway</c>.
 /// </para>
 /// <para>
-/// In-process, and therefore silent about the thing that matters most - whether the shipped
-/// <c>Program</c> actually calls this. That wiring is the whole defect, and it is pinned one
-/// tier up, end to end, by <c>T3/ComHostSupervisionCiTests</c>.
+/// That the shipped <c>Program</c> calls this is held by <c>T3/ComHostSupervisionCiTests</c>.
 /// </para>
 /// </summary>
 public sealed class ServerShutdownReleaseTests
@@ -44,9 +36,7 @@ public sealed class ServerShutdownReleaseTests
             ServerRuntime.HasGateway,
             "shutdown forced the Lazy and built a COM gateway the server never needed");
 
-        // Idempotent: shutdown can be reached more than once (an exception escaping the host
-        // unwinds through the same finally a normal stop does), and the second pass must be
-        // a no-op rather than a second teardown of an already-disposed supervisor.
+        // A second call does nothing.
         ServerRuntime.ReleaseOutlookResources();
         Assert.False(ServerRuntime.HasGateway);
     }

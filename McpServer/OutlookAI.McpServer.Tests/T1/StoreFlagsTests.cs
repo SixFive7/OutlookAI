@@ -7,8 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What <c>list_accounts</c> says of a store the index holds nothing of: read from its server, or on this PC and simply
-/// not in the index. Until 2026-12-28 every one of them was called online only, a data file of contacts included.
+/// What <c>list_accounts</c> says of a store the index holds nothing of: that it is read from its server, or that it is on
+/// this PC and only not in the index, as a data file of contacts is.
 /// </summary>
 public sealed class StoreFlagsTests
 {

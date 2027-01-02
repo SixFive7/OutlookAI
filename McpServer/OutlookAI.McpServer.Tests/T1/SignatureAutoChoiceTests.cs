@@ -7,11 +7,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's own signature choice (Q158, Q162 (b), narrowed by Q225, Q226 and Q231, and widened by Q248): when its
-/// AI's choice goes into a draft, from which signatures, and how its answer is matched. The signatures it chooses among
-/// are <see cref="SignatureSelector.Candidates"/>'s, pinned by <c>SignatureSelectionTests</c>; what is pinned here is
-/// what only the add-in decides. That the pane asks only after it wrote the body, and lets <see cref="SignatureAutoChoice.GoesIn"/>
-/// alone decide once the AI answered, is pinned by <c>TaskPaneSignatureChoiceTests</c>.
+/// The add-in's own signature choice: when its AI's choice goes into a draft, from which signatures, and how its answer is
+/// matched. Which signatures an account can use is in <c>SignatureSelectionTests</c>. That the pane asks only after it wrote the
+/// body, and lets <see cref="SignatureAutoChoice.GoesIn"/> alone decide once the AI answered, is in
+/// <c>TaskPaneSignatureChoiceTests</c>.
 /// </summary>
 public sealed class SignatureAutoChoiceTests
 {
@@ -32,7 +31,7 @@ public sealed class SignatureAutoChoiceTests
     // ===== The tick box =====
 
     [Theory]
-    [InlineData(null, true)]   // never set: on, as the maintainer asked
+    [InlineData(null, true)]   // never set: on
     [InlineData(1, true)]
     [InlineData(2, true)]
     [InlineData(0, false)]
@@ -83,7 +82,6 @@ public sealed class SignatureAutoChoiceTests
     [Fact]
     public void ADraftWithoutASignature_GetsTheAIsChoiceAdded()
     {
-        // Q226: where the pane wrote the body of a draft that has no signature, its AI's choice is added.
         SignatureCandidates candidates = Candidates(usable: 2);
 
         SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(true, candidates, draftHasSignature: false, changedByPerson: false);
@@ -121,11 +119,11 @@ public sealed class SignatureAutoChoiceTests
     [Theory]
     [InlineData(SignaturePolicySource.CloudPolicy)]
     [InlineData(SignaturePolicySource.GroupPolicy)]
-    [InlineData(SignaturePolicySource.Preference)] // a deployed default, which Outlook's own dialog treats as a policy (Q156 (d))
+    [InlineData(SignaturePolicySource.Preference)] // a deployed default, which Outlook's own dialog treats as a policy
     public void ASettingNamingADefault_LeavesTheChoiceForOneMessage_PolicyOrDeployed(SignaturePolicySource source)
     {
-        // Q231: the choice is the one message's, as Outlook lets a person choose per message under such a setting
-        // (measured 2026-11-18, Q200 (a)); only the stored signatures and defaults are shut (Q228 (b)).
+        // The choice is for one message, and Outlook lets a person make it under such a setting. Only the stored signatures and
+        // defaults are shut.
         SignatureCandidates candidates = CandidatesRead(new FakeSignatureSettings().Policy(source, newMessage: "Kind regards", reply: "Kind regards"));
 
         foreach (bool draftHasSignature in new[] { true, false })
@@ -163,12 +161,11 @@ public sealed class SignatureAutoChoiceTests
         Assert.Empty(plan.Candidates);
     }
 
-    // ===== Whether the AI's choice goes in, once it has answered (Q248) =====
+    // ===== Whether the AI's choice goes in, once it has answered =====
 
     /// <summary>
-    /// The maintainer's words of 2026-12-21: "If the user has "auto signature" swithced on the signature may be changed.
-    /// Even if the current version was chosen by an agent before." Until then the pane took any signature it had not put
-    /// in itself for the account's default, so when the AI chose the default, an agent's other signature stayed.
+    /// With the tick box on, the AI's choice replaces a signature that an agent chose before, also when the choice is the
+    /// account's default.
     /// </summary>
     [Fact]
     public void AnAgentsSignature_GivesWayToTheAIsChoice_TheAccountsDefaultIncluded()
@@ -245,9 +242,8 @@ public sealed class SignatureAutoChoiceTests
     // ===== Words a person may have typed in the signature =====
 
     /// <summary>
-    /// Word takes text typed right in front of the signature into the signature's region, and until 2026-12-28 the AI's
-    /// choice then replaced both: only a change made after the pane last looked kept it out. Now a region with any word
-    /// that is no signature's stays, whatever the AI chose.
+    /// Word takes text typed right in front of the signature into the signature's region. So a region with any word that is no
+    /// signature's stays, whatever the AI chose: replacing it would delete what a person typed.
     /// </summary>
     [Theory]
     [InlineData("as Outlook put it in", "Met vriendelijke groet,\rJane", true)]
@@ -373,8 +369,8 @@ public sealed class SignatureAutoChoiceTests
     }
 
     /// <summary>
-    /// A name can end in a full stop or stand in quotes itself. Until 2026-12-29 those were taken off the answer alone, so
-    /// such a signature was never matched. Where two names differ in nothing else, an answer that is neither names none.
+    /// A name can end in a full stop or stand in quotes itself, and is matched with them. Where two names differ in nothing else,
+    /// an answer that is neither of them names none.
     /// </summary>
     [Theory]
     [InlineData("Example B.V.", "Example B.V.")]

@@ -9,9 +9,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The three renditions read and written as they are stored (Q159: "without breaking or converting
-/// anything"): encodings kept, RTF pictures elided to tokens and restored byte for byte, text replaced
-/// in place in each rendition's own spelling - and never across formatting or into markup.
+/// The three files of a signature, read and written as they are stored: encodings kept, RTF pictures taken out to tokens and
+/// put back byte for byte, and text replaced in place, in each format's own spelling, never across formatting or in markup.
 /// </summary>
 public sealed class SignatureFormatTests
 {
@@ -44,7 +43,7 @@ public sealed class SignatureFormatTests
         Assert.Contains("charset=\"windows-1252\"", back, StringComparison.Ordinal);
     }
 
-    /// <summary>The charsets of two-byte letters hold only some characters too: those were stored as '?' or as a plain letter.</summary>
+    /// <summary>The charsets of two-byte letters hold only some characters too. The others must not become '?' or a plain letter.</summary>
     [Theory]
     [InlineData("shift_jis", 932)]
     [InlineData("big5", 950)]
@@ -106,8 +105,8 @@ public sealed class SignatureFormatTests
     }
 
     /// <summary>
-    /// A letter above 0x7F that a writer left as it is belongs to the document's code page. It was taken for the letter of
-    /// that number in Western Europe's, so an edit of another word turned a Polish c-acute into 'ae'.
+    /// A letter above 0x7F that a writer left as it is belongs to the document's code page. Taken for the letter of that number in
+    /// Western Europe's, a Polish c-acute would turn into 'ae' when another word is edited.
     /// </summary>
     [Theory]
     [InlineData(1250, "Kova\u0107 Tel 1", "\\'e6 Tel 2")]
@@ -291,8 +290,7 @@ public sealed class SignatureFormatTests
     }
 
     /// <summary>
-    /// Any name HTML has for a letter, and the number of an emoji. Until 2026-12-29 a list of names knew some of them, and
-    /// text with one of the others counted as not there.
+    /// Any name HTML has for a letter, and the number of an emoji. Text with a name that is not known would count as not there.
     /// </summary>
     [Theory]
     [InlineData("&rarr; Tel", "\u2192 Tel")]

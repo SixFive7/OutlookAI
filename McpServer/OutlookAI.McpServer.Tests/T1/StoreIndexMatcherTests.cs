@@ -8,16 +8,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <see cref="StoreIndexMatcher"/> - which index store is which Outlook store (Q92/Q99) - to
-/// the maintainer's Q113 (a) decision of 2026-10-03: DETERMINISTIC MATCHING, NEVER A GUESS. A store
-/// is tied to the index store whose NAME is its name AND whose HASH is its hash; the index URL carries both, so where two
-/// stores differ in either the match is certain, and where two share both, the store is refused
-/// (<see cref="StoreIndexMatchKind.Ambiguous"/>) - never picked, and never handed to a name lookup.
-/// An Exchange mailbox is held to the same rule since its name and its hash's input were measured (Q113 (b)).
+/// <see cref="StoreIndexMatcher"/>: which store in the index is which store in Outlook. A store is tied to the one that has both
+/// its name and its hash, and never by a guess. Where two stores share both, they are refused
+/// (<see cref="StoreIndexMatchKind.Ambiguous"/>): neither is picked and no lookup by name takes over, because the answer could
+/// hold the other one's mail.
 /// <para>
-/// Every PST shape is one MEASURED on the indexed test guest (Docs/live-tier-on-the-vm.md section 8
-/// item 24), driven through the pure matcher with index roots built the way the index spells them.
-/// Each test pairs the case with its control, so the rule is pinned from both sides.
+/// The data files have the shapes found on a test machine, with index roots as the index spells them, and each test has its
+/// control beside it.
 /// </para>
 /// </summary>
 public sealed class StoreIndexMatcherTests
@@ -31,19 +28,19 @@ public sealed class StoreIndexMatcherTests
         => new(displayName, 3, StoreHash.Candidates(Hex(TestFolders.PstStoreEntryId(path)), false, false, null, null, null),
             filePath: path, ownName: ownName ?? displayName);
 
-    /// <summary>An index root as the DIRECTORY listing returns it: the store's own name and its hash.</summary>
+    /// <summary>An index root as the listing of the index gives it: the store's own name and its hash.</summary>
     private static StoreScopeInfo IndexRoot(string ownName, uint hash)
         => StoreScopeInfo.FromStorePrefix(Root + ownName + "($" + hash.ToString("x", System.Globalization.CultureInfo.InvariantCulture) + ")")!;
 
     private static StoreScopeInfo IndexRootOf(string ownName, string path) => IndexRoot(ownName, StoreHash.Compute(TestFolders.PstStoreEntryId(path)));
 
-    // ============================================================ the rule: name AND hash
+    // ============================================================ the rule: name and hash
 
     [Fact]
     public void NameAndHashBothMatch_TheStoreIsTiedToThatIndexStore_WhateverTheProfileCallsIt()
     {
-        // The measured identity store: Store.DisplayName 'identity@vm.invalid', own name (root
-        // folder, and the index's) 'Outlook Data File'. The match is on the OWN name.
+        // The profile can show a data file as 'identity@vm.invalid' while its own name - its root folder's, and the one in the
+        // index - is 'Outlook Data File'. The own name is what counts.
         StoreScopeInfo root = IndexRootOf("Outlook Data File", @"C:\OutlookAI-Tier\identity.pst");
         StoreIndexMap map = StoreIndexMatcher.Match(
             new[] { PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "Outlook Data File") }, new[] { root });
@@ -56,7 +53,7 @@ public sealed class StoreIndexMatcherTests
         Assert.Empty(map.Unclaimed);
         Assert.Equal("identity@vm.invalid", map.StoreForPrefix(root.StorePrefix)!.DisplayName);
 
-        // Control: matched against the PROFILE's name instead, the same root is not this store's.
+        // Control: with the profile's name for its own, the same root is not this store's.
         StoreIndexMatch byProfileName = Assert.Single(StoreIndexMatcher.Match(
             new[] { PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "identity@vm.invalid") }, new[] { root }).Stores);
         Assert.Equal(StoreIndexMatchKind.None, byProfileName.Kind);
@@ -65,9 +62,7 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void TheHashMatchesButTheNameDiffers_TheIndexStoreIsNotTheStores_AndTheNoteSaysWhy()
     {
-        // A rename: the index still holds the store's hash under its OLD name (measured: the old
-        // root goes within seconds, the new one comes back under the new name). Same hash, other
-        // name - not this store's index store as it is now.
+        // What a rename leaves for some seconds: the store's hash under its old name. That is not this store's place as it is now.
         StoreScopeInfo oldName = IndexRootOf("old name", @"C:\OutlookAI-Tier\Outlook.pst");
         StoreIndexMatch match = Assert.Single(StoreIndexMatcher.Match(
             new[] { PstStore("tier@vm.invalid", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { oldName }).Stores);
@@ -76,8 +71,7 @@ public sealed class StoreIndexMatcherTests
         Assert.Null(match.Root);
         Assert.Contains("hash only under another name (old name($", match.Note, StringComparison.Ordinal);
 
-        // Control: with the new root there too, the store is tied to it - the case the hash alone
-        // could not decide (two index stores carried the hash, and the pre-Q113 rule refused both).
+        // Control: with the new root there too, the store is tied to it. The hash alone could not decide between the two.
         StoreScopeInfo newName = IndexRootOf("tier@vm.invalid", @"C:\OutlookAI-Tier\Outlook.pst");
         StoreIndexMap map = StoreIndexMatcher.Match(
             new[] { PstStore("tier@vm.invalid", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { oldName, newName });
@@ -89,8 +83,7 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void TheNameMatchesButTheHashDiffers_TheIndexStoreIsAnothers_AndIsNeverUsed()
     {
-        // The guest's index held another PROFILE's 'Outlook Data File'. A name lookup scoped this
-        // profile's store to that one - answering with the other profile's mail.
+        // The index can hold a store of the same name from another profile. A lookup by name would answer with that profile's mail.
         StoreScopeInfo otherProfiles = IndexRootOf("Outlook Data File", @"C:\OutlookAI-Tier\Outlook Data File - CorpusProfile.pst");
         StoreIndexMatch match = Assert.Single(StoreIndexMatcher.Match(
             new[] { PstStore("Outlook Data File", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { otherProfiles }).Stores);
@@ -100,7 +93,7 @@ public sealed class StoreIndexMatcherTests
         Assert.Contains("the index store of its name (Outlook Data File($", match.Note, StringComparison.Ordinal);
         Assert.Contains("carries another hash", match.Note, StringComparison.Ordinal);
 
-        // Control: the same store, indexed - tied to its own, and the other root still unclaimed.
+        // Control: the same store, indexed, is tied to its own, and the other root stays unclaimed.
         StoreScopeInfo own = IndexRootOf("Outlook Data File", @"C:\OutlookAI-Tier\Outlook.pst");
         StoreIndexMap map = StoreIndexMatcher.Match(
             new[] { PstStore("Outlook Data File", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { otherProfiles, own });
@@ -112,8 +105,7 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void TwoStoresSharingBothNameAndHash_AreRefused_NeitherIsPicked()
     {
-        // The index itself cannot tell these apart: one index store carries the name and hash of
-        // both. Picking one would answer with mail that may be the other's.
+        // One index store has the name and hash of both. Picking one would answer with mail that may be the other's.
         string path = @"C:\OutlookAI-Tier\shared.pst";
         StoreScopeInfo shared = IndexRootOf("Archive", path);
         StoreIndexIdentity a = PstStore("Archive A", path, "Archive");
@@ -132,7 +124,7 @@ public sealed class StoreIndexMatcherTests
         Assert.Equal(new[] { "Archive A" }, map.Stores[1].SharedWith);
         Assert.Empty(map.Tied);
         Assert.Null(map.StoreForPrefix(shared.StorePrefix));
-        Assert.Empty(map.Unclaimed); // the index store is this profile's - only not attributable
+        Assert.Empty(map.Unclaimed); // it belongs to one of this profile's two stores
 
         // Control: either store alone is tied by name and hash.
         Assert.Equal(StoreIndexMatchKind.NameAndHash, StoreIndexMatcher.Match(new[] { a }, new[] { shared }).Stores[0].Kind);
@@ -142,8 +134,7 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void TwoStoresSharingTheHashButNotTheName_AreEachTiedToTheirOwn()
     {
-        // The other half of "the URL carries both": a hash two stores share (a 32-bit collision)
-        // no longer refuses both, because the name tells them apart.
+        // Two stores can have one 32-bit hash. Their names tell them apart.
         string path = @"C:\OutlookAI-Tier\collide.pst";
         StoreScopeInfo first = IndexRootOf("first", path);
         StoreScopeInfo second = IndexRootOf("second", path);
@@ -160,8 +151,7 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void TwoStoresWithOneDisplayName_EachFindTheirOwnRoot()
     {
-        // Measured: a PST and its copy at another path, both named 'q98scratch@vm.invalid', two
-        // roots of that name. The hash tells them apart; the display name cannot.
+        // A PST and its copy at another path have one name, and so two roots of that name. The hash tells them apart.
         StoreScopeInfo original = IndexRootOf("q98scratch@vm.invalid", @"C:\OutlookAI-Tier\q98-scratch.pst");
         StoreScopeInfo copy = IndexRootOf("q98scratch@vm.invalid", @"C:\OutlookAI-Tier\moved\q98-scratch.pst");
         StoreIndexMap map = StoreIndexMatcher.Match(
@@ -180,14 +170,14 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void NamesCompareAsTheIndexSpellsThem_PercentEncodingCaseAndEdgeSpace()
     {
-        // Measured: 'q99 50% off*?x' is spelled 'q99 50%25 off%2A%3Fx($5159380d)' in the index.
+        // As the index spells it: 'q99 50% off*?x' is 'q99 50%25 off%2A%3Fx($5159380d)'.
         StoreScopeInfo root = StoreScopeInfo.FromStorePrefix(Root + "q99 50%25 off%2A%3Fx($5159380d)")!;
         var special = new StoreIndexIdentity("q99 50% off*?x", 3,
             new[] { new StoreHashCandidate(StoreHashInput.EntryId, 0x5159380d) }, filePath: @"C:\q99-special.pst", ownName: "q99 50% off*?x");
         Assert.Equal(StoreIndexMatchKind.NameAndHash, StoreIndexMatcher.Match(new[] { special }, new[] { root }).Stores[0].Kind);
 
-        // Case and a trailing space do not count (the server treats index prefixes as
-        // case-insensitive, and the URL parser trims a trailing space); any other letter does.
+        // Case and a trailing space do not count: addresses in the index compare without case, and reading one trims the space. Any
+        // other letter does count.
         var cased = new StoreIndexIdentity("x", 3,
             new[] { new StoreHashCandidate(StoreHashInput.EntryId, 0x5159380d) }, filePath: @"C:\x.pst", ownName: "Q99 50% OFF*?X ");
         Assert.Equal(StoreIndexMatchKind.NameAndHash, StoreIndexMatcher.Match(new[] { cased }, new[] { root }).Stores[0].Kind);
@@ -199,8 +189,8 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void AStoreWithoutAReadableIdOrOwnName_IsTiedToNothing_NeverByWhatIsLeft()
     {
-        // No id: no hash. No own name: no name. Either way there is no name-and-hash to match, and
-        // no store falls back to its name alone (Q113 (a)).
+        // Without an ID there is no hash, and without an own name no name. Either way there is nothing to match, and no store is
+        // tied by its name alone.
         StoreScopeInfo root = IndexRoot("Archive", 0xABCDEF01);
         var noId = new StoreIndexIdentity("Archive", 3, Array.Empty<StoreHashCandidate>(), filePath: @"C:\Archive.pst", ownName: "Archive");
         StoreIndexMatch noIdMatch = StoreIndexMatcher.Match(new[] { noId }, new[] { root }).Stores[0];
@@ -237,9 +227,8 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void AnImapOrOutlookComOst_IsMatchedByNameAndHash_LikeAPst_AndNeverByNameAlone()
     {
-        // Outlook reports an IMAP or Outlook.com (EAS) store as olNotExchange, like a PST, in an
-        // .ost. It is held to the same rule: tied when its own name and its entry-ID hash are both
-        // in the index, tied to NOTHING otherwise. Its input is documented, not measured, and its note says so.
+        // Outlook reports an IMAP or Outlook.com store as olNotExchange, like a PST, but keeps it in an .ost. The same rule holds
+        // for it. What its hash is made of is documented and was not measured, and its note says so.
         string path = @"C:\Users\a\AppData\Local\Microsoft\Outlook\bob@example.com.ost";
         var ost = new StoreIndexIdentity("bob@example.com", 3,
             StoreHash.Candidates(Hex(TestFolders.PstStoreEntryId(path)), false, false, null, null, null), filePath: path, ownName: "bob@example.com");
@@ -250,24 +239,24 @@ public sealed class StoreIndexMatcherTests
         Assert.Equal(StoreIndexMatchKind.None, untied.Kind);
         Assert.Contains("documented, not measured", untied.Note, StringComparison.Ordinal);
 
-        // Its display name is no name of its own here: only an Exchange mailbox was measured to stand under that.
+        // The name the profile shows is no name of its own here: only an Exchange mailbox was seen to stand under that.
         var renamed = new StoreIndexIdentity("shown as", 3, ost.Candidates, filePath: path, ownName: "bob@example.com");
         Assert.Equal(new[] { "bob@example.com" }, renamed.NamesInIndex);
 
-        // Control: its own name with its hash - tied.
+        // Control: its own name with its hash.
         StoreScopeInfo own = IndexRootOf("bob@example.com", path);
         StoreIndexMatch tied = StoreIndexMatcher.Match(new[] { ost }, new[] { byNameOnly, own }).Stores[0];
         Assert.Equal(StoreIndexMatchKind.NameAndHash, tied.Kind);
         Assert.Same(own, tied.Root);
 
-        // And the PST of the same name, missing from the index, says nothing about measurement.
+        // The note of a PST says nothing of measuring.
         string pstPath = Path.ChangeExtension(path, ".PST");
         StoreIndexIdentity pst = PstStore("bob@example.com", pstPath);
         Assert.True(pst.IsPstFile);
         Assert.DoesNotContain("not measured", StoreIndexMatcher.Match(new[] { pst }, new[] { byNameOnly }).Stores[0].Note ?? string.Empty, StringComparison.Ordinal);
     }
 
-    // ============================================================ Exchange (Q113 (b))
+    // ============================================================ Exchange
 
     private const string Signature = "8899AABBCCDDEEFF0011223344556677", Address = "alice@example.com";
 
@@ -287,9 +276,8 @@ public sealed class StoreIndexMatcherTests
     [InlineData(null)]
     public void AnExchangeMailbox_IsTiedByItsNameAndTheHashOfItsSignature_AndNeverByOneOfTheTwo(int? type)
     {
-        // Measured on the Exchange VM for a primary mailbox (0) and an additional one (4): the index files it under the name
-        // Outlook shows for it, with the hash of the signature its profile section holds. One whose kind does not read is
-        // held to the same.
+        // On the Exchange test machine the index files a primary mailbox (0) and an additional one (4) under the name Outlook shows
+        // for it, with the hash of the signature its profile section holds. One whose kind does not read is held to the same.
         StoreIndexIdentity mailbox = Exchange(Address, type: type);
         StoreScopeInfo own = IndexRoot(Address, HashOf(Signature)), sameName = IndexRoot(Address, 0xDEADBEEF),
             sameHash = IndexRoot("the name before", HashOf(Signature));
@@ -298,7 +286,7 @@ public sealed class StoreIndexMatcherTests
         Assert.Equal((StoreIndexMatchKind.NameAndHash, StoreHashInput.ProfileMappingSignature), (tied.Kind, tied.Input!.Value));
         Assert.Same(own, tied.Root);
 
-        // The hash alone tied it until 2026-12-28, whatever the name, and without a hash that fits the name alone did.
+        // Its hash under another name does not tie it, nor its name with another hash.
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { mailbox }, new[] { sameName, sameHash });
         StoreIndexMatch untied = Assert.Single(map.Stores);
         Assert.Equal(StoreIndexMatchKind.None, untied.Kind);
@@ -351,7 +339,7 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void AMailboxAndADataFileOfOneHash_AndTwoMailboxesOfOneSignature_AreToldApartByTheirNames()
     {
-        // By its hash alone the mailbox laid claim to the data file's place, and both were refused.
+        // By its hash alone the mailbox would claim the data file's place, and both would be refused.
         const string path = @"C:\a.pst";
         StoreScopeInfo file = IndexRootOf("a", path);
         StoreIndexIdentity pst = PstStore("a", path);

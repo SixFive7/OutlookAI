@@ -12,13 +12,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What a tool answers while OutlookAI's setup runs and Outlook is closed (D17): that OutlookAI is being updated, and to
-/// try again when setup has finished.
-/// <para>
-/// THE DEFECT THIS PINS. Setup closes Outlook, and nothing may start it until setup is done. The COM host refused to, but
-/// the gate in front of it never asked: it answered "Nothing is wrong ... is being started", again and again, for as long
-/// as setup ran.
-/// </para>
+/// What a tool answers while OutlookAI's setup runs and Outlook is closed: that OutlookAI is being updated, and to try again
+/// when setup has finished. Setup closes Outlook and nothing may start it meanwhile, so "is being started" would be untrue for
+/// as long as setup runs.
 /// </summary>
 public sealed class SetupRunningTests
 {
@@ -32,7 +28,7 @@ public sealed class SetupRunningTests
             allowStartingOutlook: true, forcedLiveness: OutlookLivenessState.NotRunning, setupIsRunning: () => true);
         using RemoteComGateway gateway = new(supervisor);
 
-        // Twice: the second call used to find a start "attempted moments ago" and say it was starting up.
+        // Twice: the second call must not find a start "attempted moments ago" and say that Outlook is starting up.
         for (int call = 1; call <= 2; call++)
         {
             CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, () => gateway.Run(s => s.GetAccounts()));
@@ -53,7 +49,7 @@ public sealed class SetupRunningTests
     [Fact]
     public async Task AnOutlookThatIsNotToBeStarted_IsForTheUserToStart_AndNothingIsSaidOfSetup()
     {
-        // Every closed Outlook was answered with the advice for setup: to wait for something that was not going on.
+        // The advice for setup would be to wait for something that is not going on.
         ComHostSupervisor supervisor = new(
             allowStartingOutlook: false, forcedLiveness: OutlookLivenessState.NotRunning, setupIsRunning: () => false);
         using RemoteComGateway gateway = new(supervisor);

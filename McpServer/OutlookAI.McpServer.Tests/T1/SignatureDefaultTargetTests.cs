@@ -10,29 +10,21 @@ using static OutlookAI.McpServer.Tests.T1.FakeProfileAccountRegistry;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Which profile-registry entry a signature default goes to - the defect measured on OAI-UNINDEXED
-/// on 2026-09-24, reproduced and fixed against a fake of the registry.
+/// Which entry of an Outlook profile a signature default goes to: the mail account, never the data file beside it.
 /// <para>
-/// <b>The measurement.</b> <c>Testbed/guest/Set-AccountSignature.ps1 -Account identity@vm.invalid</c>
-/// drove the shipped <c>manage_signature</c> and printed "Verified" - but <c>New Signature</c> had
-/// been written onto entry 00000005 of the tier profile's account-manager key, the identity PST's
-/// DATA-FILE entry (clsid {ED475414-...}, <c>Account Name</c> <c>identity@vm.invalid</c>), and not
-/// onto the POP3 account, entry 00000004 (<c>Account Name</c> <c>OutlookAI identity sink</c>,
-/// <c>Email</c> <c>identity@vm.invalid</c>). The selection took any entry with an '@' in its
-/// <c>Account Name</c>, and the read-back - <c>list_signatures</c> - used the same rule, so it
-/// confirmed the wrong write.
+/// A profile can hold both under one address. A POP3 account has a display name in <c>Account Name</c> and its address in
+/// <c>Email</c>, and its data file (clsid {ED475414-...}) can have that address as its <c>Account Name</c>. A rule that goes by
+/// <c>Account Name</c> writes the default on the data file, which Outlook does not read, and a read-back by the same rule calls
+/// it set. <see cref="PreFixRule"/> is that rule, and the control shows what it does.
 /// </para>
 /// <para>
-/// <b>What is pinned.</b> <see cref="PreFixRule"/> replays the old selection and read-back verbatim:
-/// on the measured layout it picks the data file and its read-back reports success - the control.
-/// The fixed code, on the same layout, writes only the account and reads the account back; refuses
-/// zero or several matching accounts before writing anything; will not write a non-account entry
-/// even when handed one; and will not report a default as set when the entry written turns out not
-/// to be the account - even with the broken selection plugged back in.
+/// So a default is written to the account alone and read back from it. An address that no account has, or several have, is
+/// refused before anything is written. No other kind of entry is written, even when it is handed in, and a default is not
+/// reported as set when the entry that was written is no account.
 /// </para>
 /// <para>
 /// No test here touches the real registry or the real Signatures folder: every store runs over
-/// <see cref="FakeProfileAccountRegistry"/> and the signature files go to a per-test temp directory.
+/// <see cref="FakeProfileAccountRegistry"/>, and the signature files go to a temp folder of the test.
 /// </para>
 /// </summary>
 public sealed class SignatureDefaultTargetTests : IDisposable
@@ -83,17 +75,17 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     // ------------------------------------------------------------------ the rule
 
     [Theory]
-    [InlineData(Pop3Clsid, null, ProfileEntryKind.MailAccount)]                                  // MEASURED, guest
+    [InlineData(Pop3Clsid, null, ProfileEntryKind.MailAccount)]                                  // seen in a profile
     [InlineData("ed475411-b0d6-11d2-8c3b-00104b2a6676", null, ProfileEntryKind.MailAccount)]      // case and braces do not matter
-    [InlineData(Imap4Clsid, null, ProfileEntryKind.MailAccount)]                                 // DOCUMENTED
-    [InlineData(MapiServiceClsid, "MSEMS", ProfileEntryKind.MailAccount)]                        // MEASURED, host
-    [InlineData(MapiServiceClsid, "MSUPST MS", ProfileEntryKind.DataFile)]                       // MEASURED, guest - the defect's entry
+    [InlineData(Imap4Clsid, null, ProfileEntryKind.MailAccount)]                                 // from Microsoft's documentation
+    [InlineData(MapiServiceClsid, "MSEMS", ProfileEntryKind.MailAccount)]                        // seen: an Exchange account
+    [InlineData(MapiServiceClsid, "MSUPST MS", ProfileEntryKind.DataFile)]                       // seen: a data file under its address
     [InlineData(MapiServiceClsid, "MSPST MS", ProfileEntryKind.DataFile)]
-    [InlineData(MapiServiceClsid, "CONTAB", ProfileEntryKind.AddressBook)]                       // MEASURED, guest and host
+    [InlineData(MapiServiceClsid, "CONTAB", ProfileEntryKind.AddressBook)]                       // seen: the Outlook Address Book
     [InlineData(MapiServiceClsid, "EMABLT", ProfileEntryKind.AddressBook)]
     [InlineData(MapiServiceClsid, "MSPST AB", ProfileEntryKind.AddressBook)]
-    [InlineData(LdapClsid, null, ProfileEntryKind.AddressBook)]                                  // DOCUMENTED
-    [InlineData(MapiServiceClsid, "SOMETHING NEW", ProfileEntryKind.Unrecognized)]               // fail closed
+    [InlineData(LdapClsid, null, ProfileEntryKind.AddressBook)]                                  // from Microsoft's documentation
+    [InlineData(MapiServiceClsid, "SOMETHING NEW", ProfileEntryKind.Unrecognized)]               // not known, so never written
     [InlineData(MapiServiceClsid, null, ProfileEntryKind.Unrecognized)]
     [InlineData(HotmailClsid, null, ProfileEntryKind.Unrecognized)]
     [InlineData("not a guid", null, ProfileEntryKind.Unrecognized)]
@@ -107,18 +99,18 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void Classify_APop3AccountIsKnownByItsEmail_NeverByItsAccountName()
     {
-        // The measured identity account: its Account Name is a display name.
+        // Its Account Name is a display name.
         ProfileAccountEntry measured = ProfileAccountEntries.Classify(
             IdentityAccountKey, Pop3Account("OutlookAI identity sink", Identity, "identity"));
         Assert.Equal(ProfileEntryKind.MailAccount, measured.Kind);
         Assert.Equal(Identity, measured.Address);
         Assert.Equal("OutlookAI identity sink", measured.AccountName);
 
-        // An Account Name that is itself an address - of ANOTHER mailbox - still does not count.
+        // An Account Name that is itself an address, of another mailbox, does not count.
         Dictionary<string, object?> renamed = Pop3Account("someone.else@vm.invalid", Identity, "identity");
         Assert.Equal(Identity, ProfileAccountEntries.Classify("k", renamed).Address);
 
-        // And with no Email there is no address at all - unmatchable, never the display name.
+        // Without an Email there is no address, so nothing matches it: the display name is never taken for one.
         Dictionary<string, object?> noEmail = Pop3Account(Identity, Identity, "identity");
         noEmail.Remove("Email");
         Assert.Null(ProfileAccountEntries.Classify("k", noEmail).Address);
@@ -127,12 +119,12 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void Classify_AnExchangeAccountWithNoEmail_IsKnownByItsAccountName()
     {
-        // The development host's shape (read 2026-09-24, value names only): MSEMS entries with no Email.
+        // An Exchange account (MSEMS) has no Email value.
         ProfileAccountEntry exchange = ProfileAccountEntries.Classify("k", Wrapper("MSEMS", "hub@example.com"));
         Assert.Equal(ProfileEntryKind.MailAccount, exchange.Kind);
         Assert.Equal("hub@example.com", exchange.Address);
 
-        // Renamed to something that is not an address: unmatchable, so refused - never guessed.
+        // Under a name that is no address, nothing matches it, and it is refused.
         Assert.Null(ProfileAccountEntries.Classify("k", Wrapper("MSEMS", "Work")).Address);
     }
 
@@ -169,30 +161,28 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     {
         FakeProfileAccountRegistry registry = MeasuredTierProfile();
 
-        // The pre-fix selection cannot see the identity ACCOUNT at all - its Account Name has no
-        // '@' - and finds the identity DATA FILE under the address instead.
+        // It does not see the identity account, whose Account Name has no '@', and finds the identity data file under the address.
         Assert.DoesNotContain(PreFixRule.Accounts(registry), r => r.Key == IdentityAccountKey);
         string? target = PreFixRule.SelectTarget(registry, Identity);
         Assert.Equal(IdentityDataFileKey, target);
 
-        // What the shipped tool then did with that choice.
+        // What a writer does with that choice.
         registry.SetString(target!, NewSig, SignatureName);
 
-        // The pre-fix read-back - list_signatures, as Set-AccountSignature.ps1 read it - reports
-        // the default as set. That is the "Verified" the guest printed...
+        // A read-back by the same rule says that the default is set...
         (string Key, string Account, string? NewSignature) reported =
             Assert.Single(PreFixRule.Accounts(registry), r => r.Account == Identity);
         Assert.Equal(SignatureName, reported.NewSignature);
 
-        // ...while the account Outlook sends from carries nothing.
+        // ...while the account Outlook sends from has none.
         Assert.Null(registry.Value(IdentityAccountKey, NewSig));
 
-        // The fixed read-back, on this SAME state, no longer confirms it.
+        // The product's own read-back, on the same state, does not confirm it.
         ProfileAccountEntry identity = Assert.Single(MailAccounts(registry), a => a.Address == Identity);
         Assert.Null(identity.NewSignature);
     }
 
-    // ------------------------------------------------------------------ the fix
+    // ------------------------------------------------------------------ setting a default
 
     [Theory]
     [InlineData("new", new[] { NewSig })]
@@ -214,8 +204,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         Assert.Null(registry.Value(IdentityDataFileKey, NewSig));
         Assert.Null(registry.Value(IdentityDataFileKey, ReplySig));
 
-        // list_signatures reads the same entry back: both accounts by their Email, no data file,
-        // no address book.
+        // list_signatures reads the same entry back: both accounts by their Email, no data file, no address book.
         IReadOnlyList<ProfileAccountEntry> assignments = MailAccounts(registry);
         Assert.Equal(new[] { Tier, Identity }, assignments.Select(a => a.Address));
         Assert.Equal(scope == "reply" ? null : SignatureName, assignments[1].NewSignature);
@@ -226,7 +215,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void Fixed_AnExchangeAccountWithNoEmail_IsWrittenOnItsOwnEntry()
     {
-        // The development host's shape: the Outlook Address Book, then MSEMS entries, no Email values.
+        // The Outlook Address Book, then Exchange accounts, which have no Email value.
         string hub = AccountList + "\\00000002";
         FakeProfileAccountRegistry registry = TierRegistry()
             .Add(AccountList + "\\00000001", Wrapper("CONTAB", "Outlook Address Book"))
@@ -245,8 +234,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void Refuses_WhenOnlyADataFileCarriesTheAddress_AndTouchesNothing()
     {
-        // The identity PST is attached but its account does not exist (yet): the address is in the
-        // profile only as a data file's name. The old rule wrote there and reported success.
+        // The data file is in the profile and its account is not, so the address is there only as a data file's name.
         FakeProfileAccountRegistry registry = TierRegistry()
             .Add(TierAccountKey, Pop3Account("OutlookAI tier sink", Tier, "tier"))
             .Add(IdentityDataFileKey, DataFile(Identity));
@@ -328,10 +316,10 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         OperationOutcomeException failure = Assert.Throws<SignatureChangeException>(() => Manage(
             CreateWithDefault(Identity, "new"), new PreFixSelectionStore(registry)));
 
-        // The broken selection still wrote the data file - that part is the replay...
+        // The store wrote the data file, as its rule does...
         Assert.Equal(new[] { (IdentityDataFileKey, NewSig, SignatureName) }, registry.Sets);
 
-        // ...and the read-back refused to call it set, and said what the entry really is.
+        // ...and the read-back refused to call it set, and said what the entry is.
         Assert.Equal(MutationOutcome.Applied, failure.Outcome);
         Assert.Contains("NOT reported as set", failure.Message, StringComparison.Ordinal);
         Assert.Contains("data file", failure.Message, StringComparison.Ordinal);
@@ -353,13 +341,12 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         Assert.Contains("00000004", failure.Message, StringComparison.Ordinal);
     }
 
-    // ------------------------------------------------------------------ delete sweep
+    // ------------------------------------------------------------------ deleting
 
     [Fact]
     public void Delete_ClearsTheAccountsDanglingDefault_AndNeverWritesTheDataFile()
     {
-        // The guest after a pre-fix run and then a fixed one: the stray value on the data file,
-        // the real one on the account.
+        // A stray default on the data file, and the real one on the account.
         FakeProfileAccountRegistry registry = MeasuredTierProfile();
         registry.SetString(IdentityDataFileKey, NewSig, SignatureName);
         registry.SetString(IdentityAccountKey, NewSig, SignatureName);
@@ -373,7 +360,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         Assert.Equal(new[] { (IdentityAccountKey, NewSig) }, registry.Deletes);
         Assert.Null(registry.Value(IdentityAccountKey, NewSig));
 
-        // Not an account, so not written - not even to tidy up. Outlook does not read it.
+        // Not an account, so not written, not even to tidy up. Outlook does not read it.
         Assert.Equal(SignatureName, registry.Value(IdentityDataFileKey, NewSig));
     }
 
@@ -403,15 +390,12 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         return ProfileAccountEntries.ReadAll(registry).Where(e => e.Kind == ProfileEntryKind.MailAccount).ToList();
     }
 
-    /// <summary>No entry yet; the measured guest records OutlookAI-Tier as its default profile.</summary>
+    /// <summary>No entry yet, and OutlookAI-Tier as the default profile.</summary>
     private static FakeProfileAccountRegistry TierRegistry() => new() { DefaultProfile = "OutlookAI-Tier" };
 
     /// <summary>
-    /// The tier profile of OAI-UNINDEXED as it stood on 2026-09-24. Entries 00000004 and 00000005
-    /// carry exactly what the defect report names; the other three are that profile's documented
-    /// shape - its first POP3 account, that account's data file (also named after its address)
-    /// and the Outlook Address Book - with illustrative subkey numbers. REG_SZ throughout, as
-    /// measured on 16.0.17932.
+    /// A profile with two POP3 accounts, each with a data file named after its address, and the Outlook Address Book. All values
+    /// are REG_SZ, as Office LTSC 2024 (16.0.17932) has them in such a profile.
     /// </summary>
     private static FakeProfileAccountRegistry MeasuredTierProfile()
     {
@@ -464,17 +448,8 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     }
 
     /// <summary>
-    /// The PRE-FIX rule, replayed: the account selection and the read-back exactly as they stood
-    /// at d3d5d24, frozen here so the defect is reproduced on the same data the fix is proven on.
-    /// Not product code - a copy of the bug, kept only as the control.
-    /// <list type="bullet">
-    /// <item><c>ProfileSignatureDefaultsStore.ReadAccounts</c> (SignatureManager.cs:127-131) and
-    /// <c>SignatureCatalog.ReadAccountAssignments</c> (SignatureCatalog.cs:173-180): an entry is a
-    /// mail account when its Account Name contains '@', and that Account Name is its address -
-    /// whatever its clsid.</item>
-    /// <item><c>SignatureManager.Manage</c> (SignatureManager.cs:264-265): the FIRST such entry whose
-    /// Account Name equals the requested address, case-insensitively.</item>
-    /// </list>
+    /// A rule that takes every entry with an '@' in its <c>Account Name</c> for the mail account of that address, whatever its
+    /// clsid, and picks the first one. This is the fault the tests here keep away, for the control; no code of the product.
     /// </summary>
     private static class PreFixRule
     {
@@ -508,10 +483,8 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     }
 
     /// <summary>
-    /// A store that still SELECTS and WRITES by the pre-fix rule - rows from <see cref="PreFixRule"/>,
-    /// writes with no guard, as the store did at d3d5d24 - but whose <c>ReadEntry</c> is the fixed
-    /// store's independent re-read. Manage over it shows the read-back refusing to confirm a write
-    /// that landed on a data file, even when the selection that chose it is the broken one.
+    /// A store that picks the entry by <see cref="PreFixRule"/> and writes it unguarded, but reads it back as the product does: so
+    /// the read-back has a write on a data file in front of it.
     /// </summary>
     private sealed class PreFixSelectionStore : ISignatureDefaultsStore
     {

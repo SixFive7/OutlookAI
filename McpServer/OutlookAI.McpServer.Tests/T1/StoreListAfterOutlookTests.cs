@@ -11,13 +11,12 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// Outlook's list of mailboxes, which one call reads and all others use for five minutes.
 /// <para>
-/// The Outlook that comes after this one can run with another profile. The gateway said that Outlook had gone and nobody
-/// listened, so that for those minutes a tool looked for a mail in mailboxes that were not there any more, and knew nothing
-/// of the ones that were.
+/// The Outlook that comes after this one can run with another profile, so the list goes when Outlook does. Otherwise a tool
+/// would look for a mail in mailboxes that are not there, and know nothing of the ones that are.
 /// </para>
 /// <para>
-/// And whoever read the list held a lock that every other user of it took: when Outlook hung, outlook_health, which has 5
-/// seconds, stood behind a search for as long as that one waited.
+/// No call waits without end for a list that another one reads. When Outlook hangs, outlook_health, which has 5 seconds, has to
+/// answer while a search still waits.
 /// </para>
 /// </summary>
 public sealed class StoreListAfterOutlookTests
@@ -57,8 +56,8 @@ public sealed class StoreListAfterOutlookTests
     {
         using Scene scene = new(waits: 1);
 
-        // Longer than the product's second: a busy machine let this test go on after more than that, and the second call had
-        // asked by itself then, as it should.
+        // Longer than the product's second: on a busy machine this test can take more than that to go on, and the second call then
+        // asks by itself, as it should.
         scene.Service.StoreListWaitMs = (int)Ample.TotalMilliseconds;
         Task first = scene.StartMove();
         Task second = Task.Run(scene.Move);

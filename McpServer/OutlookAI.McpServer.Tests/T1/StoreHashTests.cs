@@ -8,13 +8,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <see cref="StoreHash"/> - Microsoft's documented store hash, the <c>($hash)</c> Outlook
-/// writes into every index URL - against values MEASURED on the indexed test guest (Q92/Q99,
-/// Office LTSC 2024, Docs/live-tier-on-the-vm.md section 8 item 24). Every vector below is a
-/// store a real Outlook pushed and the index then carried under exactly this hash; the paths are
-/// the guest's, synthetic test data. The two Store.StoreID literals are byte for byte what
-/// Outlook reported over COM, so the layout helper below is pinned to Outlook's bytes rather
-/// than to this file's reading of the documentation.
+/// <see cref="StoreHash"/>, Microsoft's documented store hash: the <c>($hash)</c> that Outlook writes into every address in the
+/// index. The values come from stores of an Outlook on a test machine (Office LTSC 2024), which the index held under exactly
+/// this hash; the paths are that machine's. The two Store.StoreID texts are byte for byte what Outlook gave, so the helper
+/// below that builds one is held to Outlook's bytes, and not to this file's reading of the documentation.
 /// </summary>
 public sealed class StoreHashTests
 {
@@ -69,8 +66,7 @@ public sealed class StoreHashTests
     [Fact]
     public void OneChangedByte_GivesAnotherHash_AndSoDoesTheSamePathAtAnotherPlace()
     {
-        // The controls for the vectors above: the hash is a function of every byte, so a store
-        // copied or moved to another path is - correctly - another index store.
+        // Every byte of the path counts for the hash, so a store that is copied or moved is another store in the index.
         byte[] tier = UnicodePstStoreEntryId(@"C:\OutlookAI-Tier\Outlook.pst");
         tier[tier.Length - 6] ^= 0x01;
         Assert.NotEqual(0x93F42B43u, StoreHash.Compute(tier));
@@ -100,7 +96,7 @@ public sealed class StoreHashTests
     }
 
     [Theory]
-    [InlineData("ce9d6e4", 0x0CE9D6E4u)] // measured: the URL drops the leading zero
+    [InlineData("ce9d6e4", 0x0CE9D6E4u)] // the address in the index drops the leading zero
     [InlineData("0ce9d6e4", 0x0CE9D6E4u)]
     [InlineData("93F42B43", 0x93F42B43u)]
     public void UrlHashes_CompareAsNumbers_SoALeadingZeroCannotSplitOneStoreInTwo(string digits, uint value)

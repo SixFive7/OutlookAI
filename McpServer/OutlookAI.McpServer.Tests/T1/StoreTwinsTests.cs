@@ -13,12 +13,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins one mailbox in two store entries (decided 2026-11-18 under the maintainer's Q131/Q132 delegation, "most
-/// stable"): an ID never resolves to two stores. Measured on the Exchange guest the same day
-/// (Testbed/guest/Measure-FolderIdResolution.ps1): the test account's own cached store and the online entry Exchange
-/// automapped beside it carry ONE StoreID, byte for byte, and top folders with ONE provider UID - so the account's
-/// storeId named both, list_folders walked both trees and find_folder offered two Inboxes (runbook 4.4a, run 6).
-/// The mailbox is now resolved once, through its kept (cached, indexed) entry. Every id here is synthetic.
+/// One mailbox that stands in the profile twice, and an ID that never leads to two stores. Exchange adds the online entry of a
+/// mailbox the user has full access to by itself, also beside that account's own cached store. On the Exchange test machine both
+/// had one StoreID, byte for byte, and top folders with one provider UID. So the mailbox is used once, through the cached entry,
+/// which is the indexed one. Every id here is made up.
 /// </summary>
 public sealed class StoreTwinsTests
 {
@@ -37,7 +35,7 @@ public sealed class StoreTwinsTests
     private static ComStoreDetail CachedEntry() =>
         new("account@example.invalid", SharedStoreId, 4, true, rootFolderEntryId: ExchangeRoot(MailboxUid));
 
-    /// <summary>The online entry Exchange automapped (ExchangeStoreType 1, not cached), same StoreID, same UID.</summary>
+    /// <summary>The online entry Exchange adds by itself (ExchangeStoreType 1, not cached), same StoreID, same UID.</summary>
     private static ComStoreDetail OnlineEntry() =>
         new("Account Display Name", SharedStoreId, 1, false, rootFolderEntryId: ExchangeRoot(MailboxUid));
 
@@ -102,7 +100,7 @@ public sealed class StoreTwinsTests
         // Both entries carry the UID; the ID names the mailbox and lands on the cached entry.
         Assert.Same(stores[2], MailService.PickStore(stores, parts!, "store_id"));
 
-        // The T form - the StoreID itself, which both entries share - lands there too.
+        // The T form is the StoreID itself, which both entries share.
         Assert.True(OutlookIds.TryDecodeStoreId(OutlookIds.StoreIdOf(null, SharedStoreId), "store_id", out StoreIdParts? byStoreId, out _));
         Assert.Same(stores[2], MailService.PickStore(stores, byStoreId!, "store_id"));
     }
@@ -110,7 +108,7 @@ public sealed class StoreTwinsTests
     [Fact]
     public void BothEntriesShowOneStoreId_TheS28Form()
     {
-        // Option (b): the online entry's top folder is read too, so its ID is the mailbox's S ID, not T.
+        // The online entry's top folder is read too, so its ID has the S form as well, and not the T form.
         Assert.Equal(MailService.StoreIdOf(CachedEntry()), MailService.StoreIdOf(OnlineEntry()));
         Assert.Equal(OutlookIds.StoreUidIdLength, MailService.StoreIdOf(OnlineEntry())!.Length);
         Assert.StartsWith("S", MailService.StoreIdOf(OnlineEntry()), StringComparison.Ordinal);
@@ -119,8 +117,8 @@ public sealed class StoreTwinsTests
     [Fact]
     public void TwoMailboxesAnsweringOneId_AreStillRefused_NeverPicked()
     {
-        // Two stores of two mailboxes cannot share a UID; a T ID two different mailboxes' stores carry (not a real
-        // shape, a guard): their kept entries differ, so nothing is picked.
+        // Not a shape that was seen: the stores of two mailboxes that answer to one T ID. Their kept entries differ, so nothing
+        // may be picked.
         ComStoreDetail a = new("a", SharedStoreId, 0, true, rootFolderEntryId: ExchangeRoot(MailboxUid));
         ComStoreDetail b = new("b", SharedStoreId, 0, true, rootFolderEntryId: ExchangeRoot(OtherUid));
         IReadOnlyList<ComStoreDetail> stores = new[] { a, b };
@@ -130,7 +128,7 @@ public sealed class StoreTwinsTests
         Assert.Contains("answer to the ID", refused.Message, StringComparison.Ordinal);
     }
 
-    // ============================================================ decision 207 (b): a second view, not a degradation
+    // ============================================================ a second view of a mailbox
 
     [Fact]
     public void ASecondView_ClaimsNothingInTheIndex_AndIsNeverAStoreToCover()

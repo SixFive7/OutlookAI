@@ -6,9 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the code-enforced store allowlist (soak fix 16, part A2): a test write outside the
-/// designated test mailbox must be impossible, not merely discouraged. Synthetic store
-/// names only - no real mailbox identifier belongs in this PUBLIC repo (S6).
+/// The allowlist that refuses every write of a live test outside the mailboxes meant for it. All store names here are made up.
 /// </summary>
 public sealed class StoreWriteAllowlistTests
 {
@@ -74,8 +72,7 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void IdentityStores_MayDraftAndDelete_ButNeverSendMoveOrCreateFolders()
     {
-        // The S2 exception is narrow on purpose: one tagged, never-displayed draft per
-        // business account, created and deleted. Nothing else.
+        // A test may make a tagged draft in an identity mailbox, never shown, and delete it again. Nothing else.
         StoreWriteAllowlist allowlist = Build();
 
         Assert.True(allowlist.IsAllowed(Identity, StoreWriteKind.Draft));
@@ -103,8 +100,8 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void AContradictoryAllowlistIsRefusedAtConstruction()
     {
-        // A read-only mailbox that also appears in the identity grant is a configuration
-        // bug; resolving it silently is how a delegate store ends up writable.
+        // A read-only mailbox in the identity grant is a mistake in the settings. Settled in silence, it is how a delegate's
+        // mailbox becomes writable.
         Assert.Throws<ArgumentException>(() => new StoreWriteAllowlist(
             Hub, identityDraftStores: new[] { DelegateStore }, knownReadOnlyStores: new[] { DelegateStore }));
 
@@ -114,7 +111,7 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void HubIsNeverDemotedToTheIdentityTier()
     {
-        // The hub is passed in ExpectedStoreDisplayNames too; it must keep full rights.
+        // The identity grant is drawn from ExpectedStoreDisplayNames, which holds the hub too.
         StoreWriteAllowlist allowlist = Build();
 
         Assert.DoesNotContain(Hub, allowlist.IdentityDraftStores);
@@ -124,9 +121,8 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void GuardBuildsTheAllowlistFromTheLiveTestSettings()
     {
-        // Derived, never hand-written: hub from the settings hub, identity grant from the
-        // other configured primaries, delegates denied. On a machine that MAY write - a test
-        // guest, which declares Portable; the workstation's shape is pinned below.
+        // The hub is the settings' hub, the other primary mailboxes get the identity grant, and delegates' get nothing. On a
+        // machine that may write: a test guest, which declares Portable.
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -144,15 +140,14 @@ public sealed class StoreWriteAllowlistTests
         Assert.False(allowlist.IsAllowed(DelegateStore, StoreWriteKind.Delete));
     }
 
-    // ------------------------------------------------------------------ Q74 layer 2: the read-only machine
+    // ------------------------------------------------------------------ the read-only machine
 
-    /// <summary>A second business mailbox on the workstation, beside <see cref="Identity"/>.</summary>
+    /// <summary>A second primary mailbox beside <see cref="Identity"/>.</summary>
     private const string SecondPrimary = "third@example.test";
 
     /// <summary>
-    /// The SHAPE of the maintainer's workstation settings, with synthetic names (S6): a hub and two
-    /// other primary mailboxes, two delegate mailboxes, no bystander declared - and no machineProfile,
-    /// which the loader reads as Production. The real file is gitignored and never read here.
+    /// Settings like those of a PC with real mail: a hub, two other primary mailboxes, two delegate mailboxes, no bystander, and no
+    /// machineProfile, which the loader reads as Production.
     /// </summary>
     private static LiveTestSettings Workstation()
     {
@@ -174,10 +169,7 @@ public sealed class StoreWriteAllowlistTests
     [MemberData(nameof(EveryKindOfWrite))]
     public void TheWorkstation_RefusesThisKindOfWrite_ToEveryStore_TheHubIncluded(StoreWriteKind kind)
     {
-        // The rule (Q72) made code (Q74 layer 2): on the read-only machine an in-process write to
-        // ANY store throws, the designated test mailbox first among them. Control: before Q74 the
-        // same settings granted the hub every kind of write and the two other primaries draft and
-        // delete, so the hub row and the two primary rows below failed.
+        // On a read-only machine a write to any store throws, the test mailbox included.
         StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(Workstation());
 
         Assert.True(allowlist.RefusesEveryWrite);
@@ -189,7 +181,7 @@ public sealed class StoreWriteAllowlistTests
             Assert.Contains(LiveWriteAccess.ReadOnlyMachine, refused.Message, StringComparison.Ordinal);
             Assert.Contains("'" + store + "'", refused.Message, StringComparison.Ordinal);
 
-            // The one remedy that must never be followed is the one the ordinary refusal gives.
+            // The ordinary refusal advises to widen the settings. Here nobody may follow that.
             Assert.Contains("Do NOT change machineProfile", refused.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("widen the live-test settings", refused.Message, StringComparison.Ordinal);
         }
@@ -198,9 +190,8 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void TheWorkstation_GrantsItsOtherPrimaryMailboxes_NoIdentityDraftAnyMore()
     {
-        // The finding the 2026-09-27 review recorded: with the workstation's settings the identity
-        // grant opened draft AND delete on the two non-hub primary mailboxes - real business mail.
-        // Closed by the read-only profile: the grant is empty and both kinds are refused.
+        // These two hold real mail. On a machine that may write, the identity grant would let a test make and delete drafts in
+        // them.
         LiveTestSettings settings = Workstation();
         StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(settings);
 
@@ -215,8 +206,7 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void ASettingsFileThatDeclaresNoProfile_IsReadOnly()
     {
-        // The workstation's real file declares no machineProfile at all. Read through the real
-        // parser, so the default the loader applies is the default this pins.
+        // Read by the real parser, so that this is the default the loader applies.
         LiveTestSettings parsed = LiveTestSettings.Parse(
             "{ \"testHubStoreDisplayName\": \"" + Hub + "\", "
             + "\"expectedStoreDisplayNames\": [\"" + Hub + "\", \"" + Identity + "\"], "
@@ -232,8 +222,8 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void ATestGuest_KeepsItsWriteAccess()
     {
-        // The other half of the decision: the guests' settings, rendered Portable, keep the hub's
-        // full rights and the identity grant - the live tier's write tests run there and only there.
+        // The settings of a test guest declare Portable, and the live tests that write need the hub's full rights and the identity
+        // grant there.
         LiveTestSettings guest = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -314,8 +304,7 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void AReadOnlyAllowlist_StillKnowsWhichStoreIsWhich_AndStillRefusesAContradiction()
     {
-        // The tripwire's soundness check and the artifact sweep ask the allowlist WHICH kind of store
-        // each one is; a read-only machine must still be able to answer, or their messages go blank.
+        // The tripwire and the sweep for leftovers ask the allowlist which kind of store each one is, on a read-only machine too.
         StoreWriteAllowlist allowlist = StoreWriteAllowlist.RefusingEveryWrite(
             "unit reason", Hub, new[] { Identity }, new[] { DelegateStore }, new[] { "bystander@example.test" });
 
@@ -332,12 +321,8 @@ public sealed class StoreWriteAllowlistTests
     [Fact]
     public void OnTheReadOnlyWorkstation_TheTripwirePolicesEveryStore_TheHubIncluded()
     {
-        // A consequence worth pinning, because it is a strengthening rather than a side effect: the
-        // census used to treat the two other primaries as stores the suite "may still write to", so
-        // a change there could be the suite's own. Now nothing is writable, so they are policed - and
-        // since 2026-10-03 the hub too, which on a read-only machine nothing exempts
-        // (LiveStoreCountTripwire.ExemptHub). The workstation runs no live test since Q116 (a); the
-        // rule is the read-only machine's, and the Exchange VM is where it now matters.
+        // Nothing is writable on such a machine, so a change in any store is not a test's own, and none is exempt, the hub
+        // included (LiveStoreCountTripwire.ExemptHub).
         LiveTestSettings settings = Workstation();
         TripwireWatchReport report = TripwireWatchSoundness.Assess(
             LiveStoreCountTripwire.WatchedStores(settings), LiveStoreWriteGuard.Build(settings), settings.BystanderStoreDisplayNames);

@@ -8,9 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// list_signatures' answer (Q147, Q155 (c), Q159): every profile named, with the default and the
-/// running one marked; each account's own and effective defaults and whether manage_signature may
-/// change them; and, asked by name, one signature in full - every rendition and every picture.
+/// list_signatures' answer: every profile named, with the default and the running one marked; each account's own and effective
+/// defaults, and whether manage_signature may change them; and, asked by name, one signature in full, with every format and
+/// every picture.
 /// </summary>
 public sealed class SignatureListingTests : IDisposable
 {
@@ -78,9 +78,8 @@ public sealed class SignatureListingTests : IDisposable
 
         SignaturesOutcome forced = SignatureListing.Build(
             Environment(accounts, new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, newMessage: "Corporate")), "Outlook", null, null);
-        // The account's own default is what a draft gets, whatever the policy names (measured 2026-11-18, Q200 (a)): an
-        // account with none gets none. Neither account's default may be changed through OutlookAI while the policy names
-        // one (Q156), nor any signature (Q228 (b)); the policy itself is listed.
+        // A draft gets the account's own default, whatever the policy names, and none where the account has none: so Outlook
+        // does. While the policy names a default, OutlookAI changes no default and no signature; the policy itself is listed.
         SignatureAccountView pop = forced.Profiles[0].Accounts[0];
         Assert.Equal("Own", pop.EffectiveNewMessage);
         Assert.Equal("Own", pop.NewMessage);
@@ -95,8 +94,8 @@ public sealed class SignatureListingTests : IDisposable
         Assert.Equal("Corporate", forced.Policy!.NewMessage);
         Assert.Equal("groupPolicy", forced.Policy.NewMessageFrom);
 
-        // A deployed default decides nothing either, and locks the account's defaults as a policy does: Outlook's own
-        // Signatures dialog shuts the default choice under it too (measured 2026-11-18, Q156 (d)).
+        // A deployed default decides nothing either, and locks the account's defaults as a policy does: Outlook's own Signatures
+        // dialog is shut under it too.
         SignaturesOutcome deployed = SignatureListing.Build(
             Environment(accounts, new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, newMessage: "Deployed")), "Outlook", null, null);
         Assert.Equal("Own", deployed.Profiles[0].Accounts[0].EffectiveNewMessage);
@@ -113,7 +112,7 @@ public sealed class SignatureListingTests : IDisposable
         Assert.Contains("may roam", roaming.Profiles[0].Accounts[1].DefaultsLocked, StringComparison.Ordinal);
         Assert.Equal("possible", roaming.Roaming.State);
 
-        // The testbed's LTSC 2024 with no copies of Outlook's own: the local files decide, every default editable.
+        // Office LTSC 2024 with no copies of Outlook's own: the local files decide, and every default can be changed.
         SignaturesOutcome ltsc = SignatureListing.Build(Environment(accounts, new FakeSignatureSettings().Ltsc2024()), "Outlook", null, null);
         Assert.All(ltsc.Profiles[0].Accounts, a => Assert.True(a.DefaultsEditable));
         Assert.Equal("off", ltsc.Roaming.State);
@@ -161,9 +160,8 @@ public sealed class SignatureListingTests : IDisposable
         Assert.Equal("png", rtfPicture.Kind);
         Assert.Equal(120, rtfPicture.Width);
 
-        // The picture's SHA-256 is list_signatures output, so its case may not move: pinned to a value computed
-        // outside OutlookAI from TestPictures.Png(2, 2, 6)'s 67 bytes, not to the product's own code, so that
-        // folding its hex writers together (the code-sharing refactor, Q154) cannot change it unseen.
+        // An AI reads this SHA-256 in list_signatures' answer, so its capitals may not change. The value was computed outside
+        // OutlookAI, from the 67 bytes of TestPictures.Png(2, 2, 6).
         Assert.Equal(67, embedded.Length);
         Assert.Equal("72CDFD84D652948BDB15C6C5DE3E49FBB069D6ECF67B57BA5A02988E83F7B725", rtfPicture.Sha256);
     }

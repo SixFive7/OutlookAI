@@ -7,12 +7,14 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// OutlookAI Settings opens, whole: every control of every tab is made and laid out, by the add-in's own files in a .NET
-/// Framework process (<c>OutlookAI.AuditLogStress</c>, mode settings-window). On 2026-12-28 one line that stood two lines too
-/// early kept the window away in every Outlook, and no test saw it, because the tests on the window read its source.
-/// Windows then loads its drawing style anew, as for another scale of the screen, and the window is told to paint itself again.
-/// The mouse wheel then changes no list, because every list stores its choice at once; over a list, and over a box
-/// with nothing to scroll, it scrolls the page. What is typed is kept when Outlook closes the window. Settings that an
+/// Framework process (<c>OutlookAI.AuditLogStress</c>, mode settings-window). One line in the wrong place can keep the window
+/// away in every Outlook, and a test that reads the source does not see that.
+/// <para>
+/// Then, in the open window: Windows loads its drawing style anew, as for another scale of the screen, and the window is told to
+/// paint itself again. The mouse wheel changes no list, because every list stores its choice at once; over a list, and over a
+/// box with nothing to scroll, it scrolls the page. What is typed is kept when Outlook closes the window. Settings that an
 /// earlier OutlookAI locked unlock at the add-in's start, and while they do not, the window says why.
+/// </para>
 /// </summary>
 public sealed class SettingsWindowOpensTests
 {
@@ -48,7 +50,7 @@ public sealed class SettingsWindowOpensTests
         Assert.Equal("4 of the settings can be changed, the line on a restart is shown, what is locked: nothing", lines[2]);
     }
 
-    /// <summary>What the live test on the Exchange machine asks of it, for the person who runs it: nowhere else.</summary>
+    /// <summary>The mode that locks the settings of the person who runs it is for the live test on the Exchange machine, and refuses everywhere else.</summary>
     [Fact]
     public async Task ThePersonsOwnSettings_AreLockedOnTheExchangeMachineAlone()
     {

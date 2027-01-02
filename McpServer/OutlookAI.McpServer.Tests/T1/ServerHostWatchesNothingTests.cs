@@ -14,21 +14,18 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The server's host has none of the generic host's defaults: it reads and watches no settings file, takes no setting
-/// from the environment, writes to no event log, and its content root is its own folder - never the directory it was
+/// from the environment, writes to no event log, and its content root is its own folder, not the directory it was
 /// started in.
 /// <para>
-/// Every Claude Code session starts its own server with the working directory set to the
-/// session's project folder. <c>Host.CreateApplicationBuilder(args)</c> made that folder the
-/// content root and watched it, recursively, for changes to <c>appsettings.json</c>, so every
-/// file event anywhere in a project cost every server started there - up to 0.9 of a core per
-/// copy on the maintainer's machine on 2026-10-04. <see cref="ServerHost"/> has the whole story;
-/// <c>T3.ServerWorkingDirectoryCiTests</c> holds the shipped exe to it from the outside.
+/// Every Claude Code session starts its own server in the session's project folder. With the defaults, each server would
+/// watch that folder and all below it for <c>appsettings.json</c>, and every file event in a project would cost processor
+/// time in every server started there. <c>T3.ServerWorkingDirectoryCiTests</c> asks the same of the shipped program from
+/// the outside.
 /// </para>
 /// <para>
-/// Each host is built with the working directory moved to a scratch folder, because under the
-/// test runner the working directory is usually the test assembly's own folder: a content root
-/// taken from it would equal <see cref="AppContext.BaseDirectory"/>, and the defect would pass.
-/// Moving it is safe here because collections run one at a time (<c>xunit.runner.json</c>), and
+/// Each host is built with the working directory moved to a scratch folder. Under the test runner the working directory is
+/// usually the test assembly's own folder, which is <see cref="AppContext.BaseDirectory"/> too, so a content root taken from
+/// the working directory would pass. Moving it is safe because collections run one at a time (<c>xunit.runner.json</c>), and
 /// it is put back before the build returns.
 /// </para>
 /// </summary>
@@ -67,8 +64,7 @@ public sealed class ServerHostWatchesNothingTests
     [Fact]
     public void TheStockBuilder_FailsEveryCheck_SoTheyCanCatchARevert()
     {
-        // Host.CreateApplicationBuilder(args) is what Program called before 2026-10-04. If this ever
-        // passes the checks above, they no longer tell the server's host from that one.
+        // The generic host with its defaults. If it passed the checks above, they would not tell the server's host from it.
         using IHost stock = BuildIn(out string workingDirectory, () => Host.CreateApplicationBuilder(Array.Empty<string>())).Build();
 
         Assert.Equal(Normalize(workingDirectory), Normalize(stock.Services.GetRequiredService<IHostEnvironment>().ContentRootPath), ignoreCase: true);

@@ -6,9 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The registry half of Mailbox Safety rule 6 (Q147): the snapshot the signature live suites take
-/// before they run fails the run on ANY signature setting that is not back afterwards - changed,
-/// added or removed - and names it by path only. Fed fake values; the live capture is the tier's.
+/// The guard on the registry around the live signature tests: a signature setting that is not back afterwards - changed, added
+/// or removed - fails the run, and is named by its path only. Here on made-up values.
 /// </summary>
 public sealed class SignatureRegistrySnapshotTests
 {

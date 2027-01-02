@@ -6,16 +6,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// D49 on Office LTSC 2024: a show-me window must never BE the lifetime pin.
+/// The window that <c>goto_folder</c> shows must never be the pin.
 /// <para>
-/// Measured on the unindexed test guest (16.0.17932, 2026-10-03, D49 probe v3, Explorer windows
-/// only): <c>Explorers.Add</c> on the folder a non-displayed Explorer already shows returned THAT
-/// Explorer - the same COM object, <c>Explorers.Count</c> unchanged - while an Add on another folder
-/// made a new one, and the non-displayed Explorer then kept Outlook running when the new window was
-/// closed. The pin is a non-displayed Explorer on the default Inbox, so <c>goto_folder</c> on that
-/// Inbox displayed the pin itself, and closing it took Outlook down (<c>LiveDisconnectRecoveryTests</c>,
-/// runs 2 to 8). <see cref="ComposeSurface.AddShowMeExplorer"/> is the fix; these fakes reproduce the
-/// measured shape and the older one, and nothing here touches an Outlook.
+/// The pin is an Explorer that is not displayed, on the default Inbox, and it keeps Outlook running. On Office LTSC 2024
+/// (16.0.17932) <c>Explorers.Add</c> on a folder that such an Explorer shows returns that same Explorer, and the count stays as it
+/// was; on another folder it makes a new one. So a plain Add for the Inbox would put the pin on the screen, and a user who
+/// closes it would end Outlook. <see cref="ComposeSurface.AddShowMeExplorer"/> keeps that from happening. The fakes here behave
+/// as that version does or, without <see cref="FakeExplorers.DedupeByFolder"/>, as an Outlook that always makes a new one.
 /// </para>
 /// </summary>
 public sealed class ShowMeExplorerPinTests
@@ -52,8 +49,7 @@ public sealed class ShowMeExplorerPinTests
     [Fact]
     public void Control_WithoutTheGuard_TheLtsc2024ShapeHandsBackThePin()
     {
-        // What the show-me path did before the fix: a plain Add on the pinned folder. This is the
-        // measured defect, reproduced, so the test above is known to be testing something.
+        // A plain Add on the pinned folder gives the pin, so the fakes do show the fault that the test above looks for.
         FakeFolder inbox = new FakeFolder("Inbox");
         FakeExplorers explorers = new FakeExplorers { DedupeByFolder = true };
         object? pin = ComposeSurface.TryPinProcess(new FakeApplication(explorers), new FakeNamespace(inbox), out _);
@@ -124,8 +120,8 @@ public sealed class ShowMeExplorerPinTests
     [Fact]
     public void AnExistingExplorerThePinRegistryDoesNotKnow_IsCaughtByTheCount()
     {
-        // Another server session's pin is reached through another apartment's proxy, whose pointer
-        // this registry never held - so the count, not the registry, has to catch it.
+        // The pin of another server's session has another pointer here, so this registry does not know it, and the count has to
+        // show it.
         FakeFolder inbox = new FakeFolder("Inbox");
         FakeFolder top = new FakeFolder("top folder");
         FakeExplorers explorers = new FakeExplorers { DedupeByFolder = true };
@@ -225,8 +221,8 @@ public sealed class ShowMeExplorerPinTests
     }
 
     /// <summary>
-    /// <c>Explorers</c>. With <see cref="DedupeByFolder"/> it behaves as Office LTSC 2024 was
-    /// measured to: an Add on a folder an existing Explorer shows returns that Explorer.
+    /// <c>Explorers</c>. With <see cref="DedupeByFolder"/>, as on Office LTSC 2024, an Add on a folder that an Explorer already shows
+    /// returns that Explorer.
     /// </summary>
     public sealed class FakeExplorers
     {

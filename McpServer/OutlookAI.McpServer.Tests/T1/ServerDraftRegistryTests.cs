@@ -6,11 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 pins for the registry that makes discard_draft safe. This
-/// is the whole guardrail behind the product's only mail-deleting tool, so its rules are
-/// pinned directly rather than inferred from the live tests: unknown ids are NOT
-/// members, an EntryID change re-keys the entry instead of losing it, a discarded draft
-/// is forgotten, and nothing leaks in through a blank id.
+/// The list that <c>discard_draft</c> looks in. It keeps the one tool that deletes mail away from every mail this server did
+/// not write or change: an id that is unknown or blank is not in it, and a draft stays in it when its EntryID changes.
 /// </summary>
 public sealed class ServerDraftRegistryTests
 {
@@ -41,8 +38,7 @@ public sealed class ServerDraftRegistryTests
     [InlineData("   ")]
     public void BlankIds_AreNeverRegisteredAndNeverMatch(string? id)
     {
-        // A snapshot that could not read an EntryID must not widen the allowlist, and a
-        // blank id must never be accepted as "in the registry".
+        // A draft whose EntryID could not be read must not widen what may be discarded.
         ServerDraftRegistry registry = new();
         registry.Register(id);
 
@@ -76,7 +72,7 @@ public sealed class ServerDraftRegistryTests
     [Fact]
     public void Replace_RegistersTheNewIdEvenWhenTheOldOneWasUnknown()
     {
-        // An update must never LOSE the right to discard what it just rewrote.
+        // What an update just wrote can always be discarded.
         ServerDraftRegistry registry = new();
 
         registry.Replace("NEVER-SEEN", "NEW");

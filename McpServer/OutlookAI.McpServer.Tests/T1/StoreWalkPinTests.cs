@@ -7,15 +7,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Question 243 (b): no C# in this repository walks Outlook's store list by hand any more - every walk goes through
-/// <c>StoreWalker</c>, so one store Outlook cannot open is passed over in one place. The walks themselves need Outlook
-/// and no test machine has a store that will not open, so this holds the call sites to the rule from their source.
+/// Every walk over Outlook's store list goes through <c>StoreWalker</c>, so that a store Outlook cannot open is passed over in
+/// one place. No test machine has such a store, so this reads the source of every <c>.cs</c> file but the walker's own.
 /// <para>
-/// THE RULE, read from every <c>.cs</c> file of the repository but the walker's own: Outlook's <c>Stores</c>
-/// collection, read off a namespace, is never indexed, counted or enumerated where it is read, and a variable it is
-/// read into is used only to hand it to the walker (<c>StoreWalker.Walk</c>, <c>HoldStoreEntries</c>), to the one
-/// find-by-name (<c>OutlookAutomation.FindStore</c> and the wrappers that call it), to the corpus tool's plumbing
-/// that hands the collection on, and to its release. Anything else is a hand-written walk.
+/// Outlook's <c>Stores</c> may not be indexed, counted or enumerated where it is read from a namespace. A variable that holds it
+/// may only be handed to the walker (<c>StoreWalker</c>, <c>HoldStoreEntries</c>), to the one find by name
+/// (<c>OutlookAutomation.FindStore</c> and what calls it) or to the corpus tool's code that hands it on, or be released.
 /// </para>
 /// </summary>
 public sealed class StoreWalkPinTests
@@ -87,7 +84,7 @@ public sealed class StoreWalkPinTests
 
         Assert.True(violations.Count == 0, string.Join("\n", violations));
 
-        // That the scan still finds what it guards: the four files that read the store list into a variable today.
+        // The scan still finds what it guards: these files read the store list into a variable.
         foreach (string expected in new[]
         {
             "McpServer/OutlookAI.Core/Com/OutlookComSession.cs",

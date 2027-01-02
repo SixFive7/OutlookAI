@@ -8,28 +8,18 @@ using Xunit.Sdk;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the collection orderer, which does two jobs that nothing else can do.
-/// <para>
-/// It decides the ORDER (the Outlook-bouncing collection last, and the stdio shape tests kept
-/// where they already ran), and it PUBLISHES the shape of this run to
-/// <see cref="LiveTierRunPlan"/>. The second is load-bearing: it is the only vantage point in
-/// the process that sees which collections survived the command line's filter, and without it
-/// a filtered live run takes a store census and never compares it.
-/// </para>
+/// The collection orderer has two jobs. It sets the order: the collection that closes Outlook last, and the stdio shape tests
+/// just before it. And it publishes which collections this run has (<see cref="LiveTierRunPlan"/>). Only the orderer sees what
+/// the command line's filter left, and the count tripwire has to know after which collection the run ends.
 /// </summary>
 public sealed class SuiteCollectionOrdererTests
 {
-    /// <summary>
-    /// Minimal <see cref="ITestCollection"/>: the orderer reads nothing but the display name,
-    /// and a stub keeps this test free of xunit's discovery machinery.
-    /// </summary>
+    /// <summary>An <see cref="ITestCollection"/> with a display name, which is all the orderer reads.</summary>
     private sealed class Collection : LongLivedMarshalByRefObject, ITestCollection
     {
         public ITypeInfo? CollectionDefinition => null;
 
-        // Settable, and the class needs a public parameterless constructor, because xunit's
-        // analyzers require both of every ITestCollection - it is a type the framework may
-        // serialise across an app-domain boundary.
+        // Settable, and with a public parameterless constructor on the class: xunit's analyzers want both of an ITestCollection.
         public string DisplayName { get; set; } = string.Empty;
 
         public ITestAssembly TestAssembly => null!;
@@ -88,9 +78,8 @@ public sealed class SuiteCollectionOrdererTests
             LiveTierRunPlan.ResetForTests();
             Order(LiveCollections.Phase3);
 
-            // Without the publish this is Unknown, and the tripwire falls back to verifying at
-            // every collection boundary. With it, the one collection the filter left is the
-            // one that verifies.
+            // Without the plan the position is Unknown, and the tripwire compares at the end of every collection. With it, it compares
+            // once, after the one collection the filter left.
             Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionOf(LiveCollections.Phase3));
             Assert.Equal(new[] { LiveCollections.Phase3 }, LiveTierRunPlan.Current);
         }

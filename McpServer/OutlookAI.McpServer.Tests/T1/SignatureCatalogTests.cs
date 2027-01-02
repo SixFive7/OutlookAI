@@ -8,10 +8,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Soak fix D37 (signature steering): the pure filesystem + registry-parsing halves of
-/// the signature catalog - name enumeration, excerpt extraction (BOM-aware), file
-/// preference order, and the graceful-degradation contract of the per-account default
-/// assignments (absent values = unknown, never guessed; non-mail rows filtered).
+/// The signatures in the folder as the list gives them: their names, which file is preferred, the first words of each read in
+/// its own encoding, formats and pictures. And how a text value of an Outlook profile is read.
 /// </summary>
 public sealed class SignatureCatalogTests : IDisposable
 {
@@ -41,8 +39,8 @@ public sealed class SignatureCatalogTests : IDisposable
     }
 
     /// <summary>
-    /// The pane asks this on Outlook's own thread each time it opens, so no signature is read for it: until 2026-12-29 it
-    /// listed them all, with the first words of each, to know whether there is one.
+    /// The pane asks this on Outlook's own thread each time it opens, so it must not read every signature to know whether there is
+    /// one.
     /// </summary>
     [Fact]
     public void AnySignature_IsWhatTheListWouldSay_AndIsAllThePaneAsksWhileItOpens()
@@ -91,7 +89,7 @@ public sealed class SignatureCatalogTests : IDisposable
     [Fact]
     public void Excerpt_FromUtf16TextFile_FirstTwoNonEmptyLines()
     {
-        // Outlook writes signature .txt files as UTF-16LE with BOM (observed live).
+        // Outlook writes the .txt of a signature as UTF-16LE with a byte order mark.
         string path = Path.Combine(_dir, "Dutch.txt");
         File.WriteAllText(path, "\r\nMet vriendelijke groet,\r\nAlex Example\r\n\r\nMore below", Encoding.Unicode);
         File.WriteAllText(Path.Combine(_dir, "Dutch.htm"), "<html><body>ignored - txt wins</body></html>");
@@ -134,7 +132,7 @@ public sealed class SignatureCatalogTests : IDisposable
         Assert.Null(SignatureCatalog.TryResolve("   ", _dir));
     }
 
-    // ------------------------------------------------------------------ renditions, pictures, scope (Q147, Q159)
+    // ------------------------------------------------------------------ formats, pictures, whose copy it is
 
     [Fact]
     public void Signatures_CarryTheirFormats_PictureCount_AndTheAccountOfARoamingCopy()

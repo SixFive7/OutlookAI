@@ -8,11 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// D38: the signature-suite snapshot guard itself must be trustworthy - these
-/// CI-safe tests prove (against temp directories) that it detects every kind of
-/// non-test change (modified, removed, added - top-level and nested), that it
-/// exempts EXACTLY the "OutlookAI-McpTest-" prefixed entries, and that a missing
-/// directory is a valid empty snapshot while an unreadable one refuses the suite.
+/// The guard that shows, after a live run, that the user's own signatures are as they were: it sees every file changed, removed
+/// or added, at the top and in the folders below, except in entries with the prefix "OutlookAI-McpTest-". A folder that is
+/// not there is an empty snapshot.
 /// </summary>
 public sealed class SignatureDirectorySnapshotTests : IDisposable
 {
@@ -91,7 +89,6 @@ public sealed class SignatureDirectorySnapshotTests : IDisposable
         File.WriteAllText(preExistingTest, "old test leftover");
         SignatureDirectorySnapshot before = SignatureDirectorySnapshot.Capture(_dir);
 
-        // Test entries may be created, changed AND deleted without tripping the guard.
         File.WriteAllText(Path.Combine(_dir, SignatureCatalog.TestSignaturePrefix + "New.htm"), "new test");
         string testResources = Path.Combine(_dir, SignatureCatalog.TestSignaturePrefix + "New_files");
         Directory.CreateDirectory(testResources);

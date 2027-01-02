@@ -10,11 +10,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// manage_signature (soak fix D38; Q147, Q155, Q156, Q159): validation, the renditions a create
-/// writes and derives, the ALWAYS-ON backup, in-place editing that touches only what was asked
-/// (each rendition, its encoding and its pictures), defaults set and cleared on their own for an
-/// explicit profile and account, and the policy and roaming refusals. Everything runs in per-test
-/// temp directories against fake registries - the real Signatures folder and registry are never touched.
+/// manage_signature: validation, the formats a create writes and derives, the backup that comes before every change, editing in
+/// place that touches only what was asked (each format, its encoding and its pictures), defaults set and cleared on their own
+/// for the profile and account that the call names, and the refusals under a policy and while signatures may roam. Everything
+/// runs in temp folders of the test against fake registries: the real Signatures folder and registry are never touched.
 /// </summary>
 public sealed class SignatureManagerTests : IDisposable
 {
@@ -165,7 +164,7 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Contains("reserved", ex.Message, StringComparison.Ordinal);
     }
 
-    // ------------------------------------------------------------------ backup (ALWAYS-ON safety)
+    // ------------------------------------------------------------------ the backup
 
     [Fact]
     public void BackupPath_HasTheDocumentedShape_UtcTimestampDashName()
@@ -184,7 +183,7 @@ public sealed class SignatureManagerTests : IDisposable
     [Fact]
     public void Update_SendingEveryRendition_BacksUpThePreviousFileSet_ByteIdentical_AndKeepsThePictures()
     {
-        // The Q159 defect: update used to delete the picture folder and rebuild the .rtf from plain text.
+        // An update must keep the picture folder, and must not make the .rtf anew from plain text.
         byte[] resourceBytes = { 1, 2, 3, 4, 5 };
         SeedSignature("Rich", withResources: true, resourceBytes);
         File.WriteAllText(Path.Combine(Dir, "Rich.rtf"), @"{\rtf1\ansi Old {\b rich} text}");
@@ -205,7 +204,7 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Equal(@"{\rtf1\ansi Old {\b rich} text}", File.ReadAllText(Path.Combine(outcome.BackupPath!, "Rich.rtf")));
         Assert.Equal(resourceBytes, File.ReadAllBytes(Path.Combine(outcome.BackupPath!, "Rich_files", "img.png")));
 
-        // Each rendition is the one sent - none derived from another - and the pictures stay.
+        // Each format is the one sent, none made from another, and the pictures stay.
         Assert.Equal(new[] { "html", "rtf", "text" }, outcome.FormatsWritten);
         Assert.Null(outcome.Advice);
         Assert.Equal("Replaced content", File.ReadAllText(Path.Combine(Dir, "Rich.txt")));
@@ -224,7 +223,7 @@ public sealed class SignatureManagerTests : IDisposable
     public void Update_ThatLeavesOutAFormatTheSignatureHas_IsRefused_NamingIt_NothingWritten(
         bool sendHtml, bool sendRtf, bool sendText, string missing)
     {
-        // Q205 (d): an update sends every format the signature has - nothing is converted from one to another.
+        // An update sends every format the signature has: nothing is converted from one to another.
         SeedSignature("Three", withResources: false);
         File.WriteAllText(Path.Combine(Dir, "Three.rtf"), @"{\rtf1\ansi old rtf}");
         Dictionary<string, byte[]> before = Snapshot("Three");
@@ -250,7 +249,7 @@ public sealed class SignatureManagerTests : IDisposable
     [Fact]
     public void Update_OfASignatureWithFewerFormats_NeedsOnlyThoseItHas_AndMayAddOne()
     {
-        // Every format the signature HAS: one with no RTF needs no body_rtf - and may be given one, which adds it.
+        // A signature without an RTF file needs no body_rtf, and may be given one, which adds it.
         SeedSignature("Two", withResources: false);
 
         ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(new ManageSignatureRequest
@@ -287,8 +286,8 @@ public sealed class SignatureManagerTests : IDisposable
     [Fact]
     public void Update_ThatSendsNoRendition_IsNotAskedForTheOthers()
     {
-        // replace edits every rendition that has the text, and pictures touch only the picture folder: neither
-        // sends a rendition whole, so neither needs the others.
+        // replace edits every format that has the text, and pictures touch only the picture folder: neither sends a format
+        // whole, so neither needs the others.
         SeedSignature("Edits", withResources: true);
         File.WriteAllText(Path.Combine(Dir, "Edits.rtf"), @"{\rtf1\ansi old text}");
 
@@ -565,8 +564,8 @@ public sealed class SignatureManagerTests : IDisposable
     // ------------------------------------------------------------------ a picture folder in another language
 
     /// <summary>
-    /// Office names the folder in its own language. Under any name but 'Name_files' every edit was refused, a new logo went
-    /// into a folder the signature does not use and was reported as added, and delete left the folder behind.
+    /// Office names the folder in its own language, and a folder that is not called 'Name_files' has to be found too. Otherwise
+    /// every edit is refused, a new logo goes into a folder the signature does not use, and a delete leaves the folder behind.
     /// </summary>
     [Theory]
     [InlineData("_bestanden")]
@@ -921,12 +920,12 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Contains("new words", File.ReadAllText(Path.Combine(Dir, "Busy.htm")), StringComparison.Ordinal);
     }
 
-    // ------------------------------------------------------------------ defaults (Q147, Q155)
+    // ------------------------------------------------------------------ defaults
 
     [Fact]
     public void SetDefault_OnItsOwn_WritesTheRegistry_AndLeavesTheSignatureFilesAlone()
     {
-        // The defect: a default could only be set by rewriting the signature.
+        // A default can be set without writing the signature anew.
         SeedSignature("Steered", withResources: true);
         Dictionary<string, byte[]> before = Snapshot("Steered");
         FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "key-hub", "hub@example.com", newMessage: "Previous");
@@ -994,7 +993,7 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Contains("not a mail account of Outlook profile 'Home'", otherAccount.Message, StringComparison.Ordinal);
         Assert.Empty(store.Writes);
 
-        // The same address in two profiles: only the named profile's entry is written - never merged.
+        // The same address in two profiles: only the named profile's entry is written.
         Manage(SetDefault("S", "Work", "jan@example.com"), store);
         Assert.Equal(new[] { ("k2", SignatureManager.NewSignatureValueName, "S") }, store.Writes);
     }
@@ -1071,7 +1070,7 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Contains("the new-message default of two@example.com in profile 'Work'", outcome.Advice, StringComparison.Ordinal);
     }
 
-    // ------------------------------------------------------------------ policy (Q156)
+    // ------------------------------------------------------------------ policy
 
     [Fact]
     public void Policy_SignaturesDisabled_RefusesEveryWrite()
@@ -1098,13 +1097,13 @@ public sealed class SignatureManagerTests : IDisposable
     [InlineData(SignaturePolicySource.GroupPolicy, false)]
     [InlineData(SignaturePolicySource.GroupPolicy, true)]
     [InlineData(SignaturePolicySource.CloudPolicy, false)]
-    [InlineData(SignaturePolicySource.Preference, false)] // a deployed default: Outlook's own dialog shuts under it too (Q156 (d))
+    [InlineData(SignaturePolicySource.Preference, false)] // a deployed default: Outlook's own dialog shuts under it too
     [InlineData(SignaturePolicySource.Preference, true)]
     public void Policy_ADefaultASettingNames_RefusesEveryWrite_ForEitherScope(SignaturePolicySource source, bool namesReplies)
     {
-        // Q228 (b): while a policy or a deployed setting names a default signature - for one scope is enough - nothing is
-        // created, changed or deleted and no default is set or cleared, the setting's signature or any other, for the
-        // scope the setting names or the other: Outlook's own Signatures dialog lets a user do none of it then.
+        // While a policy or a deployed setting names a default signature - for one scope is enough - nothing is created, changed
+        // or deleted and no default is set or cleared, for the setting's signature or any other and for either scope. Outlook's
+        // own Signatures dialog lets a user do none of it then.
         SeedSignature("Corporate", withResources: false);
         SeedSignature("Personal", withResources: true);
         FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com", newMessage: "Personal");
@@ -1165,8 +1164,7 @@ public sealed class SignatureManagerTests : IDisposable
     [MemberData(nameof(SignatureEnvironmentTests.ValuesThatNameNothing), MemberType = typeof(SignatureEnvironmentTests))]
     public void Policy_AValueThatNamesNothing_LocksNothing(object value)
     {
-        // A false positive here would make manage_signature read-only: an empty or blank value, or one of another type
-        // than a string, names no signature (SignaturePolicy.Read), so nothing is refused for it.
+        // Taken for a name, such a value would make manage_signature read-only.
         Manage(new ManageSignatureRequest { Action = "create", Name = "Allowed", BodyText = "x" },
             settings: new FakeSignatureSettings().DefaultValuesEverywhere(value));
         Assert.True(File.Exists(Path.Combine(Dir, "Allowed.htm")));
@@ -1175,8 +1173,7 @@ public sealed class SignatureManagerTests : IDisposable
     [Fact]
     public void Policy_WithNoSettingNamingADefault_EveryWriteIsAllowed()
     {
-        // The other direction of Q228 (b), as the dialog opens everything without a setting: a DisableSignatures of 0
-        // changes nothing either.
+        // A DisableSignatures of 0 changes nothing either.
         FakeSignatureSettings settings = new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, disable: false);
         FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com");
 
@@ -1188,7 +1185,7 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Contains(("k", SignatureManager.NewSignatureValueName, "Mine"), store.Writes);
     }
 
-    // ------------------------------------------------------------------ roaming (Q152)
+    // ------------------------------------------------------------------ roaming
 
     [Fact]
     public void Roaming_ALocalCopyOfAMailboxSignature_IsNeverEdited_WhileRoamingIsPossible()
@@ -1233,7 +1230,7 @@ public sealed class SignatureManagerTests : IDisposable
             new[] { ("k2", SignatureManager.NewSignatureValueName, "S"), ("k1", SignatureManager.NewSignatureValueName, "S") },
             store.Writes);
 
-        // ...until Outlook keeps a roaming copy for that account: then it is the mailbox's again.
+        // ...until Outlook keeps a copy of a roaming signature for that account: then the mailbox has them.
         SeedSignature("Work (jan@example.com)", withResources: false);
         SignatureRefusedException evident = Assert.Throws<SignatureRefusedException>(
             () => Manage(SetDefault("S", Profile, "jan@example.com"), store, settings: new FakeSignatureSettings().Ltsc2024()));
@@ -1367,10 +1364,9 @@ public sealed class SignatureManagerTests : IDisposable
     }
 
     /// <summary>
-    /// Row-level fake: every row IS a mail account by construction, so this exercises Manage's
-    /// orchestration only. Which registry entries count as accounts - and the 2026-09-24 data-file
-    /// defect - is SignatureDefaultTargetTests, over a registry fake. Stateful, because Manage reads
-    /// a default back before reporting it set.
+    /// A store whose every row is a mail account, for what manage_signature does with the rows. Which registry entries are
+    /// accounts is in <see cref="SignatureDefaultTargetTests"/>. It remembers what is written, because a default is read back
+    /// before it is reported as set.
     /// </summary>
     private sealed class FakeDefaultsStore : ISignatureDefaultsStore
     {
@@ -1392,7 +1388,7 @@ public sealed class SignatureManagerTests : IDisposable
 
         public IReadOnlyList<SignatureDefaultsRow> ReadAccounts()
         {
-            // A snapshot: the delete sweep clears while it iterates.
+            // A copy: a delete clears rows while it goes through them.
             return Rows.ToList();
         }
 

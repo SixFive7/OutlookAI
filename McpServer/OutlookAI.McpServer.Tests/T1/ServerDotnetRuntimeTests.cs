@@ -7,10 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Where the mail server's private .NET runtime lives and when it is complete (Q172) - the one copy
-/// of the answer, which setup's helper checks its work with and the add-in asks before it registers
-/// the server. The machine-wide probe reads this machine's real .NET, so it is not pinned here; the
-/// build machine has an SDK of the same major, which it finds (<see cref="TheBuildMachinesOwnNetCountsAsMachineWide"/>).
+/// Where the mail server's own .NET runtime is, and when it is complete. Setup's helper checks its work with this, and the
+/// add-in asks it before it registers the server. The .NET of the whole PC is that of the machine the suite runs on
+/// (<see cref="TheBuildMachinesOwnNetCountsAsMachineWide"/>).
 /// </summary>
 public sealed class ServerDotnetRuntimeTests : IDisposable
 {
@@ -31,8 +30,8 @@ public sealed class ServerDotnetRuntimeTests : IDisposable
         Assert.Equal("11.0.1", ServerDotnetRuntime.Version);
         Assert.Equal("11", ServerDotnetRuntime.Major);
         Assert.Equal("dotnet", ServerDotnetRuntime.FolderName);
-        // Its tail only: a test that looks %LOCALAPPDATA% up itself names the real profile folder,
-        // which AuditLogIsolationTests' ratchet keeps out of test code.
+        // Its tail only: a test that looks %LOCALAPPDATA% up itself names the real profile folder, which
+        // AuditLogIsolationTests keeps out of test code.
         string root = ServerDotnetRuntime.DefaultRoot();
         Assert.True(Path.IsPathRooted(root), root);
         Assert.EndsWith(Path.DirectorySeparatorChar + Path.Combine("OutlookAI", "dotnet"), root, StringComparison.OrdinalIgnoreCase);
@@ -84,8 +83,8 @@ public sealed class ServerDotnetRuntimeTests : IDisposable
     }
 
     /// <summary>
-    /// After a move of the pinned version whose download failed: the server still starts on the older copy, so it is no
-    /// server without a runtime, and the pinned one is still to be fetched.
+    /// The pinned version moved up and its download failed: the server still starts on the older copy, and the pinned one is
+    /// still to be fetched.
     /// </summary>
     [Fact]
     public void AnOlderElevenIsARuntimeToStartOn_AndNotTheOneToInstall()
@@ -103,7 +102,10 @@ public sealed class ServerDotnetRuntimeTests : IDisposable
         Assert.True(ServerDotnetRuntime.IsAvailable(_root));
     }
 
-    /// <summary>An Outlook start asks for the pinned one, and whether a server can start is asked of any: the two were one question.</summary>
+    /// <summary>
+    /// An Outlook start fetches the pinned version unless that very one is there; whether the server can start is asked of any.
+    /// Asked as one question, an older copy would keep the pinned version away for good.
+    /// </summary>
     [Fact]
     public void AnOutlookStartFetchesThePinnedOne_WhateverElseIsThere()
     {
@@ -116,8 +118,8 @@ public sealed class ServerDotnetRuntimeTests : IDisposable
     [Fact]
     public void TheBuildMachinesOwnNetCountsAsMachineWide()
     {
-        // The suite runs on the .NET of the major it targets, and that one is machine-wide wherever
-        // the suite runs: the build VM's SDK, a developer's. So the probe must find it.
+        // The suite runs on a .NET of the major it targets, and that one is machine-wide wherever the suite runs: the build VM's
+        // SDK, a developer's. So the probe has to find it.
         Assert.Equal(ServerDotnetRuntime.Major, Environment.Version.Major.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.True(ServerDotnetRuntime.IsMachineWideInstalled());
         Assert.True(ServerDotnetRuntime.IsAvailable());

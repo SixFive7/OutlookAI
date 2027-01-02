@@ -8,11 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Which signature a draft gets, and why (Q155 (c), Q156, Q157 (a), Q160) - the one decision the
-/// COM host composes by and new_draft checks before any COM work. Every branch, on fakes: the running
-/// profile against the default one (G1's rule), an Exchange account known by an alias (the "silently
-/// no default" defect), policy, roaming scope, delegate mailboxes, "none", and the suggestion a draft
-/// result carries.
+/// Which signature a draft gets, and why: the one decision that the COM host composes by and that new_draft checks before it
+/// asks Outlook anything. On fakes: the running profile against the default one, an Exchange account known by an alias, an
+/// administrator's settings, roaming, somebody else's mailbox, "none", and the suggestion that a draft's result carries.
 /// </summary>
 public sealed class SignatureSelectionTests : IDisposable
 {
@@ -53,7 +51,7 @@ public sealed class SignatureSelectionTests : IDisposable
     [Fact]
     public void LeftOut_TheRunningProfilesDefault_NotTheDefaultProfiles()
     {
-        // G1's case: DefaultProfile names one profile, Outlook runs on another.
+        // DefaultProfile names one profile, and Outlook runs on another.
         SignatureEnvironment environment = Environment(Accounts()
             .Profile("Corpus", isDefault: true)
             .Add("Corpus", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "Home"))
@@ -88,7 +86,7 @@ public sealed class SignatureSelectionTests : IDisposable
     [Fact]
     public void LeftOut_SeveralProfiles_NoneRecordedAsDefault_NoRunningOne_NoSignature_NeverTheFirstMatch()
     {
-        // The merge defect: both profiles have the address, and the first one used to win.
+        // Both profiles have the address. Whichever is read first must not win.
         SignatureEnvironment environment = Environment(Accounts()
             .Add("A", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "Home"))
             .Add("B", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "Office")));
@@ -121,7 +119,7 @@ public sealed class SignatureSelectionTests : IDisposable
         SignatureDecision withName = SignatureSelector.Decide(environment, SignatureRequest.AccountDefault,
             new SignatureSendingAccount("jan.modaal@example.com", "jan@alias.example.com"), false, "Outlook");
 
-        // Without the name it is NOT silent any more: the reason says no entry matched.
+        // Without that name no entry matches, and the reason says so.
         Assert.Null(byAddressOnly.Name);
         Assert.Contains("no account of profile 'Outlook' matches jan.modaal@example.com", byAddressOnly.Reason, StringComparison.Ordinal);
         Assert.Equal("Corporate", withName.Name);
@@ -160,8 +158,7 @@ public sealed class SignatureSelectionTests : IDisposable
     [Fact]
     public void MailInSomebodyElsesMailbox_GetsTheSignaturesOfTheAccountOutlookAnswersWith()
     {
-        // Q160, Q203 (d), measured 2026-12-29: no account delivers to such a mailbox, and Outlook puts in the own default of the
-        // account it gave the reply.
+        // No account delivers to such a mailbox. Outlook puts in the own default of the account it gives the reply.
         SignatureEnvironment environment = Environment(Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan, replySignature: "Office short")));
         StandInAccount own = new(Jan, "Jan Modaal");
         StandInAccount other = new("other@example.com", "Other");
@@ -264,7 +261,7 @@ public sealed class SignatureSelectionTests : IDisposable
         Assert.Equal("Office short", decision.Suggestion);
     }
 
-    // ------------------------------------------------------------------ policy (Q156)
+    // ------------------------------------------------------------------ policy
 
     [Fact]
     public void Policy_DisableSignatures_NoneByDefault_NamedRefused_NoneAllowed()
@@ -290,9 +287,8 @@ public sealed class SignatureSelectionTests : IDisposable
     [InlineData(SignaturePolicySource.Preference)]
     public void Policy_AnAdministratorsDefault_NeverDecidesTheDraftsDefault_TheAccountsOwnDoes(SignaturePolicySource source)
     {
-        // Q200 (a), Q201, measured 2026-11-18 on Office LTSC 2024 with the values set before Outlook started: Outlook put
-        // the account's own default in a new mail, a reply and a forward, and nothing in a reply or a forward of an
-        // account with no reply default of its own - under a policy and under a deployed setting alike.
+        // Seen on Office LTSC 2024, under a policy and under a deployed setting alike: Outlook puts the account's own default in
+        // a new mail, a reply and a forward, and nothing in a reply or a forward of an account without a default for those.
         SignatureEnvironment environment = Environment(
             Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "Office")),
             new FakeSignatureSettings().Policy(source, newMessage: "Corporate", reply: "Office short"));
@@ -310,8 +306,8 @@ public sealed class SignatureSelectionTests : IDisposable
     [Fact]
     public void Policy_AForcedDefault_LeavesOneMessageAnotherSignature_OrNone()
     {
-        // Q200 (a), measured 2026-11-18: under the policy Outlook's compose window kept its Signature button open in a
-        // new mail, a reply and a forward - one message may have another signature, or none.
+        // Under the policy Outlook's compose window keeps its Signature button open in a new mail, a reply and a forward (seen on
+        // Office LTSC 2024), so one message may have another signature, or none.
         SignatureEnvironment environment = Environment(
             Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "Home")),
             new FakeSignatureSettings().Policy(SignaturePolicySource.CloudPolicy, newMessage: "Corporate", reply: "Corporate"));
@@ -328,14 +324,14 @@ public sealed class SignatureSelectionTests : IDisposable
 
         Assert.Equal("Home", Decide(environment, SignatureRequest.Named("Office"), false, "Outlook").Suggestion);
 
-        // And the add-in's own choice for one message chooses from the same signatures as without the policy (Q231).
+        // The add-in's own choice for one message is among the same signatures as without the policy.
         SignatureCandidates candidates = SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null));
         Assert.False(candidates.SignaturesDisabled);
         Assert.Contains(candidates.Usable, s => s.Name == "Office");
         Assert.Contains(candidates.Usable, s => s.Name == "Corporate");
     }
 
-    // ------------------------------------------------------------------ the add-in's own choice (Q158, Q162 (b))
+    // ------------------------------------------------------------------ the add-in's own choice
 
     [Fact]
     public void Candidates_WhatAnAccountMayChooseFrom()
@@ -346,8 +342,7 @@ public sealed class SignatureSelectionTests : IDisposable
 
         SignatureCandidates candidates = SignatureSelector.Candidates(environment, new SignatureSendingAccount(Jan, null));
 
-        // The account's defaults are not among them: since Q248 the add-in's choice does not ask which signature is the
-        // default, since it may replace any signature but the one a person changed.
+        // Every signature in the folder but the roaming ones of another account.
         Assert.Contains(candidates.Usable, s => s.Name == "Roam (jan@example.com)");
         Assert.DoesNotContain(candidates.Usable, s => s.Name == "Roam (other@example.com)");
         Assert.False(candidates.SignaturesDisabled);
@@ -369,8 +364,8 @@ public sealed class SignatureSelectionTests : IDisposable
     [Fact]
     public void Validate_AnUnknownName_WithTheAccountNotKnownYet_ListsTheRoamingSignaturesToo()
     {
-        // A reply, a forward and update_draft name no account, so whose roaming signature could go in is not known.
-        // Leaving them all out hid the one of the draft's own account from the AI that has to pick again.
+        // A reply, a forward and update_draft name no account, so whose roaming signature may go in is not known. Left out, the
+        // one of the draft's own account would be hidden from the AI that has to pick again.
         SignatureEnvironment environment = Environment(
             Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Exchange(Jan)), new FakeSignatureSettings().Microsoft365());
 

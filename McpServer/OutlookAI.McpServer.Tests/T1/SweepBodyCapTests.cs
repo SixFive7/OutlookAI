@@ -16,25 +16,13 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The mail bodies the check of new mail reads are bounded at the COM layer, so an answer too big to
-/// send cannot be built in the first place - and a cut never passes for "no match".
+/// The check of new mail brings the text of each mail over from the COM host, to look for the words of a search in it. One
+/// answer is one frame of at most 64 MB, so the text is bounded where it is read from Outlook, and an answer too big to send is
+/// never built.
 /// <para>
-/// THE DEFECT. One <c>SweepFoldersNewerThan</c> answer is ONE frame with a hard 64 MB
-/// ceiling, <c>MailService</c> asks for it with <c>includeBodies: true</c>, and
-/// <c>OutlookComSession.SnapshotBrief</c> took <c>item.Body</c> WHOLE. The caps that bound
-/// body size - <c>BodyCharsDefault</c> and <c>BodyCharsCap</c> - live in <c>MailService</c>,
-/// on the far side of that pipe, so they bounded what an agent sees and not what crosses.
-/// The reachable path is a fast LOCAL store missing from the index, whose window falls back
-/// to seven days: 4 folders x 200 items per store, full bodies, gathered fast enough to fit
-/// the sweep's time budget.
-/// </para>
-/// <para>
-/// WHY IT IS NOT AN ORDINARY TRUNCATION. These bodies are shown to nobody - they exist so
-/// <c>FreshMerge.MatchesWords</c> can run over mail newer than the index frontier - so
-/// cutting one is not like <c>read</c>'s windowing, which loses nothing because it pages. A
-/// cut here can make a search MISS a real match. That is why the cut is measured per item,
-/// why a search refuses for a cut mail that does not match and is not in the index yet
-/// (<see cref="SearchAnswerOrRefusalTests"/>), and why nothing in this file lets a cut body pass as a whole one.
+/// Nobody is shown these texts, so a cut is not like the window of <c>read</c>, which the next call continues: a cut can hide a
+/// word that is there. So each cut mail is marked as cut, and a search refuses for one that does not match and is not in the
+/// index yet (<see cref="SearchAnswerOrRefusalTests"/>).
 /// </para>
 /// </summary>
 public sealed class SweepBodyCapTests
@@ -57,8 +45,7 @@ public sealed class SweepBodyCapTests
     [Fact]
     public void ABodyPastThePerItemCeiling_IsCutAtIt_AndSaysSo()
     {
-        // The ceiling, on its own, with the whole budget available - so nothing else can be
-        // what cut it.
+        // With the whole budget left, so that only the ceiling can have cut it.
         string body = new string('a', OutlookComSession.SweepBodyCharsCap + 1);
 
         string? kept = OutlookComSession.CapSweepBody(
@@ -93,8 +80,7 @@ public sealed class SweepBodyCapTests
     [Fact]
     public void AnExhaustedBudget_LeavesTheBodyEmptyRatherThanWhole()
     {
-        // The failure this replaces: an item swept after the budget ran out must not arrive
-        // carrying a body that reads as complete. Empty plus the flag is the honest shape.
+        // A mail read after the budget is spent must not arrive with a text that looks complete.
         string? kept = OutlookComSession.CapSweepBody("anything", 0, out long spent, out bool truncated);
 
         Assert.Equal(string.Empty, kept);
@@ -117,9 +103,8 @@ public sealed class SweepBodyCapTests
     [Fact]
     public void NonLatinText_CostsMorePerCharacter_WhichIsTheWholeReasonTheBudgetIsInBytes()
     {
-        // A character budget would have to be set for this case and would then bite far too
-        // early on ordinary Latin mail. In bytes, the same budget carries ~6x more Latin text
-        // than CJK - which is right, because those frames really are that much bigger.
+        // Each character of other scripts crosses as six bytes, so a budget in characters would have to be set for those and would
+        // cut ordinary Latin mail far too early.
         OutlookComSession.CapSweepBody(new string('a', 600), 600, out long latin, out bool latinCut);
         string? cjk = OutlookComSession.CapSweepBody(new string('漢', 600), 600, out long wide, out bool wideCut);
 
@@ -130,14 +115,12 @@ public sealed class SweepBodyCapTests
         Assert.Equal(600, wide);
     }
 
-    // ============================================ the frame guarantee this all rests on
+    // ============================================ what the frame limit rests on
 
     [Fact]
     public void TheByteCeiling_IsNeverBelowWhatTheRealSerializerEmits()
     {
-        // The whole safety argument is that the estimate cannot UNDER-count: an estimate that
-        // is sometimes low is an estimate that lets an unsendable frame be built. Checked
-        // against the actual encoder the pipe uses rather than against a belief about it.
+        // An estimate that is ever too low lets an answer be built that cannot be sent, so it is held to the encoder the pipe uses.
         foreach (string sample in new[]
                  {
                      "plain ascii text 12345",
@@ -151,8 +134,7 @@ public sealed class SweepBodyCapTests
         {
             byte[] encoded = JsonSerializer.SerializeToUtf8Bytes(sample, ComHostProtocol.Json);
 
-            // Two bytes of the encoding are the opening and closing quotes, which are framing
-            // rather than content - the ceiling measures content only.
+            // The two quotes around the text are not content.
             Assert.True(
                 OutlookComSession.EncodedBodyByteCeiling(sample) >= encoded.Length - 2,
                 $"ceiling {OutlookComSession.EncodedBodyByteCeiling(sample)} under-counted '{sample}' "
@@ -163,11 +145,8 @@ public sealed class SweepBodyCapTests
     [Fact]
     public void TheSweepBodyBudget_LeavesHalfTheFrameForEverythingElse()
     {
-        // The cross-assembly invariant that makes the cap mean anything: Core cannot see the
-        // pipe's constant, so the relationship is pinned by the one compilation that sees
-        // both. Bodies take at most half the frame; the other half carries per-item EntryIDs,
-        // StoreIDs, subjects, senders and folder names (~1-2 KB each, ~16 MB at the 8000 items
-        // a folder-scoped sweep can reach), and what is left over is margin.
+        // Core cannot see the pipe's limit, so this holds the two together. The other half of the frame is for what each mail has
+        // besides its text: IDs, subject, sender and folder name.
         Assert.Equal(ComHostProtocol.MaxFrameBytes, OutlookComSession.SweepBodyBytesBudget * 2);
     }
 
@@ -189,7 +168,7 @@ public sealed class SweepBodyCapTests
         Assert.Equal(!subjectOnly, Subjects(outcome).Contains("a very long newsletter"));
         Assert.Equal(1, outcome.Sweep!.ItemsBodyCapped);
 
-        // Nor is there a word to say about the text of its attachments.
+        // No words are looked for, so there is nothing to say of the text of its attachments either.
         Assert.Null(outcome.Advice);
     }
 
@@ -217,11 +196,7 @@ public sealed class SweepBodyCapTests
     [Trait("TimeZone", "Machine")]
     public void ACutSweepBody_IsNeverServedAsAWholeBody_ByReadOrItsCache()
     {
-        // THE BUG THIS FORBIDS, which would be worse than the one being fixed: a truncated
-        // body cached as if it were whole. It is structurally absent - the cache is fed only
-        // from ComItemDetail, on read's own path, and a ComMailBrief never reaches it - and
-        // this pins the behaviour rather than the structure, because that is what a future
-        // refactor would break.
+        // The text the check of new mail cut must not be kept as the whole one.
         const string Whole = "the needle is in the part that was cut";
         SearchWorld world = OneDataFile(out Folder inbox);
         world.Put(inbox, "invoice with a long text", body: "the needle is in the p", cut: true);
@@ -229,11 +204,8 @@ public sealed class SweepBodyCapTests
         using MailService service = world.Service();
         HitSummary hit = Assert.Single(service.Search(Request()).Hits);
 
-        // THE CONTINUATION READ FIRST, and the order is the whole test. An offset-0 read
-        // always goes to Outlook and refreshes the cache, so it would paper over a truncated
-        // entry the sweep had left there; only body_offset > 0 is SERVED from the cache. A
-        // sweep that cached its own cut body would answer this from 21 characters and hand
-        // back an empty window over a body that is 38 characters long.
+        // The read that continues comes first: only a body_offset above 0 is answered from the cache. A read from 0 asks Outlook
+        // and fills the cache, and would hide a cut text that stood there.
         ReadOutcome tail = service.Read(hit.Id!, maxBodyChars: 10, bodyOffset: 25);
         Assert.Equal(Whole.Substring(25, 10), tail.Body);
         Assert.Equal(Whole.Length, tail.BodyTotalChars);
@@ -245,15 +217,14 @@ public sealed class SweepBodyCapTests
         Assert.False(read.BodyTruncated);
     }
 
-    // ============================================================ read's folder (2026-11-18)
+    // ============================================================ read's folder
 
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void ReadPrintsItsFolder_AsTheOtherToolsDo_NamesJoinedBySlash_WithoutTheStoreOrOutlooksEscapes()
     {
-        // Decided 2026-11-18 (option (a)): read printed Outlook's own FolderPath - the store's name, backslashes and
-        // Outlook's escapes - where every other tool prints the folder's names joined by '/'. The store and its
-        // storeId are beside it already.
+        // Outlook's own FolderPath has the store's name, backslashes and Outlook's escapes. Every tool prints the names of the
+        // folder joined by '/', and the store stands beside it.
         SearchWorld world = OneDataFile(out Folder inbox);
         world.Put(inbox, "invoice of today");
         world.ReadAs = (mail, _) => Detail(mail, inbox, "text", "\\\\" + inbox.Mailbox.Name + "\\Inbox\\Projects\\a%2Fb 50%25");
@@ -270,10 +241,8 @@ public sealed class SweepBodyCapTests
     [Trait("TimeZone", "Machine")]
     public void ALiveHitPrintsItsFolder_AsAnIndexHitDoes_TheWholePath_AndItsOwnNameOnlyWhenThePathIsUnknown()
     {
-        // Carried over from the Q99 follow-up (branch q99-name-encoding-followup): a hit found by the sweep or
-        // the conversation walk printed only its folder's own name - "Projects" for mail an
-        // index hit shows as "Inbox/Projects". The producer hands up the path its walk knows (or read's
-        // reading of Outlook's FolderPath); a hit shows the folder's own name only when no path came with it.
+        // A hit from the check of new mail or the walk of a conversation shows its folder as a hit from the index does. It shows
+        // the folder's own name only where no path came with it.
         SearchWorld world = OneDataFile(out Folder inbox);
         Folder projects = inbox.Mailbox.Holding(world, "Inbox/Projects/50% off", 0);
         Folder unknown = inbox.Mailbox.Holding(world, "Inbox/Projects/Somewhere", 0);
@@ -295,8 +264,8 @@ public sealed class SweepBodyCapTests
     [InlineData("\\\\Outlook Data File\\Inbox\\Sub", "Outlook Data Fil", "Inbox/Sub")]
     public void ReadsFolder_IsTheStoreRelativePath(string outlookFolderPath, string store, string expected)
     {
-        // The third: an ANSI PST's display name is one character short of its root's (measured, Q92/Q99) - the
-        // first segment is dropped all the same.
+        // The third: the display name of an ANSI PST is one character shorter than its root folder's, and the first part is
+        // dropped all the same.
         Assert.Equal(expected, MailService.DescribeReadFolder(outlookFolderPath, store));
         Assert.Null(MailService.DescribeReadFolder(null, store));
     }

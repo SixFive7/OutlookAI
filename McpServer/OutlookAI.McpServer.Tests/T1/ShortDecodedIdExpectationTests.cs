@@ -8,11 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins Q74 C1 + C3: the short-decoded-id check is two halves - REJECTED on a cached Exchange store
-/// (the Phase-1 finding, workstation only, <c>Requires=CachedExchange</c>) and OPENS AS ITSELF on a PST
-/// (inferred, asserted on the guests) - and which half applies to which store is decided in one pure
-/// place. The live halves themselves need Outlook; what is pinned here is the decision they assert
-/// against and the traits that send each half to the machine it can pass on.
+/// The index gives a short, 24-byte id of a mail. On a cached Exchange mailbox Outlook refuses it, and on a data file (PST) it
+/// is the mail's own id and opens it. Which of the two goes for which store is decided in one place, held here. The live tests
+/// try it on a store of each kind, and their traits send each to a machine that has one.
 /// </summary>
 public sealed class ShortDecodedIdExpectationTests
 {
@@ -44,7 +42,7 @@ public sealed class ShortDecodedIdExpectationTests
     [Fact]
     public void TheRejectionIsTheInvalidEntryIdHResult()
     {
-        // The Phase-1 finding (McpServer/README.md, load-bearing fact 1), asserted since: 0x80040107.
+        // MAPI_E_INVALID_ENTRYID, with which a cached Exchange mailbox refuses the short id (McpServer/README.md).
         Assert.Equal("80040107", ShortDecodedIdExpectation.InvalidEntryIdHResult);
         Assert.Equal(3, StoreTypes.NotExchange);
     }
@@ -52,8 +50,7 @@ public sealed class ShortDecodedIdExpectationTests
     [Fact]
     public void TheCachedExchangeHalf_RunsOnlyWhereThereIsCachedExchange()
     {
-        // Control: before Q74 the one test carried SearchIndex and MultipleStores only, so the guest
-        // filter selected it and it failed on every guest by design.
+        // Without these two the guests' filter would select the test, and it fails on every guest: they have data files only.
         List<string> requires = Requires(nameof(LiveDecodeVerifyTests.ShortDecodedId_IsRejectedByGetItemFromID_DiscoveryRecorded));
 
         Assert.Contains(LiveRunFilters.CachedExchange, requires);
@@ -63,7 +60,7 @@ public sealed class ShortDecodedIdExpectationTests
     [Fact]
     public void ThePstHalf_Exists_AndTheGuestFilterSelectsIt()
     {
-        // Control: before Q74 there was no PST half at all, so no guest ever exercised the decoded id.
+        // The guests have data files, so this half has to run there.
         List<string> requires = Requires(nameof(LiveDecodeVerifyTests.ShortDecodedId_OpensAsTheItemItself_OnAPstStore));
 
         Assert.Contains(LiveRunFilters.SearchIndex, requires);

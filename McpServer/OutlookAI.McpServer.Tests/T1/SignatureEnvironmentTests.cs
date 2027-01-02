@@ -8,9 +8,9 @@ using SignatureFolderLocation = global::OutlookAI.Core.AddIn.SignatureFolderLoca
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The signature read model (Q147): where the files are (G3's rule), every profile and its accounts
-/// (no merge), the administrator's rules and their precedence (Q156), and whether signatures can
-/// roam (Q152, Q153). Fakes only - the real registry is never read.
+/// What the signature tools know before they decide anything: where the files are, every profile with its own accounts, an
+/// administrator's settings and which of them counts, and whether signatures can roam. Fakes only: the real registry is never
+/// read.
 /// </summary>
 public sealed class SignatureEnvironmentTests
 {
@@ -54,7 +54,7 @@ public sealed class SignatureEnvironmentTests
         Assert.EndsWith(@"\Microsoft\Signatures", fallback.Path, StringComparison.OrdinalIgnoreCase);
     }
 
-    // ------------------------------------------------------------------ policy (Q156)
+    // ------------------------------------------------------------------ policy
 
     [Fact]
     public void Policy_None_LeavesTheDefaultsToTheAccounts()
@@ -108,12 +108,12 @@ public sealed class SignatureEnvironmentTests
     [Theory]
     [InlineData(SignaturePolicySource.CloudPolicy, true, false)]
     [InlineData(SignaturePolicySource.GroupPolicy, false, true)]
-    [InlineData(SignaturePolicySource.Preference, true, true)]   // a deployed default: the dialog shuts under it too (Q156 (d))
+    [InlineData(SignaturePolicySource.Preference, true, true)]   // a deployed default: the dialog shuts under it too
     [InlineData(SignaturePolicySource.Preference, false, true)]
     public void LocksSignatures_WhenAnySettingNamesADefault_ForEitherScope(SignaturePolicySource source, bool namesNew, bool namesReply)
     {
-        // Q228 (b): Outlook's Signatures dialog lets a user change nothing under such a setting (measured 2026-11-18,
-        // both scopes named), so neither does manage_signature; one scope named is taken to shut it the same way.
+        // Under such a setting Outlook's Signatures dialog lets a user change nothing, so neither does manage_signature. That was
+        // seen with both scopes named; one alone is taken to shut it the same way.
         SignaturePolicy policy = SignaturePolicy.Read(
             new FakeSignatureSettings().Policy(source, newMessage: namesNew ? "Corporate" : null, reply: namesReply ? "Corporate reply" : null));
 
@@ -126,7 +126,7 @@ public sealed class SignatureEnvironmentTests
     [MemberData(nameof(ValuesThatNameNothing))]
     public void Policy_AValueThatIsEmptyBlankOrNotAString_NamesNoDefault(object value)
     {
-        // A false positive would make manage_signature read-only (Q228 (b)).
+        // Taken for a default, such a value would make manage_signature read-only.
         SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings().DefaultValuesEverywhere(value));
 
         Assert.Null(policy.NewMessage);
@@ -176,8 +176,8 @@ public sealed class SignatureEnvironmentTests
     [Fact]
     public void EffectiveDefault_IsTheAccountsOwn_WhateverASettingNames()
     {
-        // Q200 (a), Q201, measured 2026-11-18 (runbook 4.14): Outlook put an account's own default in, and nothing where the
-        // account had none - never the policy's or the deployed one's.
+        // Outlook puts an account's own default in, and nothing where the account has none: never the policy's or the deployed
+        // one (seen on Office LTSC 2024).
         SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings()
             .Policy(SignaturePolicySource.Preference, newMessage: "Deployed")
             .Policy(SignaturePolicySource.GroupPolicy, reply: "Forced"));
@@ -212,7 +212,7 @@ public sealed class SignatureEnvironmentTests
             SignaturePolicy.KeyPath(SignaturePolicySource.Preference));
     }
 
-    // ------------------------------------------------------------------ roaming (Q152, Q153)
+    // ------------------------------------------------------------------ roaming
 
     [Fact]
     public void Roaming_TheMaintainersLtsc2021_CannotRoam()
@@ -236,10 +236,8 @@ public sealed class SignatureEnvironmentTests
     [Fact]
     public void Roaming_Ltsc2024_IsOff_UnlessOutlooksOwnCopiesShowIt_ForThoseExchangeAccountsOnly()
     {
-        // R1 on the Exchange test machine (2026-11-17): Office LTSC 2024 showed no sign of roaming while the
-        // testbed's connected-experience policy values were set; with them removed it roamed a signature made
-        // in Outlook on the web, as a 'Name (address)' copy (stream E2's R3 run 2, 2026-11-18). So the verdict
-        // stays open to Outlook's own evidence, which told it both ways.
+        // Office LTSC 2024 roams only where a policy does not stop its connected experiences. A signature made in Outlook on the
+        // web then arrives as a file 'Name (address)'. So its build says "off", and such a file says otherwise.
         SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings().Ltsc2024());
         Assert.Equal(SignatureRoamingState.Off, roaming.State);
         Assert.True(roaming.EvidenceDecides);

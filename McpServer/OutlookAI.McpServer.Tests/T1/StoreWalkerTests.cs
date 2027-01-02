@@ -11,15 +11,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Question 243 (b), decided 2026-11-30: one walk over Outlook's store list for every walk, which passes over a store
-/// Outlook cannot open and goes on. Reported against 3.1.0.325 on 2026-11-23: one store whose <c>Stores.Item(i)</c>
-/// answered <c>COMException 0x80040111</c> (MAPI_E_LOGON_FAILED, "logon failed") failed every unscoped search, the
-/// health check and every read of an index hit, because the walks fetched each store unguarded.
+/// The one walk over Outlook's store list. It passes over a store Outlook cannot open and goes on. Otherwise one store whose
+/// <c>Stores.Item(i)</c> answers <c>COMException 0x80040111</c> (MAPI_E_LOGON_FAILED, "logon failed") would fail every search of
+/// all mailboxes, the health check and every read of a mail the index found.
 /// <para>
-/// No Outlook and no mailbox: the walker reads an <see cref="IStoreList"/>, and these tests hand it lists whose store
-/// at one position throws what a real one did - which no test machine's Outlook has. The controls are the point as
-/// much as the failure: Outlook going away must still leave the walk, or the gateway's one rebuild of the session
-/// would see "a store would not open" instead of a disconnect.
+/// The walker reads an <see cref="IStoreList"/>, and these tests hand it lists whose store at one position throws, which no
+/// test machine's Outlook has. An Outlook that goes away still has to end the walk, or the gateway would see "a store would not
+/// open" where it has to make its session anew.
 /// </para>
 /// </summary>
 public sealed class StoreWalkerTests
@@ -66,9 +64,8 @@ public sealed class StoreWalkerTests
     [InlineData(unchecked((int)0x800706BE))] // RPC_S_CALL_FAILED
     public void ADisconnect_LeavesTheWalk_SoTheGatewayCanRebuildTheSession(int hresult)
     {
-        // The control. Outlook going away is not one store's failure: a walk that labelled it "would not open"
-        // and went on would answer "N stores would not open" from a dead session, and the gateway's rebuild,
-        // which keys on these HRESULTs, would never run.
+        // Outlook going away is not one store's failure. A walk that went on would answer "N stores would not open" from a dead
+        // session, and the gateway, which goes by these HRESULTs, would never make a new one.
         FakeStores stores = new FakeStores(3, failAt: 2, failWith: new COMException("gone", hresult));
 
         COMException thrown = Assert.Throws<COMException>(() => StoreWalker.Walk(stores).ToList());
@@ -108,8 +105,8 @@ public sealed class StoreWalkerTests
     [Fact]
     public void TheWalkIsLazy_ACallerThatStopsEarly_FetchesNoStoreAfterIt()
     {
-        // Find-by-name, the folder-by-id walk and the sweep's deadline all stop early: no store after the stop may
-        // be fetched, for each fetch is one more call into a store that may not open.
+        // Each fetch is one more call into a store that may not open, so none follows once the caller stops: the find by name, the
+        // search for a folder by its ID and the deadline of the check of new mail all stop early.
         FakeStores stores = new FakeStores(5);
 
         foreach (StoreSlot slot in StoreWalker.Walk(stores))
@@ -122,7 +119,7 @@ public sealed class StoreWalkerTests
 
         Assert.Equal(2, stores.ItemCalls);
 
-        // And a walk asked for but not enumerated fetches nothing at all.
+        // A walk that is asked for and not enumerated fetches nothing.
         _ = StoreWalker.Walk(stores);
         Assert.Equal(2, stores.ItemCalls);
     }
@@ -191,8 +188,8 @@ public sealed class StoreWalkerTests
         Assert.Null(ComObjects.HResultOf(null));
         Assert.Equal(LogonFailed, ComObjects.HResultOf("COMException 0x80040111"));
 
-        // The one reader of the token: the draft tools find it inside a longer failure, so it is read there too,
-        // and never from fewer than eight digits or from digits that are not hexadecimal.
+        // The draft tools find the code inside a longer failure, so it is read there too, and never from fewer than eight digits
+        // or from digits that are not hexadecimal.
         Assert.Equal(unchecked((int)0x800706BA), ComObjects.HResultOf("DraftNotStarted: COMException 0x800706BA"));
         Assert.Null(ComObjects.HResultOf("COMException 0x8004011G"));
         Assert.Null(ComObjects.HResultOf("COMException 0x 8004011"));
@@ -240,8 +237,7 @@ public sealed class StoreWalkerTests
     [Fact]
     public void OneStoreAndOneAccountsMailbox_ThatFailedDifferently_AreNotPaired()
     {
-        // Store 3 answers MAPI_E_LOGON_FAILED; the one account whose mailbox would not open answered
-        // MAPI_E_NETWORK_ERROR. Two different failures are as likely two different stores' as one's.
+        // Two different failures are as likely two stores' as one's.
         IReadOnlyList<ComStoreDetail> stores = Listing(unopenedAt: 3);
         IReadOnlyList<ComAccountInfo> accounts = new[]
         {
@@ -259,9 +255,8 @@ public sealed class StoreWalkerTests
     [Fact]
     public void AStoreThatWouldNotOpen_IsSaidToKeepOnlyItsOwnMailFromBeingOpened()
     {
-        // The store that would not open may be the second entry of a mailbox whose first opened - an Exchange
-        // mailbox's online entry beside its cached one - so what is lost is what only it holds, not "its mail". And
-        // a search that covers it is refused, never answered without it, unless the user has it left out.
+        // It may be the second entry of a mailbox whose first one opened, such as an Exchange mailbox's online entry beside its
+        // cached one. So what is lost is the mail only it holds.
         string line = Assert.Single(StoreOpenFailures.DescribeUnopened(Listing(unopenedAt: 2), null));
 
         Assert.EndsWith(

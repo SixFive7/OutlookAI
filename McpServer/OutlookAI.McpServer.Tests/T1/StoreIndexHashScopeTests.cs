@@ -11,24 +11,23 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Which place in the index a search takes for a mailbox (Q92/Q99), under the maintainer's Q113 (a) decision: matched by rule,
-/// never by a guess.
+/// Which place in the index a search takes for a mailbox: matched by rule, never by a guess.
 /// <list type="bullet">
-/// <item>A store is at the index store carrying its NAME AND its HASH; a data file's name is its own, whatever the profile calls
-/// it. One no index store carries both for is not in the index, whatever store
-/// of its name, or of its hash under another name, the index holds; a search of it is refused.</item>
-/// <item>Two stores the index cannot tell apart, sharing both name and hash, are refused as well.</item>
+/// <item>A store is at the place that carries its name and its hash. A data file's name is its own, whatever the profile calls
+/// it. A store for which no place carries both is not in the index, whatever place of its name, or of its hash under another
+/// name, there is; a search of it is refused.</item>
+/// <item>Two stores that the index cannot tell apart, because they share name and hash, are refused as well.</item>
 /// <item>A hit comes back under the name Outlook gives its store.</item>
 /// </list>
-/// The scenes carry a DECOY: a place in the index whose name is the one the profile gives the mailbox, and whose hash is another
-/// store's. The name rule chose the decoy every time.
+/// The scenes carry a decoy: a place whose name is the one the profile gives the mailbox, and whose hash is another store's. A
+/// rule that goes by the name takes it, and answers with another store's mail.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class StoreIndexHashScopeTests
 {
     private const string InProfile = "identity@vm.invalid", OwnName = "Outlook Data File";
 
-    /// <summary>A data file the profile calls by another name than its own, which is the common case (measured 2026-10-03), and the decoy.</summary>
+    /// <summary>A data file that the profile calls by another name than its own, which is the common case, and the decoy.</summary>
     private static SearchWorld WithADecoy(bool indexed, out Mailbox dataFile)
     {
         SearchWorld world = new();
@@ -59,7 +58,6 @@ public sealed class StoreIndexHashScopeTests
     [InlineData(true)]
     public void WithoutAPlaceOfItsOwn_ItIsRefused_AndTheDecoyIsNotSearched(bool alone)
     {
-        // The name rule answered with the other store's mail.
         SearchWorld world = WithADecoy(false, out Mailbox dataFile);
         using MailService service = world.Service();
 
@@ -93,7 +91,7 @@ public sealed class StoreIndexHashScopeTests
     [Fact]
     public void AStoreOfItsOwnNameWithAnotherHash_IsNotSearchedInItsPlace()
     {
-        // As with an IMAP account's .ost, which is no Exchange store: D55 handed one to the name rule, Q113 (a) does not.
+        // As with the .ost of an IMAP account: it is no Exchange store, and its name alone does not tie it to a place.
         SearchWorld world = new();
         Mailbox imap = world.DataFile("carol@example.com", indexed: false, at: @"C:\Data\carol@example.com.ost");
         imap.Holding(world, "Inbox", 3);
@@ -148,9 +146,9 @@ public sealed class StoreIndexHashScopeTests
     [Fact]
     public void ARebuiltOstsOldCopy_IsLeftOut_AndNamed()
     {
-        // Measured on the Exchange guest (2026-11-17): after an .ost is rebuilt, Windows Search keeps the old copy of the mailbox
-        // as a second place of the same name and folder paths. The mailbox is tied to the live one by its hash, so the other is
-        // the stale one (decided 2026-11-18). Where nothing ties it, it is refused: SearchAnswerOrRefusalTests has that case.
+        // After an .ost is rebuilt, Windows Search keeps the old copy of the mailbox as a second place of the same name and
+        // folder paths (seen with an Exchange mailbox). The mailbox is tied to the live one by its hash, so the other is the
+        // stale one. Where nothing ties it, it is refused: SearchAnswerOrRefusalTests.
         SearchWorld world = new();
         Mailbox alice = world.Account("alice@example.com", "AA10", "b37770e");
         world.PutIndexed(alice.Holding(world, "Inbox", 3), "invoice that is there", Noon.AddDays(-3));
@@ -161,7 +159,7 @@ public sealed class StoreIndexHashScopeTests
         Assert.Equal(new[] { "invoice that is there" }, Subjects(everywhere));
         Assert.Equal(new[] { "alice@example.com($9b7b502)" }, everywhere.Index!.StoreCopiesLeftOut);
 
-        // Of its own mailbox it is not worth a word.
+        // A search of that mailbox alone does not name the copy.
         SearchOutcome alone = service.Search(Request(alice.Id));
         Assert.Equal(new[] { "invoice that is there" }, Subjects(alone));
         Assert.Null(alone.Index!.StoreCopiesLeftOut);

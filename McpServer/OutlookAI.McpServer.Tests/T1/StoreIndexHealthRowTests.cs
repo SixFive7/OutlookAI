@@ -10,11 +10,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what outlook_health SAYS about how each store was tied to the index (Q92/Q99, Q113):
-/// <c>index.perStore[].matchedBy / matchedInput / indexStore / matchNote</c> and
-/// <c>index.storesNotInProfile</c>. Built from the real matcher over one profile holding every
-/// kind of store the rule tells apart, so each wire value is pinned against the case that
-/// produces it - and against the neighbouring case that must not.
+/// What <c>outlook_health</c> says of how each store was tied to the index: <c>matchedBy</c>, <c>matchedInput</c>,
+/// <c>indexStore</c> and <c>matchNote</c> of <c>index.perStore</c>, and <c>index.storesNotInProfile</c>. The real matcher runs
+/// over one profile that holds every kind of store the rule tells apart.
 /// </summary>
 public sealed class StoreIndexHealthRowTests
 {
@@ -52,7 +50,6 @@ public sealed class StoreIndexHealthRowTests
     {
         StoreIndexMap map = Map();
 
-        // The rule: name and hash, both the store's own.
         StoreStaleness identity = MailService.DescribeStoreMatch(map.Stores[0]);
         Assert.Equal(("identity@vm.invalid", "nameAndHash", "entryId", "Outlook Data File($b25ac20a)"),
             (identity.Store, identity.MatchedBy, identity.MatchedInput, identity.IndexStore));
@@ -65,8 +62,8 @@ public sealed class StoreIndexHealthRowTests
         Assert.Contains(OtherProfiles.StoreSegment, missing.MatchNote, StringComparison.Ordinal);
         Assert.Contains("carries another hash", missing.MatchNote, StringComparison.Ordinal);
 
-        // An Exchange mailbox by the same rule (Q113 (b); by its hash alone until 2026-12-28), and one whose hash the index
-        // does not carry by nothing: a place of its name used to be reported as its own, matchedBy displayName.
+        // An Exchange mailbox by the same rule. One whose hash the index does not hold is tied to nothing, also where a place has
+        // its name.
         StoreStaleness alice = MailService.DescribeStoreMatch(map.Stores[2]);
         Assert.Equal(("nameAndHash", "mappingSignature", AliceRoot.StoreSegment), (alice.MatchedBy, alice.MatchedInput, alice.IndexStore));
         StoreStaleness bob = MailService.DescribeStoreMatch(map.Stores[3]);
@@ -80,8 +77,8 @@ public sealed class StoreIndexHealthRowTests
     [Fact]
     public void TwoStoresTheIndexCannotTellApart_SayAmbiguous_AndNameEachOther()
     {
-        // Two PSTs sharing both the name and the hash of one index store (the same entry ID, as a
-        // stand-in for a 32-bit collision under one name).
+        // Two PSTs with the name and the hash of one index store: one entry ID for both stands in for two IDs that happen to have
+        // one 32-bit hash.
         string path = @"C:\OutlookAI-Tier\shared.pst";
         StoreScopeInfo shared = IndexRoot("Archive", StoreHash.Compute(TestFolders.PstStoreEntryId(path)));
         StoreIndexMap map = StoreIndexMatcher.Match(
@@ -95,10 +92,10 @@ public sealed class StoreIndexHealthRowTests
         Assert.Equal("ambiguous", b.MatchedBy);
         Assert.Contains("'Archive A'", b.MatchNote, StringComparison.Ordinal);
 
-        // Not "not in this profile": the index store is this profile's, only not attributable.
+        // It belongs to one of this profile's two stores, so it is no place of another profile's.
         Assert.Empty(map.Unclaimed);
 
-        // The problem outlook_health raises names both, and says what happens to searches.
+        // The problem outlook_health raises for them.
         string problem = MailService.DescribeUnmatchableStores(new[] { "Archive A", "Archive B" });
         Assert.Contains("Archive A, Archive B", problem, StringComparison.Ordinal);
         Assert.Contains("a search that covers one is refused while it holds mail", problem, StringComparison.Ordinal);
@@ -108,8 +105,7 @@ public sealed class StoreIndexHealthRowTests
     [Fact]
     public void ARenamesLeftoverRoot_IsNotTheStores_AndTheRowExplains()
     {
-        // The store's hash under its OLD name only: not tied - the pre-Q113 rule took that root -
-        // and the note says what the leftover is.
+        // The store's hash under an old name does not tie it, and the note says what that place is.
         StoreScopeInfo leftover = IndexRoot("old name", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\identity.pst")));
         StoreIndexMatch match = Assert.Single(StoreIndexMatcher.Match(new[] { IdentityPst }, new[] { leftover }).Stores);
 
@@ -118,7 +114,7 @@ public sealed class StoreIndexHealthRowTests
         Assert.Equal("none", row.MatchedBy);
         Assert.Contains("hash only under another name (old name($b25ac20a))", row.MatchNote, StringComparison.Ordinal);
 
-        // Control: with its current root listed too, it is tied there and nothing is noted.
+        // Control: with the place of its present name there too, it is tied to that one and nothing is noted.
         StoreIndexMatch tied = Assert.Single(StoreIndexMatcher.Match(new[] { IdentityPst }, new[] { leftover, IdentityRoot }).Stores);
         StoreStaleness tiedRow = MailService.DescribeStoreMatch(tied);
         Assert.Equal(("nameAndHash", "Outlook Data File($b25ac20a)"), (tiedRow.MatchedBy, tiedRow.IndexStore));

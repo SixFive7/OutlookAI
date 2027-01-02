@@ -8,9 +8,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// A signature put into a mail that has none and quotes nothing (<see cref="ComposeDocument.ApplySignature"/>, on a
-/// <see cref="FakeWordDocument"/>). An empty mail is one paragraph, and until 2026-12-28 the signature went into that one:
-/// what was typed at the top was then part of the signature's region, and the next signature put in deleted it. That Word
-/// takes text typed at a bookmark's start into the bookmark was seen in Outlook; the stand-in does it too.
+/// <see cref="FakeWordDocument"/>) gets a paragraph of its own, below the one a person types in. Word takes text typed at a
+/// bookmark's start into the bookmark, and the stand-in does so too. In the only paragraph of an empty mail, what is typed at
+/// the top would become part of the signature, and the next signature put in would delete it.
 /// </summary>
 public sealed class SignatureAtTheEndTests : IDisposable
 {
