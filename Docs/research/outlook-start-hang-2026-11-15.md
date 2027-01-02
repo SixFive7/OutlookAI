@@ -1,88 +1,60 @@
-# The Outlook start hang of 2026-11-15
+# An Outlook that locks up while it starts
 
-**What this is.** The evidence behind Q175 to Q182 (`QUESTIONS.md`, "The Outlook hang of
-2026-11-15"): what happened on the maintainer's workstation, what caused it as far as that was
-established, and what was measured. It condenses the diagnosis made that day and the investigation
-item that stood in `TODO.md` until 2026-11-18, whose full text is in git history
-(`git show e625c3c^:TODO.md`). The full report, with the machine's real names, stays in the
-maintainer's gitignored `.work`; nothing here names a person, a mailbox or a machine. Times are
-local (CET).
+What is known of the one hang of Outlook at its start that an OutlookAI server had a part in, for whoever has to judge
+another one. [`McpServer/Docs/com-host.md`](../../McpServer/Docs/com-host.md), "Starting Outlook without racing its
+add-ins", has what OutlookAI does against it. This note goes when the watch in `TODO.md` ends.
 
-**Labels.** `[MEASURED]`: read off the machine - its event logs, process and thread records, wait
-chains and Claude Code transcripts - or measured on the test machines. `[INFERRED]`: the diagnosing
-agent's reading of those, not proven. Office was the maintainer's Office 2021, Click-to-Run, with a
-cached Exchange profile and the Teams Meeting Add-in.
+Seen once, on a workstation with Office 2021 (Click-to-Run), a cached Exchange profile and the Teams Meeting add-in.
+Read off that PC: its event logs, its processes and threads, and the chains in which the threads waited for each
+other. What is marked *likely* was concluded from those and not proven.
 
-## Timeline
+## What it looked like
 
-| Time | What happened | |
-| --- | --- | --- |
-| 16:21:10 | An OutlookAI MCP server starts for a Claude Code session doing unrelated research. Six servers from earlier days are still running; eight were alive during the hang. | `[MEASURED]` |
-| 16:27:39.467 | A sub-agent of that session calls `list_accounts`. Outlook is closed. | `[MEASURED]` |
-| 16:27:39 | `OUTLOOK.EXE -Embedding` starts with DcomLaunch as its parent: Outlook started over COM, with no window. | `[MEASURED]` |
-| 16:27:41 | Outlook loads its seven add-ins: OutlookAI in 656 ms, the Teams Meeting Add-in in 16 ms. | `[MEASURED]` |
-| about 16:27:44.7 | Outlook's main thread enters the wait it never leaves. | `[INFERRED]` from the wait-chain tick |
-| 16:27:44.8 to 16:27:48.1 | A Claude Code session with the prompt `-` runs in `C:\WINDOWS\system32` and exits after 3.3 s: the add-in's start-up warm-up, as run from an Outlook started over COM. | `[MEASURED]`; its origin `[INFERRED]` |
-| 16:44:15 | The user asks a new Claude session why Outlook does not start. A launch from the shell hands itself to the running instance, which is deadlocked and has no window, so nothing appears. | `[MEASURED]`; the hand-off `[INFERRED]` |
-| 16:50:00 | The user interrupts the `list_accounts` call, 22 minutes in. The server's call into Outlook stays outstanding. | `[MEASURED]`; the outstanding call `[INFERRED]` |
-| 17:02:02 | The diagnosing agent ends the hung Outlook, 34 minutes after it started. 67 ms later the same server, with no request pending, starts another `OUTLOOK.EXE -Embedding`, which starts normally. | `[MEASURED]` |
+- Outlook was closed, and an agent called `list_accounts`. The server started Outlook over COM, so it had no window,
+  and opened its mailboxes within a second. Outlook had just loaded its seven add-ins.
+- About five seconds later its main thread stopped for good. The process used no processor time, and it never showed a
+  window.
+- Every start of Outlook by the user was handed to that process, so nothing appeared.
+- Interrupting the agent's call did not help: the server's own call into Outlook went on waiting.
+- Ending `OUTLOOK.EXE` helped. Eight servers ran on that PC, and each of them could start Outlook.
 
-## The cause
+## The cause, as far as it is known
 
-`[INFERRED]`, from the wait chains and the main thread's stack, with Office's public symbols only:
+*Likely*, by the stack of the main thread and the chains of waiting threads, with Microsoft's public symbols:
 
-1. Serving a late-bound object-model call from the server's connect sequence - most likely its
-   `Logon`, or the hidden Explorer it opened to keep Outlook running - Outlook opened the Exchange
-   offline store on its main thread and took a lock in `OLMAPI32!HrCreateOfflineObj`.
-2. Inside that it made an outgoing COM call to the Network List Service (`netprofm`, `GetCost`). A
-   single-threaded apartment waiting on an outgoing call keeps dispatching incoming ones.
-3. In that window the Teams Meeting Add-in's start-up telemetry, on a CLR thread-pool thread, asked
-   the object model for the current user's SMTP address. The call ran on the main thread on top of
-   the first one, needed the MAPI async-task singleton, and waited for it without pumping messages,
-   on something the outer frame held.
-4. Neither frame could finish. `[MEASURED]`: 41 threads queued behind them, 31 on that one lock; the
-   process used 0.000 s of CPU in 6 s; the instance never showed a window.
+1. To answer the server's first call, Outlook opened the Exchange mailbox's file on its main thread and took a lock in
+   `OLMAPI32!HrCreateOfflineObj`.
+2. Inside that it asked the Network List Service for the cost of the network, over COM. A thread that waits for such
+   an answer goes on serving calls that come in.
+3. In that moment the Teams Meeting add-in asked Outlook for the user's address from another thread. That call ran on
+   the main thread too, on top of the first, and waited for something the first one held.
+4. Neither could end. 41 threads stood behind them, 31 of them at that one lock.
 
-It takes three things at once - a call that opens the stores on the main thread, an outgoing call
-inside it, and an add-in's call landing in that window - so it depends on timing: the second cold
-start, at 17:02:02, did not deadlock. In this start over COM, Outlook had loaded its add-ins before
-anything opened the stores, and the first call from outside then opened them while the add-ins' own
-start-up work was calling in; a user's start opens the profile first (general knowledge, not
-verified here). A hang on 2026-11-13 may have been the same; Windows kept no dump.
+So three things have to meet: a call that opens a mailbox on the main thread, a call out of Outlook inside it, and a
+call of an add-in in that moment. The next start, half an hour later, went well.
 
-**Ruled out** `[MEASURED]`: elevation (every Outlook and server process ran at Medium integrity),
-new Outlook, an Office update, a crash, a busy loop, `netprofm` hanging for everyone (a fresh client
-got an answer in 108 ms), an add-in Outlook had disabled or flagged, no network, and another program
-calling into Outlook (the wait chains of every MCP server and Explorer found only the one server).
-**Not established:** which object-model call the outer frame was, what the inner wait waited for,
-and what inside the server started Outlook again at 17:02:02.
+**Ruled out:** programs at different levels of rights, the new Outlook, an update of Office, a crash, a busy loop, the
+Network List Service itself (another program had its answer in 108 ms), an add-in that Outlook had disabled, no
+network, and another program that called into Outlook.
 
-## What it led to
+**Not known:** which call of the server the first one was, and what the second one waited for. No test machine has
+Teams, and only the one with Exchange has an Exchange mailbox's file, so it was never made to happen again.
 
-| Decision | What in the hang it answers | What it became |
-| --- | --- | --- |
-| Q175 (a), (e) | Mailboxes were opened within a second of a start over COM, and each of eight servers could start Outlook. | The settle wait - Outlook 20 s old, the add-in's start-up stamp, the main thread idle - and the start lock, one connection at a time (`McpServer/Docs/com-host.md`, "Starting Outlook without racing its add-ins"). |
-| Q176 (c) | An Outlook with no window stayed "starting" for 34 minutes with nothing saying so. | A 120 s limit on starting, and a per-user record of the Outlook OutlookAI started and the step it is in. |
-| Q177 (a), Q178 (e) | Only ending OUTLOOK.EXE helped, and the agent's advice - restart Outlook, it clears by itself - was wrong for an Outlook nobody could see. | The report: what is stuck, the process ID, the Task Manager steps and what ending it risks; health's `outlook.start`; the start log `%LOCALAPPDATA%\OutlookAI\outlook-start.log`; the README's troubleshooting entry. |
-| Q179 (e) | The interrupted request's call stayed outstanding, and Outlook was started again 67 ms after it was ended, for a request abandoned 12 minutes before. | A cancelled request keeps its deadline, and the COM host's retry only attaches. |
-| Q181 (d) | The test machines cannot reproduce it: none has Teams, and only the Exchange VM has an Exchange cache. | No reproduction; the prevention and the start log ship, and hangs are watched (`TODO.md`). |
-| Q182 (a) | The add-in ran a Claude Code session at every Outlook start, from `system32` when a program started Outlook; it played no part in the hang. | Removed. |
+## When it comes back
 
-## What the settle wait costs
+Read `%LOCALAPPDATA%\OutlookAI\outlook-start.log` on that PC: the step in which the connection stood, how its wait for
+Outlook to settle ended, and whether Outlook stopped before or after OutlookAI's first call.
 
-`[MEASURED]` on 2026-11-18 on the two Outlook test machines (Office LTSC 2024, no Teams), by the
-disconnect test, which stops Outlook and has OutlookAI start it, and the start test:
+## What the wait costs
 
-| | Unindexed machine, three runs | Indexed machine, one run |
-| --- | --- | --- |
-| Cold start: the settle wait | 18.0 to 18.6 s, six starts | 18.3 s and 18.6 s |
-| Cold start: Outlook's age when it settled | 20.2 to 20.5 s | 20.3 s and 20.0 s |
-| Cold start: the whole connection | 21.7 to 22.2 s | 21.7 s and 21.2 s |
-| Attach to an Outlook minutes old: the settle wait | 20 to 37 ms | 21 and 25 ms |
-| An Outlook opened with its window: the add-in started | 6.2 s, 14.2 s and 27.9 s in | 171 s in |
+OutlookAI opens no mailbox before Outlook has settled. Measured on two test machines (Office LTSC 2024, no Teams):
 
-Before the wait, a cold start connected in about 4 s. In every cold start the 20 s age was the last
-condition met. The indexed machine's 171 s came on a day its Outlook started slowly - preparing that
-run took 3 min 22 s - and a settle wait ends at the two-minute limit whatever the add-in has done.
-The add-in installed on both machines predates the start-up stamp, so every wait read its tuning
-reconcile instead (`McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs`).
+| | Outlook was closed (8 starts) | Outlook ran for minutes |
+|---|---|---|
+| The wait for Outlook to settle | 18.0 to 18.6 s | 20 to 37 ms |
+| Outlook's age then | 20.0 to 20.5 s | |
+| The whole connection | 21.2 to 22.2 s, without the wait about 4 s | |
+
+Each time the age of 20 seconds was the last condition that was met. The add-in reported that it had started 6 to 28 s
+after the start of an Outlook that was opened with its window, and once 171 s, on a day when Outlook started slowly.
+The wait ends after two minutes whatever the add-in has done.

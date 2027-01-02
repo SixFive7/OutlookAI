@@ -1,27 +1,10 @@
 # Research notes
 
-**Why these are tracked rather than left in scratch.** Each of these answered a question that a
-decision now rests on, and each was written in `.work/`, which is gitignored. That is not a safe
-home: `Testbed/README.md` opens by recording that *"three times in one week, material this project
-depended on was kept only in a scratch directory on one machine, and that directory was cleared
-without warning."* It happened again on 2026-09-15 — `profile-automation-research.md` lived in an
-agent worktree and was recovered by chance minutes before the worktree would have been cleaned up.
+Measurements that somebody can have to read or run again. Everything else that was measured stands where the code is
+explained: [`McpServer/README.md`](../../McpServer/README.md), [`McpServer/Docs/`](../../McpServer/Docs/) and
+`Docs/live-tier-on-the-vm.md`.
 
-**What makes them worth keeping, as opposed to folding into the docs.** Every claim carries a
-label — `[MS-DOC]`, `[COMMUNITY]`, `[MEASURED]`, `[INFERRED]` — with its source. The conclusions
-are already in the runbook and `MEDIA.md`; what only lives here is **which claims are documented,
-which are inferred, and what could not be established at all**. When an Office build changes and
-something stops working, that is the part you need, and it is the part a summary always loses.
-
-**They are snapshots, not maintained documents.** Each is true as of its date and about the builds
-it names. Do not edit them to stay current — if a finding is superseded, record that where the
-decision lives and leave the note as the historical record of what was known when.
-
-| File | Question it answered | Decision resting on it |
-| --- | --- | --- |
-| `q149-draft-text/` | How the text of a draft is written in an Outlook without a window: how the measurement is run again, and its results. | The hidden window that keeps Outlook up, and one activation at most for each Outlook. |
-| `outlook-start-hang-2026-11-15.md` | Why did Outlook not start on 2026-11-15, and what did OutlookAI's server have to do with it? The timeline, the deadlock as far as it was established, what was ruled out, and what the settle wait costs. | Q175 to Q182: the settle wait and the start lock, the 120 s limit, the hang report and the start log, a cancel that keeps its deadline, a retry that only attaches, and no warm-up at Outlook start. |
-
-**Not included, deliberately:** the licence-state research and the reduced-functionality
-measurement. Their conclusions are fully absorbed into `Testbed/MEDIA.md`, including the detection
-query and its traps, so the working notes add nothing a reader would come back for.
+| Note | What it holds | How long it stays |
+|---|---|---|
+| [`outlook-start-hang-2026-11-15.md`](outlook-start-hang-2026-11-15.md) | An Outlook that locked up while it started: what it looked like, its likely cause, and what to read when it comes back | Until the watch in `TODO.md` ends |
+| [`q149-draft-text/`](q149-draft-text/README.md) | How the text of a draft gets in without Outlook showing a window: how the measurement is run again, and its results | As long as the measurement is in the tests (`T2/LiveQ149*Tests.cs`) |
