@@ -79,8 +79,7 @@ namespace OutlookAI.Core.Com
                 throw new ArgumentNullException(nameof(targetMethod));
             }
 
-            // Stopwatch.GetElapsedTime is not in net48, for which Core is built too.
-            long elapsed = (Stopwatch.GetTimestamp() - _startTimestamp) * 1000L / Stopwatch.Frequency;
+            long elapsed = (long)Stopwatch.GetElapsedTime(_startTimestamp).TotalMilliseconds;
             if (!CanDispatch(_budgetMilliseconds, elapsed))
             {
                 throw new TimeoutException(BudgetExhaustedMessage(targetMethod.Name, _budgetMilliseconds));

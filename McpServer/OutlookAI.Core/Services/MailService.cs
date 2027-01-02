@@ -5454,7 +5454,7 @@ namespace OutlookAI.Core.Services
             }
 
             // The apphost that was actually launched, and, through RegisterAI (Q246), what each app holds.
-            string? runningFrom = HealthReporting.CurrentProcessPath();
+            string? runningFrom = Environment.ProcessPath;
             var registration = new McpRegistrationHealthView
             {
                 RunningFrom = runningFrom,

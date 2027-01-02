@@ -24,7 +24,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public const string ParentPidVariable = "OUTLOOKAI_COMHOST_PARENT_PID";
 
-        private static readonly int Host = AuditLogFile.CurrentProcessId();
+        private static readonly int Host = Environment.ProcessId;
 
         private static readonly int Server = ReadServer();
 
@@ -100,7 +100,7 @@ namespace OutlookAI.Core.Com
                 RotateIfFull(path, Path.Combine(directory, PreviousFileName));
 
                 string line = FormatLine(
-                    AuditLogFile.PreciseUtcNow(), ComHostIdentity.ServerProcessId, ComHostIdentity.HostProcessId, eventName, fields);
+                    DateTime.UtcNow, ComHostIdentity.ServerProcessId, ComHostIdentity.HostProcessId, eventName, fields);
                 byte[] bytes = Encoding.UTF8.GetBytes(line + "\r\n");
                 for (int attempt = 0; attempt < 5; attempt++)
                 {

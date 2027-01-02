@@ -105,11 +105,11 @@ namespace OutlookAI.Core.Audit
         internal static readonly string[] LockStates = { LockTimeout, LockUnavailable, LockAbandoned, LockDisabled };
 
         /// <summary>This process's id, as every line it writes records it.</summary>
-        internal static readonly int WriterPid = AuditLogFile.CurrentProcessId();
+        internal static readonly int WriterPid = Environment.ProcessId;
 
         /// <summary>
-        /// Eight hex digits drawn once per process (per AppDomain, on .NET Framework): what tells this writer
-        /// from an earlier process that had the same pid.
+        /// Eight hex digits drawn once per process: what tells this writer from an earlier process that had the
+        /// same pid.
         /// </summary>
         internal static readonly string WriterRun = NewRunId();
 
@@ -353,7 +353,7 @@ namespace OutlookAI.Core.Audit
                 // From here a failure loses a line this writer meant to write. Its seq stays used, and the
                 // gap that leaves is how a reader sees the loss.
                 long seq = NextSequence(path, identity);
-                byte[] line = EncodeSealedLine(AuditLogFile.PreciseUtcNow(), body, WriterPid, WriterRun, seq, lockState, repairTail, out int count);
+                byte[] line = EncodeSealedLine(DateTime.UtcNow, body, WriterPid, WriterRun, seq, lockState, repairTail, out int count);
                 AuditLogFile.Append(handle, line, count);
             }
         }

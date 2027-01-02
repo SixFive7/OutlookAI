@@ -181,23 +181,6 @@ namespace OutlookAI.Core.Audit
             return null;
         }
 
-        /// <summary>This process's id; .NET Framework has no <c>Environment.ProcessId</c>.</summary>
-        internal static int CurrentProcessId()
-        {
-            return unchecked((int)NativeWindows.GetCurrentProcessId());
-        }
-
-        /// <summary>
-        /// The UTC time from <c>GetSystemTimePreciseAsFileTime</c>. <c>DateTime.UtcNow</c> is that on .NET 11,
-        /// but on .NET Framework it lags by up to 15.6 ms, so a line from the one could get an earlier time than
-        /// the line from the other before it.
-        /// </summary>
-        internal static DateTime PreciseUtcNow()
-        {
-            GetSystemTimePreciseAsFileTime(out long fileTime);
-            return DateTime.FromFileTimeUtc(fileTime);
-        }
-
         private static string Win32Path(string path)
         {
             // CreateFileW, unlike FileStream, does not add the prefix for long paths itself.
@@ -236,8 +219,5 @@ namespace OutlookAI.Core.Audit
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetFileInformationByHandleEx(
             SafeFileHandle hFile, int fileInformationClass, out FileIdInfo lpFileInformation, int dwBufferSize);
-
-        [DllImport("kernel32.dll")]
-        private static extern void GetSystemTimePreciseAsFileTime(out long lpSystemTimeAsFileTime);
     }
 }

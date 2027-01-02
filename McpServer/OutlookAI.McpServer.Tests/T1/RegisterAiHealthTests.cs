@@ -142,13 +142,4 @@ public sealed class RegisterAiHealthTests
     {
         Assert.Equal(expected, HealthReporting.InstallDirOf(server));
     }
-
-    [Fact]
-    public void TheRunningServerIsAnExecutable()
-    {
-        string? path = HealthReporting.CurrentProcessPath();
-
-        Assert.False(string.IsNullOrWhiteSpace(path));
-        Assert.EndsWith(".exe", path, StringComparison.OrdinalIgnoreCase);
-    }
 }

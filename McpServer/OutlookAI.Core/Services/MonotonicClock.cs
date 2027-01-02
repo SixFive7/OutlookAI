@@ -19,9 +19,6 @@ namespace OutlookAI.Core.Services
     /// from Outlook, the index or a file. It is the system's clock as read once, plus the time elapsed since, so it
     /// drifts from that clock by every correction the clock gets.
     /// </para>
-    /// <para>
-    /// It runs on <see cref="Stopwatch"/> because .NET Framework 4.8 has no <c>Environment.TickCount64</c>.
-    /// </para>
     /// </summary>
     public static class MonotonicClock
     {

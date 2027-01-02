@@ -552,24 +552,5 @@ namespace OutlookAI.Core.Services
                 return null;
             }
         }
-
-        /// <summary>
-        /// The program this process runs from. Not Environment.ProcessPath, which .NET Framework 4.8 does not have and
-        /// Core is built for too.
-        /// </summary>
-        public static string? CurrentProcessPath()
-        {
-            try
-            {
-                using (Process process = Process.GetCurrentProcess())
-                {
-                    return process.MainModule?.FileName;
-                }
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                return null;
-            }
-        }
     }
 }

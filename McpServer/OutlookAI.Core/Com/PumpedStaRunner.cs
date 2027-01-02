@@ -159,7 +159,6 @@ namespace OutlookAI.Core.Com
                 return;
             }
 
-            // Stopwatch, because .NET Framework, which Core also targets, has no Environment.TickCount64.
             System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
             while (true)
             {
