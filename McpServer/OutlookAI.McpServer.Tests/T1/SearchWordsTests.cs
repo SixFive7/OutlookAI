@@ -488,6 +488,11 @@ public sealed class SearchWordsTests
     [InlineData("invoice -\"annual report\"", "minus")]
     [InlineData("Rechnung ODER Quittung", "'ODER'")]
     [InlineData("Rechnung NICHT Quittung", "'NICHT'")]
+    [InlineData("facture OU devis", "'OU'")]
+    [InlineData("facture SAUF devis", "'SAUF'")]
+    [InlineData("fatura NÃO recibo", "'NÃO'")]
+    [InlineData("factuur OF offerte", "'OF'")]
+    [InlineData("factuur NIET(offerte)", "'NIET'")]
     [InlineData("invoice NOT(receipt)", "'NOT'")]
     [InlineData("(invoice)OR(receipt)", "'OR'")]
     [InlineData("OR(receipt)", "'OR'")]
@@ -543,6 +548,12 @@ public sealed class SearchWordsTests
     [InlineData("onderwerp:offerte", "search_in")]
     [InlineData("bijlage:plan.pdf", "file's name as a word")]
     [InlineData("categorie:reizen", "category's name as a word")]
+    [InlineData("objet:facture", "search_in")]
+    [InlineData("asunto:factura", "search_in")]
+    [InlineData("Betreff:Rechnung", "search_in")]
+    [InlineData("de:alice", "the parameter from")]
+    [InlineData("para:alice", "the parameter to")]
+    [InlineData("anexo:plano.pdf", "file's name as a word")]
     public void AFieldName_IsRefused_WithWhatToDoInstead(string typed, string instead)
     {
         ArgumentException refused = Assert.Throws<ArgumentException>(() => SearchWords.Parse("invoice " + typed, "query"));
@@ -565,6 +576,10 @@ public sealed class SearchWordsTests
     [InlineData("12:30")]
     [InlineData("mailto:alice@example.com")]
     [InlineData("oder nicht")]
+    [InlineData("NOTICE OF TERMINATION")] // A subject in capitals: there OF is a word of it.
+    [InlineData("facture ou devis")]
+    [InlineData("invoice NO 12")]
+    [InlineData("Objet: facture")]
     [InlineData("Onderwerp: offerte")] // The heading of a mail, copied: only what follows at once is a field's.
     [InlineData("Sender: Alice Baker")]
     [InlineData("contents: one plan")]

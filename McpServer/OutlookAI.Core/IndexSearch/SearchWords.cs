@@ -39,34 +39,38 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// What Outlook's box, or another mail program, reads as "look in this field" when it stands before a colon: the
         /// words an agent writes into a query out of habit, each with what to do instead. A word that only ordinary text puts
-        /// before a colon (<c>Re:</c>, <c>Betreff:</c>) is not in it; what both do is in <see cref="AlsoInOrdinaryText"/>.
+        /// before a colon (<c>Re:</c>, <c>Fwd:</c>) is not in it.
+        /// <para>
+        /// The second list of a line has those that a person writes before a colon as well (<c>Betreff: Rechnung</c>). They name
+        /// a field where the text follows the colon at once, as a field is typed.
+        /// </para>
         /// </summary>
-        private static readonly IReadOnlyDictionary<string, string> FieldNames = Fields(
-            ("Give the sender's name or address in the parameter from.", "from van von sender"),
-            ("Give the name or address in the parameter to, which looks in To, Cc and Bcc.", "to cc bcc aan an recipient"),
-            ("Give the name or address in the parameter from or to.", "participants"),
-            ("Use the parameter search_in (subject or body), which goes for the whole query.", "subject body contents onderwerp"),
-            ("Use the parameters after and before.", "received sent before after date older newer older_than newer_than"),
-            ("Use the parameter unread_only; no parameter filters on anything else of that kind.", "read isread is"),
-            ("Use the parameter has_attachments.", "has attachments hasattachment hasattachments"),
-            ("Give the file's name as a word; for mails with any attachment there is has_attachments.", "attachment filename bijlage"),
-            ("Give the category's name as a word.", "category label categorie"),
-            ("Use the parameter folder_id.", "in folder"),
-            (
-                "No parameter filters on that: leave it out and choose among the hits.",
-                "kind importance priority sensitivity size messagesize larger smaller flag hasflag isflagged followupflag due duedate"));
-
-        /// <summary>
-        /// Those of <see cref="FieldNames"/> that a person writes before a colon as well (<c>Onderwerp: offerte</c>). They name a
-        /// field where the text follows the colon at once, as a field is typed.
-        /// </summary>
-        private static readonly HashSet<string> AlsoInOrdinaryText = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "sender", "recipient", "participants", "contents", "flag", "onderwerp", "bijlage", "categorie",
-        };
+        private static readonly IReadOnlyDictionary<string, (string Instead, bool InTextToo)> FieldNames = Fields(
+            ("Give the sender's name or address in the parameter from.",
+                "from van von", "sender absender de da expéditeur remitente mittente remetente"),
+            ("Give the name or address in the parameter to, which looks in To, Cc and Bcc.",
+                "to cc bcc aan an", "recipient empfänger à para destinataire destinatario destinatário"),
+            ("Give the name or address in the parameter from or to.", "", "participants"),
+            ("Use the parameter search_in (subject or body), which goes for the whole query.",
+                "subject body", "contents onderwerp betreff objet asunto oggetto assunto"),
+            ("Use the parameters after and before.", "received sent before after date older newer older_than newer_than", ""),
+            ("Use the parameter unread_only; no parameter filters on anything else of that kind.", "read isread is", ""),
+            ("Use the parameter has_attachments.", "has attachments hasattachment hasattachments", ""),
+            ("Give the file's name as a word; for mails with any attachment there is has_attachments.",
+                "attachment filename", "bijlage anlage adjunto allegato anexo"),
+            ("Give the category's name as a word.", "category label", "categorie kategorie catégorie categoría categoria"),
+            ("Use the parameter folder_id.", "in folder", ""),
+            ("No parameter filters on that: leave it out and choose among the hits.",
+                "kind importance priority sensitivity size messagesize larger smaller hasflag isflagged followupflag due duedate", "flag"));
 
         /// <summary>What the box reads as an operator, by itself or against a bracket: <c>NOT(draft)</c>, <c>(draft)OR(offer)</c>.</summary>
         private static readonly Regex Operator = new Regex(@"(?<![^()])(OR|NOT|ODER|NICHT)(?![^()])", RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// The same in Dutch, French and Portuguese. In a text that is all in capitals these are words of it: <c>NOTICE OF
+        /// TERMINATION</c>. What is as often a word of its own is not here: a letter, or <c>NO</c> before a number.
+        /// </summary>
+        private static readonly Regex OperatorAmongSmallLetters = new Regex(@"(?<![^()])(OF|NIET|OU|SAUF|NÃO)(?![^()])", RegexOptions.CultureInvariant);
 
         /// <summary>The operator that says what goes without saying here.</summary>
         private static readonly Regex And = new Regex(@"(?<![^()])AND(?![^()])", RegexOptions.CultureInvariant);
@@ -74,10 +78,19 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>A Hebrew abbreviation has a mark before its last letter, which most people type as a double quote.</summary>
         private static readonly Regex QuoteInAHebrewWord = new Regex(@"(?<=\p{IsHebrew})""(?=\p{IsHebrew})", RegexOptions.CultureInvariant);
 
-        private static IReadOnlyDictionary<string, string> Fields(params (string Instead, string Names)[] groups)
+        private static IReadOnlyDictionary<string, (string Instead, bool InTextToo)> Fields(
+            params (string Instead, string Names, string InTextToo)[] groups)
         {
-            return groups.SelectMany(group => group.Names.Split(' ').Select(name => (name, group.Instead)))
-                .ToDictionary(field => field.name, field => field.Instead, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, (string, bool)> fields = new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase);
+            foreach ((string instead, string names, string inTextToo) in groups)
+            {
+                foreach (string name in (names + " " + inTextToo).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    fields.Add(name, (instead, inTextToo.Split(' ').Contains(name)));
+                }
+            }
+
+            return fields;
         }
 
         private SearchWords(IReadOnlyList<SearchWord> words)
@@ -108,6 +121,7 @@ namespace OutlookAI.Core.IndexSearch
             // Curly quotes are quotes to the box as well: they come with text copied from a mail.
             string typed = text!.Replace('\u201C', '"').Replace('\u201D', '"').Replace('\u201E', '"').Replace('\u201F', '"');
             typed = QuoteInAHebrewWord.Replace(typed, "\u05F4");
+            bool smallLetters = typed.Any(char.IsLower);
             while (at < typed.Length)
             {
                 if (char.IsWhiteSpace(typed[at]))
@@ -139,7 +153,7 @@ namespace OutlookAI.Core.IndexSearch
 
                 string token = typed.Substring(at, end - at);
                 bool opensQuote = end < typed.Length && typed[end] == '"' && typed.IndexOf('"', end + 1) > end;
-                RefuseOperator(token, opensQuote, parameterName);
+                RefuseOperator(token, opensQuote, smallLetters, parameterName);
                 foreach (string part in And.Split(token))
                 {
                     Add(words, SearchWord.Typed(part));
@@ -317,7 +331,7 @@ namespace OutlookAI.Core.IndexSearch
             }
         }
 
-        private static void RefuseOperator(string token, bool opensQuote, string parameterName)
+        private static void RefuseOperator(string token, bool opensQuote, bool smallLetters, string parameterName)
         {
             string bare = token.Trim('(', ')');
             Match named = Operator.Match(token);
@@ -325,6 +339,10 @@ namespace OutlookAI.Core.IndexSearch
             if (named.Success)
             {
                 problem = "'" + named.Value + "' is an operator in Outlook's own search box";
+            }
+            else if (smallLetters && OperatorAmongSmallLetters.Match(token) is { Success: true } foreign)
+            {
+                problem = "'" + foreign.Value + "' in capitals reads as an operator";
             }
             else if (bare.Length > 0 && bare[0] == '-' && (opensQuote || Enumerable.Range(1, bare.Length - 1).Any(i => IsInAWord(bare, i))))
             {
@@ -341,11 +359,11 @@ namespace OutlookAI.Core.IndexSearch
 
             int colon = bare.IndexOf(':');
             string field = colon > 0 ? bare.Substring(0, colon) : string.Empty;
-            if (FieldNames.TryGetValue(field, out string? instead)
-                && (!AlsoInOrdinaryText.Contains(field) || opensQuote || colon < bare.Length - 1))
+            if (FieldNames.TryGetValue(field, out (string Instead, bool InTextToo) known)
+                && (!known.InTextToo || opensQuote || colon < bare.Length - 1))
             {
                 throw new ArgumentException(
-                    "'" + token + "' names a field, and " + parameterName + " takes words only. " + instead + " The parameters are "
+                    "'" + token + "' names a field, and " + parameterName + " takes words only. " + known.Instead + " The parameters are "
                     + "from, to, search_in (subject or body), after, before, has_attachments, unread_only and folder_id. To "
                     + "search for the text itself, put it in double quotes.");
             }

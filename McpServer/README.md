@@ -1130,8 +1130,8 @@ found, the index and the new-mail check. Written twice, a mail would come and go
   two Hebrew letters is the mark of an abbreviation and opens no phrase.
 - In `from` and `to` an address stands whole, or from its beginning, in one name or address. `example.com` finds
   everybody there.
-- `OR`, `NOT`, a leading minus and names of fields (`from:`) are refused: taken as words they would give a short list
-  that does not say so.
+- `OR`, `NOT`, a leading minus and names of fields (`from:`) are refused, also in the other languages of western Europe:
+  taken as words they would give a short list that does not say so.
 - An apostrophe between two letters begins a new word in a German, French or Italian mail and not in an English or
   Dutch one: `école` finds `l'école` in the first alone. Outlook does not give a mail's language, so a new mail that
   matches in one of the two only waits for the index.
