@@ -331,8 +331,8 @@ public sealed class McpStdioClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Takes the one refusal that hands over the user's writing rules (<c>WritingRulesGate</c>), which the first drafting call of
-    /// every server gets, so that the next call of the test meets what the test is about.
+    /// Takes the refusal that hands over the user's writing rules (<c>WritingRulesGate</c>), when there are any, so that the next
+    /// drafting call of the test meets what the test is about.
     /// <para>
     /// This call gives both body and body_html, which is refused before Outlook is asked. So it never makes a draft, also where
     /// the user has no writing rules and nothing is handed over. That is why nothing is asserted here.

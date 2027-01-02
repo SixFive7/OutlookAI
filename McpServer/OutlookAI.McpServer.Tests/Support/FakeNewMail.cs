@@ -31,7 +31,7 @@ public sealed class FakeReport
 /// </summary>
 public sealed class FakePropertyAccessor
 {
-    /// <summary>What the item has, by a part of the property's name. An <see cref="Exception"/> is thrown for the whole call.</summary>
+    /// <summary>What the item has, by a part of the property's name. The whole call fails only with <see cref="Refuses"/>.</summary>
     public Dictionary<string, object?> Values { get; init; } = new();
 
     /// <summary>What stands in the place of a property the item does not have: MAPI_E_NOT_FOUND.</summary>

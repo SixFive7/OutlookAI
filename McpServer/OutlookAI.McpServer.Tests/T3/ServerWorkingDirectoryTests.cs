@@ -8,16 +8,15 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The server spends no processor time on files that change in the folder it was started in. Claude Code starts it in the
+/// The server spends hardly any processor time on files that change in the folder it was started in. Claude Code starts it in the
 /// project's folder, one for every chat, where a build or a checkout changes thousands.
 /// <para>
 /// .NET's generic host watches that folder with its defaults, with all below it, for a settings file that this server never
-/// reads (<see cref="ServerHost"/>). On the build VM the files of this test cost 3.1.0.325, which did that, 2.281 s of processor
-/// time, and a server without it 0.000. <c>T1.ServerHostWatchesNothingTests</c> holds how the host is built; this holds what the
-/// built program does.
+/// reads (<see cref="ServerHost"/>). <c>T1.ServerHostWatchesNothingTests</c> holds how the host is built; this holds what the built
+/// program does.
 /// </para>
 /// <para>
-/// Only <c>initialize</c> goes over the wire, so nothing reaches Outlook.
+/// The client makes itself known and calls no tool, so nothing reaches Outlook.
 /// </para>
 /// </summary>
 public sealed class ServerWorkingDirectoryTests
@@ -26,8 +25,8 @@ public sealed class ServerWorkingDirectoryTests
     private const int Renames = 30;
 
     /// <summary>
-    /// A ninth of what the server that watched spent on the build VM, and sixteen of the 15.6 ms steps in which Windows counts
-    /// processor time.
+    /// For all of the files together. A server that watches spends nine times as much on the build VM, and one that does not
+    /// nothing; Windows counts processor time in steps of 15.6 ms.
     /// </summary>
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(0.25);
 
@@ -42,7 +41,7 @@ public sealed class ServerWorkingDirectoryTests
     }
 
     [Fact]
-    public async Task FileActivityInTheWorkingDirectory_CostsTheServerNoCpu()
+    public async Task FileActivityInTheWorkingDirectory_CostsTheServerHardlyAnyCpu()
     {
         string project = Path.Combine(Path.GetTempPath(), "OutlookAI-ServerWorkingDirectory-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(project);

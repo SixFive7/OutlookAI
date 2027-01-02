@@ -18,9 +18,10 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// new draft (<see cref="RecipientAllowlist"/>).</item>
 /// <item><b>Subjects</b>: a subject that the call gives carries the tag and this run's marker.</item>
 /// <item><b>Targets</b>: the mail that a call names is this run's own, in the hub: a hit that a result of this client showed there
-/// with the tag and the marker, or an EntryID under which the product's own reader, in this process, finds such a mail. For a
-/// reply, a reply to all and a send, its sender and every recipient are the hub too (<see cref="LiveRunItemCheck"/>). A move goes
-/// to a folder of the hub.</item>
+/// with the tag and the marker, or an EntryID under which the product's own reader, in this process, finds such a mail. A reply
+/// or a reply to all goes to the hub alone: by an EntryID the sender and every recipient are judged
+/// (<see cref="LiveRunItemCheck"/>), by a hit its sender, where the index has one. A send names an EntryID, so that all its
+/// recipients can be read. A move goes to a folder of the hub.</item>
 /// <item><b>Signatures</b>: <c>manage_signature</c> is refused, whatever it would do: the Office LTSC 2024 there can copy a
 /// signature or a default into the mailbox, where no cleanup removes it. <c>list_signatures</c> only reads.</item>
 /// <item><b>Contacts</b>: <c>change_contacts</c> goes through when every entry is this run's own by
