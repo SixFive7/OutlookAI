@@ -101,8 +101,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Takes one answer into account. The folders of which the server is known to hold more; null when no answer came.
-        /// <paramref name="everyNumber"/> is false when one lacks: what the list does not name can then be short as well. <paramref name="staysHere"/>: Outlook keeps all of it on this PC, so that a folder
-        /// that was whole lacks no older mail since. Where that is not known, mail can leave this PC again, and the numbers of this moment count.
+        /// <paramref name="everyNumber"/> is false when one lacks: what the list does not name can then be short as well.
+        /// <paramref name="staysHere"/>: Outlook keeps all of it on this PC, so that a folder that was whole lacks no older mail since. Where
+        /// that is not known, mail can leave this PC again, and the numbers of this moment count.
         /// </summary>
         internal IReadOnlyList<ServerShortFolder>? Take(
             string store, IReadOnlyList<OutlookFolderCount> folders, bool wholeMailbox, bool staysHere, ComServerFolders answer, DateTime nowUtc,
