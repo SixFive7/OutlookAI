@@ -100,7 +100,7 @@ namespace OutlookAI.Core.AddIn
             {
                 DraftVersion? draft = null;
                 bool ran = await WhenOutlookIsFree.RunAsync(
-                    onOutlooksThread, isFree, () => { }, () => draft = ahead() ? null : read(), stop);
+                    onOutlooksThread, isFree, () => { }, () => ahead() ? null : read(), now => draft = now, stop);
                 if (!ran || draft != null)
                     return draft;
                 await Task.WhenAny(Task.Delay(Breath, stop));

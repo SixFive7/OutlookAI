@@ -25,6 +25,7 @@ public sealed class TaskPaneSignatureChoiceTests
         "ProcessSelectSignature", // "Select the best signature"
         "MayReplaceSignature", // whether that takes something of the person's own along
         "ChooseSignatureAutomaticallyAsync", // the AI's choice, asked by ProcessAction alone
+        "ReadDocumentAndSignature", // the signature as it stands once the AI chose
         "PutAutomaticSignature", // puts that choice in
         "ApplySignatureToDocument", // puts the chosen signature in
         "RememberSignature", // what the pane put
@@ -116,14 +117,14 @@ public sealed class TaskPaneSignatureChoiceTests
 
         string puts = MethodText(source, "PutAutomaticSignature");
         Assert.Matches(@"if \(!SignatureAutoChoice\.GoesIn\(chosen, region, before, _signatureNamePut, candidates\)\)\s*return;", puts);
-        Assert.Contains("() => PutAutomaticSignature(chosen, before, candidates, said), stop)", choice, StringComparison.Ordinal);
+        Assert.Matches(@"ReadDocumentAndSignature,\s*now => PutAutomaticSignature\(now\.Document, now\.Region, chosen, before, candidates, said\), stop\)", choice);
         Assert.Equal(2, IndexesOf(source, "PutAutomaticSignature(").Count);
 
         // The same question is asked before the AI is, so that a signature that has to stay costs no request.
         Assert.Contains("!SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Usable))", choice, StringComparison.Ordinal);
         Assert.Single(IndexesOf(choice, "_signatureNamePut"));
         Assert.Single(IndexesOf(puts, "_signatureNamePut"));
-        Assert.Matches(@"string region = ComposeDocument\.ReadSignatureText\(doc\);\s*if \(!SignatureAutoChoice\.GoesIn\(", puts);
+        Assert.Contains("ComposeDocument.ReadSignatureText(doc)", MethodText(source, "ReadDocumentAndSignature"), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -124,11 +124,11 @@ namespace OutlookAI.TaskPane
                         bool applied = false;
                         await WhenOutlookIsFree.RunAsync(
                             InvokeOnUI, MailIsFree, SayTheAnswerWaits,
-                            () =>
+                            () => ComposeDocument.ReadSignatureText(doc),
+                            now =>
                             {
                                 // From here the status line says how it ended.
                                 _requestTimer.Stop();
-                                string now = ComposeDocument.ReadSignatureText(doc);
                                 if (SignatureAutoChoice.ChangedByPerson(now, region) && !MayReplaceSignature(now, signatures))
                                     return;
                                 if (!ApplySignatureToDocument(doc, chosen.PreferredFilePath))
@@ -269,7 +269,8 @@ namespace OutlookAI.TaskPane
 
                     // It waits without a word: "Done!" stands there for the text, and nobody asked for this.
                     return chosen != null && await WhenOutlookIsFree.RunAsync(
-                        InvokeOnUI, MailIsFree, () => { }, () => PutAutomaticSignature(chosen, before, candidates, said), stop);
+                        InvokeOnUI, MailIsFree, () => { }, ReadDocumentAndSignature,
+                        now => PutAutomaticSignature(now.Document, now.Region, chosen, before, candidates, said), stop);
                 }, showsProgress: false);
             }
             catch (OperationCanceledException)
@@ -287,16 +288,32 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>Puts the automatic choice in, unless the person changed the signature while the AI chose, or it is there already.</summary>
-        private void PutAutomaticSignature(
-            SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates, string said)
+        /// <summary>The mail's document, to be released, and what its signature region holds; null when there is none.</summary>
+        private (object Document, string Region) ReadDocumentAndSignature()
         {
             object doc = GetWordDocument();
+            try
+            {
+                return (doc, doc == null ? "" : ComposeDocument.ReadSignatureText(doc));
+            }
+            catch
+            {
+                ThisAddIn.ReleaseCom(doc);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Puts the automatic choice in, unless the person changed the signature while the AI chose, or it is there already.
+        /// Releases <paramref name="doc"/>.
+        /// </summary>
+        private void PutAutomaticSignature(
+            object doc, string region, SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates, string said)
+        {
             if (doc == null)
                 return;
             try
             {
-                string region = ComposeDocument.ReadSignatureText(doc);
                 if (!SignatureAutoChoice.GoesIn(chosen, region, before, _signatureNamePut, candidates))
                     return;
                 if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))

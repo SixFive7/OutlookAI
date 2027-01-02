@@ -82,7 +82,7 @@ namespace OutlookAI.Core.AddIn
         /// limit on the calls; the person stops it, or the draft closes. True when an answer went in.
         /// <para>
         /// Reading the draft again and putting the answer in are one piece of work on Outlook's own thread, so nothing
-        /// can be typed between the two, and it waits while Outlook asks something about the mail
+        /// can be typed between the two, and it waits while Outlook asks something about the mail or gives nothing of it
         /// (<see cref="WhenOutlookIsFree"/>). An exception from any part ends it with the draft as the person has it.
         /// </para>
         /// </summary>
@@ -107,9 +107,10 @@ namespace OutlookAI.Core.AddIn
                 bool went = false;
                 await WhenOutlookIsFree.RunAsync(
                     onOutlooksThread, isFree, waits,
-                    () =>
+                    () => ReadAgain(read),
+                    now =>
                     {
-                        next = round.After(answer, ReadAgain(read));
+                        next = round.After(answer, now);
                         went = next == null && put(round, answer);
                     },
                     stop);
