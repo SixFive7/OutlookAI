@@ -111,7 +111,8 @@ namespace OutlookAI.Core.Services
     public sealed class HitSummary
     {
         /// <summary>
-        /// The id for read, save_attachment and thread ("h1", "h2", ...). It is known as long as this server runs.
+        /// The id for read, save_attachment and thread: an h, six digits of this server and a number. It is known as long as
+        /// this server runs.
         /// </summary>
         public string Id { get; set; } = string.Empty;
 
