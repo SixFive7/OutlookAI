@@ -591,7 +591,10 @@ public sealed partial class LiveContactToolsTests : IDisposable
         return id;
     }
 
-    /// <summary>Notes a run made in this process, whose copies are removed when the test ends, and asks that every entry of it is done.</summary>
+    /// <summary>
+    /// Notes a run made in this process, whose copies are removed when the test ends, and asks that every entry of it is done. Only
+    /// one that made a contact again may say something with it: where the one from before can still be.
+    /// </summary>
     private void Keep(string? run, IReadOnlyList<ContactChangeView> entries)
     {
         if (run != null)
@@ -599,7 +602,7 @@ public sealed partial class LiveContactToolsTests : IDisposable
             Keep(ContactCopyFolder.OfRun(run), run);
         }
 
-        Assert.All(entries, e => Assert.True(e.Done && e.Error == null, "Entry " + e.Entry + ": " + e.Error));
+        Assert.All(entries, e => Assert.True(e.Done && (e.Error == null || e.MadeAgain == true), "Entry " + e.Entry + ": " + e.Error));
         Assert.NotNull(run);
     }
 

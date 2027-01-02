@@ -768,15 +768,19 @@ public sealed class ContactChangeTests : IDisposable
             Entry("change", ana, ("JobTitle", "Planner")), action == "move" ? Move(ana, "Contacts/Suppliers") : Entry(action, ana));
         _contacts.All.Remove(ana);
 
-        ContactUndoOutcome undone = Undo(done.Run!, 2);
+        ContactUndoOutcome undone = _service.UndoContactChanges(done.Run!);
+        Assert.Equal(2, undone.Done);
         Assert.True(undone.Entries[0].MadeAgain);
         Assert.Null(undone.Entries[1].MadeAgain);
+
+        // A delete left it in Deleted Items, and it is not there any more. One that was moved can have been deleted since.
+        Assert.Equal(action == "move", undone.Entries[0].Error?.Contains("can still be in Deleted Items: look there", StringComparison.Ordinal) == true);
         FakeContacts.Contact again = Assert.Single(_contacts.All);
         Assert.Equal(text, again.Text);
         Assert.Equal(_folder, again.Folder);
 
         // The undo undone: the one that was made goes to Deleted Items.
-        Undo(undone.Run!, 2);
+        Assert.Equal(2, _service.UndoContactChanges(undone.Run!).Done);
         Assert.Equal(string.Empty, _contacts.NamesIn());
         Assert.Equal("Ana Example", _contacts.NamesIn(path: null));
     }
@@ -831,6 +835,15 @@ public sealed class ContactChangeTests : IDisposable
             return;
         }
 
+        if (action == "move" && written)
+        {
+            // It has another id now, and the one in the other folder can be it, so none is made.
+            Assert.False(undone.Entries[0].Done);
+            Assert.StartsWith("Where the run left it is not known. A contact of the same name is in 'Contacts/Suppliers (Work)' and can be this one", undone.Entries[0].Error, StringComparison.Ordinal);
+            Assert.Equal(("Ana Example", "Bo Example"), (_contacts.NamesIn(), _contacts.NamesIn(path: "Contacts/Suppliers")));
+            return;
+        }
+
         Assert.Equal(written, undone.Entries[0].Done);
         Assert.Equal("Ana Example, Bo Example", _contacts.NamesIn());
         if (action == "change" || !written)
@@ -839,10 +852,180 @@ public sealed class ContactChangeTests : IDisposable
         }
         else
         {
-            // It has another id now, so it is made again, and the answer says where the first one may be.
+            // It has another id now and is in no contacts folder, so it is made again, and the answer says where the first one may be.
             Assert.True(undone.Entries[0].MadeAgain);
-            Assert.Contains(action == "move" ? "Contacts/Suppliers" : "Deleted Items", undone.Entries[0].Error, StringComparison.Ordinal);
+            Assert.Contains("Deleted Items", undone.Entries[0].Error, StringComparison.Ordinal);
         }
+    }
+
+    // ------------------------------------------------------------------ what an undo does not know, it does not write
+
+    /// <summary>After a write that did not read back, or a server that ended, no line says what the run left. What was asked is not all there is to compare.</summary>
+    [Fact]
+    public void WhatSomebodyChangedSince_IsLeft_AlsoWhereTheRunDoesNotSayWhatItLeft()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        string change = Change(Entry("change", ana, ("JobTitle", "Planner"))).Run!;
+        CutOffTheLastLine(change);
+        _contacts.Fails = (member, _) => member == Creating ? new("WrittenUnreadable:0x80004005", AfterTheWork: true) : null;
+        string create = Change(Create("Dee Example")).Run!;
+        _contacts.Fails = null;
+        FakeContacts.Contact dee = _contacts.All[^1];
+        _contacts.Touch(ana, "HomeTelephoneNumber", "020 7946 0018");
+        _contacts.Touch(dee, "HomeTelephoneNumber", "020 7946 0018");
+
+        NotUndone(change, "It was changed after this run");
+        NotUndone(create, "It was changed after this run");
+        Assert.Equal("Planner", ana.Values["JobTitle"]);
+        Assert.Equal("Ana Example, Dee Example", _contacts.NamesIn());
+
+        ana.Values.Remove("HomeTelephoneNumber");
+        dee.Values.Remove("HomeTelephoneNumber");
+        Undo(change, 1);
+        Undo(create, 1);
+        Assert.Equal("Ana Example", _contacts.NamesIn());
+        Assert.False(ana.Values.ContainsKey("JobTitle"));
+    }
+
+    /// <summary>What Outlook works out from a field that was set is the run's own, and no later change.</summary>
+    [Fact]
+    public void WhatOutlookMadeOfAValue_DoesNotKeepARunThatWasCutOffFromBeingUndone()
+    {
+        FakeContacts.Contact ana = Add("Ana Example", "LastName", "Example", "FileAs", "Example, Ana");
+        _contacts.OnSet = (name, values) =>
+        {
+            if (name == "FullName")
+            {
+                values["LastName"] = values[name].Split(' ')[^1];
+                values["FileAs"] = values["LastName"] + ", Ana";
+            }
+        };
+        string before = Everything();
+        string run = Change(Entry("change", ana, ("FullName", "Ana Other"))).Run!;
+        CutOffTheLastLine(run);
+        Undo(run, 1);
+        Assert.Equal(before, Everything());
+    }
+
+    [Fact]
+    public void AFieldOutlookDoesNotGive_CanHaveBeenChanged_SoTheContactIsLeftUntilItReads()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        string change = Change(Entry("change", ana, ("JobTitle", "Planner"))).Run!;
+        string create = Change(Create("Dee Example")).Run!;
+        FakeContacts.Contact dee = _contacts.All[^1];
+        foreach ((FakeContacts.Contact contact, string field) in new[] { (ana, "JobTitle"), (dee, "HomeTelephoneNumber") })
+        {
+            _contacts.Touch(contact, field, "by a person");
+            contact.Unread.Add(field);
+        }
+
+        NotUndone(change, "Outlook did not give all of it (JobTitle), so whether it was changed after this run is not known");
+        NotUndone(create, "Outlook did not give all of it (HomeTelephoneNumber)");
+        Assert.Equal("by a person", ana.Values["JobTitle"]);
+        Assert.Equal("Ana Example, Dee Example", _contacts.NamesIn());
+
+        ana.Unread.Clear();
+        NotUndone(change, "It was changed after this run");
+        ana.Values["JobTitle"] = "Planner";
+        Undo(change, 1);
+    }
+
+    /// <summary>A later run or its undo gives a contact another id, and the runs say which.</summary>
+    [Fact]
+    public void AContactThatLaterRunsMoved_IsFollowed_AndNotMadeASecondTime()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        string before = Everything();
+        string first = Change(Move(ana, "Contacts/Suppliers")).Run!;
+        string second = Change(Entry("delete", ana)).Run!;
+
+        NotUndone(first, "It was changed after this run");
+        Undo(second, 1);
+        Undo(first, 1);
+        Assert.Equal(before, Everything());
+
+        // Also one that was made again on the way, and one that was moved by its entry after that of the contact it was made with.
+        first = Change(Move(ana, "Contacts/Suppliers")).Run!;
+        second = Change(Entry("delete", ana)).Run!;
+        _contacts.All.Clear();
+        Assert.True(Assert.Single(Undo(second, 1).Entries).MadeAgain);
+        Assert.Null(Assert.Single(Undo(first, 1).Entries).MadeAgain);
+        Assert.Equal(before, Everything());
+    }
+
+    [Fact]
+    public void AnUndoThatGotNoAnswer_IsNotDoneTwiceByTheNext()
+    {
+        string run = Change(Entry("delete", Add("Ana Example"))).Run!;
+        _contacts.Fails = (member, nth) => member == Moving && nth == 2 ? new(Exception: new TimeoutException("no answer"), AfterTheWork: true) : null;
+        Assert.Equal("unknown", Assert.Single(_service.UndoContactChanges(run).Entries).Outcome);
+
+        string why = NotUndone(run, "A contact of the same name is in 'Contacts (Work)' and can be this one, so it was not made again");
+        Assert.Contains(ContactCopyFolder.OfRun(run) + @"\0001.msg", why, StringComparison.Ordinal);
+        Assert.Equal("Ana Example", Assert.Single(_contacts.All).Values["FullName"]);
+    }
+
+    [Fact]
+    public void AContactThatAPersonMoved_IsNotMadeASecondTime_WhereverItIsNow()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        ComContactFolder home = _contacts.AddFolder("Home");
+        string run = Change(Move(ana, "Contacts/Suppliers")).Run!;
+        foreach ((ComContactFolder folder, string place) in new[] { (_folder, "Contacts (Work)"), (home, "Contacts (Home)") })
+        {
+            _contacts.Drag(ana, folder);
+            NotUndone(run, "It was moved or deleted after this run. A contact of the same name is in '" + place + "' and can be this one");
+            Assert.Equal(ana, Assert.Single(_contacts.All));
+        }
+
+        // Where its own mailbox is not read whole it can be there. What another one does not give says nothing about it.
+        _contacts.All.Clear();
+        _contacts.NotRead.Add(new ComNotRead("Work", "Contacts/Suppliers", "it did not open"));
+        NotUndone(run, "Outlook did not give every contact of 'Work' now, and it can be there");
+        Assert.Empty(_contacts.All);
+        _contacts.NotRead.Clear();
+        _contacts.NotRead.Add(new ComNotRead("Archive", null, "it did not open"));
+        Assert.True(Assert.Single(_service.UndoContactChanges(run).Entries).MadeAgain);
+        Assert.Equal("Ana Example", _contacts.NamesIn());
+    }
+
+    [Fact]
+    public void AContactThatWasMadeAgain_IsNotMadeTwice_WhenTheJournalOfThatUndoDoesNotRead()
+    {
+        string run = Change(Entry("delete", Add("Ana Example"))).Run!;
+        _contacts.All.Clear();
+        string undo = Undo(run, 1).Run!;
+        using (new FileStream(Path.Combine(ContactCopyFolder.OfRun(undo), "journal.jsonl"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            NotUndone(run, "The notes of 1 other run(s) could not be read now, and one of them can have put it back");
+        }
+
+        Assert.Equal("Ana Example", Assert.Single(_contacts.All).Values["FullName"]);
+        Assert.Contains(undo, Assert.Throws<OperationOutcomeException>(() => _service.UndoContactChanges(run)).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A birthday that Outlook lost on the way is not set again by the move back.</summary>
+    [Fact]
+    public void WhatTheMoveLost_IsNamedByItsUndo()
+    {
+        FakeContacts.Contact ana = Add("Ana Example", "Birthday", "1980-04-12");
+        _contacts.Fails = (member, _) =>
+        {
+            if (member == Moving)
+            {
+                ana.Values.Remove("Birthday");
+            }
+
+            return null;
+        };
+        string run = Change(Move(ana, "Contacts/Suppliers")).Run!;
+
+        ContactChangeView undone = Assert.Single(Undo(run, 1).Entries);
+
+        Assert.Equal("Ana Example", _contacts.NamesIn());
+        ContactStoredView lost = Assert.Single(undone.StoredOtherwise!).Value;
+        Assert.Equal(("1980-04-12", string.Empty), (lost.Asked, lost.Stored));
     }
 
     /// <summary>Whichever call fails while a run is undone, a next undo brings the rest back, and no contact is lost on the way.</summary>

@@ -83,6 +83,27 @@ public sealed class ContactCopiesTests
     }
 
     [Fact]
+    public void ARunPastItsLastDay_IsNotReadAnyMore_AlsoWhileItsFilesCannotBeRemoved()
+    {
+        string run = _copies.Start(undoes: null);
+        using (new FileStream(Path.Combine(ContactCopyFolder.OfRun(run), "journal.jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            _now = _now.AddDays(ContactCopies.KeptDays);
+            _copies.RemoveOld();
+            Assert.NotNull(_copies.Read(run));
+
+            _now = _now.AddDays(1);
+            _copies.RemoveOld();
+            Assert.True(Directory.Exists(ContactCopyFolder.OfRun(run)));
+            Assert.Null(_copies.Read(run));
+            Assert.DoesNotContain(_copies.ReadAll().Runs, r => r.Name == run);
+        }
+
+        _copies.RemoveOld();
+        Assert.False(Directory.Exists(ContactCopyFolder.OfRun(run)));
+    }
+
+    [Fact]
     public void AJournal_SaysAfterwardsWhatWasInIt()
     {
         string run = _copies.Start(undoes: "20300101T000000Z-abcd");

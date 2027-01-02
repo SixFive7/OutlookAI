@@ -369,6 +369,38 @@ public sealed class ContactWorkTests
         }
     }
 
+    /// <summary>An undo makes a contact that is gone again. One that only did not open now would then be there twice.</summary>
+    [Theory]
+    [InlineData(0x8004010F, true)]
+    [InlineData(0x8004010A, true)]
+    [InlineData(0x80040107, true)]
+    [InlineData(0x80040201, true)]
+    [InlineData(0x80004005, false)]
+    [InlineData(0x80040115, false)]
+    [InlineData(0x80070005, false)]
+    [InlineData(0x8001010A, false)]
+    public void AContactIsNotFound_OnlyWhenItsMailboxSaysSo(uint code, bool gone)
+    {
+        Outlook outlook = OneMailbox();
+        outlook.Put(new Contact("C1"), "F1");
+        outlook.OpensNothing = Marshal.GetExceptionForHR(unchecked((int)code), new IntPtr(-1));
+        string? Error(Func<string?> call)
+        {
+            try
+            {
+                return call();
+            }
+            catch (Exception ex) when (ex == outlook.OpensNothing)
+            {
+                return "it is thrown on";
+            }
+        }
+
+        string expected = gone ? "ItemNotFound" : "it is thrown on";
+        Assert.Equal(expected, Error(() => Work(outlook).Read("C1", "M1", out string? error) == null ? error : null));
+        Assert.DoesNotContain("ItemNotFound", gone ? string.Empty : Error(() => Work(outlook).Change("C1", "M1", Noon, Values(("FullName", "Jane")), out string? error) == null ? error : null) ?? string.Empty, StringComparison.Ordinal);
+    }
+
     // ------------------------------------------------------------------ writing
 
     /// <summary>Two times that do not read are not the same time, also when the caller had none.</summary>

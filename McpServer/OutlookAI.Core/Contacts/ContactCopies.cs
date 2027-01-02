@@ -85,10 +85,13 @@ namespace OutlookAI.Core.Contacts
             }
         }
 
-        /// <summary>One run, or null when it is not kept.</summary>
+        /// <summary>
+        /// One run, or null when it is not kept. One that is past its last day is not either, also while a program holds its files
+        /// and they could not be removed yet.
+        /// </summary>
         public ContactRun? Read(string? run)
         {
-            if (!(StartOf(run) is DateTime started))
+            if (!(StartOf(run) is DateTime started) || IsPast(started))
             {
                 return null;
             }
@@ -140,8 +143,7 @@ namespace OutlookAI.Core.Contacts
         /// </summary>
         public void RemoveOld()
         {
-            string today = _utcNow().ToString(DayFormat, CultureInfo.InvariantCulture);
-            foreach (string run in Names().Where(run => string.CompareOrdinal(KeptUntil(StartOf(run)!.Value), today) < 0))
+            foreach (string run in Names().Where(run => IsPast(StartOf(run)!.Value)))
             {
                 try
                 {
@@ -151,6 +153,12 @@ namespace OutlookAI.Core.Contacts
                 {
                 }
             }
+        }
+
+        /// <summary>Whether the last day of a run that started then is over.</summary>
+        private bool IsPast(DateTime startedUtc)
+        {
+            return string.CompareOrdinal(KeptUntil(startedUtc), _utcNow().ToString(DayFormat, CultureInfo.InvariantCulture)) < 0;
         }
 
         private static IReadOnlyList<string> Names()

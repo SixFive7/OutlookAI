@@ -679,9 +679,12 @@ public static partial class StandInContacts
             Keep(new Contact(contact.EntryID + " deleted") { Class = contact.Class, FullName = contact.FullName, Parent = GetFolderFromID(DeletesInto) });
         }
 
+        /// <summary>How Outlook fails to open any item; null when it opens them.</summary>
+        public Exception? OpensNothing { get; set; }
+
         public object GetItemFromID(string id)
         {
-            return _contacts.TryGetValue(id, out Contact? contact) ? contact : Appointments.FirstOrDefault(a => Convert.ToHexString(a.Id) == id) ?? throw NotFound();
+            return OpensNothing != null ? throw OpensNothing : _contacts.TryGetValue(id, out Contact? contact) ? contact : Appointments.FirstOrDefault(a => Convert.ToHexString(a.Id) == id) ?? throw NotFound();
         }
 
         public object GetItemFromID(string id, string storeId) => GetItemFromID(id);

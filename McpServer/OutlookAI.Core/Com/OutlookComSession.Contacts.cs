@@ -563,6 +563,8 @@ namespace OutlookAI.Core.Com
 
             /// <summary>
             /// Opens the contact with this id, or says why not. What was opened comes back either way, for the caller to release.
+            /// It is not found only when Outlook says so: any other failure is thrown, because an undo makes a contact that is gone
+            /// again, and one that only did not open would then be there twice.
             /// </summary>
             private string? OpenContact(string entryId, string? storeId, out object? item, out bool isGroup)
             {
@@ -572,12 +574,24 @@ namespace OutlookAI.Core.Com
                 {
                     item = OpenItem(_session, entryId, storeId);
                 }
-                catch (Exception ex) when (IsRefusal(ex))
+                catch (Exception ex) when (SaysItIsGone(ex)
+                    || (storeId == null && IsRefusal(ex) && !ComObjects.IsBusy(ex) && ex is not UnauthorizedAccessException))
                 {
+                    // Without a mailbox the id is tried in each of them next, and the one it is in answers for itself.
                     return ContactErrorTokens.ItemNotFound;
                 }
 
                 return IsContact(item, out isGroup) ? null : ContactErrorTokens.NotAContact;
+            }
+
+            /// <summary>Whether a mailbox answers that it has no item with this id: not found, deleted, or an id it never gave.</summary>
+            private static bool SaysItIsGone(Exception ex)
+            {
+                const int ObjectDeleted = unchecked((int)0x8004010A); // MAPI_E_OBJECT_DELETED
+                const int InvalidEntryId = unchecked((int)0x80040107); // MAPI_E_INVALID_ENTRYID
+                const int UnknownEntryId = unchecked((int)0x80040201); // MAPI_E_UNKNOWN_ENTRYID
+                return ex is COMException
+                    && (ex.HResult == SpecialFolders.MapiENotFound || ex.HResult == ObjectDeleted || ex.HResult == InvalidEntryId || ex.HResult == UnknownEntryId);
             }
 
             private static bool IsContact(object item, out bool isGroup)

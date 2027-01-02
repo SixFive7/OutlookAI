@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Contacts;
@@ -15,7 +16,7 @@ namespace OutlookAI.Core.Services
     /// <summary>
     /// Changing contacts: <c>change_contacts</c> and <c>undo_contact_changes</c>. Both write through <see cref="WriteContact"/>:
     /// the contact is copied, a line says what is about to happen, it happens, and a line says what became of it. So everything
-    /// that was written can be put back, by the lines alone.
+    /// that was written can be put back, by the lines and the copies.
     /// </summary>
     public sealed partial class MailService
     {
@@ -119,7 +120,7 @@ namespace OutlookAI.Core.Services
             ContactRun undone = ContactCopies.Read(run) ?? throw new ArgumentException(
                 "There is no run '" + run + "' to undo: its copies were kept " + ContactCopies.KeptDays.ToString(CultureInfo.InvariantCulture)
                 + " days, or the name is not right. Without run, undo_contact_changes gives the runs there are.", nameof(run));
-            IReadOnlyList<ContactRun> kept = ContactCopies.ReadAll().Runs;
+            (IReadOnlyList<ContactRun> kept, int runsNotRead) = ContactCopies.ReadAll();
             List<ContactRunEntry> written = WrittenIn(undone).Reverse().ToList();
             if (written.Count == 0)
             {
@@ -134,7 +135,7 @@ namespace OutlookAI.Core.Services
             }
 
             ContactRunState state = new ContactRunState("undo_contact_changes", undone.Name);
-            ContactUndoState contacts = new ContactUndoState();
+            ContactUndoState contacts = new ContactUndoState(kept, runsNotRead, written.Select(e => LeftAs(LastAbout(kept, undone, e).Last)));
             foreach (ContactRunEntry entry in written.TakeWhile(_ => state.StoppedAt == null))
             {
                 ContactChangeView view = UndoEntry(state, contacts, entry, LastAbout(kept, undone, entry));
@@ -410,7 +411,7 @@ namespace OutlookAI.Core.Services
                 Entry = step.Entry,
                 Action = step.Action,
                 Before = was == null ? null : ContactState.Of(was),
-                Asked = step.Values,
+                Asked = step.Copied?.Facts ?? step.Values,
                 Target = step.TargetPath,
             };
 
@@ -782,6 +783,7 @@ namespace OutlookAI.Core.Services
 
         private const string NothingToPutBack = "It is as it was before this run, so there was nothing to put back.";
         private const string ChangedAfterTheRun = "It was changed after this run, so it was left as it is.";
+        private const string GoneAfterTheRun = "It was moved or deleted after this run";
 
         private static string CutOffWhileItPutOneIn(string? folder)
         {
@@ -826,20 +828,24 @@ namespace OutlookAI.Core.Services
             return (standing ?? entry, null);
         }
 
+        /// <summary>The entry id a contact had when this entry was over, as far as is known; null for one that was created and gave none.</summary>
+        private static string? LeftAs(ContactRunEntry entry)
+        {
+            return entry.After?.EntryId ?? entry.WrittenEntryId ?? entry.Before?.EntryId;
+        }
+
         /// <summary>Undoes one entry of a run by the one that wrote <paramref name="about"/> it last.</summary>
         private ContactChangeView UndoEntry(
             ContactRunState run, ContactUndoState contacts, ContactRunEntry asked, (ContactRunEntry Last, ContactRun? UndoneBy) about)
         {
             ContactRunEntry entry = about.Last;
             ContactChangeView view = new ContactChangeView { Entry = asked.Entry, Action = asked.Action };
-            string?[] foundAs = { asked.Before?.EntryId, entry.Before?.EntryId };
             if (about.UndoneBy != null)
             {
-                contacts.Follow(foundAs, entry.After?.EntryId);
                 return NotDone(view, "It was undone already, by run " + about.UndoneBy.Name + ".");
             }
 
-            string? entryId = entry.After?.EntryId ?? entry.WrittenEntryId ?? entry.Before?.EntryId;
+            string? entryId = contacts.Now(LeftAs(entry));
             ContactStep? step = null;
             string? refusal;
             if (entryId == null)
@@ -854,7 +860,7 @@ namespace OutlookAI.Core.Services
             {
                 try
                 {
-                    (step, refusal) = StepBack(contacts, entry, contacts.Now(entryId));
+                    (step, refusal) = StepBack(contacts, entry, entryId);
                 }
                 catch (Exception ex) when (run.Wrote && ex is not OutOfMemoryException)
                 {
@@ -874,24 +880,24 @@ namespace OutlookAI.Core.Services
                 if (view.Done && step.CopyFile != null)
                 {
                     view.MadeAgain = true;
-                    if (entry.After == null && entry.WrittenEntryId == null)
+                    if (entry.After?.InDeletedItems != true)
                     {
-                        view.Error = ((view.Error ?? string.Empty) + " Where the run left the contact is not known, so it may also still be in '"
-                            + (entry.Target ?? "Deleted Items") + "': look there.").Trim();
+                        view.Error = ((view.Error ?? string.Empty) + " It was made again from its copy, because no contacts folder has it. The one from before can "
+                            + "still be in Deleted Items: look there.").Trim();
                         view.Outcome = MutationOutcome.Applied;
                     }
                 }
             }
 
-            // The entries before this one name the contact as this one found it.
+            // The entries before this one name the contact by an id it had earlier.
             if (view.Done && step!.Contact != null)
             {
                 contacts.Written[step.Contact.Now.EntryId] = step.Contact;
-                contacts.Follow(foundAs, step.Contact.Now.EntryId);
+                contacts.Follow(entryId, step.Contact.Now.EntryId);
             }
             else if (refusal != NothingToPutBack)
             {
-                contacts.NotUndone.UnionWith(foundAs.OfType<string>());
+                contacts.NotUndone.UnionWith(new[] { entryId }.OfType<string>());
             }
             else if (entry.Action == ContactActions.Move)
             {
@@ -902,83 +908,177 @@ namespace OutlookAI.Core.Services
             return view;
         }
 
-        /// <summary>The step that puts one entry back, or why it is not put back.</summary>
+        /// <summary>
+        /// The step that puts one entry back, or why it is not put back. Only what the entry did is put back, and only on a contact
+        /// that is shown to be what the entry left: what could not be read is not known, and never counts as unchanged or as gone.
+        /// </summary>
         private (ContactStep? Step, string? Refusal) StepBack(ContactUndoState contacts, ContactRunEntry entry, string entryId)
         {
-            // What this undo wrote itself is no longer what the run left, and nobody else touched it: Outlook refuses the
-            // write when somebody did.
+            // What this undo wrote itself is no longer what the run left, and nobody else touched it: the write is refused by the
+            // time of the last change when somebody did.
             bool own = contacts.Written.TryGetValue(entryId, out HeldContact? held);
             if (!own)
             {
-                (ComContact? contact, string? error) = ReadContactOf(
-                    entryId, entry.After?.StoreEntryId ?? (entry.WrittenEntryId == null ? entry.Before?.StoreEntryId : null));
+                // Where a later run or a move put it is looked for in every mailbox.
+                string? storeEntryId = string.Equals(entryId, entry.After?.EntryId, StringComparison.OrdinalIgnoreCase) ? entry.After!.StoreEntryId
+                    : string.Equals(entryId, entry.Before?.EntryId, StringComparison.OrdinalIgnoreCase) ? entry.Before!.StoreEntryId
+                    : null;
+                (ComContact? contact, string? error) = ReadContactOf(entryId, storeEntryId);
                 if (contact == null && error != ContactErrorTokens.ItemNotFound)
                 {
-                    return (null, "It could not be read (" + (error ?? "unknown") + ").");
+                    return (null, "It could not be read (" + (error ?? "unknown") + "), so it was left as it is. The same undo can be tried again.");
                 }
 
                 held = contact == null ? null : new HeldContact(contact);
             }
 
             ContactState? was = entry.Before;
-            ContactState? now = held == null ? null : ContactState.Of(held.Now);
-            bool asLeft = own || (now != null && entry.After != null && now.IsAsLeft(entry.After, entry.Asked));
-            if (now != null && entry.After == null)
+            if (held == null)
             {
-                if (was != null && now.IsLike(was))
-                {
-                    return (null, NothingToPutBack);
-                }
+                return (entry.Action == ContactActions.Move || entry.Action == ContactActions.Delete) && was != null ? MakeAgain(contacts, entry, was)
+                    : entry.Action == ContactActions.Undelete && entry.After == null && entry.WrittenEntryId == null ? (null, CutOffWhileItPutOneIn(entry.Target))
+                    : (null, GoneAfterTheRun + ", so it was left as it is.");
+            }
 
-                // Nothing says what the run left: then it is what was asked, in every field, or for one that was moved what was there.
-                asLeft |= was != null && entry.Action != ContactActions.Change
-                    ? now.DifferencesFrom(was).Count == 0
-                    : entry.Asked.All(a => !(ContactFields.Find(a.Key) is ContactField field) || ContactValues.Same(field, now.Fact(a.Key), a.Value));
+            ContactState now = ContactState.Of(held.Now);
+            ContactState left = LeftBy(entry);
+            if (!own && WhyNotTold(entry, left, now) is string notTold)
+            {
+                return (null, notTold);
+            }
+
+            if (entry.After == null && was != null && now.IsLike(was))
+            {
+                return (null, NothingToPutBack);
+            }
+
+            if (!own && !(entry.After != null ? now.IsAsLeft(left, entry.Asked) : now.DifferencesFrom(left).All(name => CameWith(entry, name))))
+            {
+                return (null, ChangedAfterTheRun);
             }
 
             if (entry.Action == ContactActions.Create || entry.Action == ContactActions.Undelete || was == null)
             {
-                return now == null ? (null, entry.After == null && entry.WrittenEntryId == null ? CutOffWhileItPutOneIn(entry.Target) : "It is not there any more, so there is nothing to undo.")
-                    : asLeft ? (new ContactStep { Entry = entry.Entry, Action = ContactActions.Delete, Contact = held, WithDays = was == null }, null)
-                    : (null, ChangedAfterTheRun);
+                return (new ContactStep { Entry = entry.Entry, Action = ContactActions.Delete, Contact = held, WithDays = was == null }, null);
             }
 
             if (entry.Action == ContactActions.Change)
             {
-                if (now == null)
-                {
-                    return (null, "It is not there any more, so its old values were not put back.");
-                }
-
-                return asLeft ? StepToOldValues(entry, was, now, held!) : (null, ChangedAfterTheRun);
-            }
-
-            if (now == null)
-            {
-                return entry.Copy == null || was.FolderEntryId == null
-                    ? (null, "It is not there any more, and there is no copy to make it from.")
-                    : (new ContactStep
-                    {
-                        Entry = entry.Entry,
-                        Action = ContactActions.Create,
-                        CopyFile = entry.Copy.MessageFile,
-                        Copied = was,
-                        TargetEntryId = was.FolderEntryId,
-                        TargetPath = PlaceOf(was.Folder, was.Store),
-                    }, null);
+                return StepToOldValues(entry, was, now, held);
             }
 
             // One that was moved out of Deleted Items goes back there by a delete: Outlook takes no contact in a folder for mail.
-            return !asLeft ? (null, ChangedAfterTheRun)
-                : was.InDeletedItems ? (new ContactStep { Entry = entry.Entry, Action = ContactActions.Delete, Contact = held }, null)
+            // What a move lost on the way, as a birthday, is not set again, and the answer names it.
+            return (new ContactStep
+            {
+                Entry = entry.Entry,
+                Action = was.InDeletedItems ? ContactActions.Delete : entry.Action == ContactActions.Delete ? ContactActions.Undelete : ContactActions.Move,
+                Contact = held,
+                TargetEntryId = was.InDeletedItems ? null : was.FolderEntryId,
+                TargetPath = was.InDeletedItems ? null : PlaceOf(was.Folder, was.Store),
+                Expected = was.DifferencesFrom(left).ToDictionary(name => name, was.Fact, StringComparer.Ordinal),
+            }, null);
+        }
+
+        /// <summary>What an entry left: as it was read back, or else what was there with what was asked in its place.</summary>
+        private static ContactState LeftBy(ContactRunEntry entry)
+        {
+            if (entry.After != null)
+            {
+                return entry.After;
+            }
+
+            Dictionary<string, string> facts = (entry.Before ?? new ContactState()).Facts.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> asked in entry.Asked.Where(a => a.Key != ContactFields.Photo && a.Key != ContactFields.NotesFile))
+            {
+                facts[asked.Key] = asked.Value;
+            }
+
+            return new ContactState { Facts = facts, Unread = entry.Before?.Unread ?? Array.Empty<string>() };
+        }
+
+        /// <summary>Whether a field can have changed because of what the entry set, and not by somebody else: Outlook works some out from others.</summary>
+        private static bool CameWith(ContactRunEntry entry, string name)
+        {
+            string? family = ContactFields.Find(name)?.Family;
+            return !entry.Asked.ContainsKey(name)
+                && ((family != null && entry.Asked.Keys.Any(asked => ContactFields.Find(asked)?.Family == family))
+                    || (name == "FileAs" && entry.Asked.ContainsKey("CompanyName"))
+                    || (name == "SelectedMailingAddress" && entry.Asked.Keys.Any(asked => ContactFields.Find(asked)?.Family is "BusinessAddress" or "HomeAddress" or "OtherAddress"))
+                    || (name == "Body" && entry.Asked.ContainsKey(ContactFields.NotesFile))
+                    || (name == "RTFBody" && (entry.Asked.ContainsKey("Body") || entry.Asked.ContainsKey(ContactFields.NotesFile)))
+                    || (name == ContactState.Attachments && entry.Asked.ContainsKey(ContactFields.Photo)));
+        }
+
+        /// <summary>
+        /// Why nobody can tell whether a contact still is what the entry left; null when it can be told. Every field that was read then
+        /// has to read now. One that read neither time does not matter, unless it is among those the undo writes, or the undo deletes it.
+        /// </summary>
+        private static string? WhyNotTold(ContactRunEntry entry, ContactState left, ContactState now)
+        {
+            List<string> unread = now.Unread.Except(left.Unread)
+                .Concat(now.Unread.Concat(left.Unread).Where(name => entry.Before == null || entry.Asked.ContainsKey(name) || CameWith(entry, name)))
+                .Concat(now.FolderEntryId == null ? new[] { "its folder" } : Array.Empty<string>())
+                .Distinct().ToList();
+            return unread.Count == 0
+                ? null
+                : "Outlook did not give all of it (" + string.Join(", ", unread) + "), so whether it was changed after this run is not known, and it was left as it is. "
+                    + "The same undo can be tried again.";
+        }
+
+        /// <summary>
+        /// The step that makes a contact again from its copy, for one whose id opens nothing any more. A move gives a contact another
+        /// id, so first it is looked for, and where it can still be somewhere, it is not made a second time.
+        /// </summary>
+        private (ContactStep? Step, string? Refusal) MakeAgain(ContactUndoState contacts, ContactRunEntry entry, ContactState was)
+        {
+            if (entry.Copy == null || was.FolderEntryId == null)
+            {
+                return (null, GoneAfterTheRun + ", and there is no copy to make it from.");
+            }
+
+            string? where = WhereItCanBe(contacts, entry.After ?? was, was);
+            return where != null
+                ? (null, (entry.After == null && entry.WrittenEntryId == null ? "Where the run left it is not known" : GoneAfterTheRun) + ". " + where
+                    + ", so it was not made again. If it is not there, its copy from before the run is the file " + entry.Copy.MessageFile + ", which Outlook opens.")
                 : (new ContactStep
                 {
                     Entry = entry.Entry,
-                    Action = entry.Action == ContactActions.Delete ? ContactActions.Undelete : ContactActions.Move,
-                    Contact = held,
+                    Action = ContactActions.Create,
+                    CopyFile = entry.Copy.MessageFile,
+                    Copied = was,
                     TargetEntryId = was.FolderEntryId,
                     TargetPath = PlaceOf(was.Folder, was.Store),
                 }, null);
+        }
+
+        /// <summary>
+        /// Where a contact that the run left as <paramref name="left"/> can still be: a contact of its name that is no other one of the
+        /// run, or a place that could not be read. Null when it is in no contacts folder.
+        /// </summary>
+        private string? WhereItCanBe(ContactUndoState contacts, ContactState left, ContactState was)
+        {
+            if (contacts.RunsNotRead > 0)
+            {
+                return "The notes of " + Number(contacts.RunsNotRead) + " other run(s) could not be read now, and one of them can have put it back";
+            }
+
+            static string NameOf(IReadOnlyDictionary<string, string> facts) => TextCut.Start(
+                ContactNameOf(facts.Where(f => ContactFields.Find(f.Key)?.Listed == true).ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal)),
+                OutlookComSession.TableTextLimit);
+            ContactList all = contacts.Everywhere ??= ReadContactList(null, null, null);
+            string name = NameOf(left.Facts);
+            foreach ((ComContactFolder folder, IReadOnlyList<ComContactRow> rows) in all.Folders)
+            {
+                if (rows.Any(row => string.Equals(NameOf(row.Values), name, StringComparison.OrdinalIgnoreCase) && !contacts.IsOfThisRun(row.EntryId)))
+                {
+                    return "A contact of the same name is in '" + PlaceOf(folder.Path, folder.StoreDisplayName) + "' and can be this one";
+                }
+            }
+
+            string? notRead = new[] { left.Store, was.Store }.FirstOrDefault(store => store != null
+                && (all.NotRead.Any(n => n.StoreDisplayName == store) || all.Folders.All(f => f.Folder.StoreDisplayName != store)));
+            return notRead == null ? null : "Outlook did not give every contact of '" + notRead + "' now, and it can be there";
         }
 
         /// <summary>
@@ -1107,25 +1207,62 @@ namespace OutlookAI.Core.Services
         private sealed class ContactUndoState
         {
             private readonly Dictionary<string, string> _now = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            private readonly IReadOnlyList<string> _ofThisRun;
+
+            /// <param name="kept">Every run that is kept, newest first: a contact that one of them moved is followed to where it is.</param>
+            /// <param name="runsNotRead">How many more there are that could not be read.</param>
+            /// <param name="leftAs">The entry id each contact had after the run that is undone (<see cref="LeftAs"/>).</param>
+            public ContactUndoState(IReadOnlyList<ContactRun> kept, int runsNotRead, IEnumerable<string?> leftAs)
+            {
+                RunsNotRead = runsNotRead;
+                _ofThisRun = leftAs.OfType<string>().ToList();
+                foreach (ContactRun run in kept.Reverse())
+                {
+                    ContactRun? undone = run.Undoes == null ? null : kept.FirstOrDefault(r => r.Name == run.Undoes);
+                    foreach (ContactRunEntry entry in run.Entries.Where(e => e.Outcome == MutationOutcome.Applied))
+                    {
+                        // An undo that made a contact again put it in the place of the one that was gone.
+                        Follow(entry.Before?.EntryId ?? Now(undone?.Entries.Where(e => e.Entry == entry.Entry).Select(LeftAs).FirstOrDefault()), LeftAs(entry));
+                    }
+                }
+            }
+
+            /// <summary>How many runs could not be read, so that what they did is not known.</summary>
+            public int RunsNotRead { get; }
+
+            /// <summary>Every contact in every contacts folder, once it was asked for.</summary>
+            public ContactList? Everywhere { get; set; }
 
             /// <summary>The contacts this undo wrote, by their entry id now.</summary>
             public Dictionary<string, HeldContact> Written { get; } = new Dictionary<string, HeldContact>(StringComparer.OrdinalIgnoreCase);
 
-            /// <summary>The contacts of which an entry was not undone, by the entry id the entries before it know.</summary>
+            /// <summary>The contacts of which an entry was not undone, by their entry id now.</summary>
             public HashSet<string> NotUndone { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             /// <summary>The entry id now of the contact that had this one.</summary>
-            public string Now(string entryId)
+            public string? Now(string? entryId)
             {
-                return _now.TryGetValue(entryId, out string? now) ? now : entryId;
+                // No store gives an id twice; the count only keeps journals that say so from going round.
+                for (int i = 0; i < _now.Count && entryId != null && _now.TryGetValue(entryId, out string? next); i++)
+                {
+                    entryId = next;
+                }
+
+                return entryId;
             }
 
-            /// <summary>The contact that had these entry ids has another.</summary>
-            public void Follow(IEnumerable<string?> entryIds, string? now)
+            /// <summary>Whether the contact with this entry id is one the run that is undone was about.</summary>
+            public bool IsOfThisRun(string entryId)
             {
-                foreach (string entryId in entryIds.OfType<string>().Where(_ => now != null))
+                return _ofThisRun.Any(id => string.Equals(Now(id), Now(entryId), StringComparison.OrdinalIgnoreCase));
+            }
+
+            /// <summary>The contact that had the one entry id has the other since.</summary>
+            public void Follow(string? entryId, string? now)
+            {
+                if (entryId != null && now != null && !string.Equals(entryId, now, StringComparison.OrdinalIgnoreCase))
                 {
-                    _now[entryId] = now!;
+                    _now[entryId] = now;
                 }
             }
         }

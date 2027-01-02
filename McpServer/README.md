@@ -188,6 +188,16 @@ has every value and does that better.
   (`ContactCopies`, `ContactJournal`), and an uninstall takes them all away. An undo is a run too. A line in the
   journal before a write, without one after it, means that nobody knows what happened, and then the contact itself is
   looked at.
+- **An undo writes only where it knows what is there** (`StepBack` and `MakeAgain` in `MailService.ContactChanges.cs`), and
+  an entry it leaves says why and can be tried again.
+    - A contact goes back only when it still is what the run left. A field that did not read is not known: it counts
+      neither as unchanged nor as changed, and the contact is left.
+    - Each move gives a contact another id. So one whose id opens nothing is first followed through the journals to where
+      later runs put it. It is gone only when its mailbox says that it has no such item (`SaysItIsGone`); any other
+      failure is not that.
+    - One that is gone is made again from its copy, unless it can still be somewhere: a contact of its name stands in a
+      contacts folder, its mailbox was not read whole, or a journal did not read. Then the answer names the place and the
+      file of the copy. Deleted Items is not looked through, and the answer says so.
 - **The audit log has a line per write**, with ids, folders and the names of the fields, never a value.
 
 `cutOff`, `notesHaveFormatting` and `leftOut` say what an answer could not hold. [Fact 19](#load-bearing-facts) has

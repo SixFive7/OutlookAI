@@ -79,7 +79,9 @@ public sealed partial class LiveContactToolsTests
 
         Assert.Empty(Own());
 
-        Assert.True(Undo(moved).Entries[0].MadeAgain);
+        ContactChangeView again = Undo(moved).Entries[0];
+        Assert.True(again.MadeAgain);
+        Assert.Contains("can still be in Deleted Items: look there", again.Error, StringComparison.Ordinal);
         AsBefore(before, Assert.Single(Own()));
         Assert.Equal(_held[Hub].Days + 1, Held(Hub).Days);
     }
