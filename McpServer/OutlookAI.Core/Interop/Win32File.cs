@@ -7,21 +7,13 @@ using Microsoft.Win32.SafeHandles;
 namespace OutlookAI.Core.Interop
 {
     /// <summary>
-    /// WHAT WINDOWS SAYS ABOUT A FILE OR A FOLDER, ASKED THROUGH A HANDLE: opening one for no access at all,
-    /// where it really is once every link is followed, and what the file system records of it - and
-    /// <c>CreateFileW</c>, which opens it. One source that Core and <c>Testbed/host/New-LiveTestSettings.ps1</c>
-    /// both compile (Q171 (c), decided by the maintainer 2026-11-18): until then the attachment writer's
-    /// folder check, the audit log's identity of its file and the settings script's check of where its output
-    /// really goes each declared these calls themselves, and the script took the <c>\\?\</c> prefix off again
-    /// in PowerShell.
+    /// What Windows says about a file or a folder, asked through a handle: where it really is once every link is followed, and what the
+    /// file system records of it.
     ///
     /// <para>
-    /// C# 5, AND NOTHING ELSE OF CORE. The settings script compiles this file with Add-Type, in one go with
-    /// a class of its own, and on Windows PowerShell 5.1 - the shell its self-test runs under on the build VM -
-    /// Add-Type is the .NET Framework's C# 5 compiler: no <c>=&gt;</c> members, no <c>$""</c>, no
-    /// <c>nameof</c>, no <c>?.</c>, no <c>?</c> on a reference type, no <c>out var</c>, and no type of
-    /// Core's. Not for the add-in, which reaches Core only through <c>OutlookAI.Core.AddIn</c>
-    /// (<c>Tools/Checks/check-pinned-constants.ps1</c>, check 15).
+    /// Only C# 5, and no other type of Core: <c>Testbed/host/New-LiveTestSettings.ps1</c> compiles this file with Add-Type, which on
+    /// Windows PowerShell 5.1 is the .NET Framework's C# 5 compiler. So no <c>=&gt;</c> members, no <c>$""</c>, no <c>nameof</c>, no
+    /// <c>?.</c>, no <c>?</c> on a reference type and no <c>out var</c>.
     /// </para>
     /// </summary>
     public static class Win32File
@@ -55,9 +47,8 @@ namespace OutlookAI.Core.Interop
         }
 
         /// <summary>
-        /// <paramref name="path"/>, a file or a folder, opened for no access at all: the handle can answer
-        /// questions about it and do nothing else, and no byte of it is read or written. Invalid when Windows
-        /// refuses; <c>Marshal.GetLastWin32Error</c>, read before any other call, then says why.
+        /// <paramref name="path"/>, a file or a folder, opened for no access at all: the handle only answers questions about it. Invalid
+        /// when Windows refuses; <c>Marshal.GetLastWin32Error</c>, read before any other call, then says why.
         /// </summary>
         public static SafeFileHandle OpenForQuestions(string path)
         {
@@ -91,8 +82,8 @@ namespace OutlookAI.Core.Interop
 
         /// <summary>
         /// A path as <c>GetFinalPathNameByHandle</c> writes it, written as a person would: <c>\\?\UNC\server\share</c>
-        /// as <c>\\server\share</c>, <c>\\?\C:\x</c> as <c>C:\x</c>, and no trailing separator but a drive
-        /// root's (<c>C:\</c>).
+        /// as <c>\\server\share</c>, <c>\\?\C:\x</c> as <c>C:\x</c>, and no separator at the end except that of a drive's top
+        /// (<c>C:\</c>).
         /// </summary>
         public static string WithoutWin32Prefix(string final)
         {
@@ -114,8 +105,7 @@ namespace OutlookAI.Core.Interop
             return path;
         }
 
-        // From System32 and nowhere else, whichever assembly this is compiled into: Core says so for every
-        // call it makes (CA5392), and an assembly Add-Type compiles says nothing.
+        // From System32 and nowhere else. It has to stand here, because an assembly Add-Type compiles does not say it for all its calls.
         [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern SafeFileHandle CreateFileW(

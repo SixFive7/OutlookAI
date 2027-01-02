@@ -18,18 +18,16 @@ namespace OutlookAI.Core.SearchCheck
     /// found missing before has a time of its own (<see cref="FolderLook.MissingSince"/>).
     /// </para>
     /// <para>
-    /// No number says it at one look, so the time stays (measured 2026-12-28). The newest change of a folder on both sides, for 15 to
-    /// 30 ms a folder, does show an edited draft and one draft put in another's place, for which the counts alone were equal too early, for up
-    /// to 9.3 s and 5.2 s. But it says nothing of a difference: a mail that was deleted or moved keeps its old time of change. And a
-    /// data file has no time of its folders' own last change (0x8004010F).
+    /// No reading says it at one look. The newest change in a folder does not, because a mail that was deleted or moved keeps its old time of
+    /// change, and a data file has no time of a folder's own last change (0x8004010F).
     /// </para>
     /// </summary>
     public sealed class DifferenceWatch
     {
         /// <summary>
-        /// How long a difference has to stand. The longest wait that was measured between the last change in Outlook and
-        /// Windows Search starting on it, doubled (Docs/magic-numbers.md). Too long only keeps saying "not yet"; too
-        /// short would call a mail unreadable that is on its way in.
+        /// How long a difference has to stand: the longest wait that was measured between the last change in Outlook and Windows Search
+        /// starting on it, doubled and rounded up (Docs/magic-numbers.md). Too long only keeps saying "not yet"; too short would call a mail
+        /// unreadable that is on its way in.
         /// </summary>
         public static readonly TimeSpan AnnouncementTime = TimeSpan.FromSeconds(40);
 
@@ -49,10 +47,10 @@ namespace OutlookAI.Core.SearchCheck
         private readonly Dictionary<string, Standing> _standing = new Dictionary<string, Standing>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// How long this folder's numbers have been what they are now, over the looks this server took; zero at the first
-        /// look, after a change of either number, after a time without a look, whenever Windows Search has work, and at the first look that finds it idle
-        /// again: it can finish between the index's count and the look at its state, and that count is then an old one.
-        /// <paramref name="nowUtc"/> comes from a clock that never goes back.
+        /// How long this folder's numbers have been what they are now, over the looks this server took. Zero at the first look, after a change
+        /// of either number, after a time without a look, whenever Windows Search has work, and at the first look that finds it idle again: it
+        /// can finish between the index's count and the look at its state, and that count is then an old one. <paramref name="nowUtc"/> comes
+        /// from a clock that never goes back.
         /// </summary>
         public TimeSpan StoodFor(string folder, long inOutlook, long inIndex, bool windowsIdle, DateTime nowUtc)
         {

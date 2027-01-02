@@ -5,10 +5,7 @@ using System.Collections.Generic;
 
 namespace OutlookAI.Core.SearchCheck
 {
-    /// <summary>
-    /// Why a search gives no answer (question 260, decided by the maintainer 2026-12-26: <i>"a simple system that always
-    /// works perfectly or clearly refuses an answer"</i>): what is wrong, with the numbers behind it, and what can be done.
-    /// </summary>
+    /// <summary>Why a search gives no answer: what is wrong, with the numbers behind it, and what can be done.</summary>
     public sealed class SearchRefusal
     {
         /// <summary>What is wrong, as a word to branch on: a <see cref="SearchRemedies"/> reason or one of <see cref="SearchRefusalTexts"/>'.</summary>
@@ -47,7 +44,10 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Whether nothing but time helps. How long that takes is not known, or the search has waited for it already.</summary>
         internal bool TimeHelps { get; set; }
 
-        /// <summary>What comes by itself in a time that is known, one for each mailbox that cannot answer: the search waits for it before it refuses. Empty when one of them needs more.</summary>
+        /// <summary>
+        /// What comes by itself in a time that is known, one for each mailbox that cannot answer: the search waits for it before it refuses.
+        /// Empty when one of them needs more.
+        /// </summary>
         internal IReadOnlyList<SearchWait> Waits { get; set; } = Array.Empty<SearchWait>();
 
         /// <summary>The mails Windows Search cannot read, the first few of them.</summary>

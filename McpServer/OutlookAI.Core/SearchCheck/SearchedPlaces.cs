@@ -12,10 +12,9 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>
     /// Which entries of the index may be hits of a search: those of the mailboxes that were compared with Outlook, from the
     /// very place in the index that was counted. Left out are index stores no open mailbox owns, mailboxes the user left out,
-    /// Outlook's own "Sync Issues", folders that are gone or empty in Outlook, the entries of mail
-    /// that is gone, the Outbox, and Drafts where the new-mail check read it whole, but for the drafts the index was shown to hold as they are. The index can
-    /// name a folder in its address in a way the count does not know; such an entry stays, because a mail must not be dropped without a
-    /// word. Pure.
+    /// Outlook's own "Sync Issues", folders that are gone or empty in Outlook, the entries of mail that is gone, the Outbox, and Drafts
+    /// where the new-mail check read it whole, but for the drafts the index was shown to hold as they are. The index can name a folder in
+    /// its address in a way the count does not know; such an entry stays, because a mail must not be dropped without a word.
     /// </summary>
     internal sealed class SearchedPlaces
     {
@@ -34,9 +33,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// The places of the mailboxes in <paramref name="standing"/>, by the count they were judged by. A search
-        /// <paramref name="everywhere"/> is about mail: from a folder that is not for mail it takes only the kinds of item it
-        /// always did, and no contact card or task. <paramref name="unchanged"/> are the entries, by address, of mails in a
-        /// folder that was read whole which the index holds as they are now.
+        /// <paramref name="everywhere"/> is about mail: from a folder that is not for mail it takes only the kinds
+        /// of <see cref="IndexRowFilter.UnscopedKinds"/>, and no contact card or task. <paramref name="unchanged"/> are the entries, by
+        /// address, of mails in a folder that was read whole which the index holds as they are now.
         /// </summary>
         internal static SearchedPlaces Of(SearchStanding standing, bool everywhere, ICollection<string>? unchanged = null)
         {
@@ -80,7 +79,7 @@ namespace OutlookAI.Core.SearchCheck
             }
 
             // A mail that stands in no folder, at the very top of its mailbox, was not counted, so nothing is known against it. Windows
-            // Search also keeps blank entries there, some 60 for a shared mailbox (seen 2026-12-29), and those are no mail.
+            // Search also keeps blank entries there, some 60 for a shared mailbox, and those are no mail.
             string path = FolderScopeResolver.JoinNames(hit.FolderSegments);
             List<Place> here = _places
                 .Where(p => string.Equals(p.Mailbox.IndexStore!.StorePrefix, hit.StorePrefix, StringComparison.OrdinalIgnoreCase)

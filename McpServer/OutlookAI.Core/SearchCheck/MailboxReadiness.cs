@@ -8,7 +8,7 @@ using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.SearchCheck
 {
-    /// <summary>Why a mailbox cannot be judged by comparing Outlook with the index. Each one also names what is wrong.</summary>
+    /// <summary>Why a mailbox cannot be judged by comparing Outlook with the index.</summary>
     public enum MailboxObstacle
     {
         /// <summary>Outlook does not open it.</summary>
@@ -122,8 +122,8 @@ namespace OutlookAI.Core.SearchCheck
         public bool WaitsForRestart { get; set; }
 
         /// <summary>
-        /// How many mails its server holds that are not on this PC, in the folders asked about; null when the server was not asked or
-        /// did not say. 0 is the word Outlook has none for: all of it is here.
+        /// How many mails its server holds that are not on this PC, in the folders asked about; 0 when all of it is here, and null when the
+        /// server was not asked or did not say.
         /// </summary>
         public long? OnServerOnly { get; set; }
 
@@ -155,20 +155,19 @@ namespace OutlookAI.Core.SearchCheck
         public bool FoldersAllRead { get; set; } = true;
     }
 
-    /// <summary>Whether a mailbox can be judged at all (question 260, item 5). Pure.</summary>
+    /// <summary>Whether a mailbox can be judged at all.</summary>
     public static class MailboxReadiness
     {
         /// <summary>
-        /// What the check cannot establish for an Exchange mailbox: Outlook's object model has no word for "done
-        /// downloading", and its server did not say either. Said beside the verdict and in its sentence, not made an obstacle, or no
-        /// Exchange mailbox could be judged while its server is busy. Only one of which nothing is here yet is not judged
-        /// (<see cref="MailboxObstacle.NoMailHereYet"/>).
+        /// What nobody knows of an Exchange mailbox whose server did not say how much it holds, because Outlook has no word for it. It is said
+        /// beside the verdict and is no obstacle, or no Exchange mailbox could be judged while its server is busy. Only one of which nothing
+        /// is here yet is not judged (<see cref="MailboxObstacle.NoMailHereYet"/>).
         /// </summary>
         public const string DownloadNotEstablished = "Outlook does not say whether it has finished downloading this mailbox";
 
         /// <summary>
         /// Whether the server's own numbers can say more of this mailbox: it is kept on this PC, connected, and nothing stands against
-        /// it but that nobody knows whether all of it is here. Pure.
+        /// it but that nobody knows whether all of it is here.
         /// </summary>
         internal static bool ServerDecides(MailboxFacts facts)
         {
@@ -177,11 +176,9 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// The ONE place that says for which obstacles a search answers all the same. Then only what is on the server alone is not known, and the mail
-        /// on this PC is held against the index as ever. The first such search is held back with that, and the same one again answers and says it
-        /// first (<c>MailService.Gaps.cs</c>). Decided by the maintainer 2026-12-28: a mailbox Outlook is not connected for (275, 284), and one of an IMAP
-        /// or Outlook.com account, of which Outlook does not say how much is here (287). A mailbox whose server holds mail that Outlook is still to fetch
-        /// goes the same way: until it could be counted, such a mailbox was answered with a sentence too.
+        /// For which obstacles a search answers all the same. Then only what is on the server alone is not known, and the mail on this PC is
+        /// held against the index as ever. The first such search is held back with that, and the same one again answers and says it
+        /// first (<c>MailService.Gaps.cs</c>).
         /// </summary>
         internal static bool IsGap(MailboxObstacle obstacle) =>
             obstacle is MailboxObstacle.NotConnected or MailboxObstacle.SyncedWithItsServer or MailboxObstacle.NotAllHereYet;

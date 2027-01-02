@@ -47,7 +47,7 @@ namespace OutlookAI.Core.SearchCheck
     /// </para>
     /// <para>
     /// Where the first look at a folder falls in those minutes, the answer says that such mail counts too, and the server is not asked again:
-    /// on 2026-12-30 it still had a folder five minutes after that was deleted here, so a second question at once wins nothing, and a wait
+    /// one was seen to have a folder still, five minutes after that was deleted here. So a second question at once wins nothing, and a wait
     /// that is long enough would hold up every first search of a mailbox whose older mail really is still to come.
     /// </para>
     /// In memory, for one server process.

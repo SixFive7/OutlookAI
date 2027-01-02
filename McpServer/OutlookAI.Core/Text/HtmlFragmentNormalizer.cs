@@ -8,9 +8,7 @@ using System.Text;
 
 namespace OutlookAI.Core.Text
 {
-    /// <summary>
-    /// Result of normalizing an agent-supplied HTML body fragment.
-    /// </summary>
+    /// <summary>What became of the HTML an agent gave for a body.</summary>
     public sealed class HtmlNormalizationResult
     {
         internal HtmlNormalizationResult(string html, IReadOnlyList<string> adjustments, bool hasVisibleContent)
@@ -20,59 +18,46 @@ namespace OutlookAI.Core.Text
             HasVisibleContent = hasVisibleContent;
         }
 
-        /// <summary>The normalized, safe-to-inject HTML fragment (no html/head/body wrapper).</summary>
+        /// <summary>The HTML that can go into the draft, without html, head or body around it.</summary>
         public string Html { get; }
 
         /// <summary>
-        /// Human-readable list of everything that was changed, so the tool result can tell the
-        /// calling agent what happened to its markup instead of silently altering it.
-        /// Capped; the last entry says how many further adjustments were omitted.
+        /// Everything that was changed, in words, so that the answer can tell the agent what became of its HTML. At most
+        /// <see cref="HtmlFragmentNormalizer.MaxReportedAdjustments"/>; one more says how many others there are.
         /// </summary>
         public IReadOnlyList<string> Adjustments { get; }
 
-        /// <summary>False when nothing renderable survived (empty input, or only dropped elements).</summary>
+        /// <summary>False when nothing of it shows: it was empty, or held only what is taken out.</summary>
         public bool HasVisibleContent { get; }
     }
 
     /// <summary>
-    /// Whitelist normalizer for the <c>body_html</c> draft argument.
-    /// <para>
-    /// Agent-authored HTML is injected into a real mail draft, so it is never trusted verbatim:
-    /// a single unclosed tag from a model must not swallow the signature or the quoted thread,
-    /// and nothing in it may load remote content or forge Outlook's own region markers.
-    /// </para>
-    /// <para>
-    /// Policy (documented on the tool surface, pinned in T1):
+    /// Makes the <c>body_html</c> of a draft fit for a mail. An agent writes it, so nothing of it goes in as it is: a tag that is not closed
+    /// may not swallow the signature or the quoted mail, and nothing may load from the internet or pass for one of Outlook's own markers.
     /// <list type="bullet">
-    /// <item>allow-listed elements are kept; UNKNOWN/unsupported elements are UNWRAPPED - the tag
-    /// is dropped and its text is kept, so no content is ever lost silently;</item>
-    /// <item><c>script</c>/<c>style</c>/<c>iframe</c>/<c>object</c>/<c>embed</c>/<c>link</c>/<c>meta</c>
-    /// and friends are dropped WITH their contents (they carry code or remote loads, not prose);</item>
-    /// <item><c>img</c> is dropped - an inline image means a remote or attached resource, which this
-    /// path does not own (the account signature keeps its own images);</item>
-    /// <item>inline <c>style</c> attributes are KEPT (formatting is the point) minus declarations that
-    /// fetch or execute; <c>id</c>/<c>name</c>/<c>class</c> and every <c>on*</c> handler are dropped -
-    /// <c>id</c>/<c>name</c> because a forged <c>_MailAutoSig</c>/<c>_MailOriginal</c> anchor would
-    /// corrupt the draft/signature/quote split;</item>
-    /// <item><c>href</c> keeps only http/https/mailto/tel;</item>
-    /// <item>malformed markup is REPAIRED, never rejected: stray <c>&lt;</c> is escaped, unclosed tags
-    /// are closed at the end, mis-nested tags are unwound, stray end tags are dropped, and a stray
-    /// <c>li</c>/<c>tr</c>/<c>td</c> gets the missing ancestors it needs.</item>
+    /// <item>The elements in the list stay. Of any other the tag goes and its text stays.</item>
+    /// <item><c>script</c>, <c>style</c>, <c>iframe</c>, <c>object</c>, <c>link</c>, <c>meta</c> and their like go with what is in them: that
+    /// is code or something to load, and no text.</item>
+    /// <item><c>img</c> goes: its picture would have to be loaded or attached.</item>
+    /// <item><c>style</c> attributes stay, without the declarations that load or run something. <c>id</c>, <c>name</c>, <c>class</c> and every
+    /// <c>on*</c> go; <c>id</c> and <c>name</c> because <c>_MailAutoSig</c> and <c>_MailOriginal</c> mark where Outlook's signature and the
+    /// quoted mail begin.</item>
+    /// <item>An <c>href</c> stays when it is http, https, mailto or tel.</item>
+    /// <item>Broken HTML is repaired and never refused: a loose <c>&lt;</c> is escaped, tags that are open are closed, end tags without a
+    /// beginning go, and a loose <c>li</c>, <c>tr</c> or <c>td</c> gets the list or the table it needs.</item>
     /// </list>
-    /// </para>
-    /// Pure logic, no dependencies, no regex backtracking - a single forward scan.
     /// </summary>
     public static class HtmlFragmentNormalizer
     {
-        /// <summary>Largest accepted <c>body_html</c> input; above this the caller is rejected pre-COM.</summary>
+        /// <summary>The longest <c>body_html</c> that is taken.</summary>
         public const int MaxInputChars = 512 * 1024;
 
-        /// <summary>How many distinct adjustments are reported before the list is summarized.</summary>
+        /// <summary>How many different changes are named; of the rest only the number.</summary>
         public const int MaxReportedAdjustments = 20;
 
         private const int MaxStyleChars = 1024;
 
-        // Kept as-is (structure + formatting an agent needs for a formal letter).
+        // These stay.
         private static readonly HashSet<string> Allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "h1", "h2", "h3", "h4", "h5", "h6",
@@ -84,7 +69,7 @@ namespace OutlookAI.Core.Text
             "a",
         };
 
-        // Dropped together with everything inside them.
+        // These go, with everything inside them.
         private static readonly HashSet<string> DropWithContent = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "script", "style", "iframe", "object", "embed", "applet", "frame", "frameset",
@@ -92,7 +77,7 @@ namespace OutlookAI.Core.Text
             "head", "title", "map", "area", "audio", "video", "source", "track", "canvas",
         };
 
-        // Dropped, contents kept (also the fate of any unknown element).
+        // Of these the tag goes and what is in it stays, as of any element that is not known.
         private static readonly HashSet<string> DropElementOnly = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "img", "input", "button", "select", "option", "textarea", "picture", "wbr",
@@ -124,7 +109,7 @@ namespace OutlookAI.Core.Text
             "ol", "ul", "dl",
         };
 
-        // Block-level elements that implicitly close an open <p>.
+        // An open <p> ends where one of these begins.
         private static readonly HashSet<string> ClosesOpenParagraph = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "pre", "blockquote",
@@ -138,11 +123,8 @@ namespace OutlookAI.Core.Text
             "url(", "expression(", "javascript:", "vbscript:", "behavior", "-moz-binding", "@import", "position:fixed",
         };
 
-        /// <summary>
-        /// Normalizes an agent-supplied HTML fragment into safe, well-formed HTML that can be
-        /// injected into the draft region. Never throws on malformed input - it repairs.
-        /// </summary>
-        /// <exception cref="ArgumentException">Input longer than <see cref="MaxInputChars"/>.</exception>
+        /// <summary>The HTML as it can go into a draft. Broken HTML is repaired, and nothing but its length is refused.</summary>
+        /// <exception cref="ArgumentException">It is longer than <see cref="MaxInputChars"/>.</exception>
         public static HtmlNormalizationResult Normalize(string? html)
         {
             if (html == null) html = string.Empty;
@@ -194,7 +176,7 @@ namespace OutlookAI.Core.Text
                 int nameStart = i + (isEnd ? 2 : 1);
                 if (nameStart >= html.Length || !IsNameStart(html[nameStart]))
                 {
-                    // Not a tag at all - a bare "<" in prose (e.g. "5 < 6"). Escape it.
+                    // No tag but a "<" in a text, as in "5 < 6".
                     output.Append("&lt;");
                     sawVisible = true;
                     notes.Add("escaped a stray \"<\"");
@@ -287,12 +269,12 @@ namespace OutlookAI.Core.Text
 
             if (visible)
             {
-                // Text may not sit directly inside a table or a list - give it the cell/item it needs.
+                // Text cannot stand in a table or a list itself: it gets the cell or the item it needs.
                 EnsureAncestors("#text", output, open, notes);
             }
             else if (open.Count > 0 && (TableElements.Contains(open[open.Count - 1]) || ListElements.Contains(open[open.Count - 1])))
             {
-                return false; // whitespace between structural tags: drop it, it only confuses Word's importer
+                return false; // Word's import goes wrong on white space between these tags.
             }
 
             AppendEscapedText(text, output);
@@ -467,8 +449,8 @@ namespace OutlookAI.Core.Text
 
         private static string? SanitizeAttribute(string element, string name, string value, AdjustmentLog notes)
         {
-            // What the attribute says, not how it is written: a link as HTML has it (?a=1&amp;b=2) went into the mail with that
-            // ampersand written twice, and an address or a style is checked by what a reader makes of it.
+            // What the attribute says, not how it is written: otherwise the ampersand of ?a=1&amp;b=2 would be escaped twice, and the
+            // checks below would not see an address or a style that is written in character codes.
             value = WebUtility.HtmlDecode(value);
             if (name.StartsWith("on", StringComparison.Ordinal))
             {
@@ -478,8 +460,8 @@ namespace OutlookAI.Core.Text
 
             if (name == "id" || name == "name")
             {
-                // A forged _MailAutoSig/_MailOriginal anchor would redraw the draft/signature/quote
-                // boundary Outlook and the writing sidebar both rely on. Never let one through.
+                // A forged _MailAutoSig or _MailOriginal would move the line between the draft, the signature and the quoted mail, by which
+                // both Outlook and the add-in go.
                 notes.Add("removed the " + name + " attribute (reserved for Outlook's own markers)");
                 return null;
             }
@@ -505,7 +487,7 @@ namespace OutlookAI.Core.Text
                 {
                     if (trimmed.StartsWith(SafeUrlSchemes[k], StringComparison.OrdinalIgnoreCase)) { safe = true; break; }
                 }
-                if (!safe && trimmed.IndexOf(':') < 0) safe = true; // scheme-less relative form: harmless text
+                if (!safe && trimmed.IndexOf(':') < 0) safe = true; // An address without a scheme does no harm.
                 if (!safe)
                 {
                     notes.Add("removed a link with an unsupported URL scheme");

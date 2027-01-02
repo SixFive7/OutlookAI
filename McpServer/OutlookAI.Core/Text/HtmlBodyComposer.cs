@@ -6,18 +6,12 @@ using System.Text;
 namespace OutlookAI.Core.Text
 {
     /// <summary>
-    /// HTML composition helpers for the draft tools. The write
-    /// path sets HTMLBody exactly ONCE per draft (.Body vs .HTMLBody -
-    /// last one set wins) with the agent's text placed at the TOP of the existing body,
-    /// i.e. ABOVE the signature Outlook injected and ABOVE the quoted reply/forward
-    /// history. Pure logic - T1-tested.
+    /// Composes the HTML of a draft without Word: the new text goes at the top of the body, above the signature and the quoted mail. And
+    /// two small readers for the draft tools: a list of recipients, and the number of pictures in a body.
     /// </summary>
     public static class HtmlBodyComposer
     {
-        /// <summary>
-        /// Converts agent-authored plain text into an HTML fragment: HTML-escapes the
-        /// text and turns line breaks into &lt;br&gt; tags, wrapped in a div.
-        /// </summary>
+        /// <summary>A plain text as HTML: its special characters escaped, each line break a &lt;br&gt;, all of it in one div.</summary>
         public static string ToHtmlFragment(string plainText)
         {
             if (plainText == null)
@@ -66,10 +60,8 @@ namespace OutlookAI.Core.Text
         }
 
         /// <summary>
-        /// Inserts <paramref name="fragmentHtml"/> at the top of an HTML document's
-        /// body: right after the opening &lt;body ...&gt; tag when one exists (case
-        /// insensitive, attributes tolerated), else prepended to the raw content. A
-        /// null/blank existing body yields a minimal HTML document around the fragment.
+        /// Puts <paramref name="fragmentHtml"/> right behind the opening &lt;body ...&gt; tag, or before everything when there is none. An empty
+        /// body gives a small document with the fragment alone.
         /// </summary>
         public static string InsertAtBodyTop(string? existingHtml, string fragmentHtml)
         {
@@ -99,8 +91,7 @@ namespace OutlookAI.Core.Text
 
         private static int FindBodyTagStart(string html)
         {
-            // First occurrence of "<body" followed by whitespace or '>' - enough for
-            // Outlook-generated HTML (its body tag carries plain attributes only).
+            // The first "<body" with a space or '>' behind it. That is enough for the HTML Outlook makes, whose body tag has plain attributes only.
             int from = 0;
             while (true)
             {
@@ -126,10 +117,7 @@ namespace OutlookAI.Core.Text
             }
         }
 
-        /// <summary>
-        /// Splits an agent-provided recipient list on ';' and ',' into trimmed,
-        /// non-empty addresses (the MCP draft tools accept both separators).
-        /// </summary>
+        /// <summary>The recipients in a list, which may be parted by ';' and by ','.</summary>
         public static System.Collections.Generic.IReadOnlyList<string> SplitRecipients(string? recipients)
         {
             if (string.IsNullOrWhiteSpace(recipients))
@@ -152,15 +140,8 @@ namespace OutlookAI.Core.Text
         }
 
         /// <summary>
-        /// Counts the <c>&lt;img&gt;</c> elements in a stored message body (D47). Used to
-        /// detect - and therefore never silently allow - a revision that loses an inline
-        /// image the draft used to carry. Deliberately a plain tag count, not a parse: the
-        /// question is "did the same document come back with fewer pictures", and any
-        /// mechanism that drops one shows up in it.
-        /// <para>
-        /// Only <c>&lt;img</c> followed by a tag-name terminator counts, so an element such
-        /// as <c>&lt;image&gt;</c> is not mistaken for one.
-        /// </para>
+        /// How many <c>&lt;img&gt;</c> elements a body has: whether a change to a draft loses one of its pictures is seen by this number.
+        /// <c>&lt;image&gt;</c> is none of them.
         /// </summary>
         public static int CountInlineImages(string? html)
         {

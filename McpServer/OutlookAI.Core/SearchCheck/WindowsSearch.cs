@@ -19,7 +19,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Its service does not run, or it is paused until somebody or something else lets it go on, or it is shutting down.</summary>
         Stopped = 1,
 
-        /// <summary>It has work, and nothing has moved for eight minutes (<see cref="WindowsSearchWatch.StuckAfter"/>).</summary>
+        /// <summary>It has work, and nothing has moved for longer than <see cref="WindowsSearchWatch.StuckAfter"/>.</summary>
         Stuck = 2,
 
         /// <summary>It is working, or has work waiting.</summary>
@@ -59,7 +59,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Why it did not answer; null when it did.</summary>
         public string? Error { get; set; }
 
-        /// <summary>The status by its SearchAPI.h name, in lower case.</summary>
+        /// <summary>The status by its name in SearchAPI.h, beginning with a small letter.</summary>
         public string StatusName => Status switch
         {
             null => Running ? "noAnswer" : "notRunning",
@@ -113,7 +113,7 @@ namespace OutlookAI.Core.SearchCheck
     {
         /// <summary>
         /// Whether its service runs; null when that does not read. Asked before anything else, because asking the catalog
-        /// starts a stopped service within a second (measured 2026-12-28).
+        /// starts a stopped service within a second.
         /// </summary>
         bool? IsRunning();
 
@@ -213,20 +213,20 @@ namespace OutlookAI.Core.SearchCheck
 
     /// <summary>
     /// Remembers when Windows Search last got anywhere, over the looks this server takes. Two looks are the least that
-    /// can tell a slow index from a stuck one: on 2026-12-23 a stuck index said it was working, was not paused, and
-    /// only its queue grew. It counts as moving when the number waiting falls, or the number of items or of mails in
+    /// can tell a slow index from a stuck one: a stuck index says that it is working and is not paused, and
+    /// only its queue grows. It counts as moving when the number waiting falls, or the number of items or of mails in
     /// the index changes; and an indexer that was started anew, by whomever, has not been standing still.
     /// <para>
-    /// When the index last took something in does not tell the two apart either (measured 2026-12-28, for 40 ms a look): 514 seconds ago
-    /// in one that was done and healthy, because no mail had come in, and 82 seconds ago in one that was frozen.
+    /// When the index last took something in does not tell the two apart either: that was 514 seconds ago in one that was done and healthy,
+    /// because no mail had come in, and 82 seconds ago in one that was frozen.
     /// </para>
     /// </summary>
     public sealed class WindowsSearchWatch
     {
         /// <summary>
-        /// Without any movement for longer than this while it has work, Windows Search is stuck. Measured on 2026-12-28 by
-        /// freezing the programs that read mail for it (Docs/magic-numbers.md): it ends or replaces a frozen one by itself and goes on,
-        /// and with every one of them frozen, one after another, nothing moved for 6.5 minutes at the longest.
+        /// Without any movement for longer than this while it has work, Windows Search is stuck. It ends or replaces a frozen program that reads
+        /// mail for it by itself and goes on, and with every one of them frozen, one after another, nothing moved for 6.5 minutes at the longest
+        /// (Docs/magic-numbers.md).
         /// </summary>
         public static readonly TimeSpan StuckAfter = TimeSpan.FromMinutes(8);
 
@@ -274,9 +274,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>What did not read this time or the time before says nothing.</summary>
         private static bool Differ(long? now, long? before) => now != null && before != null && now != before;
 
-        /// <summary>
-        /// What one reading says, given how long nothing has moved (<see cref="StuckAfter"/>). Pure.
-        /// </summary>
+        /// <summary>What one reading says, given how long nothing has moved.</summary>
         public static WindowsSearchCondition ConditionOf(WindowsSearchReading reading, TimeSpan withoutProgress)
         {
             if (reading == null)

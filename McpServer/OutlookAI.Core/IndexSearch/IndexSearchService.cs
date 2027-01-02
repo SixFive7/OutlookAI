@@ -576,7 +576,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The index's entry of the item with this address (<see cref="IndexHit.ItemUrl"/>); null when it has none.</summary>
         public IndexHit? FindItem(string storeScope, string itemUrl, int? commandTimeoutSeconds = null)
         {
-            // The index compares without regard to case, and the id at the end of an address differs by case.
+            // The index compares text as words, without regard to case, and the id in an address is written in letters: only the exact one counts.
             return MapRows(_client.ExecuteRows(WsSqlBuilder.BuildItemLookup(storeScope.TrimEnd('/') + "/", itemUrl), int.MaxValue, commandTimeoutSeconds))
                 .FirstOrDefault(hit => string.Equals(hit.ItemUrl, itemUrl, StringComparison.Ordinal));
         }

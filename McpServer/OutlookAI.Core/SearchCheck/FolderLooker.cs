@@ -34,12 +34,12 @@ namespace OutlookAI.Core.SearchCheck
 
     /// <summary>
     /// Looks beside the searches at the folders a search needs mail by mail and that are too large to look at while somebody waits:
-    /// 88,037 mails took 9 to 38 seconds (measured 2026-12-31). One folder at a time, on a thread of its own below normal priority, and in
-    /// steps: while a caller of this server waits for an answer no step begins, so that it waits for one step at most.
+    /// 88,037 mails took 9 to 38 seconds. One folder at a time, on a thread of its own below normal priority, and in steps: while a caller
+    /// of this server waits for an answer no step begins, so that it waits for one step at most.
     /// </summary>
     internal sealed class FolderLooker : IDisposable
     {
-        /// <summary>The mails one second of looking covers at the least. It was 2,300 to 10,000 when it was measured.</summary>
+        /// <summary>How many mails a look is taken to cover in a second, well below the 2,300 to 10,000 that were measured.</summary>
         internal const int MailsASecond = 1_000;
 
         /// <summary>The shortest and the longest time a look is said to take, and so the longest a search waits before it looks whether it goes on.</summary>
@@ -96,8 +96,8 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// Has the caller wait for up to <paramref name="most"/>, and no longer than until more looks have ended than <paramref name="done"/>. Meanwhile it
-        /// does not count as one that waits for an answer, so that a look can go on. False when the mail server is closing.
+        /// Has the caller wait for up to <paramref name="most"/>, and no longer than until more looks have ended than <paramref name="done"/>.
+        /// Meanwhile it does not count as one that waits for an answer, so that a look can go on. False when the mail server is closing.
         /// </summary>
         /// <exception cref="OperationCanceledException">The caller went away.</exception>
         internal bool Wait(TimeSpan most, int done, CancellationToken cancelled)
@@ -141,8 +141,8 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Looks at a folder, and says which look that is and in how many seconds it is done. The look is started once however often
-        /// it is asked for. When the last one failed, its failure is thrown, and the next call starts another. One that ended because Outlook was closed, was closing or did not answer did not fail:
-        /// the next call starts it anew.
+        /// it is asked for. When the last one failed, its failure is thrown, and the next call starts another. One that ended because Outlook
+        /// was closed, was closing or did not answer did not fail: the next call starts it anew.
         /// </summary>
         /// <param name="folder">The folder's key.</param>
         /// <param name="mails">How many mails it holds.</param>

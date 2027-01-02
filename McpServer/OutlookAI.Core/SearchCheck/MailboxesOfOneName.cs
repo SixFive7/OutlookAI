@@ -9,7 +9,7 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>
     /// Which of several shared mailboxes of one name the index holds below an account that opened them. It files them all under
     /// that name, and an address there does not say whose it is. The numbers of mails per folder do: the index holds those
-    /// whose numbers together are its own. Pure.
+    /// whose numbers together are its own.
     /// </summary>
     internal static class MailboxesOfOneName
     {

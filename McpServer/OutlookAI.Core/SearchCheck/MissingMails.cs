@@ -43,10 +43,9 @@ namespace OutlookAI.Core.SearchCheck
     }
 
     /// <summary>
-    /// Names the mails of one folder the index misses (question 260), by pairing Outlook's own table of the folder with
-    /// the index's entries: an index entry's id does not open in Outlook on Exchange, so the two are paired on arrival
-    /// time, size and subject, and on the last change where those leave a choice. Each entry pairs once, so two equal
-    /// mails need two entries. Pure.
+    /// Names the mails of one folder the index misses, by pairing Outlook's own table of the folder with the index's entries. On Exchange
+    /// an index entry's id does not open in Outlook, so the two are paired on arrival time, size and subject, and on the last change where
+    /// those leave a choice. Each entry pairs once, so two equal mails need two entries.
     /// </summary>
     public static class MissingMails
     {

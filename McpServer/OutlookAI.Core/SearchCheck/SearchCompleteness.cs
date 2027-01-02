@@ -11,7 +11,7 @@ using OutlookAI.Core.Mapi;
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>
-    /// Whether a search can find every mail, per folder and per mailbox (question 260). A mailbox takes the highest
+    /// Whether a search can find every mail, per folder and per mailbox. A mailbox takes the highest
     /// value among its folders, so the order is from "answer" to "nothing can be said".
     /// </summary>
     public enum SearchVerdict
@@ -50,7 +50,7 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>One folder as Outlook counts it.</summary>
     public sealed class OutlookFolderCount
     {
-        /// <summary>Creates a count.</summary>
+        /// <summary>A folder with its numbers.</summary>
         public OutlookFolderCount(
             string path, string name, string? entryId, long? items, long? foundWithNewMail = null, bool isMailFolder = true, bool readWhole = false,
             bool isSyncIssues = false, bool isOutbox = false)
@@ -199,7 +199,9 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Why it cannot be judged; empty when it can.</summary>
         public IReadOnlyList<MailboxObstacle> Obstacles { get; set; } = Array.Empty<MailboxObstacle>();
 
-        /// <summary>Why mail of it can be on its server alone, where it is judged by what is on this PC all the same (<see cref="MailboxReadiness.IsGap"/>).</summary>
+        /// <summary>
+        /// Why mail of it can be on its server alone, where it is judged by what is on this PC all the same (<see cref="MailboxReadiness.IsGap"/>).
+        /// </summary>
         internal IReadOnlyList<MailboxObstacle> Gaps { get; set; } = Array.Empty<MailboxObstacle>();
 
         /// <summary>
@@ -392,12 +394,9 @@ namespace OutlookAI.Core.SearchCheck
     }
 
     /// <summary>
-    /// The one function that decides whether a search can find everything. Pure: it is given what Outlook counted, what
-    /// the index counted and what Windows Search is doing, and asks nothing itself.
-    /// <para>
-    /// It compares NUMBERS, so a leftover entry and a missing mail in one folder cancel out. The lookup that names a
-    /// folder's missing mails (<see cref="MissingMails"/>) sees both.
-    /// </para>
+    /// Decides whether a search can find everything, from what Outlook counted, what the index counted and what Windows Search is doing.
+    /// It compares numbers, so a leftover entry and a missing mail in one folder cancel out. The lookup that names a folder's missing
+    /// mails (<see cref="MissingMails"/>) sees both.
     /// </summary>
     public static class SearchCompleteness
     {
@@ -512,8 +511,8 @@ namespace OutlookAI.Core.SearchCheck
         /// One folder's verdict from its two numbers, what Windows Search is doing, and how long the two have stood apart
         /// while it was idle: until <see cref="DifferenceWatch.AnnouncementTime"/> has passed it may not have heard of
         /// the change, so an idle Windows Search is not yet a finished one. What the index holds too much of says nothing
-        /// about Windows Search: such an entry can stay for weeks (measured 2026-12-29: about 110 where Outlook held 87). While
-        /// Windows Search stands still, or does not say what it does, no two numbers say anything.
+        /// about Windows Search: such an entry can stay for weeks. While Windows Search stands still, or does not say what
+        /// it does, no two numbers say anything.
         /// </summary>
         public static SearchVerdict Judge(long? inOutlook, long inIndex, WindowsSearchCondition windows, TimeSpan stood)
         {
@@ -563,8 +562,7 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Whether this is the mailbox itself, which is no folder that can be gone. The index keeps blank entries there for a shared
-        /// mailbox, without subject, sender or time, about one for each of its folders (58 beside 57 folders, 60 beside 59, measured
-        /// on 2026-12-29 on a working PC).
+        /// mailbox, without subject, sender or time, about one for each of its folders (58 beside 57 folders, 60 beside 59).
         /// </summary>
         private static bool IsTheTopOf(MailboxToJudge mailbox, string indexPath)
         {

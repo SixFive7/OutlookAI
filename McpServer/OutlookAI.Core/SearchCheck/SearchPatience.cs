@@ -38,18 +38,18 @@ namespace OutlookAI.Core.SearchCheck
     }
 
     /// <summary>
-    /// How long one search goes on waiting for what comes by itself (the maintainer, 2026-12-28: no "ask again in N seconds" for that). Each thing
-    /// has the time it is known to take: a look at a folder until it is done, a mail that is read again <see cref="MailsReadAgain.Time"/>, and what
-    /// Windows Search has to hear of <see cref="DifferenceWatch.AnnouncementTime"/>. After each pause the whole search is done anew, so that an
-    /// answer stands for the moment it is given. Every one of these ends, whatever takes turns with what: a mailbox in which something comes and goes all
-    /// day does not keep a search. For one search; the caller does the waiting.
+    /// How long one search goes on waiting for what comes by itself, so that no answer asks the caller to come back for that. Each thing
+    /// has the time it is known to take: a look at a folder until it is done, a mail that is read again <see cref="MailsReadAgain.Time"/>, and
+    /// what Windows Search has to hear of <see cref="DifferenceWatch.AnnouncementTime"/>. After each pause the whole search is done anew, so
+    /// that an answer stands for the moment it is given. Every one of these ends, whatever takes turns with what: a mailbox in which something
+    /// comes and goes all day does not keep a search. For one search; the caller does the waiting.
     /// </summary>
     internal sealed class SearchPatience
     {
         /// <summary>
-        /// The shortest pause between two looks. After a look that took longer the pause is as long as that look, so that Outlook, which serves one
-        /// caller at a time, is free for half the time at least. A change is taken in within 8 to 17 seconds, and a mail that is read again is there in
-        /// 3 as a rule.
+        /// The shortest pause between two looks. After a look that took longer the pause is as long as that look, so that Outlook, which serves
+        /// one caller at a time, is free for half the time at least. A change is taken in within 8 to 17 seconds, and a mail that is read again
+        /// is there in 3 as a rule.
         /// </summary>
         internal static readonly TimeSpan ShortestPause = TimeSpan.FromSeconds(5);
 
@@ -60,28 +60,31 @@ namespace OutlookAI.Core.SearchCheck
         internal const int FewMails = 50;
 
         /// <summary>
-        /// So many looks at one folder are waited for: one that finds a mail missing, and one after that mail was read again. A folder that needs more
-        /// has mail coming and going all the time, and a further look counts as a change.
+        /// So many looks at one folder are waited for: one that finds a mail missing, and one after that mail was read again. A folder that
+        /// needs more has mail coming and going all the time, and a further look counts as a change.
         /// </summary>
         private const int LooksAtAFolder = 2;
 
         /// <summary>
-        /// The time of two readings: a mail that is read again beside one that was asked for before has its own, and what is missing after that is in
-        /// a mailbox in which Windows Search passes over mail all the time.
+        /// The time of two readings: a mail that is read again beside one that was asked for before has its own, and what is missing after that
+        /// is in a mailbox in which Windows Search passes over mail all the time.
         /// </summary>
         private static readonly TimeSpan ReadingsAgain = TimeSpan.FromTicks(2 * MailsReadAgain.Time.Ticks);
 
         private readonly Dictionary<string, HashSet<int>> _looks = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>For a change and for what Windows Search takes in together: a mail that comes in is the one and then the other, and so is the next.</summary>
+        /// <summary>
+        /// Until when it waits for a change and for what Windows Search takes in, together: a mail that comes in is the one and then the other.
+        /// </summary>
         private DateTime? _until;
         private DateTime? _readAgainUntil;
         private DateTime? _takingInSince;
         private long _toTakeInAtFirst;
 
         /// <summary>
-        /// After a look that began at <paramref name="beganUtc"/> and has <paramref name="waits"/>: how long to wait before the next one. It waits for all of
-        /// them, and looks again when the first can be over. Null when there is nothing to wait for, or the time of one is over without it: the refusal stands.
+        /// After a look that began at <paramref name="beganUtc"/> and has <paramref name="waits"/>: how long to wait before the next one. It waits
+        /// for all of them, and looks again when the first can be over. Null when there is nothing to wait for, or the time of one is over
+        /// without it: the refusal stands.
         /// </summary>
         internal TimeSpan? NextPause(IReadOnlyList<SearchWait> waits, DateTime beganUtc, DateTime nowUtc)
         {

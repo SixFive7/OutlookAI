@@ -17,7 +17,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Sets an account to keep all its mail on this PC.</summary>
         public const string KeepAllMail = "keep_all_mail";
 
-        /// <summary>Leaves a mailbox out of searches until it can be searched again (question 270).</summary>
+        /// <summary>Leaves a mailbox out of searches until it can be searched again.</summary>
         public const string LeaveMailboxOut = "leave_mailbox_out";
     }
 
@@ -31,7 +31,7 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Its name, the same in every language, so that it is one folder whatever language Outlook runs in.</summary>
         public const string Name = "Not searchable";
 
-        /// <summary>Whether a folder, by its path below the mailbox (<c>Inbox/Sub</c>), is this folder or stands in it. Pure.</summary>
+        /// <summary>Whether a folder, by its path below the mailbox (<c>Inbox/Sub</c>), is this folder or stands in it.</summary>
         public static bool Holds(string? pathBelowMailbox)
         {
             return pathBelowMailbox != null

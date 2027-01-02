@@ -4,7 +4,7 @@ using System;
 
 namespace OutlookAI.Core.SearchCheck
 {
-    /// <summary>Whether a mailbox that cannot be searched may be left out of searches (question 270).</summary>
+    /// <summary>Whether a mailbox that cannot be searched may be left out of searches.</summary>
     public enum LeavingOut
     {
         /// <summary>It only needs time or a connection, or it is not this one mailbox's fault.</summary>
@@ -38,8 +38,8 @@ namespace OutlookAI.Core.SearchCheck
     }
 
     /// <summary>
-    /// The ONE table of what is wrong and what helps: what a refusal offers and what <c>fix_search</c> allows both come from
-    /// here. A mailbox that only needs time is never offered to be left out. Pure.
+    /// What is wrong and what helps: what a refusal offers and what <c>fix_search</c> allows both come from here. A mailbox that only
+    /// needs time is never offered to be left out.
     /// </summary>
     public static class SearchRemedies
     {

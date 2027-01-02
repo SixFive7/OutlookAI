@@ -9,29 +9,29 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>
     /// Has Windows Search read the mails again that it passed over, and remembers for which that was done. When one of its helpers crashes or
     /// hangs, the mail that helper was at stays out of the index, and Windows Search says it is done; asked for the mail by its address,
-    /// it reads it (measured 2026-12-28 and 29: 22 of 22). So a mail counts as one it cannot read only when that has not helped. Each is asked for
-    /// once: a mail that a second reading would bring in was brought in by the first. One that was asked for while Windows Search had other work is
-    /// asked for once more when it is done, because that is where it was measured. In memory, for one server process.
+    /// it reads it (22 of 22 that were tried). So a mail counts as one it cannot read only when that has not helped. Each is asked for
+    /// once: a mail that a second reading would bring in was brought in by the first. One that was asked for while Windows Search had other
+    /// work is asked for once more when it is done, because only then is the time it takes known. In memory, for one server process.
     /// </summary>
     internal sealed class MailsReadAgain
     {
         /// <summary>
-        /// How long a mail that was asked for has to come into the index. The longest that was measured, 64 seconds, doubled
+        /// How long a mail that was asked for has to come into the index: the longest that was measured, 64 seconds, doubled and rounded up
         /// (Docs/magic-numbers.md). It is back in 3 as a rule, and a search answers from then on.
         /// </summary>
         internal static readonly TimeSpan Time = TimeSpan.FromSeconds(130);
 
         /// <summary>
-        /// The same while Windows Search has other work, which can be before it. The longest that mails were measured to wait behind others Outlook had
-        /// announced, 9.6 minutes behind 19,800, doubled and rounded up (Docs/magic-numbers.md). Without it one mail that cannot be read would keep every search
-        /// from answering for as long as a PC is busy, and no repair would be offered.
+        /// The same while Windows Search has other work, which can be before it. The longest that mails were measured to wait behind others
+        /// Outlook had announced, 9.6 minutes behind 19,800, doubled and rounded up (Docs/magic-numbers.md). Without it one mail that cannot be
+        /// read would keep every search from answering for as long as a PC is busy, and no repair would be offered.
         /// </summary>
         internal static readonly TimeSpan TimeBesideOtherWork = TimeSpan.FromMinutes(20);
 
         /// <summary>
-        /// The most other work that time holds for: what Windows Search takes in within it at the slowest measured, 9.6 mails a second. With more, an index
-        /// is being built, and a mail can wait for hours: of a mailbox of 68 mails none was there 24 minutes after a restart of Outlook, behind one of
-        /// 160,000 (measured 2026-12-29).
+        /// The most other work that time holds for: what Windows Search takes in within it at the slowest measured, 9.6 mails a second. With
+        /// more, an index is being built, and a mail can wait for hours: of a mailbox of 68 mails none was there 24 minutes after a restart of
+        /// Outlook, behind one of 160,000.
         /// </summary>
         internal const long MostOtherWork = 11_500;
 
@@ -43,9 +43,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>
         /// Asks for those of <paramref name="mails"/> that the indexer of process <paramref name="indexer"/> was not asked for since they
-        /// became missing: one that came back and is missing once more is another case, and so is an indexer that was started
-        /// anew. <paramref name="ask"/> says of each address whether Windows Search took it; one it did not take is not waited for,
-        /// and the next search tries it again. A mail without an address is left alone. <paramref name="done"/>: Windows Search has nothing else to do.
+        /// became missing: one that came back and is missing once more is another case, and so is an indexer that was started anew.
+        /// <paramref name="ask"/> says of each address whether Windows Search took it; one it did not take is not waited for, and the next search
+        /// tries it again. A mail without an address is left alone. <paramref name="done"/>: Windows Search has nothing else to do.
         /// </summary>
         internal void Ask(
             IEnumerable<MissingMailView> mails, Func<MissingMailView, DateTime> missingSinceUtc, int? indexer, bool done, DateTime nowUtc,
@@ -85,7 +85,7 @@ namespace OutlookAI.Core.SearchCheck
             }
         }
 
-        /// <summary>More than <see cref="MostOtherWork"/> came since the mails were asked for, so none has had its time: each is asked for anew after it.</summary>
+        /// <summary>For when more than <see cref="MostOtherWork"/> waits: no mail has had its time then, and each is asked for anew after it.</summary>
         internal void Forget()
         {
             lock (_lock)
