@@ -227,8 +227,10 @@ under the MIT License.
 - ✨ **You can look for a new version yourself, in the AI pane and in OutlookAI Settings.**
   Both have "check for updates", and the new Updates tab shows your version, the last check and why
   one failed. When a new version is ready the pane says "close Outlook to install" with the version,
-  where it said "installs on close". The automatic check now waits half a minute after Outlook
-  starts, and a PC without internet asks less and less often, down to once in two hours.
+  where it said "installs on close". OutlookAI now looks by itself half a minute after Outlook
+  starts and then every hour, where it did so every 10 minutes: GitHub answers 60 of such questions
+  an hour for one address, which ten PCs in one office used up. After a look that failed it looks
+  again in 10 minutes, and a PC without internet asks less and less often, down to once in two hours.
 
 - ✨ **A search finds bounces, read receipts and meeting requests, and says that they are no ordinary mail.**
   "Did my mail bounce?" now gets an answer. In 3.1.0.325 it depended on the age of such a mail
@@ -606,6 +608,21 @@ under the MIT License.
   ends in a full stop, such as `Example B.V.`, can be chosen as well. In a reply, the signature of
   the person you answer is never taken for yours.
 
+- 🐛 **A formatted draft shows everything an AI wrote in it, so you can check it before you send.**
+  HTML can hold text that does not show: hidden by its style, white on white, too small to read, in
+  characters without a shape, or in a field code of Word. It stayed in the draft, and nobody said so.
+  Hidden text now shows, and the rest is taken out, as are links to a file on another computer; the
+  answer tells the AI what was changed. White text on a dark background stays white. A mistake in the
+  HTML no longer costs text either: a tag that was not closed could take the rest of the mail with it,
+  and two words in a table cell could run together.
+
+- 🐛 **A name with a comma in to, cc or bcc is one recipient.**
+  An AI that wrote `Jansen, Piet <piet@example.com>`, as an address book writes a name, gave the draft
+  two recipients: "Jansen", which Outlook could find as somebody else, and Piet. Now a name and the
+  address behind it stay together. Where a comma can mean two things, as in
+  `Jansen, piet@example.com`, no draft is made and the AI is told how to write it: with `;` between
+  the recipients, or with the name in quotes.
+
 - 🐛 **The text and signature of a draft stand where you would type them.**
   In a reply or a forward they could stand under the line above the quoted mail, in another font.
   With a signature the text had extra space around it. And in an empty mail the pane put the
@@ -623,7 +640,7 @@ under the MIT License.
 - 🐛 **An AI reads the text of a mail as it was typed.**
   Letters with an accent, quotes and emoji reached it as codes such as `\u00E9`, which took six
   characters each. Letters that HTML writes as a name, and the end of a text that is cut short, now
-  come out right too.
+  come out right too. So do the line breaks of an HTML mail on a PC set to Turkish.
 
 - 🐛 **A draft or folder OutlookAI opens for you stands on a monitor, at its own size.**
   It could open outside every monitor, with only its button in the taskbar. A maximized Outlook that
@@ -671,10 +688,23 @@ under the MIT License.
   next check, one that stalls gives up, and setup and the uninstaller no longer run at the same
   time.
 
+- 🐛 **Updates also arrive behind a company's proxy, and on a PC that is shut down with Outlook open.**
+  OutlookAI signs in to the proxy as the Windows user, as a browser does. 3.1.0.325 cannot, so behind
+  such a proxy install this version by hand once. And Windows ended the process that waited for
+  Outlook to close, so on a PC that was always shut down with Outlook open the update never ran, and
+  48 MB came down again at every start. Now the next start of Outlook installs it beside Outlook,
+  without a window, and the pane says to restart Outlook; while an AI chat uses the mail server it
+  waits. The version line no longer stays on "downloading", and a version you installed yourself is
+  not downloaded again.
+
 - 🐛 **Updates and the uninstaller no longer leave old files behind.**
   Each update left its installer of 48 MB in `%TEMP%`, and each version 1.6 MB of its own files.
   Both go now. What is in use during an uninstall goes the next time you sign in to Windows, where
   it stayed for good.
+
+- 🐛 **"Add to a specific project" no longer spoils a `.mcp.json` that is not stored as UTF-8.**
+  Its letters with an accent were replaced by other characters. Such a file is now refused and stays as
+  it is.
 
 - 🐛 **Setup says for which Windows user it installs, and what to answer when Outlook asks.**
   Outlook asks once whether to install OutlookAI, with "Don't Install" marked; choose "Install", or
