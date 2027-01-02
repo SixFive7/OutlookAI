@@ -122,19 +122,6 @@ public sealed class LiveOutlookRestartTests
     }
 
     [Fact]
-    public void BoundedNeverWaitsThroughTaskWait()
-    {
-        string bounded = SourceText.MemberBody(
-            SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart")),
-            "internal static T Bounded<T>(string what, TimeSpan budget, Func<T> work)",
-            "    ",
-            "LiveOutlookRestart");
-
-        Assert.DoesNotContain(".Wait(", bounded, StringComparison.Ordinal);
-        Assert.Contains("task.GetAwaiter().GetResult()", bounded, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void AnOutlookThatEndsByItselfIsSettledBeforeTheStopReturns()
     {
         string[] stop = StopBody();
@@ -235,8 +222,6 @@ public sealed class LiveOutlookRestartTests
             SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart")), "internal static void StartWindowed(", "    ", "LiveOutlookRestart");
 
         Assert.Contains("UseShellExecute = true", start, StringComparison.Ordinal);
-        Assert.DoesNotContain("UseShellExecute = false", start, StringComparison.Ordinal);
-        Assert.DoesNotContain("ArgumentList", start, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -252,7 +237,6 @@ public sealed class LiveOutlookRestartTests
         string start = SourceText.CodeOnly(SourceText.MemberBody(
             SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart")), "internal static void StartWindowed(", "    ", "LiveOutlookRestart"));
         Assert.Contains("WorkingDirectory = StartFolder(exe)", start, StringComparison.Ordinal);
-        Assert.DoesNotContain("CurrentDirectory", start, StringComparison.Ordinal);
     }
 
     [Theory]

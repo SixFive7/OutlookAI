@@ -187,7 +187,7 @@ public sealed class ShowMeExplorerPinTests
         string body = SourceText.MemberBody(SourceText.Lines(SourceText.OfType(session)), "private object? EnsureVisibleExplorer(", "        ", session);
 
         Assert.Contains("ComposeSurface.AddShowMeExplorer(", body, StringComparison.Ordinal);
-        Assert.DoesNotContain(".Add(folderToShow", body, StringComparison.Ordinal);
+        Assert.Equal(1, SourceText.Count(body, ".Add("));
         Assert.Contains("if (rerouted)", body, StringComparison.Ordinal);
         Assert.Contains(".CurrentFolder = target", body, StringComparison.Ordinal);
     }

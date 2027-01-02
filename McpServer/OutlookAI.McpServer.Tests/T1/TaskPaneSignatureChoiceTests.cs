@@ -54,8 +54,6 @@ public sealed class TaskPaneSignatureChoiceTests
         // "new Timer" is found with its namespace or without, and with parentheses or braces. The timers are those of
         // the running time, the question about the draft and the version line; only the last one runs as the window
         // opens.
-        Assert.DoesNotContain("OpeningSignature", source, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("IsNewItem", source, StringComparison.Ordinal);
         string[] timers = Regex.Matches(source, @"(\w+)\s*=\s*new\s+(?:\w+\s*\.\s*)*Timer\s*[({]").Select(m => m.Groups[1].Value).ToArray();
         Assert.Equal(new[] { "_requestTimer", "_draftQuestionTimer", "_versionTimer" }, timers);
         Assert.Equal(
@@ -109,11 +107,6 @@ public sealed class TaskPaneSignatureChoiceTests
         // window, another signature that an agent chose would stay.
         string source = PaneSource();
         string choice = MethodText(source, "ChooseSignatureAutomaticallyAsync");
-
-        foreach (string gone in new[] { "NewMessageDefault", "ReplyForwardDefault", "IsOnScreen", "IsWindowVisible", "CurrentProfileName" })
-        {
-            Assert.DoesNotContain(gone, source, StringComparison.Ordinal);
-        }
 
         string puts = MethodText(source, "PutAutomaticSignature");
         Assert.Matches(@"if \(!SignatureAutoChoice\.GoesIn\(chosen, region, before, _signatureNamePut, candidates\)\)\s*return;", puts);

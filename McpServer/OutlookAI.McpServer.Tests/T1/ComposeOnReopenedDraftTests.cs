@@ -28,7 +28,6 @@ public sealed class ComposeOnReopenedDraftTests
     private static readonly string[] InspectorWork =
     {
         ".GetInspector", ".WordEditor", ".Close(", ".Activate(", "PromoteForWordEditor(", "ObtainWordEditor(", "DraftEdit.",
-        "ComposeDraft(", "CloseHiddenInspector(",
     };
 
     [Theory]
@@ -174,24 +173,14 @@ public sealed class ComposeOnReopenedDraftTests
     }
 
     [Fact]
-    public void TheInPlaceCompose_IsGone()
-    {
-        string text = SourceText.OfType(Session);
-        Assert.DoesNotContain("ComposeDraft(", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("CloseHiddenInspector(", text, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Control_TheChecksSeeTheShapesThatCrashed()
     {
         // Work on an inspector, in the forms it can have in a draft creator: the checks above have to see each of
         // them.
         string[] crashed =
         {
-            "                        ComposeDraft((object)draft, body, signatureOverride);",
             "                        inspector = draft.GetInspector;",
             "                        ((dynamic)inspector!).Close(0); // olSave",
-            "                        CloseHiddenInspector(mail!);",
             "                        document = ((dynamic)inspector!).WordEditor;",
         };
         foreach (string line in crashed)

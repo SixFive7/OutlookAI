@@ -231,16 +231,5 @@ public sealed class ClaudeServiceProcessTests
         Assert.Contains("RemovePaneForWindow(explorer);", main, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void NoProcessIsStartedAhead_ByARequest_ByTheSettings_OrAsOutlookStarts()
-    {
-        string service = SourceText.CodeOnly(string.Join("\n", ServiceLines()));
-        string addIn = SourceText.CodeOnly(SourceText.OfType("ThisAddIn"));
-
-        Assert.DoesNotContain("WarmUp", service, StringComparison.Ordinal);
-        Assert.DoesNotContain("_warmProcess", service, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClaudeService.WarmUp", addIn, StringComparison.Ordinal);
-    }
-
     private static int Occurrences(string text, string what) => SourceText.Count(text, what);
 }

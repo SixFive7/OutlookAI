@@ -235,8 +235,9 @@ public sealed class CensusReadingStrengthTests
         Assert.Contains(
             CensusReadingStrength.Describe(CensusCountReason.IdentityClockExpired), failure, StringComparison.Ordinal);
 
-        // That names a cause, and here it is not the one.
-        Assert.DoesNotContain("folder above the identity budget", failure, StringComparison.Ordinal);
+        // A cause that is not this one is not named.
+        Assert.DoesNotContain(
+            CensusReadingStrength.Describe(CensusCountReason.AbovePerFolderLimit), failure, StringComparison.Ordinal);
     }
 
     [Fact]
