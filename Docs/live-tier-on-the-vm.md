@@ -1698,6 +1698,13 @@ where not said otherwise, on LTSC 2021:
   and one `Undo` takes them back with it. A hidden bookmark set inside the record is gone with that `Undo`, and that is how
   `OneUndoStep` knows its end. `Redo` does nothing once a key was typed since. So what a person types in the moment of a
   refused update, some 0.7 seconds of typing, is lost with it, and the message says so.
+* **Word keeps an undo record for one mail only** (LTSC 2024 alone), the one that somebody worked in last (Word's
+  `ActiveDocument`). That mail's change is one `Undo`, also while another program is in front. A change of any other mail is
+  a few: `StartCustomRecord` is not refused, `IsRecordingCustomRecord` then says no, and each edit is a step of its own. When
+  somebody goes to another mail halfway, the record ends at the next edit. Four small edits were 5 `Undo`s, the first of
+  which only brought the hidden bookmark back. A new text for a draft of two lines was 4, and the bookmark went with one
+  more. `Document.Activate()` makes the mail the one worked in last, but over another mail it would take the front for it,
+  so the product does not call it.
 * **Word unseen shows less of a mail than Word in a window**: `ShapeRange` is empty, and a floating drawing's `Type` can be
   refused (`0x80004005`), though their number, place and size are there. In 6 of 6 drafts the first look at it was refused,
   and every later one was answered, also before anything was written. So a floating picture can be `[[drawing:1]]` and

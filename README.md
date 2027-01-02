@@ -105,7 +105,7 @@ It goes to Anthropic over the internet, through Claude Code, under your own Clau
 
 The pane opens by itself when you start a mail, a reply or a forward, also for a reply in the reading pane, where it stands in Outlook's main window. The **AI Assistant** button in the ribbon hides it and shows it again. It follows Outlook's light or dark theme and Windows' contrast themes.
 
-Claude sees the mail you are writing: your draft as it stands at that moment, except with **Draft new email**, your signature and the quoted mail. So it knows what you answer, and writes neither the signature nor the quoted mail again. The answer goes straight into your draft. **Ctrl+Z takes the whole edit back in one step**, as a rule; a new signature is a second step.
+Claude sees the mail you are writing: your draft as it stands at that moment, except with **Draft new email**, your signature and the quoted mail. So it knows what you answer, and writes neither the signature nor the quoted mail again. The answer goes straight into your draft. **Ctrl+Z takes the whole edit back in one step**, as a rule; a new signature is a second step. When you go to another mail before the answer is in, it can take a few.
 
 ### Writing and Editing
 

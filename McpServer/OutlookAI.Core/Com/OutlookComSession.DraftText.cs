@@ -83,9 +83,9 @@ namespace OutlookAI.Core.Com
         /// then.
         /// </para>
         /// <para>
-        /// A window that the user has the draft open in is never closed. The edit is one step there, which the user's
-        /// Ctrl+Z takes back, and which is taken back here after a failure, because what the user typed since the last
-        /// save is nowhere else. The same goes for a reply in the reading pane of <see cref="DraftToWrite.MainWindow"/>,
+        /// A window that the user has the draft open in is never closed. The edit is one change there, which the user's
+        /// Ctrl+Z takes back (<see cref="OneUndoStep"/>), and which is taken back here after a failure, because what the
+        /// user typed since the last save is nowhere else. The same goes for a reply in the reading pane of <see cref="DraftToWrite.MainWindow"/>,
         /// which has no inspector (<see cref="OpenDraftWindow.InReadingPane"/>).
         /// </para>
         /// </summary>
@@ -341,7 +341,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Runs <paramref name="write"/> and then <paramref name="save"/> in a window that the user has open, as one
-        /// step for the user's Ctrl+Z. When either is refused, all of it is taken back. The same when the quoted mail, or a
+        /// change (<see cref="OneUndoStep"/>). When either is refused, all of it is taken back. The same when the quoted mail, or a
         /// signature that was to stay, is not what it was: the user typed there meanwhile, and the text goes to places that
         /// were read before. What they typed in the text itself is found when the saved draft is read back. The error says
         /// what the window shows afterwards.

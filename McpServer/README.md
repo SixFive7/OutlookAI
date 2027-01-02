@@ -563,15 +563,18 @@ alone.
 window a mail of its own. A second object of the draft, opened by its id and saved, would leave the old text in the
 window, and the window's next save would put that back.
 
-- The text goes into the window's own document as one undo step, and `CurrentItem.Save()` stores it. `displayed` says
-  whether a window of the draft is there afterwards. Word's Track Changes needs no care: Word tracks nothing that is
-  written in a mail, also where the mail has it on (`Docs/live-tier-on-the-vm.md` section 4.22).
+- The text goes into the window's own document, and `CurrentItem.Save()` stores it. `displayed` says whether a window of
+  the draft is there afterwards. Word's Track Changes needs no care: Word tracks nothing that is written in a mail, also
+  where the mail has it on (`Docs/live-tier-on-the-vm.md` section 4.22).
+- The user's Ctrl+Z takes the change back in one step while the draft is the mail they worked in last, also when another
+  program is in front. When they worked in another mail last, it takes a few steps, because Word keeps an undo record for
+  one mail only (`OneUndoStep`).
 - **A reply written in the reading pane has no window and no inspector.** It is the `ActiveInlineResponse` of one of
   Outlook's main windows, and its text is that window's `ActiveInlineResponseWordEditor`. Never ask it for an
   inspector and never show it: either takes it out of the pane.
 - A failed update is undone in the document, because what was typed there since the last save is nowhere else. An
   update that the user typed in the middle of can fail for that (`DraftAsOpened.StandsBelowTheTextOf`). The write,
-  that look and the save are one step (`OneUndoStep`), which sets a hidden bookmark of its own when it fails and
+  that look and the save are one change (`OneUndoStep`), which sets a hidden bookmark of its own when it fails and
   undoes until that is gone. Never undo by a count or until the text looks right: the user's keys are steps too, and
   the step below may be an earlier update that is saved. What they typed during the update goes with it, and the error
   says so.

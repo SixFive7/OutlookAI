@@ -15,18 +15,22 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// Runs one change of a Word document as one undo step, so that one Ctrl+Z takes the whole change back, and takes it
-    /// back itself when it fails halfway.
+    /// Runs one change of a Word document as one undo step where Word allows it, so that one Ctrl+Z takes the whole change back,
+    /// and takes it back itself when it fails halfway.
     /// <para>
     /// By itself a rewrite of a draft with a picture and a table is some ten undo steps in Outlook's compose window; inside a
     /// custom undo record it is one.
     /// </para>
     /// <para>
-    /// A person types on while the mail server changes their open draft, a call at a time, and their keys are steps too. And the
-    /// record is the one of all of Word: what somebody does in another mail can end it, and what follows in this one is then steps
-    /// of its own. So the change sets a mark of its own, a hidden bookmark, as its first step. It goes when the change is undone,
-    /// and never is a step undone below it: that is theirs, or a change made before this one. What they typed while the change was
-    /// made goes with it.
+    /// Word keeps that record for one mail only, the one that somebody worked in last. While that is another mail, and from the
+    /// moment that somebody goes to another one halfway, each part of the change is an undo step of its own: a few presses of
+    /// Ctrl+Z, the first of which shows nothing, because it brings back the mark that is told of below. Bringing the mail's window
+    /// in front of the other one would make it one step, but what stands in front is the person's choice.
+    /// </para>
+    /// <para>
+    /// A person types on while the mail server changes their open draft, a call at a time, and their keys are steps too. So the
+    /// change sets a mark of its own, a hidden bookmark, as its first step. It goes when the change is undone, and never is a step
+    /// undone below it: that is theirs, or a change made before this one. What they typed while the change was made goes with it.
     /// </para>
     /// </summary>
     internal static class OneUndoStep
@@ -322,7 +326,10 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Best effort: without a record the change stands all the same, as more undo steps than one.</summary>
+        /// <summary>
+        /// Best effort: without a record the change stands all the same, as more undo steps than one. True says that Word took
+        /// the call; it does not refuse it where it then records nothing (<see cref="IsRecording"/>).
+        /// </summary>
         private static bool StartRecord(object document, string name)
         {
             return OnRecord(document, record => ((dynamic)record).StartCustomRecord(name));
