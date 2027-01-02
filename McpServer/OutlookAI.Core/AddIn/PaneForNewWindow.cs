@@ -5,26 +5,27 @@ using System;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// When a mail's window that just opened gets its pane. Outlook says once that such a window became the active one, but
-    /// not of every window. It shows the next mail in the window of the last one, and when that one closed while another
-    /// program was in front, it never says it of a mail that opens there behind that program, not even once a person comes to
-    /// it (Office LTSC 2024, 2026-12-30). So the window is looked at as well, until it is on the screen. A window that stays
-    /// hidden, as OutlookAI's mail server and other programs open one to write in a mail, gets no pane. Pure: the caller
-    /// brings the window and the pane.
+    /// When a mail's window that just opened gets its pane. Outlook says once that such a window became the active one,
+    /// but not of every window. It shows the next mail in the window of the last one, and when that one closed while
+    /// another program was in front, it never says it of a mail that opens there behind that program, not even once a
+    /// person comes to it (Office LTSC 2024). So the window is looked at as well, until it is on the screen. A window
+    /// that stays hidden, as OutlookAI's mail server and other programs open one to write in a mail, gets no pane.
+    /// Pure: the caller brings the window and the pane.
     /// </summary>
     public sealed class PaneForNewWindow
     {
         /// <summary>
-        /// How long between two looks at the window, in milliseconds. Outlook's own word comes within a second (93 windows,
-        /// 2026-12-30), and this serves the windows without it. Half a second is less than a person needs to come to one, and
-        /// a look is two short questions, too few to notice on the thread that Outlook works on.
+        /// How long between two looks at the window, in milliseconds. They serve the windows of which Outlook says
+        /// nothing; its own word comes within a second (93 windows, Office LTSC 2024). Half a second is less than a
+        /// person needs to come to one, and a look is two short questions, too few to notice on the thread that Outlook
+        /// works on.
         /// </summary>
         public const int LookEveryMs = 500;
 
         /// <summary>
-        /// How often a pane is tried that cannot be made: for five seconds, in which Outlook is done with opening the mail.
-        /// What still fails then fails every time, and is not tried again for as long as the window is open. Chosen; no pane
-        /// that failed was ever seen.
+        /// How often a pane is tried that cannot be made: for five seconds, in which Outlook is done with opening the
+        /// mail. What still fails then fails every time, and is not tried again for as long as the window is open. The
+        /// number is a guess: no pane was seen to fail.
         /// </summary>
         public const int MostTries = 10;
 

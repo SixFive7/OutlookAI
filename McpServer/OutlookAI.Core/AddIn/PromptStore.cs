@@ -9,29 +9,20 @@ using Microsoft.Win32;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The key/value operations <see cref="PromptStore"/> needs, and nothing else. Exists so the
-    /// store's rules - override wins, absent means default, never persist a default, prune what
-    /// no button points at - are pinned by the T1 suite against a fabricated backing store
-    /// instead of against the developer's own HKCU. Same Func-injection idea as
-    /// <c>HealthReporting.ReadTuningState</c>, widened to an interface because a store needs six
-    /// operations rather than one read.
-    ///
-    /// <paramref name="subKey"/> is the empty string for the root Prompts key, or one of
-    /// <see cref="PromptStore.ButtonPromptsSubKey"/> / <see cref="PromptStore.SectionsSubKey"/>.
-    ///
-    /// Contract, and both halves matter:
-    ///  - READS must not throw. A key that is missing, unreadable or holding the wrong value
-    ///    type is reported as false or as an empty list, because a settings read happens while
-    ///    building the task pane and an exception there costs the user the pane, not a prompt.
-    ///  - WRITES may throw. The store catches and reports the failure to the caller, so
-    ///    "your prompts were saved" is never said about a write that did not happen.
+    /// The registry operations <see cref="PromptStore"/> needs, apart, so that its rules can be tested without a
+    /// registry. A subkey is the empty string for the root Prompts key, or
+    /// <see cref="PromptStore.ButtonPromptsSubKey"/> or <see cref="PromptStore.SectionsSubKey"/>.
+    /// <para>
+    /// A read does not throw: what is missing, unreadable or of another type reads as false or as an empty list.
+    /// Settings are read while the pane is built, and an exception there costs the person the pane. A write may throw;
+    /// the store tells its caller, so that nobody is told "saved" of a write that failed.
+    /// </para>
     /// </summary>
     public interface IPromptRegistry
     {
         /// <summary>
-        /// Reads a string value. False when the value is absent or not a string, which is what
-        /// makes "absent" distinguishable from an empty string - the difference between "use
-        /// the six default buttons" and "the user deleted all of them".
+        /// Reads a string value. False when it is absent or no string, which keeps absent (the six shipped buttons)
+        /// apart from empty (the person removed them all).
         /// </summary>
         bool TryReadString(string subKey, string valueName, out string value);
 
@@ -48,18 +39,15 @@ namespace OutlookAI.Core.AddIn
         void DeleteValue(string subKey, string valueName);
 
         /// <summary>
-        /// Value names present under <paramref name="subKey"/>, or an empty list when the key
-        /// does not exist. A fresh list, so the caller may delete while iterating it.
+        /// The names of the values under <paramref name="subKey"/>; an empty list when there is no such key. A new
+        /// list, so that the caller may delete while it goes through it.
         /// </summary>
         IList<string> ListValueNames(string subKey);
     }
 
     /// <summary>
-    /// Outcome of a settings write: succeeded, or a list of messages written for the user.
-    /// Returned rather than thrown - every caller is a click handler, and a rejected button
-    /// name is an ordinary thing for a person to type, not an exceptional one. A registry write
-    /// that fails arrives here too, so a caller that reports <see cref="Succeeded"/> honestly
-    /// cannot claim a save that did not land.
+    /// What became of a save: done, or messages for the person. It is returned and not thrown, because a button name
+    /// that cannot be is an ordinary thing to type. A write that the registry refused is a message as well.
     /// </summary>
     public sealed class PromptValidationResult
     {
@@ -79,8 +67,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A failure carrying at least one message. Called with nothing to say, it still fails
-        /// (with a generic message) rather than quietly reporting success.
+        /// A failure with at least one message. Without any it gets a general one, so that it never counts as a
+        /// success.
         /// </summary>
         public static PromptValidationResult Failed(params string[] errors)
         {
@@ -118,37 +106,24 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// USER-EDITED PROMPTS AND QUICK BUTTONS, STORED AS OVERRIDES ONLY.
-    ///
-    /// All the rules, with the backing store injected, so the T1 suite can pin them without a
-    /// registry. <see cref="PromptStore"/> is the static facade over an instance of this bound
-    /// to HKCU; everything below is the actual behaviour.
-    ///
-    /// The one idea the whole class is built around: <b>only differences are stored</b>. Text
-    /// that matches what OutlookAI ships is not written, and is deleted if it is already there.
-    /// So an absent value always means "use the text in PromptDefaults", and improving a
-    /// default still reaches every user who never edited that block. A store that wrote its
-    /// defaults out on first run would silently pin today's wording on every machine forever.
-    ///
-    /// Buttons follow from that, plus one deliberate simplification: a button IS its name.
-    ///  - The ordered name list is authoritative WHEN PRESENT. Absent means the six shipped
-    ///    buttons; present means exactly what it lists, so a default the user deleted stays
-    ///    deleted with no tombstone to maintain, and an empty list means "no buttons".
-    ///  - A prompt override is a value named after its button. Renaming a button therefore
-    ///    creates a new one and orphans the old override, which is why every save prunes
-    ///    overrides no listed button points at.
-    ///  - Registry value names are case-insensitive, so button names are compared that way and
-    ///    a save that would collide is rejected instead of silently merging two buttons.
+    /// The prompts and quick buttons as the person has them, stored as differences only: a text that equals the shipped
+    /// one is not written, and is deleted where it is there. So where nothing is stored the text in
+    /// <see cref="PromptDefaults"/> counts, and a better one reaches everybody who did not edit it.
+    /// <see cref="PromptStore"/> is this class over HKCU.
+    /// <para>
+    /// A button is its name. The stored list of names, when there is one, says which buttons there are and in which
+    /// order; without it they are the six shipped ones, and an empty list is no buttons. A prompt is a value named
+    /// after its button, so a button that is renamed leaves its old value behind, and every save deletes the values
+    /// that no button in the list has. Names are compared without case, as the registry does, and two that are equal
+    /// then are refused.
+    /// </para>
     /// </summary>
     public sealed class PromptStoreCore
     {
         private readonly IPromptRegistry _registry;
         private readonly object _gate = new object();
 
-        /// <summary>
-        /// Raised after a write that landed. Initialised to a no-op so raising it never needs a
-        /// null check, and so a subscriber that unhooks itself cannot leave it null.
-        /// </summary>
+        /// <summary>Raised after a write that succeeded.</summary>
         public event EventHandler Changed = delegate { };
 
         public PromptStoreCore(IPromptRegistry registry)
@@ -161,15 +136,9 @@ namespace OutlookAI.Core.AddIn
         // ===== Buttons =====
 
         /// <summary>
-        /// The buttons to show, in order. The stored order decides WHICH buttons exist - the
-        /// shipped six when there is no order value - and each prompt is then resolved the same
-        /// way whether or not that value was there: the override if one is stored, otherwise the
-        /// shipped text. Resolving prompts on one path is deliberate; an override that only
-        /// applied once an order had also been written would be a trap.
-        ///
-        /// Never throws, and never returns a broken button: a listed name with neither an
-        /// override nor a shipped prompt is a stale order entry, not a button, and is skipped -
-        /// showing a button whose instruction is empty would send the model a blank action.
+        /// The buttons to show, in order: those of the stored list, or the shipped six when there is none, each with
+        /// its stored prompt or else the shipped one. A name with neither is left out, because its button would send
+        /// Claude an empty instruction. Never throws.
         /// </summary>
         public IList<PromptButton> GetButtons()
         {
@@ -200,8 +169,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Ordered names from the stored value: one per line, blanks dropped, and duplicates
-        /// dropped case-insensitively because two registry values cannot differ by case alone.
+        /// The names in the stored list, one per line, without blank ones and without a second one that differs only in
+        /// case.
         /// </summary>
         private static IList<string> SplitNames(string order)
         {
@@ -220,8 +189,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Checks a button set without writing anything, so the settings dialog can report a
-        /// bad name while the user is still typing it.
+        /// Checks a set of buttons without writing anything, so that Settings can refuse a save before any part of it
+        /// is written.
         /// </summary>
         public PromptValidationResult ValidateButtons(IEnumerable<PromptButton> buttons)
         {
@@ -230,12 +199,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Writes the button set: the order, then the prompts that actually differ from the
-        /// shipped text, then a prune of every override no listed button points at.
-        ///
-        /// All or nothing on validation - a rejected set writes nothing at all, so a typo in
-        /// one name cannot half-apply the dialog. An empty set is legal and means the user
-        /// removed every button.
+        /// Writes a set of buttons. One bad button refuses the whole set, and nothing is written. An empty set is
+        /// allowed: the person removed every button.
         /// </summary>
         public PromptValidationResult SaveButtons(IEnumerable<PromptButton> buttons)
         {
@@ -252,18 +217,15 @@ namespace OutlookAI.Core.AddIn
                     foreach (PromptButton button in list)
                         names.Add(button.Name);
 
-                    // Order of operations, and it matters if a write fails half way through:
-                    // prompts first, the order next, the prune last. Every intermediate state is
-                    // then still coherent - the buttons in force are either the old set or the
-                    // new one, and none of them is left pointing at a prompt that is not there.
+                    // The prompts first, the list next, the deletions last. When a write fails half way, the buttons
+                    // are then the old set or the new one, and none of them is without its prompt.
                     foreach (PromptButton button in list)
                     {
                         string shipped;
                         if (PromptDefaults.TryGetButtonPrompt(button.Name, out shipped) &&
                             PromptDefaults.SameText(button.Prompt, shipped))
                         {
-                            // Identical to what we ship: drop the override so a future
-                            // improvement to the default still reaches this user.
+                            // As shipped: with nothing stored, a better shipped text reaches this person.
                             _registry.DeleteValue(PromptStore.ButtonPromptsSubKey, button.Name);
                         }
                         else
@@ -295,9 +257,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Drops one button's prompt override, so it falls back to the shipped text. Leaves the
-        /// button order alone; a custom button has no shipped text to fall back to, so its
-        /// prompt is deleted and the name becomes a stale order entry until the user saves again.
+        /// Deletes one button's stored prompt, so that the shipped one counts again. A button of the person's own has
+        /// none to fall back on, and is not shown until it is saved again.
         /// </summary>
         public bool ResetButtonPrompt(string name)
         {
@@ -310,16 +271,15 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Back to the six shipped buttons: the order and every prompt override go, which also
-        /// removes any custom button. Sections are untouched.
+        /// Back to the six shipped buttons: the list and every stored prompt go, and with them the person's own
+        /// buttons. The sections stay.
         /// </summary>
         public bool RestoreDefaultButtons()
         {
             return Write(delegate
             {
-                // Overrides first, order last: a failure part way through then leaves the
-                // user's own button set with shipped prompts, never the reverse - which would
-                // be the shipped button set still answering with edited prompts.
+                // The prompts first, the list last: when that fails half way, the person's own buttons have shipped
+                // prompts. The other way round, the shipped buttons would answer with edited ones.
                 foreach (string existing in _registry.ListValueNames(PromptStore.ButtonPromptsSubKey))
                     _registry.DeleteValue(PromptStore.ButtonPromptsSubKey, existing);
                 _registry.DeleteValue(string.Empty, PromptStore.ButtonsValueName);
@@ -327,9 +287,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether this button is not what OutlookAI ships: any name that is not built in, or a
-        /// built-in name with a stored prompt that differs. Reads storage, so it answers for the
-        /// saved state rather than for whatever the dialog currently shows.
+        /// Whether this button, as it is stored, is not what OutlookAI ships: it has another name, or another prompt.
         /// </summary>
         public bool IsButtonCustomized(string name)
         {
@@ -358,10 +316,8 @@ namespace OutlookAI.Core.AddIn
         // ===== Sections =====
 
         /// <summary>
-        /// The text to use for a section: the user's override if one is stored, otherwise the
-        /// shipped text. An override that is present but empty is honoured as empty - a user
-        /// who clears a section means to remove it, and only a genuinely absent value falls
-        /// back to the default. Never throws.
+        /// The text of a section: the person's own when one is stored, else the shipped one. One that is stored empty
+        /// stays empty, because a person who clears a section wants it out. Never throws.
         /// </summary>
         public string GetSection(PromptSection section)
         {
@@ -378,11 +334,7 @@ namespace OutlookAI.Core.AddIn
             return PromptDefaults.GetSection(section);
         }
 
-        /// <summary>
-        /// Stores an edited section. Text equal to the shipped default deletes the override
-        /// instead of writing a copy of it, so returning a section to its original wording
-        /// really does hand it back to the code default.
-        /// </summary>
+        /// <summary>Stores an edited section. A text that equals the shipped one deletes what was stored.</summary>
         public bool SetSection(PromptSection section, string text)
         {
             string value = text == null ? string.Empty : text;
@@ -429,8 +381,7 @@ namespace OutlookAI.Core.AddIn
             string stored;
             if (!_registry.TryReadString(PromptStore.ButtonPromptsSubKey, name, out stored))
                 return false;
-            // A blank override is not an instruction. Treat it as absent so a built-in button
-            // keeps working instead of asking the model to perform an empty action.
+            // A blank prompt is no instruction: a shipped button then has its shipped one.
             if (string.IsNullOrEmpty(stored) || stored.Trim().Length == 0)
                 return false;
             prompt = stored;
@@ -462,8 +413,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 if (name.IndexOf('\n') >= 0 || name.IndexOf('\r') >= 0 || name.IndexOf('\t') >= 0)
                 {
-                    // The order is one value with one name per line, so a line break in a name
-                    // would silently split it into two buttons.
+                    // The list is one value with a name per line, so a line break would make two buttons of one.
                     errors.Add("Button name \"" + Describe(name) + "\" cannot contain line breaks or tabs.");
                     continue;
                 }
@@ -513,8 +463,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Runs a write under the lock, stamps the schema version, reports failure instead of
-        /// throwing into a click handler, and raises <see cref="Changed"/> only when it landed.
+        /// One write under the lock, with the version of the layout. It reports a failure and does not throw, and
+        /// raises <see cref="Changed"/> only when it succeeded.
         /// </summary>
         private bool Write(Action write, string what)
         {
@@ -543,9 +493,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Stamps the layout version, on the first write and after that only if something has
-        /// removed or changed it. Nothing reads it yet; it exists so a future layout change can
-        /// tell an old store from a new one without guessing.
+        /// Writes the version of the layout unless it is there. Nothing reads it; it is there for a later layout to
+        /// tell an old store by.
         /// </summary>
         private void EnsureSchemaVersion()
         {
@@ -564,17 +513,13 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex)
             {
-                // A pane that failed to rebuild is not a reason to report a failed save.
+                // A pane that could not rebuild its buttons does not make the save a failed one.
                 Debug.WriteLine("PromptStore.Changed handler: " + ex.Message);
             }
         }
     }
 
-    /// <summary>
-    /// <see cref="IPromptRegistry"/> over HKCU. Same discipline as
-    /// <c>OutlookTuningService</c>'s registry helpers: current user only, no elevation, and a
-    /// read that cannot be satisfied returns false rather than throwing.
-    /// </summary>
+    /// <summary><see cref="IPromptRegistry"/> over HKCU. It needs no administrator rights.</summary>
     public sealed class HkcuPromptRegistry : IPromptRegistry
     {
         public bool TryReadString(string subKey, string valueName, out string value)
@@ -686,32 +631,17 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The add-in's prompt settings, bound to HKCU. Static because the task pane, the ribbon
-    /// and the settings dialog all need the same answer and none of them owns the others.
-    ///
-    /// Registry layout, all under <c>HKCU\Software\OutlookAI\Prompts</c>, and all of it optional:
+    /// The prompt settings in HKCU. Static, because the pane, Settings and the mail server all need the same answer.
+    /// Nothing is there until the person changes something:
     /// <code>
-    /// Prompts
-    ///   Buttons        REG_SZ    ordered button names, one per line. Authoritative WHEN
-    ///                            PRESENT; absent means the six shipped buttons. A shipped
-    ///                            button the user deleted is simply not in the list.
-    ///   SchemaVersion  REG_DWORD 1. Stamped on the first write.
-    ///   ButtonPrompts\ <value name = button name>  REG_SZ  prompt override for that button
-    ///   Sections\      <value name = PromptSection name> REG_SZ  override for that section
+    /// HKCU\Software\OutlookAI\Prompts
+    ///   Buttons        REG_SZ     the names of the buttons in order, one per line
+    ///   SchemaVersion  REG_DWORD  the version of this layout
+    ///   ButtonPrompts\ REG_SZ     a prompt, by the name of its button
+    ///   Sections\      REG_SZ     a section, by its name in PromptSection
     /// </code>
-    /// Nothing is created until the user changes something, and nothing that matches the
-    /// shipped text is ever written - see <see cref="PromptStoreCore"/> for why that is the
-    /// whole design rather than an optimisation.
-    ///
-    /// A section value under a name no <see cref="PromptSection"/> carries any more - a machine
-    /// that saved the old <c>HumanVoice</c> block before it was folded into the preamble - is
-    /// inert rather than a problem: every read asks for one named value, and the only key that
-    /// is ever enumerated (and pruned) is <c>ButtonPrompts</c>. Nothing looks for it, so nothing
-    /// trips over it, and it is left where it is rather than deleted behind the user's back.
-    ///
-    /// Nothing is cached: a read goes to the registry every time. The values are tiny, they
-    /// change only when a human clicks Save, and a stale prompt would be far more confusing
-    /// than the microseconds are worth.
+    /// A value under <c>Sections</c> with any other name is left alone, and read by nobody.
+    /// Nothing is remembered: every read goes to the registry, which costs little and never gives an old prompt.
     /// </summary>
     public static class PromptStore
     {
@@ -734,10 +664,8 @@ namespace OutlookAI.Core.AddIn
         public const int SchemaVersion = 1;
 
         /// <summary>
-        /// Raised after any write that landed, so a pane showing buttons can rebuild them.
-        /// Static and process-wide: several compose windows can be open at once and all of them
-        /// are stale the moment the settings dialog saves. Initialised to a no-op, so raising it
-        /// needs no null check.
+        /// Raised after a write that succeeded. Static, because several mail windows can be open, and the pane in each
+        /// shows the buttons.
         /// </summary>
         public static event EventHandler Changed = delegate { };
 
@@ -806,9 +734,6 @@ namespace OutlookAI.Core.AddIn
         private static PromptStoreCore CreateCore()
         {
             var core = new PromptStoreCore(new HkcuPromptRegistry());
-            // Lambda rather than a method group: the parameters then take their nullability from
-            // EventHandler itself, which keeps this compiling both in the add-in (no nullable
-            // context) and in the nullable-enabled test project that links this file.
             core.Changed += (sender, e) => Changed(null, EventArgs.Empty);
             return core;
         }

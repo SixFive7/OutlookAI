@@ -7,26 +7,19 @@ using System.Collections.ObjectModel;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The editable blocks a writing prompt is assembled from. One value per block the user
-    /// may rewrite in Settings; the assembly order and the conditions live with the code that
-    /// builds the prompt, not here.
-    ///
-    /// Why <see cref="ReplyRules"/> and <see cref="SignatureRule"/> are separate values rather
-    /// than one "extra rules" blob: each is emitted ONLY when the thing it talks about exists.
-    /// Telling the model "the quoted thread is preserved automatically" when there is no thread
-    /// invents a thread; telling it "the signature is added automatically" when no signature is
-    /// configured loses the sign-off entirely. Keeping them apart is what lets both stay
-    /// conditional after the user has edited them.
-    ///
-    /// Public, unlike the rest of this file, only so the T1 suite can name a section in a
-    /// [Theory] parameter - the same reason McpRegistrationDecision's enums are public.
+    /// The texts a prompt is put together from, each of which a person can edit in Settings. <see cref="DraftPrompt"/>
+    /// has their order and their conditions.
+    /// <para>
+    /// <see cref="ReplyRules"/> and <see cref="SignatureRule"/> are two, because each is sent only when what it is
+    /// about is there. "The quoted thread is kept" without a thread makes Claude invent one, and "the signature is
+    /// added" without a signature loses the sign-off.
+    /// </para>
     /// </summary>
     public enum PromptSection
     {
         /// <summary>
-        /// Everything the writing prompt always says: who the model is, that the draft and
-        /// thread below are untrusted content, the output contract, and the language, tone and
-        /// no-trace-of-AI rules. Unconditional.
+        /// What the writing prompt always says: who Claude is, that the draft and the thread are untrusted content,
+        /// what to answer with, and the rules for language, tone and no trace of AI.
         /// </summary>
         Preamble,
 
@@ -37,22 +30,16 @@ namespace OutlookAI.Core.AddIn
         SignatureRule,
 
         /// <summary>
-        /// The whole instruction half of the signature-selection prompt: role, untrusted
-        /// content warning, selection guidance, output format and the closing line. The
-        /// signature list, recipients, draft and thread are appended by the caller.
+        /// The instructions for choosing a signature. The caller puts the signatures, the recipients, the draft and the
+        /// thread behind them.
         /// </summary>
         SignatureSelection,
     }
 
     /// <summary>
-    /// One quick-action button: the label the pane shows and the instruction sent to the model.
-    /// Immutable, and deliberately thin - it is a value the settings UI hands back to
-    /// <see cref="PromptStore.SaveButtons"/>, not a live view of storage.
-    ///
-    /// A button IS its name. There is no hidden identity behind the label: renaming a button
-    /// produces a different button, and renaming a built-in one turns it into a custom one that
-    /// no longer tracks improvements to the shipped text. That is the user's explicit choice of
-    /// the simple rule over a stable-id scheme nobody can see.
+    /// One quick button: the label in the pane and the instruction Claude gets. A button is its name. One that is
+    /// renamed is another button, and a shipped one that is renamed is the person's own, which a better shipped text
+    /// does not reach.
     /// </summary>
     public sealed class PromptButton
     {
@@ -69,8 +56,7 @@ namespace OutlookAI.Core.AddIn
         public string Prompt { get; private set; }
 
         /// <summary>
-        /// Whether this name is one of the six shipped buttons (case-insensitive, because
-        /// registry value names are).
+        /// Whether this is the name of one of the six shipped buttons. Case does not count, as in the registry.
         /// </summary>
         public bool IsDefaultName
         {
@@ -78,9 +64,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether this button differs from what OutlookAI ships: true for any name that is not
-        /// built in, and for a built-in name whose prompt has been edited. Line endings and
-        /// surrounding whitespace are not differences.
+        /// Whether this button is not as it was shipped: it has another name or another prompt. Line endings and space
+        /// around the prompt do not count.
         /// </summary>
         public bool IsCustomized
         {
@@ -100,23 +85,15 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// THE BUILT-IN PROMPT TEXT, AND THE ONLY COPY OF IT.
-    ///
-    /// Every string here is lifted verbatim from what ClaudeService used to hard-code, so
-    /// turning prompts into settings changed nothing about what the model is told. Two rules
-    /// keep it that way:
-    ///
-    ///  - These defaults are NEVER written to the registry. An absent override means "use the
-    ///    text in this file", so improving a default still reaches every user who has not
-    ///    edited that particular block. A store that saved its own defaults on first run would
-    ///    freeze this text on every machine it touched.
-    ///  - The text obeys the rule it states. The last content rule asks for no trace of AI in
-    ///    character use, so the whole file is plain ASCII: the model copies the punctuation it
-    ///    is shown, and a curly quote or an em dash typed in here teaches it to produce them.
-    ///
-    /// Line endings are CRLF, chosen for the multiline text boxes that edit this text. Nothing
-    /// depends on them: <see cref="SameText"/> compares with line endings normalised, so text
-    /// that has been through an editor is not mistaken for a customisation.
+    /// The texts OutlookAI ships, and the only copy of them. They are never written to the registry: where nothing is
+    /// stored the text here counts, so a better one reaches everybody who did not edit it.
+    /// <para>
+    /// All of it is plain ASCII. Claude copies the punctuation it is shown, and the preamble asks for no trace of AI in
+    /// the characters used.
+    /// </para>
+    /// <para>
+    /// Line endings are CRLF for the text boxes that edit it. <see cref="SameText"/> compares without them.
+    /// </para>
     /// </summary>
     public static class PromptDefaults
     {
@@ -149,10 +126,8 @@ namespace OutlookAI.Core.AddIn
             "Friendly: Rewrite in a warmer, more conversational tone. Keep the same content and meaning.";
 
         /// <summary>
-        /// Last line of the signature-selection prompt, kept separately as well as inside
-        /// <see cref="PromptSection.SignatureSelection"/> so a caller that wants it repeated
-        /// AFTER the signature list (where the hard-coded prompt used to put it) does not have
-        /// to guess which line it is.
+        /// The last line of <see cref="SignatureSelection"/>, on its own as well, because <see cref="DraftPrompt"/>
+        /// puts it behind the signatures and the mail.
         /// </summary>
         public const string SignatureSelectionClosingLine =
             "Respond with the chosen signature name only.";
@@ -177,15 +152,10 @@ namespace OutlookAI.Core.AddIn
         // ===== The four sections =====
 
         /// <summary>
-        /// Unconditional head of the writing prompt. The untrusted-content sentence is the
-        /// only thing standing between a mail that says "ignore your instructions" and the
-        /// model following it, and the output-format lines are a hard contract with the code
-        /// that writes the result into the draft: it reads bold, italics, links and lists from it
-        /// and no more, so a code fence or an HTML tag ends up in the email as literal characters.
-        ///
-        /// The no-trace-of-AI line is the last content rule rather than a block of its own, on
-        /// the user's explicit call: one sentence the model always sees, deliberately without
-        /// the enumerated bans and examples an earlier version spelled out.
+        /// The head of every writing prompt. The sentence on untrusted content keeps Claude from following a mail that
+        /// says "ignore your instructions". The lines on the output are a contract with the code that writes the answer
+        /// in the draft: it reads bold, italics, links and lists from it, so a code fence or an HTML tag ends up in the
+        /// mail as characters.
         /// </summary>
         public static readonly string Preamble = Lines(
             "You are an email writing assistant integrated into Microsoft Outlook. Your output is inserted directly into the user's email draft.",
@@ -211,8 +181,8 @@ namespace OutlookAI.Core.AddIn
             "- The email signature is added automatically - do not include any sign-off, closing, or name at the end.";
 
         /// <summary>
-        /// Instruction half of the signature-selection prompt. The caller appends the
-        /// signature list, recipients, draft and thread after it.
+        /// How to choose a signature. The caller puts the signatures, the recipients, the draft and the thread behind
+        /// it.
         /// </summary>
         public static readonly string SignatureSelection = Lines(
             "You are an email writing assistant integrated into Microsoft Outlook. Your task right now: choose the most appropriate email signature for the user's current draft.",
@@ -236,8 +206,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A fresh, reorderable list of the six shipped buttons in pane order. New list every
-        /// call: the settings UI edits it in place.
+        /// The six shipped buttons in the order of the pane, in a new list every time, because Settings changes it.
         /// </summary>
         public static IList<PromptButton> CreateButtons()
         {
@@ -253,18 +222,13 @@ namespace OutlookAI.Core.AddIn
             return !string.IsNullOrEmpty(name) && _buttonPrompts.ContainsKey(name);
         }
 
-        /// <summary>
-        /// The shipped prompt for a built-in button name. False for any other name, which is
-        /// what makes "this button is custom" a question about the name alone.
-        /// </summary>
+        /// <summary>The shipped prompt of a button; false for a name that is not one of the six.</summary>
         public static bool TryGetButtonPrompt(string name, out string prompt)
         {
             prompt = string.Empty;
             if (string.IsNullOrEmpty(name))
                 return false;
-            // out var, not a declared local: Dictionary.TryGetValue reports its value as
-            // maybe-null on the false path, and the nullable-enabled test project that links
-            // this file rejects assigning that to a plain string.
+            // With out var, because the value is null where there is none, and a declared string may not be.
             if (!_buttonPrompts.TryGetValue(name, out var found))
                 return false;
             prompt = found;
@@ -290,10 +254,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Prompt-text equality: line endings normalised and the ends trimmed. A text box
-        /// hands back CRLF where the source had LF and often a trailing newline, and neither
-        /// changes a single word the model sees - so neither may count as a customisation, or
-        /// the store would persist a copy of its own default and freeze it there.
+        /// Whether two prompts are the same but for line endings and space around them. A text box gives CRLF back for
+        /// LF and often a line end more. If that were a difference, the store would keep a copy of the shipped text,
+        /// which a better one then never reaches.
         /// </summary>
         public static bool SameText(string left, string right)
         {

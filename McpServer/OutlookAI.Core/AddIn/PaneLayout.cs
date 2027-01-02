@@ -9,21 +9,17 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// Where everything in the AI pane stands, worked out from the width the pane has at that moment and from nothing
-    /// before it: the same width always gives the same layout, whatever width Outlook gave the pane on the way there. Pure;
-    /// the caller measures the captions. Rectangles of the groups count from the pane's own top left corner, those inside a
-    /// group from the group's.
+    /// before it: the same width always gives the same layout, whatever width Outlook gave the pane on the way there.
+    /// Pure; the caller measures the captions. Rectangles of the groups count from the pane's own top left corner,
+    /// those inside a group from the group's.
     /// <para>
-    /// Until 2026-12-28 the groups kept a remembered distance to the pane's right edge, Windows Forms' anchors. Windows Forms
-    /// remembers that distance anew whenever code moves or resizes such a control, and the pane did so while it was
-    /// still being given its width: a pane 0 wide holds a group 0 wide at 10, which is 10 past the right edge, and the group
-    /// kept those 10 past it at every width after. So the pane's right edge cut the frames off.
+    /// Windows Forms' anchors cannot do this. Windows Forms remembers a control's distance to the right edge anew
+    /// whenever code moves or resizes it, also while the pane is still being given its width: a group at 10 in a pane 0
+    /// wide is 10 past the right edge, and stays 10 past it at every width after, so that the edge cuts its frame off.
     /// </para>
     /// </summary>
     public sealed class PaneLayout
     {
-        // In the units of a display at 100 %: the pane multiplies them by its scale, and what the Designer sets goes through
-        // Windows Forms' own scaling.
-
         /// <summary>
         /// A tooltip's text in lines of at most 80 characters, where its words allow it: Windows breaks a tooltip only at the
         /// edge of the screen, and a quick button's holds the whole prompt.
@@ -31,7 +27,11 @@ namespace OutlookAI.Core.AddIn
         public static string TipLines(string text) =>
             Regex.Replace(text, @"([^\n]{1,80})(?:([ \t]+)(?=\S)|(?=\n|$))", line => line.Groups[1].Value + (line.Groups[2].Success ? "\n" : ""));
 
-        /// <summary>The width the pane is designed at.</summary>
+        /// <summary>
+        /// The width the pane is designed at. Like the other measures here it counts in the units of a display at 100
+        /// percent: the pane multiplies them by its scale, and what the Designer sets goes through Windows Forms' own
+        /// scaling.
+        /// </summary>
         public const int DesignWidth = 260;
 
         /// <summary>Left and right of the groups, and inside them.</summary>

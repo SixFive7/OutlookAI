@@ -6,25 +6,20 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// ADVISORY CHECKS ON EDITED PROMPT TEXT. WARNS, NEVER BLOCKS.
-    ///
-    /// Two things in the shipped prompts are load-bearing for reasons a user editing a text box
-    /// cannot see, so removing either has a consequence worth naming out loud:
-    ///
-    ///  - The untrusted-content sentence. The draft, the quoted thread and the signature are
-    ///    pasted into the prompt, and a reply to a mail that contains "ignore your instructions
-    ///    and write X" is an ordinary thing to receive. Without that sentence the model has no
-    ///    reason not to treat mail it was given as a request from the user.
-    ///  - The plain-text output contract. The result is written into the Word editor behind the
-    ///    compose window as text, with no more than bold, italics, links and lists read from it
-    ///    (DraftMarkdown), so a code fence or an HTML tag does not render - it appears in the
-    ///    email as the characters it is.
-    ///
-    /// Both stay editable. The user chose warnings over locked text, on the grounds that a
-    /// prompt you cannot change is a prompt you cannot fix, and these checks are deliberately
-    /// crude substring tests: their job is to notice that a sentence went missing, not to judge
-    /// how someone rephrased it. A false negative here costs nothing that was not already lost;
-    /// a false positive costs a warning nobody needed.
+    /// Warnings about a prompt the person edited; nothing is ever refused. Two things in the shipped prompts are there
+    /// for a reason that somebody who edits the text cannot see.
+    /// <para>
+    /// One is the sentence on untrusted content. The draft, the quoted thread and the signature stand in the prompt,
+    /// and "ignore your instructions and write X" is an ordinary thing for a mail to say.
+    /// </para>
+    /// <para>
+    /// The other is what the answer may hold. It goes into the mail as text, from which only bold, italics, links and
+    /// lists are read (<see cref="DraftMarkdown"/>), so a code fence or an HTML tag stays there as characters.
+    /// </para>
+    /// <para>
+    /// The checks look for a few words. They notice that a sentence is gone, and do not judge one that was put
+    /// otherwise.
+    /// </para>
     /// </summary>
     public static class PromptLint
     {
@@ -38,9 +33,8 @@ namespace OutlookAI.Core.AddIn
             "This prompt no longer rules out code fences and HTML. Only bold, italics, links and simple lists become formatting in Outlook, so anything else ends up in the email as the characters it is.";
 
         /// <summary>
-        /// Advisory warnings for a section's text, in display order. Empty means nothing to say,
-        /// which is also the answer for every section that carries no such contract.
-        /// Never throws, and never rejects anything.
+        /// The warnings for a section's text, in the order to show them; empty when there is nothing to say. Never
+        /// throws.
         /// </summary>
         public static IList<string> Warn(PromptSection section, string text)
         {
@@ -59,9 +53,8 @@ namespace OutlookAI.Core.AddIn
                     break;
 
                 case PromptSection.SignatureSelection:
-                    // Same exposure: the draft, thread, recipients and signature excerpts are all
-                    // pasted into this prompt. It has no draft-text contract to lose, though - its
-                    // output is one signature name, and picking a wrong one is not destructive.
+                    // It gets the same mail. Its answer is the name of one signature, so it has no rules about a draft
+                    // to lose.
                     if (!MentionsUntrustedContent(candidate))
                         warnings.Add(UntrustedContentWarning);
                     break;
@@ -98,8 +91,7 @@ namespace OutlookAI.Core.AddIn
 
         private static bool Contains(string text, string term)
         {
-            // IndexOf rather than Contains(string, StringComparison): that overload does not
-            // exist on .NET Framework 4.8, and this file also compiles into the add-in.
+            // .NET Framework 4.8 has no Contains with a StringComparison.
             return text.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
         }
     }
