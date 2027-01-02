@@ -200,7 +200,7 @@ public sealed class ContactReadingTests : IDisposable
         Assert.NotEqual(0, Asked(() => _service.ListContacts("example"), out ContactListOutcome first));
         Assert.Equal(0, Asked(() => _service.ListContacts("example", offset: first.NextOffset!.Value), out ContactListOutcome second));
         Assert.Equal(700, second.Matched);
-        Assert.Equal("Ana Example " + first.NextOffset.Value.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), second.Folders[0].Contacts[0].Fields["FullName"]);
+        Assert.Equal("Ana Example " + first.NextOffset!.Value.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), second.Folders[0].Contacts[0].Fields["FullName"]);
 
         // Another list, the first page again, a change, and an Outlook that ended: each is read anew.
         Assert.NotEqual(0, Asked(() => _service.ListContacts(offset: first.NextOffset.Value), out _));
