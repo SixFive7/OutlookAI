@@ -510,7 +510,8 @@ window a mail of its own. A second object of the draft, opened by its id and sav
 window, and the window's next save would put that back.
 
 - The text goes into the window's own document as one undo step, and `CurrentItem.Save()` stores it. `displayed` says
-  whether a window of the draft is there afterwards.
+  whether a window of the draft is there afterwards. Word's Track Changes is off while the text goes in and on again
+  after it, or the old text would stay in the mail, struck through.
 - **A reply written in the reading pane has no window and no inspector.** It is the `ActiveInlineResponse` of one of
   Outlook's main windows, and its text is that window's `ActiveInlineResponseWordEditor`. Never ask it for an
   inspector and never show it: either takes it out of the pane.
