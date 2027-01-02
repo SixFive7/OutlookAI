@@ -45,10 +45,6 @@
 .PARAMETER Path
     Where the .pst is, or goes. AddStoreEx creates the file; the folder must exist.
 
-.PARAMETER Format
-    The format of a new .pst: Unicode (olStoreUnicode) or Ansi (olStoreANSI, the Outlook 97-2002 format, at
-    most 2 GB). It decides nothing for a file that exists. Every store of this testbed is Unicode.
-
 .PARAMETER ListOnly
     Lists the default profile's stores and its number of accounts, and changes nothing. It starts Outlook
     when none is up.
@@ -73,7 +69,6 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Add')] [string] $ProfileName,
     [Parameter(Mandatory = $true, ParameterSetName = 'Add')] [string] $DisplayName,
     [Parameter(Mandatory = $true, ParameterSetName = 'Add')] [string] $Path,
-    [Parameter(ParameterSetName = 'Add')] [ValidateSet('Unicode', 'Ansi')] [string] $Format = 'Unicode',
     [Parameter(Mandatory = $true, ParameterSetName = 'List')] [switch] $ListOnly,
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest,
     [string[]] $ExpectedUser = @('vmadmin'),
@@ -82,24 +77,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# olStoreUnicode. A corpus store can pass the 2 GB that an ANSI file is limited to.
+# olStoreUnicode, the format of a new .pst. A corpus store can pass the 2 GB that an ANSI file is limited to.
 $script:OlStoreUnicode = 2
-
-# olStoreANSI, for -Format Ansi alone.
-$script:OlStoreAnsi = 3
 
 # How long the rename gets to settle before the store is read again, as in Rename-OutlookStore.ps1.
 $script:RenameSettleSeconds = 2
 
 # ---- Pure decisions: no COM, no registry, no files, no output. -SelfTest drives every one of them. ----
-
-# The OlStoreType for -Format: Unicode, unless Ansi was asked for by name.
-function Get-AddStoreExType {
-    param([string] $Format)
-
-    if ($Format -ceq 'Ansi') { return $script:OlStoreAnsi }
-    return $script:OlStoreUnicode
-}
 
 <#
     Whether a string is usable as a store display name. Returns the refusal text, or $null.
@@ -341,11 +325,6 @@ function Invoke-SelfTest {
     $listing = Format-StoreListing -Stores $null -ProfileName 'Empty' -AccountCount $null
     Assert-SelfTestEqual 'a null store list does not throw' '  <none>' $listing[1]
 
-    Assert-SelfTestEqual '-Format Unicode is AddStoreEx type 2 (olStoreUnicode)' 2 (Get-AddStoreExType -Format 'Unicode')
-    Assert-SelfTestEqual '-Format Ansi is AddStoreEx type 3 (olStoreANSI)' 3 (Get-AddStoreExType -Format 'Ansi')
-    Assert-SelfTestEqual 'no -Format is Unicode' 2 (Get-AddStoreExType -Format '')
-    Assert-SelfTestEqual 'only the exact word Ansi asks for ANSI' 2 (Get-AddStoreExType -Format 'ansi ')
-
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest with Outlook, and nothing here can stand in for them:'
     Write-Host '  * binding Outlook at all, and which profile GetDefaultFolder lands on'
@@ -485,12 +464,11 @@ Make '$ProfileName' the default, close Outlook, and run this again:
 
     if ($decision.Decision -eq 'AddThenRename') {
         Write-Host ''
-        $storeType = Get-AddStoreExType -Format $Format
-        Write-Host "  calling NameSpace.AddStoreEx('$resolved', $storeType) ..."
+        Write-Host "  calling NameSpace.AddStoreEx('$resolved', $script:OlStoreUnicode) ..."
         Write-Host '  IF THIS LINE IS THE LAST THING IN THE TRANSCRIPT, AddStoreEx IS SPINNING. Nothing'
         Write-Host '  here can time out a COM call on its own thread. Wait. DO NOT taskkill OUTLOOK.EXE -'
         Write-Host '  mailbox-safety rule 7 forbids it outright. If it never returns, revert the checkpoint.'
-        $ns.AddStoreEx($resolved, $storeType)
+        $ns.AddStoreEx($resolved, $script:OlStoreUnicode)
         Write-Host '  AddStoreEx returned.'
     }
 
