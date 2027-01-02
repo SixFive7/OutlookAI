@@ -192,8 +192,8 @@ public sealed class RecipientAllowlist
 
         return Refused + ": '" + operation + "' would address " + string.Join(", ", refused.Select(r => "'" + r + "'"))
             + ". On this machine mail reaches the internet, and a test may address only "
-            + string.Join(", ", _allowed.Select(a => "'" + a + "'")) + " - the hub itself (Q110; "
-            + "Docs/live-tier-on-the-vm.md section 4.4). Address the hub; never widen this list.";
+            + string.Join(", ", _allowed.Select(a => "'" + a + "'")) + " - the hub itself. "
+            + "Address the hub; never widen this list.";
     }
 
     /// <summary>
@@ -247,7 +247,7 @@ public sealed class RecipientAllowlist
         return Refused + ": '" + operation + "' - the item holds " + total + " recipient(s), " + strangers
             + " of them not the hub and " + unreadable + " whose address could not be read (not shown: an item's "
             + "recipients may be a real correspondent's). On this machine mail reaches the internet, and a test may "
-            + "address only the hub itself (Q110).";
+            + "address only the hub itself.";
     }
 
     /// <summary>Throws <see cref="InvalidOperationException"/> with <see cref="RefusalFor"/>'s message, or returns.</summary>

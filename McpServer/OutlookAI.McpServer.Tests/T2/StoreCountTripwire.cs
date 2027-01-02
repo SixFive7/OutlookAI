@@ -326,9 +326,8 @@ public sealed class TripwireWatchReport
         return head + body + Environment.NewLine
             + "  Docs/live-tier-on-the-vm.md section 1.3 is the same thing in prose and "
             + "Testbed/live-test-settings.example.json is a filled-in example. There is "
-            + "deliberately no setting that turns this refusal off: the state it refuses is one "
-            + "that reads as coverage in every report it appears in, which is the failure it "
-            + "exists to prevent.";
+            + "no setting that turns this refusal off: a count that can find nothing reads as proof "
+            + "in every report it appears in.";
     }
 }
 

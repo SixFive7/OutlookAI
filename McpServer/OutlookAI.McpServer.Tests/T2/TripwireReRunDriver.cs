@@ -260,7 +260,7 @@ public static class TripwireReRunDriver
         if (string.IsNullOrWhiteSpace(filter))
         {
             throw new ArgumentException(
-                "The bounded re-run needs a filter. Re-running the WHOLE assembly would schedule live "
+                "The bounded re-run needs a filter. Running the whole assembly again would schedule live "
                 + "collections this run never executed, which is a different experiment from the one the "
                 + "ladder asked for.",
                 nameof(filter));
@@ -325,14 +325,14 @@ public static class TripwireReRunDriver
         {
             Console.WriteLine(
                 "[tripwire] the bounded re-run could not be prepared (" + ex.GetType().Name + ": " + ex.Message
-                + "). An experiment nobody could carry out exonerates nothing, so this FAILS the run.");
+                + "). An experiment nobody could carry out exonerates nothing, so this fails the run.");
             return TripwireReRunOutcome.Inconclusive;
         }
 
         string logPath = Path.Combine(scratch, "rerun.log");
         Console.WriteLine(
             "[tripwire] bounded re-run " + attempt.ToString(CultureInfo.InvariantCulture)
-            + ", OUT OF PROCESS so it cannot re-enter the fixtures disposing right now: " + plan.Describe());
+            + ", in a process of its own so it cannot re-enter the fixtures disposing right now: " + plan.Describe());
         Console.WriteLine("[tripwire] re-run log: " + logPath + "; budget " + ReRunBudgetMinutes + " min.");
 
         int? exitCode = Launch(plan, logPath);
@@ -409,9 +409,9 @@ public static class TripwireReRunDriver
             Console.WriteLine(
                 "[tripwire] the re-run child (pid " + child.Id.ToString(CultureInfo.InvariantCulture)
                 + ") is still running after " + ReRunBudgetMinutes
-                + " min. It is deliberately NOT killed - killing a live run mid-flight leaves tagged "
-                + "artifacts with nothing to sweep them. Watch it out at " + logPath
-                + "; this attempt counts as no answer, which FAILS the run.");
+                + " min. It is not ended, because a live run that is ended halfway leaves its test mail in the "
+                + "mailbox with nothing to remove it. Follow it at " + logPath
+                + "; this attempt counts as no answer, which fails the run.");
             return null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

@@ -63,7 +63,7 @@ public sealed class LiveSweepScopeTests
         Assert.True(
             ContainsSubject(Rows(index, hub, bothTerms, SearchIn.Everywhere), probe.Item.Subject),
             "the default scope did not find a mail with one term in the subject and the other in the body "
-            + "(cross-column AND regression)");
+            + "- the words have to be found across both parts");
 
         // Neither part has both words, so neither alone finds it.
         Assert.False(ContainsSubject(Rows(index, hub, bothTerms, SearchIn.SubjectOnly), probe.Item.Subject));
@@ -90,7 +90,7 @@ public sealed class LiveSweepScopeTests
         string subjectTerm = "sfxsubj" + Marker;
         string bodyTerm = "sfxbody" + Marker;
         string seedSubject = _fixture.TaggedSubject("crosscolumn " + subjectTerm);
-        string seedBody = "Cross-column and rule-filed probe " + bodyTerm + " (soak fix 13).";
+        string seedBody = "Cross-column and rule-filed probe " + bodyTerm + ".";
         string? entryId = null;
         try
         {
@@ -156,7 +156,7 @@ public sealed class LiveSweepScopeTests
                 $"the sweep must have found the rule-filed mail, live or as a merge duplicate; "
                 + $"source={hit.Source} duplicates={folderScoped.Sweep.Duplicates} itemsSeen={folderScoped.Sweep.ItemsSeen}");
             _output.WriteLine(
-                $"THE regression: rule-filed mail found by the folder-scoped freshness sweep "
+                $"rule-filed mail found by the folder-scoped freshness sweep "
                 + $"(source={hit.Source}, duplicates={folderScoped.Sweep.Duplicates})");
 
             // A search of the whole mailbox checks the folders where mail arrives and not this one. So it is refused until the

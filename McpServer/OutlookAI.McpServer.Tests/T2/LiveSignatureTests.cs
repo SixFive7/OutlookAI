@@ -317,14 +317,14 @@ public sealed class LiveSignatureTests
     {
         string cidName = RequireCidLocalName(html);
         Assert.True(echoed != null && echoed.Count > 0,
-            "the draft result must ECHO the signature's inline attachment (a caller that sees none concludes the image is missing)");
+            "the draft result must echo the signature's inline attachment (a caller that sees none concludes the image is missing)");
         AttachmentView? match = echoed!.FirstOrDefault(a =>
             string.Equals(a.FileName, cidName, StringComparison.OrdinalIgnoreCase));
         Assert.True(match != null,
             $"the echoed attachments must include the one the HTML references by cid ('{cidName}'); echoed: "
             + string.Join(", ", echoed!.Select(a => a.FileName ?? "?")));
         Assert.True(match!.SizeBytes is > 0,
-            $"the echoed inline image must carry REAL bytes, not zero (sizeBytes={match.SizeBytes?.ToString(CultureInfo.InvariantCulture) ?? "null"})");
+            $"the echoed inline image must carry real bytes, not zero (sizeBytes={match.SizeBytes?.ToString(CultureInfo.InvariantCulture) ?? "null"})");
         Assert.True(totalBytes is > 0, "attachmentsTotalBytes must be positive when an inline image is attached");
     }
 

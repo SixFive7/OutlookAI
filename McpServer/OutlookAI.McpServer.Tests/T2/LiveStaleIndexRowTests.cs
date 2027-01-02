@@ -47,9 +47,9 @@ public sealed class LiveStaleIndexRowTests
 
     /// <summary>What somebody who reads a PROVED NOTHING line of this test can do about it.</summary>
     internal const string NestedPathRemedy =
-        "Outlook syncs a delegate mailbox's folder hierarchy lazily - the same nested folder was listed in one walk "
-        + "and missing from the next, minutes apart (soak fix 16) - so re-run once the tree has synced. If it never "
-        + "lists the folder nested, 'delegateNestedFolderProbe' names a folder that is not nested (any more) and "
+        "Outlook fetches a delegate mailbox's folder tree bit by bit: the same nested folder can be listed in one walk "
+        + "and be missing from the next, minutes later. So run it again once the tree is there. If Outlook never "
+        + "lists the folder nested, 'delegateNestedFolderProbe' names a folder that is not nested, and it "
         + "needs one that is.";
 
     private readonly LivePhase2Fixture _fixture;

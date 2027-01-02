@@ -65,7 +65,7 @@ public sealed class LiveUpdateDiscardTests
             string before = ProductHtml(draft.EntryId);
             Assert.Contains(original, before, StringComparison.Ordinal);
             _output.WriteLine(
-                $"C1 create diag: bodyPlacement={draft.BodyPlacement} signatureApplied={draft.SignatureApplied} "
+                $"created draft: bodyPlacement={draft.BodyPlacement} signatureApplied={draft.SignatureApplied} "
                 + $"signatureError={draft.SignatureError ?? "-"} htmlLen={before.Length}");
 
             // The signature's picture is in the mail itself. Word's InsertFile leaves a picture as a link to the file on disk,
@@ -73,7 +73,7 @@ public sealed class LiveUpdateDiscardTests
             string cidBefore = RequireCidImage(before, "created draft");
             Assert.DoesNotContain("src=\"file:///", before, StringComparison.OrdinalIgnoreCase);
             Assert.NotEmpty(Service.Read(draft.EntryId, maxBodyChars: 0).Attachments!);
-            _output.WriteLine($"C1 create image: embedded as {cidBefore}, backed by an inline attachment");
+            _output.WriteLine($"created draft's picture: embedded as {cidBefore}, backed by an inline attachment");
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
             UpdateDraftOutcome updated = Service.UpdateDraft(
@@ -94,7 +94,7 @@ public sealed class LiveUpdateDiscardTests
             // Before the checks, so that a failure shows how it went wrong: the old text alone means that the change was not saved,
             // and both texts mean that the old one was not taken out.
             _output.WriteLine(
-                $"C1 diag: oldAt={after.IndexOf(original, StringComparison.Ordinal)} "
+                $"updated draft: oldAt={after.IndexOf(original, StringComparison.Ordinal)} "
                 + $"newAt={after.IndexOf(revised, StringComparison.Ordinal)} "
                 + $"htmlLen {before.Length}->{after.Length} "
                 + $"sameEntryId={string.Equals(updated.EntryId, draft.EntryId, StringComparison.OrdinalIgnoreCase)}");
@@ -122,8 +122,8 @@ public sealed class LiveUpdateDiscardTests
             Assert.Null(updated.InlineImagesDropped);
             Assert.Null(updated.InlineImagesAdvice);
             _output.WriteLine(
-                $"C1 signature-image after update: {cidBefore} still referenced, {attachmentsAfter.Count} attachment(s) intact");
-            _output.WriteLine($"C1 body replace: bodyAt={bodyAt} anchorAt={anchorAt} contentAt={signatureAt}; old text absent");
+                $"signature picture after the update: {cidBefore} still referenced, {attachmentsAfter.Count} attachment(s) intact");
+            _output.WriteLine($"body replaced: bodyAt={bodyAt} anchorAt={anchorAt} contentAt={signatureAt}; old text absent");
         }
         finally
         {
@@ -176,7 +176,7 @@ public sealed class LiveUpdateDiscardTests
 
             string afterLoss = ProductHtml(lost.EntryId);
             _output.WriteLine(
-                $"D47 legacy: images {CountImages(legacy)}->{CountImages(afterLoss)} "
+                $"update of a draft with a linked picture: images {CountImages(legacy)}->{CountImages(afterLoss)} "
                 + $"reported={lost.InlineImagesDropped?.ToString() ?? "null"}");
             Assert.Equal(0, CountImages(afterLoss));
             Assert.Equal(1, lost.InlineImagesDropped);
@@ -196,7 +196,7 @@ public sealed class LiveUpdateDiscardTests
                 restored.EntryId, body: "D47AGAIN" + Marker, display: false);
             Assert.Equal(cid, RequireCidImage(RequireHtmlBody(again.EntryId), "draft after a further revision"));
             Assert.Null(again.InlineImagesDropped);
-            _output.WriteLine($"D47 remedy: signature re-applied, image embedded as {cid}, survives a further revision");
+            _output.WriteLine($"signature asked for again: signature re-applied, image embedded as {cid}, survives a further revision");
         }
         finally
         {
@@ -233,7 +233,7 @@ public sealed class LiveUpdateDiscardTests
 
             string html = RequireHtmlBody(updated.EntryId);
             _output.WriteLine(
-                $"C1 reply diag: oldAt={html.IndexOf(original, StringComparison.Ordinal)} "
+                $"updated reply: oldAt={html.IndexOf(original, StringComparison.Ordinal)} "
                 + $"newAt={html.IndexOf(revised, StringComparison.Ordinal)} htmlLen={html.Length}");
             Assert.DoesNotContain(original, html, StringComparison.Ordinal);
             int bodyAt = RequireIndexOf(html, revised, "revised reply body");
@@ -241,7 +241,7 @@ public sealed class LiveUpdateDiscardTests
 
             Assert.True(bodyAt < quoteAt, $"revised body must precede the quoted original (body@{bodyAt} quote@{quoteAt})");
             AssertBodyInsideWordSection(html, bodyAt);
-            _output.WriteLine($"C1 reply update: bodyAt={bodyAt} quoteAt={quoteAt}; old body absent, quote intact");
+            _output.WriteLine($"reply's body replaced: bodyAt={bodyAt} quoteAt={quoteAt}; old body absent, quote intact");
         }
         finally
         {
@@ -288,7 +288,7 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal(2, info.Importance);
             Assert.True(info.ReadReceiptRequested);
             Assert.DoesNotContain(info.Recipients, r => string.Equals(r.Kind, "cc", StringComparison.OrdinalIgnoreCase));
-            _output.WriteLine($"C1 fields: subject replaced, cc cleared, recipients={info.Recipients.Count}, importance={info.Importance}");
+            _output.WriteLine($"fields: subject replaced, cc cleared, recipients={info.Recipients.Count}, importance={info.Importance}");
         }
         finally
         {
@@ -326,11 +326,11 @@ public sealed class LiveUpdateDiscardTests
             ComDraftInfo? stillOpens = _fixture.VerifySession.TryGetMailInfo(entryId, _fixture.GetStoreId(Hub), out string? goneError);
             if (stillOpens == null)
             {
-                _output.WriteLine($"C2 old id no longer opens: {goneError ?? "-"}");
+                _output.WriteLine($"old id no longer opens: {goneError ?? "-"}");
             }
             else
             {
-                _output.WriteLine($"C2 old id still opens - the store kept the EntryID across the soft delete: "
+                _output.WriteLine($"old id still opens - the store kept the EntryID across the soft delete: "
                     + $"parent='{stillOpens.ParentFolderName}', re-located id {(string.Equals(discarded.NewEntryId, entryId, StringComparison.OrdinalIgnoreCase) ? "is the same id" : "DIFFERS")}");
                 Assert.Equal(discarded.ToFolder, stillOpens.ParentFolderName);
                 Assert.Equal(entryId, discarded.NewEntryId, ignoreCase: true);
@@ -344,7 +344,7 @@ public sealed class LiveUpdateDiscardTests
 
             // The answer says how to take it back.
             Assert.Contains("move_mail", discarded.Advice!, StringComparison.Ordinal);
-            _output.WriteLine($"C2 discard: {draftsFolder} -> {discarded.ToFolder}, newEntryId re-located, undo advertised");
+            _output.WriteLine($"discard: {draftsFolder} -> {discarded.ToFolder}, newEntryId re-located, undo advertised");
         }
         finally
         {
@@ -374,7 +374,7 @@ public sealed class LiveUpdateDiscardTests
 
             // A refusal deletes nothing.
             Assert.Equal(subject, RequireMailInfo(entryId).Subject);
-            _output.WriteLine("C2 refusal (a): unregistered draft refused, draft still present");
+            _output.WriteLine("discard refused: unregistered draft refused, draft still present");
         }
         finally
         {
@@ -406,7 +406,7 @@ public sealed class LiveUpdateDiscardTests
 
             // The mail is still there.
             Assert.Equal(seedSubject, RequireMailInfo(arrived.EntryId).Subject);
-            _output.WriteLine("C2 refusal (b): sent item refused with the registry gate satisfied, item still present");
+            _output.WriteLine("discard refused: sent item refused with the registry gate satisfied, item still present");
         }
         finally
         {
@@ -451,7 +451,7 @@ public sealed class LiveUpdateDiscardTests
 
             // Neither refusal changed it.
             Assert.Equal(draft.Subject, RequireMailInfo(movedId).Subject);
-            _output.WriteLine("C2 refusal (c): item outside Drafts refused by discard_draft AND update_draft, item untouched");
+            _output.WriteLine("refused: item outside Drafts refused by discard_draft and update_draft, item untouched");
         }
         finally
         {
@@ -501,7 +501,7 @@ public sealed class LiveUpdateDiscardTests
             // read lists the same files.
             ReadOutcome read = Service.Read(draft.EntryId, maxBodyChars: 0);
             Assert.Equal(3, read.Attachments!.Count);
-            _output.WriteLine($"C3 attach: 3 files on the saved draft, {draft.AttachmentsTotalBytes} bytes total");
+            _output.WriteLine($"attach: 3 files on the saved draft, {draft.AttachmentsTotalBytes} bytes total");
         }
         finally
         {
@@ -549,7 +549,7 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal(
                 new[] { Path.GetFileName(added), Path.GetFileName(keep) }.OrderBy(n => n, StringComparer.Ordinal).ToArray(),
                 final);
-            _output.WriteLine($"C3 update: added={Path.GetFileName(added)} removed={Path.GetFileName(drop)} final={string.Join(",", final)}");
+            _output.WriteLine($"attachments updated: added={Path.GetFileName(added)} removed={Path.GetFileName(drop)} final={string.Join(",", final)}");
         }
         finally
         {
@@ -640,7 +640,7 @@ public sealed class LiveUpdateDiscardTests
 
             Assert.Equal("draft_changed", refused.Reason);
             Assert.False(RequireMailInfo(draft.EntryId).Subject == null, "the draft is still an unsent draft");
-            _output.WriteLine("C3 interlock: token issued, one file attached, send refused with draft_changed - nothing sent");
+            _output.WriteLine("send code after a change: token issued, one file attached, send refused with draft_changed - nothing sent");
         }
         finally
         {
@@ -692,7 +692,7 @@ public sealed class LiveUpdateDiscardTests
             string normalizedBefore = Normalize(plainBefore);
             string normalizedAfter = Normalize(plainAfter);
             _output.WriteLine(
-                $"C3 hash: htmlLen {htmlBefore.Length}->{htmlAfter.Length}; "
+                $"send hash: htmlLen {htmlBefore.Length}->{htmlAfter.Length}; "
                 + $"htmlChanged={!string.Equals(htmlBefore, htmlAfter, StringComparison.Ordinal)}; "
                 + $"termsA(before/after)={htmlBefore.Contains("terms-a", StringComparison.Ordinal)}/{htmlAfter.Contains("terms-a", StringComparison.Ordinal)}; "
                 + $"termsB(before/after)={htmlBefore.Contains("terms-b", StringComparison.Ordinal)}/{htmlAfter.Contains("terms-b", StringComparison.Ordinal)}; "

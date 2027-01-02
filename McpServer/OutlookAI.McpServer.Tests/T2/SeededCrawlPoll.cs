@@ -154,7 +154,7 @@ public static class SeededCrawlPoll
                     + "answered all " + pollsCompleted + " poll(s) and did not have it. " + Admission;
 
             case SeededCrawlVerdict.NotCrawled:
-                return "the gatherer had not crawled the seeded item in what was LEFT of the budget: "
+                return "the gatherer had not crawled the seeded item in what was left of the budget: "
                     + pollsLost + " of " + (pollsCompleted + pollsLost) + " poll(s) ended in a statement "
                     + "that ran out of its " + StatementTimeoutSeconds + "s bound, so part of this wait "
                     + "was the search client's rather than the gatherer's. Read the crawl latency off a "

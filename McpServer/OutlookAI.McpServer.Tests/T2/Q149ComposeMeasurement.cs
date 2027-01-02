@@ -569,7 +569,7 @@ public static class Q149ProbeGuards
     {
         if (string.IsNullOrWhiteSpace(runMarker) || runMarker!.Length < 12)
         {
-            return "the run marker is missing or too weak for a safe match (S3)";
+            return "the run marker is missing or too weak for a safe match";
         }
 
         if (string.IsNullOrEmpty(subject))

@@ -38,7 +38,7 @@ internal static class QuotedDraftLayout
         Assert.True(
             look[0].TopBorder == 0,
             what + ": the first paragraph has a top border (line style " + look[0].TopBorder.ToString(CultureInfo.InvariantCulture)
-            + ") - the text went under the quoted message's separator line, inside its header block (Q209 (a))");
+            + ") - the text went under the quoted message's separator line, inside its header block");
         Assert.True(
             header > 0,
             what + ": no paragraph has a top border, so the quoted message's header block was not found and this check proves nothing");
@@ -91,14 +91,14 @@ internal static class QuotedDraftLayout
 
         Assert.True(
             normal.SpaceBefore == 0 && normal.SpaceAfter == 0,
-            what + ": the draft's Normal style has " + normal.Describe() + " - typed text had no space before or after (Q211 (b)), so this check holds the text to the wrong yardstick");
+            what + ": the draft's Normal style has " + normal.Describe() + " - text typed in Outlook has no space before or after, so this check holds the text to the wrong yardstick");
         for (int i = agent; i < next; i++)
         {
             WordParagraphLook p = look[i];
             string at = what + ": p" + (i + 1).ToString(CultureInfo.InvariantCulture) + (i == agent ? ", the agent's text," : ", the blank line under it,");
             Assert.True(
                 string.Equals(p.Style, normal.Name, StringComparison.Ordinal),
-                at + " is in the style '" + p.Style + "', not the draft's Normal style '" + normal.Name + "' (Q222 (a))");
+                at + " is in the style '" + p.Style + "', not the draft's Normal style '" + normal.Name + "'");
             Assert.True(
                 p.SpaceBefore == normal.SpaceBefore && p.SpaceAfter == normal.SpaceAfter,
                 at + " has " + p.SpaceBefore.ToString(CultureInfo.InvariantCulture) + " pt before and " + p.SpaceAfter.ToString(CultureInfo.InvariantCulture)

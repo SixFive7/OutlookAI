@@ -177,12 +177,12 @@ internal static class SinkInjector
 
         if (string.IsNullOrWhiteSpace(marker) || marker.Length < 12)
         {
-            return "Marker too weak for the sweep that takes the mail back (S3).";
+            return "Marker too weak for the sweep that takes the mail back.";
         }
 
         return subjects.All(s => LiveOutlookTestMailer.CarriesSubjectTag(s) && s.Contains(marker, StringComparison.Ordinal))
             ? null
-            : "Every raw mail's subject carries the test tag and this run's marker (S3).";
+            : "Every raw mail's subject has to carry the test tag and this run's marker.";
     }
 
     private static void Say(NetworkStream stream, StreamReader reader, string line, string code)
@@ -441,7 +441,7 @@ internal static class OutlookAsks
                 string subject = (string?)item.Subject ?? string.Empty;
                 if (!LiveOutlookTestMailer.CarriesSubjectTag(subject) || !subject.Contains(marker, StringComparison.Ordinal))
                 {
-                    throw new InvalidOperationException("Refusing to write: not this run's own tagged item (S3).");
+                    throw new InvalidOperationException("Refusing to write: not this run's own tagged item.");
                 }
 
                 accessor = item.PropertyAccessor;
