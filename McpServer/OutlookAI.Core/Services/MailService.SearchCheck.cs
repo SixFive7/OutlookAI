@@ -42,7 +42,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>What became of those periods, which a test replaces.</summary>
         internal Func<OfflinePeriodHistory> PeriodHistory { get; set; } =
-            () => new OfflinePeriodHistory(new OfflinePeriodNotes(), OutlookProcesses.StampsInThisSession, DateTime.UtcNow);
+            () => new OfflinePeriodHistory(WindowsRegistry.Live, OutlookProcesses.StampsInThisSession, DateTime.UtcNow);
 
         /// <summary>The name of the profile Outlook runs with, which need not be the one it starts with by itself.</summary>
         internal string? RunningProfile() => _gateway.Run(s => s.GetProfileName());

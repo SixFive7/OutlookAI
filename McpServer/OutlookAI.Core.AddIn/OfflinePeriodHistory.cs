@@ -7,8 +7,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
-using Microsoft.Win32;
-
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>What is still to come of a mailbox whose offline period is All.</summary>
@@ -27,16 +25,6 @@ namespace OutlookAI.Core.AddIn
         WaitsForRestart = 2,
     }
 
-    /// <summary>The notes of <see cref="OfflinePeriodHistory"/>, which a test replaces.</summary>
-    public interface IOfflinePeriodNotes
-    {
-        /// <summary>The note of one account; null when there is none. Throws when it does not read.</summary>
-        string? Read(string account);
-
-        /// <summary>Writes it, or takes it away for null. Throws when that fails.</summary>
-        void Write(string account, string? note);
-    }
-
     /// <summary>
     /// What became of the accounts' offline periods. The profile says "All" from the moment that is set; Outlook reads it when it
     /// starts, and then fetches the older mail without saying when it is done. The mail server's own number of mails tells that
@@ -45,6 +33,11 @@ namespace OutlookAI.Core.AddIn
     /// that is "All" from its first day, on a new PC, was never seen shorter: there the age of its data file tells that mail can
     /// still be coming (<see cref="IsNew"/>). What this cannot know: a period that changed under an Outlook in which no look saw
     /// it shorter, and a mailbox that was added to an older data file.
+    /// <para>
+    /// The notes are in the registry, shared by every mail server of the user: one value for each account, named by its address.
+    /// While its period is shorter than All it names the Outlook that runs (<see cref="ProcessStamp"/>); after that, when a look
+    /// found Outlook restarted.
+    /// </para>
     /// </summary>
     public sealed class OfflinePeriodHistory
     {
@@ -54,12 +47,15 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static readonly TimeSpan OlderMailComesFor = TimeSpan.FromDays(3);
 
+        /// <summary>The key of the notes, under HKEY_CURRENT_USER.</summary>
+        public const string KeyPath = AddInServerContract.AppKeyPath + @"\Search\OfflinePeriods";
+
         /// <summary>Stands for the shared mailboxes, which a setting of their own puts on the PC. No address looks like it.</summary>
         internal const string SharedMailboxes = "shared mailboxes";
 
         private const string RestartedAt = "restarted ";
 
-        private readonly IOfflinePeriodNotes _notes;
+        private readonly IWindowsRegistry _registry;
         private readonly Lazy<IReadOnlyList<ProcessStamp>> _outlooks;
         private readonly DateTime _nowUtc;
         private readonly Func<string, DateTime> _madeUtc;
@@ -68,9 +64,9 @@ namespace OutlookAI.Core.AddIn
         /// The history for one check. <paramref name="outlooks"/> gives the Outlooks of this session, more than one while an old one
         /// closes, and is asked once. <paramref name="madeUtc"/> says when a file was made; without it Windows is asked.
         /// </summary>
-        public OfflinePeriodHistory(IOfflinePeriodNotes notes, Func<IReadOnlyList<ProcessStamp>> outlooks, DateTime nowUtc, Func<string, DateTime>? madeUtc = null)
+        public OfflinePeriodHistory(IWindowsRegistry registry, Func<IReadOnlyList<ProcessStamp>> outlooks, DateTime nowUtc, Func<string, DateTime>? madeUtc = null)
         {
-            _notes = notes ?? throw new ArgumentNullException(nameof(notes));
+            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
             _outlooks = new Lazy<IReadOnlyList<ProcessStamp>>(outlooks);
             _nowUtc = nowUtc;
             _madeUtc = madeUtc ?? File.GetCreationTimeUtc;
@@ -81,7 +77,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public OfflinePeriodPhase Look(string account, bool keepsAll)
         {
-            string? note = _notes.Read(account);
+            string? note = _registry.Read(KeyPath, NameOf(account)) as string;
             if (!keepsAll)
             {
                 Keep(account, note, RunningNow());
@@ -137,7 +133,7 @@ namespace OutlookAI.Core.AddIn
         /// Notes that the period of this account is about to become All under the Outlook that runs. Throws when it cannot be
         /// noted: without the note a search would call the mailbox complete while its older mail is still only on the server.
         /// </summary>
-        public void Note(string account) => _notes.Write(account, RunningNow());
+        public void Note(string account) => _registry.Write(KeyPath, NameOf(account), RunningNow());
 
         /// <summary>For a look, which goes on without it: a note that cannot be written leaves things as they were known.</summary>
         private void Keep(string account, string? before, string? note)
@@ -149,12 +145,24 @@ namespace OutlookAI.Core.AddIn
 
             try
             {
-                _notes.Write(account, note);
+                if (note == null)
+                {
+                    _registry.Delete(KeyPath, NameOf(account));
+                }
+                else
+                {
+                    _registry.Write(KeyPath, NameOf(account), note);
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 Debug.WriteLine("OfflinePeriodHistory.Keep: " + ex.Message);
             }
+        }
+
+        private static string NameOf(string account)
+        {
+            return string.IsNullOrWhiteSpace(account) ? throw new ArgumentNullException(nameof(account)) : account.Trim();
         }
 
         private string RunningNow() => string.Join(" ", _outlooks.Value.Select(outlook => outlook.ToString()));
@@ -166,44 +174,6 @@ namespace OutlookAI.Core.AddIn
                 && ticks <= DateTime.MaxValue.Ticks
                     ? new DateTime(ticks, DateTimeKind.Utc)
                     : (DateTime?)null;
-        }
-    }
-
-    /// <summary>
-    /// The notes in the registry, shared by every mail server of the user: one value for each account, named by its address. While
-    /// its period is shorter than All it names the Outlook that runs (<see cref="ProcessStamp"/>); after that, when a look found
-    /// Outlook restarted.
-    /// </summary>
-    public sealed class OfflinePeriodNotes : IOfflinePeriodNotes
-    {
-        /// <summary>The key, under HKEY_CURRENT_USER.</summary>
-        public const string KeyPath = AddInServerContract.AppKeyPath + @"\Search\OfflinePeriods";
-
-        /// <inheritdoc/>
-        public string? Read(string account)
-        {
-            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(KeyPath, writable: false);
-            return key?.GetValue(NameOf(account)) as string;
-        }
-
-        /// <inheritdoc/>
-        public void Write(string account, string? note)
-        {
-            using RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath)
-                ?? throw new InvalidOperationException("The registry key could not be made: " + KeyPath);
-            if (note == null)
-            {
-                key.DeleteValue(NameOf(account), throwOnMissingValue: false);
-            }
-            else
-            {
-                key.SetValue(NameOf(account), note, RegistryValueKind.String);
-            }
-        }
-
-        private static string NameOf(string account)
-        {
-            return string.IsNullOrWhiteSpace(account) ? throw new ArgumentNullException(nameof(account)) : account.Trim();
         }
     }
 }

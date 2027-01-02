@@ -48,10 +48,20 @@ internal sealed class WindowsSearchServiceInMemory : IWindowsSearchService
     }
 }
 
-/// <summary>The notes on the accounts' offline periods, in memory.</summary>
-internal sealed class OfflinePeriodNotesInMemory : IOfflinePeriodNotes
+/// <summary>The registry with the notes on the accounts' offline periods, by the account's address.</summary>
+internal sealed class OfflinePeriodNotesInMemory : FakeRegistry
 {
-    internal Dictionary<string, string> Notes { get; } = new(StringComparer.OrdinalIgnoreCase);
+    internal OfflinePeriodNotesInMemory()
+    {
+        RefusesRead = (_, _) => ReadRefusedBecause == null ? null : new UnauthorizedAccessException(ReadRefusedBecause);
+        RefusesWrite = (_, _) => WriteRefusedBecause == null ? null : new UnauthorizedAccessException(WriteRefusedBecause);
+        BeforeWrite = () => WhenWritten?.Invoke();
+    }
+
+    /// <summary>What is noted now.</summary>
+    internal IReadOnlyDictionary<string, string> Notes => AddressesUnder(OfflinePeriodHistory.KeyPath)
+        .Select(address => address.Substring(OfflinePeriodHistory.KeyPath.Length + 1))
+        .ToDictionary(account => account, Note, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Why nothing can be written; null when it can.</summary>
     internal string? WriteRefusedBecause { get; set; }
@@ -62,24 +72,5 @@ internal sealed class OfflinePeriodNotesInMemory : IOfflinePeriodNotes
     /// <summary>What there was to see when a note was written.</summary>
     internal Action? WhenWritten { get; set; }
 
-    public string? Read(string account) =>
-        ReadRefusedBecause == null ? Notes.GetValueOrDefault(account) : throw new UnauthorizedAccessException(ReadRefusedBecause);
-
-    public void Write(string account, string? note)
-    {
-        if (WriteRefusedBecause != null)
-        {
-            throw new UnauthorizedAccessException(WriteRefusedBecause);
-        }
-
-        WhenWritten?.Invoke();
-        if (note == null)
-        {
-            Notes.Remove(account);
-        }
-        else
-        {
-            Notes[account] = note;
-        }
-    }
+    private string Note(string account) => (string)Get(OfflinePeriodHistory.KeyPath, account)!;
 }

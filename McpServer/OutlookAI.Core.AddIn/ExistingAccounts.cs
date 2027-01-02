@@ -83,7 +83,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The accounts of this user's profile with this name, for code inside the Outlook that runs.</summary>
         public static ExistingAccounts Of(string? profile) => new ExistingAccounts(
             profile, new LiveProfileAccountRegistry(), name => new LiveProfileSectionRegistry(name),
-            new OfflinePeriodHistory(new OfflinePeriodNotes(), () => new[] { ProcessStamp.Current() }, DateTime.UtcNow));
+            new OfflinePeriodHistory(WindowsRegistry.Live, () => new[] { ProcessStamp.Current() }, DateTime.UtcNow));
 
         /// <summary>The accounts of every profile of this user: a policy holds them all, so taking one away concerns them all.</summary>
         public static IReadOnlyList<ExistingAccounts> OfEveryProfile() => new LiveProfileAccountRegistry().ReadProfiles().Names.Select(Of).ToList();

@@ -297,9 +297,11 @@ internal static class ReadOnlyProductApi
         // How long the accounts keep their mail: OutlookAI's own notes, under HKCU\Software\OutlookAI\Search\OfflinePeriods. A
         // search that sees a shorter period than All notes which Outlook runs, so that a later one knows whether Outlook was
         // restarted after it became All.
-        ["OutlookAI.Core.AddIn.OfflinePeriodHistory.Keep|IOfflinePeriodNotes.Write"] =
+        ["OutlookAI.Core.AddIn.OfflinePeriodHistory.Keep|IWindowsRegistry.Write"] =
             "notes which Outlook ran while an account kept only a part of its mail, and when it was restarted after that; the notes are "
             + "OutlookAI's, and no mail, no folder and no Outlook setting is touched",
+        ["OutlookAI.Core.AddIn.OfflinePeriodHistory.Keep|IWindowsRegistry.Delete"] =
+            "takes such a note away once all mail of the account had its time to come",
 
         // The other way into the index: the time limit of one question to Windows Search.
         ["OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|" + PropertySet + "CommandTimeout"] =
