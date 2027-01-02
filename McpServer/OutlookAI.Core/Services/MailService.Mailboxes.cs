@@ -297,7 +297,7 @@ namespace OutlookAI.Core.Services
             List<string> problems)
         {
             var unmatchable = new List<string>();
-            var secondViewRows = new List<(StoreStaleness Row, string? Kept)>();
+            var secondViewRows = new List<StoreStaleness>();
             bool complete = true;
             foreach (StoreIndexMatch match in map.Stores)
             {
@@ -312,9 +312,9 @@ namespace OutlookAI.Core.Services
                 perStore.Add(row);
                 if (match.Kind == StoreIndexMatchKind.SecondView)
                 {
-                    // Not looked up and never missing: its mail is in the index under the mailbox itself, whose row
-                    // says so.
-                    secondViewRows.Add((row, match.Store.SecondViewOf));
+                    // Not looked up and never missing: it is as much in the index as the mailbox itself, whose row
+                    // says it.
+                    secondViewRows.Add(row);
                     continue;
                 }
 
@@ -340,11 +340,11 @@ namespace OutlookAI.Core.Services
                 problems.Add(DescribeUnmatchableStores(unmatchable));
             }
 
-            // A second view has what the row of the mailbox says.
-            foreach ((StoreStaleness viewRow, string? kept) in secondViewRows)
+            // A second view has what the row of the mailbox says. Both have its id, and another mailbox can have its name.
+            foreach (StoreStaleness viewRow in secondViewRows)
             {
                 viewRow.InLocalIndex = perStore.FirstOrDefault(r => r.MatchedBy != "secondView"
-                    && string.Equals(r.Store, kept, StringComparison.Ordinal))?.InLocalIndex;
+                    && string.Equals(r.StoreId, viewRow.StoreId, StringComparison.Ordinal))?.InLocalIndex;
             }
 
             List<StoreIndexMatch> secondViews = map.Stores.Where(m => m.Kind == StoreIndexMatchKind.SecondView).ToList();
@@ -465,13 +465,13 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What outlook_health says of a second view of a mailbox. It is no fault: the mail is in the index under the
-        /// mailbox itself, and searches cover it once.
+        /// What outlook_health says of a second view of a mailbox. It is no fault: the index has the mail under the mailbox
+        /// itself, when it has it, and searches cover it once.
         /// </summary>
         internal static string DescribeSecondView(string? keptEntry)
         {
-            return "a second view of an indexed mailbox: the same mailbox is the store '" + keptEntry + "', which holds its "
-                + "mail in the index, and list_folders, find_folder, every ID and every search cover it once, through that store";
+            return "a second view of the store '" + keptEntry + "', which is the same mailbox: list_folders, find_folder, every ID and "
+                + "every search cover it once, through that store";
         }
 
         /// <summary>The word for a <see cref="StoreHashInput"/> (<see cref="StoreStaleness.MatchedInput"/>).</summary>
@@ -543,7 +543,8 @@ namespace OutlookAI.Core.Services
         /// (<see cref="NoStoreIndexMapBecause"/>).
         /// <para>
         /// It is made from Outlook's list of mailboxes, the last one when Outlook does not answer now, and a new
-        /// listing of the index. It is kept for <see cref="StoreDetailsCacheTtl"/>. After a failure it is not tried
+        /// listing of the index. It is kept for <see cref="StoreDetailsCacheTtl"/>, and no longer than the list of Outlook
+        /// it was made of. After a failure it is not tried
         /// again for <see cref="StoreIndexMapRetryInterval"/>, so that an Outlook that hangs costs one try a minute,
         /// unless <paramref name="retryNow"/> is set by a caller that can decide nothing without it.
         /// <paramref name="comBudgetMs"/> is how long Outlook is waited for, when the caller has little time.
@@ -559,7 +560,8 @@ namespace OutlookAI.Core.Services
                 forgotten = _listsForgotten;
                 if (_storeIndexMapForgotten == forgotten)
                 {
-                    if (_storeIndexMap != null && askedUtc - _storeIndexMapAskedUtc <= StoreDetailsCacheTtl)
+                    if (_storeIndexMap != null && askedUtc - _storeIndexMapAskedUtc <= StoreDetailsCacheTtl
+                        && ReferenceEquals(_storeIndexMapOf, _storeList?.Opened))
                     {
                         return _storeIndexMap;
                     }
@@ -571,13 +573,15 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            StoreIndexMap? map = BuildStoreIndexMap(commandTimeoutSeconds, comBudgetMs, out string? noMapBecause);
+            StoreIndexMap? map = BuildStoreIndexMap(
+                commandTimeoutSeconds, comBudgetMs, out IReadOnlyList<ComStoreDetail>? stores, out string? noMapBecause);
             lock (_catalogLock)
             {
                 // Two callers can build one at the same time: the one that began last is kept.
                 if (askedUtc >= _storeIndexMapAskedUtc)
                 {
                     _storeIndexMap = map;
+                    _storeIndexMapOf = stores;
                     _noStoreIndexMapBecause = noMapBecause;
                     _storeIndexMapAskedUtc = askedUtc;
                     _storeIndexMapForgotten = forgotten;
@@ -591,8 +595,10 @@ namespace OutlookAI.Core.Services
             return map;
         }
 
-        private StoreIndexMap? BuildStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs, out string? noMapBecause)
+        private StoreIndexMap? BuildStoreIndexMap(
+            int? commandTimeoutSeconds, int? comBudgetMs, out IReadOnlyList<ComStoreDetail>? madeOf, out string? noMapBecause)
         {
+            madeOf = null;
             noMapBecause = null;
             IReadOnlyList<ComStoreDetail>? stores;
             try
@@ -613,6 +619,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
+            madeOf = stores;
             string? profile = null;
             if (stores.Any(d => d.ExchangeProfileSectionHex != null))
             {
@@ -881,12 +888,13 @@ namespace OutlookAI.Core.Services
         /// <summary>One answer of Outlook to which mailboxes it has.</summary>
         private sealed class StoreList
         {
-            internal StoreList(IReadOnlyList<ComStoreDetail> all, DateTime askedUtc, int forgotten)
+            internal StoreList(IReadOnlyList<ComStoreDetail> all, DateTime askedUtc, int forgotten, TimeSpan keptWithUnopened)
             {
                 All = all;
                 Opened = StoreOpenFailures.Opened(all);
                 AskedUtc = askedUtc;
                 Forgotten = forgotten;
+                KeptFor = all.Count != Opened.Count ? keptWithUnopened : StoreDetailsCacheTtl;
             }
 
             /// <summary>Every mailbox, one that would not open included.</summary>
@@ -900,7 +908,7 @@ namespace OutlookAI.Core.Services
             /// <summary>The <see cref="_listsForgotten"/> it was asked for under.</summary>
             internal int Forgotten { get; }
 
-            internal TimeSpan KeptFor => All.Count != Opened.Count ? StoreListingWithUnopenedCacheTtl : StoreDetailsCacheTtl;
+            internal TimeSpan KeptFor { get; }
         }
 
         /// <summary>
@@ -909,6 +917,9 @@ namespace OutlookAI.Core.Services
         /// sets its own.
         /// </summary>
         internal int StoreListWaitMs { get; set; } = 1_000;
+
+        /// <summary>How long a list with a mailbox that did not open is used again. A test sets its own.</summary>
+        internal TimeSpan StoreListWithUnopenedKeptFor { get; set; } = StoreListingWithUnopenedCacheTtl;
 
         /// <summary>
         /// Outlook's list of mailboxes: the kept one while it is neither old nor forgotten, or Outlook is asked. The lock is not
@@ -957,7 +968,7 @@ namespace OutlookAI.Core.Services
 
             try
             {
-                StoreList list = new StoreList(session.GetStoreDetails(), askedUtc, forgotten);
+                StoreList list = new StoreList(session.GetStoreDetails(), askedUtc, forgotten, StoreListWithUnopenedKeptFor);
                 lock (_catalogLock)
                 {
                     if (_storeList == null || askedUtc >= _storeList.AskedUtc)

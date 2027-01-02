@@ -219,6 +219,12 @@ public sealed class AuditLogIsolationTests
         Assert.True(audit.Writable, "the throwaway log should be writable; error: " + audit.Error);
         Assert.Null(audit.Error);
         Assert.Null(problem);
+
+        // One that cannot be written stops no tool but send, and the AI has to know that before it does a thing twice.
+        using FileStream held = AuditIsolation.HoldTheLog();
+        Assert.False(MailService.DescribeAuditLog(out problem).Writable);
+        Assert.Contains("a tool that changes something does it and then reports an error that says so, and send sends nothing", problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("will fail", problem, StringComparison.Ordinal);
     }
 
     [Fact]

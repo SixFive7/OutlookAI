@@ -288,7 +288,10 @@ namespace OutlookAI.Core.Services
     {
         public string Path { get; set; } = string.Empty;
 
-        /// <summary>Whether it can be written. Without it the tools that change something refuse.</summary>
+        /// <summary>
+        /// Whether it can be written. Without it a tool that changes something reports an error after the change, and send
+        /// sends nothing.
+        /// </summary>
         public bool Writable { get; set; }
 
         public string? Error { get; set; }
@@ -362,7 +365,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// What RegisterAI says that each app has, the apps that were switched off, and the last check of each. The
-        /// reading is at most ten minutes old; outlook_health never waits for RegisterAI.
+        /// reading is at most ten minutes old. When there is none, outlook_health has one taken in the background and does
+        /// not wait for it.
         /// </summary>
         public RegisterAiHealthView? RegisterAi { get; set; }
     }

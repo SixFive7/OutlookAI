@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
@@ -249,6 +250,12 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private readonly object _catalogLock = new object();
         private StoreIndexMap? _storeIndexMap;
+
+        /// <summary>
+        /// The mailboxes that map was made of. It goes with them: a mailbox that did not open and now does is in the next list,
+        /// and not in a map that is older.
+        /// </summary>
+        private IReadOnlyList<ComStoreDetail>? _storeIndexMapOf;
 
         /// <summary>
         /// When the last attempt at the store map began, and the <see cref="_listsForgotten"/> of that moment.

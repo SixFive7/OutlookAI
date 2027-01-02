@@ -112,12 +112,7 @@ namespace OutlookAI.Core.Services
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    // An Outlook that Windows reports as hung or starting was not waited for, and is named above
-                    // already. "Did not answer within 5s" would be untrue.
-                    if (liveness == OutlookLivenessState.Responsive || liveness == OutlookLivenessState.NotRunning)
-                    {
-                        problems.Add(DescribeStoreProbeFailure(ex, HealthProbeBudgetMs));
-                    }
+                    problems.Add(DescribeStoreProbeFailure(ex, HealthProbeBudgetMs));
                 }
             }
 
@@ -227,7 +222,6 @@ namespace OutlookAI.Core.Services
                 problems.Add("SearchIndexer.exe is not running - index updates are paused until the WSearch service runs.");
             }
 
-            // Without it, the tools that write refuse.
             AuditHealthView audit = DescribeAuditLog(out string? auditProblem);
             if (auditProblem != null)
             {
@@ -396,7 +390,8 @@ namespace OutlookAI.Core.Services
             bool writable = Audit.AuditLog.TryProbeWritable(Audit.AuditLog.EffectiveDirectory, out string? error);
             problem = writable
                 ? null
-                : "The audit log is not writable (" + (error ?? "unknown") + ") - draft/save/send operations will fail.";
+                : "The audit log is not writable (" + (error ?? "unknown") + "): a tool that changes something does it and then reports an error that says so, "
+                    + "and send sends nothing. Repair this before anything is changed.";
 
             long unavailable = Audit.AuditLog.WriterLockUnavailable;
             long abandoned = Audit.AuditLog.WriterLockAbandoned;

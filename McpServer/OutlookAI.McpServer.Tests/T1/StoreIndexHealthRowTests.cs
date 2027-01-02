@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Text.Json;
+using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.Services;
@@ -137,6 +138,64 @@ public sealed class StoreIndexHealthRowTests
         Assert.Equal(new DateTime?[] { SearchWorld.Noon.AddDays(-1), SearchWorld.Noon.AddYears(-1) }, rows.Select(r => r.NewestIndexedUtc));
         Assert.All(rows, r => Assert.True(r.InLocalIndex));
         Assert.All(rows, r => Assert.Null(r.MatchedBy));
+    }
+
+    /// <summary>outlook_health, over an Outlook that runs and answers.</summary>
+    private static HealthOutcome HealthOf(MailService service)
+    {
+        service.OutlookRuns = () => true;
+        service.LookAtOutlook = () => new OutlookStartObservation(
+            DateTime.UtcNow, new OutlookLivenessSnapshot(OutlookLivenessState.Responsive, "what a test saw", null, null, IntPtr.Zero, true), null,
+            AddInStartupStamp.Evaluate(null, null, null, null, null, null), connectLockHeldElsewhere: false, connectLockAbandoned: false, connect: null);
+        return service.Health();
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void AMailboxThatOpensAgain_HasItsPlaceInTheIndex_InTheFirstReportThatListsIt()
+    {
+        SearchWorld world = SearchWorld.OneDataFile(out _);
+        world.PutIndexed(world.DataFile("archive").Holding(world, "Inbox", 2), "An old mail", SearchWorld.Noon.AddYears(-1));
+        SearchWorld.Mailbox archive = world.Unopened(2, "COMException 0x8004011D");
+        using MailService service = world.Service();
+
+        // Every list with a mailbox that did not open is past its time at once.
+        service.StoreListWithUnopenedKeptFor = TimeSpan.FromMilliseconds(-1);
+        Assert.Single(HealthOf(service).Outlook.StoresNotOpened!);
+
+        world.Close(archive);
+        world.PutIndexed(world.DataFile("came back").Holding(world, "Inbox", 2), "Another old mail", SearchWorld.Noon.AddYears(-1));
+        HealthOutcome health = HealthOf(service);
+
+        Assert.Equal(new[] { "alice@example.com", "archive", "came back" }, health.Outlook.Stores);
+        Assert.Equal(health.Outlook.Stores, health.Index.PerStore!.Select(r => r.Store));
+        Assert.All(health.Index.PerStore!, r => Assert.Equal(("nameAndHash", (bool?)true), (r.MatchedBy, r.InLocalIndex)));
+        Assert.Empty(health.Index.StoresNotInProfile!);
+    }
+
+    [Theory]
+    [Trait("TimeZone", "Machine")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASecondView_IsAsMuchInTheIndex_AsItsOwnMailbox_AndNotAsAnotherOfThatName(bool mailboxIsIndexed)
+    {
+        // First a data file called Sales, then a mailbox of that name, and then that mailbox again as a shared one.
+        SearchWorld world = new();
+        SearchWorld.Mailbox file = world.DataFile("Sales");
+        string top = TestFolders.RootEntryId("sales@example.com");
+        SearchWorld.Mailbox own = world.Add(new SearchWorld.Mailbox(
+            new ComStoreDetail("Sales", "AA80", 0, true, mappingSignatureHex: SearchWorld.SignatureOf("3c4d"), rootFolderEntryId: top),
+            IndexSearchService.CurrentUserMapiRoot() + "Sales($3c4d)", "Sales", null, "sales@example.com"));
+        world.Add(new SearchWorld.Mailbox(new ComStoreDetail("Team", "AA80", 1, false, rootFolderEntryId: top), null, "Sales", null));
+        world.PutIndexed((mailboxIsIndexed ? own : file).Holding(world, "Inbox", 2), "A mail", SearchWorld.Noon.AddDays(-3));
+        using MailService service = world.Service();
+
+        List<StoreStaleness> rows = HealthOf(service).Index.PerStore!.ToList();
+
+        Assert.Equal(new[] { "nameAndHash", "nameAndHash", "secondView" }, rows.Select(r => r.MatchedBy));
+        Assert.Equal(new bool?[] { !mailboxIsIndexed, mailboxIsIndexed, mailboxIsIndexed }, rows.Select(r => r.InLocalIndex));
+        Assert.Equal(rows[1].StoreId, rows[2].StoreId);
+        Assert.DoesNotContain("index", rows[2].MatchNote, StringComparison.Ordinal);
     }
 
     [Fact]

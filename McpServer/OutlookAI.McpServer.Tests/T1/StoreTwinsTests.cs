@@ -146,10 +146,10 @@ public sealed class StoreTwinsTests
         Assert.Null(map.Stores[1].Root);
         Assert.Empty(map.Unclaimed);
 
-        // outlook_health's row: a second view of an indexed mailbox, named, not a store the index lacks.
+        // outlook_health's row: a second view, with the name of the mailbox, and not a store the index lacks.
         StoreStaleness row = MailService.DescribeStoreMatch(map.Stores[1]);
         Assert.Equal("secondView", row.MatchedBy);
-        Assert.StartsWith("a second view of an indexed mailbox: the same mailbox is the store 'account@example.invalid'", row.MatchNote, StringComparison.Ordinal);
+        Assert.StartsWith("a second view of the store 'account@example.invalid', which is the same mailbox", row.MatchNote, StringComparison.Ordinal);
         Assert.Null(row.IndexStore);
     }
 

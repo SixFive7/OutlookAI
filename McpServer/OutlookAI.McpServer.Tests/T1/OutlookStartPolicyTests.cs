@@ -75,6 +75,23 @@ public sealed class OutlookStartPolicyTests
         Assert.InRange(OutlookStartPolicy.IdleCpuMilliseconds, 1, OutlookStartPolicy.IdleSampleMilliseconds / 4);
     }
 
+    [Fact]
+    public void OnlyAnOutlookThatAnswersWindows_IsEverReady()
+    {
+        // outlook_health asks an Outlook that is ready for its mailboxes, and names one that hangs or starts as such.
+        foreach (OutlookLivenessState liveness in Enum.GetValues<OutlookLivenessState>().Where(l => l != OutlookLivenessState.Responsive))
+        {
+            foreach (long? age in new long?[] { null, Young, Settled, Old })
+            {
+                foreach (bool finishedBefore in new[] { false, true })
+                {
+                    Assert.NotEqual(OutlookStartState.Ready, Decide(liveness, age, stamped: true, idle: true, finishedBefore: finishedBefore).State);
+                    Assert.NotEqual(OutlookStartState.Ready, Decide(liveness, age, stamped: null, finishedBefore: finishedBefore).State);
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ not running
 
     [Fact]
