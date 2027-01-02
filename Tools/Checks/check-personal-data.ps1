@@ -768,7 +768,7 @@ function Get-DiffFindings($Files, $Catalog) {
     foreach ($f in @($Files)) {
         if (-not $f.Path) { continue }
         if ($f.IsNew -and (Test-KeyFilePath $f.Path)) {
-            $failures += "$($f.Path)  key-file - a key or certificate file; .gitignore keeps these out (Q190 (e))"
+            $failures += "$($f.Path)  key-file - a key or certificate file; .gitignore keeps these out"
         }
         $nameFindings = @(Find-PersonalData $f.Path.Replace('/', ' / ') '' $Catalog | Where-Object { $_.Rule -notin @('email', 'user-path', 'machine-name', 'private-key') })
         if ($f.IsNew -and $nameFindings.Count -gt 0) {
@@ -831,7 +831,7 @@ function Read-CommittedList([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "the committed baseline $Path does not exist" }
     $text = [System.IO.File]::ReadAllText($Path)
     # Nothing about an identifier is committed, a hash of it included.
-    if ($text -match '"(identifiers|sha256|first)"\s*:') { throw "$Path carries identifiers or their hashes; Q196 (c) keeps every one of them in the private list only" }
+    if ($text -match '"(identifiers|sha256|first)"\s*:') { throw "$Path carries identifiers or their hashes; every one of them belongs in the private list only" }
     $json = $text | ConvertFrom-Json
     return [pscustomobject]@{ Baseline = @($json.baseline | Where-Object { $null -ne $_ }); Raw = $json }
 }
@@ -987,7 +987,7 @@ function Invoke-TreeCheck([string] $Root, $Catalog, $Baseline, [bool] $WithUntra
         $full = Join-Path $Root $rel
         if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
         if (Test-KeyFilePath $rel) {
-            [void]$failures.Add("$rel  key-file - a key or certificate file is tracked; .gitignore keeps these out (Q190 (e))")
+            [void]$failures.Add("$rel  key-file - a key or certificate file is tracked; .gitignore keeps these out")
         }
         $text = Read-TextFile $full
         if ($null -eq $text) { continue }
@@ -1015,7 +1015,7 @@ function Invoke-TreeCheck([string] $Root, $Catalog, $Baseline, [bool] $WithUntra
     }
     $missingRules = @(Test-GitIgnoreCoversKeys $Root)
     if ($missingRules.Count -gt 0) {
-        [void]$failures.Add(".gitignore  no longer ignores $($missingRules -join ', '): those rules keep key and certificate files out of every commit (Q190 (e))")
+        [void]$failures.Add(".gitignore  no longer ignores $($missingRules -join ', '): those rules keep key and certificate files out of every commit")
     }
     return [pscustomobject]@{ Failures = @($failures); Notices = @($notices); Report = @($report); Scanned = $scanned; Files = @($tree.Files).Count; Source = $tree.Source }
 }
@@ -1169,7 +1169,7 @@ function Invoke-SelfTest {
         [System.IO.File]::WriteAllText($fingerprint.FullName, '{ "identifiers": [ { "id": "x", "sha256": "00" } ], "baseline": [] }')
         $refused = $false
         try { [void](Read-CommittedList $fingerprint.FullName) } catch { $refused = $true }
-        Assert-SelfTestEqual 'a committed list that carries an identifier hash is refused (Q196 (c))' $true $refused
+        Assert-SelfTestEqual 'a committed list that carries an identifier hash is refused' $true $refused
     }
     finally { Remove-Item -LiteralPath $fingerprint.FullName -Force }
     if ($listOk) {
@@ -1299,7 +1299,7 @@ if ($Hook) {
     }
     if ($failures.Count -eq 0) { exit $ExitClean }
     Write-Host ''
-    Write-Host "${label}: REFUSED - this would publish personal data (AGENTS.md, Personal data; Q190):"
+    Write-Host "${label}: REFUSED - this would publish personal data (AGENTS.md, Personal data):"
     foreach ($x in $failures) { Write-Host "  $x" }
     Write-Host ''
     Write-Host '  Write a placeholder instead: a reserved domain (example.com, *.invalid, *.test), <user>, or the'
@@ -1312,7 +1312,7 @@ if ($Hook) {
 # The tree.
 Write-Host "Checking that no personal data has reached $RepoRoot"
 if (-not $privatePath) {
-    Write-Host "::error::PERSONAL DATA NOT CHECKED - no private list at $PrivateListRelative under $RepoRoot or the main checkout. The known identifiers live there only (Q196 (c)); without it this check cannot say the tree is clean."
+    Write-Host "::error::PERSONAL DATA NOT CHECKED - no private list at $PrivateListRelative under $RepoRoot or the main checkout. The known identifiers live there only; without it this check cannot say the tree is clean."
     exit $ExitNotChecked
 }
 $sourceNote = "the private list ($($private.Count))"

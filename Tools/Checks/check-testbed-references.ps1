@@ -131,12 +131,12 @@ $intentionallyAbsent = @(
     @{
         Path       = 'Tools/Invoke-CodeQL.ps1'
         MustIgnore = $false
-        Why        = 'DELETED 2026-11-18 by Q173 (b): CodeQL''s licence covers only open-source code, so it left the release checks when OutlookAI moved to its FSL-based licence, and every build holds risky calls to vetted wrappers instead (Tools/Build/RiskyCalls.targets). QUESTIONS.md still names it in its Q125, Q146, Q197 and Q199 records, which say what was decided then and are deliberately not rewritten.'
+        Why        = 'Deleted: CodeQL''s licence covers only open-source code, which OutlookAI is not. Every build holds risky calls to vetted wrappers instead (Tools/Build/RiskyCalls.targets). QUESTIONS.md names it in its records of decisions, which are left as they were written.'
     }
     @{
         Path       = 'Tools/codeql-accepted.json'
         MustIgnore = $false
-        Why        = 'DELETED 2026-11-18 by Q173 (b), with Tools/Invoke-CodeQL.ps1, whose triaged results it held. QUESTIONS.md still names it in its Q125 and Q199 records, deliberately not rewritten.'
+        Why        = 'Deleted with Tools/Invoke-CodeQL.ps1, whose triaged results it held. QUESTIONS.md names it in its records of decisions, which are left as they were written.'
     }
     @{
         Path       = 'Services/AddInServerContract.cs'
@@ -151,7 +151,7 @@ $intentionallyAbsent = @(
     @{
         Path       = 'Services/SignatureFolderLocation.cs'
         MustIgnore = $false
-        Why        = 'MOVED 2026-11-18 by the code-sharing refactor''s stage S3 (Q163 (a)) to McpServer/OutlookAI.Core/AddIn/SignatureFolderLocation.cs. QUESTIONS.md still names the old path in the record of a decision, and a decision''s record is left as it was written.'
+        Why        = 'Moved to McpServer/OutlookAI.Core/AddIn/SignatureFolderLocation.cs. QUESTIONS.md names the old path in the record of a decision, which is left as it was written.'
     }
     @{
         Path       = 'McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json'
@@ -161,12 +161,12 @@ $intentionallyAbsent = @(
     @{
         Path       = 'McpServer/OutlookAI.McpServer.Tests/live-fixtures/vm-credentials.json'
         MustIgnore = $true
-        Why        = 'A CREDENTIAL. The only place one may live. Never committed, never printed. Testbed/host/Get-GuestCredential.ps1 documents its shape.'
+        Why        = 'The passwords of the test guests, and the only place they may live. Never committed, never printed. Testbed/host/Get-GuestCredential.ps1 documents its shape.'
     }
     @{
         Path       = 'McpServer/OutlookAI.McpServer.Tests/live-fixtures/exchange-credentials.json'
         MustIgnore = $true
-        Why        = 'A CREDENTIAL: the Exchange VM''s Microsoft 365 sign-in (Q108), DPAPI-encrypted for the maintainer''s Windows user. Never committed, never printed. Testbed/host/Get-ExchangeCredential.ps1 documents its shape and is the only reader.'
+        Why        = 'The Exchange VM''s Microsoft 365 sign-in, encrypted with DPAPI for one Windows user. Never committed, never printed. Testbed/host/Get-ExchangeCredential.ps1 documents its shape and is the only reader.'
     }
     @{
         Path       = 'McpServer/OutlookAI.McpServer.Tests/live-fixtures/vm-corpus/corpus-vm2.jsonl'
@@ -280,8 +280,8 @@ if ($dangling.Count -gt 0) {
     Fail 'no dangling repository reference' (
         "$($dangling.Count) reference(s) name a path this repository does not contain:`n        " +
         (($dangling | Sort-Object -Unique) -join "`n        ") +
-        "`n    Either add the file, fix the reference, or - if it is absent on purpose - add it to " +
-        '$intentionallyAbsent in this script WITH A REASON.')
+        "`n    Either add the file, fix the reference, or - if it is meant to be absent - add it to " +
+        '$intentionallyAbsent in this script with the reason.')
 }
 else {
     Pass 'no dangling repository reference' "$($referenced.Count) repository path(s) named across $($scanned.Count) tracked file(s), all present or declared"
@@ -486,7 +486,7 @@ foreach ($f in $testbedFiles) {
 if ($secretHits.Count -gt 0) {
     Fail 'no credential-shaped literal under Testbed/' (
         "Something that reads as a hard-coded secret is at: " + (($secretHits | Sort-Object -Unique) -join ', ') +
-        ". The value is NOT printed here on purpose. Credentials live only in " +
+        ". The value is not printed here. Credentials live only in " +
         'McpServer/OutlookAI.McpServer.Tests/live-fixtures/, which is gitignored. If this is a false positive, ' +
         'restate it so it does not read as an assignment of a literal.')
 }
@@ -536,7 +536,7 @@ else {
         foreach ($node in $secretNodes) {
             if ($node.InnerText -ne $answerToken) {
                 # Never the value: what this prints ends up in logs. The element's name is enough to find it.
-                $answerProblems += ("A password value under <{0}> in {1} is not the {2} placeholder. Its content is deliberately not printed here. Put the placeholder back; Testbed/host/New-AnswerFile.ps1 fills it from the gitignored credential at build time." -f
+                $answerProblems += ("A password value under <{0}> in {1} is not the {2} placeholder. Its content is not printed here. Put the placeholder back; Testbed/host/New-AnswerFile.ps1 fills it from the gitignored credential at build time." -f
                     $node.ParentNode.ParentNode.LocalName, $templateRelative, $answerToken)
             }
         }

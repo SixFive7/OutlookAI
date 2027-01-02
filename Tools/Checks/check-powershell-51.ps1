@@ -564,7 +564,7 @@ foreach ($relative in $scripts) {
             if (Test-HasMarker $command $lines) { $marked++; continue }
             $relaxation = Get-Relaxation $command $context
             if ($null -eq $relaxation) {
-                $stderrProblems += "$where - $(Format-Command $command)`n        calls a native program under 'Stop' in a script under Testbed/ or Tools/, and those run behind a redirection or in a remoting host, where 5.1 dies on its first stderr line whether or not the call redirects anything. Run it through Invoke-NativeCommand { ... } - see the one in Testbed/host/Publish-GuestPayload.ps1 - or mark it with the reason it cannot die."
+                $stderrProblems += "$where - $(Format-Command $command)`n        calls a native program under 'Stop' in a script under Testbed/ or Tools/, and those run behind a redirection or in a remoting host, where 5.1 dies on its first stderr line whether or not the call redirects anything. Run it through Invoke-NativeCommand { ... } - it is in Testbed/guest/ScriptHelpers.ps1 - or mark it with the reason it cannot die."
             }
             elseif (-not $relaxation.Loud) {
                 $stderrProblems += "$where - $(Format-Command $command)`n        runs under 'Continue' ($($relaxation.By)) with no try around it, so a missing program would print a message and the caller would read a stale `$LASTEXITCODE. Put the try in."
@@ -581,7 +581,7 @@ foreach ($relative in $scripts) {
             if (Test-HasMarker $command $lines) { $marked++; continue }
             $relaxation = Get-Relaxation $command $context
             if ($null -eq $relaxation) {
-                $stderrProblems += "$where - $(Format-Command $command)`n        redirects a native program's stderr under 'Stop'. Run it through Invoke-NativeCommand { ... } - see the one in Testbed/host/Publish-GuestPayload.ps1 - or mark it with the reason it cannot die."
+                $stderrProblems += "$where - $(Format-Command $command)`n        redirects a native program's stderr under 'Stop'. Run it through Invoke-NativeCommand { ... } - it is in Testbed/guest/ScriptHelpers.ps1 - or mark it with the reason it cannot die."
             }
             elseif (-not $relaxation.Loud) {
                 $stderrProblems += "$where - $(Format-Command $command)`n        runs under 'Continue' ($($relaxation.By)) with no try around it, so a missing program would print a message and the caller would read a stale `$LASTEXITCODE. Put the try in."
@@ -731,7 +731,7 @@ foreach ($relative in $scriptFacts.Keys) {
 $script:Checks++
 if ($restateProblems.Count -gt 0) {
     Fail 'no shared helper restated outside a script that travels alone' (($restateProblems -join "`n    ") +
-        "`n    The helpers the scripts share have one copy (Q154, Q166 (b)): Testbed/guest/ScriptHelpers.ps1, and the host's Testbed/host/TestbedPool.ps1, TestbedLeasePath.ps1 and AddInBuild.ps1, dot-sourced.")
+        "`n    The helpers the scripts share have one copy: Testbed/guest/ScriptHelpers.ps1, and the host's Testbed/host/TestbedPool.ps1, TestbedLeasePath.ps1 and AddInBuild.ps1, dot-sourced.")
 }
 else {
     $pendingText = ''

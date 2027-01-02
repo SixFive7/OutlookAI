@@ -699,7 +699,7 @@ function Install-DevBuild {
     foreach ($req in @($ManifestFileName, 'OutlookAI.dll.manifest', 'OutlookAI.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $req) -PathType Leaf)) { throw "REFUSING: the build output has no $req ($PublishDir)." }
     }
-    if (Test-Path -LiteralPath (Join-Path $PublishDir 'McpServer')) { throw 'REFUSING: the build output carries a McpServer folder. A dev build never brings the MCP server (TODO.md).' }
+    if (Test-Path -LiteralPath (Join-Path $PublishDir 'McpServer')) { throw 'REFUSING: the build output carries a McpServer folder. A dev build never brings the MCP server.' }
     $key = Get-ManifestSigningKeyXml -ManifestXml ([System.IO.File]::ReadAllText((Join-Path $PublishDir $ManifestFileName)))
     if (-not (Test-SameRsaKey $key $SigningKeyXml)) { throw 'REFUSING: the build output is not signed by the key the build signed with.' }
     if ($ExpectedDllVersion) {
@@ -1081,7 +1081,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'Manifest is the installer''s |vstolocal template' 'file:///{app}\OutlookAI.vsto|vstolocal' (@($spec.AddinValues | Where-Object { $_.Name -eq 'Manifest' })[0].Template)
     Assert-SelfTestEqual 'LoadBehavior is a DWORD 3' 'DWord:3' ((@($spec.AddinValues | Where-Object { $_.Name -eq 'LoadBehavior' }) | ForEach-Object { "$($_.Kind):$($_.Template)" }) -join '')
     Assert-SelfTestEqual 'the slow-add-in exemption is written for 16.0 alone' '16.0' (($spec.DoNotDisable | ForEach-Object { $_.Version } | Sort-Object) -join ',')
-    Assert-SelfTestEqual 'InstallDir is skipped on purpose - it must keep naming the installed release' 'Software\OutlookAI|InstallDir' (($spec.Skipped | ForEach-Object { "$($_.Subkey)|$($_.Name)" }) -join ',')
+    Assert-SelfTestEqual 'InstallDir is skipped - it must keep naming the installed release' 'Software\OutlookAI|InstallDir' (($spec.Skipped | ForEach-Object { "$($_.Subkey)|$($_.Name)" }) -join ',')
     $target = Get-TargetRegistration $spec 'C:\Users\u\AppData\Local\OutlookAI\Setup'
     Assert-SelfTestEqual 'expanded for the installed release, exactly as Inno writes it' 'file:///C:\Users\u\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal' $target['Manifest'].Data
     Assert-SelfTestEqual 'a trailing backslash on InstallLocation does not double up' 'file:///C:\x\OutlookAI.vsto|vstolocal' (Get-TargetRegistration $spec 'C:\x\')['Manifest'].Data
@@ -1101,11 +1101,11 @@ function Invoke-SelfTest {
     Assert-SelfTestThrows 'a constant other than {app} is refused' { Expand-SpecData -Template '{localappdata}\x' -AppDir 'C:\a' } '{app}'
 
     Write-Host ''
-    Write-Host '== manifest values, trust URLs and keys (the guest script''s measured rules) =='
+    Write-Host '== manifest values, trust URLs and keys =='
     Assert-SelfTestEqual 'the installer spelling reads back as a path' 'C:\Users\u\AppData\Local\OutlookAI\Setup\OutlookAI.vsto' (ConvertFrom-ManifestValue 'file:///C:\Users\u\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal')
     Assert-SelfTestEqual 'the build task''s spelling reads back as the same path' 'C:\Source\SixFive7\OutlookAI\bin\Release\OutlookAI.vsto' (ConvertFrom-ManifestValue 'file:///C:/Source/SixFive7/OutlookAI/bin/Release/OutlookAI.vsto|vstolocal')
     Assert-SelfTestEqual 'an escaped space is unescaped' 'C:\a b\OutlookAI.vsto' (ConvertFrom-ManifestValue 'file:///C:/a%20b/OutlookAI.vsto|vstolocal')
-    Assert-SelfTestEqual 'the trust URL of the installer spelling is what the runtime wrote on this workstation' 'file:///C:/Users/u/AppData/Local/OutlookAI/Setup/OutlookAI.vsto' (ConvertTo-InclusionUrl 'file:///C:\Users\u\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal')
+    Assert-SelfTestEqual 'the trust URL of the installer spelling is the one the VSTO runtime writes' 'file:///C:/Users/u/AppData/Local/OutlookAI/Setup/OutlookAI.vsto' (ConvertTo-InclusionUrl 'file:///C:\Users\u\AppData\Local\OutlookAI\Setup\OutlookAI.vsto|vstolocal')
     Assert-SelfTestEqual 'the trust URL of a plain path' 'file:///C:/a b/OutlookAI.vsto' (ConvertTo-InclusionUrl 'C:\a b\OutlookAI.vsto')
     Assert-SelfTestEqual 'URLs compare case-insensitively, as the runtime does on a DOS path' $true (Test-SameInclusionUrl 'file:///c:/USERS/x.vsto' 'file:///C:/Users/x.vsto')
     Assert-SelfTestEqual 'a different folder is a different URL' $false (Test-SameInclusionUrl 'file:///C:/a/x.vsto' 'file:///C:/b/x.vsto')
@@ -1166,16 +1166,16 @@ function Invoke-SelfTest {
     # Made-up targets with the chain and every writing task's call, which the shared comparison checks.
     $synthetic = '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><PropertyGroup><PrepareForRunDependsOn>CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild;RegisterOfficeAddin;</PrepareForRunDependsOn></PropertyGroup><Target Name="RegisterOfficeAddin"><SetOffice2007AddInRegistration Url="u" AddInName="n" Condition="c" /></Target><Target Name="T"><SetInclusionListEntry DeploymentManifestFullPath="d" CertificateThumbprint="t" Condition="c" /><RegisterFormRegions AddInName="n" AssemblyName="a" /></Target></Project>'
     $r = @(Compare-StandInsWithTargets -TargetsText $synthetic)
-    Assert-SelfTestEqual 'D7 (c) on synthetic targets: covered parameters pass' 0 @($r | Where-Object { [string]$_.Expected -cne [string]$_.Actual }).Count
+    Assert-SelfTestEqual 'the comparison, on made-up targets: covered parameters pass' 0 @($r | Where-Object { [string]$_.Expected -cne [string]$_.Actual }).Count
     $r = @(Compare-StandInsWithTargets -TargetsText $synthetic.Replace('AssemblyName="a"', 'AssemblyName="a" NewWriterSwitch="x"'))
-    Assert-SelfTestEqual 'D7 (c) on synthetic targets: a parameter the stand-in lacks is named' 'NewWriterSwitch' (@($r | Where-Object { $_.What -eq 'RegisterFormRegions - the installed targets pass nothing the stand-in lacks' })[0].Actual)
+    Assert-SelfTestEqual 'the comparison, on made-up targets: a parameter the stand-in lacks is named' 'NewWriterSwitch' (@($r | Where-Object { $_.What -eq 'RegisterFormRegions - the installed targets pass nothing the stand-in lacks' })[0].Actual)
     $a1 = Get-MSBuildArgumentList -ProjectPath 'C:\b\source\OutlookAI.csproj' -Thumbprint 'ABCDEF' -StandInTargets 'C:\b\NoHostWrite.targets' -ApplicationVersion $DevVersion -FileLog 'C:\b\msbuild.log'
     Assert-SelfTestEqual 'the chain is one quoted global property with a real semicolon' $true ($a1 -contains '/p:PrepareForRunDependsOn="CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild"')
     Assert-SelfTestEqual 'DefineConstants semicolons are escaped' $true ($a1 -contains '/p:DefineConstants=VSTO40%3BTRACE')
     Assert-SelfTestEqual 'the IDE''s registering behaviour is pinned off' $true ($a1 -contains '/p:BuildingInsideVisualStudio=false')
     Assert-SelfTestEqual 'the dev version is stamped' $true ($a1 -contains "/p:ApplicationVersion=$DevVersion")
     Assert-SelfTestEqual 'nothing names the registration target' $false (($a1 -join ' ').Contains('RegisterOfficeAddin'))
-    Assert-SelfTestEqual 'the build restores OutlookAI.Core''s packages first (Q167)' $true ($a1 -contains '/restore')
+    Assert-SelfTestEqual 'the build restores OutlookAI.Core''s packages first' $true ($a1 -contains '/restore')
     $e1 = @(Get-MSBuildEvaluationArgumentList -BuildArguments $a1)
     Assert-SelfTestEqual 'guard 1''s evaluation runs no target, restores nothing and writes no file log' 0 @($e1 | Where-Object { $_.StartsWith('/t:') -or $_ -eq '/restore' -or $_.StartsWith('/flp:') }).Count
     Assert-SelfTestEqual 'it asks for the chain, with the build''s own global properties' $true (($e1[$e1.Count - 1] -eq '-getProperty:PrepareForRunDependsOn') -and ($e1 -contains '/p:PrepareForRunDependsOn="CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild"') -and ($e1 -contains '/p:BuildingInsideVisualStudio=false'))
@@ -1196,7 +1196,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a space is accepted - the arguments quote it' '' ([string](Get-MSBuildPathProblem 'C:\a b\.work\switch-addin-build'))
 
     Write-Host ''
-    Write-Host '== OutlookAI.csproj keeps its own Q81 guard =='
+    Write-Host '== OutlookAI.csproj keeps its own guard against registering =='
     $projText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'OutlookAI.csproj'))
     $proj = New-Object System.Xml.XmlDocument
     $proj.LoadXml($projText)
@@ -1423,7 +1423,7 @@ $workRootProblem = Get-MSBuildPathProblem (Get-NormalPath $WorkRoot) -ParameterN
 if ($workRootProblem) { throw "REFUSING: $workRootProblem. Nothing was built, copied, trusted or registered." }
 $commitInfo = Resolve-Commit $Commit
 $dirty = @(Invoke-NativeCommand { & git -C $RepoRoot status --porcelain })
-if ($dirty.Count -gt 0) { Say "NOTE the working tree has $($dirty.Count) uncommitted change(s). They are NOT in the build - it is built from $($commitInfo.Sha) on purpose." }
+if ($dirty.Count -gt 0) { Say "NOTE the working tree has $($dirty.Count) uncommitted change(s). They are NOT in the build - it is built from $($commitInfo.Sha)." }
 $workTree = (@(Invoke-NativeCommand { & git -C $RepoRoot rev-parse --show-toplevel 2>$null }) | Out-String).Trim().Replace('/', '\')
 if (Test-IsUnderGitWorkTreeButNotWork -Path $WorkRoot -WorkTreeRoot $workTree) { throw "REFUSING: -WorkRoot $WorkRoot is inside the git working tree $workTree but not under .work\." }
 $folderName = New-DevBuildFolderName -CommitSha $commitInfo.Sha -When (Get-Date)

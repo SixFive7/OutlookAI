@@ -801,7 +801,7 @@ function Invoke-SelfTest {
 
     Write-Host "Tools/Publish-Release.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
     Write-Host ''
-    Write-Host '== the version bump (release.yml''s "Validate version bump input") =='
+    Write-Host '== the version bump =='
     Assert-SelfTestEqual 'a patch bump is accepted' $true ($null -eq (Test-VersionBumpText '0.0.1'))
     Assert-SelfTestEqual 'a major bump is accepted' $true ($null -eq (Test-VersionBumpText '1.0.0'))
     Assert-SelfTestEqual 'no bump is refused' $true ([string](Test-VersionBumpText '')).Contains('required')
@@ -811,7 +811,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a v prefix is refused' $true ([string](Test-VersionBumpText 'v0.0.1')).Contains('major.minor.patch')
 
     Write-Host ''
-    Write-Host '== the version (release.yml''s "Apply version bump") =='
+    Write-Host '== the version =='
     Assert-SelfTestEqual 'the base of the latest tag' '3.1.0' (Get-BaseVersionFromTag 'v3.1.0.325')
     Assert-SelfTestEqual 'a tag without the v' '2.3.4' (Get-BaseVersionFromTag '2.3.4.145')
     Assert-SelfTestEqual 'no release at all is 0.0.0' '0.0.0' (Get-BaseVersionFromTag '')
@@ -828,7 +828,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a fourth part over 65535 is refused' $true $threw
 
     Write-Host ''
-    Write-Host '== the changelog (release.yml''s "Extract changelog" and "Stamp changelog") =='
+    Write-Host '== the changelog: the notes taken out, and the stamp =='
     $log = "# Changelog`n`n## Unreleased`n`n- Fix one thing`n- Add another`n`n### Notes`n`ndetail`n`n## v3.1.0.325 - 2026-08-15`n`n- Older`n"
     Assert-SelfTestEqual 'the notes are the Unreleased section, sub-headings included' "- Fix one thing`n- Add another`n`n### Notes`n`ndetail" (Get-UnreleasedNotes $log)
     Assert-SelfTestEqual 'an empty Unreleased section has no notes' '' (Get-UnreleasedNotes "# Changelog`n`n## Unreleased`n`n## v3.1.0.325 - 2026-08-15`n`n- Older`n")
@@ -855,7 +855,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no change at all is refused' $true ([string](Test-StampDiff @())).Contains('0 file(s)')
 
     Write-Host ''
-    Write-Host '== the changelog''s rules and the release body (Q123, BrowserAI''s system) =='
+    Write-Host '== the changelog''s rules and the release body =='
     # Code points, because a culture comparison ignores the variation selector that three icons carry.
     function Get-CodePointText([string] $Text) {
         $points = @()
@@ -985,7 +985,7 @@ function Invoke-SelfTest {
     $gh = Get-GhReleaseArgumentList -Repository 'SixFive7/OutlookAI' -Tag 'v3.1.1.325' -Asset 'C:\r\OutlookAI-v3.1.1.325.exe' -Target ('a' * 40) -NotesFile 'C:\r\notes.md'
     Assert-SelfTestEqual 'gh release create, the tag, the asset' 'release create v3.1.1.325 C:\r\OutlookAI-v3.1.1.325.exe' (($gh[0..3]) -join ' ')
     Assert-SelfTestEqual 'targeting the stamp commit, in this repository' $true ((($gh -join ' ').Contains("--repo SixFive7/OutlookAI --target $('a' * 40)")))
-    Assert-SelfTestEqual 'titled as every release has been' 'OutlookAI v3.1.1.325' $gh[([array]::IndexOf($gh, '--title') + 1)]
+    Assert-SelfTestEqual 'titled OutlookAI and the tag' 'OutlookAI v3.1.1.325' $gh[([array]::IndexOf($gh, '--title') + 1)]
     Assert-SelfTestEqual 'the pinned thumbprint is read from the project' '2578F7B869383572E751DD6B61B5374C55C6E995' (Get-PinnedThumbprint '<PropertyGroup><ManifestCertificateThumbprint>2578f7b869383572e751dd6b61b5374c55c6e995</ManifestCertificateThumbprint></PropertyGroup>')
     Assert-SelfTestEqual 'a project without one gives nothing' $true ($null -eq (Get-PinnedThumbprint '<Project />'))
     Assert-SelfTestEqual 'the build VM run directory is read from its log' 'C:\r\.work\build-vm-runs\20261003-1' (Get-TestRunDirectory @('[12:00:00] == Invoke-TestsOnBuildVm: run x ==', '[12:00:01]   results   C:\r\.work\build-vm-runs\20261003-1'))
@@ -1000,13 +1000,13 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'check-pinned-constants.ps1 is one of them' $true (@($guards | Where-Object { $_.Name -eq $PinnedConstantsGuard }).Count -eq 1)
     Assert-SelfTestEqual 'and it takes the certificate the release signs with' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot "$GuardDirectory\$PinnedConstantsGuard") -Name 'ExpectedSigningThumbprint')
     foreach ($rel in $D7Comparisons) {
-        Assert-SelfTestEqual "D7 (c): $($rel.Replace('\', '/')) declares the switch -$D7Switch" 'SwitchParameter' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $rel) -Name $D7Switch)
+        Assert-SelfTestEqual "$($rel.Replace('\', '/')) declares the switch -$D7Switch" 'SwitchParameter' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $rel) -Name $D7Switch)
     }
     Assert-SelfTestEqual 'the build script takes the release certificate' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'ReleaseSigningThumbprint')
     Assert-SelfTestEqual 'the build VM runner takes a revision' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $TestRunner) -Name 'Ref')
     Assert-SelfTestEqual 'step 7: the vulnerable-package check takes an output folder' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $VulnerablePackagesScript) -Name 'OutDir')
     Assert-SelfTestEqual 'a parameter nobody declares is nothing' $true ($null -eq (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'NoSuchParameter'))
-    Write-Host '  SKIP D7 (c) itself: it needs Visual Studio, so it runs in a release, on the workstation (AGENTS.md).'
+    Write-Host '  SKIP the comparison with Visual Studio''s targets itself: it needs Visual Studio, so it runs in a release, on the workstation (AGENTS.md).'
 
     Write-Host ''
     Write-Host '== the wiring: this repository''s own CHANGELOG.md, held to the same rules =='
@@ -1029,7 +1029,7 @@ function Invoke-SelfTest {
     Write-Host 'NOT COVERED HERE. Only a run on the workstation can settle these - its dry run does, all but the last:'
     Write-Host '  * that gh, git, signtool, the certificate and the build VM answer as assumed'
     Write-Host '  * that nuget.org answers step 7''s package check'
-    Write-Host '  * that D7 (c) passes against the Visual Studio installed there'
+    Write-Host '  * that the build''s stand-ins match the targets of the Visual Studio installed there'
     Write-Host '  * that GitHub renders release-notes.md as written, and highlights each read-more range on github.com'
     Write-Host '  * that the push and gh release create succeed - which only -Execute does'
     return (Complete-SelfTest)
@@ -1320,7 +1320,7 @@ $record.guards = $guardResults
 
 # ---------------------------------------------------------------------------------------------
 Say ''
-Say '== 6. D7 (c): the build''s stand-ins against Visual Studio''s real VSTO targets =='
+Say '== 6. The build''s stand-ins against Visual Studio''s real VSTO targets =='
 $d7Results = @()
 foreach ($rel in $D7Comparisons) {
     $name = [System.IO.Path]::GetFileNameWithoutExtension($rel)
@@ -1329,7 +1329,7 @@ foreach ($rel in $D7Comparisons) {
     $d7Results += [ordered]@{ script = $rel.Replace('\', '/'); exitCode = $r.ExitCode; summary = ($summary -join ' ') }
     if ($r.TimedOut -or $r.ExitCode -ne 0) {
         Show-LogTail $r.Out 25
-        throw "REFUSING TO RELEASE: $($rel.Replace('\', '/')) -$D7Switch failed (exit $($r.ExitCode)). The stand-ins that keep a build from registering the add-in in this Outlook no longer match Visual Studio's targets (D7 (c), Q81). Log: $($r.Out)"
+        throw "REFUSING TO RELEASE: $($rel.Replace('\', '/')) -$D7Switch failed (exit $($r.ExitCode)). The stand-ins that keep a build from registering the add-in in this Outlook no longer match Visual Studio's targets. Log: $($r.Out)"
     }
     Say "  OK  $($rel.Replace('\', '/')) -$D7Switch : $($summary -join ' ')"
 }
@@ -1337,7 +1337,7 @@ $record.d7 = $d7Results
 
 # ---------------------------------------------------------------------------------------------
 Say ''
-Say '== 7. Security: known-vulnerable packages (Q125) =='
+Say '== 7. Security: known-vulnerable packages =='
 $vulnDir = Join-Path $outDir 'vulnerable-packages'
 $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $VulnerablePackagesScript) -ScriptArguments @('-OutDir', (Format-Argument $vulnDir)) -LogStem (Join-Path $logDir 'vulnerable-packages') -TimeoutMinutes 30
 $record.vulnerablePackages = [ordered]@{ exitCode = $r.ExitCode; timedOut = $r.TimedOut; summary = (Join-Path $vulnDir 'summary.txt') }

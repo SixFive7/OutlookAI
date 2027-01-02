@@ -417,7 +417,7 @@ if ($filtersSource -and $runbook) {
     } else {
         $writesToken = '`' + $writesKey.Groups[1].Value + '=' + $writesValue.Groups[1].Value + '`'
         if ($runbook -cnotmatch [regex]::Escape($writesToken)) {
-            Fail "live-tier Writes trait" "T2/LiveRunFilters.cs declares the trait $writesToken but Docs/live-tier-on-the-vm.md never mentions it. It is what the maintainer's read-only workstation run selects on; a trait the runbook does not describe is a claim nobody reading it can check."
+            Fail "live-tier Writes trait" "T2/LiveRunFilters.cs declares the trait $writesToken but Docs/live-tier-on-the-vm.md never mentions it. It is what a run that must write nothing selects on; a trait the runbook does not describe is a claim nobody reading it can check."
         } else {
             Pass "live-tier Writes trait" "$writesToken documented in the runbook"
         }
@@ -496,7 +496,7 @@ if ($searchValueName) {
 #         list escaped, and MSBuild then looks for one target named after all of them (MSB4057).
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$q81 = 'the add-in build does not register itself outside Visual Studio (Q81)'
+$q81 = 'the add-in build does not register itself outside Visual Studio'
 $projText = Read-Source 'OutlookAI.csproj'
 if ($null -ne $projText) {
     $q81Problems = @()
@@ -538,7 +538,7 @@ if ($null -ne $projText) {
                 }
             }
             if (@($top | Where-Object { $_.LocalName -eq 'UsingTask' -and $_.GetAttribute('TaskName') -ceq 'RegisterFormRegions' }).Count -gt 0) {
-                $q81Problems += "RegisterFormRegions has a stand-in. It is left alone on purpose: the add-in has no form region, so the real task writes nothing, and a stand-in would silently drop any future one from the manifest of every command-line build, the release build's included."
+                $q81Problems += "RegisterFormRegions has a stand-in. It must have none: the add-in has no form region, so the real task writes nothing, and a stand-in would silently drop any future one from the manifest of every command-line build, the release build's included."
             }
             $chains = [ordered]@{
                 'PrepareForRunDependsOn' = "`$([MSBuild]::Unescape(`$(PrepareForRunDependsOn.Replace('RegisterOfficeAddin', ''))))"
@@ -750,7 +750,7 @@ if ($null -ne $addinProjText -and $null -ne $coreProjText) {
 #           says on its travels-alone line that NativeWindows.cs is staged beside it.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$q171p10 = 'the scripts that look at windows compile Core''s NativeWindows.cs, and every route to a guest stages it (Q171 (c))'
+$q171p10 = 'the scripts that look at windows compile Core''s NativeWindows.cs, and every route to a guest stages it'
 $p10Problems = @()
 $nativeWindowsRel = 'McpServer/OutlookAI.Core/AddIn/NativeWindows.cs'
 $nativeWindowsText = Read-Source $nativeWindowsRel
@@ -796,7 +796,7 @@ foreach ($route in $routes.Keys) {
     }
 }
 if ($compilers.Count -lt 5) {
-    $p10Problems += "only $($compilers.Count) script(s) compile NativeWindows.cs ($($compilers -join ', ')), where five did on 2026-11-20 - the scan changed shape, or a script went back to declaring its own window calls."
+    $p10Problems += "only $($compilers.Count) script(s) compile NativeWindows.cs ($($compilers -join ', ')), where at least five do - the scan changed shape, or a script went back to declaring its own window calls."
 }
 if ($p10Problems.Count -gt 0) {
     Fail $q171p10 "$($p10Problems -join ' | ')"
@@ -815,7 +815,7 @@ if ($p10Problems.Count -gt 0) {
 #     release through that carries the developer version.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$devVersionWhat = 'the developer version is one value wherever it is written (the survey''s X04)'
+$devVersionWhat = 'the developer version is one value wherever it is written'
 $devVersionSites = [ordered]@{
     'Properties/AssemblyInfo.cs AssemblyVersion'                = @('Properties/AssemblyInfo.cs', '\[assembly:\s*AssemblyVersion\("([^"]+)"\)\]')
     'Properties/AssemblyInfo.cs AssemblyFileVersion'            = @('Properties/AssemblyInfo.cs', '\[assembly:\s*AssemblyFileVersion\("([^"]+)"\)\]')

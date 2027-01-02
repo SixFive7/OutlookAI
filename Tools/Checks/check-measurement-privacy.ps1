@@ -140,7 +140,7 @@ if ($files.Count -eq 0) {
     } elseif ($offenders.Count -gt 0) {
         Fail 'measurement data is not tracked' `
             ("these tracked files carry measurement data:`n      " + ($offenders -join "`n      ") +
-            "`n    Remove them from the index and from history. They are statistics about one machine, this repository is public, and the maintainer's decision is that they are never published. See Docs/measurement-gate.md.")
+            "`n    Remove them from the index and from history. They are statistics about one machine, this repository is public, and they are never published. See Docs/measurement-gate.md.")
     } else {
         Pass 'measurement data is not tracked' "$scanned text files scanned, $($files.Count) tracked paths checked"
     }

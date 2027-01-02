@@ -248,7 +248,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual "there are projects under $ProjectRoot to check" $true ($projects.Count -gt 0)
 
     Write-Host ''
-    Write-Host 'NOT COVERED HERE: that nuget.org and Microsoft answer and the projects restore - only a run on the workstation settles that.'
+    Write-Host 'NOT COVERED HERE: that nuget.org and Microsoft answer and the projects restore - only a real run settles that.'
     return (Complete-SelfTest)
 }
 
