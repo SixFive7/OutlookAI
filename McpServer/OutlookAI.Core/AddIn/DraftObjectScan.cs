@@ -21,8 +21,8 @@ namespace OutlookAI.Core.AddIn
         public IReadOnlyList<DraftObject> Objects { get; }
 
         /// <summary>
-        /// How many drawings float beside the region's text without a position of their own in it, so that the text around them
-        /// cannot be told from their anchors. None did on 2026-12-28.
+        /// How many drawings float beside the region's text without a position of their own in it, so that the text
+        /// around them cannot be told from their anchors. Word LTSC 2024 gave every one a position.
         /// </summary>
         public int Unplaced { get; }
 
@@ -222,10 +222,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Goes over the drawings that float beside the text of <c>[start, end)</c>, each with the position of its anchor, and
-        /// returns how many there are. The document is asked for them: a range's own list, <c>ShapeRange</c>, is empty in the
-        /// document of a draft that is opened unseen, where <c>Shapes</c> has them all (Office LTSC 2024, 2026-12-29), and an
-        /// update that went by it lost them.
+        /// Goes over the drawings that float beside the text of <c>[start, end)</c>, each with the position of its
+        /// anchor, and returns how many there are. The document is asked for them, because a range's own list,
+        /// <c>ShapeRange</c>, is empty in a draft that is opened unseen, where <c>Shapes</c> has them all (Office LTSC
+        /// 2024).
         /// </summary>
         internal static int EachFloating(object document, int start, int end, Action<object, int>? look = null)
         {
@@ -363,8 +363,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The kind of a floating shape; a drawing where Word does not say. It says where the shape stands and how large it is in
-        /// a draft opened unseen, and refuses its type there (0x80004005, 2026-12-29).
+        /// The kind of a floating shape; a drawing where Word does not say. In a draft opened unseen it says where the
+        /// shape stands and how large it is, and refuses its type (0x80004005, Office LTSC 2024).
         /// </summary>
         private static DraftObjectKind KindOfFloating(object shape)
         {

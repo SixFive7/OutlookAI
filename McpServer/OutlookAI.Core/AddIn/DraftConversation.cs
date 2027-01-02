@@ -8,10 +8,10 @@ using System.Threading;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The one conversation with Claude about one open draft. The first message brings every picture and attachment, a later
-    /// one what is new, and when a conversation cannot go on, a new one gets everything again, without a question and
-    /// without an error for the person (the maintainer's answer of 2026-12-28). One request at a time, on a background
-    /// thread; <see cref="Dispose"/> may be called at any moment.
+    /// The one conversation with Claude about one open draft. The first message brings every picture and attachment, a
+    /// later one what is new, and when a conversation cannot go on, a new one gets everything again, without a question
+    /// and without an error for the person. One request at a time, on a background thread; <see cref="Dispose"/> may be
+    /// called at any moment.
     /// </summary>
     public sealed class DraftConversation : IDisposable
     {

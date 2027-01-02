@@ -16,8 +16,8 @@ namespace OutlookAI.Core.AddIn
     {
         /// <summary>
         /// The most base64 a conversation can hold, all its pictures and PDFs together: 24 MiB, about 18 MB of files.
-        /// Anthropic takes 128 MB, but Claude Code leaves out what goes over this, the oldest first, and tells nobody.
-        /// Measured on 2.1.358 with real requests to haiku on 2026-12-28: 25,107,762 characters arrived, 25,207,726 did not.
+        /// Anthropic takes 128 MB, but Claude Code leaves out what goes over this, the oldest first, and tells nobody
+        /// (2.1.358: 25,107,762 characters arrived, 25,207,726 did not).
         /// </summary>
         public const long MostMedia = 24L * 1024 * 1024;
 

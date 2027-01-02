@@ -30,8 +30,9 @@ namespace OutlookAI.Core.AddIn
         Equation,
 
         /// <summary>
-        /// A link, or another of Word's fields, that runs over more than one line, holds another field or shows nothing. Only
-        /// where an answer is compared with the draft line by line, which such a field is no part of a line for.
+        /// A link, or another of Word's fields, that runs over more than one line, holds another field or shows
+        /// nothing. It counts only where an answer is compared with the draft line by line, because it is no part of a
+        /// line.
         /// </summary>
         Link,
     }
@@ -65,8 +66,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A drawing, picture or text box that floats beside the text, anchored at <paramref name="anchor"/>. That position is
-        /// its own: it shows no character, and the drawing goes when it goes (measured 2026-12-28).
+        /// A drawing, picture or text box that floats beside the text, anchored at <paramref name="anchor"/>. That
+        /// position is its own: it shows no character, and the drawing goes when it goes.
         /// </summary>
         internal static DraftObject Beside(DraftObjectKind kind, int anchor, string size) =>
             new DraftObject(0, kind, anchor, anchor + 1, size, true, Nothing);
@@ -187,9 +188,9 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// The tokens that stand in a text for what the text cannot hold: <c>[[picture:3]]</c>, <c>[[object:1]]</c>,
-    /// <c>[[chart:2]]</c>, <c>[[drawing:4]]</c>, <c>[[equation:6]]</c>, <c>[[table:5]]</c>, <c>[[link:7]]</c>. A signature's
-    /// RTF names its pictures the same way (<see cref="SignatureRtf"/>, Q147). Anything between the number and the closing
-    /// brackets is a note for the reader and is ignored.
+    /// <c>[[chart:2]]</c>, <c>[[drawing:4]]</c>, <c>[[equation:6]]</c>, <c>[[table:5]]</c>, <c>[[link:7]]</c>. A
+    /// signature's RTF names its pictures the same way (<see cref="SignatureRtf"/>). Anything between the number and
+    /// the closing brackets is a note for the reader.
     /// </summary>
     public static class ObjectTokens
     {

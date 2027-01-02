@@ -10,14 +10,15 @@ using System.Xml;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// Reads the pictures, other objects and attachments of an open draft, on Outlook's own thread. All of it comes out of
-    /// Outlook in memory: nothing is written to disk, nothing goes over the clipboard, and nothing in the draft changes.
+    /// Reads the pictures, other objects and attachments of an open draft, on Outlook's own thread. All of it comes out
+    /// of Outlook in memory: nothing is written to disk, nothing goes over the clipboard, and nothing in the draft
+    /// changes.
     /// <para>
-    /// <b>What takes long is read once.</b> Word needs about a second for a photo of 5 MB, so a picture is not read again as
-    /// long as Word gives it the same two numbers: one it has for good, and one that is new after every change of its size,
-    /// its cut or its colours. For a picture that came with the HTML of a mail that second one is 0 until somebody changes it.
-    /// A chart keeps its number when its text changes, and an Office object has none, so everything but a picture is read for
-    /// every request, which takes 0.1 to 0.3 seconds each (measured on Office LTSC 2024, 2026-12-28 and 29).
+    /// <b>What takes long is read once.</b> Word needs about a second for a photo of 5 MB, so a picture is not read
+    /// again as long as Word gives it the same two numbers: one it has for good, and one that is new after every change
+    /// of its size, its cut or its colours. For a picture that came with the HTML of a mail that second one is 0 until
+    /// somebody changes it. A chart keeps its number when its text changes, and an Office object has none, so
+    /// everything but a picture is read for every request, which takes 0.1 to 0.3 seconds each (Office LTSC 2024).
     /// <see cref="ReadAhead"/> reads them one step at a time, so that Outlook can do its own work between two.
     /// </para>
     /// <para>
@@ -99,8 +100,8 @@ namespace OutlookAI.Core.AddIn
 
                 Held held = now[file.Key] = _held[file.Key];
 
-                // In a reply that was not saved yet, Outlook's white square for pictures it did not fetch is among the
-                // attachments as well, without what tells LookAt that it belongs to the text (measured 2026-12-29).
+                // In a reply that is not saved yet, Outlook's white square for pictures it did not fetch is among the
+                // attachments as well, without what tells LookAt that it belongs to the text.
                 if (held.Content != null && DraftFileReader.IsNotFetched(held.Content))
                     continue;
                 sources.Add(held.Content == null
@@ -345,9 +346,9 @@ namespace OutlookAI.Core.AddIn
                     Area = width * height,
                 };
 
-                // While Word fetches a linked picture it shows a grey sign in its place, and the picture then has the numbers
-                // that the sign had. Only the scale changes, because the sign has other sizes of its own (measured 2026-12-30),
-                // and one that floats does not tell its scale.
+                // While Word fetches a linked picture it shows a grey sign in its place, and the picture then has the
+                // numbers that the sign had. Only the scale changes, because the sign has other sizes of its own, and
+                // one that floats does not tell its scale.
                 bool linked = type == (floating ? LinkedFloating : LinkedInText);
                 if (linked)
                     thing.WhyMissing = WhyMissing(shape!);
@@ -473,10 +474,11 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Reads the pictures of one step as they are stored in the mail. Word leaves some pictures out when it is asked for
-        /// exactly them: a photo behind another in its paragraph, or the last one of a mail. It gives a photo with the character
-        /// behind it, and the last one with what stands before it; and that it leaves one out it says in 0.03 seconds (measured
-        /// 2026-12-29). So it is asked for a little more until they are there. One it never gives stays unread, and is drawn.
+        /// Reads the pictures of one step as they are stored in the mail. Word leaves some pictures out when it is
+        /// asked for exactly them: a photo behind another in its paragraph, or the last one of a mail. It gives a photo
+        /// with the character behind it, and the last one with what stands before it; and that it leaves one out it
+        /// says in 0.03 seconds (Office LTSC 2024). So it is asked for a little more until they are there. One it never
+        /// gives stays unread, and is drawn.
         /// </summary>
         private void ReadStored(object document, List<Thing> step, List<Thing> things)
         {
@@ -722,8 +724,8 @@ namespace OutlookAI.Core.AddIn
             if (Property(attachment, Hidden) is true || (Property(attachment, Flags) is int flags && (flags & inText) != 0))
                 return null;
 
-            // Until the mail is saved, Outlook says neither of the files that Word makes for what stands in the text. They
-            // have no size then, and a mark, which a file that a person attached does not have (measured 2026-12-29).
+            // Until the mail is saved, Outlook says neither of the files that Word makes for what stands in the text.
+            // They have no size then, and a mark, which a file that a person attached does not have.
             int size = (int)look.Size;
             if (size == 0 && Property(attachment, Mark) is string mark && mark.Length > 0)
                 return null;
@@ -779,8 +781,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Its bytes, straight from the mail: measured on 2026-12-28 for a file just attached, one in a saved draft and one
-        /// that came with a forward, 10 MB in 0.2 seconds.
+        /// Its bytes, straight from the mail, also of a file just attached, of one in a saved draft and of one that
+        /// came with a forward: 10 MB in 0.2 seconds (Office LTSC 2024).
         /// </summary>
         private void ReadFile(object item, File file)
         {

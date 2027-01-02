@@ -29,10 +29,9 @@ namespace OutlookAI.Core.AddIn
         internal const string OnTheWeb = "on the web, not fetched by Outlook";
 
         /// <summary>
-        /// The size and the SHA-256 of the white square that Outlook puts in a reply or a forward in the place of each picture
-        /// on the web that it did not fetch, called ~WRD0000.jpg (read on Office LTSC 2021 and 2024, 2026-12-29 and 30). Mail
-        /// archives hold a file of that name and size from 2011 on. Where another Office has another one, Claude gets a white
-        /// picture.
+        /// The size and the SHA-256 of the white square, ~WRD0000.jpg, that Outlook puts in a reply or a forward in the
+        /// place of each picture on the web that it did not fetch (the same in Office LTSC 2021 and 2024). Where
+        /// another Office has another one, Claude gets a white picture.
         /// </summary>
         private const int NotFetchedSize = 823;
 
@@ -252,15 +251,17 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The kind of file that an Office before 2007 wrote, with parts that have names. A saved mail is one, and so is what
-        /// Office makes of a file with a password.
+        /// An OLE compound file, which has parts with names: .doc, .xls and .ppt, a saved mail (.msg), and what Office
+        /// makes of a file with a password.
         /// </summary>
         private static bool IsCompound(byte[] start)
         {
             return Begins(start, 0, "\u00d0\u00cf\u0011\u00e0\u00a1\u00b1\u001a\u00e1") && start.Length >= 512;
         }
 
-        /// <summary>Whether it has a part of this name among the first of its list, the place of which stands in its header.</summary>
+        /// <summary>
+        /// Whether it has a part of this name among the first of its directory; the header says where that stands.
+        /// </summary>
         private static bool HoldsPart(ContentSource file, byte[] start, string part)
         {
             const int enough = 8192;
