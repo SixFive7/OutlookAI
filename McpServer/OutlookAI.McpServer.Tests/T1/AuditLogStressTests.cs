@@ -12,8 +12,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The audit log under many writing processes at once: the OutlookAI servers of all chats append to one file. Each run starts
-/// copies of <c>OutlookAI.AuditLogStress</c>, on .NET 11 and on .NET Framework 4.8, against one throwaway log. Lines are up
-/// to 64 KB, and <see cref="StressLines"/> works out again what every line must hold, byte for byte.
+/// copies of <c>OutlookAI.AuditLogStress</c> against one throwaway log. Lines are up to 64 KB, and <see cref="StressLines"/>
+/// works out again what every line must hold, byte for byte.
 /// <para>
 /// With the lock, every line is whole, each writer's lines are complete and in its own order, a line written without the lock
 /// says so, and the others are in time order, also with the lock held past its wait. With the lock off, every line is still
@@ -84,9 +84,9 @@ public sealed class AuditLogStressTests : IDisposable
     /// taken under the lock; and that most lines are such, which a lock that never worked could not show.
     /// </summary>
     [Fact]
-    public void EightWriterProcesses_OnBothRuntimes_WithTheLock_KeepEveryLineWhole_AndTheLockedLinesInTimeOrder()
+    public void EightWriterProcesses_WithTheLock_KeepEveryLineWhole_AndTheLockedLinesInTimeOrder()
     {
-        Writer[] writers = StartWriters("lockon", lockOn: true, net11: 6, net48: 2, lines: LinesPerWriter);
+        Writer[] writers = StartWriters("lockon", lockOn: true, count: 8, lines: LinesPerWriter);
         Stopwatch elapsed = Go(writers);
         WaitAll(writers);
         elapsed.Stop();
@@ -119,7 +119,7 @@ public sealed class AuditLogStressTests : IDisposable
     [Fact]
     public void WritersHeldOffPastTheLocksWait_AppendAnyway_MarkTheLine_AndCountIt()
     {
-        Writer[] writers = StartWriters("held", lockOn: true, net11: 2, net48: 1, lines: 10);
+        Writer[] writers = StartWriters("held", lockOn: true, count: 3, lines: 10);
         Stopwatch elapsed;
         using (AuditLog.AuditWriterLock held = AuditLog.AuditWriterLock.Acquire(LogPath))
         {
@@ -153,9 +153,11 @@ public sealed class AuditLogStressTests : IDisposable
     [Fact]
     public void EightWriterProcesses_WithTheLockDisabled_StillOverwriteNothing_AndInterleaveNothing()
     {
-        // Nothing orders these appends. That a line arrives whole, and none is lost, rests on FILE_APPEND_DATA alone: a byte
-        // of one line inside another would fail its checksum. The order is the lock's work, so it is only reported here.
-        Writer[] writers = StartWriters("lockoff", lockOn: false, net11: 6, net48: 2, lines: LinesPerWriter);
+        // The measurement Q117 asked for. Nothing orders these appends: the only thing between eight
+        // processes writing lines of up to 64 KB to one file is FILE_APPEND_DATA. Every line must still
+        // arrive whole - a byte of one line inside another would fail its checksum - and none may be
+        // lost. Order is NOT asserted (that is what the lock is for); how much of it was lost is reported.
+        Writer[] writers = StartWriters("lockoff", lockOn: false, count: 8, lines: LinesPerWriter);
         Stopwatch elapsed = Go(writers);
         WaitAll(writers);
         elapsed.Stop();
@@ -177,13 +179,14 @@ public sealed class AuditLogStressTests : IDisposable
         Process tear;
         using (EventWaitHandle torn = new(false, EventResetMode.ManualReset, readyName))
         {
-            tear = Launch(StressProgram.Net11, "tear", StressProgram.Quote(_dir), readyName);
+            tear = Launch("tear", StressProgram.Quote(_dir), readyName);
             Assert.True(torn.WaitOne(StartTimeout), "the tearing writer never reported its half line");
         }
 
-        // 2. Four ordinary writers, and one that appends until it is killed. All of them wait for the lock of the first.
-        Writer[] finite = StartWriters("killrun", lockOn: true, net11: 3, net48: 1, lines: 75);
-        Writer endless = StartWriter("endless", StressProgram.Net11, lockOn: true, lines: -1, finite[0].StartEvent);
+        // 2. Four ordinary writers and one that appends until it is killed - all of them now waiting on
+        //    the lock the tearing writer holds.
+        Writer[] finite = StartWriters("killrun", lockOn: true, count: 4, lines: 75);
+        Writer endless = StartWriter("endless", lockOn: true, lines: -1, finite[0].StartEvent);
         Writer[] all = finite.Concat(new[] { endless }).ToArray();
         WaitReady(all);
         Stopwatch elapsed = Go(all);
@@ -202,8 +205,8 @@ public sealed class AuditLogStressTests : IDisposable
         endless.Process.Kill();
         Assert.True(endless.Process.WaitForExit(30_000), "the endless writer did not die");
 
-        // 4. One more writer. Whatever the two dead ones left, its line has to start clean.
-        Writer after = StartWriter("after", StressProgram.Net48, lockOn: true, lines: 1, EventName("after"));
+        // 4. One more writer after both deaths: whatever they left, its line must start clean.
+        Writer after = StartWriter("after", lockOn: true, lines: 1, EventName("after"));
         WaitReady(new[] { after });
         Go(new[] { after });
         WaitAll(new[] { after });
@@ -236,64 +239,58 @@ public sealed class AuditLogStressTests : IDisposable
     }
 
     [Fact]
-    public void WriteThroughCost_IsMeasured_OnBothRuntimes()
+    public void WriteThroughCost_IsMeasured()
     {
-        // What FILE_FLAG_WRITE_THROUGH costs: the time of opening, appending and closing with and without it, and of the
-        // product's whole append, on each runtime.
-        foreach (string runtime in new[] { StressProgram.Net11, StressProgram.Net48 })
+        // FILE_FLAG_WRITE_THROUGH is on because of what it costs: this prints the open-append-close latency with and
+        // without it, and the product's whole append.
+        Process bench = Launch("bench", StressProgram.Quote(Path.Combine(_dir, "bench")), "150", "400");
+        List<string> output = new();
+        bench.OutputDataReceived += (_, e) =>
         {
-            string dir = Path.Combine(_dir, "bench-" + runtime);
-            Process bench = Launch(runtime, "bench", StressProgram.Quote(dir), "150", "400");
-            List<string> output = new();
-            bench.OutputDataReceived += (_, e) =>
+            if (e.Data != null)
             {
-                if (e.Data != null)
+                lock (output)
                 {
-                    lock (output)
-                    {
-                        output.Add(e.Data);
-                    }
+                    output.Add(e.Data);
                 }
-            };
-            bench.BeginOutputReadLine();
-            Assert.True(bench.WaitForExit((int)RunTimeout.TotalMilliseconds), "the benchmark did not finish");
-            bench.WaitForExit();
-            Assert.Equal(0, bench.ExitCode);
-            lock (output)
+            }
+        };
+        bench.BeginOutputReadLine();
+        Assert.True(bench.WaitForExit((int)RunTimeout.TotalMilliseconds), "the benchmark did not finish");
+        bench.WaitForExit();
+        Assert.Equal(0, bench.ExitCode);
+        lock (output)
+        {
+            Assert.Equal(3, output.Count(l => l.StartsWith("bench ", StringComparison.Ordinal)));
+            foreach (string line in output)
             {
-                Assert.Equal(3, output.Count(l => l.StartsWith("bench ", StringComparison.Ordinal)));
-                foreach (string line in output)
-                {
-                    _output.WriteLine(runtime + ": " + line);
-                }
+                _output.WriteLine(line);
             }
         }
     }
 
     // ================================================================== running writers
 
-    private Writer[] StartWriters(string prefix, bool lockOn, int net11, int net48, long lines)
+    private Writer[] StartWriters(string prefix, bool lockOn, int count, long lines)
     {
         string startEvent = EventName(prefix);
         List<Writer> writers = new();
-        for (int i = 0; i < net11 + net48; i++)
+        for (int i = 0; i < count; i++)
         {
-            string runtime = i < net11 ? StressProgram.Net11 : StressProgram.Net48;
-            string name = prefix + i.ToString("00", CultureInfo.InvariantCulture) + (runtime == StressProgram.Net48 ? "fx" : "core");
-            writers.Add(StartWriter(name, runtime, lockOn, lines, startEvent));
+            writers.Add(StartWriter(prefix + i.ToString("00", CultureInfo.InvariantCulture), lockOn, lines, startEvent));
         }
 
         WaitReady(writers);
         return writers.ToArray();
     }
 
-    private Writer StartWriter(string name, string runtime, bool lockOn, long lines, string startEvent)
+    private Writer StartWriter(string name, bool lockOn, long lines, string startEvent)
     {
         // The event has to be there before a writer opens it.
         EventWaitHandle start = new(false, EventResetMode.ManualReset, startEvent, out bool _);
-        Process process = Launch(runtime, "write", StressProgram.Quote(_dir), name, lines.ToString(CultureInfo.InvariantCulture),
+        Process process = Launch("write", StressProgram.Quote(_dir), name, lines.ToString(CultureInfo.InvariantCulture),
             Seed.ToString(CultureInfo.InvariantCulture), lockOn ? "on" : "off", startEvent);
-        Writer writer = new(name, runtime, lines, process, start, startEvent);
+        Writer writer = new(name, lines, process, start, startEvent);
         process.OutputDataReceived += (_, e) => writer.Receive(e.Data);
         process.BeginOutputReadLine();
         return writer;
@@ -327,9 +324,9 @@ public sealed class AuditLogStressTests : IDisposable
         }
     }
 
-    private Process Launch(string runtime, params string[] arguments)
+    private Process Launch(params string[] arguments)
     {
-        Process process = StressProgram.Start(runtime, arguments);
+        Process process = StressProgram.Start(StressProgram.Net11, arguments);
         _processes.Add(process);
         return process;
     }
@@ -545,9 +542,7 @@ public sealed class AuditLogStressTests : IDisposable
     {
         AuditLogScan scan = AuditLogReader.Read(LogPath, new AuditLogFilter(null, null, null, null), 1);
         long bytes = new FileInfo(LogPath).Length;
-        _output.WriteLine(run + ": " + writers.Length.ToString(CultureInfo.InvariantCulture) + " writer processes ("
-            + writers.Count(w => w.Runtime == StressProgram.Net11).ToString(CultureInfo.InvariantCulture) + " .NET 11, "
-            + writers.Count(w => w.Runtime == StressProgram.Net48).ToString(CultureInfo.InvariantCulture) + " .NET Framework 4.8), "
+        _output.WriteLine(run + ": " + writers.Length.ToString(CultureInfo.InvariantCulture) + " writer processes, "
             + scan.LinesScanned.ToString(CultureInfo.InvariantCulture) + " lines, "
             + bytes.ToString(CultureInfo.InvariantCulture) + " bytes, "
             + elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
@@ -561,7 +556,7 @@ public sealed class AuditLogStressTests : IDisposable
             + " writers=" + scan.Writers.ToString(CultureInfo.InvariantCulture));
         foreach (Writer writer in writers)
         {
-            _output.WriteLine("  " + writer.Runtime + " " + writer.Transcript());
+            _output.WriteLine("  " + writer.Transcript());
         }
     }
 
@@ -571,10 +566,9 @@ public sealed class AuditLogStressTests : IDisposable
     {
         private readonly List<string> _lines = new();
 
-        internal Writer(string name, string runtime, long lines, Process process, EventWaitHandle start, string startEvent)
+        internal Writer(string name, long lines, Process process, EventWaitHandle start, string startEvent)
         {
             Name = name;
-            Runtime = runtime;
             Lines = lines;
             Process = process;
             Start = start;
@@ -582,8 +576,6 @@ public sealed class AuditLogStressTests : IDisposable
         }
 
         internal string Name { get; }
-
-        internal string Runtime { get; }
 
         internal long Lines { get; }
 

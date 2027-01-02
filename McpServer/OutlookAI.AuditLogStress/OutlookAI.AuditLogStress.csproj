@@ -2,11 +2,9 @@
 
   <PropertyGroup>
     <!--
-      The audit log's multi-process stress writer (Q117, 2026-10-03). Test tooling, never shipped
-      and never published: T1/AuditLogStressTests starts copies of both builds at once against one
-      throwaway log under %TEMP%. Two target frameworks because the add-in is going to write this
-      same log from .NET Framework 4.8 - so the stress run proves the SAME writer code from both
-      runtimes appending to one file, under one lock, rather than only that it compiles for net48.
+      What the T1 tests need a process of its own for. Never shipped and never published. It is two programs, one for
+      each runtime: on .NET 11, the mail server's, Program.cs writes one audit log from many processes at once and makes
+      a signature as its first act; on .NET Framework 4.8, the add-in's, SettingsWindow.cs opens OutlookAI Settings.
     -->
     <OutputType>Exe</OutputType>
     <TargetFrameworks>net48;net11.0-windows</TargetFrameworks>
@@ -28,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Compile Remove="Program.cs;StressLines.cs" />
     <!--
       OutlookAI Settings, from the add-in's own files, for SettingsWindow.cs. The add-in itself cannot be built or loaded
       without Visual Studio and Outlook; its window needs neither.

@@ -35,10 +35,17 @@ namespace OutlookAI
 namespace OutlookAI.AuditLogStress
 {
     /// <summary>
-    /// Opens OutlookAI Settings as a click on its button does, from the add-in's own files, which this program's .NET Framework
-    /// build compiles, because the add-in itself loads only in an Outlook (<c>T1/SettingsWindowOpensTests</c>). One control that
-    /// is used before it is made keeps the whole window away. Meanwhile HKEY_CURRENT_USER is an empty key of this process's own,
-    /// so the window finds no installed OutlookAI and changes nothing on this PC.
+    /// This program's .NET Framework build. It opens OutlookAI Settings as a click on its button does, from the add-in's own
+    /// files, which it compiles: a control that is used before it is made keeps the whole window away, and the add-in
+    /// itself loads only in an Outlook (<c>T1/SettingsWindowOpensTests</c>). HKEY_CURRENT_USER is an empty key of this
+    /// process's own meanwhile, so the window finds no installed OutlookAI and changes nothing.
+    /// <code>
+    /// settings-window &lt;mailboxes left out&gt; [locked]
+    ///     opens it and says what it shows; locked: after Outlook settings that an earlier OutlookAI locked were unlocked, at
+    ///     the second of two starts.
+    /// settings-window lock
+    ///     locks them for the user who runs it, on the Exchange test machine alone (T2/LiveEarlierPolicyRemovalTests).
+    /// </code>
     /// </summary>
     internal static class SettingsWindow
     {
@@ -48,8 +55,32 @@ namespace OutlookAI.AuditLogStress
         private const int ThemeChanged = 0x031A;
         private static readonly IntPtr CurrentUser = new IntPtr(unchecked((int)0x80000001));
 
+        private static int Main(string[] args)
+        {
+            try
+            {
+                if (args.Length == 2 && args[0] == "settings-window" && args[1] == "lock")
+                {
+                    return LockOnTheExchangeMachine(Console.Out.WriteLine);
+                }
+
+                if ((args.Length == 2 || (args.Length == 3 && args[2] == "locked")) && args[0] == "settings-window")
+                {
+                    return Open(int.Parse(args[1], CultureInfo.InvariantCulture), args.Length == 3, Console.Out.WriteLine);
+                }
+
+                Console.Error.WriteLine("usage: settings-window <mailboxes left out> [locked] | settings-window lock");
+                return 2;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("failed: " + ex);
+                return 1;
+            }
+        }
+
         /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
-        internal static int Open(int leftOut, bool locked, Action<string> say)
+        private static int Open(int leftOut, bool locked, Action<string> say)
         {
             string name = @"Software\OutlookAI-SettingsWindow-" + Guid.NewGuid().ToString("N");
             using (RegistryKey own = Registry.CurrentUser.CreateSubKey(name))
@@ -92,10 +123,10 @@ namespace OutlookAI.AuditLogStress
         }
 
         /// <summary>
-        /// Puts the policy of an earlier OutlookAI on the Outlook settings of the person who runs this, for
-        /// <c>T2/LiveEarlierPolicyRemovalTests</c>, and only on the test machine where that test runs. It needs an administrator.
+        /// The policy of an earlier OutlookAI on the settings of the person who runs this, for <c>T2/LiveEarlierPolicyRemovalTests</c>
+        /// and on the test machine it runs on alone. Only an administrator can.
         /// </summary>
-        internal static int LockOnTheExchangeMachine(Action<string> say)
+        private static int LockOnTheExchangeMachine(Action<string> say)
         {
             if (!Environment.MachineName.StartsWith("OAI-EXCHANGE", StringComparison.OrdinalIgnoreCase))
             {

@@ -16,9 +16,10 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.AuditLogStress
 {
     /// <summary>
-    /// What a test cannot do in its own process; it is never shipped. <c>T1/AuditLogStressTests</c> starts the .NET 11 and the
-    /// .NET Framework 4.8 build side by side on one log, because many processes that append to one file are what the audit log
-    /// has to stand, and threads of one process cannot show that.
+    /// This program's .NET 11 build: what a test cannot do in its own process. It is never shipped.
+    /// <c>T1/AuditLogStressTests</c> starts copies of it side by side on one log, because many processes that append to one
+    /// file are what the audit log has to stand, and threads of one process cannot show that. The .NET Framework build is
+    /// <c>SettingsWindow</c>.
     /// <code>
     /// write &lt;dir&gt; &lt;writer&gt; &lt;lines | -1&gt; &lt;seed&gt; &lt;lock: on | off&gt; &lt;start event&gt;
     ///     waits for the start event, then appends that many lines (-1: until it is ended) through AuditLog.AppendTo, with the
@@ -31,11 +32,6 @@ namespace OutlookAI.AuditLogStress
     ///     makes a signature in the directory from that one body, as the first thing this process does: a new mail server does
     ///     so when manage_signature is its first call. In the tests' own process another test may have set up the code pages
     ///     already (T1/SignatureCodePageTests).
-    /// settings-window &lt;mailboxes left out&gt; [locked]
-    ///     the .NET Framework build only: opens OutlookAI Settings and says what it shows (<c>SettingsWindow</c>); locked: after
-    ///     Outlook settings that an earlier OutlookAI locked were unlocked, at the second of two starts.
-    /// settings-window lock
-    ///     locks them for the user who runs it, on the Exchange test machine alone (T2/LiveEarlierPolicyRemovalTests).
     /// </code>
     /// It takes no directory outside %TEMP%, so it cannot write in the real log or among the real signatures.
     /// </summary>
@@ -66,19 +62,7 @@ namespace OutlookAI.AuditLogStress
                     return Signature(args[1], args[2], args[3]);
                 }
 
-#if NETFRAMEWORK
-                if (args.Length == 2 && args[0] == "settings-window" && args[1] == "lock")
-                {
-                    return SettingsWindow.LockOnTheExchangeMachine(Say);
-                }
-
-                if ((args.Length == 2 || (args.Length == 3 && args[2] == "locked")) && args[0] == "settings-window")
-                {
-                    return SettingsWindow.Open(int.Parse(args[1], CultureInfo.InvariantCulture), args.Length == 3, Say);
-                }
-#endif
-
-                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes> | signature <dir> <text|html|rtf> <body> | settings-window <mailboxes left out> [locked] | settings-window lock");
+                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes> | signature <dir> <text|html|rtf> <body>");
                 return 2;
             }
             catch (Exception ex)

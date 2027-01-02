@@ -1835,8 +1835,8 @@ repair start without a question, and `result`, what a repair says it did. A line
 ts=2030-01-31T10:11:12.345Z op=new_draft key="value" ... pid="4242" run="0a1b2c3d" seq="17" crc="89abcdef"
 ```
 
-Three rules keep the file whole. `T1/AuditLogStressTests` proves them with eight processes at once on both runtimes,
-with the lock and without:
+Three rules keep the file whole. `T1/AuditLogStressTests` proves them with eight processes at once, with the lock and
+without:
 
 - **No line overwrites another** (`AuditLogFile`). The file is opened with `FILE_APPEND_DATA` and without
   `FILE_WRITE_DATA`, and a line goes out in one `WriteFile`, so Windows puts it at the end. .NET's `FileMode.Append`
