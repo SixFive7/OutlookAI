@@ -117,7 +117,7 @@ namespace OutlookAI.Core.AddIn
                     return false;
                 }
 
-                string text = ComposeDocument.ReadWholeText(document);
+                string text = WordRange.ReadWholeText(document);
                 int quote = UnmarkedQuote.FindHeader(text);
                 (int Start, int End)? found = Find(text, quote < 0 ? text.Length : quote, signatures);
                 if (found == null)
@@ -127,7 +127,7 @@ namespace OutlookAI.Core.AddIn
 
                 // Its end is the character before the next line's start, which holds for a line with a link's field in it too.
                 int next = found.Value.End + 1;
-                int end = (next < text.Length ? UnmarkedQuote.PositionOf(document, text, next) : ComposeDocument.GetDocumentEnd(document)) - 1;
+                int end = (next < text.Length ? UnmarkedQuote.PositionOf(document, text, next) : WordRange.GetDocumentEnd(document)) - 1;
                 range = doc.Range(UnmarkedQuote.PositionOf(document, text, found.Value.Start), end);
                 mark = bm.Add(ComposeDocument.SignatureBookmark, range);
                 return true;

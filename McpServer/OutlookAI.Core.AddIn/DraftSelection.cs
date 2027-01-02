@@ -177,7 +177,7 @@ namespace OutlookAI.Core.AddIn
 
                 range = ((dynamic)document).Range(start, end);
                 DraftSelection taken = new DraftSelection(
-                    range!, ComposeDocument.RangeText(document, start, end), text, numbered.Select(o => o.Number).ToList());
+                    range!, WordRange.RangeText(document, start, end), text, numbered.Select(o => o.Number).ToList());
                 range = null;
                 refusal = null;
                 return taken;
@@ -201,7 +201,7 @@ namespace OutlookAI.Core.AddIn
             {
                 int start = (int)((dynamic)_range).Start;
                 int end = (int)((dynamic)_range).End;
-                if (end <= start || ComposeDocument.RangeText(document, start, end) != _held)
+                if (end <= start || WordRange.RangeText(document, start, end) != _held)
                 {
                     return (false, "the selected text changed while the AI was at work");
                 }
@@ -219,7 +219,7 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 List<DraftObject> objects = look.Objects.Select((o, i) => o.WithNumber(_numbers[i])).ToList();
-                string TextOf(DraftObject o) => ComposeDocument.RangeText(document, o.Start, o.End);
+                string TextOf(DraftObject o) => WordRange.RangeText(document, o.Start, o.End);
                 HashSet<int> going = options.Choose(objects, TextOf, out string? refusal);
                 if (refusal != null)
                 {
@@ -256,7 +256,7 @@ namespace OutlookAI.Core.AddIn
             Func<DraftObject, string> textOf)
         {
             int draftEnd = ComposeDocument.FindDraftEnd(document);
-            int documentEnd = ComposeDocument.GetDocumentEnd(document);
+            int documentEnd = WordRange.GetDocumentEnd(document);
             List<string> removed = objects.Where(o => going.Contains(o.Number))
                 .Select(o => DraftWriteOptions.TokenOf(o, textOf, ObjectTokens.ShortNoteLimit)).ToList();
             List<DraftObject> staying = ComposeDocument.TakeOut(
@@ -267,7 +267,7 @@ namespace OutlookAI.Core.AddIn
             DraftWritePlan plan = DraftRewrite.Write(
                 document, start, left, draftEnd - (end - left), text, staying, endsInTable, freshLook: null, out bool unchanged);
 
-            int moved = ComposeDocument.GetDocumentEnd(document) - documentEnd;
+            int moved = WordRange.GetDocumentEnd(document) - documentEnd;
             if (ComposeDocument.FindDraftEnd(document) != draftEnd + moved)
             {
                 // Text put in right before a bookmark can end up inside it: the signature would have grown by the edit.
@@ -344,7 +344,7 @@ namespace OutlookAI.Core.AddIn
 
         private static bool IsBlank(object document, int position)
         {
-            string text = ComposeDocument.RangeText(document, position, position + 1);
+            string text = WordRange.RangeText(document, position, position + 1);
             return text.Length > 0 && text.All(c => c != '\a' && (char.IsWhiteSpace(c) || c == '\v'));
         }
 
@@ -366,7 +366,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         private static bool HoldsCellMark(object document, int start, int end) =>
-            ComposeDocument.RangeText(document, start, end).IndexOf('\a') >= 0;
+            WordRange.RangeText(document, start, end).IndexOf('\a') >= 0;
 
         /// <summary>
         /// The selection's objects under the numbers they have in the whole draft, which the AI reads as well. One that has

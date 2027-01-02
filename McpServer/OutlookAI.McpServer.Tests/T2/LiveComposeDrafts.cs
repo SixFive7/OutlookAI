@@ -743,7 +743,7 @@ internal static class Q149Editor
 
     /// <summary>
     /// The document's own Normal style, as text typed into the compose window gets it. It is found by Word's number for it
-    /// (<see cref="OutlookAI.Core.AddIn.ComposeDocument.WdStyleNormal"/>), because its name differs per language.
+    /// (<see cref="OutlookAI.Core.AddIn.WordRange.WdStyleNormal"/>), because its name differs per language.
     /// </summary>
     internal static WordStyleFacts ReadNormalStyle(object document)
     {
@@ -755,7 +755,7 @@ internal static class Q149Editor
         try
         {
             styles = doc.Styles;
-            style = styles.Item(OutlookAI.Core.AddIn.ComposeDocument.WdStyleNormal);
+            style = styles.Item(OutlookAI.Core.AddIn.WordRange.WdStyleNormal);
             font = style.Font;
             format = style.ParagraphFormat;
             return new WordStyleFacts(

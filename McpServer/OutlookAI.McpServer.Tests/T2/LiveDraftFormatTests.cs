@@ -178,7 +178,7 @@ public sealed class LiveDraftFormatTests
                     (bool inserted, string? error) = ComposeDocument.WriteDraftText(document, Between, layout, replaceToEndWhenNoBoundary: true);
                     Check(inserted, "the write goes through: " + (error ?? "no error"));
                     Say("after:  " + OpenDraftDocument.Whole(document));
-                    Check(ComposeDocument.ReadWholeText(document).Contains("Between\r", StringComparison.Ordinal), "what is written between the tables is in the text a person sees");
+                    Check(WordRange.ReadWholeText(document).Contains("Between\r", StringComparison.Ordinal), "what is written between the tables is in the text a person sees");
                     Reads(document, Between, "written as " + layout);
                 });
         }
@@ -199,7 +199,7 @@ public sealed class LiveDraftFormatTests
             document =>
             {
                 (_, int end) = OpenDraftDocument.Find(document, "CONFIDENTIAL");
-                int last = ComposeDocument.GetDocumentEnd(document) - 1;
+                int last = WordRange.GetDocumentEnd(document) - 1;
                 Say($"[{end},{last}) stands below the last line, and goes: " + Delete(document, end, last));
                 Say("the last line centred: " + On(document, end, end, range =>
                 {
@@ -223,7 +223,7 @@ public sealed class LiveDraftFormatTests
                 Check(OpenDraftDocument.Whole(document) == before, "one undo takes it back");
                 Check(LookOf(document, "CONFIDENTIAL").Contains("align 1 ", StringComparison.Ordinal), "with its look: " + LookOf(document, "CONFIDENTIAL"));
 
-                OpenDraftDocument.Select(document, 0, ComposeDocument.GetDocumentEnd(document));
+                OpenDraftDocument.Select(document, 0, WordRange.GetDocumentEnd(document));
                 using DraftSelection? selection = DraftSelection.Take(document, out string? refusal);
                 Check(selection != null, "everything selected is taken: " + refusal);
                 if (selection != null)
@@ -250,11 +250,11 @@ public sealed class LiveDraftFormatTests
             {
                 Say(OpenDraftDocument.Whole(document));
                 (_, int end) = OpenDraftDocument.Find(document, "Agreed.");
-                string below = ComposeDocument.RangeText(document, end, end + 12);
+                string below = WordRange.RangeText(document, end, end + 12);
                 int blank = below.Length - below.TrimStart('\r', '\u00A0').Length;
                 Say("below the text stands \"" + OpenDraftDocument.Escaped(below) + "\"; the empty paragraphs go: " + Delete(document, end, end + blank - 1));
                 string before = OpenDraftDocument.Whole(document);
-                Check(ComposeDocument.RangeText(document, end, end + 2) is ['\r', > ' '], "the quoted mail starts right below the text");
+                Check(WordRange.RangeText(document, end, end + 2) is ['\r', > ' '], "the quoted mail starts right below the text");
 
                 Answers(document, "Agreed.");
                 Check(OpenDraftDocument.Whole(document) == before, "an answer that repeats the draft changes nothing");
@@ -262,7 +262,7 @@ public sealed class LiveDraftFormatTests
                 {
                     Answers(document, answer);
                     (_, int now) = OpenDraftDocument.Find(document, answer.Split('\n', '-')[^1].Trim());
-                    Check(ComposeDocument.RangeText(document, now, now + 2) is ['\r', > ' '], "nothing comes between the text and the quoted mail");
+                    Check(WordRange.RangeText(document, now, now + 2) is ['\r', > ' '], "nothing comes between the text and the quoted mail");
                 }
 
                 Say(OpenDraftDocument.Whole(document));

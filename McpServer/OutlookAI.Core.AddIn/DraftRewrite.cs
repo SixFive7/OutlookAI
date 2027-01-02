@@ -28,7 +28,7 @@ namespace OutlookAI.Core.AddIn
             object document, int start, int end, int draftEnd, string answer, IReadOnlyList<DraftObject> objects, bool markAtEnd,
             Action<int, int>? freshLook, out bool unchanged)
         {
-            int before = ComposeDocument.GetDocumentEnd(document);
+            int before = WordRange.GetDocumentEnd(document);
             bool noParagraph = end == start && markAtEnd;
             Narrow(document, objects, ref start, ref end, out bool followedByAMark);
             DraftRegion? draft = DraftRegion.Read(document, start, end, objects);
@@ -48,7 +48,7 @@ namespace OutlookAI.Core.AddIn
 
             FormattedText now = draft != null ? FormattedText.Of(lines) : string.Join("\n", lines.Select(DraftMarkdown.WithoutFormat));
             DraftWritePlan plan = DraftWritePlan.Create(objects, start, end, now, '\r', string.Empty);
-            int room = ComposeDocument.MakeRoomForText(document, ref objects, plan, plan.LacksRoomAbove);
+            int room = WordRange.MakeRoomForText(document, ref objects, plan, plan.LacksRoomAbove);
             if (room > 0)
             {
                 // Everything from the table on has moved by the empty paragraph that is above it now.
@@ -64,9 +64,9 @@ namespace OutlookAI.Core.AddIn
             }
 
             // Back to front, so that a stretch not yet written keeps its place.
-            bool any = ComposeDocument.GetDocumentEnd(document) != before;
-            bool ownMarkBehind = end < Math.Min(draftEnd, ComposeDocument.GetDocumentEnd(document) - 1)
-                && ComposeDocument.IsParagraphMark(document, end);
+            bool any = WordRange.GetDocumentEnd(document) != before;
+            bool ownMarkBehind = end < Math.Min(draftEnd, WordRange.GetDocumentEnd(document) - 1)
+                && WordRange.IsParagraphMark(document, end);
             for (int i = plan.Gaps.Count - 1; i >= 0; i--)
             {
                 if (draft != null)
@@ -80,7 +80,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 else
                 {
-                    ComposeDocument.WriteGap(document, plan.Gaps[i]);
+                    WordRange.WriteGap(document, plan.Gaps[i]);
                     any = true;
                 }
             }
@@ -114,7 +114,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The lines as they stand, for a draft whose format cannot be read: what an answer repeats of it stays as typed.</summary>
         private static List<DraftLine> AsText(object document, int start, int end, IReadOnlyList<DraftObject> objects) =>
-            ComposeDocument.ReadWithTokens(document, start, end, objects).Split('\r', '\v', '\n')
+            DraftRegion.ReadWithTokens(document, start, end, objects).Split('\r', '\v', '\n')
                 .Select(l => new DraftLine(new[] { DraftRun.Plain(l) })).ToList();
 
         private static readonly char[] LineEnds = { '\r', '\v', '\n' };
@@ -168,7 +168,7 @@ namespace OutlookAI.Core.AddIn
         {
             int first = objects.Count > 0 ? objects[0].Start : end;
             int last = objects.Count > 0 ? objects[objects.Count - 1].End : start;
-            string head = ComposeDocument.RangeText(document, start, first);
+            string head = WordRange.RangeText(document, start, first);
             if (objects.Count == 0 && IsEmpty(head))
             {
                 // Nothing there but empty lines: the text goes on the first, and the others stay below it.
@@ -187,7 +187,7 @@ namespace OutlookAI.Core.AddIn
 
             // Text and positions need not run together, so what is left out is looked at where it stands.
             start = IsEmpty(document, start, start + empty) ? start + empty : start;
-            int emptyEnd = EmptyAtTheEnd(ComposeDocument.RangeText(document, Math.Max(last, start), end));
+            int emptyEnd = EmptyAtTheEnd(WordRange.RangeText(document, Math.Max(last, start), end));
             int narrowed = end - emptyEnd;
             bool cut = emptyEnd > 0 && narrowed >= Math.Max(last, start) && IsEmpty(document, narrowed, end);
             followedByAMark = cut;
@@ -195,7 +195,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         private static bool IsEmpty(object document, int start, int end) =>
-            ComposeDocument.RangeText(document, start, end) is string text && text.Length == end - start && IsEmpty(text);
+            WordRange.RangeText(document, start, end) is string text && text.Length == end - start && IsEmpty(text);
 
         /// <summary>One change of the document: what stands in <c>[Start, End)</c> becomes <c>Text</c>.</summary>
         private readonly struct Change
@@ -332,14 +332,14 @@ namespace OutlookAI.Core.AddIn
                 Pair();
                 List<Change> changes = Changes();
                 int written = Place();
-                int before = ComposeDocument.GetDocumentEnd(_document);
+                int before = WordRange.GetDocumentEnd(_document);
                 GiveTheLastItsLook();
                 foreach (Change change in Enumerable.Reverse(changes))
                 {
-                    ComposeDocument.PutText(_document, change.Start, change.End, change.Text);
+                    WordRange.PutText(_document, change.Start, change.End, change.Text);
                 }
 
-                if (ComposeDocument.GetDocumentEnd(_document) - before != written - _end)
+                if (WordRange.GetDocumentEnd(_document) - before != written - _end)
                 {
                     // Every place below is counted from what was put in.
                     throw new DraftWriteException("Outlook made something else of the new text than what it was given");
@@ -533,7 +533,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     // The mark behind it is not the draft's, so the one above goes instead.
                     changes.Add(new Change(above?.Start ?? _start, _end, string.Empty));
-                    _replacesTheLast = above is { IsSoftBreak: false } && _end == ComposeDocument.GetDocumentEnd(_document) - 1 ? above : null;
+                    _replacesTheLast = above is { IsSoftBreak: false } && _end == WordRange.GetDocumentEnd(_document) - 1 ? above : null;
                 }
             }
 
@@ -1035,7 +1035,7 @@ namespace OutlookAI.Core.AddIn
 
             private void MakeAParagraphMark(int position)
             {
-                if (position >= 0 && ComposeDocument.RangeText(_document, position, position + 1) == "\v")
+                if (position >= 0 && WordRange.RangeText(_document, position, position + 1) == "\v")
                 {
                     On(position, position + 1, range => range.Text = "\r");
                 }

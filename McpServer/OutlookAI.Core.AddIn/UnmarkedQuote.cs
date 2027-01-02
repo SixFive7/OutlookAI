@@ -116,7 +116,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             (int start, int end) = ComposeDocument.BookmarkSpan(bookmarks, ComposeDocument.SignatureBookmark);
-            if (start == 0 || QuoteSlotRules.IsBlankParagraphText(ComposeDocument.RangeText(document, 0, start)))
+            if (start == 0 || QuoteSlotRules.IsBlankParagraphText(WordRange.RangeText(document, 0, start)))
             {
                 return end;
             }
@@ -146,14 +146,14 @@ namespace OutlookAI.Core.AddIn
             object? paragraphs = null;
             try
             {
-                rest = doc.Range(from, ComposeDocument.GetDocumentEnd(document));
+                rest = doc.Range(from, WordRange.GetDocumentEnd(document));
                 paragraphs = ((dynamic)rest!).Paragraphs;
                 int count = (int)((dynamic)paragraphs!).Count;
                 for (int i = 1; i <= count; i++)
                 {
                     (int start, int end) = ParagraphSpan(paragraphs, i);
                     start = Math.Max(start, from);
-                    if (start < end && !QuoteSlotRules.IsBlankParagraphText(ComposeDocument.RangeText(document, start, end)))
+                    if (start < end && !QuoteSlotRules.IsBlankParagraphText(WordRange.RangeText(document, start, end)))
                     {
                         return (start, end);
                     }
@@ -187,7 +187,7 @@ namespace OutlookAI.Core.AddIn
 
         private static int HeaderIn(object document)
         {
-            string text = ComposeDocument.ReadWholeText(document);
+            string text = WordRange.ReadWholeText(document);
             int found = FindHeader(text);
             return found < 0 ? found : PositionOf(document, text, found);
         }
@@ -216,7 +216,7 @@ namespace OutlookAI.Core.AddIn
                     return false;
                 }
 
-                quote = doc.Range(start, ComposeDocument.GetDocumentEnd(document));
+                quote = doc.Range(start, WordRange.GetDocumentEnd(document));
                 mark = bm.Add(ComposeDocument.OriginalBookmark, quote);
                 return true;
             }
@@ -235,7 +235,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         internal static int PositionOf(object document, string text, int index)
         {
-            if (index >= text.Length || ComposeDocument.GetDocumentEnd(document) == text.Length)
+            if (index >= text.Length || WordRange.GetDocumentEnd(document) == text.Length)
             {
                 return index;
             }

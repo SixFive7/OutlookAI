@@ -63,7 +63,7 @@ namespace OutlookAI.Core.AddIn
                     string? html = StoredHtml(item);
                     return html != null && IsQuotedByAnotherProgram(StoredBody.OfHtml(html), ComObjects.TryGetString(() => MailTitle.Read(item)));
                 case DraftFormat.Plain:
-                    return UnmarkedQuote.HasQuotedLines(ComposeDocument.ReadWholeText(document));
+                    return UnmarkedQuote.HasQuotedLines(WordRange.ReadWholeText(document));
                 default:
                     return false;
             }

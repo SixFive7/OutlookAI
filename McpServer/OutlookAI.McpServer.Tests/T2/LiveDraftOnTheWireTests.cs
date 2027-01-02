@@ -725,13 +725,13 @@ public sealed class LiveDraftOnTheWireTests
 
                 document = ComposeSurface.ReadEditorDirectly((object)inspector, out string? error)
                     ?? throw new InvalidOperationException("wire: no editor (" + error + ")");
-                string wordBefore = ComposeDocument.ReadWholeText(document);
+                string wordBefore = WordRange.ReadWholeText(document);
                 (bool applied, string? signatureError) = ComposeDocument.ApplySignature(document, _wire!.Signature.FilePath);
                 Assert.True(applied, "wire: the signature did not go in: " + signatureError);
                 (bool written, string? writeError) = ComposeDocument.WriteDraftHtml(document, html!, replaceToEndWhenNoBoundary: true);
                 Assert.True(written, "wire: the text did not go in: " + writeError);
                 _ = ComposeDocument.EmbedLinkedPictures(document);
-                string wordAfter = ComposeDocument.ReadWholeText(document);
+                string wordAfter = WordRange.ReadWholeText(document);
                 inspector.Close(LiveComposeProbe.OlSave);
                 closed = true;
                 stored = ns.GetItemFromID(entryId, _storeId);
@@ -1257,7 +1257,7 @@ public sealed class LiveDraftOnTheWireTests
             {
                 (bool done, string? error) = write();
                 bool signedByOutlook = step == "a text" && what.Contains("default", StringComparison.Ordinal);
-                string whole = ComposeDocument.ReadWholeText(document);
+                string whole = WordRange.ReadWholeText(document);
                 string? wrong = done ? DraftsOnTheWire.NotOnceInOrder(whole, mine.Concat(_senders).ToArray()) : error;
                 string row = "PANE " + what + ", " + step + ": " + (wrong ?? "all of the quoted mail is there")
                     + (signedByOutlook ? "; Outlook's own signature is " + (whole.Contains(DraftsOnTheWire.SignatureWord, StringComparison.Ordinal) ? "there" : "not there") : string.Empty);

@@ -422,7 +422,7 @@ refused.
   paragraph another order when it saves them, and in the draft's window it does say that one is a picture. So the
   marker of one answer can have another number or word when the next call reads the draft.
 - **Between two tables that touch, Word has a hidden paragraph or none.** Text put there would be hidden with it, or
-  land in a cell: `ComposeDocument.PutText` shows it, and `MakeRoomForText` makes the paragraph.
+  land in a cell: `WordRange.PutText` shows it, and `MakeRoomForText` makes the paragraph.
 - **Such an object leaves in two ways only.** `remove_objects` names it, or it is a table that an earlier `body_html`
   of this server process put there and nobody has changed since (`TableContent`).
 - **Recipients are replaced**, list by list, or nobody could be taken out. The tools that make a draft add to the list

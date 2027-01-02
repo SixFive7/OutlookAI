@@ -153,7 +153,7 @@ namespace OutlookAI.Core.AddIn
             int start = Regions.Of(document).QuoteStart;
             foreach (Thing thing in Things(document).Where(thing => thing.Quoted && thing.Index > 0))
             {
-                string before = ComposeDocument.RangeText(document, start, thing.End);
+                string before = WordRange.RangeText(document, start, thing.End);
                 if (before.Length > 0 && before[before.Length - 1] == '/' && text.StartsWith(before, StringComparison.Ordinal))
                     names.Add(new KeyValuePair<int, string>(before.Length - 1, thing.Name));
             }
@@ -524,7 +524,7 @@ namespace OutlookAI.Core.AddIn
 
         private static int InlineShapesIn(object document, int from, int to)
         {
-            return AskWord(document, from, to, range => ComposeDocument.CountOf((object)((dynamic)range).InlineShapes));
+            return AskWord(document, from, to, range => WordRange.CountOf((object)((dynamic)range).InlineShapes));
         }
 
         /// <summary>From the start of the first to the end of the last paragraph of a part of the mail.</summary>

@@ -210,7 +210,7 @@ namespace OutlookAI.Core.AddIn
             int unplaced = 0;
             _ = EachFloating(document, start, end, (shape, at) =>
             {
-                if (ComposeDocument.RangeText(document, at, at + 1).Length > 0 || found.Any(o => o.Floats && o.Start == at))
+                if (WordRange.RangeText(document, at, at + 1).Length > 0 || found.Any(o => o.Floats && o.Start == at))
                 {
                     unplaced++;
                     return;

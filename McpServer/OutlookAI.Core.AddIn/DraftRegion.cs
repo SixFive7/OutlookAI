@@ -117,7 +117,7 @@ namespace OutlookAI.Core.AddIn
 
                 glyphs.Add(new Glyph
                 {
-                    Text = DraftWriteOptions.TokenOf(found, o => ComposeDocument.RangeText(document, o.Start, o.End), ObjectTokens.WholeNote),
+                    Text = DraftWriteOptions.TokenOf(found, o => WordRange.RangeText(document, o.Start, o.End), ObjectTokens.WholeNote),
                     Start = found.Start,
                     End = found.End,
                     IsObject = true,
@@ -283,12 +283,12 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Whether something that ends no line stands at <paramref name="position"/>.</summary>
         private static bool IsText(object document, int position) =>
-            position < ComposeDocument.GetDocumentEnd(document)
-                && ComposeDocument.RangeText(document, position, position + 1) is var text && (text.Length == 0 || !"\r\v\a".Contains(text[0]));
+            position < WordRange.GetDocumentEnd(document)
+                && WordRange.RangeText(document, position, position + 1) is var text && (text.Length == 0 || !"\r\v\a".Contains(text[0]));
 
         /// <summary>Whether a paragraph starts at <paramref name="position"/>.</summary>
         public static bool StartsAParagraph(object document, int position) =>
-            position == 0 || ComposeDocument.RangeText(document, position - 1, position) is { Length: > 0 } before
+            position == 0 || WordRange.RangeText(document, position - 1, position) is { Length: > 0 } before
                 && (before[before.Length - 1] == '\r' || before[before.Length - 1] == '\a');
 
         /// <summary>
@@ -302,7 +302,7 @@ namespace OutlookAI.Core.AddIn
                 return true;
             }
 
-            string text = TextWithCodes(document, start, end);
+            string text = WordRange.TextWithCodes(document, start, end);
             if (text.IndexOf(FieldStart) < 0)
             {
                 return AddCharacters(text, start, end, glyphs);
@@ -319,7 +319,7 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 if (from < at || to > end || !IsWordsOfALine(result, resultStart, to)
-                    || !AddCharacters(TextWithCodes(document, at, from), at, from, glyphs))
+                    || !AddCharacters(WordRange.TextWithCodes(document, at, from), at, from, glyphs))
                 {
                     return false;
                 }
@@ -337,7 +337,7 @@ namespace OutlookAI.Core.AddIn
                 at = to;
             }
 
-            return AddCharacters(TextWithCodes(document, at, end), at, end, glyphs);
+            return AddCharacters(WordRange.TextWithCodes(document, at, end), at, end, glyphs);
         }
 
         private const char FieldStart = '\u0013';
@@ -412,7 +412,7 @@ namespace OutlookAI.Core.AddIn
                         int resultEnd = (int)((dynamic)result).End;
                         found.Add((
                             (int)((dynamic)code!).Start - 1, (string?)((dynamic)code).Text ?? string.Empty,
-                            TextWithCodes(document, resultStart, resultEnd), resultStart, resultEnd + 1));
+                            WordRange.TextWithCodes(document, resultStart, resultEnd), resultStart, resultEnd + 1));
                     }
                     finally
                     {
@@ -429,29 +429,6 @@ namespace OutlookAI.Core.AddIn
             }
 
             return found.OrderBy(f => f.From).ToList();
-        }
-
-        /// <summary>
-        /// The text with what is hidden in it, one character for each position; of a field its code, and not what it shows.
-        /// </summary>
-        internal static string TextWithCodes(object document, int start, int end)
-        {
-            dynamic doc = document;
-            object? range = null;
-            object? retrieval = null;
-            try
-            {
-                range = doc.Range(start, end);
-                retrieval = ((dynamic)range!).TextRetrievalMode;
-                ((dynamic)retrieval!).IncludeFieldCodes = true;
-                ((dynamic)retrieval).IncludeHiddenText = true;
-                return (string?)((dynamic)range).Text ?? string.Empty;
-            }
-            finally
-            {
-                ComObjects.Release(retrieval);
-                ComObjects.Release(range);
-            }
         }
 
         /// <summary>Which positions are bold, or italic: Word answers for a stretch at a time, and a mixed one is halved.</summary>
@@ -492,6 +469,28 @@ namespace OutlookAI.Core.AddIn
             {
                 ComObjects.Release(range);
             }
+        }
+
+        /// <summary>The text of <c>[start, end)</c> with a token for each of <paramref name="objects"/>.</summary>
+        internal static string ReadWithTokens(object document, int start, int end, IReadOnlyList<DraftObject> objects)
+        {
+            StringBuilder text = new StringBuilder();
+            int at = start;
+            foreach (DraftObject found in objects)
+            {
+                text.Append(WordRange.RangeText(document, at, found.Start));
+                text.Append(DraftWriteOptions.TokenOf(found, o => WordRange.RangeText(document, o.Start, o.End), ObjectTokens.WholeNote));
+                if (found.Kind == DraftObjectKind.Table)
+                {
+                    // What follows a table is a paragraph of its own.
+                    text.Append('\r');
+                }
+
+                at = found.End;
+            }
+
+            // A table can run on past the end of the draft, into a signature in one of its cells.
+            return at < end ? text.Append(WordRange.RangeText(document, at, end)).ToString() : text.ToString();
         }
     }
 }

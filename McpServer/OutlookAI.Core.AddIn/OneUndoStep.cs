@@ -91,7 +91,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             // Read before anything is touched: a document that cannot be read is not written into either.
-            _ = ComposeDocument.ReadWholeText(document);
+            _ = WordRange.ReadWholeText(document);
             bool recording = StartRecord(document, name);
             bool marked = false;
             try

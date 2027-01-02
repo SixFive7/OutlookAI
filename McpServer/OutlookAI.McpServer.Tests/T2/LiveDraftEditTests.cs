@@ -197,7 +197,7 @@ public sealed class LiveDraftEditTests
                 (start, end) = OpenDraftDocument.Find(document, signature.BodyMarker);
                 OpenDraftDocument.Select(document, start, end);
                 Refused(document, "the signature", DraftSelection.OutsideTheDraft);
-                OpenDraftDocument.Select(document, 0, ComposeDocument.GetDocumentEnd(document));
+                OpenDraftDocument.Select(document, 0, WordRange.GetDocumentEnd(document));
                 Replace(document, null, "All\n[[picture:1]]\nof it");
                 Say("everything selected: " + OpenDraftDocument.Whole(document));
                 Check(OpenDraftDocument.Whole(document).Contains(signature.BodyMarker, StringComparison.Ordinal), "the signature stays");

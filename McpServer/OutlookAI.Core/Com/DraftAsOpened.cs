@@ -80,7 +80,7 @@ namespace OutlookAI.Core.Com
                 ComObjects.Release(bookmarks);
             }
 
-            int end = ComposeDocument.GetDocumentEnd(document);
+            int end = WordRange.GetDocumentEnd(document);
             int quoteStart = quote?.Start ?? end;
             int textEnd = signature?.Start ?? quoteStart;
             string text = TextOf(document, 0, textEnd);
