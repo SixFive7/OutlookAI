@@ -25,8 +25,9 @@ public static partial class ComCorpusMailbox
     /// <param name="AlreadyGone">Manifest entries whose item no longer exists.</param>
     /// <param name="Failed">Deletes that threw.</param>
     /// <param name="FoldersMoved">Builder-created folders it deleted, which in a data file moves them to Deleted Items.</param>
+    /// <param name="FoldersKept">Builder-created folders it left, each with the reason.</param>
     /// <param name="RemainingInStore">Corpus items a final read-only scan still found.</param>
-    /// <param name="Unread">The folders that final scan could not read, each with the reason.</param>
+    /// <param name="Unread">What that final scan could not read, each with the reason.</param>
     public sealed record TeardownOutcome(
         int Considered,
         int Deleted,
@@ -34,8 +35,13 @@ public static partial class ComCorpusMailbox
         int AlreadyGone,
         int Failed,
         int FoldersMoved,
+        IReadOnlyList<string> FoldersKept,
         int RemainingInStore,
-        IReadOnlyList<string> Unread);
+        IReadOnlyList<string> Unread)
+    {
+        /// <summary>Whether the corpus is gone, as far as a scan that read everything can say.</summary>
+        public bool Clean => RemainingInStore == 0 && Failed == 0 && FoldersKept.Count == 0 && Unread.Count == 0;
+    }
 
     /// <summary>
     /// Whether one scanned row is a throwaway probe item: its subject parsed to
@@ -137,9 +143,13 @@ public static partial class ComCorpusMailbox
     /// <summary>What the cross-store residue sweep found in one store that is not the target.</summary>
     /// <param name="Store">The store's display name.</param>
     /// <param name="Found">Probe items of this corpus it found there.</param>
-    /// <param name="Deleted">How many of them it deleted, by the two-key rule.</param>
-    /// <param name="Unread">What it could not read there, each with the reason.</param>
-    public sealed record ResidueSweep(string Store, int Found, int Deleted, IReadOnlyList<string> Unread);
+    /// <param name="Left">How many were there when it looked once more, after its deletes.</param>
+    /// <param name="Unread">What that last look could not read there, each with the reason.</param>
+    public sealed record ResidueSweep(string Store, int Found, int Left, IReadOnlyList<string> Unread)
+    {
+        /// <summary>Whether no probe item is left there, as far as a look that read everything can say.</summary>
+        public bool Clean => Left == 0 && Unread.Count == 0;
+    }
 
     /// <summary>
     /// Removes this corpus's probe items from every store of the profile except the target. Returns one line
@@ -201,67 +211,68 @@ public static partial class ComCorpusMailbox
                         continue;
                     }
 
-                    int found = 0;
-                    int deleted = 0;
-                    var unread = new SortedSet<string>(StringComparer.Ordinal);
-                    for (int pass = 0; pass < ProbeResiduePasses; pass++)
+                    ResidueSweep swept = SweepProbeResidue((object)ns!, (object)other!, name, otherId, corpusId, checkpoint);
+                    if (swept.Found > 0 || !swept.Clean)
                     {
-                        var rows = new List<ScanRow>();
-                        foreach (int folderId in CrossStoreResidueFolderIds)
-                        {
-                            dynamic? folder = null;
-                            try
-                            {
-                                folder = ResolveVisibleDefaultFolder(
-                                    (object)other!, folderId, out OutlookComSession.DefaultFolderResolution resolution, out _);
-                                if (folder != null)
-                                {
-                                    CollectCorpusItems(folder!, folderId, corpusId, rows, unread, checkpoint);
-                                }
-                                else if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
-                                {
-                                    unread.Add(UnreadFolder(folderId, NoSuchAnswer));
-                                }
-                            }
-                            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                            {
-                                unread.Add(UnreadFolder(folderId, ToolFailure.Describe(ex)));
-                            }
-                            finally
-                            {
-                                Release(folder);
-                            }
-                        }
-
-                        IReadOnlyList<ScanRow> residue = SelectProbeResidue(rows);
-                        if (residue.Count == 0)
-                        {
-                            break;
-                        }
-
-                        if (pass == 0)
-                        {
-                            found = residue.Count;
-                        }
-
-                        HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(residue.Select(r => r.EntryId));
-                        foreach (ScanRow row in checkpoint.Steps(residue, "residue sweep delete"))
-                        {
-                            if (DeleteOne(ns!, otherId, row.EntryId, allowlist, corpusId) == DeleteVerdict.Deleted && pass == 0)
-                            {
-                                deleted++;
-                            }
-                        }
-                    }
-
-                    if (found > 0 || unread.Count > 0)
-                    {
-                        results.Add(new ResidueSweep(name, found, deleted, unread.ToArray()));
+                        results.Add(swept);
                     }
                 }
 
                 return (IReadOnlyList<ResidueSweep>)results;
             });
+    }
+
+    /// <summary>
+    /// The sweep of one store: as many passes of look and delete as a soft delete takes, and then one look more, which is the
+    /// one that counts.
+    /// </summary>
+    public static ResidueSweep SweepProbeResidue(
+        object ns, object store, string name, string storeId, string corpusId, ComStaCheckpoint checkpoint)
+    {
+        int found = 0;
+        for (int pass = 0; ; pass++)
+        {
+            var rows = new List<ScanRow>();
+            var unread = new List<string>();
+            foreach (int folderId in CrossStoreResidueFolderIds)
+            {
+                dynamic? folder = null;
+                try
+                {
+                    folder = ResolveVisibleDefaultFolder(
+                        store, folderId, out OutlookComSession.DefaultFolderResolution resolution, out _);
+                    if (folder != null)
+                    {
+                        CollectCorpusItems(folder!, folderId, corpusId, rows, unread, checkpoint);
+                    }
+                    else if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
+                    {
+                        unread.Add(UnreadFolder(folderId, NoSuchAnswer));
+                    }
+                }
+                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                {
+                    unread.Add(UnreadFolder(folderId, ToolFailure.Describe(ex)));
+                }
+                finally
+                {
+                    Release(folder);
+                }
+            }
+
+            IReadOnlyList<ScanRow> residue = SelectProbeResidue(rows);
+            found = Math.Max(found, residue.Count);
+            if (residue.Count == 0 || pass == ProbeResiduePasses || checkpoint.Stopping)
+            {
+                return new ResidueSweep(name, found, residue.Count, unread);
+            }
+
+            HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(residue.Select(r => r.EntryId));
+            foreach (ScanRow row in checkpoint.Steps(residue, "residue sweep delete"))
+            {
+                DeleteOne(ns, storeId, row.EntryId, allowlist, corpusId);
+            }
+        }
     }
 
     /// <summary>
@@ -294,23 +305,26 @@ public static partial class ComCorpusMailbox
                 int refused = 0;
                 int gone = 0;
                 int failed = 0;
-                int foldersMoved = 0;
                 string storeId = (string)store.StoreID;
 
-                // Phase 1: the ids in the manifest. Each id is addressed on its own, so stopping between two
-                // deletes leaves the rest where the manifest says they are.
-                foreach (string entryId in checkpoint.Steps(manifestIds, "teardown delete"))
+                // Each id is addressed on its own, so stopping between two deletes leaves the rest where it was.
+                void DeleteAll(ISet<string> ids)
                 {
-                    considered++;
-                    DeleteVerdict verdict = DeleteOne(ns!, storeId, entryId, manifestIds, corpusId);
-                    switch (verdict)
+                    foreach (string entryId in checkpoint.Steps(ids, "teardown delete"))
                     {
-                        case DeleteVerdict.Deleted: deleted++; break;
-                        case DeleteVerdict.Refused: refused++; break;
-                        case DeleteVerdict.Gone: gone++; break;
-                        default: failed++; break;
+                        considered++;
+                        switch (DeleteOne((object)ns!, storeId, entryId, ids, corpusId))
+                        {
+                            case DeleteVerdict.Deleted: deleted++; break;
+                            case DeleteVerdict.Refused: refused++; break;
+                            case DeleteVerdict.Gone: gone++; break;
+                            default: failed++; break;
+                        }
                     }
                 }
+
+                // Phase 1: the ids in the manifest.
+                DeleteAll(manifestIds);
 
                 // Phase 2: what those deletes turned into, and items whose manifest line was lost.
                 for (int pass = 0; pass < TeardownMaxPasses; pass++)
@@ -326,26 +340,15 @@ public static partial class ComCorpusMailbox
                         break;
                     }
 
-                    HashSet<string> passIds = CorpusSafety.BuildEntryIdAllowlist(found.Select(r => r.EntryId));
-                    foreach (string entryId in checkpoint.Steps(passIds, "teardown delete"))
-                    {
-                        considered++;
-                        DeleteVerdict verdict = DeleteOne(ns!, storeId, entryId, passIds, corpusId);
-                        switch (verdict)
-                        {
-                            case DeleteVerdict.Deleted: deleted++; break;
-                            case DeleteVerdict.Refused: refused++; break;
-                            case DeleteVerdict.Gone: gone++; break;
-                            default: failed++; break;
-                        }
-                    }
+                    DeleteAll(CorpusSafety.BuildEntryIdAllowlist(found.Select(r => r.EntryId)));
                 }
 
-                foldersMoved = RemoveCreatedFolders(ns!, storeId, manifest, checkpoint);
+                var kept = new List<string>();
+                int foldersMoved = RemoveCreatedFolders((object)ns!, storeId, manifest, checkpoint, kept);
                 ScanResult left = ScanStore(store!, manifest, corpusId, checkpoint, population);
 
                 return new TeardownOutcome(
-                    considered, deleted, refused, gone, failed, foldersMoved, left.Items.Count, left.Unread);
+                    considered, deleted, refused, gone, failed, foldersMoved, kept, left.Items.Count, left.Unread);
             });
     }
 
@@ -357,8 +360,9 @@ public static partial class ComCorpusMailbox
         Failed,
     }
 
-    private static DeleteVerdict DeleteOne(dynamic ns, string storeId, string entryId, ISet<string> allowlist, string corpusId)
+    private static DeleteVerdict DeleteOne(object session, string storeId, string entryId, ISet<string> allowlist, string corpusId)
     {
+        dynamic ns = session;
         dynamic? item = null;
         try
         {
@@ -366,7 +370,7 @@ public static partial class ComCorpusMailbox
             {
                 item = ns.GetItemFromID(entryId, storeId);
             }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            catch (Exception ex) when (SaysItIsGone(ex))
             {
                 return DeleteVerdict.Gone;
             }
@@ -394,13 +398,16 @@ public static partial class ComCorpusMailbox
 
     /// <summary>
     /// Removes the folders the builder created, and only when both keys agree: the folder's EntryID is one the
-    /// manifest records creating, and its name contains <see cref="CorpusManifest.CreatedFolderPrefix"/>.
+    /// manifest records creating, and its name contains <see cref="CorpusManifest.CreatedFolderPrefix"/>. One that still
+    /// holds an item or a folder stays, because a delete takes those with it, and is added to <paramref name="kept"/>. The
+    /// last one made goes first, so that a folder's own subfolders are gone before it is looked at.
     /// </summary>
-    private static int RemoveCreatedFolders(
-        dynamic ns, string storeId, CorpusManifest manifest, ComStaCheckpoint checkpoint)
+    public static int RemoveCreatedFolders(
+        object session, string storeId, CorpusManifest manifest, ComStaCheckpoint checkpoint, ICollection<string> kept)
     {
+        dynamic ns = session;
         int moved = 0;
-        foreach (CorpusManifestFolder record in checkpoint.Steps(manifest.Folders, "remove created folder"))
+        foreach (CorpusManifestFolder record in checkpoint.Steps(manifest.Folders.Reverse().ToList(), "remove created folder"))
         {
             dynamic? folder = null;
             try
@@ -409,12 +416,16 @@ public static partial class ComCorpusMailbox
                 string name = (string)folder!.Name;
                 if (!name.Contains(CorpusManifest.CreatedFolderPrefix, StringComparison.Ordinal))
                 {
+                    kept.Add("'" + record.Name + "' - it has another name now");
                     continue;
                 }
 
-                if ((int)folder.Items.Count != 0)
+                int items = (int)folder.Items.Count;
+                int folders = (int)folder.Folders.Count;
+                if (items + folders != 0)
                 {
-                    continue; // still holds something - leave it and let the count report it
+                    kept.Add(string.Create(CultureInfo.InvariantCulture, $"'{record.Name}' - it holds {items} item(s) and {folders} folder(s)"));
+                    continue;
                 }
 
                 folder.Delete();
@@ -422,7 +433,10 @@ public static partial class ComCorpusMailbox
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
-                // Already gone, or Outlook refused the delete. Either way it is not counted.
+                if (!SaysItIsGone(ex))
+                {
+                    kept.Add("'" + record.Name + "' - " + ToolFailure.Describe(ex));
+                }
             }
             finally
             {

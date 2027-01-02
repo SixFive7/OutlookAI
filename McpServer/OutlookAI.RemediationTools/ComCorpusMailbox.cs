@@ -230,15 +230,46 @@ public static partial class ComCorpusMailbox
     }
 
     /// <summary>
-    /// The store with this display name, or null.
+    /// The store with this display name, or null. Every operation looks it up again, so the name has to mean one store each
+    /// time: a store that will not open or say its name, or a second one of this name, ends the run. Otherwise the store that
+    /// was judged and the one that is written could be two.
     /// <para>
     /// It takes no <see cref="ComStaCheckpoint"/>, unlike the loops in this class. A profile holds a handful of
     /// stores, so the walk is short, and a cancelled one would have to return null, which callers report as
     /// "Store not found" - a false cause for a run that timed out.
     /// </para>
     /// </summary>
-    private static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
-        OutlookAutomation.FindStore((object)stores, storeDisplayName);
+    public static object? FindStore(object stores, string storeDisplayName)
+    {
+        object? found = null;
+        try
+        {
+            foreach (StoreSlot slot in StoreWalker.Walk(stores))
+            {
+                string name = (slot.Opened ? TryRead<string>(() => (string)((dynamic)slot.Store!).DisplayName) : null)
+                    ?? throw new InvalidOperationException("Store " + slot.Position + " of the profile would not open or say its name ("
+                        + (slot.OpenFailure ?? "no name") + "), so nothing says which store '" + storeDisplayName + "' is.");
+                if (!string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (found != null)
+                {
+                    throw new InvalidOperationException("Two stores of the profile are called '" + storeDisplayName + "', so the name does not say which one.");
+                }
+
+                found = slot.Take();
+            }
+
+            return found;
+        }
+        catch
+        {
+            Release(found);
+            throw;
+        }
+    }
 
     private static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
 
@@ -286,7 +317,7 @@ public static partial class ComCorpusMailbox
     {
         return WithOutlook(operation, workSilence, (ns, stores, checkpoint) =>
         {
-            object? store = FindStore(stores, storeDisplayName);
+            object? store = FindStore((object)stores, storeDisplayName);
             try
             {
                 if (store == null && notFound != null)

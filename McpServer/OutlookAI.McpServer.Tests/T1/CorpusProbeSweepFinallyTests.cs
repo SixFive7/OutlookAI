@@ -1,54 +1,75 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Text.RegularExpressions;
 using OutlookAI.RemediationTools;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// After its probes the corpus tool looks in the other stores of the profile for items that a probe left there, also
-/// when a probe throws. A probe that failed is the one that leaves something behind, so the look may not be skipped
-/// then.
-/// <para>
-/// Where that look stands is read from the source, because the probes need a real Outlook. What it says is tested on
-/// made-up results.
-/// </para>
+/// After its probes the corpus tool looks in the other stores of the profile for items that a probe left there, also when a
+/// probe throws: that is the one that leaves something behind. Only while a probe may still be at work it does not look, for a
+/// second session beside it could delete what the first one writes.
 /// </summary>
 public sealed class CorpusProbeSweepFinallyTests
 {
-    private const string AfterCall = "SweepOtherStores(options, planOptions.CorpusId, output, \"after the probes\");";
-    private const string BeforeCall = "SweepOtherStores(options, planOptions.CorpusId, output, \"before the probes\");";
+    private readonly List<string> _done = new();
+    private readonly StringWriter _output = new();
+
+    private bool Run(Func<bool> probes, bool cleanBefore = true, bool cleanAfter = true) => CorpusCommands.BetweenSweeps(
+        when =>
+        {
+            _done.Add("sweep " + when);
+            return when == "before the probes" ? cleanBefore : cleanAfter;
+        },
+        () =>
+        {
+            _done.Add("probes");
+            return probes();
+        },
+        _output);
+
+    private static readonly string[] Whole = { "sweep before the probes", "probes", "sweep after the probes" };
 
     [Fact]
-    public void EverySweepAfterTheProbes_IsTheFirstStatementOfAFinally()
+    public void TheProbesPass_OnlyWhenTheLastSweepFoundNothingLeftToo()
     {
-        string source = Source();
-        List<int> sites = Sites(source, AfterCall);
+        Assert.True(Run(() => true));
+        Assert.Equal(Whole, _done);
 
-        // probe and build: a third site is a new verb, and it needs the same guarantee.
-        Assert.Equal(2, sites.Count);
-        foreach (int site in sites)
-        {
-            Assert.True(
-                OpensAFinally(source, site),
-                "a sweep 'after the probes' is not the first statement of a finally block, so a probe that "
-                + "throws skips it (line " + LineOf(source, site) + " of CorpusCommands)");
-        }
+        // What lay there before the probes is what the sweep is for.
+        Assert.True(Run(() => true, cleanBefore: false));
+        Assert.False(Run(() => true, cleanAfter: false));
     }
 
     [Fact]
-    public void TheSweepsBeforeTheProbes_AreNotInAFinally_TheControl()
+    public void ProbesThatAreRefused_AreSweptAfterAllTheSame()
     {
-        // The control: this look comes before the probes and outside any try. If the reader took it for the first
-        // statement of a finally, the test above would prove nothing.
-        string source = Source();
-        List<int> sites = Sites(source, BeforeCall);
-        Assert.Equal(2, sites.Count);
-        foreach (int site in sites)
-        {
-            Assert.False(OpensAFinally(source, site), "line " + LineOf(source, site));
-        }
+        Assert.False(Run(() => false));
+        Assert.Equal(Whole, _done);
+    }
+
+    [Fact]
+    public void AProbeThatThrows_IsSweptAfter_AndItsReasonIsSaid()
+    {
+        InvalidTimeZoneException failure = new("the store said no");
+
+        Assert.Same(failure, Assert.Throws<InvalidTimeZoneException>(() => Run(() => throw failure)));
+
+        Assert.Equal(Whole, _done);
+        Assert.Contains("the store said no", _output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AProbeThatWasGivenUp_IsSweptAfter_OnlyWhenItStopped(bool acknowledged)
+    {
+        ComStaTimeoutException timeout = new("no sign of life", acknowledged, ComStaPhase.Working, "a probe", null);
+
+        Assert.Same(timeout, Assert.Throws<ComStaTimeoutException>(() => Run(() => throw timeout)));
+
+        Assert.Equal(acknowledged ? Whole : Whole[..2], _done);
+        Assert.Equal(acknowledged ? 0 : 1, SourceText.Count(_output.ToString(), "NOT swept after the probes"));
     }
 
     [Fact]
@@ -73,43 +94,10 @@ public sealed class CorpusProbeSweepFinallyTests
         IReadOnlyList<string> lines = Lines(
             new ComCorpusMailbox.ResidueSweep("archive", 2, 1, new[] { "Deleted Items - COMException: busy" }));
         Assert.Equal(2, lines.Count);
-        Assert.Contains("2 probe item(s) of 'vm1' found in 'archive', which is NOT the target; 1 deleted", lines[0], StringComparison.Ordinal);
+        Assert.Contains("2 probe item(s) of 'vm1' found in 'archive', which is NOT the target; 1 still there", lines[0], StringComparison.Ordinal);
         Assert.Contains("NOT READ", lines[1], StringComparison.Ordinal);
     }
 
     private static IReadOnlyList<string> Lines(params ComCorpusMailbox.ResidueSweep[] swept)
         => CorpusCommands.OtherStoreSweepLines(swept, "vm1", "teardown");
-
-    /// <summary>
-    /// True when the only text between the nearest preceding <c>finally</c> keyword and the call is
-    /// the block's opening brace and whitespace.
-    /// </summary>
-    private static bool OpensAFinally(string source, int site)
-    {
-        int keyword = source.LastIndexOf("finally", site, StringComparison.Ordinal);
-        if (keyword < 0)
-        {
-            return false;
-        }
-
-        string between = source.Substring(keyword + "finally".Length, site - keyword - "finally".Length);
-        return Regex.IsMatch(between, @"^\s*\{\s*$");
-    }
-
-    private static List<int> Sites(string source, string call)
-    {
-        var sites = new List<int>();
-        for (int at = source.IndexOf(call, StringComparison.Ordinal); at >= 0;
-             at = source.IndexOf(call, at + call.Length, StringComparison.Ordinal))
-        {
-            sites.Add(at);
-        }
-
-        return sites;
-    }
-
-    private static int LineOf(string source, int index) => source.AsSpan(0, index).Count('\n') + 1;
-
-    private static string Source()
-        => SourceText.OfType("McpServer/OutlookAI.RemediationTools/CorpusCommands");
 }

@@ -61,7 +61,7 @@ public static partial class ComCorpusMailbox
                     // own finally; stopping inside one would leave an item no manifest records.
                     foreach (CorpusPlacementMethod method in checkpoint.Steps(CorpusPlacement.LadderFor(isDefault), "placement rung"))
                     {
-                        if (CorpusPlacement.CreatesInDrafts(method) && drafts == null)
+                        if (CorpusPlacement.GoesThroughDrafts(method) && drafts == null)
                         {
                             probes.Add(new CorpusPlacementProbe(
                                 method, targetName, false, false, false, null,
@@ -105,7 +105,7 @@ public static partial class ComCorpusMailbox
         string deleteFrom = storeId;
         try
         {
-            dynamic source = CorpusPlacement.CreatesInDrafts(method) ? drafts! : target;
+            dynamic source = CorpusPlacement.GoesThroughDrafts(method) ? drafts! : target;
             items = source.Items;
 
             // CommitNewItem hands out the item's id as soon as the item is saved, and it is read again after
@@ -129,7 +129,7 @@ public static partial class ComCorpusMailbox
 
             ApplyMessageFlags(mail!, isRead: true, clearUnsent: CorpusPlacement.WritesSentFlag(method));
 
-            if (CorpusPlacement.RequiresMove(method))
+            if (CorpusPlacement.GoesThroughDrafts(method))
             {
                 // A move issues a new EntryID: everything after this point, the delete in the finally included,
                 // has to use the moved item's id.
@@ -261,13 +261,13 @@ public static partial class ComCorpusMailbox
                     deleteFrom = storeId;
                     target = ResolveTargetFolder((object)store, 6, create: true, out _, out _)
                         ?? throw new InvalidOperationException("The store cannot say whether it has an Inbox; nothing to probe in.");
-                    drafts = CorpusPlacement.CreatesInDrafts(placement)
+                    drafts = CorpusPlacement.GoesThroughDrafts(placement)
                         ? ResolveVisibleDefaultFolder((object)store, DraftsFolderId, out _, out _)
                             ?? throw new InvalidOperationException("The placement rung creates in Drafts and the store has no visible Drafts folder.")
                         : null;
                     PurgeProbeResidue(store!, ns!, storeId, corpusId, checkpoint);
 
-                    items = (CorpusPlacement.CreatesInDrafts(placement) ? drafts : target)!.Items;
+                    items = (CorpusPlacement.GoesThroughDrafts(placement) ? drafts : target)!.Items;
                     mail = CommitNewItem(
                         (object)ns!, (object)items!, placement, ProbeSubject(corpusId, "enrichment"), "enrichment probe",
                         compose: m =>
@@ -285,7 +285,7 @@ public static partial class ComCorpusMailbox
 
                     ApplyEnrichmentProperties(mail, planned);
                     ApplyMessageFlags(mail, isRead: true, clearUnsent: CorpusPlacement.WritesSentFlag(placement));
-                    if (CorpusPlacement.RequiresMove(placement))
+                    if (CorpusPlacement.GoesThroughDrafts(placement))
                     {
                         dynamic moved = mail.Move(target);
                         Release(mail);
@@ -565,7 +565,7 @@ public static partial class ComCorpusMailbox
                     // root.
                     folder = ResolveTargetFolder((object)store, 6, create: true, out _, out _)
                         ?? throw new InvalidOperationException("The store cannot say whether it has an Inbox; nothing to probe in.");
-                    drafts = CorpusPlacement.CreatesInDrafts(placement)
+                    drafts = CorpusPlacement.GoesThroughDrafts(placement)
                         ? ResolveVisibleDefaultFolder((object)store, DraftsFolderId, out _, out _)
                             ?? throw new InvalidOperationException("The placement rung creates in Drafts and the store has no visible Drafts folder.")
                         : null;
@@ -632,7 +632,7 @@ public static partial class ComCorpusMailbox
             // Made with the placement the build will use. An unsent item is filed in Drafts, so the Inbox's
             // table would not hold it, and "the date does not select it" would be indistinguishable from "it is
             // in another folder".
-            dynamic source = CorpusPlacement.CreatesInDrafts(placement) ? drafts! : folder;
+            dynamic source = CorpusPlacement.GoesThroughDrafts(placement) ? drafts! : folder;
             items = source.Items;
 
             // The id is read as soon as the item is committed, because ApplyMessageFlags, ApplyDates and Move
@@ -660,7 +660,7 @@ public static partial class ComCorpusMailbox
                 return new CorpusDateProbe(method, requestedUtc, writeUtc, null, false, false, ex.Message);
             }
 
-            if (CorpusPlacement.RequiresMove(placement))
+            if (CorpusPlacement.GoesThroughDrafts(placement))
             {
                 dynamic moved = mail!.Move(folder);
                 Release(mail);

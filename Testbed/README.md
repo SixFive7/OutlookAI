@@ -930,7 +930,7 @@ the same four gives the same items, on any machine. `testbed.json` records them
 - **The manifest is not committed.** It is the list of the EntryIDs a build made, megabytes of one
   machine's mailbox state. It is also the only thing that can remove a corpus from a store again:
   `corpus-teardown` deletes an item only when the manifest names its EntryID **and** its subject carries
-  the corpus tag. So copy it off the guest after every build, with `host/Copy-FromGuest.ps1`.
+  the corpus tag, and a folder only when the manifest names it and nothing is left in it. So copy it off the guest after every build, with `host/Copy-FromGuest.ps1`.
 
 ### What gates a build
 
@@ -948,8 +948,8 @@ the same four gives the same items, on any machine. `testbed.json` records them
 - **Placement, and then dates, verify on throwaway items.** The build takes the first way of each that
   works: `PostAsNote` for a store that is not the profile's default (Corpus A),
   `DraftsThenMoveWithSentFlag` for one that is, and `PropertyAccessorDates` for the dates.
-- **The census finds the plan**: the right count in the right folders, every item once, nothing left in
-  Drafts or the Outbox, no probe item left behind. Its answer decides the build's exit code, because a
+- **The census finds the plan**: every folder read, the right count in the right folders, every item once,
+  nothing left in Drafts or the Outbox, no probe item left behind. Its answer decides the build's exit code, because a
   build can report every item created while all of them sit in Drafts.
 
 ### When a probe fails

@@ -85,7 +85,11 @@ public static partial class ComCorpusMailbox
         return ids;
     }
 
-    private static ScanResult ScanStore(
+    /// <summary>
+    /// The scan itself. Whatever it could not read is in <see cref="ScanResult.Unread"/>: a folder, the list of folders below
+    /// one, or one of those. Only what Outlook says is not there is left out without a word.
+    /// </summary>
+    public static ScanResult ScanStore(
         dynamic store,
         CorpusManifest? manifest,
         string corpusId,
@@ -158,16 +162,21 @@ public static partial class ComCorpusMailbox
             dynamic? folder = null;
             try
             {
-                folder = store.Session.GetFolderFromID(created.EntryId);
+                folder = OpenRecordedFolder((object)store, created, out bool renamed);
+
                 // Under the id of the folder the stand-in replaces: a census compares where an item is with
                 // where the plan puts it, and a Junk Email item in the Junk Email stand-in is where it belongs.
-                CollectCorpusItems(folder!, created.FolderId, corpusId, rows, unread, checkpoint);
+                // A folder with another name is none of the plan's, so what it holds is misplaced.
+                CollectCorpusItems(folder!, renamed ? 0 : created.FolderId, corpusId, rows, unread, checkpoint);
                 walkedFolderIds.Add(created.EntryId);
                 createdFolders.Add(created);
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
-                // The folder is gone: nothing to collect.
+                if (!SaysItIsGone(ex))
+                {
+                    unread.Add("the folder recorded as '" + created.Name + "' - " + ToolFailure.Describe(ex));
+                }
             }
             finally
             {
@@ -188,7 +197,7 @@ public static partial class ComCorpusMailbox
                 store, corpusId, population, rows, createdFolders, walkedFolderIds, unread, checkpoint);
         }
 
-        return new ScanResult(rows, unread) { Folders = createdFolders };
+        return new ScanResult(rows, unread.Distinct(StringComparer.Ordinal).ToList()) { Folders = createdFolders };
     }
 
     /// <summary>
@@ -217,77 +226,47 @@ public static partial class ComCorpusMailbox
 
         foreach ((int? parentId, bool standIn) in checkpoint.Steps(parents, "scan created-folder parent"))
         {
+            string where = parentId == null ? "the root" : (standIn ? "the stand-in for " : string.Empty) + CorpusPlan.DefaultFolderLabel(parentId.Value);
             dynamic? parent = null;
-            dynamic? children = null;
             try
             {
-                try
+                if (parentId == null)
                 {
-                    if (parentId == null)
-                    {
-                        parent = store.GetRootFolder();
-                    }
-                    else if (!standIn)
-                    {
-                        parent = ResolveVisibleDefaultFolder((object)store, parentId.Value, out _, out _);
-                    }
-                    else
-                    {
-                        parent = ResolveTargetFolder((object)store, parentId.Value, create: false, out bool isStandIn, out _);
-                        if (parent != null && !isStandIn)
-                        {
-                            // The default folder itself, which the entry that is not a stand-in covers.
-                            Release(parent);
-                            parent = null;
-                        }
-                    }
-
-                    if (parent == null)
-                    {
-                        continue;
-                    }
-
-                    children = parent!.Folders;
+                    parent = store.GetRootFolder();
                 }
-                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+                else if (!standIn)
                 {
-                    continue;
+                    // One the store cannot name is unread already: the scan asked for it as a folder of its own.
+                    parent = ResolveVisibleDefaultFolder((object)store, parentId.Value, out _, out _);
+                }
+                else
+                {
+                    parent = ResolveTargetFolder((object)store, parentId.Value, create: false, out bool isStandIn, out _);
+                    if (parent != null && !isStandIn)
+                    {
+                        // The default folder itself, which the entry that is not a stand-in covers.
+                        Release(parent);
+                        parent = null;
+                    }
                 }
 
-                int count = TryReadStruct(() => (int)children!.Count) ?? 0;
-                for (int i = 1; i <= count && checkpoint.Step("scan created folder"); i++)
+                if (parent != null)
                 {
-                    dynamic? child = null;
-                    try
-                    {
-                        child = children![i];
-                        string? name = TryRead<string>(() => (string)child!.Name);
-                        string? entryId = TryRead<string>(() => (string)child!.EntryID);
-                        if (name == null || entryId == null
-                            || !name.Contains(CorpusManifest.CreatedFolderPrefix, StringComparison.Ordinal)
-                            || walkedFolderIds.Contains(entryId))
-                        {
-                            continue;
-                        }
-
-                        int folderId = CorpusFolderIds.ForCreatedFolder(parentId, name, population);
-                        CollectCorpusItems(child!, folderId, corpusId, rows, unread, checkpoint);
-                        walkedFolderIds.Add(entryId);
-                        createdFolders.Add(new CorpusManifestFolder(entryId, name, folderId));
-                    }
-                    catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                    {
-                        // A child that cannot be opened is skipped; the scan does not report it.
-                    }
-                    finally
-                    {
-                        Release(child);
-                    }
+                    CollectChildren(
+                        (object)parent!,
+                        where,
+                        name => name.Contains(CorpusManifest.CreatedFolderPrefix, StringComparison.Ordinal)
+                            ? CorpusFolderIds.ForCreatedFolder(parentId, name, population)
+                            : null,
+                        corpusId, rows, createdFolders, walkedFolderIds, unread, checkpoint);
                 }
+            }
+            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+            {
+                unread.Add(where + " - " + ToolFailure.Describe(ex));
             }
             finally
             {
-                Release(children);
                 Release(parent);
             }
         }
@@ -309,43 +288,56 @@ public static partial class ComCorpusMailbox
         ICollection<string> unread,
         ComStaCheckpoint checkpoint)
     {
-        if (folderIds.Count == 0)
-        {
-            return;
-        }
-
-        var wanted = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (int id in folderIds)
-        {
-            wanted[CorpusFolderIds.StandInName(id)] = id;
-        }
-
+        Dictionary<string, int> wanted = folderIds.ToDictionary(CorpusFolderIds.StandInName, StringComparer.Ordinal);
         dynamic store = storeObject;
-        dynamic? root = null;
+        object? root = null;
+        try
+        {
+            root = store.GetRootFolder();
+            CollectChildren(
+                root!, "the root", name => wanted.TryGetValue(name, out int id) ? id : null,
+                corpusId, rows, createdFolders, walkedFolderIds, unread, checkpoint);
+        }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            unread.Add("the root - " + ToolFailure.Describe(ex));
+        }
+        finally
+        {
+            Release(root);
+        }
+    }
+
+    /// <summary>
+    /// Collects the corpus items of each folder directly below <paramref name="parentObject"/> that
+    /// <paramref name="folderIdOf"/> takes by its name, under the folder id it gives, and reports the folder. One that was
+    /// walked already is passed over, and one that does not read is unread.
+    /// </summary>
+    private static void CollectChildren(
+        object parentObject,
+        string where,
+        Func<string, int?> folderIdOf,
+        string corpusId,
+        List<ScanRow> rows,
+        List<CorpusManifestFolder> createdFolders,
+        HashSet<string> walkedFolderIds,
+        ICollection<string> unread,
+        ComStaCheckpoint checkpoint)
+    {
         dynamic? children = null;
         try
         {
-            try
-            {
-                root = store.GetRootFolder();
-                children = root!.Folders;
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                return;
-            }
-
-            int count = TryReadStruct(() => (int)children!.Count) ?? 0;
-            for (int i = 1; i <= count && checkpoint.Step("scan stand-in"); i++)
+            children = ((dynamic)parentObject).Folders;
+            int count = (int)children!.Count;
+            for (int i = 1; i <= count && checkpoint.Step("scan folder below " + where); i++)
             {
                 dynamic? child = null;
                 try
                 {
                     child = children![i];
-                    string? name = TryRead<string>(() => (string)child!.Name);
-                    string? entryId = TryRead<string>(() => (string)child!.EntryID);
-                    if (name == null || entryId == null || walkedFolderIds.Contains(entryId)
-                        || !wanted.TryGetValue(name, out int folderId))
+                    string name = (string)child!.Name;
+                    string entryId = (string)child!.EntryID;
+                    if (walkedFolderIds.Contains(entryId) || folderIdOf(name) is not int folderId)
                     {
                         continue;
                     }
@@ -356,7 +348,7 @@ public static partial class ComCorpusMailbox
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
-                    // A child that cannot be opened is skipped; the scan does not report it.
+                    unread.Add("folder " + i + " below " + where + " - " + ToolFailure.Describe(ex));
                 }
                 finally
                 {
@@ -364,11 +356,26 @@ public static partial class ComCorpusMailbox
                 }
             }
         }
+        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
+        {
+            unread.Add("the folders below " + where + " - " + ToolFailure.Describe(ex));
+        }
         finally
         {
             Release(children);
-            Release(root);
         }
+    }
+
+    /// <summary>
+    /// A folder the manifest records, opened by its id in this store. <paramref name="renamed"/> when it has another name now:
+    /// then it is no longer the folder the plan means, whatever its id says.
+    /// </summary>
+    private static dynamic OpenRecordedFolder(object storeObject, CorpusManifestFolder recorded, out bool renamed)
+    {
+        dynamic store = storeObject;
+        dynamic folder = store.Session.GetFolderFromID(recorded.EntryId, (string)store.StoreID);
+        renamed = !string.Equals((string)folder.Name, recorded.Name, StringComparison.Ordinal);
+        return folder;
     }
 
     private const string NoSuchAnswer = "the store could not say which folder it is";

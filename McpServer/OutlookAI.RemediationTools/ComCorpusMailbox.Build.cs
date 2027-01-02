@@ -89,7 +89,7 @@ public static partial class ComCorpusMailbox
                     // in another store - a write no allowlist named - stops the build.
                     string targetStoreId = (string)store.StoreID;
 
-                    if (CorpusPlacement.CreatesInDrafts(placement))
+                    if (CorpusPlacement.GoesThroughDrafts(placement))
                     {
                         dynamic draftsFolder = ResolveFolder(store!, DraftsFolderId, manifest, recordFolder);
                         folders[DraftsFolderId] = draftsFolder;
@@ -196,7 +196,7 @@ public static partial class ComCorpusMailbox
 
                             mail = CommitNewItem(
                                 (object)ns!,
-                                (object)(CorpusPlacement.CreatesInDrafts(placement) ? draftsItems! : items!),
+                                (object)(CorpusPlacement.GoesThroughDrafts(placement) ? draftsItems! : items!),
                                 placement,
                                 spec.Subject,
                                 plan.BuildBody(spec),
@@ -216,7 +216,7 @@ public static partial class ComCorpusMailbox
                             DateTime? readBack = ApplyDates(
                                 mail!, dateMethod, spec.ReceivedUtc + writeShift, spec.SentUtc + writeShift);
 
-                            if (CorpusPlacement.RequiresMove(placement))
+                            if (CorpusPlacement.GoesThroughDrafts(placement))
                             {
                                 // A move issues a new EntryID. The manifest is the teardown's allowlist, so
                                 // with the id from before the move in it, no item of this corpus could be
@@ -281,25 +281,28 @@ public static partial class ComCorpusMailbox
     /// Stops a build when an item's first save landed in another store, after deleting that item where it
     /// landed, by the two-key rule. The probe of the placement rung checks the same on a throwaway item first,
     /// so this should never throw. A store id that will not read does not count as another store: the census
-    /// would find the item missing from its folder and fail.
+    /// would find the item missing from its folder and fail. No manifest names the item, so the message says what
+    /// became of it and how to find it.
     /// </summary>
-    private static void RequireSavedInTarget(
-        dynamic ns, string? entryId, string? savedStoreId, string targetStoreId, int ordinal, string corpusId)
+    public static void RequireSavedInTarget(
+        object ns, string? entryId, string? savedStoreId, string targetStoreId, int ordinal, string corpusId)
     {
         if (savedStoreId == null || string.Equals(savedStoreId, targetStoreId, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        if (entryId != null)
-        {
-            DeleteOne(ns, savedStoreId, entryId, CorpusSafety.BuildEntryIdAllowlist(new[] { entryId }), corpusId);
-        }
+        bool deleted = entryId != null && DeleteOne(
+            ns, savedStoreId, entryId, CorpusSafety.BuildEntryIdAllowlist(new[] { entryId }), corpusId) == DeleteVerdict.Deleted;
 
         throw new InvalidOperationException(
             "REFUSING to go on building: item " + ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            + " was saved into ANOTHER store than the target - a write no allowlist named. It has been deleted from "
-            + "there by the two-key rule. The placement and undated probes check exactly this on a throwaway item, so a "
+            + " was saved into ANOTHER store than the target - a write no allowlist named. "
+            + (deleted
+                ? "It was deleted there by the two-key rule, which leaves it in that store's Deleted Items"
+                : "It is STILL THERE: nothing deleted it")
+            + ". Store: " + savedStoreId + "; EntryID when it was saved: " + (entryId ?? "(unreadable)")
+            + ". The placement and undated probes check exactly this on a throwaway item, so a "
             + "build should never get here; run corpus-probe and read its store column.");
     }
 
@@ -359,14 +362,12 @@ public static partial class ComCorpusMailbox
         {
             if (known.FolderId == folderId)
             {
-                try
+                if (OpenToBuildIn((object)store, known) is { } standIn)
                 {
-                    return store.Session.GetFolderFromID(known.EntryId);
+                    return standIn;
                 }
-                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                {
-                    break; // recorded stand-in is gone - find or make a fresh one
-                }
+
+                break; // recorded stand-in is gone - find or make a fresh one
             }
         }
 
@@ -387,6 +388,32 @@ public static partial class ComCorpusMailbox
         }
 
         return folder;
+    }
+
+    /// <summary>
+    /// A folder the manifest records, to file items in; null when it is gone. Refuses one that has another name now: somebody
+    /// uses it for something else.
+    /// </summary>
+    public static object? OpenToBuildIn(object store, CorpusManifestFolder recorded)
+    {
+        try
+        {
+            object folder = OpenRecordedFolder(store, recorded, out bool renamed);
+            if (!renamed)
+            {
+                return folder;
+            }
+
+            Release(folder);
+        }
+        catch (Exception ex) when (SaysItIsGone(ex))
+        {
+            return null;
+        }
+
+        throw new InvalidOperationException(
+            "REFUSING to build: the folder the manifest records as '" + recorded.Name + "' has another name now. Give it its name "
+            + "back, or tear the corpus down and build it again.");
     }
 
     /// <summary>
@@ -411,14 +438,12 @@ public static partial class ComCorpusMailbox
         {
             if (known.FolderId == subfolder.FolderId)
             {
-                try
+                if (OpenToBuildIn((object)store, known) is { } recorded)
                 {
-                    return store.Session.GetFolderFromID(known.EntryId);
+                    return recorded;
                 }
-                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                {
-                    break; // recorded folder is gone - find or make a fresh one
-                }
+
+                break; // recorded folder is gone - find or make a fresh one
             }
         }
 

@@ -174,7 +174,7 @@ public static partial class ComCorpusMailbox
             _ = accessor!.GetProperty(PrMessageDeliveryTime);
             return true;
         }
-        catch (COMException ex) when (IsPropertyNotFound(ex))
+        catch (COMException ex) when (SaysItIsGone(ex))
         {
             return false;
         }
@@ -188,9 +188,12 @@ public static partial class ComCorpusMailbox
         }
     }
 
-    /// <summary>MAPI_E_NOT_FOUND, the PropertyAccessor's "no such property on this item".</summary>
-    private static bool IsPropertyNotFound(COMException ex)
-        => ex.HResult == unchecked((int)0x8004010F);
+    /// <summary>
+    /// Whether Outlook says that the item, the folder or the property is not there: MAPI_E_NOT_FOUND or
+    /// MAPI_E_OBJECT_DELETED. Any other failure says nothing about that.
+    /// </summary>
+    public static bool SaysItIsGone(Exception ex)
+        => ex is COMException && ex.HResult is SpecialFolders.MapiENotFound or unchecked((int)0x8004010A);
 
     /// <summary>
     /// Read-only: what an undated item carries - its message class and its delivery time.

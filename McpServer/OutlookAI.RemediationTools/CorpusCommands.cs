@@ -48,7 +48,10 @@ public sealed class CorpusOptions
     /// </summary>
     public List<int> Windows { get; } = new();
 
-    /// <summary>Actually write; without it every command that would write is a dry run.</summary>
+    /// <summary>
+    /// Actually write; without it a build, a teardown and a reindex are a dry run. <c>corpus-probe</c> has none: it always
+    /// writes its throwaway items.
+    /// </summary>
     public bool Execute { get; private set; }
 
     /// <summary>
@@ -241,8 +244,8 @@ public sealed class CorpusOptions
 }
 
 /// <summary>
-/// The corpus commands of the operator console. Each prints what it decided before it does anything, and writes
-/// only after <c>--execute</c>.
+/// The corpus commands of the operator console. Each prints what it decided before it does anything. Build, teardown and
+/// reindex write only after <c>--execute</c>; the probe has no dry run.
 /// </summary>
 public static class CorpusCommands
 {
@@ -418,9 +421,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// <c>corpus-probe</c>: settles whether this store accepts mail placed and dated as the plan wants, and
-    /// prints every rung's result. Creates and deletes a handful of throwaway items and nothing else. A build
-    /// runs the same probes itself.
+    /// <c>corpus-probe</c>: settles whether this store accepts mail placed and dated as the plan wants, and prints what each
+    /// probe found. It creates and deletes a handful of throwaway items and nothing else, and has no dry run. A build runs the
+    /// same probes itself.
     /// </summary>
     public static int RunProbe(CorpusOptions options, TextWriter output)
     {
@@ -432,47 +435,46 @@ public static class CorpusCommands
             return 1;
         }
 
-        // Probe items an earlier run left in another store are cleared before anything new is written.
-        SweepOtherStores(options, planOptions.CorpusId, output, "before the probes");
+        return BetweenSweeps(
+            when => SweepOtherStores(options, planOptions.CorpusId, output, when),
+            () => RunProbes(options, planOptions, new CorpusPlan(planOptions), Math.Max(options.Count, 1), output, out _, out _, out _),
+            output) ? 0 : 1;
+    }
 
-        // The sweep after the probes runs also when a probe throws: that is the run that can leave something in
-        // another store.
+    /// <summary>
+    /// Runs the probes between two sweeps of every store but the target: a probe that fails can leave its throwaway item in
+    /// another store's Drafts. True only when the probes passed and the last sweep found nothing left.
+    /// <para>
+    /// A probe that throws is the one that leaves something, so the sweep comes then too. It does not come when the probe's
+    /// own session may still be at work: a second one beside it could delete what it writes, or pass a folder before it does.
+    /// Then the first sweep of the next run clears it.
+    /// </para>
+    /// </summary>
+    public static bool BetweenSweeps(Func<string, bool> sweep, Func<bool> probes, TextWriter output)
+    {
+        ArgumentNullException.ThrowIfNull(sweep);
+        ArgumentNullException.ThrowIfNull(probes);
+        ArgumentNullException.ThrowIfNull(output);
+        sweep("before the probes");
+        bool passed;
         try
         {
-            // Placement first, and the date probe uses what verified: a date probed on an item filed in another
-            // folder than the one queried cannot tell "the date does not drive selection" from "the item is not
-            // in this folder".
-            CorpusPlacementSurvey survey = ComCorpusMailbox.ProbePlacement(options.Store!, planOptions.CorpusId);
-            CorpusPlacementMethod placement = ReportPlacementProbes(survey, output);
-            (bool placementOk, string placementMessage) = CorpusPlacement.Decide(
-                placement, Math.Max(options.Count, 1), survey.Probes, survey.TargetIsDefaultStore);
-            output.WriteLine(placementMessage);
-
-            DateTime probeInstant = planOptions.AnchorUtc.AddDays(-30);
-            IReadOnlyList<CorpusDateProbe> probes =
-                ComCorpusMailbox.ProbeDateFidelity(options.Store!, planOptions.CorpusId, probeInstant, placement);
-            CorpusDateWriteMethod chosen = ReportProbes(probes, output);
-            (bool dateOk, string message) =
-                CorpusDateFidelity.Decide(chosen, Math.Max(options.Count, 1));
-            output.WriteLine(message);
-
-            // A population's own writes, on one more throwaway item, placed with the rung that verified.
-            bool enrichmentOk = true;
-            bool undatedOk = true;
-            if (planOptions.Population != null)
-            {
-                (enrichmentOk, string enrichmentMessage) = ProbeEnrichment(options, planOptions, placement, output);
-                output.WriteLine(enrichmentMessage);
-                (undatedOk, string undatedMessage) = ProbeUndated(options, new CorpusPlan(planOptions), output);
-                output.WriteLine(undatedMessage);
-            }
-
-            return placementOk && dateOk && enrichmentOk && undatedOk ? 0 : 1;
+            passed = probes();
         }
-        finally
+        catch (ComStaTimeoutException ex) when (!ex.Acknowledged)
         {
-            SweepOtherStores(options, planOptions.CorpusId, output, "after the probes");
+            output.WriteLine("The other stores were NOT swept after the probes: the probe that was given up may still be writing. "
+                + "The next corpus-probe or corpus-build sweeps them first.");
+            throw;
         }
+        catch (Exception ex)
+        {
+            output.WriteLine("A probe failed: " + ToolFailure.Describe(ex));
+            sweep("after the probes");
+            throw;
+        }
+
+        return sweep("after the probes") && passed;
     }
 
     /// <summary>
@@ -521,11 +523,11 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// Every probe <c>corpus-build</c> runs before it writes a corpus item - placement, dates, and for a
-    /// population its enrichment and undated kinds - each printed, the first refusal ending it. False means
-    /// that nothing is to be built.
+    /// Every probe there is - placement, dates, and for a population its enrichment and undated kinds - each printed, the
+    /// first refusal ending it: each probe files its item with what the one before it verified, and without that it would
+    /// save it in another store. False means that nothing is to be built.
     /// </summary>
-    private static bool RunBuildProbes(
+    private static bool RunProbes(
         CorpusOptions options,
         CorpusPlanOptions planOptions,
         CorpusPlan plan,
@@ -629,29 +631,15 @@ public static class CorpusCommands
             return 0;
         }
 
-        // Every probe below writes throwaway items, and one that fails can leave its item in another store's
-        // Drafts. So every store but the target is swept of this corpus's probe items before the probes and
-        // again after them, whether they passed or not.
-        CorpusPlacementMethod placement;
-        IReadOnlyList<CorpusDateProbe> probes;
-        CorpusDateWriteMethod chosen;
-        SweepOtherStores(options, planOptions.CorpusId, output, "before the probes");
-        try
+        CorpusPlacementMethod placement = CorpusPlacementMethod.None;
+        IReadOnlyList<CorpusDateProbe> probes = Array.Empty<CorpusDateProbe>();
+        CorpusDateWriteMethod chosen = CorpusDateWriteMethod.None;
+        if (!BetweenSweeps(
+            when => SweepOtherStores(options, planOptions.CorpusId, output, when),
+            () => RunProbes(options, planOptions, plan, count, output, out placement, out probes, out chosen),
+            output))
         {
-            if (!RunBuildProbes(options, planOptions, plan, count, output,
-                    out CorpusPlacementMethod probedPlacement, out IReadOnlyList<CorpusDateProbe> probedDates,
-                    out CorpusDateWriteMethod probedChosen))
-            {
-                return 1;
-            }
-
-            placement = probedPlacement;
-            probes = probedDates;
-            chosen = probedChosen;
-        }
-        finally
-        {
-            SweepOtherStores(options, planOptions.CorpusId, output, "after the probes");
+            return 1;
         }
 
         TimeSpan writeShift = ShiftFrom(probes, chosen);
@@ -678,8 +666,8 @@ public static class CorpusCommands
                 manifest,
                 item =>
                 {
-                    // Flushed per item: a build runs for hours and can be interrupted, and an item without its
-                    // line is one nothing can ever delete. A flush costs nothing beside a COM item write.
+                    // Flushed per item: a build runs for hours and can be interrupted, and a resumed one makes every
+                    // item again that has no line. A flush costs nothing beside a COM item write.
                     writer.WriteLine(CorpusManifest.RenderLine(item));
                     writer.Flush();
                 },
@@ -747,6 +735,9 @@ public static class CorpusCommands
         WriteUnread(scan.Unread, output);
         (bool clean, string message) = CorpusCensus.Decide(census);
         output.WriteLine(message);
+
+        // An extra copy can lie in what was not read.
+        clean &= scan.Unread.Count == 0;
         if (plan.Population == null)
         {
             return clean;
@@ -809,18 +800,9 @@ public static class CorpusCommands
         CorpusManifest manifest = LoadManifest(options.ManifestPath!, output)
             ?? throw new ArgumentException($"Manifest not found: {options.ManifestPath}");
 
-        (TimeSpan applied, bool provable) =
-            CorpusFreshness.DeriveAppliedShift(plan, manifest, out int agreeing, out int dated);
-        output.WriteLine($"Manifest records {manifest.Items.Count:N0} item(s), {dated:N0} of them dated; "
-            + $"{agreeing:N0} agree on the shift now applied.");
-
-        CorpusFreshnessReport report = CorpusFreshness.Evaluate(
-            plan,
-            count,
-            applied,
-            DateTime.UtcNow,
-            options.Windows.Count > 0 ? options.Windows : null,
-            provable);
+        CorpusFreshnessReport report = CorpusFreshness.OfManifest(
+            plan, manifest, options.Store, count, DateTime.UtcNow, options.Windows, out string counted);
+        output.WriteLine(counted);
         (bool proceed, string message) = CorpusFreshness.Decide(report);
         output.WriteLine(message);
         return proceed ? 0 : 1;
@@ -878,11 +860,15 @@ public static class CorpusCommands
         output.WriteLine(TeardownLine(outcome));
         output.WriteLine($"Post-teardown scan finds {outcome.RemainingInStore:N0} corpus item(s) remaining (expected 0).");
         WriteUnread(outcome.Unread, output);
+        foreach (string kept in outcome.FoldersKept)
+        {
+            output.WriteLine("  KEPT, a folder the build made: " + kept);
+        }
 
         // And every other store this corpus's probes could have written into. A probe item is never in the
         // manifest, so the teardown above cannot reach one that a probe left outside the target.
-        SweepOtherStores(options, planOptions.CorpusId, output, "teardown");
-        return outcome.RemainingInStore == 0 && outcome.Failed == 0 ? 0 : 1;
+        bool othersClean = SweepOtherStores(options, planOptions.CorpusId, output, "teardown");
+        return outcome.Clean && othersClean ? 0 : 1;
     }
 
     /// <summary>
@@ -898,7 +884,7 @@ public static class CorpusCommands
             + $"already gone {outcome.AlreadyGone:N0}, failed {outcome.Failed:N0}, "
             + $"folders moved to Deleted Items {outcome.FoldersMoved}.");
 
-    /// <summary>A line for each folder a scan of the target store could not read, whose items its counts lack.</summary>
+    /// <summary>A line for each place a scan of the target store could not read, whose items its counts lack.</summary>
     private static void WriteUnread(IReadOnlyList<string> unread, TextWriter output)
     {
         foreach (string what in unread)
@@ -1008,7 +994,8 @@ public static class CorpusCommands
     /// <c>corpus-reindex</c>: walks the store, which it only reads, finds every item whose subject parses as
     /// this corpus's, and writes a fresh manifest of what it found: the recovery for a lost or truncated
     /// manifest. A command of its own and not something teardown does by itself, so that somebody can look at
-    /// the file first.
+    /// the file first. It writes nothing when the scan could not read everything: a manifest that misses items is
+    /// worth less than the one it replaces.
     /// </summary>
     public static int RunReindex(CorpusOptions options, TextWriter output)
     {
@@ -1038,8 +1025,32 @@ public static class CorpusCommands
             return 0;
         }
 
-        CorpusManifestHeader header = ManifestHeader(planOptions, options, facts, "reindexed", "reindexed");
-        using (StreamWriter writer = OpenManifest(options.ManifestPath!, writeHeader: true, header))
+        if (!WriteReindexed(options.ManifestPath!, ManifestHeader(planOptions, options, facts, "reindexed", "reindexed"), scan))
+        {
+            output.WriteLine("REFUSING to write a manifest that misses what was not read. Nothing was written.");
+            return 1;
+        }
+
+        output.WriteLine($"Wrote {rows.Count:N0} entries and {scan.Folders.Count} created folder(s) to {options.ManifestPath}. "
+            + "Inspect it before handing it to corpus-teardown - it records what is in the store now, "
+            + "not what a build claimed to create.");
+        return 0;
+    }
+
+    /// <summary>
+    /// Writes the manifest of what a scan found beside <paramref name="path"/> and then puts it in its place, so that one
+    /// that is there already is whole until the new one is. False, with nothing written, when the scan could not read all.
+    /// </summary>
+    public static bool WriteReindexed(string path, CorpusManifestHeader header, ComCorpusMailbox.ScanResult scan)
+    {
+        ArgumentNullException.ThrowIfNull(scan);
+        if (scan.Unread.Count > 0)
+        {
+            return false;
+        }
+
+        string beside = path + ".new";
+        using (StreamWriter writer = OpenManifest(beside, writeHeader: true, header))
         {
             // The created folders first, as a build writes them: teardown removes a folder only when the
             // manifest records its EntryID, so a manifest without them would leave every folder the build made.
@@ -1048,17 +1059,15 @@ public static class CorpusCommands
                 writer.WriteLine(CorpusManifest.RenderLine(folder));
             }
 
-            foreach (ComCorpusMailbox.ScanRow row in rows.OrderBy(r => r.Ordinal))
+            foreach (ComCorpusMailbox.ScanRow row in scan.Items.OrderBy(r => r.Ordinal))
             {
                 writer.WriteLine(CorpusManifest.RenderLine(
                     new CorpusManifestItem(row.Ordinal, row.EntryId, row.FolderId, 0, null)));
             }
         }
 
-        output.WriteLine($"Wrote {rows.Count:N0} entries and {scan.Folders.Count} created folder(s) to {options.ManifestPath}. "
-            + "Inspect it before handing it to corpus-teardown - it records what is in the store now, "
-            + "not what a build claimed to create.");
-        return 0;
+        File.Move(beside, path, overwrite: true);
+        return true;
     }
 
     /// <summary>
@@ -1143,16 +1152,19 @@ public static class CorpusCommands
 
     /// <summary>
     /// Runs the cross-store residue sweep (<see cref="ComCorpusMailbox.SweepProbeResidueOutsideTarget"/>),
-    /// which clears every store but the target of this corpus's probe items, and says what it found. It runs
-    /// before and after the probes, so what one run leaves the next one clears.
+    /// which clears every store but the target of this corpus's probe items, and says what it found. True when
+    /// none is left in any of them, as far as a sweep that read them all can say.
     /// </summary>
-    private static void SweepOtherStores(CorpusOptions options, string corpusId, TextWriter output, string when)
+    private static bool SweepOtherStores(CorpusOptions options, string corpusId, TextWriter output, string when)
     {
-        foreach (string line in OtherStoreSweepLines(
-            ComCorpusMailbox.SweepProbeResidueOutsideTarget(options.Store!, corpusId), corpusId, when))
+        IReadOnlyList<ComCorpusMailbox.ResidueSweep> swept =
+            ComCorpusMailbox.SweepProbeResidueOutsideTarget(options.Store!, corpusId);
+        foreach (string line in OtherStoreSweepLines(swept, corpusId, when))
         {
             output.WriteLine(line);
         }
+
+        return swept.All(s => s.Clean);
     }
 
     /// <summary>
@@ -1169,7 +1181,7 @@ public static class CorpusCommands
         {
             lines.Add(head + $"{store.Found.ToString(CultureInfo.InvariantCulture)} probe "
                 + $"item(s) of '{corpusId}' found in '{store.Store}', which is NOT the target; "
-                + $"{store.Deleted.ToString(CultureInfo.InvariantCulture)} deleted by the two-key rule.");
+                + $"{store.Left.ToString(CultureInfo.InvariantCulture)} still there after the deletes by the two-key rule.");
         }
 
         string[] unread = swept.SelectMany(s => s.Unread.Select(what => $"'{s.Store}': {what}")).ToArray();

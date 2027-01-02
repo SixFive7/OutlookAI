@@ -542,20 +542,16 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_MechanicsMatchTheirRungNames()
     {
-        Assert.False(CorpusPlacement.CreatesInDrafts(CorpusPlacementMethod.InPlaceWithSentFlag));
-        Assert.False(CorpusPlacement.RequiresMove(CorpusPlacementMethod.InPlaceWithSentFlag));
+        Assert.False(CorpusPlacement.GoesThroughDrafts(CorpusPlacementMethod.InPlaceWithSentFlag));
         Assert.True(CorpusPlacement.WritesSentFlag(CorpusPlacementMethod.InPlaceWithSentFlag));
 
-        Assert.True(CorpusPlacement.CreatesInDrafts(CorpusPlacementMethod.DraftsThenMoveWithSentFlag));
-        Assert.True(CorpusPlacement.RequiresMove(CorpusPlacementMethod.DraftsThenMoveWithSentFlag));
+        Assert.True(CorpusPlacement.GoesThroughDrafts(CorpusPlacementMethod.DraftsThenMoveWithSentFlag));
         Assert.True(CorpusPlacement.WritesSentFlag(CorpusPlacementMethod.DraftsThenMoveWithSentFlag));
 
-        Assert.True(CorpusPlacement.CreatesInDrafts(CorpusPlacementMethod.DraftsThenMove));
-        Assert.True(CorpusPlacement.RequiresMove(CorpusPlacementMethod.DraftsThenMove));
+        Assert.True(CorpusPlacement.GoesThroughDrafts(CorpusPlacementMethod.DraftsThenMove));
         Assert.False(CorpusPlacement.WritesSentFlag(CorpusPlacementMethod.DraftsThenMove));
 
-        Assert.False(CorpusPlacement.CreatesInDrafts(CorpusPlacementMethod.InPlaceOnly));
-        Assert.False(CorpusPlacement.RequiresMove(CorpusPlacementMethod.InPlaceOnly));
+        Assert.False(CorpusPlacement.GoesThroughDrafts(CorpusPlacementMethod.InPlaceOnly));
         Assert.False(CorpusPlacement.WritesSentFlag(CorpusPlacementMethod.InPlaceOnly));
     }
 
@@ -608,8 +604,7 @@ public class CorpusGeneratorTests
     {
         foreach (CorpusPlacementMethod method in CorpusPlacement.NonDefaultStoreLadder)
         {
-            Assert.False(CorpusPlacement.CreatesInDrafts(method));
-            Assert.False(CorpusPlacement.RequiresMove(method));
+            Assert.False(CorpusPlacement.GoesThroughDrafts(method));
         }
 
         // Outlook makes a post in the sent state, so PostAsNote has no flag to clear.
@@ -1148,7 +1143,7 @@ public class CorpusGeneratorTests
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("nl-NL");
             line = CorpusCommands.TeardownLine(new ComCorpusMailbox.TeardownOutcome(
-                Considered: 1_112, Deleted: 1_111, RefusedByRule: 0, AlreadyGone: 1, Failed: 0, FoldersMoved: 2, RemainingInStore: 0, Unread: Array.Empty<string>()));
+                Considered: 1_112, Deleted: 1_111, RefusedByRule: 0, AlreadyGone: 1, Failed: 0, FoldersMoved: 2, FoldersKept: Array.Empty<string>(), RemainingInStore: 0, Unread: Array.Empty<string>()));
         }
         finally
         {

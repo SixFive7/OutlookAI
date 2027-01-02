@@ -15,9 +15,9 @@ using OutlookAI.RemediationTools;
 ///       band, and how many items each measurement window selects.
 ///
 ///   corpus-probe    --store ... --allow-store ... --corpus-id ... --seed N --anchor ...
-///                   [--population ...] [--execute]
+///                   [--population ...]
 ///       Settles two things by writing throwaway items and reading them back, and deletes every probe
-///       it makes. Placement first: whether an item can be made to live in the folder the plan names
+///       it makes; it has no dry run. The first refusal ends it. Placement first: whether an item can be made to live in the folder the plan names
 ///       and appear in that folder's table, which is what the freshness sweep reads. Then dates, built
 ///       with the placement that verified: a date probed on an item filed in another folder cannot
 ///       tell a date that does not select from an item that is not there.
@@ -134,7 +134,7 @@ internal static class Program
         Console.WriteLine("OutlookAI.RemediationTools - the measurement corpus and the test guests' fixture populations (see Program.cs).");
         Console.WriteLine("Measurement corpus: corpus-plan | corpus-probe | corpus-build | corpus-census");
         Console.WriteLine("                    corpus-verify | corpus-teardown | corpus-reindex | corpus-indexed");
-        Console.WriteLine("Common:   --corpus-id <id> --seed <n> --anchor <yyyy-MM-dd>   [--execute]");
+        Console.WriteLine("Common:   --corpus-id <id> --seed <n> --anchor <yyyy-MM-dd>   [--execute]  corpus-probe writes without it");
         Console.WriteLine("Target:   --store <display name> --allow-store <display name> (repeatable; a local .pst only)");
         Console.WriteLine("Target:   the profile must have NO mail accounts (no override - see Program.cs)");
         Console.WriteLine("Build:    --count <n> --manifest <path> [--progress-every <n>]");

@@ -166,12 +166,11 @@ public static class CorpusPlacement
     public static bool CreatesAsPost(CorpusPlacementMethod method)
         => method == CorpusPlacementMethod.PostAsNote;
 
-    /// <summary>Whether this rung creates the item in Drafts rather than in the target folder.</summary>
-    public static bool CreatesInDrafts(CorpusPlacementMethod method)
-        => method is CorpusPlacementMethod.DraftsThenMoveWithSentFlag or CorpusPlacementMethod.DraftsThenMove;
-
-    /// <summary>Whether this rung moves the item after saving it (and so changes its EntryID).</summary>
-    public static bool RequiresMove(CorpusPlacementMethod method)
+    /// <summary>
+    /// Whether this rung creates the item in Drafts and not in the target folder, and moves it there after the save, which
+    /// changes its EntryID.
+    /// </summary>
+    public static bool GoesThroughDrafts(CorpusPlacementMethod method)
         => method is CorpusPlacementMethod.DraftsThenMoveWithSentFlag or CorpusPlacementMethod.DraftsThenMove;
 
     /// <summary>Whether this rung writes PR_MESSAGE_FLAGS to clear MSGFLAG_UNSENT.</summary>
@@ -250,7 +249,7 @@ public static class CorpusPlacement
 
         if (chosen != CorpusPlacementMethod.None)
         {
-            string extra = RequiresMove(chosen)
+            string extra = GoesThroughDrafts(chosen)
                 ? " Items are moved after saving, so each one is written twice and the build is correspondingly "
                     + "slower; the manifest records the POST-move EntryID."
                 : string.Empty;

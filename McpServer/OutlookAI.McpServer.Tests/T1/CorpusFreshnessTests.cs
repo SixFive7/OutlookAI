@@ -98,6 +98,45 @@ public class CorpusFreshnessTests
         Assert.Contains("EVERY window", message, StringComparison.Ordinal);
     }
 
+    private static CorpusFreshnessReport OfManifest(CorpusPlan plan, CorpusManifest manifest, string? store, int count)
+        => CorpusFreshness.OfManifest(plan, manifest, store, count, Anchor.AddMinutes(30), Array.Empty<int>(), out _);
+
+    [Fact]
+    public void Freshness_OfAManifest_CountsOnlyWhatItRecords()
+    {
+        CorpusPlan plan = Plan();
+        Assert.Equal(CorpusFreshnessVerdict.Fresh, OfManifest(plan, ManifestFor(plan, 400, TimeSpan.Zero), "Synthetic Data File", 400).Verdict);
+
+        // A build that stopped after its oldest items. The plan puts hundreds in every window, and the store holds none there.
+        int oldest = Enumerable.Range(1, 400).MinBy(ordinal => plan.Describe(ordinal).ReceivedUtc);
+        CorpusManifest stopped = CorpusManifest.Create(ManifestFor(plan, 0, TimeSpan.Zero).Header);
+        stopped.Add(ManifestFor(plan, 400, TimeSpan.Zero).Items[oldest]);
+
+        CorpusFreshnessReport report = OfManifest(plan, stopped, "Synthetic Data File", 400);
+        Assert.NotEqual(CorpusFreshnessVerdict.Fresh, report.Verdict);
+        Assert.All(report.Windows.Where(w => w.Days <= 30), w => Assert.Equal(0, w.StillInWindow));
+    }
+
+    [Theory]
+    [InlineData(4243, "Synthetic Data File")]
+    [InlineData(4242, "Another Data File")]
+    public void Freshness_OfAnotherCorpussManifest_IsNotProven(long seed, string store)
+    {
+        CorpusManifest manifest = ManifestFor(Plan(seed), 400, TimeSpan.Zero);
+
+        // With the dates of this plan in it, so that only its header tells.
+        CorpusManifest dated = CorpusManifest.Create(manifest.Header);
+        foreach (CorpusManifestItem item in ManifestFor(Plan(), 400, TimeSpan.Zero).Items.Values)
+        {
+            dated.Add(item);
+        }
+
+        CorpusFreshnessReport report = OfManifest(Plan(), dated, store, 400);
+
+        Assert.Equal(CorpusFreshnessVerdict.Unprovable, report.Verdict);
+        Assert.False(CorpusFreshness.Decide(report).Proceed);
+    }
+
     [Fact]
     public void Freshness_AnAppliedShiftIsWhatKeepsItFresh()
     {

@@ -22,8 +22,8 @@ public enum CorpusFreshnessVerdict
     Dead = 2,
 
     /// <summary>
-    /// The check could not be made: the manifest records no received instants, or too few of them agree on one
-    /// shift. Not treated as fresh, because nothing proves that it is.
+    /// The check could not be made: the manifest is another corpus's, records no received instants, or too few of
+    /// them agree on one shift. Not treated as fresh, because nothing proves that it is.
     /// </summary>
     Unprovable = 3,
 }
@@ -31,7 +31,7 @@ public enum CorpusFreshnessVerdict
 /// <summary>One measurement window, and what the corpus can still offer it.</summary>
 /// <param name="Days">Window width in days, measured back from the moment of the check.</param>
 /// <param name="PlannedCount">How many items the plan puts in a window this wide, measured back from the anchor.</param>
-/// <param name="StillInWindow">How many items are inside it now, given the shift the store carries.</param>
+/// <param name="StillInWindow">How many of the items the manifest records are inside it now, given the shift the store carries.</param>
 public sealed record CorpusWindowFreshness(int Days, int PlannedCount, int StillInWindow);
 
 /// <summary>Everything the freshness check found.</summary>
@@ -149,6 +149,34 @@ public static class CorpusFreshness
         return (TimeSpan.FromSeconds(mode), (double)best / dated >= ShiftAgreementFloor);
     }
 
+    /// <summary>
+    /// The whole check, for a manifest read from a file: whether it is this plan's and this store's, which shift the store
+    /// carries, and what each window still selects of the items the manifest records. <paramref name="counted"/> says what the
+    /// manifest holds.
+    /// </summary>
+    /// <param name="store">The store the corpus is in, or null when the caller names none.</param>
+    public static CorpusFreshnessReport OfManifest(
+        CorpusPlan plan,
+        CorpusManifest manifest,
+        string? store,
+        int itemCount,
+        DateTime asOfUtc,
+        IReadOnlyList<int> windowDays,
+        out string counted)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(windowDays);
+        CorpusManifestMismatch mismatch = manifest.CheckCompatible(plan.Options, store ?? manifest.Header.StoreDisplayName);
+        (TimeSpan applied, bool provable) = DeriveAppliedShift(plan, manifest, out int agreeing, out int dated);
+        counted = string.Create(CultureInfo.InvariantCulture,
+            $"The manifest records {manifest.Items.Count:N0} item(s), {dated:N0} of them dated; {agreeing:N0} agree on the shift now applied.")
+            + (mismatch == CorpusManifestMismatch.None ? string.Empty : " It is not this corpus's: " + CorpusManifest.Explain(mismatch) + ".");
+        return Evaluate(
+            plan, itemCount, applied, asOfUtc, windowDays.Count > 0 ? windowDays : null,
+            provable && mismatch == CorpusManifestMismatch.None, manifest);
+    }
+
     /// <summary>Evaluates a corpus against the clock.</summary>
     /// <param name="plan">The corpus shape: the source of every item's intended received instant.</param>
     /// <param name="itemCount">How many ordinals the corpus holds.</param>
@@ -165,13 +193,17 @@ public static class CorpusFreshness
     /// False when the manifest could not tell which shift the store carries. The verdict is then
     /// <see cref="CorpusFreshnessVerdict.Unprovable"/> whatever the counts say.
     /// </param>
+    /// <param name="recorded">
+    /// What the build recorded: only an item it gives a date for is counted as still there. Null counts the whole plan.
+    /// </param>
     public static CorpusFreshnessReport Evaluate(
         CorpusPlan plan,
         int itemCount,
         TimeSpan appliedShift,
         DateTime asOfUtc,
         IReadOnlyList<int>? windowDays = null,
-        bool shiftProvable = true)
+        bool shiftProvable = true,
+        CorpusManifest? recorded = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         if (itemCount < 1)
@@ -204,6 +236,8 @@ public static class CorpusFreshness
 
             DateTime intended = spec.ReceivedUtc;
             DateTime actual = intended + appliedShift;
+            bool isThere = recorded == null
+                || (recorded.Items.TryGetValue(ordinal, out CorpusManifestItem? item) && CorpusManifest.ParseUtc(item.ReceivedUtc) != null);
             for (int i = 0; i < marks.Count; i++)
             {
                 // Both counts are reported: "the 7-day window held 3,180 items and now holds none" names a
@@ -213,7 +247,7 @@ public static class CorpusFreshness
                     planned[i]++;
                 }
 
-                if (actual > asOf.AddDays(-marks[i]))
+                if (isThere && actual > asOf.AddDays(-marks[i]))
                 {
                     live[i]++;
                 }
@@ -270,9 +304,10 @@ public static class CorpusFreshness
 
         if (report.Verdict == CorpusFreshnessVerdict.Unprovable)
         {
-            return (false, "Freshness: UNPROVABLE. The manifest does not record enough received instants to say what "
-                + "shift the store already carries, so no window count here would mean anything. Refusing. Rebuild "
-                + "the corpus: a manifest from corpus-reindex records no received instant either. " + anchors + ".");
+            return (false, "Freshness: UNPROVABLE. The manifest is another corpus's, or does not record enough received instants to "
+                + "say what shift the store already carries, so no window count here would mean anything. Refusing. Give the "
+                + "manifest this corpus was built with, or rebuild the corpus: a manifest from corpus-reindex records no "
+                + "received instant either. " + anchors + ".");
         }
 
         string counts = string.Join(", ", report.Windows.Select(w =>
