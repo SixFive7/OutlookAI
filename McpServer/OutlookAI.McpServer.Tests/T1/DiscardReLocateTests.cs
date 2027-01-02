@@ -20,13 +20,8 @@ public sealed class DiscardReLocateTests
     {
         string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryFindDiscardedCopy(", "        ", "OutlookComSession");
 
-        int guard = body.IndexOf("if (!exchangeStore)", StringComparison.Ordinal);
-        int kept = body.IndexOf("TryKeptEntryIdInFolder(oldEntryId, deletedItemsEntryId)", StringComparison.Ordinal);
-        int scan = body.IndexOf(".GetFolderFromID(deletedItemsEntryId)", StringComparison.Ordinal);
-
-        Assert.True(scan >= 0, "the re-locate scan is no longer where this test reads it - it has stopped proving anything");
-        Assert.True(guard >= 0 && kept > guard, "a non-Exchange store is no longer asked for the id it kept");
-        Assert.True(kept < scan, "the kept id must be asked for before the scan, which excludes it");
+        // The search passes over the old id, so the kept one has to be asked for before it.
+        TextOrder.Holds(body, "if (!exchangeStore)", "TryKeptEntryIdInFolder(oldEntryId, storeId, deletedItemsEntryId)", "TryFindInDeletedItems(");
     }
 
     [Fact]
@@ -35,7 +30,7 @@ public sealed class DiscardReLocateTests
         // An id that still opens in another folder, such as Drafts, belongs to a draft that was not moved.
         string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryKeptEntryIdInFolder(", "        ", "OutlookComSession");
 
-        Assert.Contains("GetItemFromID(entryId)", body, StringComparison.Ordinal);
+        Assert.Contains("OpenItem(entryId, storeId)", body, StringComparison.Ordinal);
         Assert.Contains("SameId(parentId, folderEntryId)", body, StringComparison.Ordinal);
     }
 

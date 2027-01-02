@@ -290,7 +290,7 @@ public sealed class ReadAgainTests
         world.Before = (step, _) =>
         {
             // After Windows Search said that it is done, and before it is asked for the mail.
-            if (step == (isNew ? "search" : "mails") && !another.Task.IsCompleted)
+            if (step == (isNew ? "entries" : "mails") && !another.Task.IsCompleted)
             {
                 service.LateQuestions.Keep(another.Task, Stopwatch.StartNew());
             }

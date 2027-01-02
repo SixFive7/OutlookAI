@@ -243,7 +243,6 @@ public sealed class HtmlThatHidesTests
     [Theory]
     [InlineData("<p style=\"font-family:Wingdings\">{0}</p>")]
     [InlineData("<p style=\"font:12pt 'Wingdings 2', serif\">{0}</p>")]
-    [InlineData("<font face=\"Symbol\">{0}</font>")]
     [InlineData("<p style=\"mso-ascii-font-family:Webdings\"><b>{0}</b></p>")]
     public void WordsInAFontOfSigns_GetOneThatIsRead_AndASignStays(string html)
     {

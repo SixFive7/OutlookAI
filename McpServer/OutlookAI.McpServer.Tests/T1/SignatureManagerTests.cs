@@ -1457,17 +1457,19 @@ public sealed class SignatureManagerTests : IDisposable
             Assert.Equal(new[] { ("k", SignatureDefaults.NewSignatureValueName) }, store.Clears);
         }
 
-        // A name with a space too many still finds the one that is there.
-        Manage(new ManageSignatureRequest { Action = "delete", Name = " " + Spaced + " " });
-        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+        // A space too many still finds the one that is there, and a neighbour is never taken for one that is gone.
+        File.WriteAllText(Path.Combine(Dir, "Sales.txt"), "the text of Sales");
+        Manage(new ManageSignatureRequest { Action = "delete", Name = " Sales " });
+        Assert.Throws<ArgumentException>(() => Manage(new ManageSignatureRequest { Action = "delete", Name = " Sales " }));
+        Assert.Equal(new[] { Path.Combine(Dir, Spaced + ".txt") }, Directory.GetFileSystemEntries(Dir));
     }
 
     /// <summary>The claim on the folder holds another OutlookAI of this PC back, not Outlook, nor one that uses the folder from another PC.</summary>
     [Theory]
-    [InlineData("Busy.txt", "the text of another program")]
-    [InlineData("Busy.htm", null)]
-    [InlineData("Busy.rtf", "{\\rtf1 new}")]
-    public void AFileThatChangedSinceItWasRead_IsNotWrittenOver(string file, string? becomes)
+    [InlineData("Busy.txt", "the text of another program", "Another program changed Busy.txt")]
+    [InlineData("Busy.htm", null, "The automatic backup of signature 'Busy' failed")]
+    [InlineData("Busy.rtf", "{\\rtf1 new}", "Another program changed Busy.rtf")]
+    public void AFileThatChangedSinceItWasRead_IsNotWrittenOver(string file, string? becomes, string says)
     {
         SeedSignature("Busy", withResources: false);
         string path = Path.Combine(Dir, file);
@@ -1490,7 +1492,7 @@ public sealed class SignatureManagerTests : IDisposable
             }));
 
         Assert.Equal(MutationOutcome.Unchanged, refused.Outcome);
-        Assert.Contains("Another program changed " + file, refused.Message, StringComparison.Ordinal);
+        Assert.Contains(says, refused.Message, StringComparison.Ordinal);
         Assert.Equal(becomes, File.Exists(path) ? File.ReadAllText(path) : null);
         Assert.DoesNotContain(Directory.GetFiles(Dir), f => File.ReadAllText(f).Contains("mine", StringComparison.Ordinal));
     }

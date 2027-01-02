@@ -67,7 +67,7 @@ public sealed class SearchFixFrameTests
                 ? new SearchFixOutcome
                 {
                     Fix = Name, Status = "done", Message = "One mail was moved.",
-                    Moved = new[] { new SearchFixMovedMail { Id = "BB" }, new SearchFixMovedMail { Id = "CC", Error = "it is locked" } },
+                    Moved = new[] { new SearchFixMovedMail { Id = "BB", HasMoved = true }, new SearchFixMovedMail { Id = "CC", Error = "it is locked" } },
                 }
                 : throw RepairFails;
         }

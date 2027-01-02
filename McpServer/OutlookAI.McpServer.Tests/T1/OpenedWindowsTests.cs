@@ -225,12 +225,12 @@ public sealed class OpenedWindowsTests
     {
         string body = SourceText.CodeOnly(Body(Surface, "internal static object? PromoteForWordEditor(object inspectorObject, out string? error, out bool outlookWasWindowless)"));
         Assert.Contains(".Activate()", body, StringComparison.Ordinal);
-        Assert.Contains("NativeWindows.WindowOf(inspectorObject)", body, StringComparison.Ordinal);
-        Assert.Equal(2, Regex.Matches(body, @"HideTheDraftsWindow\(before, draftWindow\)").Count);
+        const string hides = "HideTheDraftsWindow(before, NativeWindows.WindowOf(inspectorObject));";
+        Assert.Equal(2, SourceText.Count(body, hides));
 
         // A draft's window that Outlook showed on no monitor is hidden there after the second hide. It comes back before the
         // draft is closed, which would make Outlook keep that place for the next window.
-        int hidden = body.LastIndexOf("HideTheDraftsWindow(before, draftWindow)", StringComparison.Ordinal);
+        int hidden = body.LastIndexOf(hides, StringComparison.Ordinal);
         int back = body.IndexOf("OpenedWindows.BringBackStranded()", StringComparison.Ordinal);
         int editor = body.IndexOf("ReadEditorDirectly(", StringComparison.Ordinal);
         Assert.True(back > hidden && editor > back, "the promotion must bring stranded windows back after its second hide and before it reads the editor");

@@ -108,7 +108,7 @@ public sealed class TaskPaneSignatureChoiceTests
 
         string puts = MethodText(source, "PutAutomaticSignature");
         Assert.Matches(@"if \(usable == null \|\| !SignatureAutoChoice\.GoesIn\(usable, region, before, _signatureNamePut, current\.Installed\)\)\s*return;", puts);
-        Assert.Matches(@"ReadDocumentAndSignature,\s*now => PutAutomaticSignature\(now\.Document, now\.Region, chosen, before, said\), stop\)", choice);
+        Assert.Matches(@"ReadDocumentAndSignature,\s*now => PutAutomaticSignature\(now\.Document, now\.Region, chosen, before, said, answer\), stop\)", choice);
         Assert.Equal(2, IndexesOf(source, "PutAutomaticSignature(").Count);
 
         // The same question is asked before the AI is, so that a signature that has to stay costs no request.
