@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
-using System.Threading.Tasks;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
@@ -23,6 +22,7 @@ namespace OutlookAI.Core.Services
     {
         private readonly WindowsSearchWatch _searchWatch = new WindowsSearchWatch();
         private readonly DifferenceWatch _differences = new DifferenceWatch();
+        private readonly LateWindowsSearchQuestion _lateWindowsSearchQuestion = new LateWindowsSearchQuestion();
 
         /// <summary>
         /// Where mail was found in a mailbox the index does not hold: the mailbox, and the folder when only that was asked
@@ -175,7 +175,7 @@ namespace OutlookAI.Core.Services
                 return NotRunning(clock.ElapsedMilliseconds);
             }
 
-            WindowsSearchCalls windowsSearch = new WindowsSearchCalls(WindowsSearch, indexSeconds);
+            WindowsSearchCalls windowsSearch = new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, indexSeconds);
             string step = "Outlook's list of mailboxes";
             try
             {
@@ -235,7 +235,7 @@ namespace OutlookAI.Core.Services
 
         private SearchJudgement NotJudged(string step, Exception failure, long elapsedMs, WindowsSearchCalls? windowsSearch = null)
         {
-            return LookAtWindowsSearch(windowsSearch ?? new WindowsSearchCalls(WindowsSearch, HealthIndexTimeoutSeconds), elapsedMs, step, failure);
+            return LookAtWindowsSearch(windowsSearch ?? new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, HealthIndexTimeoutSeconds), elapsedMs, step, failure);
         }
 
         /// <summary>
@@ -247,7 +247,7 @@ namespace OutlookAI.Core.Services
             Stopwatch clock = Stopwatch.StartNew();
             return WindowsSearch.IsRunning() == false
                 ? NotRunning(clock.ElapsedMilliseconds)
-                : LookAtWindowsSearch(new WindowsSearchCalls(WindowsSearch, SearchIndexTimeoutSeconds), clock.ElapsedMilliseconds);
+                : LookAtWindowsSearch(new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, SearchIndexTimeoutSeconds), clock.ElapsedMilliseconds);
         }
 
         /// <summary>No mailbox stands in it. The look counts for the standstill as any other does.</summary>
@@ -1122,61 +1122,6 @@ namespace OutlookAI.Core.Services
             string root = IndexSearchService.CurrentUserMapiRoot();
             bool? all = windowsSearch.Indexes(root);
             return all == true && match != null && match.Store.PlacesBelow(root).Any(place => windowsSearch.Indexes(place + "/") == false) ? false : all;
-        }
-
-        /// <summary>
-        /// One check's questions to the Windows Search service, each given up on after the time an index query has: health's
-        /// four seconds, or a search's own. After the first that is late no other is asked. With ten mailboxes and a hung
-        /// service that is one wait instead of eleven, and the check as a whole then says that Windows Search did not answer.
-        /// </summary>
-        private sealed class WindowsSearchCalls
-        {
-            private readonly IWindowsSearch _windowsSearch;
-            private readonly int _seconds;
-            private bool _late;
-
-            internal WindowsSearchCalls(IWindowsSearch windowsSearch, int seconds)
-            {
-                _windowsSearch = windowsSearch;
-                _seconds = seconds;
-            }
-
-            /// <summary>What it is doing; when it was late with this or an earlier answer, a reading that says so.</summary>
-            internal WindowsSearchReading Read()
-            {
-                return Ask(_windowsSearch.Read, null)
-                    ?? new WindowsSearchReading { Error = "no answer within " + _seconds.ToString(CultureInfo.InvariantCulture) + " seconds" };
-            }
-
-            /// <summary>
-            /// Whether it is told to index this; null when it does not say. A late answer is no reason against one mailbox: it
-            /// counts as a yes here, and <see cref="Read"/> says it of all of them.
-            /// </summary>
-            internal bool? Indexes(string url)
-            {
-                bool? included = Ask(() => _windowsSearch.Indexes(url), null);
-                return _late ? true : included;
-            }
-
-            /// <summary>
-            /// <see cref="IWindowsSearch.ReadAgain"/>. When it is late the questions still go on, so then it counts as having taken them all.
-            /// </summary>
-            internal IReadOnlyList<bool> ReadAgain(IReadOnlyList<string> urls)
-            {
-                return Ask(() => _windowsSearch.ReadAgain(urls), urls.Select(url => true).ToList());
-            }
-
-            private T Ask<T>(Func<T> ask, T whenLate)
-            {
-                if (_late)
-                {
-                    return whenLate;
-                }
-
-                Task<T> asked = Task.Run(ask);
-                _late = !asked.Wait(TimeSpan.FromSeconds(_seconds));
-                return _late ? whenLate : asked.Result;
-            }
         }
 
         /// <summary>The whole answer when the service does not run (<see cref="NotRunning"/>).</summary>

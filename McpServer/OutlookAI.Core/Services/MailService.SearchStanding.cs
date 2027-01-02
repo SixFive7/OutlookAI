@@ -378,7 +378,7 @@ namespace OutlookAI.Core.Services
         {
             _readAgain.Ask(
                 mails, missingSinceUtc, judged.Reading.ProcessId, judged.Windows == WindowsSearchCondition.Done, now,
-                new WindowsSearchCalls(WindowsSearch, SearchIndexTimeoutSeconds).ReadAgain);
+                new WindowsSearchCalls(WindowsSearch, _lateWindowsSearchQuestion, SearchIndexTimeoutSeconds).ReadAgain);
         }
 
         /// <summary>

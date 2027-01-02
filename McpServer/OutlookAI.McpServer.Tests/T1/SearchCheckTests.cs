@@ -322,6 +322,25 @@ public sealed class SearchCheckTests
         Assert.Contains("no answer within " + MailService.HealthIndexTimeoutSeconds + " seconds", check.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A question cannot be taken back, so a service that hangs holds one thread of this server and not one for every check.</summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void WhileAQuestionToWindowsSearchIsOpen_NoOtherIsAsked()
+    {
+        using ManualResetEventSlim end = new();
+        FakeWindowsSearch windows = new(Idle()) { AnswersWhen = end };
+        using MailService service = Service(TwoDataFiles(), TwoIndexedFiles(), windows);
+        for (int i = 0; i < 3; i++)
+        {
+            SearchCheckView check = service.CheckSearch();
+            Assert.Equal(("noAnswer", 1, 0), (check.Verdict, windows.Asked.Count, windows.Reads));
+            Assert.Contains("no answer within ", check.Message, StringComparison.Ordinal);
+        }
+
+        end.Set();
+        Assert.True(SpinWait.SpinUntil(() => service.CheckSearch().Verdict == "complete", TimeSpan.FromSeconds(30)));
+    }
+
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void AServiceThatDoesNotRun_IsTheAnswer_AndNothingElseIsAsked()
