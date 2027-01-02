@@ -46,15 +46,12 @@ namespace OutlookAI.Core.AddIn
                 lines = new[] { new DraftLine(Array.Empty<DraftRun>()) }.Concat(lines).ToList();
             }
 
-            if (draft is { EndsInsideALine: true } && !markAtEnd && lines[lines.Count - 1].List != DraftListKind.None
-                && draft.Lines[draft.Lines.Count - 1].List == DraftListKind.None)
-            {
-                // And neither is what follows it on the last line: it gets a line of its own.
-                lines = lines.Concat(new[] { new DraftLine(Array.Empty<DraftRun>()) }).ToList();
-            }
+            // And neither is what follows it on the last line: it gets a line of its own.
+            string behind = draft is { EndsInsideALine: true } && !markAtEnd && lines[lines.Count - 1].List != DraftListKind.None
+                && draft.Lines[draft.Lines.Count - 1].List == DraftListKind.None ? "\r" : string.Empty;
 
             FormattedText now = draft != null ? FormattedText.Of(lines) : string.Join("\n", lines.Select(DraftMarkdown.WithoutFormat));
-            DraftWritePlan plan = DraftWritePlan.Create(objects, start, end, now, '\r', string.Empty);
+            DraftWritePlan plan = DraftWritePlan.Create(objects, start, end, now, '\r', behind);
             int room = WordRange.MakeRoomForText(document, ref objects, plan, plan.LacksRoomAbove);
             if (room > 0)
             {
@@ -62,7 +59,7 @@ namespace OutlookAI.Core.AddIn
                 end += room;
                 draftEnd += room;
                 draft = draft == null ? null : DraftRegion.Read(document, start, end, objects);
-                plan = DraftWritePlan.Create(objects, start, end, now, '\r', string.Empty);
+                plan = DraftWritePlan.Create(objects, start, end, now, '\r', behind);
             }
 
             if (markAtEnd && !followedByAMark && plan.Gaps[plan.Gaps.Count - 1].Text.Length > 0)

@@ -32,7 +32,7 @@ public sealed class ClaudeServiceProcessTests
         Assert.DoesNotContain("Process.Start(", code, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(code, "ClaudeConversation.AskOnce("));
         Assert.Equal(1, Occurrences(code, "session.Ask("));
-        string choice = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static async Task<ClaudeRun> SelectSignatureAsync(", "        ", ServiceType));
+        string choice = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static Task<ClaudeRun> SelectSignatureAsync(", "        ", ServiceType));
         Assert.Contains("ClaudeConversation.AskOnce(ClaudePath, ClaudeWorkFolder.Prepare(), ModelToSend,", choice, StringComparison.Ordinal);
         string session = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static DraftSession NewSession(", "        ", ServiceType));
         Assert.Contains("new DraftSession(ClaudePath, ClaudeWorkFolder.Prepare, PictureDrawing.Draw)", session, StringComparison.Ordinal);
@@ -202,7 +202,7 @@ public sealed class ClaudeServiceProcessTests
             handlers += first.Count;
         }
 
-        Assert.Equal(7, handlers);
+        Assert.Equal(6, handlers);
         Assert.DoesNotContain(
             Directory.EnumerateFiles(RepoPaths.RepoRoot(), "*.cs").Concat(Directory.EnumerateFiles(Path.Combine(RepoPaths.RepoRoot(), "Services"), "*.cs")),
             file => SourceText.CodeOnly(File.ReadAllText(file)).Contains("async void ", StringComparison.Ordinal));

@@ -195,7 +195,7 @@ public sealed class TuningReconcilerTests
         Assert.Null(store.TryReadNumber(UserCachedModeKey, name));
         Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
 
-        Assert.Null(TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now).Problem);
+        Assert.Empty(TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now).Problem);
         Assert.Equal(chosen, store.TryReadNumber(UserCachedModeKey, name));
     }
 

@@ -537,7 +537,7 @@ public sealed class DraftWriteTests
     /// </summary>
     [Theory]
     [InlineData("Example: [[remove picture:1]]|{P 90x90}|", "Example: [[remove picture:1]]\n[[picture:1 90x90]]", "Example: [[remove picture:1]]\n/\nName\nFirm\n\n", 0)]
-    [InlineData("Example|{P 90x90}|", "Example\n[[remove picture:1]]", "Example\nName\nFirm\n\n", 1)]
+    [InlineData("Example|{P 90x90}|", "Example\n[[remove picture:1]]", "Example\n\nName\nFirm\n\n", 1)]
     public void ARemovalThatStoodInTheDraft_IsText(string draft, string answer, string expected, int gone)
     {
         FakeWordDocument document = FakeWordDocument.Draft(draft, Signature);

@@ -86,18 +86,19 @@ public sealed class DraftStartOverTests
 
     /// <summary>
     /// A picture as large as the old one, put in above it: what is read of the two does not say which is the new one, so the
-    /// old one stays with it. The answer can still take one out by its number.
+    /// old one stays with it. Of two that are new the answer can still take one out by its number.
     /// </summary>
     [Theory]
-    [InlineData("New\n[[picture:2]]", 0)]
-    [InlineData("New\n[[picture:2]]\n[[remove picture:2]]", 1)]
-    public void APicturePutInThatLooksLikeAnOldOne_StaysWithIt(string answer, int gone)
+    [InlineData("{P 90x90}|", "{P 90x90}|", "[[picture:2 90x90]]", "New\n[[picture:2]]", 0)]
+    [InlineData("{P 90x90}|", "{P 90x90}|", "[[picture:2 90x90]]", "New\n[[remove picture:2]]", 2)]
+    [InlineData("Old|", "{P 90x90}|{P 90x90}|", "[[picture:1 90x90]]\n[[picture:2 90x90]]", "New\n[[picture:1]]\n[[remove picture:2]]", 1)]
+    public void APicturePutInThatLooksLikeAnotherOne_StaysUnlessItIsTakenOut(string draft, string put, string told, string answer, int gone)
     {
-        FakeWordDocument document = FakeWordDocument.Draft("{P 90x90}|", "Name|");
+        FakeWordDocument document = FakeWordDocument.Draft(draft, "Name|");
         DraftRound first = DraftRound.First(Read(document), startsOver: true);
-        document.Put(0, "{P 90x90}|");
+        document.Put(0, put);
         DraftRound next = first.After("answer 1", Read(document))!;
-        Assert.Equal("[[picture:2 90x90]]", next.Draft.Text);
+        Assert.Equal(told, next.Draft.Text);
 
         DraftWriteReport report = Write(document, DraftAnswer.ReadNew(answer, next.Draft.Text, null));
 
