@@ -33,15 +33,18 @@ namespace OutlookAI.Core.Services
         public const string SendPreviewBodyCutNote =
             " The text below is only the start of the mail (bodyTotalChars is its length): read the draft for the rest.";
 
-        /// <summary>What a call gets whose code was for this draft before it changed.</summary>
+        /// <summary>
+        /// What a call gets whose code was for this draft as it was, or for the draft in another name: the two look the same.
+        /// </summary>
         internal const string DraftChangedSinceCodeMessage =
-            "The draft has changed since this confirm_token was given, so it no longer fits. Nothing was sent. Call send "
-            + "with only the id: that shows the mail as it is now, with a new confirm_token.";
+            "This confirm_token no longer fits: the draft is not as it was when the token was given, or sent_on_behalf_of is not "
+            + "the same. Nothing was sent. Call send again without confirm_token, and with sent_on_behalf_of when the mail goes "
+            + "out for somebody: that shows the mail as it is now, with a new confirm_token.";
 
         /// <summary>What a call gets whose code was not for this draft.</summary>
         internal const string WrongConfirmCodeMessage =
-            "This confirm_token was not given for this draft. Nothing was sent. Call send with only the id: that shows the "
-            + "mail with the confirm_token that fits it.";
+            "This confirm_token was not given for this draft. Nothing was sent. Call send again without confirm_token: that "
+            + "shows the mail with the confirm_token that fits it.";
 
         /// <summary>
         /// Sends a saved draft that was not sent yet.
@@ -708,7 +711,7 @@ namespace OutlookAI.Core.Services
             {
                 return RefuseSend("draft_changed", entryId, store, account,
                     "The draft changed while it was being sent, so the send was stopped before Outlook was asked. Nothing was "
-                    + "sent. Call send with only the id: that shows the mail as it is now.",
+                    + "sent. Call send again without confirm_token: that shows the mail as it is now.",
                     sendStarted: true);
             }
 
