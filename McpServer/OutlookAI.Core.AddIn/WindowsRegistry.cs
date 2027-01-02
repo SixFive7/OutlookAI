@@ -49,11 +49,30 @@ namespace OutlookAI.Core.AddIn
         IReadOnlyList<string> KeyNames(string keyPath);
     }
 
-    /// <summary>The registry of this PC, for the user this runs as. It needs no administrator rights.</summary>
+    /// <summary>
+    /// The registry of this PC, for the user this runs as. It needs no administrator rights.
+    /// <para>
+    /// It refuses a change under OutlookAI's own key while the uninstaller has that key set aside. An Outlook that is open then goes
+    /// on, and what it wrote there would be deleted with the key the uninstaller's list names, after the person had heard that it was
+    /// saved.
+    /// </para>
+    /// </summary>
     public sealed class WindowsRegistry : IWindowsRegistry
     {
-        private WindowsRegistry()
+        private readonly string _settingsKey;
+        private readonly string _keptSettingsKey;
+        private readonly string _setupMutex;
+
+        private WindowsRegistry() : this(AddInServerContract.AppKeyPath, AddInServerContract.KeptSettingsKeyPath, InstallerRunning.MutexName)
         {
+        }
+
+        /// <summary>One with keys and a mutex of its own, as a test has.</summary>
+        internal WindowsRegistry(string settingsKey, string keptSettingsKey, string setupMutex)
+        {
+            _settingsKey = settingsKey;
+            _keptSettingsKey = keptSettingsKey;
+            _setupMutex = setupMutex;
         }
 
         /// <summary>The one there is: it keeps nothing, so every read is of this moment.</summary>
@@ -82,6 +101,7 @@ namespace OutlookAI.Core.AddIn
         /// <inheritdoc />
         public void Write(string keyPath, string valueName, object value)
         {
+            RefuseWhileSetAside(keyPath);
             using (RegistryKey? key = Registry.CurrentUser.CreateSubKey(keyPath))
             {
                 if (key == null)
@@ -106,6 +126,7 @@ namespace OutlookAI.Core.AddIn
         /// <inheritdoc />
         public bool Delete(string keyPath, string valueName)
         {
+            RefuseWhileSetAside(keyPath);
             using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: true))
             {
                 if (key == null)
@@ -141,6 +162,22 @@ namespace OutlookAI.Core.AddIn
             using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false))
             {
                 return key?.GetSubKeyNames() ?? Array.Empty<string>();
+            }
+        }
+
+        private void RefuseWhileSetAside(string keyPath)
+        {
+            if (!(keyPath + "\\").StartsWith(_settingsKey + "\\", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            using (RegistryKey? kept = Registry.CurrentUser.OpenSubKey(_keptSettingsKey, writable: false))
+            {
+                if (kept != null && InstallerRunning.Now(_setupMutex))
+                {
+                    throw new IOException("OutlookAI is being uninstalled, and its settings are set aside meanwhile.");
+                }
             }
         }
 

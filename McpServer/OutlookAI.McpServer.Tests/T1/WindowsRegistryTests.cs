@@ -65,6 +65,37 @@ public sealed class WindowsRegistryTests : IDisposable
         Assert.Equal((true, false), (Live.Delete(_key + @"\below", "value"), Live.Delete(_key + @"\below", "value")));
     }
 
+    /// <summary>
+    /// While the uninstaller has the settings set aside, an Outlook that is open may not say that it saved one: what it writes under the
+    /// key's own name goes with the uninstaller's list. Both the kept key and setup's mutex count. An uninstall that was broken off
+    /// leaves the first and not the second, and the next setup adds what was written since to what was kept.
+    /// </summary>
+    [Fact]
+    public void NoSettingIsWrittenWhileTheUninstallerHasThemSetAside()
+    {
+        string settings = _key + @"\Own", kept = _key + @"\Own.Kept", mutexName = "OutlookAI-WindowsRegistryTests-" + Guid.NewGuid().ToString("N");
+        var registry = new WindowsRegistry(settings, kept, mutexName);
+        registry.Write(settings + @"\Prompts", "text", "before");
+        registry.Write(kept + @"\Prompts", "text", "x");
+        registry.Write(settings + @"\Prompts", "text", "broken off");
+
+        using (new Mutex(false, mutexName))
+        {
+            foreach (string key in new[] { settings, (settings + @"\Prompts").ToUpperInvariant() })
+            {
+                Assert.Throws<IOException>(() => registry.Write(key, "text", "lost"));
+                Assert.Throws<IOException>(() => registry.Delete(key, "text"));
+                Assert.Equal((false, false), (registry.TryWrite(key, "text", "lost"), registry.TryDelete(key, "text")));
+            }
+
+            registry.Write(_key + @"\OwnOther", "text", "somebody else's");
+            Registry.CurrentUser.DeleteSubKeyTree(kept);
+            registry.Write(settings, "text", "back in its place");
+        }
+
+        Assert.Equal(("broken off", "back in its place"), (registry.Read(settings + @"\Prompts", "text"), registry.Read(settings, "text")));
+    }
+
     [Fact]
     public void TheMachinesPart_IsReadAs64BitProgramsSeeIt()
     {

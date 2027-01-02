@@ -18,6 +18,12 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public const string AppKeyPath = @"Software\OutlookAI";
 
+        /// <summary>
+        /// What that key is called while the uninstaller carries out its list, which may delete it (<c>Installer.iss</c>:
+        /// <c>KeptSettingsKey</c>). <see cref="WindowsRegistry"/> writes no setting then.
+        /// </summary>
+        public const string KeptSettingsKeyPath = AppKeyPath + ".KeptByUninstall";
+
         // ===== HKCU\Software\OutlookAI\Tuning =====
         // Written by TuningReconciler, which OutlookTuningService runs in the add-in; read by
         // HealthReporting.ReadTuningState for the tuning block of outlook_health.
