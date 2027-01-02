@@ -5,13 +5,12 @@ using System.Text;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Keeping what was written in a draft's hidden Word editor, and seeing that it was kept.
+    /// Keeps what was written in a draft's hidden Word editor, and sees whether it was kept.
     /// <para>
     /// The editor belongs to an inspector that is never activated, and Outlook does not notice an edit made there: the mail
-    /// counts as unchanged, so <c>Close(olSave)</c> has nothing to save (Q149 cell B2, 0 of 40). A property of the inspector's
-    /// own item, changed and put back, makes the mail count as changed; <c>Close(olSave)</c> then saves it, the editor's text
-    /// with it (<c>T2/LiveDraftOnTheWireTests</c>, 2026-12-28). Word's own <c>Document.Saved = false</c> does not do that, with
-    /// <c>CurrentItem.Save()</c> or without (0 of 4).
+    /// counts as unchanged, so <c>Close(olSave)</c> saves nothing. A property of the inspector's own item, changed and put back,
+    /// makes the mail count as changed, and <c>Close(olSave)</c> then saves it with the editor's text. Word's own
+    /// <c>Document.Saved = false</c> does not do that, with <c>CurrentItem.Save()</c> or without.
     /// </para>
     /// </summary>
     internal static class DraftEdit
@@ -77,9 +76,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Whether the edit reached the saved draft: false when Word's text changed and the saved draft's did not. Each text is
-        /// compared with the same reader's earlier one, never Word's with Outlook's, which write the same mail differently.
-        /// An edit that changed no text - the same words again, or a picture alone - cannot be told this way and counts as kept.
-        /// Pure.
+        /// compared with the same reader's earlier one, never Word's with Outlook's, which write the same mail differently. An
+        /// edit that changed no text - the same words again, or a picture alone - cannot be told this way and counts as kept.
         /// </summary>
         internal static bool WasKept(string? wordBefore, string? wordAfter, string? storedBefore, string? storedAfter)
         {

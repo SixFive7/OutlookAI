@@ -10,7 +10,6 @@ namespace OutlookAI.Core.Com
     /// <summary>The contacts folders of the profile, or of one mailbox (COM-free data).</summary>
     public sealed class ComContactFolders
     {
-        /// <summary>Creates the list.</summary>
         public ComContactFolders(IReadOnlyList<ComContactFolder> folders, IReadOnlyList<ComNotRead> notRead)
         {
             Folders = folders ?? Array.Empty<ComContactFolder>();
@@ -27,7 +26,6 @@ namespace OutlookAI.Core.Com
     /// <summary>One contacts folder.</summary>
     public sealed class ComContactFolder
     {
-        /// <summary>Creates a folder.</summary>
         public ComContactFolder(
             string entryId, string path, string? storeEntryId, string? storeDisplayName, bool shared, bool hidden, long? items,
             bool forContacts = true, bool deletedItems = false)
@@ -43,7 +41,6 @@ namespace OutlookAI.Core.Com
             DeletedItems = deletedItems;
         }
 
-        /// <summary>The folder's entry id.</summary>
         public string EntryId { get; }
 
         /// <summary>Its path below the top of its mailbox.</summary>
@@ -52,7 +49,6 @@ namespace OutlookAI.Core.Com
         /// <summary><c>Store.StoreID</c> of its mailbox.</summary>
         public string? StoreEntryId { get; }
 
-        /// <summary>The mailbox's display name.</summary>
         public string? StoreDisplayName { get; }
 
         /// <summary>Whether the mailbox is another person's, a shared one or public folders: written only when a call names it.</summary>
@@ -74,7 +70,6 @@ namespace OutlookAI.Core.Com
     /// <summary>A mailbox or a folder that could not be read, and why.</summary>
     public sealed class ComNotRead
     {
-        /// <summary>Creates an entry.</summary>
         public ComNotRead(string? storeDisplayName, string? folderPath, string reason)
         {
             StoreDisplayName = storeDisplayName;
@@ -82,7 +77,6 @@ namespace OutlookAI.Core.Com
             Reason = reason;
         }
 
-        /// <summary>The mailbox.</summary>
         public string? StoreDisplayName { get; }
 
         /// <summary>The folder; null when it is the whole mailbox.</summary>
@@ -100,10 +94,9 @@ namespace OutlookAI.Core.Com
         }
     }
 
-    /// <summary>One page of the contacts in a folder, read from the folder's table: no contact is opened.</summary>
+    /// <summary>One page of the contacts in a folder, read from the folder's table without opening a contact.</summary>
     public sealed class ComContactRows
     {
-        /// <summary>Creates a page.</summary>
         public ComContactRows(IReadOnlyList<ComContactRow> rows, int? nextSkipRows)
         {
             Rows = rows ?? Array.Empty<ComContactRow>();
@@ -114,8 +107,8 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<ComContactRow> Rows { get; }
 
         /// <summary>
-        /// What the next page passes over, which counts the rows left out of <see cref="Rows"/> too; null when this page is the
-        /// last one.
+        /// What the next page passes over, the rows left out of <see cref="Rows"/> counted too; null when this page is the last
+        /// one.
         /// </summary>
         public int? NextSkipRows { get; }
     }
@@ -123,7 +116,6 @@ namespace OutlookAI.Core.Com
     /// <summary>One contact as the folder's table shows it.</summary>
     public sealed class ComContactRow
     {
-        /// <summary>Creates a row.</summary>
         public ComContactRow(string entryId, bool isGroup, DateTime? modifiedUtc, IReadOnlyDictionary<string, string> values)
         {
             EntryId = entryId;
@@ -132,10 +124,8 @@ namespace OutlookAI.Core.Com
             Values = values;
         }
 
-        /// <summary>The contact's entry id.</summary>
         public string EntryId { get; }
 
-        /// <summary>Whether it is a contact group.</summary>
         public bool IsGroup { get; }
 
         /// <summary>When it last changed, UTC: the same value <see cref="ComContact.ModifiedUtc"/> gives.</summary>
@@ -148,7 +138,6 @@ namespace OutlookAI.Core.Com
     /// <summary>One contact or contact group, whole (COM-free data).</summary>
     public sealed class ComContact
     {
-        /// <summary>Creates a contact.</summary>
         public ComContact(
             string entryId,
             ComContactFolder? folder,
@@ -179,7 +168,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The folder it is in, Deleted Items included; null when that does not read.</summary>
         public ComContactFolder? Folder { get; }
 
-        /// <summary>Whether it is a contact group.</summary>
         public bool IsGroup { get; }
 
         /// <summary>When it last changed, UTC: what a change has to match.</summary>
@@ -207,7 +195,6 @@ namespace OutlookAI.Core.Com
     /// <summary>The files a contact was copied to before it is changed.</summary>
     public sealed class ComContactCopy
     {
-        /// <summary>Creates the list.</summary>
         public ComContactCopy(string messageFile, string? notesFile, string? photoFile)
         {
             MessageFile = messageFile;
@@ -221,7 +208,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The notes with their formatting (.rtf); null when there are none.</summary>
         public string? NotesFile { get; }
 
-        /// <summary>The picture; null when there is none.</summary>
         public string? PhotoFile { get; }
     }
 }

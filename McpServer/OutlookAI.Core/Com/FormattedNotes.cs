@@ -5,13 +5,13 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Sets the notes of a contact or a contact group with their formatting. Outlook gives them to a late-bound call and refuses
-    /// them from one, even those it gave itself (measured 2026-12-29), so they are set through its own interfaces. Of each
-    /// only this one property is declared, at its place in Outlook's type library.
+    /// Sets the notes of a contact or a contact group with their formatting. Outlook gives them to a late-bound call, and refuses
+    /// to take them from one, even those it gave itself. So they are set through its own interfaces. Of each only this one
+    /// property is declared, at its place in Outlook's type library.
     /// </summary>
     internal static class FormattedNotes
     {
-        /// <summary>STA-side: sets them as RTF. Nothing is saved.</summary>
+        /// <summary>Sets them as RTF and saves nothing. On Outlook's own thread.</summary>
         internal static void Set(object item, byte[] rtf)
         {
             if (item is IGroupNotes group)

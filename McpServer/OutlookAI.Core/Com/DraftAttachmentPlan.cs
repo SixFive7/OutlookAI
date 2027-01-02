@@ -8,17 +8,12 @@ using System.Linq;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// One name and how many of ITS LOWEST-INDEXED instances this call must delete.
-    /// <para>
-    /// The count is taken before any addition runs, which is what makes "remove and add
-    /// the same name in one call means replace" survive the additions being executed
-    /// first: <c>Attachments.Add</c> appends, so the instances that existed before the
-    /// additions are exactly the lowest-indexed ones.
-    /// </para>
+    /// One name, and how many of its instances with the lowest index are to be deleted. They are counted before anything is
+    /// attached: <c>Attachments.Add</c> puts a file at the end, so those with the lowest index are the ones that were there
+    /// before.
     /// </summary>
     public sealed class DraftAttachmentRemoval
     {
-        /// <summary>Creates a removal instruction.</summary>
         public DraftAttachmentRemoval(string fileName, int count)
         {
             FileName = fileName;
@@ -33,56 +28,35 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The attachment work one <c>update_draft</c> call still has to do, computed from
-    /// what the caller asked for and what the draft actually carries right now.
+    /// What one <c>update_draft</c> call still has to do to a draft's attachments, from what was asked and what the draft has
+    /// now.
     /// <para>
-    /// <b>Why this is a plan and not two loops.</b> <c>update_draft</c> used to remove by
-    /// name and then add by path, unconditionally. That is correct exactly once. When the
-    /// COM host is killed part-way through the sequence and the caller repeats the same
-    /// request, running it again removes what the first attempt added, or adds a second
-    /// copy of what the first attempt already attached - the two failures that make a
-    /// repeat unsafe, and the reason the retry could not be recommended.
-    /// </para>
-    /// <para>
-    /// <b>The rule.</b> Converge on the END STATE rather than replay the STEPS, because
-    /// the killed attempt reported no steps. The end state is stated per file name:
+    /// The Outlook helper can be ended halfway through a call, and the call is then repeated. To remove and attach everything
+    /// once more would take off what the first attempt attached, or attach it twice. So the plan works towards how the draft has
+    /// to end, by file name:
     /// </para>
     /// <list type="bullet">
-    /// <item><description>a name the caller asked to REMOVE ends with exactly the
-    /// instances the caller also asked to ADD - so every current instance is deleted and
-    /// every requested path is attached. Redoing that is harmless even when it already
-    /// ran, because an attachment added from a path can be added from the same path
-    /// again, and by name alone the old copy and the new copy are indistinguishable. This
-    /// is the one branch that deliberately repeats work rather than risk keeping the wrong
-    /// copy.</description></item>
-    /// <item><description>a name the caller only asked to ADD ends with what the draft
-    /// held before plus what was requested, so the shortfall against that total is what
-    /// still has to go on, taking the LAST paths of that name because additions run in
-    /// request order.</description></item>
-    /// <item><description>a name in neither list is not touched.</description></item>
+    /// <item><description>
+    /// A name to remove ends with exactly the files of that name that are to be attached: every instance goes, and every file is
+    /// attached. When an earlier attempt did that already it is done again, because by its name the old copy cannot be told from
+    /// the new one.
+    /// </description></item>
+    /// <item><description>
+    /// A name only to attach ends with what the draft had before and the files asked for. What is short of that is attached: the
+    /// last ones, because files are attached in the order asked.
+    /// </description></item>
+    /// <item><description>Any other name is not touched.</description></item>
     /// </list>
     /// <para>
-    /// <b>A first attempt is the identity case.</b> When nothing has been applied yet,
-    /// "before" and "now" are the same list and the plan reduces to remove-every-match
-    /// plus add-everything - byte for byte the behaviour this method replaced. So the
-    /// re-entrant path is not a second mode with its own semantics; it is the same rule
-    /// evaluated against a draft that has moved.
-    /// </para>
-    /// <para>
-    /// Pure, so T1 can pin every state a kill can leave behind without an Outlook.
+    /// On a first attempt "before" and "now" are the same list, and the plan is to remove every match and attach everything.
     /// </para>
     /// </summary>
     public static class DraftAttachmentPlan
     {
         /// <summary>
-        /// Builds the plan for one ATTEMPT: the pre-image is the recorded one when this call
-        /// is a repeat, and the draft's own current names when it is not.
-        /// <para>
-        /// It exists so that choice is a line T1 can revert. The call site is inside the COM
-        /// sequence, where nothing without a real Outlook can reach it, and getting it
-        /// backwards - using the live names on a repeat - is silent: every plan still looks
-        /// reasonable, and the attachment the first attempt added is simply attached again.
-        /// </para>
+        /// The plan for one attempt: for a repeat with the names recorded before the first attempt, otherwise with the draft's
+        /// own. To take the draft's own names for a repeat goes wrong without a sign: what the first attempt attached is attached
+        /// again.
         /// </summary>
         public static DraftAttachmentWork BuildForAttempt(
             ComDraftUpdateResume? resume,
@@ -94,10 +68,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Builds the plan.
-        /// <paramref name="namesBefore"/> is the pre-image the parent recorded before the
-        /// FIRST attempt; pass <paramref name="namesNow"/> for a first attempt, and the
-        /// recorded list for a repeat.
+        /// The plan. <paramref name="namesBefore"/> are the names the draft had before the first attempt: on a first attempt
+        /// <paramref name="namesNow"/>.
         /// </summary>
         public static DraftAttachmentWork Build(
             IReadOnlyList<string> namesBefore,
@@ -133,9 +105,8 @@ namespace OutlookAI.Core.Com
             List<string> alreadyOn = new List<string>();
             List<DraftAttachmentRemoval> removals = new List<DraftAttachmentRemoval>();
 
-            // Additions are grouped by file name because that is the only identity an
-            // attachment has here: two different paths ending in "report.pdf" are one name
-            // to Outlook, and the caller reads back names rather than paths.
+            // By file name, because that is all Outlook knows of an attachment: two paths that end in "report.pdf" are one name
+            // to it.
             foreach (IGrouping<string, string> group in addPaths
                 .GroupBy(p => Path.GetFileName(p) ?? string.Empty, StringComparer.OrdinalIgnoreCase))
             {
@@ -161,9 +132,7 @@ namespace OutlookAI.Core.Com
                 }
             }
 
-            // Removals are counted against the draft AS IT IS NOW, before this call adds
-            // anything, so executing them after the additions still takes the pre-existing
-            // copies and never the ones just attached.
+            // Counted in the draft as it is now, so that what this call attaches is never among them.
             List<string> alreadyOff = new List<string>();
             foreach (string name in removeNames.Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -174,10 +143,7 @@ namespace OutlookAI.Core.Com
                 }
                 else if (Lookup(before, name) > 0)
                 {
-                    // It was on the draft when this operation was first asked for and it is
-                    // not now, so the interrupted attempt removed it. The caller asked for
-                    // an end state and that part of it holds - reporting it as "not found"
-                    // would describe this ATTEMPT rather than the outcome.
+                    // It was there before the first attempt and is gone, so that attempt removed it: what was asked holds.
                     alreadyOff.Add(name);
                 }
             }
@@ -210,7 +176,6 @@ namespace OutlookAI.Core.Com
     /// <summary>The plan itself: what to attach, what to delete, and what a previous attempt already did.</summary>
     public sealed class DraftAttachmentWork
     {
-        /// <summary>Creates the plan.</summary>
         public DraftAttachmentWork(
             IReadOnlyList<string> pathsToAdd,
             IReadOnlyList<DraftAttachmentRemoval> removals,
@@ -229,10 +194,10 @@ namespace OutlookAI.Core.Com
         /// <summary>Names to delete, with how many of their lowest-indexed instances.</summary>
         public IReadOnlyList<DraftAttachmentRemoval> Removals { get; }
 
-        /// <summary>Requested files an interrupted attempt already attached - reported as added, because they are.</summary>
+        /// <summary>Files asked for that an earlier attempt attached. They are reported as added.</summary>
         public IReadOnlyList<string> AlreadyAttached { get; }
 
-        /// <summary>Requested names an interrupted attempt already removed - reported as removed, for the same reason.</summary>
+        /// <summary>Names asked for that an earlier attempt removed. They are reported as removed.</summary>
         public IReadOnlyList<string> AlreadyRemoved { get; }
     }
 }

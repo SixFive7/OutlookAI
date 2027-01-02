@@ -3,12 +3,13 @@
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Every word the contact operations of <see cref="IOutlookSession"/> answer with in <c>error</c>. After every one but
-    /// <see cref="WrittenUnreadable"/> nothing was written. Any other error is a failed call, as
-    /// <see cref="AddIn.ComObjects.DescribeFailure"/> names it: of an operation that writes it is the one call that does,
-    /// and whether it was written is then not known.
+    /// Every word the contact operations of <see cref="IOutlookSession"/> answer with in <c>error</c>. Nothing was written after
+    /// any of them, but for <see cref="WrittenUnreadable"/>, and <see cref="InBothMailboxes"/>, after which there is a copy too
+    /// many. Any other error is a failed call, as <see cref="AddIn.ComObjects.DescribeFailure"/> names it: of an operation that
+    /// writes it is the one call that does, and whether it was written is then not known.
     /// <para>
-    /// Read one with <see cref="ComErrorTokens.TryRead"/>: some carry a detail after a colon. No detail holds a value of a contact.
+    /// Read one with <see cref="ComErrorTokens.TryRead"/>: some carry a detail after a colon. No detail holds a value of a
+    /// contact.
     /// </para>
     /// </summary>
     public static class ContactErrorTokens
@@ -67,7 +68,7 @@ namespace OutlookAI.Core.Com
         /// <summary>The copy of a contact could not be made whole. The detail is what failed; files may be left.</summary>
         public const string CopyFailed = "CopyFailed";
 
-        /// <summary>It WAS written, and does not read back. The detail is why not.</summary>
+        /// <summary>It was written, and does not read back. The detail is why not.</summary>
         public const string WrittenUnreadable = "WrittenUnreadable";
     }
 }

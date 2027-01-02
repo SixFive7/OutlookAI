@@ -10,32 +10,20 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Canonical content hash a send confirm code is bound to:
-    /// subject + recipients + plain-text body + the requested send-on-behalf-of
-    /// address + THE ATTACHMENT SET + a digest of the HTML body. Any change to the draft
-    /// between the preview and the send changes the hash, and the code no longer fits.
-    /// Pure logic (T1-tested); recomputed INSIDE the STA send operation right before
-    /// <c>Send()</c> so the check-&gt;send gap is covered too.
+    /// The hash of what a draft holds, to which the confirm code of a send is bound: subject, recipients, text, the requested
+    /// send-on-behalf-of address, attachments and a digest of the HTML. A draft that changed between the preview and the send
+    /// gets another hash, and the code does not fit. It is computed again right before <c>Send()</c>, in the same step.
     /// <para>
-    /// WHY ATTACHMENTS ARE IN HERE (D46/C3, the mandatory interlock): once drafts can
-    /// carry files, "the content the user confirmed" includes them. A hash over text
-    /// alone would let a file be added to - or removed from - a draft AFTER the user
-    /// confirmed the send, and the code would still fit. Names AND sizes are
-    /// hashed, so a same-named file swapped for different content also invalidates.
+    /// The attachments are in it by name and size, so that no file is added, taken off or replaced after the user agreed.
     /// </para>
     /// <para>
-    /// WHY AN HTML DIGEST IS IN HERE (D46/C3): Outlook derives <c>MailItem.Body</c> from
-    /// <c>HTMLBody</c>, and that derivation is LOSSY - markup-only edits (a hyperlink
-    /// retargeted while its visible label stays, text recoloured to invisible, a table
-    /// restructured) leave the plain text byte-identical, so a body-text-only hash could
-    /// not see them. The HTML is folded in as a SHA-256 digest rather than raw markup so
-    /// the state snapshot stays small; a null digest (HTML unreadable) is canonicalized
-    /// as empty and simply contributes nothing.
+    /// The HTML is in it because Outlook makes <c>MailItem.Body</c> from it and leaves things out: a link that leads somewhere
+    /// else under the same words gives the same text. A null digest counts as empty.
     /// </para>
     /// </summary>
     public static class SendContentHash
     {
-        /// <summary>Computes the lowercase-hex SHA-256 canonical content hash.</summary>
+        /// <summary>The SHA-256 of it all, in lower-case hex.</summary>
         public static string Compute(
             string? subject,
             IReadOnlyList<ComRecipientInfo> recipients,
@@ -52,8 +40,7 @@ namespace OutlookAI.Core.Com
             StringBuilder canonical = new StringBuilder(256);
             canonical.Append("subject=").Append(subject ?? string.Empty).Append('\n');
 
-            // Recipient order as COM reports it is stable, but sort anyway so the hash
-            // depends on the SET of recipients, not enumeration order.
+            // Sorted, so that only who gets it counts and not the order Outlook lists them in.
             IEnumerable<string> recipientLines = recipients
                 .Select(r => (r.Kind ?? "to") + ":" + ((r.Address ?? r.Name) ?? string.Empty).ToLowerInvariant())
                 .OrderBy(line => line, StringComparer.Ordinal);
@@ -64,10 +51,7 @@ namespace OutlookAI.Core.Com
 
             canonical.Append("onbehalf=").Append((sentOnBehalfOf ?? string.Empty).Trim().ToLowerInvariant()).Append('\n');
 
-            // Attachment SET, order-independent like the recipients above: Outlook can
-            // report the collection in a different order after a reopen, so the hash must
-            // depend on WHICH files are attached, not on how they enumerate. Name AND
-            // size, so replacing a file with a same-named different one is a change.
+            // Sorted too: Outlook can list the same files in another order once the draft is opened again.
             IEnumerable<string> attachmentLines = (attachments ?? Array.Empty<ComAttachmentInfo>())
                 .Select(a => (a.FileName ?? string.Empty).Trim().ToLowerInvariant()
                     + "|" + (a.SizeBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"))
@@ -83,12 +67,7 @@ namespace OutlookAI.Core.Com
             return Hex.Sha256Lower(Encoding.UTF8.GetBytes(canonical.ToString()));
         }
 
-        /// <summary>
-        /// Digest of the stored HTML body, folded into <see cref="Compute"/> so a
-        /// markup-only change (which leaves <c>MailItem.Body</c> byte-identical) still
-        /// makes a confirm code no longer fit. Null/empty HTML yields null, which
-        /// canonicalizes to an empty contribution.
-        /// </summary>
+        /// <summary>The digest of a draft's HTML for <see cref="Compute"/>; null when there is none.</summary>
         public static string? DigestHtml(string? html)
         {
             if (string.IsNullOrEmpty(html))
@@ -99,11 +78,7 @@ namespace OutlookAI.Core.Com
             return Hex.Sha256Lower(Encoding.UTF8.GetBytes(html!));
         }
 
-        /// <summary>
-        /// Line-ending normalization: the object model can report CRLF or LF for the
-        /// same unchanged body depending on the read path - the hash must not flip on
-        /// that.
-        /// </summary>
+        /// <summary>The text with one kind of line end: Outlook can give CRLF or LF for the same text.</summary>
         private static string NormalizeBody(string? bodyText)
         {
             if (string.IsNullOrEmpty(bodyText))

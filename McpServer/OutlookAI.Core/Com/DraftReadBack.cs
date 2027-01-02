@@ -59,8 +59,8 @@ namespace OutlookAI.Core.Com
         internal bool OnScreen { get; set; }
 
         /// <summary>
-        /// What an updated draft's body has to hold: the new text, or the one it had, and every part the update did not
-        /// replace, as the open document had them right before the first change. Pure.
+        /// What an updated draft's body has to hold: the new text, or the one it had, and every part the update did not replace,
+        /// as the open document had them right before the first change.
         /// </summary>
         /// <param name="newText">The new text's characters, or null when the text stays.</param>
         /// <param name="signaturePutIn">Whether a signature was put in, in the place of the one there was.</param>
@@ -88,8 +88,8 @@ namespace OutlookAI.Core.Com
             }
             else
             {
-                // A hidden draft's own text is compared with what was stored, like with like. In a window of the person's the
-                // draft held what he typed there and did not save yet, which only the document knew.
+                // A hidden draft's own text is compared with what was stored, like with like. In a window the person has open the
+                // draft held what was typed there and not saved yet, which only the document knew.
                 own = opened.OnScreen || before.OwnText == null ? opened.TextAsStored : before.OwnText;
                 if (signatureTakenOut && HoldsSomething(opened.BelowSignature))
                 {
@@ -148,7 +148,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The text of a draft in a format that stores none of Outlook's markers in HTML.</summary>
         internal string? PlainText { get; set; }
 
-        /// <summary>The subject.</summary>
         internal string? Subject { get; set; }
 
         /// <summary>How many recipients of each kind, or null when Outlook would not say.</summary>
@@ -159,16 +158,15 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Whether a saved draft is the draft that was asked for (question 223 (a), decided by the maintainer 2026-12-28: every
-    /// draft is read back, and one that is not what was asked is an error that says so, never a silent half draft). These
-    /// are the pure parts; <c>OutlookComSession</c> opens the draft again from the mailbox and hands over what it holds.
+    /// Whether a saved draft is the draft that was asked for. Every draft is read back, and one that is not what was asked is an
+    /// error that says so. Here is the part that asks Outlook nothing; <c>OutlookComSession</c> opens the draft again and hands
+    /// over what it holds.
     /// <para>
-    /// <b>Letters and digits are compared, nothing else.</b> Word writes the HTML that is stored: it adds spaces, line breaks,
-    /// tags and list marks of its own, so the markup never equals what was asked, while the letters and digits of the text
-    /// do, in order. Measured on about 900 stored drafts of the Q223 measurements - plain and HTML text, tables, lists, with
-    /// and without signature and quote, on Office LTSC 2024 - the text before Outlook's marker was the asked text every time.
-    /// Case is left out, and where the order differs - Word may put a table's caption elsewhere - the same letters in
-    /// another order pass. Lost text, half a text, an old text still there and keys that landed in it all change the letters.
+    /// Only letters and digits are compared. Word writes the HTML that is stored, with spaces, line breaks, tags and list marks
+    /// of its own, while the letters and digits of the text stay as asked, in order (seen on Office LTSC 2024 in about 900
+    /// drafts: plain and HTML text, tables and lists, with and without signature and quote). Case is left out, and the same
+    /// letters in another order pass, because Word may put a table's caption elsewhere. Lost text, half a text, an old text still
+    /// there and keys that landed in it all change the letters.
     /// </para>
     /// </summary>
     internal static class DraftReadBack

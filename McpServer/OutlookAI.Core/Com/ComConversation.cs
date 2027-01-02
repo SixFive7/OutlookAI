@@ -17,7 +17,6 @@ namespace OutlookAI.Core.Com
         /// <summary>Whether the mailbox has one of <see cref="FoldersApart"/> could not be read.</summary>
         public const string FolderNotRead = "FolderNotRead";
 
-        /// <summary>Creates the snapshot.</summary>
         public ComConversation(
             IReadOnlyList<ComMailBrief> members,
             bool more,

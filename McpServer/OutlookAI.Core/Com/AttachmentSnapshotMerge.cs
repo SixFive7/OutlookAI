@@ -5,27 +5,19 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Pure rules for choosing between two attachment snapshots of the SAME item, taken
-    /// moments apart through different COM references.
+    /// Chooses between two attachment lists of one mail, read moments apart through different COM references.
     /// <para>
-    /// Soak fix 21, and the rules exist because of a live-reported defect: the item
-    /// reference a draft flow holds while composing - the one whose hidden Inspector was
-    /// just closed - reports <c>Attachment.Size</c> as ZERO for an attachment Outlook
-    /// materialized during that composition (a signature's inline logo), and in the
-    /// HTMLBody-fallback shape it reports <c>Attachments.Count</c> as zero as well. The
-    /// bytes are on disk and correct the entire time. Re-opening the saved item by EntryID
-    /// answers truthfully, so the flows take BOTH snapshots and keep the better one -
-    /// which is what these rules decide. "Better" is deliberately monotone: a re-read can
-    /// only ever improve a result, never replace known bytes with unknown ones.
+    /// The reference a draft was composed through gives an <c>Attachment.Size</c> of zero for a file Outlook added itself, such
+    /// as a signature's logo, and after a fallback to <c>HTMLBody</c> it gives no attachments at all. The bytes are in the
+    /// mailbox all the time, and the same mail opened again by its entry id says so. A later list only ever replaces one that
+    /// knows less.
     /// </para>
     /// </summary>
     public static class AttachmentSnapshotMerge
     {
         /// <summary>
-        /// True when at least one attachment has no positive size - the shape that means
-        /// "this snapshot may be premature", not "this file is empty" (a genuinely empty
-        /// attachment is indistinguishable here, which is why the caller's retry is
-        /// bounded to one attempt).
+        /// True when an attachment has no size above zero. That is a list read too early, or a file that is really empty: the two
+        /// look the same, so a caller tries again only a few times.
         /// </summary>
         public static bool HasUnsizedAttachment(IReadOnlyList<ComAttachmentInfo> attachments)
         {
@@ -46,7 +38,7 @@ namespace OutlookAI.Core.Com
             return false;
         }
 
-        /// <summary>Total of the sizes that are actually known (positive) in a snapshot.</summary>
+        /// <summary>The sum of the sizes above zero.</summary>
         public static long KnownBytes(IReadOnlyList<ComAttachmentInfo> attachments)
         {
             if (attachments == null)
@@ -68,9 +60,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// True when <paramref name="candidate"/> should replace <paramref name="current"/>:
-        /// it sees MORE attachments, or the same number with MORE known bytes. Equal
-        /// snapshots never swap, and a snapshot that lost an attachment never wins.
+        /// True when <paramref name="candidate"/> knows more than <paramref name="current"/>: it has more attachments, or as many
+        /// with more bytes in all. Two equal lists never change places.
         /// </summary>
         public static bool IsBetter(
             IReadOnlyList<ComAttachmentInfo> candidate,

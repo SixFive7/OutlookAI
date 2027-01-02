@@ -8,8 +8,8 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// What a draft held before its text was written, read without an inspector: what the read-back at the end holds the saved
-    /// draft against (<see cref="DraftReadBack"/>; question 223, 2026-12-28).
+    /// What a draft held before its text was written, read without an inspector, for the check of the saved draft at the end
+    /// (<see cref="DraftReadBack"/>).
     /// </summary>
     internal sealed class DraftBefore
     {
@@ -45,7 +45,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The names of its attachments, the pictures in its text among them; null when Outlook would not say.</summary>
         internal IReadOnlyList<string>? Attachments { get; private set; }
 
-        /// <summary>The subject.</summary>
         internal string? Subject { get; private set; }
 
         /// <summary>The body of an HTML draft; null for one in another format.</summary>
@@ -82,10 +81,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// What the stored draft has and its open document shows nowhere, the quoted mail or the signature: null when it shows
-        /// both. A new text would take the place of a part that is not marked in the document, and nothing would tell. In his
-        /// own window a person may have taken a part out, so there only a quoted mail is named that no document shows, one
-        /// another mail program marked. Pure.
+        /// What the stored draft has and its open document shows nowhere, the quoted mail or the signature; null when it shows
+        /// both. A new text would take the place of a part that is not marked in the document, and nothing would tell. In their
+        /// own window a person may have taken a part out, so there only a quote of another mail program is named, which no
+        /// document marks.
         /// </summary>
         internal string? NotShownIn(DraftAsOpened opened)
         {
@@ -106,7 +105,6 @@ namespace OutlookAI.Core.Com
                 : null;
         }
 
-        /// <summary>Reads what <paramref name="item"/> holds.</summary>
         internal static DraftBefore Read(object item)
         {
             int format = DraftFormat.Of(item);
@@ -142,8 +140,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// For a draft that is open in a window of the person's: its recipients and its subject are as <paramref name="item"/>
-        /// has them after that window was saved. A name he typed in the To line is a recipient only then.
+        /// For a draft the person has open in a window: takes its recipients and its subject as <paramref name="item"/> has them
+        /// after that window was saved. A name typed in the To line is a recipient only then.
         /// </summary>
         internal void TakeHeadOf(object item)
         {
