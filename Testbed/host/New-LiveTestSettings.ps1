@@ -1136,7 +1136,7 @@ function Add-SettingsProblems {    param(
                 }
             }
             $folderPath = (Get-FieldValue $block 'folderPath').Value
-            if (-not ($folderPath -is [string]) -or $folderPath.Length -eq 0 -or $folderPath.StartsWith('/') -or $folderPath.EndsWith('/') -or $folderPath.Contains('\')) {
+            if (-not ($folderPath -is [string]) -or [string]::IsNullOrWhiteSpace($folderPath) -or $folderPath.StartsWith('/') -or $folderPath.EndsWith('/') -or $folderPath.Contains('\')) {
                 $Problems.Add('subjectOnlyProbe.folderPath: must be a store-relative path with forward slashes and none at either end, like Inbox/OutlookAI-Corpus-Folder-Notices.')
             }
             $subjectTerm = (Get-FieldValue $block 'subjectTerm').Value
