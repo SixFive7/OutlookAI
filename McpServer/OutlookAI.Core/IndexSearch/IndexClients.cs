@@ -122,6 +122,8 @@ namespace OutlookAI.Core.IndexSearch
             List<IReadOnlyDictionary<string, object?>> rows = new List<IReadOnlyDictionary<string, object?>>();
             dynamic? connection = null;
             dynamic? recordset = null;
+            dynamic? fields = null;
+            dynamic[] columns = Array.Empty<object>();
             try
             {
                 connection = CreateConnection(commandTimeoutSeconds);
@@ -131,17 +133,20 @@ namespace OutlookAI.Core.IndexSearch
                 // gives is forward-only and read-only.
                 recordset = connection.Execute(sql);
 
-                dynamic fields = recordset.Fields;
+                // Each column is asked for once: it gives the value of the row the recordset stands on. Asked for again for
+                // every value, a few thousand rows leave tens of thousands of objects behind that nothing lets go of.
+                fields = recordset.Fields;
                 int fieldCount = fields.Count;
+                columns = new object[fieldCount];
                 string[] names = new string[fieldCount];
                 bool[] chapter = new bool[fieldCount];
                 for (int i = 0; i < fieldCount; i++)
                 {
-                    dynamic field = fields.Item(i);
-                    names[i] = (string)field.Name;
+                    columns[i] = fields.Item(i);
+                    names[i] = (string)columns[i].Name;
 
                     // A GROUP ON statement's column of rows is not read: nothing here asks for the rows.
-                    chapter[i] = (int)field.Type == AdoChapterType;
+                    chapter[i] = (int)columns[i].Type == AdoChapterType;
                 }
 
                 while (rows.Count < maxRows && !(bool)recordset.EOF)
@@ -154,7 +159,7 @@ namespace OutlookAI.Core.IndexSearch
                             continue;
                         }
 
-                        object? value = fields.Item(i).Value;
+                        object? value = columns[i].Value;
                         row[names[i]] = value is DBNull ? null : value;
                     }
 
@@ -164,6 +169,12 @@ namespace OutlookAI.Core.IndexSearch
             }
             finally
             {
+                foreach (object? column in columns)
+                {
+                    Release(column);
+                }
+
+                Release((object?)fields);
                 TryCloseAndRelease(recordset);
                 TryCloseAndRelease(connection);
             }
@@ -204,10 +215,14 @@ namespace OutlookAI.Core.IndexSearch
                 // It is released all the same.
             }
 
-            object o = comObject;
-            if (Marshal.IsComObject(o))
+            Release((object)comObject);
+        }
+
+        private static void Release(object? comObject)
+        {
+            if (comObject != null && Marshal.IsComObject(comObject))
             {
-                Marshal.ReleaseComObject(o);
+                Marshal.ReleaseComObject(comObject);
             }
         }
     }
