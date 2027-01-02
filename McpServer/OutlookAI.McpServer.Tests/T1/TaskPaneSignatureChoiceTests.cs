@@ -95,7 +95,14 @@ public sealed class TaskPaneSignatureChoiceTests
 
         Assert.Equal(new[] { "ProcessAction" }, MembersCalling(source, "ChooseSignatureAutomaticallyAsync("));
         Assert.Matches(@"if \(bodyWritten && !selectionOnly\)\s*await ChooseSignatureAutomaticallyAsync\(first\.Draft\.Signature, said\);", MethodText(source, "ProcessAction"));
+    }
 
+    [Fact]
+    public void WithTheTickBoxOff_TheAIsChoiceEnds_BeforeItLooksAtTheMail()
+    {
+        string choice = MethodText(PaneSource(), "ChooseSignatureAutomaticallyAsync");
+
+        Assert.Matches(@"^[^{]*\{\s*if \(_disposed \|\| IsDisposed \|\| _autoSignatureBusy \|\| !ClaudeService\.AutoChooseSignature\)\s*return;", choice);
     }
 
     [Fact]
