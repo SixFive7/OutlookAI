@@ -119,9 +119,12 @@ namespace OutlookAI.Core.AddIn
                 _ = going.Add(named.Number);
             }
 
+            // The named ones first: one of them that holds what a table of the writer's holds is that table, and another with
+            // the same text, which nobody named, stays.
             List<string> own = OwnTables.ToList();
-            foreach (DraftObject table in objects.Where(
-                o => o.Kind == DraftObjectKind.Table && o.Inside.Count == 0 && own.Count > 0 && !going.Contains(o.Number)))
+            foreach (DraftObject table in objects
+                .Where(o => o.Kind == DraftObjectKind.Table && o.Inside.Count == 0 && own.Count > 0)
+                .OrderByDescending(o => going.Contains(o.Number)))
             {
                 string? content = TableContent.Of(textOf(table));
                 if (content != null && own.Remove(content))

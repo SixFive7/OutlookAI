@@ -457,7 +457,9 @@ refused.
 - **Between two tables that touch, Word has a hidden paragraph or none.** Text put there would be hidden with it, or
   land in a cell: `WordRange.PutText` shows it, and `MakeRoomForText` makes the paragraph.
 - **Such an object leaves in two ways only.** `remove_objects` names it, or it is a table that an earlier `body_html`
-  of this server process put there and nobody has changed since (`TableContent`).
+  of this server process put there and nobody has changed since (`TableContent`): the words of each of its cells are
+  the same. A word moved to an empty cell beside it is not seen, because merged cells look different in HTML and Word.
+  Of two tables with the same words one goes, the one that `remove_objects` names when it names one.
 - **Recipients are replaced**, list by list, or nobody could be taken out. The tools that make a draft add to the list
   instead, because Outlook has just filled it. A list that is left out stays as it is.
 - **Attachments are added**, and `remove_attachments` takes files out by name; one name in both is a replace. The new

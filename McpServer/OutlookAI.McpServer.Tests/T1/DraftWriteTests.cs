@@ -598,6 +598,43 @@ public sealed class DraftWriteTests
         Assert.Equal(new[] { TableContent.Of("Café & bar\r\aone\rtwo\r\a\r\a\r\a\r\a"), TableContent.Of(" z\r\a") }, inHtml);
         Assert.Null(TableContent.Of("\r\a \r\a"));
         Assert.NotEqual(TableContent.Of("Rent"), TableContent.Of("rent"));
+
+        // The same letters in other cells are another table, in HTML and in Word.
+        Assert.Equal(
+            new[] { TableContent.Of("1\r\a23\r\a\r\a"), TableContent.Of("12\r\a3\r\a\r\a") },
+            TableContent.InHtml("<table><tr><td>1</td><td>23</td></tr></table><table><tr><th>12</th><td>3</TD ></tr></table>").ToArray());
+        Assert.NotEqual(TableContent.Of("1\r\a23\r\a"), TableContent.Of("12\r\a3\r\a"));
+    }
+
+    /// <summary>The user moved one figure to the cell beside it: no letter of the table changed, and what it says did.</summary>
+    [Fact]
+    public void ATableInWhichSomebodyMovedAFigure_IsNoLongerTheServers()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Text|{T Item;Cost/Rent 1;00}|", Signature);
+
+        DraftWriteReport report = Write(document, "New", options: Own(OwnTable.Replace("Rent</td><td>100", "Rent</td><td>1 00", StringComparison.Ordinal))).Report;
+
+        Assert.Equal(new[] { "[[table:1 holding: Item | Cost / Rent 1 | 00]]" }, report.Kept);
+        Assert.Empty(report.Removed);
+    }
+
+    /// <summary>
+    /// A table that the call names and that holds what the server's own table holds is that table. Another with the same words in it,
+    /// which nobody named, is the user's copy of it.
+    /// </summary>
+    [Fact]
+    public void ATableThatIsNamed_IsTheServersOwn_AndACopyOfItStays()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Text|{T Item;Cost/Rent;100}|More|{T Item;Cost/Rent;100}|", Signature);
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(
+            document, "New", options: new DraftWriteOptions(new[] { "[[table:2 holding: Item | Cost / Rent | 100]]" }, TableContent.InHtml(OwnTable)));
+
+        Assert.Null(error);
+        Assert.True(inserted);
+        Assert.Equal(new[] { "[[table:2 holding: Item | Cost / Rent | 100]]" }, report.Removed);
+        Assert.Equal(new[] { "[[table:1 holding: Item | Cost / Rent | 100]]" }, report.Kept);
+        Assert.Equal(1, SourceText.Count(document.Content.Text, "Rent"));
     }
 
     // ------------------------------------------------------------------ the pane's signature
