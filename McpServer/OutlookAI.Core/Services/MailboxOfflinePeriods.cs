@@ -10,8 +10,8 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Whether Outlook keeps ALL mail of an Exchange mailbox on this PC (question 260): the offline period in the
-    /// account's own section of the Outlook profile, unless a policy sets one for every account. Reads only.
+    /// Whether Outlook keeps all mail of an Exchange mailbox on this PC: the offline period in the account's own
+    /// section of the Outlook profile, unless a policy sets one for every account. Reads only.
     /// </summary>
     public sealed class MailboxOfflinePeriods
     {

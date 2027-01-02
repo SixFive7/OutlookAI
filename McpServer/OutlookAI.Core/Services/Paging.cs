@@ -10,22 +10,18 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// The paging every tool shares (Q119, 2026-10-03). Three pieces, because the tools page three
-    /// different things, and one rule over all of them: the order is stable, the continuation is
-    /// deterministic, and "there is more" is said explicitly rather than inferred from a short page.
-    /// <list type="bullet">
-    /// <item><see cref="PageWindow"/> - an offset window over an order that is fully known when the
-    /// page is cut: <c>list_folders</c> (<c>offset</c> / <c>nextOffset</c>) and <c>read</c>'s body
-    /// (<c>body_offset</c> / <c>bodyTruncated</c>).</item>
-    /// <item><see cref="PagingFingerprint"/> - the canonical text of the arguments that decide WHICH
-    /// results a chain pages through, so a continuation asked with different arguments is refused by
-    /// name instead of quietly answering another question: <c>audit_log</c>'s
-    /// <c>resume_token</c>.</item>
-    /// <item><see cref="IssueToken"/> / <see cref="ResolveToken"/> - a STATELESS continuation token:
-    /// the position and that fingerprint, sealed with a checksum, so any server process can continue
-    /// any chain and a restart loses nothing. <c>audit_log</c> uses it (its position is a byte offset
-    /// plus the file's identity).</item>
-    /// </list>
+    /// The paging the tools share: the order is stable, a page begins where the one before it ended, and an answer says
+    /// so when there is more.
+    /// <para>
+    /// <see cref="PageWindow"/> is a window over an order that is known whole when the page is cut, as for
+    /// <c>list_folders</c> and the body of <c>read</c>.
+    /// </para>
+    /// <para>
+    /// A token (<see cref="IssueToken"/>, <see cref="ResolveToken"/>) holds the position and the
+    /// <see cref="PagingFingerprint"/> of the arguments, with a checksum. The server keeps nothing, so any server
+    /// process can go on with it, also after a restart, and a token used with other arguments is refused by the names
+    /// of those. <c>audit_log</c> pages by it.
+    /// </para>
     /// </summary>
     public static class Paging
     {
@@ -36,11 +32,10 @@ namespace OutlookAI.Core.Services
         private const char ValueSeparator = '\u001f';
 
         /// <summary>
-        /// A continuation token for the page after this one: <paramref name="kind"/> (the tool),
-        /// the <see cref="PagingFingerprint"/> of the arguments the chain was opened with - kept as a
-        /// hash per argument, so the token carries no argument values - and the position values,
-        /// which mean something only to the tool that issued them. Opaque to the caller by contract;
-        /// base64url, checksummed, so a damaged token is told apart from one for other arguments.
+        /// A token for the page after this one. It holds <paramref name="kind"/> (the tool), a hash of each argument in
+        /// <paramref name="fingerprint"/>, so that no argument's value stands in it, and <paramref name="position"/>,
+        /// which only the tool that issued it understands. Base64url with a checksum, so a damaged token is told apart
+        /// from one for other arguments.
         /// </summary>
         public static string IssueToken(string kind, string fingerprint, IReadOnlyList<string> position)
         {
@@ -68,11 +63,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Reads a token <see cref="IssueToken"/> made. <see cref="PageTokenDecision.Valid"/> hands back
-        /// the position; <see cref="PageTokenDecision.RequestChanged"/> names the arguments that differ
-        /// from the ones the chain was opened with (in fingerprint order); the other two say the string
-        /// is not a token of this kind at all. Nothing is stored anywhere, so nothing is consumed: the
-        /// same token can be used again, and gives the same page if the data has not changed.
+        /// Reads a token of <see cref="IssueToken"/>. <see cref="PageTokenDecision.Valid"/> gives the position, and
+        /// <see cref="PageTokenDecision.RequestChanged"/> the names of the arguments that differ from those the token
+        /// was issued for; the other two say that it is no token of this kind. Using a token does not use it up: it
+        /// gives the same page again while the data is the same.
         /// </summary>
         public static PageTokenDecision ResolveToken(
             string? token,
@@ -188,10 +182,9 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// One window of an order that is fully known when the page is cut: items (or characters)
-    /// [<see cref="Start"/>, <see cref="End"/>) of <see cref="Total"/>, with the has-more contract
-    /// derived in one place. The offset is clamped into [0, total] and the size floored at 0, which is
-    /// what <c>list_folders</c> and <c>read</c> did each in their own words before (Q119).
+    /// One window of an order that is known whole when the page is cut: the items (or characters) from
+    /// <see cref="Start"/> up to <see cref="End"/>, of <see cref="Total"/>. An offset outside the order is taken to its
+    /// nearest end, and a negative size as 0.
     /// </summary>
     public readonly struct PageWindow
     {
@@ -235,12 +228,10 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// The canonical text of everything that decides WHICH results a paged chain returns, one line
-    /// per argument, in a fixed order and presence-first: <c>label=0</c> for an argument that was not
-    /// given, <c>label=1|value</c> for one that was - so an ABSENT argument and an empty one never hash
-    /// alike, and no sentinel a caller could type can stand in for absence. Arguments that only shape a
-    /// page (<c>top</c>, snippet sizes) are left out on purpose: a caller may change them mid-chain.
-    /// <c>audit_log</c> refuses a changed continuation by it, naming what changed.
+    /// The canonical text of everything that decides which results a paged answer gives, one line per argument in a
+    /// fixed order: <c>label=0</c> for one that was not given and <c>label=1|value</c> for one that was, so that one
+    /// left out and an empty one differ. An argument that only shapes a page, as its size does, is not in it: a caller
+    /// may change that on the way.
     /// </summary>
     public sealed class PagingFingerprint
     {
@@ -289,9 +280,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The same lines with every present value replaced by a short hash: still presence-first and
-        /// still labelled, so <see cref="DifferingArguments"/> works on it, but it carries no argument
-        /// values - what a token that leaves the server may hold.
+        /// The same lines with a short hash in the place of each value, so that a token that leaves the server holds no
+        /// argument's value. <see cref="DifferingArguments"/> reads them too.
         /// </summary>
         public static string Compact(string canonical)
         {
@@ -321,9 +311,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The argument labels two fingerprints disagree on, in fingerprint order. Empty when
-        /// they agree. It is what lets a refusal name the thing the caller changed instead of
-        /// asserting, unhelpfully, that something did.
+        /// The labels of the arguments in which two fingerprints differ, in their order, so that a refusal can name
+        /// them. Empty when they are the same.
         /// </summary>
         public static IReadOnlyList<string> DifferingArguments(string expected, string actual)
         {

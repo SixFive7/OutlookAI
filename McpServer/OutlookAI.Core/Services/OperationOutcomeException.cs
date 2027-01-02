@@ -5,26 +5,15 @@ using System;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// A service-layer failure that also STATES whether the operation took effect.
+    /// A failure of the service that also says whether the operation took effect, as a
+    /// <see cref="Com.MutationOutcome"/> value beside the message: a caller can branch on a value and a test can check
+    /// it, and neither can do that with a sentence.
     /// <para>
-    /// <b>Why the field and not just the sentence.</b> The 2026-08-19 atomicity audit found
-    /// sixteen claims of non-effect that were wrong, and the cheapest of them to get wrong
-    /// again is the one nothing can test: a sentence. A value from
-    /// <see cref="Com.MutationOutcome"/> travelling beside the message is assertable - T1
-    /// can require that an unclassified COM failure never reports
-    /// <see cref="Com.MutationOutcome.Unchanged"/> - which is the assertion nobody could
-    /// write while the claim lived only in prose.
+    /// It is an <see cref="InvalidOperationException"/>, so whoever handles a failed operation by that type handles
+    /// this too.
     /// </para>
     /// <para>
-    /// <b>Deliberately an <see cref="InvalidOperationException"/>.</b> Every site that
-    /// throws this used to throw exactly that, and several callers catch it by that type
-    /// (the move/archive batch reports such a failure per item rather than failing the
-    /// call). Deriving keeps all of them working, so adding the field changed no control
-    /// flow anywhere.
-    /// </para>
-    /// <para>
-    /// It never crosses the COM host pipe: every site that raises it is in the SERVER
-    /// parent, past the point where the child's answer has already been rebuilt.
+    /// It never crosses the pipe of the COM host: it is raised in the server, after the host's answer was read.
     /// </para>
     /// </summary>
     public class OperationOutcomeException : InvalidOperationException
@@ -46,8 +35,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether the user's mail was left alone, changed, or left in a state nobody can
-        /// state: <c>unchanged</c> | <c>applied</c> | <c>unknown</c>.
+        /// Whether what the operation was about was left alone, changed, or nobody can say: <c>unchanged</c>,
+        /// <c>applied</c> or <c>unknown</c>.
         /// </summary>
         public string Outcome { get; }
     }

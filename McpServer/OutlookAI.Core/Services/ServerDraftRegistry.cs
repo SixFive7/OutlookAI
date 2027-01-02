@@ -6,26 +6,17 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// The guardrail that makes <c>discard_draft</c> safe: a
-    /// PER-PROCESS record of the draft EntryIDs THIS SERVER produced - every item
-    /// created by new_draft / reply_draft / replyall_draft / forward_draft and every
-    /// draft update_draft touched. <c>discard_draft</c> refuses anything that is not in
-    /// here, so the one deletion-capable tool in the product can only ever reach a draft
-    /// this session authored or revised. Revised includes the user's own: update_draft
-    /// may rewrite ANY unsent draft in a Drafts folder, and the draft it rewrote is
-    /// registered like one the agent made (Q121, 2026-10-03 - the earlier wording here
-    /// said a mail the user wrote was out of reach, which this registration contradicts).
-    /// An incoming mail, a sent item, a draft this session never created or revised and a
-    /// draft from a previous server process are all structurally out of reach, not merely
-    /// policy-protected.
+    /// The drafts this server process made (new_draft, reply_draft, replyall_draft, forward_draft) or changed
+    /// (update_draft), by EntryID. <c>discard_draft</c> refuses every other item, so it cannot reach a mail that came
+    /// in or went out, nor a draft this process never touched. A draft the user wrote is in here once update_draft
+    /// changed it.
     /// <para>
-    /// EntryIDs are NOT stable (any move or relocate mints a new one),
-    /// so <see cref="Replace"/> re-keys an entry when an operation changes the id, and
-    /// registration is always by the id the item carries AFTER the operation settled.
+    /// An EntryID changes when an item moves, so an item is registered by the id it has after the operation, and
+    /// <see cref="Replace"/> follows a change.
     /// </para>
-    /// Deliberately in-memory and unpersisted: a server restart empties it, exactly like
-    /// hit ids - a fresh process must not inherit deletion rights over
-    /// items it cannot vouch for.
+    /// <para>
+    /// It is kept in memory only: a new process must not inherit the right to discard what it cannot vouch for.
+    /// </para>
     /// </summary>
     public sealed class ServerDraftRegistry
     {
@@ -39,7 +30,7 @@ namespace OutlookAI.Core.Services
         private readonly Dictionary<string, IReadOnlyList<string>> _tables =
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Number of drafts currently remembered (test/diagnostic aid).</summary>
+        /// <summary>How many drafts are remembered, for the tests.</summary>
         public int Count
         {
             get
@@ -52,8 +43,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Records a draft this server created or updated. Blank ids are ignored (a
-        /// snapshot that could not read an EntryID must never widen the allowlist).
+        /// Records a draft this server made or changed. A blank id, of a draft that did not read back, adds nothing.
         /// </summary>
         public void Register(string? entryId)
         {
@@ -90,9 +80,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Re-keys a remembered draft whose EntryID changed (a relocate/move mints a new
-        /// id). The new id is registered whether or not the old one was known, so an
-        /// update can never LOSE the right to discard what it just rewrote.
+        /// Registers a draft by the EntryID it has now, in place of the one it had. The new id is registered also when
+        /// the old one was not known, so that what an update just wrote can always be discarded.
         /// </summary>
         public void Replace(string? oldEntryId, string? newEntryId)
         {
@@ -160,7 +149,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Drops a registration (after a discard - the item no longer exists there).</summary>
+        /// <summary>Drops a draft that was discarded.</summary>
         public void Forget(string? entryId)
         {
             if (string.IsNullOrWhiteSpace(entryId))

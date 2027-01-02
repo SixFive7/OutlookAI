@@ -30,13 +30,9 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// What earlier calls did with a draft, for the one moment <c>send</c> needs it: a draft that is gone
-    /// or reads as sent, met by a call repeated after an answer that never came back. The record that
-    /// settles it is the audit log, which every send step writes and which outlives the server process.
-    /// <para>
-    /// A seam of the mail service, and in the place its confirm-token store had, so the constructors keep
-    /// their shape: null is the audit log.
-    /// </para>
+    /// What earlier calls did with a draft. <c>send</c> asks it when a draft is gone or reads as sent, as it does when
+    /// a call is repeated after an answer that never came back. The audit log settles that: every step of a send is
+    /// written there, and it outlives the server process.
     /// </summary>
     public interface ISendHistory
     {
@@ -51,14 +47,13 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// The audit log as <see cref="ISendHistory"/>: the log this process writes.
+    /// <see cref="ISendHistory"/> by the audit log this process writes.
     /// <para>
-    /// Each send that passes the checks writes <c>send_started</c> and then one of <c>send</c>,
-    /// <c>send_outcome_unknown</c> or a <c>send_refused</c> line marked <c>sendStarted="true"</c> - the COM
-    /// layer stopped it before Outlook's Send. A <c>send</c> line anywhere settles it: the draft went out.
-    /// Otherwise the newest start counts unless such a refusal cancels it; the answers to a repeated call
-    /// (<c>already_sent</c>, <c>earlier_send_unconfirmed</c>) point back at a start and are passed over, and
-    /// a refusal before any start (a code that did not fit, an item already sent) says nothing either way.
+    /// A send that passes the checks writes <c>send_started</c>, and then <c>send</c>, <c>send_outcome_unknown</c>, or
+    /// a <c>send_refused</c> line marked <c>sendStarted="true"</c> when the COM layer stopped it before Outlook's Send.
+    /// A <c>send</c> line settles it: the draft went out. Otherwise the newest start counts, unless such a refusal
+    /// cancels it. Every other refusal says nothing either way: one from before any start, or the answer to a repeated
+    /// call (<c>already_sent</c>, <c>earlier_send_unconfirmed</c>).
     /// </para>
     /// </summary>
     public sealed class SendHistory : ISendHistory
@@ -76,8 +71,8 @@ namespace OutlookAI.Core.Services
         public const string Refused = "send_refused";
 
         /// <summary>
-        /// The field, and its value, that marks a <see cref="Refused"/> line written after <see cref="Started"/>:
-        /// the COM layer stopped that send before Outlook was asked.
+        /// The field that marks, with the value <c>true</c>, a <see cref="Refused"/> line written after
+        /// <see cref="Started"/>: the COM layer stopped that send before Outlook was asked.
         /// </summary>
         public const string SendStartedField = "sendStarted";
 
@@ -114,8 +109,7 @@ namespace OutlookAI.Core.Services
             }
             catch (InvalidOperationException)
             {
-                // How AuditLogReader says that it could not read the log. That says nothing about the draft; the
-                // caller answers as it did before this look-up existed.
+                // How AuditLogReader says that it could not read the log, which says nothing about the draft.
                 return null;
             }
         }

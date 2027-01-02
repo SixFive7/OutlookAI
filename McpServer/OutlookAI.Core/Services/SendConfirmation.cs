@@ -21,9 +21,8 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// Thrown when <c>send</c> refuses to send: a confirm code that does not fit, an item that is not a
-    /// saved unsent draft, an identity that cannot be verified. Nothing was sent when this is thrown.
-    /// <see cref="Reason"/> is a machine-readable code that is also written to the audit log.
+    /// Thrown when <c>send</c> refuses to send: the confirm code does not fit, the item is no saved unsent draft, or
+    /// its sender cannot be verified. Nothing was sent then. The audit log gets <see cref="Reason"/> too.
     /// </summary>
     public sealed class SendRefusedException : Exception
     {
@@ -34,28 +33,22 @@ namespace OutlookAI.Core.Services
             Reason = reason;
         }
 
-        /// <summary>Machine-readable refusal code (e.g. "draft_changed", "not_an_unsent_draft").</summary>
+        /// <summary>The refusal as a code, such as "draft_changed" or "not_an_unsent_draft".</summary>
         public string Reason { get; }
     }
 
     /// <summary>
-    /// The two things that let <c>send</c> send (Q257, decided by the maintainer 2026-12-21): the confirm
-    /// code a preview gives, for a mail the user said yes to after seeing it, and the user's own words, for
-    /// a mail the user told the AI up front to send without asking.
+    /// The two things that let <c>send</c> send: the confirm code a preview gives, for a mail the user said yes to
+    /// after seeing it, and the user's own words, for a mail the user told the AI up front to send without asking.
     /// <para>
-    /// <b>The code is a fingerprint, not a ticket.</b> It is worked out from the draft's EntryID and the
-    /// content hash (<see cref="Com.SendContentHash"/>), so it needs no list, no clock and nothing to use
-    /// up: it fits for as long as the draft is what the user was shown - an hour later, after a server
-    /// restart - and it cannot send a mail twice, because a draft that has gone out reads as sent or is
-    /// gone. Until Q257 it was a random token held in memory for 120 s, used up by any attempt, and an
-    /// agent working on its own waited for a confirmation it had already been given, while a user who took
-    /// longer than two minutes to answer found it expired.
+    /// The code is worked out from the draft's EntryID and the hash of its content (<see cref="Com.SendContentHash"/>),
+    /// so nothing is kept, and it fits for as long as the draft is what the user was shown, also after a restart of the
+    /// server. It cannot send a mail twice, because a draft that went out reads as sent or is gone.
     /// </para>
     /// <para>
-    /// It is no secret, and need not be one: whoever can call <c>send</c> can pass the user's words
-    /// instead, and what stands between a model and a mail the user did not want is the steering in the
-    /// tool's text, not this code. The code ties a yes to the content it was given for. Its first part is
-    /// the draft's own, so a code of another draft is told apart from a draft that changed.
+    /// It is no secret: whoever can call <c>send</c> can pass the user's words as well. It ties a yes to the content it
+    /// was given for. Its first part is the draft's own, so that the code of another draft is told apart from a draft
+    /// that changed.
     /// </para>
     /// </summary>
     public static class SendApproval
@@ -64,8 +57,8 @@ namespace OutlookAI.Core.Services
         public const string CodePrefix = "confirm-";
 
         /// <summary>
-        /// How much of the user's words the audit log keeps. A direction to send is a sentence; a longer
-        /// value is a quote of something else, and the log keeps its start.
+        /// How much of the user's words the audit log keeps. A direction to send is a sentence; of something longer, as
+        /// a quote of another text is, the log keeps the start.
         /// </summary>
         public const int UserDirectionMaxChars = 500;
 
@@ -105,9 +98,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The user's words as the audit log keeps them: null when blank - a blank value is no direction -
-        /// and otherwise on one line, every run of white space one space, other control characters left
-        /// out, and at most <see cref="UserDirectionMaxChars"/> characters, a cut one ending in "...".
+        /// The user's words as the audit log keeps them: on one line, every run of white space one space, other control
+        /// characters left out, and at most <see cref="UserDirectionMaxChars"/> characters, with "..." at the end of a
+        /// cut one. Null when blank, because that is no direction.
         /// </summary>
         public static string? NormaliseUserDirection(string? words)
         {
