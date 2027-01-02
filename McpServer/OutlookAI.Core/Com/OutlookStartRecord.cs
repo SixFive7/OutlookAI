@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using Microsoft.Win32;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -304,57 +304,14 @@ namespace OutlookAI.Core.Com
         /// <summary>Removes a note. Never throws.</summary>
         public static void ClearNote(string valueName)
         {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(KeyPath, writable: true))
-                {
-                    key?.DeleteValue(valueName, throwOnMissingValue: false);
-                }
-            }
-            catch (Exception ex) when (IsRegistryFailure(ex))
-            {
-                // Best effort: a stale note is about an Outlook that answered later, and says when it did not.
-            }
+            // One that cannot be removed is about an Outlook that answered later, and says when it did not.
+            WindowsRegistry.Live.TryDelete(KeyPath, valueName);
         }
 
-        private static string? ReadValue(string valueName)
-        {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(KeyPath, writable: false))
-                {
-                    return key?.GetValue(valueName) as string;
-                }
-            }
-            catch (Exception ex) when (IsRegistryFailure(ex))
-            {
-                return null;
-            }
-        }
+        private static string? ReadValue(string valueName) => WindowsRegistry.Live.TryReadText(KeyPath, valueName);
 
-        private static void WriteValue(string valueName, string value)
-        {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath))
-                {
-                    key.SetValue(valueName, value, RegistryValueKind.String);
-                }
-            }
-            catch (Exception ex) when (IsRegistryFailure(ex))
-            {
-                // Best effort: the record explains a hang; it must never cause or prolong one.
-            }
-        }
-
-        private static bool IsRegistryFailure(Exception ex)
-        {
-            return ex is System.Security.SecurityException
-                || ex is UnauthorizedAccessException
-                || ex is System.IO.IOException
-                || ex is ObjectDisposedException
-                || ex is ArgumentException;
-        }
+        // Best effort: the record explains a hang; it must never cause or prolong one.
+        private static void WriteValue(string valueName, string value) => WindowsRegistry.Live.TryWrite(KeyPath, valueName, value);
     }
 
     /// <summary>

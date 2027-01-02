@@ -265,11 +265,9 @@ internal static class ReadOnlyProductApi
         // The start record: OutlookAI's own notes about Outlook's start, under HKCU\Software\OutlookAI\OutlookStart. They say
         // which connection is in which step, who started Outlook, and when it was first seen hung or with a window. Every
         // connection and the gate of every request writes them: no mail, no folder, no Outlook setting.
-        ["OutlookAI.Core.Com.OutlookStartRecord.WriteValue|RegistryKey.CreateSubKey"] =
-            "creates OutlookAI's own start-record key; no mail and no Outlook setting",
-        ["OutlookAI.Core.Com.OutlookStartRecord.WriteValue|RegistryKey.SetValue"] =
+        ["OutlookAI.Core.Com.OutlookStartRecord.WriteValue|QuietRegistry.TryWrite"] =
             "writes one value of OutlookAI's own start record; no mail and no Outlook setting",
-        ["OutlookAI.Core.Com.OutlookStartRecord.ClearNote|RegistryKey.DeleteValue"] =
+        ["OutlookAI.Core.Com.OutlookStartRecord.ClearNote|QuietRegistry.TryDelete"] =
             "removes the start record's not-responding note once Outlook answers again",
 
         // The start log, which holds no mail content, is moved aside when it is full.

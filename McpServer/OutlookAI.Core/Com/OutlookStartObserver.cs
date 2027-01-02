@@ -4,7 +4,6 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 
@@ -112,21 +111,7 @@ namespace OutlookAI.Core.Com
                 ReadValue(AddInServerContract.TuningKeyPath, AddInServerContract.TuningLastReconcileUtcValueName));
         }
 
-        private static object? ReadValue(string keyPath, string valueName)
-        {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false))
-                {
-                    return key?.GetValue(valueName);
-                }
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException
-                || ex is System.IO.IOException || ex is ObjectDisposedException)
-            {
-                return null;
-            }
-        }
+        private static object? ReadValue(string keyPath, string valueName) => WindowsRegistry.Live.TryRead(keyPath, valueName);
 
         private static DateTime? ParseUtc(string? text)
         {
