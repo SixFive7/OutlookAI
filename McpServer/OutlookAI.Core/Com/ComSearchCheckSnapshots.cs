@@ -242,6 +242,12 @@ namespace OutlookAI.Core.Com
         /// <summary>Why the server's folders were not read; null when they were.</summary>
         public string? NotReadBecause { get; }
 
+        /// <summary>
+        /// The <see cref="NotReadBecause"/> of every mailbox while Outlook is a 32-bit program: its MAPI library does not load in this one, which is
+        /// a 64-bit one. The server was not asked then.
+        /// </summary>
+        internal const string OutlookIs32Bit = "Outlook is a 32-bit program, and its MAPI library loads in no other kind";
+
         internal static ComServerFolders NotRead(string because) => new ComServerFolders(Array.Empty<ComServerFolder>(), because);
 
         internal static ComServerFolders Of(MailboxTable table) => new ComServerFolders(

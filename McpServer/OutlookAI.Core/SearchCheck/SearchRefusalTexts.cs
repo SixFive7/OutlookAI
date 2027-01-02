@@ -366,12 +366,16 @@ namespace OutlookAI.Core.SearchCheck
             return "Outlook may still be fetching older mail of " + Quote(mailbox) + ", which this search cannot find yet.";
         }
 
-        /// <summary>What an answer says of the mailboxes whose server did not say how much it holds; null when there is none.</summary>
-        internal static string? ServerDidNotSay(IReadOnlyList<string> mailboxes)
+        /// <summary>
+        /// What an answer says of the mailboxes whose server did not say how much it holds; null when there is none. <paramref name="cannotAsk"/>:
+        /// it was not asked (<see cref="ServerCounts.CannotAsk"/>).
+        /// </summary>
+        internal static string? ServerDidNotSay(IReadOnlyList<string> mailboxes, bool cannotAsk)
         {
             return mailboxes.Count == 0
                 ? null
-                : "Not checked: whether all mail of " + NamesOf(mailboxes, "and") + " is on this PC, because the server did not say how much it holds.";
+                : "Not checked: whether all mail of " + NamesOf(mailboxes, "and") + " is on this PC, because "
+                    + (cannotAsk ? "Outlook here is a 32-bit program, and OutlookAI cannot ask the server through one." : "the server did not say how much it holds.");
         }
 
         /// <summary>

@@ -204,6 +204,9 @@ namespace OutlookAI.Core.Mapi
         private const string RegisteredAt = @"SOFTWARE\Clients\Mail\Microsoft Outlook";
         private const uint WithItsOwnFolder = 0x8; // LOAD_WITH_ALTERED_SEARCH_PATH
 
+        /// <summary>ERROR_BAD_EXE_FORMAT: a library for other processors than this program is built for.</summary>
+        internal const int BadExeFormat = 193;
+
         private static readonly Lazy<OutlookMapiLibrary> Loaded = new Lazy<OutlookMapiLibrary>(() => new OutlookMapiLibrary(PlaceOf()));
 
         private OutlookMapiLibrary(string path)
@@ -211,7 +214,7 @@ namespace OutlookAI.Core.Mapi
             IntPtr library = LoadLibraryExW(path, IntPtr.Zero, WithItsOwnFolder);
             if (library == IntPtr.Zero)
             {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Outlook's MAPI library does not load");
+                throw DoesNotLoad(Marshal.GetLastWin32Error());
             }
 
             Initialize = FunctionOf<InitializeCall>(library, "MAPIInitialize");
@@ -235,6 +238,14 @@ namespace OutlookAI.Core.Mapi
         internal LogonExCall LogonEx { get; }
 
         internal FreeBufferCall FreeBuffer { get; }
+
+        /// <summary>Why the library does not load. Internal so T1 can ask it without one.</summary>
+        internal static Exception DoesNotLoad(int error)
+        {
+            return error == BadExeFormat
+                ? new InvalidOperationException(ComServerFolders.OutlookIs32Bit)
+                : new Win32Exception(error, "Outlook's MAPI library does not load");
+        }
 
         private static string PlaceOf()
         {

@@ -693,12 +693,15 @@ internal sealed class SearchWorld
         return new ComFolderPathList((mailbox?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path.Split('/')).ToList());
     }
 
+    /// <summary>What is said of a mailbox whose server is not in <see cref="Servers"/>.</summary>
+    internal string NoServerBecause { get; set; } = "the server cannot be reached";
+
     private IReadOnlyList<ComServerFolders> OnServers(IReadOnlyList<ComMailboxToCount> mailboxes)
     {
         ServersAsked++;
         return mailboxes.Select(asked => Servers.TryGetValue(_mailboxes.First(m => m.StoreEntryId == asked.StoreEntryId).Name, out Dictionary<string, long>? held)
             ? new ComServerFolders(held.Select(f => new ComServerFolder(null, f.Key, f.Value, isMailFolder: true, isHidden: false)).ToList(), null)
-            : ComServerFolders.NotRead("the server cannot be reached")).ToList();
+            : ComServerFolders.NotRead(NoServerBecause)).ToList();
     }
 
     /// <summary>Each mailbox's folders at once; one that <see cref="GivesNoTable"/> names, or that fails, has no table.</summary>

@@ -3,6 +3,7 @@
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
+using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
@@ -187,6 +188,24 @@ public sealed class KeepAllMailTests
         scene.World.Now += ServerCounts.AskAgainAfter;
         scene.World.Servers["Sales"] = new() { ["Inbox"] = sales.InOutlook.Count };
         Assert.DoesNotContain("Not checked", Advice(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The library for it does not load then, so a fault of the server's would be looked for in vain.</summary>
+    [Fact]
+    public void WithA32BitOutlook_TheAnswerSaysThatTheServerCannotBeAsked_AndNotThatItDidNotSay()
+    {
+        Assert.Equal(ComServerFolders.OutlookIs32Bit, OutlookMapiLibrary.DoesNotLoad(OutlookMapiLibrary.BadExeFormat).Message);
+        Assert.Equal("Outlook's MAPI library does not load", OutlookMapiLibrary.DoesNotLoad(126).Message);
+
+        using Scene scene = new(months: 0);
+        scene.World.NoServerBecause = ComServerFolders.OutlookIs32Bit;
+        foreach (int asked in new[] { 1, 1 })
+        {
+            Assert.Contains(
+                "Not checked: whether all mail of 'alice@example.com' is on this PC, because Outlook here is a 32-bit program, and OutlookAI cannot ask the server through one.",
+                scene.Service.Search(Request()).Advice!);
+            Assert.Equal(asked, scene.World.ServersAsked);
+        }
     }
 
     /// <summary>

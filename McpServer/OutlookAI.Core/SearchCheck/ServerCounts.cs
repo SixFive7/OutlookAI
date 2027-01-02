@@ -87,6 +87,9 @@ namespace OutlookAI.Core.SearchCheck
             }
         }
 
+        /// <summary>Whether no server can be asked, because of the kind of program Outlook is here (<see cref="ComServerFolders.OutlookIs32Bit"/>).</summary>
+        internal bool CannotAsk { get; private set; }
+
         /// <summary>Whether its server gave no answer so short a time ago that it is left alone.</summary>
         internal bool IsLeftAlone(string store, DateTime nowUtc)
         {
@@ -106,6 +109,7 @@ namespace OutlookAI.Core.SearchCheck
         {
             lock (_lock)
             {
+                CannotAsk = answer.NotReadBecause == ComServerFolders.OutlookIs32Bit;
                 if (answer.NotReadBecause != null)
                 {
                     _noAnswer[store] = nowUtc;

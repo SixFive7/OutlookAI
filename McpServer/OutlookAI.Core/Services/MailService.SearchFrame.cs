@@ -417,7 +417,8 @@ namespace OutlookAI.Core.Services
                         m.Compared.Mailbox.StillComing,
                     })
                     .Append(SearchRefusalTexts.ServerDidNotSay(
-                        asked.Mailboxes.Select(m => m.Compared.Mailbox).Where(m => m.ServerDidNotSay && m.StillComing == null).Select(m => m.Name).ToList()))
+                        asked.Mailboxes.Select(m => m.Compared.Mailbox).Where(m => m.ServerDidNotSay && m.StillComing == null).Select(m => m.Name).ToList(),
+                        _serverCounts.CannotAsk))
                     .Append(SyncIssuesNotSearched(asked))
                     .Append(request.ScopeFolderEntryId != null && asked.Mailboxes.All(m => m.Compared.Mailbox.Folders.All(f => !f.IsMailFolder))
                         ? SearchRefusalTexts.FolderNotForMail

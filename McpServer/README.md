@@ -899,7 +899,9 @@ until Outlook has told the server, and the answer says so. The server is not ask
 counted the mail of a folder five minutes after that was deleted here, so asking again at once wins nothing, and a
 wait that long would hold up every first search of a mailbox whose older mail really is still to come. Where Outlook
 keeps all mail, a folder that was whole is not compared again for a day, because its next mail is on the server first.
-A server that gave no answer is left alone for five minutes, and the answer says that this was not checked.
+A server that gave no answer is left alone for five minutes, and the answer says that this was not checked. So it is for
+every mailbox where Outlook is a 32-bit program, because its MAPI library does not load in the helper, a 64-bit one; the
+answer then names that reason.
 
 **The offline period**, where the server does not answer. When it becomes All, Outlook fetches the older mail only
 after a restart, and not always then. In one run of `T2/LiveOlderMailTests` all 12 older mails were here 155 seconds
