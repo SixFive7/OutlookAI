@@ -26,10 +26,7 @@ public static partial class ComCorpusMailbox
     /// <param name="Failed">Deletes that threw.</param>
     /// <param name="FoldersMoved">Builder-created folders it deleted, which in a data file moves them to Deleted Items.</param>
     /// <param name="RemainingInStore">Corpus items a final read-only scan still found.</param>
-    /// <param name="LegacyTagged">
-    /// Items found with <see cref="CorpusPlan.LegacySubjectTag"/>. When there is one, the teardown
-    /// attempted nothing: every delete would be refused one by one and look like a rule failure.
-    /// </param>
+    /// <param name="Unread">The folders that final scan could not read, each with the reason.</param>
     public sealed record TeardownOutcome(
         int Considered,
         int Deleted,
@@ -38,7 +35,7 @@ public static partial class ComCorpusMailbox
         int Failed,
         int FoldersMoved,
         int RemainingInStore,
-        int LegacyTagged);
+        IReadOnlyList<string> Unread);
 
     /// <summary>
     /// Whether one scanned row is a throwaway probe item: its subject parsed to
@@ -210,7 +207,6 @@ public static partial class ComCorpusMailbox
                     for (int pass = 0; pass < ProbeResiduePasses; pass++)
                     {
                         var rows = new List<ScanRow>();
-                        int legacy = 0;
                         foreach (int folderId in CrossStoreResidueFolderIds)
                         {
                             dynamic? folder = null;
@@ -220,20 +216,16 @@ public static partial class ComCorpusMailbox
                                     (object)other!, folderId, out OutlookComSession.DefaultFolderResolution resolution, out _);
                                 if (folder != null)
                                 {
-                                    string? failure = CollectCorpusItems((object)folder!, folderId, corpusId, rows, ref legacy, checkpoint);
-                                    if (failure != null)
-                                    {
-                                        unread.Add(NameOfSweptFolder(folderId) + " - " + failure);
-                                    }
+                                    CollectCorpusItems(folder!, folderId, corpusId, rows, unread, checkpoint);
                                 }
                                 else if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
                                 {
-                                    unread.Add(NameOfSweptFolder(folderId) + " - the store could not say which folder it is");
+                                    unread.Add(UnreadFolder(folderId, NoSuchAnswer));
                                 }
                             }
                             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                             {
-                                unread.Add(NameOfSweptFolder(folderId) + " - " + ToolFailure.Describe(ex));
+                                unread.Add(UnreadFolder(folderId, ToolFailure.Describe(ex)));
                             }
                             finally
                             {
@@ -272,8 +264,6 @@ public static partial class ComCorpusMailbox
             });
     }
 
-    private static string NameOfSweptFolder(int folderId) => folderId == DraftsFolderId ? "Drafts" : "Deleted Items";
-
     /// <summary>
     /// Removes what the manifest records, and then what those removals turned into.
     /// <para>
@@ -305,18 +295,7 @@ public static partial class ComCorpusMailbox
                 int gone = 0;
                 int failed = 0;
                 int foldersMoved = 0;
-                int remaining;
                 string storeId = (string)store.StoreID;
-
-                // First: refuse a corpus this tool cannot address. An item with the legacy tag fails the
-                // subject half of the two-key rule, so going on would refuse every id of the manifest one by
-                // one, as if the ids were wrong.
-                ScanResult preflight = ScanStore(store!, manifest, corpusId, checkpoint, population);
-                if (preflight.LegacyTagged > 0)
-                {
-                    return new TeardownOutcome(
-                        0, 0, 0, 0, 0, 0, preflight.Items.Count, preflight.LegacyTagged);
-                }
 
                 // Phase 1: the ids in the manifest. Each id is addressed on its own, so stopping between two
                 // deletes leaves the rest where the manifest says they are.
@@ -363,10 +342,10 @@ public static partial class ComCorpusMailbox
                 }
 
                 foldersMoved = RemoveCreatedFolders(ns!, storeId, manifest, checkpoint);
-                remaining = ScanStore(store!, manifest, corpusId, checkpoint, population).Items.Count;
+                ScanResult left = ScanStore(store!, manifest, corpusId, checkpoint, population);
 
                 return new TeardownOutcome(
-                    considered, deleted, refused, gone, failed, foldersMoved, remaining, 0);
+                    considered, deleted, refused, gone, failed, foldersMoved, left.Items.Count, left.Unread);
             });
     }
 

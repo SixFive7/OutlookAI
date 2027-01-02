@@ -141,9 +141,8 @@ public sealed class CorpusProbeResidueCensusTests
         // As ComCorpusMailbox.ProbeSubject builds it.
         string subject = ProbeSubject("placement InPlaceOnly");
 
-        Assert.Equal(CorpusSubjectKind.Current, CorpusPlan.ClassifySubject(subject, CorpusId, out int ordinal));
+        Assert.True(CorpusPlan.TryParseOrdinal(subject, CorpusId, out int ordinal));
         Assert.Equal(CorpusPlan.ProbeOrdinal, ordinal);
-        Assert.True(CorpusPlan.TryParseOrdinal(subject, CorpusId, out _));
 
         // So the teardown and the probes' own clean-up may delete it: the rule of the two keys needs a subject that
         // parses.
@@ -284,7 +283,7 @@ public sealed class CorpusProbeResidueCensusTests
         // items do.
         const string population = "hub-unindexed";
         Assert.False(CorpusPlan.TryParseOrdinal(Plan().Describe(1).Subject, population, out _));
-        Assert.Equal(CorpusSubjectKind.Current, CorpusPlan.ClassifySubject(
+        Assert.True(CorpusPlan.TryParseOrdinal(
             CorpusPlan.SubjectTag + CorpusPlan.CorpusTagOpen + population + "#"
                 + CorpusPlan.ProbeOrdinal.ToString("D7", System.Globalization.CultureInfo.InvariantCulture) + "] placement InPlaceOnly",
             population, out int probeOrdinal));

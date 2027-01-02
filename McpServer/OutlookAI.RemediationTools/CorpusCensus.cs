@@ -27,11 +27,6 @@ public sealed record CorpusCensusFolder(int FolderId, string Name, int Planned, 
 /// <param name="Folders">Per-folder planned and observed, also for a folder nothing is planned into.</param>
 /// <param name="StrayOutboxPlannedUnread">Outbox sightings whose ordinal the plan wants unread.</param>
 /// <param name="StrayOutboxPlannedRead">Outbox sightings whose ordinal the plan wants read.</param>
-/// <param name="LegacyTagged">
-/// Items found carrying <see cref="CorpusPlan.LegacySubjectTag"/>. They are not sightings, because this
-/// build may not touch them. Without this count they would show only as missing ordinals, which reads as
-/// a build that never happened.
-/// </param>
 /// <param name="ProbeItems">
 /// Throwaway items of the probes, carrying <see cref="CorpusPlan.ProbeOrdinal"/>. They are not sightings
 /// and are left out of every other number here: they all carry the one reserved ordinal, so counted as
@@ -48,7 +43,6 @@ public sealed record CorpusCensusReport(
     IReadOnlyList<CorpusCensusFolder> Folders,
     int StrayOutboxPlannedUnread,
     int StrayOutboxPlannedRead,
-    int LegacyTagged,
     int ProbeItems)
 {
     /// <summary>Items sitting in the Outbox, where the plan never puts anything.</summary>
@@ -97,11 +91,8 @@ public static class CorpusCensus
     /// Every item a scan found, one entry per copy. Probe items come in with everything else and are
     /// separated here - see <see cref="CorpusCensusReport.ProbeItems"/>.
     /// </param>
-    /// <param name="legacyTagged">
-    /// How many items the same scan found carrying <see cref="CorpusPlan.LegacySubjectTag"/>.
-    /// </param>
     public static CorpusCensusReport Compare(
-        CorpusPlan plan, int itemCount, IEnumerable<CorpusSighting> sightings, int legacyTagged = 0)
+        CorpusPlan plan, int itemCount, IEnumerable<CorpusSighting> sightings)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sightings);
@@ -202,7 +193,6 @@ public static class CorpusCensus
             folders,
             outboxUnread,
             outboxRead,
-            legacyTagged,
             probeItems)
         {
             StrayDraftSightings = strayDrafts,
@@ -219,18 +209,7 @@ public static class CorpusCensus
         CultureInfo invariant = CultureInfo.InvariantCulture;
         var faults = new List<string>();
 
-        // First, because it explains the faults below it: a corpus under this tag otherwise reports as "every
-        // ordinal missing", which reads as a build that never ran.
-        if (report.LegacyTagged > 0)
-        {
-            faults.Add($"{report.LegacyTagged.ToString("N0", invariant)} item(s) carry the tag "
-                + $"'{CorpusPlan.LegacySubjectTag}' instead of '{CorpusPlan.SubjectTag}'. This tool deletes only "
-                + "what carries the second, so corpus-teardown will refuse. REBUILD: remove the .pst and build a "
-                + "fresh corpus");
-        }
-
-        // Second, for the same reason: these are not corpus items either, and every other count in the line
-        // leaves them out.
+        // First, because these are not corpus items, and every other count in the line leaves them out.
         if (report.ProbeItems > 0)
         {
             faults.Add($"{report.ProbeItems.ToString("N0", invariant)} throwaway probe item(s) were left behind - "

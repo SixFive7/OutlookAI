@@ -34,17 +34,10 @@ public static partial class ComCorpusMailbox
     /// </param>
     public sealed record ScanRow(int Ordinal, string EntryId, int FolderId);
 
-    /// <summary>
-    /// What one read-only scan of a store found: the corpus items, and how many items carry the other,
-    /// older corpus tag.
-    /// </summary>
+    /// <summary>What one read-only scan of a store found.</summary>
     /// <param name="Items">Items whose subject parses as the current corpus's.</param>
-    /// <param name="LegacyTagged">
-    /// Items carrying <see cref="CorpusPlan.LegacySubjectTag"/> and this corpus's per-item tag. They are
-    /// counted and never returned as items, because this tool deletes none of them; the count lets it say
-    /// that it cannot address that corpus.
-    /// </param>
-    public sealed record ScanResult(IReadOnlyList<ScanRow> Items, int LegacyTagged)
+    /// <param name="Unread">The folders it could not read, each with the reason: what lies there is not in the items.</param>
+    public sealed record ScanResult(IReadOnlyList<ScanRow> Items, IReadOnlyList<string> Unread)
     {
         /// <summary>
         /// Every folder the scan found that a build created - a stand-in for a missing default folder, or a
@@ -56,8 +49,7 @@ public static partial class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Read-only: every item in the store whose subject parses as belonging to <paramref name="corpusId"/>, and
-    /// how many carry the legacy corpus tag. <c>corpus-reindex</c> reports it.
+    /// Read-only: every item in the store whose subject parses as belonging to <paramref name="corpusId"/>.
     /// </summary>
     public static ScanResult Scan(
         string storeDisplayName, string corpusId, CorpusManifest? manifest, CorpusPopulation? population = null)
@@ -105,7 +97,7 @@ public static partial class ComCorpusMailbox
         var rows = new List<ScanRow>();
         var createdFolders = new List<CorpusManifestFolder>();
         var walkedFolderIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int legacyTagged = 0;
+        var unread = new List<string>();
         List<int> undated = (population?.UndatedFolderIds ?? Array.Empty<int>())
             .Concat(extraFolderIds ?? Array.Empty<int>())
             .Distinct()
@@ -117,23 +109,30 @@ public static partial class ComCorpusMailbox
             try
             {
                 // Found visible without the lookup that would create it: on a PST, GetDefaultFolder creates a
-                // default folder the store lacks, and a scan may create nothing. A folder that is absent,
-                // unreadable or invisible is skipped here; its stand-in is walked below, by name.
+                // default folder the store lacks, and a scan may create nothing. A folder that is absent or
+                // invisible is skipped here; its stand-in is walked below, by name.
+                OutlookComSession.DefaultFolderResolution resolution;
                 try
                 {
-                    folder = ResolveVisibleDefaultFolder((object)store, folderId, out _, out _);
+                    folder = ResolveVisibleDefaultFolder((object)store, folderId, out resolution, out _);
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
+                    unread.Add(UnreadFolder(folderId, ToolFailure.Describe(ex)));
                     continue;
                 }
 
                 if (folder == null)
                 {
+                    if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
+                    {
+                        unread.Add(UnreadFolder(folderId, NoSuchAnswer));
+                    }
+
                     continue;
                 }
 
-                CollectCorpusItems(folder!, folderId, corpusId, rows, ref legacyTagged, checkpoint);
+                CollectCorpusItems(folder!, folderId, corpusId, rows, unread, checkpoint);
             }
             finally
             {
@@ -145,7 +144,7 @@ public static partial class ComCorpusMailbox
         // default folder of that kind - are walked by name, so the residue purge, which walks no other created
         // folder, still finds a probe item left in one. They are noted as walked, so neither loop below walks
         // one again.
-        CollectStandIns((object)store, scanIds, corpusId, rows, createdFolders, walkedFolderIds, ref legacyTagged, checkpoint);
+        CollectStandIns((object)store, scanIds, corpusId, rows, createdFolders, walkedFolderIds, unread, checkpoint);
 
         foreach (CorpusManifestFolder created in checkpoint.Steps(
             manifest?.Folders ?? (IReadOnlyList<CorpusManifestFolder>)Array.Empty<CorpusManifestFolder>(),
@@ -162,7 +161,7 @@ public static partial class ComCorpusMailbox
                 folder = store.Session.GetFolderFromID(created.EntryId);
                 // Under the id of the folder the stand-in replaces: a census compares where an item is with
                 // where the plan puts it, and a Junk Email item in the Junk Email stand-in is where it belongs.
-                CollectCorpusItems(folder!, created.FolderId, corpusId, rows, ref legacyTagged, checkpoint);
+                CollectCorpusItems(folder!, created.FolderId, corpusId, rows, unread, checkpoint);
                 walkedFolderIds.Add(created.EntryId);
                 createdFolders.Add(created);
             }
@@ -186,10 +185,10 @@ public static partial class ComCorpusMailbox
         if (walkCreatedFolders)
         {
             CollectUnrecordedCreatedFolders(
-                store, corpusId, population, rows, createdFolders, walkedFolderIds, ref legacyTagged, checkpoint);
+                store, corpusId, population, rows, createdFolders, walkedFolderIds, unread, checkpoint);
         }
 
-        return new ScanResult(rows, legacyTagged) { Folders = createdFolders };
+        return new ScanResult(rows, unread) { Folders = createdFolders };
     }
 
     /// <summary>
@@ -204,7 +203,7 @@ public static partial class ComCorpusMailbox
         List<ScanRow> rows,
         List<CorpusManifestFolder> createdFolders,
         HashSet<string> walkedFolderIds,
-        ref int legacyTagged,
+        ICollection<string> unread,
         ComStaCheckpoint checkpoint)
     {
         // The root, and each parent of a population's subfolders - the visible default folder and its stand-in
@@ -272,7 +271,7 @@ public static partial class ComCorpusMailbox
                         }
 
                         int folderId = CorpusFolderIds.ForCreatedFolder(parentId, name, population);
-                        CollectCorpusItems(child!, folderId, corpusId, rows, ref legacyTagged, checkpoint);
+                        CollectCorpusItems(child!, folderId, corpusId, rows, unread, checkpoint);
                         walkedFolderIds.Add(entryId);
                         createdFolders.Add(new CorpusManifestFolder(entryId, name, folderId));
                     }
@@ -307,7 +306,7 @@ public static partial class ComCorpusMailbox
         List<ScanRow> rows,
         List<CorpusManifestFolder> createdFolders,
         HashSet<string> walkedFolderIds,
-        ref int legacyTagged,
+        ICollection<string> unread,
         ComStaCheckpoint checkpoint)
     {
         if (folderIds.Count == 0)
@@ -351,7 +350,7 @@ public static partial class ComCorpusMailbox
                         continue;
                     }
 
-                    CollectCorpusItems(child!, folderId, corpusId, rows, ref legacyTagged, checkpoint);
+                    CollectCorpusItems(child!, folderId, corpusId, rows, unread, checkpoint);
                     walkedFolderIds.Add(entryId);
                     createdFolders.Add(new CorpusManifestFolder(entryId, name, folderId));
                 }
@@ -372,23 +371,24 @@ public static partial class ComCorpusMailbox
         }
     }
 
+    private const string NoSuchAnswer = "the store could not say which folder it is";
+
+    private static string UnreadFolder(int folderId, string why) => CorpusPlan.DefaultFolderLabel(folderId) + " - " + why;
+
     /// <summary>
-    /// Adds every item of one folder whose subject parses as this corpus's, and counts those with the legacy
-    /// corpus tag. A <c>GetTable</c> LIKE prefilter narrows the walk: its fragment holds no brackets and is in
-    /// every subject of either kind. The ordinal parse of the row's own subject decides. Returns why the walk
-    /// ended early, or null when it read the folder to its end.
+    /// Adds every item of one folder whose subject parses as this corpus's. A <c>GetTable</c> LIKE prefilter
+    /// narrows the walk: its fragment holds no brackets and is in every subject. The ordinal parse of the row's
+    /// own subject decides. A walk that ended early adds its folder to <paramref name="unread"/>.
     /// </summary>
-    private static string? CollectCorpusItems(
-        object folderObject,
+    private static void CollectCorpusItems(
+        dynamic folder,
         int folderId,
         string corpusId,
         List<ScanRow> rows,
-        ref int legacyTagged,
+        ICollection<string> unread,
         ComStaCheckpoint checkpoint)
     {
-        dynamic folder = folderObject;
         dynamic? table = null;
-        int legacyHere = 0;
         try
         {
             table = folder.GetTable(
@@ -405,14 +405,9 @@ public static partial class ComCorpusMailbox
                     object[] values = (object[])row.GetValues();
                     string? entryId = values.Length > 0 ? values[0] as string : null;
                     string? subject = values.Length > 1 ? values[1] as string : null;
-                    CorpusSubjectKind kind = CorpusPlan.ClassifySubject(subject, corpusId, out int ordinal);
-                    if (entryId != null && kind == CorpusSubjectKind.Current)
+                    if (entryId != null && CorpusPlan.TryParseOrdinal(subject, corpusId, out int ordinal))
                     {
                         rows.Add(new ScanRow(ordinal, entryId, folderId));
-                    }
-                    else if (kind == CorpusSubjectKind.Legacy)
-                    {
-                        legacyHere++;
                     }
                 }
                 finally
@@ -420,18 +415,13 @@ public static partial class ComCorpusMailbox
                     Release(row);
                 }
             }
-
-            return null;
         }
         catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
-            return ToolFailure.Describe(ex);
+            unread.Add(UnreadFolder(folderId, ToolFailure.Describe(ex)));
         }
         finally
         {
-            // Added when the walk failed halfway too: a partial count still tells the caller that there are
-            // such items.
-            legacyTagged += legacyHere;
             Release(table);
         }
     }

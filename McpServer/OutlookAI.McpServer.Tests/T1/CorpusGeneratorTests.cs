@@ -1283,7 +1283,7 @@ public class CorpusGeneratorTests
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("nl-NL");
             line = CorpusCommands.TeardownLine(new ComCorpusMailbox.TeardownOutcome(
-                Considered: 1_112, Deleted: 1_111, RefusedByRule: 0, AlreadyGone: 1, Failed: 0, FoldersMoved: 2, RemainingInStore: 0, LegacyTagged: 0));
+                Considered: 1_112, Deleted: 1_111, RefusedByRule: 0, AlreadyGone: 1, Failed: 0, FoldersMoved: 2, RemainingInStore: 0, Unread: Array.Empty<string>()));
         }
         finally
         {

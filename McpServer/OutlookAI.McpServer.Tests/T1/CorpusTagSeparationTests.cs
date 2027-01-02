@@ -100,7 +100,6 @@ public sealed class CorpusTagSeparationTests
         // The other way round: a teardown may never take an item of the live tests for one of its corpus.
         string artifact = LiveOutlookTestMailer.SubjectTag + " r7-draft-seed";
         Assert.False(CorpusPlan.TryParseOrdinal(artifact, CorpusId, out _));
-        Assert.Equal(CorpusSubjectKind.NotCorpus, CorpusPlan.ClassifySubject(artifact, CorpusId, out _));
     }
 
     // ------------------------------------------------------------------ what deletes, counts and probes
@@ -115,9 +114,10 @@ public sealed class CorpusTagSeparationTests
 
         Assert.True(CorpusSafety.MayDelete("ID-1", subject, allowlist, CorpusId));
 
-        // Same item, old tag: refused.
-        string legacy = LegacySubject(42);
-        Assert.False(CorpusSafety.MayDelete("ID-1", legacy, allowlist, CorpusId));
+        // The same item with the live tests' tag in front of its own: refused.
+        string otherTag = subject.Replace(CorpusPlan.SubjectTag, LiveOutlookTestMailer.SubjectTag, StringComparison.Ordinal);
+        Assert.NotEqual(subject, otherTag);
+        Assert.False(CorpusSafety.MayDelete("ID-1", otherTag, allowlist, CorpusId));
 
         // And the artifact tag on its own is not a corpus key at all.
         Assert.False(CorpusSafety.MayDelete("ID-1", LiveOutlookTestMailer.SubjectTag + " x", allowlist, CorpusId));
@@ -141,79 +141,13 @@ public sealed class CorpusTagSeparationTests
         Assert.False(IsSweptAsArtifact(probe));
     }
 
-    // ------------------------------------------------------------------ a corpus with the old tag
-
     [Fact]
-    public void AnOldTaggedCorpusIsRecognisedRatherThanUnmatched()
-    {
-        // Without the answer Legacy such a corpus would not be found at all, and the census would call every item
-        // missing, as if nothing had been built.
-        Assert.Equal(
-            CorpusSubjectKind.Legacy,
-            CorpusPlan.ClassifySubject(LegacySubject(7), CorpusId, out int ordinal));
-        Assert.Equal(7, ordinal);
-    }
-
-    [Fact]
-    public void AnOldTaggedCorpusIsStillRefusedByEveryWritePredicate()
-    {
-        // Found, and still no item that the tool may delete.
-        Assert.False(CorpusPlan.TryParseOrdinal(LegacySubject(7), CorpusId, out _));
-    }
-
-    [Fact]
-    public void AnOldTaggedItemOfAnotherCorpusIsNotThisCorpusAtAll()
-    {
-        Assert.Equal(
-            CorpusSubjectKind.NotCorpus,
-            CorpusPlan.ClassifySubject(LegacySubject(7, "vm2"), CorpusId, out _));
-    }
-
-    [Fact]
-    public void CarryingBothTagsCountsAsCurrent()
+    public void CarryingBothTagsIsStillACorpusItem()
     {
         // An item can carry both tags. The corpus tag makes it an item of the corpus, so a teardown can still delete
         // it.
         string both = LiveOutlookTestMailer.SubjectTag + Plan().BuildSubject(7);
-        Assert.Equal(CorpusSubjectKind.Current, CorpusPlan.ClassifySubject(both, CorpusId, out int ordinal));
+        Assert.True(CorpusPlan.TryParseOrdinal(both, CorpusId, out int ordinal));
         Assert.Equal(7, ordinal);
-        Assert.True(CorpusPlan.TryParseOrdinal(both, CorpusId, out _));
     }
-
-    [Fact]
-    public void TheLegacyTagIsAFrozenLiteralNotAliasedToTheCurrentOne()
-    {
-        // With equal tags the answer Legacy could not be given, and a corpus with the old tag would go unseen.
-        Assert.NotEqual(CorpusPlan.SubjectTag, CorpusPlan.LegacySubjectTag);
-        Assert.Equal("[OutlookAI-McpTest]", CorpusPlan.LegacySubjectTag);
-    }
-
-    [Fact]
-    public void TheCensusSaysWhatAnOldTaggedCorpusIsRatherThanCallingItMissing()
-    {
-        CorpusPlan plan = Plan();
-        CorpusCensusReport report = CorpusCensus.Compare(
-            plan, 100, Array.Empty<CorpusSighting>(), legacyTagged: 100);
-        (bool clean, string message) = CorpusCensus.Decide(report);
-
-        Assert.False(clean);
-        Assert.Equal(100, report.LegacyTagged);
-        Assert.Contains(CorpusPlan.LegacySubjectTag, message, StringComparison.Ordinal);
-        Assert.Contains("REBUILD", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TheLegacyRefusalNamesBothTagsAndTheRemedy()
-    {
-        string refusal = CorpusCommands.LegacyCorpusRefusal(20_000);
-        Assert.Contains(CorpusPlan.LegacySubjectTag, refusal, StringComparison.Ordinal);
-        Assert.Contains(CorpusPlan.SubjectTag, refusal, StringComparison.Ordinal);
-        Assert.Contains("20,000", refusal, StringComparison.Ordinal);
-        Assert.Contains(".pst", refusal, StringComparison.Ordinal);
-    }
-
-    private static string LegacySubject(int ordinal, string corpusId = CorpusId)
-        => CorpusPlan.LegacySubjectTag + CorpusPlan.CorpusTagOpen + corpusId + "#"
-            + ordinal.ToString("D7", System.Globalization.CultureInfo.InvariantCulture)
-            + "] renewal invoice handover";
 }

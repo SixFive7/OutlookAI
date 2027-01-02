@@ -371,25 +371,6 @@ public sealed record CorpusItemSpec(
 }
 
 /// <summary>
-/// Whether a subject belongs to a corpus item, and whether this build owns it. An item under the other tag is
-/// its own answer, so that it is reported and not silently passed over.
-/// </summary>
-public enum CorpusSubjectKind
-{
-    /// <summary>Not an item of the corpus being asked about.</summary>
-    NotCorpus = 0,
-
-    /// <summary>An item carrying <see cref="CorpusPlan.SubjectTag"/> - one this build owns.</summary>
-    Current = 1,
-
-    /// <summary>
-    /// An item carrying <see cref="CorpusPlan.LegacySubjectTag"/>, the live tier's artifact tag, in front of a
-    /// corpus item's own tag. Recognised so it can be reported; never deletable by this build.
-    /// </summary>
-    Legacy = 2,
-}
-
-/// <summary>
 /// The pure half of the corpus generator: given a seed and a shape it says what item number N is, with no
 /// clock, no COM and no I/O. Everything T1 can pin about the corpus is here; <see cref="ComCorpusMailbox"/>
 /// only carries these descriptions into a PST.
@@ -420,18 +401,6 @@ public sealed class CorpusPlan
     /// </para>
     /// </summary>
     public const string SubjectTag = "[OutlookAI-Corpus]";
-
-    /// <summary>
-    /// The live tier's artifact tag, which an old corpus can carry in place of <see cref="SubjectTag"/>. A
-    /// literal and not a reference to the live tier's constant: it says what sits in such a PST, and must not
-    /// move when the artifact tag does.
-    /// <para>
-    /// It is here so that such a corpus is recognised. Without it a census reports every ordinal missing and a
-    /// teardown refuses each id one at a time, and neither says the real reason. <see cref="ClassifySubject"/>
-    /// names the case; <see cref="TryParseOrdinal"/>, and so every delete predicate, still says no to it.
-    /// </para>
-    /// </summary>
-    public const string LegacySubjectTag = "[OutlookAI-McpTest]";
 
     /// <summary>Opening delimiter of the corpus tag: <c>[OutlookAI-Corpus:&lt;id&gt;#&lt;ordinal&gt;]</c>.</summary>
     public const string CorpusTagOpen = "[OutlookAI-Corpus:";
@@ -561,7 +530,11 @@ public sealed class CorpusPlan
     /// default folder by its English name, anything else by number.
     /// </summary>
     public string FolderLabel(int folderId)
-        => _population?.FolderLabel(folderId) ?? folderId switch
+        => _population?.FolderLabel(folderId) ?? DefaultFolderLabel(folderId);
+
+    /// <summary>The same for a folder id that belongs to no population.</summary>
+    public static string DefaultFolderLabel(int folderId)
+        => folderId switch
         {
             3 => "Deleted Items",
             4 => "Outbox",
@@ -671,64 +644,40 @@ public sealed class CorpusPlan
     /// rests on this parse, and in a wildcard pattern the tag's own brackets are a character class that matches
     /// nearly every subject. False unless the subject carries <see cref="SubjectTag"/> and a per-item tag whose
     /// id matches exactly.
-    /// <para>
-    /// False too for a subject carrying <see cref="LegacySubjectTag"/>, which keeps every delete predicate
-    /// closed against a corpus this build does not own. <see cref="ClassifySubject"/> tells that case from "not
-    /// a corpus item".
-    /// </para>
-    /// </summary>
-    public static bool TryParseOrdinal(string? subject, string? corpusId, out int ordinal)
-        => ClassifySubject(subject, corpusId, out ordinal) == CorpusSubjectKind.Current;
-
-    /// <summary>
-    /// Says whether a subject is a corpus item's and under which tag, and reads its ordinal out either way.
-    /// Ordinal string operations only, no pattern matching of any kind.
-    /// <para>
-    /// The per-item tag is the same under both, so the fixed tag in front of it tells them apart:
-    /// <see cref="SubjectTag"/> for a corpus this build owns, <see cref="LegacySubjectTag"/> for one it does not.
-    /// A subject that carries both is current, because this build wrote the current tag.
-    /// </para>
     /// </summary>
     /// <param name="subject">The subject as just re-read from the item.</param>
     /// <param name="corpusId">The corpus whose items are being looked for.</param>
-    /// <param name="ordinal">The parsed ordinal for both <see cref="CorpusSubjectKind.Current"/> and <see cref="CorpusSubjectKind.Legacy"/>; 0 otherwise.</param>
-    public static CorpusSubjectKind ClassifySubject(string? subject, string? corpusId, out int ordinal)
+    /// <param name="ordinal">The parsed ordinal; 0 when the answer is false.</param>
+    public static bool TryParseOrdinal(string? subject, string? corpusId, out int ordinal)
     {
         ordinal = 0;
-        if (subject == null || string.IsNullOrEmpty(corpusId))
+        if (subject == null || string.IsNullOrEmpty(corpusId) || !subject.Contains(SubjectTag, StringComparison.Ordinal))
         {
-            return CorpusSubjectKind.NotCorpus;
-        }
-
-        bool current = subject.Contains(SubjectTag, StringComparison.Ordinal);
-        bool legacy = !current && subject.Contains(LegacySubjectTag, StringComparison.Ordinal);
-        if (!current && !legacy)
-        {
-            return CorpusSubjectKind.NotCorpus;
+            return false;
         }
 
         string open = CorpusTagOpen + corpusId + "#";
         int start = subject.IndexOf(open, StringComparison.Ordinal);
         if (start < 0)
         {
-            return CorpusSubjectKind.NotCorpus;
+            return false;
         }
 
         int digitsStart = start + open.Length;
         int close = subject.IndexOf(']', digitsStart);
         if (close <= digitsStart)
         {
-            return CorpusSubjectKind.NotCorpus;
+            return false;
         }
 
         string digits = subject.Substring(digitsStart, close - digitsStart);
         if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out ordinal) || ordinal < 1)
         {
             ordinal = 0;
-            return CorpusSubjectKind.NotCorpus;
+            return false;
         }
 
-        return current ? CorpusSubjectKind.Current : CorpusSubjectKind.Legacy;
+        return true;
     }
 
     /// <summary>

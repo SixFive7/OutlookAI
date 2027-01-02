@@ -753,8 +753,8 @@ public static class CorpusCommands
         CorpusCensusReport census = CorpusCensus.Compare(
             plan,
             count,
-            scan.Items.Select(r => new CorpusSighting(r.Ordinal, r.FolderId)),
-            scan.LegacyTagged);
+            scan.Items.Select(r => new CorpusSighting(r.Ordinal, r.FolderId)));
+        WriteUnread(scan.Unread, output);
         (bool clean, string message) = CorpusCensus.Decide(census);
         output.WriteLine(message);
         if (plan.Population == null)
@@ -879,27 +879,15 @@ public static class CorpusCommands
                 ComCorpusMailbox.Scan(options.Store!, planOptions.CorpusId, manifest, population);
             output.WriteLine($"Dry-run: a read-only scan finds {present.Items.Count:N0} corpus item(s) in the store. "
                 + "Nothing deleted. Re-run with --execute.");
-            if (present.LegacyTagged > 0)
-            {
-                output.WriteLine(LegacyCorpusRefusal(present.LegacyTagged));
-                return 1;
-            }
-
+            WriteUnread(present.Unread, output);
             return 0;
         }
 
         ComCorpusMailbox.TeardownOutcome outcome =
             ComCorpusMailbox.Teardown(options.Store!, planOptions.CorpusId, manifest, population);
-        if (outcome.LegacyTagged > 0)
-        {
-            // Reported in place of the counts: nothing was attempted, and "considered 0, deleted 0" would read
-            // as a corpus that was already gone.
-            output.WriteLine(LegacyCorpusRefusal(outcome.LegacyTagged));
-            return 1;
-        }
-
         output.WriteLine(TeardownLine(outcome));
         output.WriteLine($"Post-teardown scan finds {outcome.RemainingInStore:N0} corpus item(s) remaining (expected 0).");
+        WriteUnread(outcome.Unread, output);
 
         // And every other store this corpus's probes could have written into. A probe item is never in the
         // manifest, so the teardown above cannot reach one that a probe left outside the target.
@@ -920,16 +908,14 @@ public static class CorpusCommands
             + $"already gone {outcome.AlreadyGone:N0}, failed {outcome.Failed:N0}, "
             + $"folders moved to Deleted Items {outcome.FoldersMoved}.");
 
-    /// <summary>
-    /// What a command says when the store holds a corpus under the live tier's artifact tag. One sentence for
-    /// the three commands that can meet it.
-    /// </summary>
-    public static string LegacyCorpusRefusal(int legacyTagged)
-        // Invariant here, for the reason TeardownLine gives.
-        => $"REFUSING: {legacyTagged.ToString("N0", CultureInfo.InvariantCulture)} item(s) in this store carry the tag "
-            + $"'{CorpusPlan.LegacySubjectTag}', the live tests' own, instead of '{CorpusPlan.SubjectTag}'. This tool "
-            + "deletes only what carries the second, so it cannot remove those items. A corpus lives in its own local "
-            + ".pst: delete that file and build a fresh corpus.";
+    /// <summary>A line for each folder a scan of the target store could not read, whose items its counts lack.</summary>
+    private static void WriteUnread(IReadOnlyList<string> unread, TextWriter output)
+    {
+        foreach (string what in unread)
+        {
+            output.WriteLine("  NOT READ, so items there are not in that count: " + what);
+        }
+    }
 
     /// <summary>
     /// How often <c>corpus-indexed</c> asks the index again while it waits. The indexer takes minutes over a
@@ -1018,7 +1004,7 @@ public static class CorpusCommands
             foreach (OutlookAI.Core.IndexSearch.IndexHit hit in result.Hits)
             {
                 if (!hit.IsAttachmentHit
-                    && CorpusPlan.ClassifySubject(hit.Subject, plan.Options.CorpusId, out int ordinal) == CorpusSubjectKind.Current)
+                    && CorpusPlan.TryParseOrdinal(hit.Subject, plan.Options.CorpusId, out int ordinal))
                 {
                     rows.Add(new CorpusIndexedRow(ordinal, hit.DateReceivedUtc));
                 }
@@ -1054,12 +1040,7 @@ public static class CorpusCommands
         IReadOnlyList<ComCorpusMailbox.ScanRow> rows = scan.Items;
         output.WriteLine($"Read-only scan found {rows.Count:N0} corpus item(s) "
             + $"across {rows.Select(r => r.FolderId).Distinct().Count()} folder(s).");
-        if (scan.LegacyTagged > 0)
-        {
-            // No manifest is written for a corpus teardown will not accept.
-            output.WriteLine(LegacyCorpusRefusal(scan.LegacyTagged));
-            return 1;
-        }
+        WriteUnread(scan.Unread, output);
 
         if (!options.Execute)
         {
