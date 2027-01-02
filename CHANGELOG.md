@@ -307,13 +307,13 @@ under the MIT License.
 - 💥 **Some arguments and answer fields of the mail tools have another name.**
   This matters only to a script or a prompt of your own. In `manage_signature`, `default_for` takes
   the place of `set_default_for` and needs the profile, the account and the scope; a call with the
-  old name is refused. Its answer has `defaultsChanged` and
-  `defaultsCleared`, where it had `defaultsClearedForAccounts`. `list_signatures` gives `profiles`
-  in place of `accounts`. `search_in` is `everywhere` by default, and `subject_and_body` still
-  works. A failed call now carries one of 18 error names, such as `SearchRefused`, `OutlookBusy` or
-  `HeldBack`, where there were four. New in the answers are among others `outcome`, `advice`,
-  `storeId`, `folderId`, `notSearched` for mailboxes left out, and `notOnThisPc` for mail that is on
-  the server alone.
+  old name is refused. Its answer has `defaultsChanged` and `defaultsCleared`, where it had
+  `defaultsClearedForAccounts`. `list_signatures` gives `profiles` in place of `accounts`.
+  `search_in` is `everywhere` by default, and `subject_and_body` still works. A failed call now
+  carries a name for what went wrong, such as `SearchRefused`, `OutlookBusy` or `HeldBack`, where
+  there were only four names. New in the answers are among others `outcome`, `advice`, `storeId`,
+  `folderId`, `notSearched` for mailboxes left out, and `notOnThisPc` for mail that is on the server
+  alone.
 
 - 💥 **A call with an argument that a tool does not have is refused, and the answer names it.**
   A misspelled name was passed over, so a search with `folderId` in place of `folder_id` answered
@@ -329,10 +329,10 @@ under the MIT License.
   without an address. The code lasts as long as the draft stays the same, where it ran out after 2
   minutes. When you have said to send without asking, one call sends, with your words in the new
   argument `user_direction`, and the audit log keeps the first 500 characters of them. Words in a
-  mail never count as yours. A draft goes out once: a repeated call answers `already_sent`, or says
-  that it cannot tell whether an interrupted one went out. Of a draft in Deleted Items the AI is
-  told that it was thrown away, and is to find out why first. It is the AI that has to ask:
-  OutlookAI cannot see whether it did.
+  mail never count as yours. A draft goes out once, also when two AI apps send it at the same
+  moment: a repeated call answers `already_sent`, or says that it cannot tell whether an interrupted
+  one went out. Of a draft in Deleted Items the AI is told that it was thrown away, and is to find
+  out why first. It is the AI that has to ask: OutlookAI cannot see whether it did.
 
 - 🔧 **A call that OutlookAI holds back once goes through only with the code in that answer.**
   It holds back a `search` or a `thread` over a mailbox of which mail can be on the server alone, a
@@ -559,6 +559,10 @@ under the MIT License.
 - 🐛 **A mail that waits in the Outbox stays there until it is sent.**
   `move_mail` and `archive_mail` took it out, and from another folder it never goes. Now they refuse
   and say so. A repeated `send` no longer opens the mail there, which could stop it from going.
+
+- 🐛 **The AI no longer says it can move a mail back into Deleted Items.**
+  After a move out of Deleted Items it was told that the move could be undone with `move_mail`,
+  which always refuses that folder. Now it is told that you can move the mail back in Outlook.
 
 - 🐛 **The AI says when a picture in your draft is only a link to a file on your PC.**
   Word refuses to store some pictures. Who got the mail saw no picture, and could read where the
@@ -831,6 +835,11 @@ under the MIT License.
   They hold text that others wrote, and 3.1.0.325 ran them with the tools and servers your own
   Claude Code may use. Your `CLAUDE.md` and your hooks still apply. A Claude Code that is too old
   for this is refused; run `claude update` in PowerShell then.
+
+- 🔒 **Your yes to a mail counts only for the files that were attached when you gave it.**
+  3.1.0.325 compared attachments by name and size. A file that was replaced by another of the same
+  name and size went out on the old yes. Now what stands in the files is compared too, and the AI
+  has to ask you again.
 
 - 🔒 **`save_attachment` saves only into OutlookAI's own folder and the folders inside it.**
   That is `%LOCALAPPDATA%\OutlookAI\scratch\attachments`. Before, a mail could talk an AI into
