@@ -69,6 +69,8 @@ public sealed class LiveDeliveryGuardTests
     [Fact]
     public void EveryLiveTestThatSendsMail_WaitsThroughTheNudgingHelper()
     {
+        const string throughTheFixture = "_fixture." + nameof(LiveDraftsFixture.WaitForInboxArrival) + "(";
+        Assert.Contains("LiveInboxArrival.WaitFor(", SourceText.LiveSource(nameof(LiveDraftsFixture)), StringComparison.Ordinal);
         List<string> offenders = new List<string>();
         int senders = 0;
         foreach (string type in LiveTypes("T2").Concat(LiveTypes("T3")))
@@ -92,7 +94,7 @@ public sealed class LiveDeliveryGuardTests
             }
 
             senders++;
-            if (!text.Contains("LiveInboxArrival.", StringComparison.Ordinal))
+            if (!text.Contains("LiveInboxArrival.", StringComparison.Ordinal) && !text.Contains(throughTheFixture, StringComparison.Ordinal))
             {
                 offenders.Add(type + " (sends, and never waits through LiveInboxArrival)");
             }
