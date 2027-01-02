@@ -448,7 +448,7 @@ namespace OutlookAI.Core.Services
 
             switch (comError)
             {
-                case "ItemNotFound":
+                case ComErrorTokens.ItemNotFound:
                 case "NotAMailItem":
                 case "TargetFolderNotFound":
                 case "TargetIsStoreRoot":
@@ -554,7 +554,7 @@ namespace OutlookAI.Core.Services
 
             switch (comError)
             {
-                case "ItemNotFound":
+                case ComErrorTokens.ItemNotFound:
                     return "The item could not be opened. Re-run search - it may have moved (EntryIDs change on moves).";
                 case "NotAMailItem":
                     return "Only mail items can be moved by this tool.";

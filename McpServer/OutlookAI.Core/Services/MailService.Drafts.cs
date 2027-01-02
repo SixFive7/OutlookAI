@@ -1289,7 +1289,7 @@ namespace OutlookAI.Core.Services
                     return RefuseDraft("signature_not_usable", operation, entryId, why + " The draft is unchanged.");
                 case string unsaved when Com.ComErrorTokens.TryRead(unsaved, Com.ComErrorTokens.RevisionNotSaved, out string cause):
                     return RefuseDraft("revision_not_applied", operation, entryId, DescribeRevisionNotSaved(cause));
-                case "ItemNotFound":
+                case ComErrorTokens.ItemNotFound:
                     return new InvalidOperationException(
                         "The draft could not be opened - it may have been deleted, moved or already sent. "
                         + "Re-check with read, or re-run search for a fresh id.");

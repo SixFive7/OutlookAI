@@ -282,13 +282,6 @@ public sealed class SessionRetryClassificationTests
         Assert.True(MailService.KeepSearchingStores(succeeded: false, error: MailService.ItemNotFoundToken));
     }
 
-    [Fact]
-    public void TheTokenIsSpeltExactlyAsTheComLayerSetsIt()
-    {
-        // MailService also spells the word out in places (case "ItemNotFound"), so the constant must stay that word.
-        Assert.Equal("ItemNotFound", MailService.ItemNotFoundToken);
-    }
-
     private static HashSet<string> ContractOperations()
     {
         return new HashSet<string>(
