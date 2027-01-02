@@ -127,16 +127,21 @@ public sealed class FakeOutlookList
 /// <summary>A recipient. It has no PropertyAccessor, so its SMTP address does not read and <c>Address</c> stands.</summary>
 public sealed class FakeOutlookRecipient
 {
+    private readonly int _type;
+
     public FakeOutlookRecipient(string? name, string? address, int type = 1)
     {
         Name = name;
         Address = address;
-        Type = type;
+        _type = type;
     }
 
     public string? Name { get; }
 
     public string? Address { get; }
 
-    public int Type { get; }
+    public int Type => RefusesType ? throw FakeOutlookItem.Refusal() : _type;
+
+    /// <summary>Whether Outlook does not say that it is a "to", a "cc" or a "bcc".</summary>
+    public bool RefusesType { get; init; }
 }

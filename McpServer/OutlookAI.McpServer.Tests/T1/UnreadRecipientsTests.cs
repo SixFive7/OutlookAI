@@ -57,6 +57,18 @@ public sealed class UnreadRecipientsTests
         Assert.True(complete);
     }
 
+    /// <summary>It can be a blind copy, which is then shown among those everybody sees.</summary>
+    [Fact]
+    public void ARecipientWhoseKindIsRefused_IsGiven_AndTheListIsNotComplete()
+    {
+        List<ComRecipientInfo> recipients = MailRecipients.Read(
+            new FakeOutlookItem { Recipients = FakeOutlookList.Of(new FakeOutlookRecipient("Ann", "ann@example.com"), new FakeOutlookRecipient("Cor", "cor@example.com", type: 3) { RefusesType = true }) },
+            out bool complete);
+
+        Assert.False(complete);
+        Assert.Equal(new[] { "ann@example.com", "cor@example.com" }, recipients.Select(r => r.Address));
+    }
+
     [Fact]
     public void AnItemThatIsNoMail_AndHasNoLists_MissesNothing_ButAMailWithoutThemDoes()
     {

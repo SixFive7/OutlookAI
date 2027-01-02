@@ -20,11 +20,11 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The recipients of <paramref name="item"/>, in Outlook's order, and whether they are all of them. A recipient whose type
-        /// cannot be read counts as "to"; one whose SMTP address cannot be read keeps its <c>Address</c>; one Outlook refuses is
-        /// left out.
+        /// cannot be read counts as "to" and as not read, because it can be a blind copy; one whose SMTP address cannot be read keeps
+        /// its <c>Address</c>; one Outlook refuses is left out.
         /// </summary>
         /// <param name="complete">
-        /// Whether Outlook gave its count and, for each one it counted, a name or an address. An item that is
+        /// Whether Outlook gave its count and, for each one it counted, its type and a name or an address. An item that is
         /// no mail and has no recipients list at all, a contact or a delivery report, is complete with none.
         /// </param>
         public static List<ComRecipientInfo> Read(object item, out bool complete) => Read(item, int.MaxValue, out complete, out _);
@@ -52,10 +52,10 @@ namespace OutlookAI.Core.AddIn
                     try
                     {
                         recipient = collection[i];
-                        ComRecipientInfo read = ReadOne(recipient!, out bool known);
+                        ComRecipientInfo read = ReadOne(recipient!, out bool known, out bool typeKnown);
                         addressesKnown &= known;
                         recipients.Add(read);
-                        if (read.Name == null && read.Address == null)
+                        if (!typeKnown || (read.Name == null && read.Address == null))
                         {
                             unread++;
                         }
@@ -86,13 +86,14 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>One recipient, which is also what Outlook gives for a member of a contact group; a name or an address that does not read is null.</summary>
-        internal static ComRecipientInfo ReadOne(object recipient) => ReadOne(recipient, out _);
+        internal static ComRecipientInfo ReadOne(object recipient) => ReadOne(recipient, out _, out _);
 
         /// <param name="addressKnown">Whether its address is the one a person knows, or none at all.</param>
-        private static ComRecipientInfo ReadOne(object recipient, out bool addressKnown)
+        /// <param name="typeKnown">Whether Outlook said that it is a "to", a "cc" or a "bcc".</param>
+        private static ComRecipientInfo ReadOne(object recipient, out bool addressKnown, out bool typeKnown)
         {
             dynamic r = recipient;
-            int? type = ComObjects.TryGetValue(() => (int)r.Type);
+            typeKnown = ComObjects.TryRead(() => (int)r.Type, out int type);
             string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
             string? name = ComObjects.TryGetString(() => (string?)r.Name);
             string? address = AddressOf(recipient, out addressKnown);
