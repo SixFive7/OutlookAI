@@ -215,7 +215,9 @@ namespace OutlookAI.Core.SearchCheck
     /// Remembers when Windows Search last got anywhere, over the looks this server takes. Two looks are the least that
     /// can tell a slow index from a stuck one: a stuck index says that it is working and is not paused, and
     /// only its queue grows. It counts as moving when the number waiting falls, or the number of items or of mails in
-    /// the index changes; and an indexer that was started anew, by whomever, has not been standing still.
+    /// the index changes; and an indexer that was started anew, by whomever, has not been standing still. Two looks far apart say
+    /// nothing of the time between them, so after such a time more looks have to see it stand (<see cref="SeenStanding"/>). One that was
+    /// stuck stays so until something moves, so that a yes to the restart counts an hour later too.
     /// <para>
     /// When the index last took something in does not tell the two apart either: that was 514 seconds ago in one that was done and healthy,
     /// because no mail had come in, and 82 seconds ago in one that was frozen.
@@ -230,11 +232,23 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         public static readonly TimeSpan StuckAfter = TimeSpan.FromMinutes(8);
 
+        /// <summary>
+        /// For how long looks that follow each other have to see nothing move, when nobody looked for a while before them. The same numbers as
+        /// then can be those of an index that was done in between and is busy again, or of a PC that slept. While it builds an index, Windows
+        /// Search never stood still for more than 13.8 s (Docs/magic-numbers.md); this is twice that, rounded up, and less than a search waits.
+        /// </summary>
+        internal static readonly TimeSpan SeenStanding = TimeSpan.FromSeconds(30);
+
         private readonly object _lock = new object();
         private WindowsSearchReading? _last;
         private int? _process;
         private long? _lastMails;
         private DateTime _movedAtUtc;
+        private DateTime _lookedAtUtc;
+        private bool _stuck;
+
+        /// <summary>The first of the looks up to now that followed each other and saw nothing move.</summary>
+        private DateTime _followedSinceUtc;
 
         /// <summary>
         /// Takes one look into account and says what Windows Search is doing. <paramref name="mailsInIndex"/> is the
@@ -249,21 +263,28 @@ namespace OutlookAI.Core.SearchCheck
 
             lock (_lock)
             {
-                if (_last?.Status == null || reading.Status == null || reading.Waiting < _last.Waiting
+                // A pause is no standstill: the clock starts when it ends.
+                if (_last?.Status == null || reading.Status == null || reading.Status == 1 || reading.Waiting < _last.Waiting
                     || reading.ItemsInIndex != _last.ItemsInIndex || Differ(mailsInIndex, _lastMails) || Differ(reading.ProcessId, _process))
                 {
-                    _movedAtUtc = nowUtc;
+                    _movedAtUtc = _followedSinceUtc = nowUtc;
+                }
+                else if (!_stuck && nowUtc - _lookedAtUtc > DifferenceWatch.NobodyLooked)
+                {
+                    _followedSinceUtc = nowUtc;
                 }
 
                 _last = reading;
+                _lookedAtUtc = nowUtc;
                 _process = reading.ProcessId ?? _process;
                 _lastMails = mailsInIndex ?? _lastMails;
-                withoutProgress = nowUtc - _movedAtUtc;
+                withoutProgress = nowUtc - (nowUtc - _followedSinceUtc >= SeenStanding ? _movedAtUtc : _followedSinceUtc);
                 WindowsSearchCondition condition = ConditionOf(reading, withoutProgress);
+                _stuck = condition == WindowsSearchCondition.Stuck;
                 if (condition == WindowsSearchCondition.Done)
                 {
                     // Idle is not waiting: the clock starts when work does.
-                    _movedAtUtc = nowUtc;
+                    _movedAtUtc = _followedSinceUtc = nowUtc;
                     withoutProgress = TimeSpan.Zero;
                 }
 

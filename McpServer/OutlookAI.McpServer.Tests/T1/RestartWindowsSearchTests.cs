@@ -46,7 +46,7 @@ public sealed class RestartWindowsSearchTests
         world.Windows = AtWork(Before);
         MailService service = world.Service();
         Assert.Equal("behind", Refused(service).Refusal.Reason);
-        world.Now += TimeSpan.FromMinutes(23);
+        world.GoesBy(service, TimeSpan.FromMinutes(23));
         return service;
     }
 
@@ -99,7 +99,7 @@ public sealed class RestartWindowsSearchTests
         Assert.Equal("behind", Refused(service).Refusal.Reason);
         Assert.Equal("windowsSearchWorks", NotRestarted(service).Reason);
 
-        world.Now += TimeSpan.FromMinutes(23);
+        world.GoesBy(service, TimeSpan.FromMinutes(23));
         Assert.Equal("windowsSearchStuck", Refused(service).Refusal.Reason);
         Assert.Equal(byThisServer ? 1 : 0, world.WindowsSearchService.Restarts);
     }
@@ -184,7 +184,7 @@ public sealed class RestartWindowsSearchTests
         using MailService service = world.Service();
         Assert.Equal(first, Refused(service).Refusal.Reason);
         Assert.Equal("windowsSearchWorks", NotRestarted(service).Reason);
-        world.Now += TimeSpan.FromMinutes(23);
+        world.GoesBy(service, TimeSpan.FromMinutes(23));
         Assert.Equal(later, Refused(service).Refusal.Reason);
         (int Folders, int Count) counted = (world.Times("folders"), world.Times("count"));
 
@@ -236,6 +236,18 @@ public sealed class RestartWindowsSearchTests
         Assert.Equal((0, 0), (world.WindowsSearchService.Asked, world.WindowsSearchService.Restarts));
     }
 
+    /// <summary>The user was away for an hour. Nothing moved since they were asked, so it is the same standstill and the yes stands.</summary>
+    [Fact]
+    public void AYesThatComesAnHourLater_StillRestartsIt()
+    {
+        using MailService service = WhileStuck(out SearchWorld world);
+        SearchFixRequest request = Restart();
+        HeldBack(service, request);
+        world.Now += TimeSpan.FromHours(1);
+
+        Assert.Equal(("windowsSearchStuck", "done"), (Refused(service).Refusal.Reason, service.FixSearch(request).Status));
+    }
+
     /// <summary>A yes is for the standstill the user was told of. Stuck once more, in the same process or in a new one, is another.</summary>
     [Theory]
     [InlineData(Before, 1068L)]
@@ -247,7 +259,7 @@ public sealed class RestartWindowsSearchTests
         HeldBack(service, request);
         world.Windows = AtWork(process, waiting);
         Assert.Equal("behind", Refused(service).Refusal.Reason);
-        world.Now += TimeSpan.FromMinutes(23);
+        world.GoesBy(service, TimeSpan.FromMinutes(23));
 
         HeldBack(service, request);
         Assert.Equal(0, world.WindowsSearchService.Restarts);

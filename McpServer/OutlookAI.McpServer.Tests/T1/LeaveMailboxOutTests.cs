@@ -176,7 +176,7 @@ public sealed class LeaveMailboxOutTests
         if (later > TimeSpan.Zero)
         {
             service.CheckSearch();
-            world.Now += later;
+            world.GoesBy(service, later);
         }
 
         return service;

@@ -2056,11 +2056,15 @@ mailbox than it seems to:
 - Before anything else the check looks whether its program `SearchIndexer.exe` runs, because asking the catalog starts
   a stopped service within a second, and a check that reads must not do that. When it does not run, that is the whole
   answer, without a mailbox in it.
-- The catalog is asked after the counting. A question has 4 seconds, and after one late answer no other is asked.
+- The catalog is asked after the counting. A question has 4 seconds, and after one late answer no other is asked until
+  that one has ended: a question cannot be taken back, and holds a thread of the server.
 - It is `stuck` when it has work and this server has not seen it move for 8 minutes; `secondsWithoutProgress` counts.
-  That takes two calls that far apart, and an early `stuck` would send the user to restart a service that still works.
-  **Two looks far apart cannot tell a service that stands still from one that was done in between and is busy again**,
-  so that one can be called stuck too. The repair looks again by itself before it restarts anything.
+  An early `stuck` would send the user to restart a service that still works.
+- **Two looks far apart cannot tell a service that stands still from one that was done in between and is busy again.**
+  So when nobody looked for 5 minutes (`DifferenceWatch.NobodyLooked`), the time before counts only after looks that
+  follow each other saw nothing move for 30 seconds (`WindowsSearchWatch.SeenStanding`). A search that waits takes such
+  looks by itself. Once stuck it stays so until something moves, so a user can say yes to the repair an hour later.
+- A pause that Windows ends by itself is no standstill: the 8 minutes start when it is over.
 
 **Outlook's settings stand under one version, `16.0`** (`OfficeSettingKeys.OfficeVersion`), from Outlook 2016 to LTSC
 2024 and Microsoft 365, and no later version is coming, so nothing looks for another. Outlook 2013 keeps them

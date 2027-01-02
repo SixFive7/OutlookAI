@@ -350,12 +350,47 @@ public sealed class SearchAnswerOrRefusalTests
         using MailService service = world.Service();
         Assert.Equal("behind", Refused(service).Refusal.Reason);
 
-        world.Now += TimeSpan.FromMinutes(23);
+        world.GoesBy(service, TimeSpan.FromMinutes(23));
         SearchRefusedException refused = Refused(service);
         Assert.Equal("windowsSearchStuck", refused.Refusal.Reason);
         Assert.Contains("stopped moving 23 minutes ago while 1,069 items wait", refused.Message, StringComparison.Ordinal);
         Assert.Equal(new Dictionary<string, object> { ["fix"] = "restart_windows_search" }, refused.Refusal.Repair!.Arguments);
         Assert.Null(refused.Refusal.LeaveOut);
+    }
+
+    /// <summary>
+    /// Two searches an hour apart find it at work with the same numbers: it can have been done in between. The second one waits as for
+    /// any index at work, and says stuck when it sees nothing move in that time.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWindowsSearchThatStoodTheSameAnHourAgo_IsCalledStuckOnlyWhenTheSearchSeesItStand(bool moves)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Mail waits = world.Put(inbox, "invoice it has not taken in", Noon.AddDays(-9));
+        world.Windows = Working(waiting: 1069);
+        using MailService service = world.Service();
+        Assert.Equal("behind", Refused(service).Refusal.Reason);
+        world.Now += TimeSpan.FromHours(1);
+
+        world.DuringAPause = () =>
+        {
+            if (moves && world.Pauses.Count == 2)
+            {
+                world.Index(inbox, waits);
+                world.Windows = Idle();
+            }
+        };
+
+        if (moves)
+        {
+            Assert.Equal(waits.Subject, Assert.Single(service.Search(Request()).Hits).Subject);
+            return;
+        }
+
+        Assert.Equal("windowsSearchStuck", Refused(service).Refusal.Reason);
+        Assert.InRange(world.Pauses.Sum(), WindowsSearchWatch.SeenStanding.TotalSeconds, DifferenceWatch.AnnouncementTime.TotalSeconds);
     }
 
     // ================================================================ Outlook or Windows Search gives nothing
@@ -412,7 +447,7 @@ public sealed class SearchAnswerOrRefusalTests
         if (windows == "it is stuck")
         {
             service.CheckSearch();
-            world.Now += WindowsSearchWatch.StuckAfter + TimeSpan.FromSeconds(1);
+            world.GoesBy(service, WindowsSearchWatch.StuckAfter + TimeSpan.FromSeconds(1));
         }
 
         SearchRefusedException refused = Refused(service);

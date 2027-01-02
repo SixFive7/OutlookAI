@@ -589,6 +589,19 @@ internal sealed class SearchWorld
         Now += MailsReadAgain.Time;
     }
 
+    /// <summary>Time goes by in which this server looks at Windows Search every few minutes, as it does while searches are asked for.</summary>
+    internal void GoesBy(MailService service, TimeSpan time)
+    {
+        for (DateTime end = Now + time; Now < end;)
+        {
+            Now = end - Now > DifferenceWatch.NobodyLooked ? Now + DifferenceWatch.NobodyLooked : end;
+            if (Now < end)
+            {
+                service.LookAtWindowsSearch();
+            }
+        }
+    }
+
     /// <summary>The subjects of an answer, in its order.</summary>
     internal static IEnumerable<string?> Subjects(SearchOutcome answer) => answer.Hits.Select(h => h.Subject);
 

@@ -493,6 +493,7 @@ public sealed class SearchCompletenessTests
         // A stuck index as seen on a real PC: it is processing notifications and is not paused, and its queue only grows.
         WindowsSearchWatch watch = new();
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, Start, out _));
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 200), 50, Start.AddMinutes(4), out _));
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 400), 50, Start.AddMinutes(8), out _));
         Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 1069), 50, Start.AddSeconds(481), out TimeSpan standstill));
         Assert.Equal(TimeSpan.FromSeconds(481), standstill);
@@ -523,13 +524,51 @@ public sealed class SearchCompletenessTests
         }
 
         watch.Observe(Of(4711), 50, Start, out _);
-        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Of(4712), 50, Start.AddHours(1), out TimeSpan standstill));
+        watch.Observe(Of(4711), 50, Start.AddMinutes(5), out _);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Of(4712), 50, Start.AddMinutes(10), out TimeSpan standstill));
         Assert.Equal(TimeSpan.Zero, standstill);
-        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Of(4712), 50, Start.AddHours(2), out _));
+        watch.Observe(Of(4712), 50, Start.AddMinutes(15), out _);
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Of(4712), 50, Start.AddMinutes(20), out _));
 
         // A process that does not read is no other process, and the one read before it is still remembered.
-        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Of(null), 50, Start.AddHours(3), out _));
-        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Of(4713), 50, Start.AddHours(4), out _));
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Of(null), 50, Start.AddMinutes(25), out _));
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Of(4713), 50, Start.AddMinutes(30), out _));
+    }
+
+    /// <summary>
+    /// What happened while nobody looked is not known: it can have been done and be at work again, with the same numbers. So the time
+    /// from before counts only once looks that follow each other saw it stand for longer than a working index ever does.
+    /// </summary>
+    [Fact]
+    public void TheSameNumbersAfterAnHourInWhichNobodyLooked_AreNoStandstillYet()
+    {
+        WindowsSearchWatch watch = new();
+        watch.Observe(Reading(5, 100), 50, Start, out _);
+        DateTime later = Start.AddHours(1);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, later, out TimeSpan standstill));
+        Assert.Equal(TimeSpan.Zero, standstill);
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, later.AddSeconds(29), out standstill));
+        Assert.Equal(TimeSpan.FromSeconds(29), standstill);
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 100), 50, later.AddSeconds(30), out standstill));
+        Assert.Equal(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(30), standstill);
+
+        // One that was stuck stays so until something moves, however long nobody looked.
+        Assert.Equal(WindowsSearchCondition.Stuck, watch.Observe(Reading(5, 100), 50, later.AddHours(1), out _));
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 99), 50, later.AddHours(1).AddSeconds(5), out _));
+    }
+
+    [Fact]
+    public void APauseThatEnded_WasNoStandstill()
+    {
+        WindowsSearchWatch watch = new();
+        watch.Observe(Reading(5, 7), 50, Start, out _);
+        foreach (int minute in new[] { 3, 6, 9 })
+        {
+            Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(1, 7, pausedReason: 8), 50, Start.AddMinutes(minute), out _));
+        }
+
+        Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 7), 50, Start.AddMinutes(10), out TimeSpan standstill));
+        Assert.Equal(TimeSpan.FromMinutes(1), standstill);
     }
 
     /// <summary>A look that counted no mails says nothing of their number, and starts no clock.</summary>
