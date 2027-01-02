@@ -108,7 +108,6 @@ public sealed class SessionRetryClassificationTests
         // The safe side: a read that nobody put on the list does not recover from a disconnect, but no change runs twice.
         Assert.False(ComSessionOperations.IsRetryable("SomeMethodAddedLater"));
         Assert.False(ComSessionOperations.IsRetryable(null));
-        Assert.False(ComSessionOperations.IsClassified("SomeMethodAddedLater"));
     }
 
     [Fact]

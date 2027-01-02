@@ -3282,7 +3282,7 @@ namespace OutlookAI.Core.Com
 
                     // The compose saves the draft first and then opens it again.
                     draftMayExist = true;
-                    (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
+                    (bool signatureInjected, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
                         ComposeReopened(ref mail, deliveryStoreId, body, signature, justDerived: false, ref capturedSavedEntryId, out DraftBefore before);
                     draft = mail!;
                     draft.Subject = subject;
@@ -3347,8 +3347,6 @@ namespace OutlookAI.Core.Com
                         info,
                         accountResolved: true,
                         signatureInjected,
-                        textBefore,
-                        textAfter,
                         moved,
                         initialFolder,
                         display,
@@ -3515,7 +3513,7 @@ namespace OutlookAI.Core.Com
 
                     // The compose saves the draft.
                     draftMayExist = true;
-                    (bool signatureInjected, long textBefore, long textAfter, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
+                    (bool signatureInjected, bool overrideApplied, string? overrideError, bool wordPlaced, bool surfacePromoted, ComSignatureOutcome signatureOutcome) =
                         ComposeReopened(ref mail, null, body, signature, justDerived: true, ref capturedSavedEntryId, out DraftBefore before);
                     draft = mail!;
                     List<string> unresolved = new List<string>();
@@ -3623,8 +3621,6 @@ namespace OutlookAI.Core.Com
                         info,
                         accountResolved,
                         signatureInjected,
-                        textBefore,
-                        textAfter,
                         moved,
                         initialFolder,
                         display,
@@ -6881,12 +6877,12 @@ namespace OutlookAI.Core.Com
         /// <c>T1/ComposeOnReopenedDraftTests</c> holds this.
         /// </para>
         /// <para>
-        /// The two lengths are those of the text before and after the inspector opened, where Outlook can put in a
-        /// signature of its own. SignatureInjected says that it did, or that OutlookAI put in the account's default.
+        /// SignatureInjected says that Outlook put in a signature of its own when the inspector opened, or that OutlookAI
+        /// put in the account's default.
         /// <paramref name="savedEntryId"/> is set from the first save on, also when this throws.
         /// </para>
         /// </summary>
-        private (bool SignatureInjected, long TextBefore, long TextAfter, bool OverrideApplied, string? OverrideError, bool BodyPlacedViaWordEditor, bool SurfacePromoted, ComSignatureOutcome Signature) ComposeReopened(
+        private (bool SignatureInjected, bool OverrideApplied, string? OverrideError, bool BodyPlacedViaWordEditor, bool SurfacePromoted, ComSignatureOutcome Signature) ComposeReopened(
             ref object? mail,
             string? storeId,
             ComDraftBody body,
@@ -6921,7 +6917,7 @@ namespace OutlookAI.Core.Com
                 // is opened on it.
                 before = DraftBefore.Read(mail!);
                 ComposeByHtmlSplice(created, body);
-                return (false, 0, 0, false, "DraftNotReopenable", false, false,
+                return (false, false, "DraftNotReopenable", false, false,
                     ComSignatureOutcome.From(signature, null));
             }
 
@@ -6952,7 +6948,7 @@ namespace OutlookAI.Core.Com
             // Promoted means that Outlook showed no window and one had to be activated for the editor.
             bool outlookInjected = placed && textAfter > textBefore && !signature.RemoveExisting;
             bool applied = placed && toInsert != null;
-            return (outlookInjected || defaultApplied, textBefore, textAfter, applied, placed ? null : error, placed, placed && promotedWindowless,
+            return (outlookInjected || defaultApplied, applied, placed ? null : error, placed, placed && promotedWindowless,
                 ComSignatureOutcome.From(signature, applied || (outlookInjected && signature.IsDefault) ? signature.Name : null));
         }
 

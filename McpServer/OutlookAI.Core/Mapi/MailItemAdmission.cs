@@ -34,34 +34,6 @@ namespace OutlookAI.Core.Mapi
         public const string EmailKind = "email";
 
         /// <summary>
-        /// Classes people ask for by name, which a search has to let in. Only the tests use it: nothing is let in or left out by
-        /// this list (<see cref="Admits(string?)"/>).
-        /// </summary>
-        public static readonly IReadOnlyList<string> ClassesTheOldFiltersDropped = new[]
-        {
-            "REPORT.IPM.Note.NDR",
-            "REPORT.IPM.Note.IPNRN",
-            "REPORT.IPM.Note.DR",
-            "IPM.Schedule.Meeting.Request",
-            "IPM.Schedule.Meeting.Canceled",
-            "IPM.Schedule.Meeting.Resp.Pos",
-            "IPM.Schedule.Meeting.Resp.Neg",
-            "IPM.Schedule.Meeting.Resp.Tent",
-            "IPM.Post",
-            "IPM.Sharing",
-        };
-
-        /// <summary>
-        /// Whether a search lets in an item of this class: always, also when the class did not read. It is a method so that a
-        /// test can hold the rule.
-        /// </summary>
-        public static bool Admits(string? messageClass)
-        {
-            _ = messageClass;
-            return true;
-        }
-
-        /// <summary>
         /// Whether this is the class of ordinary mail or of a kind of it: <c>IPM.Note.SMIME</c> is,
         /// <c>IPM.Notification.Meeting</c> is not. False for a class that did not read, because nobody knows then what the item
         /// is.

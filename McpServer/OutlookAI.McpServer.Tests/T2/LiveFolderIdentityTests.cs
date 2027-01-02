@@ -330,13 +330,13 @@ public sealed class LiveFolderIdentityTests
 
                 DecodedEntryId? decoded = null;
                 Assert.True(MapiItemUrl.TryParse(itemUrl, out MapiItemUrl? parsed) && parsed!.TryDecodeEntryId(out decoded));
-                string itemProviderItemId = FolderEntryIdLayout.ProviderItemIdOf(
-                    BitConverter.ToUInt32(Convert.FromHexString(decoded!.NidHex), 0));
+                byte[] nodeId = Convert.FromHexString(decoded!.EntryIdHex)[20..];
+                string itemProviderItemId = FolderEntryIdLayout.ProviderItemIdOf(BitConverter.ToUInt32(nodeId, 0));
                 string? itemRowProviderItemId = IndexRows.Text(itemRow!, "System.ProviderItemID");
                 _output.WriteLine(
                     "  item row: carries the whole folder id in " + Carriers(itemRow!, folderId) + "; its URL id is 24 bytes, store UID equal to the folder id's "
                     + string.Equals(decoded.StoreUidHex, layout.ProviderUidHex, StringComparison.OrdinalIgnoreCase)
-                    + ", node id type 0x" + decoded.NidLowFiveBits.ToString("X2", CultureInfo.InvariantCulture)
+                    + ", node id type 0x" + (nodeId[0] & 0x1F).ToString("X2", CultureInfo.InvariantCulture)
                     + "; System.ProviderItemID " + (itemRowProviderItemId ?? "(none)") + " is its OWN node id "
                     + string.Equals(itemRowProviderItemId, itemProviderItemId, StringComparison.Ordinal)
                     + " - an item row names its folder only by its URL path");

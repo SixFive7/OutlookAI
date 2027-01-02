@@ -59,7 +59,7 @@ public sealed class MapiItemUrlTests
         Assert.True(url.TryDecodeEntryId(out DecodedEntryId? decoded));
         Assert.Equal(EntryIdCodecTests.SyntheticEntryIdHex, decoded!.EntryIdHex);
 
-        Assert.True(EntryIdCodec.TryDecodeAttachmentId(url.EncodedAttachmentId, out byte[] attachBytes));
+        Assert.True(EntryIdCodec.TryDecodeEncodedBytes(url.EncodedAttachmentId, out byte[] attachBytes));
         Assert.Equal(new byte[] { 0x05, 0x14, 0x21, 0x00 }, attachBytes);
     }
 

@@ -81,9 +81,6 @@ public sealed class EntryIdCodecTests
         Assert.NotNull(decoded);
         Assert.Equal(SyntheticEntryIdHex, decoded!.EntryIdHex);
         Assert.Equal(SyntheticStoreUidHex, decoded.StoreUidHex);
-        Assert.Equal("24010000", decoded.NidHex);
-        Assert.Equal(4, decoded.NidLowFiveBits);
-        Assert.Equal(0xEF, decoded.RawFirstByte);
         Assert.StartsWith("00000000", decoded.EntryIdHex, StringComparison.Ordinal);
         Assert.Equal(48, decoded.EntryIdHex.Length);
     }
@@ -95,7 +92,6 @@ public sealed class EntryIdCodecTests
 
         Assert.True(EntryIdCodec.TryDecodeMessageEntryId(encoded, out DecodedEntryId? decoded));
         Assert.Equal(SyntheticEntryIdHex, decoded!.EntryIdHex);
-        Assert.Equal(0x00, decoded.RawFirstByte);
     }
 
     [Theory]
@@ -111,15 +107,6 @@ public sealed class EntryIdCodecTests
         }
 
         Assert.False(EntryIdCodec.TryDecodeMessageEntryId(EntryIdCodec.EncodeBytes(bytes), out _));
-    }
-
-    [Fact]
-    public void TryDecodeAttachmentId_DecodesShortIds()
-    {
-        var attachmentId = new byte[] { 0x05, 0x14, 0x21, 0x00 };
-
-        Assert.True(EntryIdCodec.TryDecodeAttachmentId(EntryIdCodec.EncodeBytes(attachmentId), out byte[] decoded));
-        Assert.Equal(attachmentId, decoded);
     }
 
     [Fact]

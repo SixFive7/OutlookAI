@@ -448,7 +448,7 @@ public sealed class ReadAgainTests
         Func<string, string?> address = MissingMails.AddressesIn(new[] { held }, new[] { EntryOf(held) }, "mapi16://written/otherwise");
         Assert.Equal(EntryOf(missing).ItemUrl, address(missing));
         Assert.True(EntryIdCodec.TryDecodeMessageEntryId(address(missing)!.Split('/')[^1], out DecodedEntryId? decoded));
-        Assert.Equal((missing, (byte)0), (decoded!.EntryIdHex, decoded.RawFirstByte));
+        Assert.Equal(missing, decoded!.EntryIdHex);
         Assert.Null(address(missing + "00"));
     }
 

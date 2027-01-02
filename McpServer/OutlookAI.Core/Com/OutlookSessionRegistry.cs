@@ -42,18 +42,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>When the pin was made (UTC ticks).</summary>
         public long PinSinceUtcTicks { get; set; }
-
-        public RegisteredOutlook Copy()
-        {
-            return new RegisteredOutlook(Outlook)
-            {
-                PromotedUtcTicks = PromotedUtcTicks,
-                DirectRefused = DirectRefused,
-                PinWindow = PinWindow,
-                PinMadeBy = PinMadeBy,
-                PinSinceUtcTicks = PinSinceUtcTicks,
-            };
-        }
     }
 
     /// <summary>One OutlookAI COM session attached to an Outlook.</summary>
@@ -113,12 +101,6 @@ namespace OutlookAI.Core.Com
             RegisteredOutlook added = new RegisteredOutlook(outlook);
             Outlooks.Add(added);
             return added;
-        }
-
-        /// <summary>The sessions attached to <paramref name="outlook"/>.</summary>
-        public IReadOnlyList<RegisteredSession> SessionsOf(ProcessStamp outlook)
-        {
-            return Sessions.Where(s => s.Outlook == outlook).ToList();
         }
     }
 

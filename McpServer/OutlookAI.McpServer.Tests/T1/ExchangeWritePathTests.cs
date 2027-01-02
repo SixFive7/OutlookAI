@@ -321,8 +321,6 @@ public sealed class ExchangeWritePathTests
                 recipients: new[] { new ComRecipientInfo("to", "Rota", "rota@example.test") }),
             accountResolved: false,
             signatureInjected: true,
-            bodyTextCharsBeforeSignature: 0,
-            bodyTextCharsAfterSignature: 0,
             movedToDrafts: false,
             initialSaveFolderName: "Drafts",
             displayed: false,

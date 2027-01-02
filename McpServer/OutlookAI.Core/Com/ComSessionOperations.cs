@@ -143,12 +143,5 @@ namespace OutlookAI.Core.Com
             return string.Equals(operationName, nameof(IOutlookSession.TryCreateNewDraft), StringComparison.Ordinal)
                 || string.Equals(operationName, nameof(IOutlookSession.TryCreateDerivedDraft), StringComparison.Ordinal);
         }
-
-        /// <summary>Whether <paramref name="operationName"/> is in one of the two sets. For T1.</summary>
-        public static bool IsClassified(string? operationName)
-        {
-            return operationName != null
-                && (ReadOnlyNames.Contains(operationName) || MutatingNames.Contains(operationName));
-        }
     }
 }

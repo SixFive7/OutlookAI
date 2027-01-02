@@ -1144,8 +1144,6 @@ namespace OutlookAI.Core.Com
             ComDraftInfo draft,
             bool accountResolved,
             bool signatureInjected,
-            long bodyTextCharsBeforeSignature,
-            long bodyTextCharsAfterSignature,
             bool movedToDrafts,
             string? initialSaveFolderName,
             bool displayed,
@@ -1167,8 +1165,6 @@ namespace OutlookAI.Core.Com
             Draft = draft;
             AccountResolved = accountResolved;
             SignatureInjected = signatureInjected;
-            BodyTextCharsBeforeSignature = bodyTextCharsBeforeSignature;
-            BodyTextCharsAfterSignature = bodyTextCharsAfterSignature;
             MovedToDrafts = movedToDrafts;
             InitialSaveFolderName = initialSaveFolderName;
             Displayed = displayed;
@@ -1198,12 +1194,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Which signature went in, and why.</summary>
         public ComSignatureOutcome? SignatureOutcome { get; }
-
-        /// <summary>Characters of text without white space before the draft's editor was opened.</summary>
-        public long BodyTextCharsBeforeSignature { get; }
-
-        /// <summary>The same after it.</summary>
-        public long BodyTextCharsAfterSignature { get; }
 
         /// <summary>True when <c>Save()</c> put the draft in another folder and it was moved to the mailbox's Drafts.</summary>
         public bool MovedToDrafts { get; }

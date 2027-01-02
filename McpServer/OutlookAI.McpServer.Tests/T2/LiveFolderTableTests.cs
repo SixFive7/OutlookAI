@@ -61,7 +61,8 @@ public sealed class LiveFolderTableTests
     public void WhatWasOpened_SaysWhetherItIsTheCopyOnThisPc() => LiveHelperProcess.Run(_output, outlook =>
     {
         ComStoreDetail[] all = outlook.Run(s => s.GetStoreDetails()).ToArray();
-        ComStoreDetail[] kept = all.Where((s, i) => s.IsCachedExchange == true && !StoreTwins.IsOtherEntry(all, i)).ToArray();
+        int[] keptEntryOf = StoreTwins.KeptEntryOf(all);
+        ComStoreDetail[] kept = all.Where((s, i) => s.IsCachedExchange == true && keptEntryOf[i] < 0).ToArray();
         Assert.NotEmpty(kept);
         string profile = outlook.Run(s => s.GetProfileName());
         foreach (ComStoreDetail store in kept)

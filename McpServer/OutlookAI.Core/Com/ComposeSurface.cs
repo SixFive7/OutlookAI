@@ -535,8 +535,7 @@ namespace OutlookAI.Core.Com
 
                         return chosen;
                     },
-                    out RegistryAccess access);
-                gate.LastAccess = access;
+                    out _);
             }
             else
             {
@@ -882,8 +881,5 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The route the last compose took, for diagnosis.</summary>
         internal DraftEditorRoute? LastRoute { get; set; }
-
-        /// <summary>How the last change of the registry went, for diagnosis.</summary>
-        internal RegistryAccess? LastAccess { get; set; }
     }
 }

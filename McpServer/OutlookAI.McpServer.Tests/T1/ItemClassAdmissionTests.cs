@@ -23,26 +23,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class ItemClassAdmissionTests
 {
-    /// <summary><c>Admits</c> cannot say no. Who narrows it has to change this test, which names what would be lost.</summary>
-    [Fact]
-    public void EveryClassTheOldFiltersDropped_IsAdmitted()
-    {
-        Assert.NotEmpty(MailItemAdmission.ClassesTheOldFiltersDropped);
-        foreach (string dropped in MailItemAdmission.ClassesTheOldFiltersDropped)
-        {
-            Assert.True(
-                MailItemAdmission.Admits(dropped),
-                dropped + " is mail that people ask for by name; no search may leave it out.");
-        }
-
-        // Also a class that no list names.
-        Assert.True(MailItemAdmission.Admits("IPM.Note"));
-        Assert.True(MailItemAdmission.Admits("IPM.TaskRequest"));
-        Assert.True(MailItemAdmission.Admits("IPM.Note.Microsoft.Voicemail.UM"));
-        Assert.True(MailItemAdmission.Admits("IPM.Some.Class.Invented.In.2031"));
-        Assert.True(MailItemAdmission.Admits(null));
-        Assert.True(MailItemAdmission.Admits(string.Empty));
-    }
 
     [Theory]
     [InlineData("IPM.Note", true)]

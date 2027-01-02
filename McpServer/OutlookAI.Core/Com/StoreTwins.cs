@@ -112,12 +112,6 @@ namespace OutlookAI.Core.Com
             return kept;
         }
 
-        /// <summary>Whether the store at <paramref name="index"/> is another entry than its mailbox's kept one.</summary>
-        public static bool IsOtherEntry(IReadOnlyList<ComStoreDetail> stores, int index)
-        {
-            return KeptEntryOf(stores)[index] >= 0;
-        }
-
         /// <summary>
         /// Whether two store entries are one mailbox: their top folders have the same provider UID, or, when one of these is not
         /// known, their StoreIDs are the same bytes. Without either they are two.
@@ -145,7 +139,7 @@ namespace OutlookAI.Core.Com
                 && !string.IsNullOrEmpty(b.StoreId)
                 && Hex.TryDecode(a.StoreId, out byte[] idA)
                 && Hex.TryDecode(b.StoreId, out byte[] idB)
-                && BytesEqual(idA, idB);
+                && idA.SequenceEqual(idB);
         }
 
         /// <summary>The lower the better: kept on this PC first, then not a delegate's.</summary>
@@ -154,24 +148,6 @@ namespace OutlookAI.Core.Com
             bool local = store.IsCachedExchange == true || store.ExchangeStoreType == StoreTypes.NotExchange;
             bool delegateEntry = store.ExchangeStoreType == StoreTypes.DelegateMailbox;
             return (local ? 0 : 2) + (delegateEntry ? 1 : 0);
-        }
-
-        private static bool BytesEqual(byte[] a, byte[] b)
-        {
-            if (a.Length != b.Length)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < a.Length; i++)
-            {
-                if (a[i] != b[i])
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
     }
 }

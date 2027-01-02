@@ -45,8 +45,6 @@ public sealed class StoreTwinsTests
         IReadOnlyList<ComStoreDetail> stores = new[] { Primary(), CachedEntry(), OnlineEntry() };
 
         Assert.Equal(new[] { -1, -1, 1 }, StoreTwins.KeptEntryOf(stores));
-        Assert.True(StoreTwins.IsOtherEntry(stores, 2));
-        Assert.False(StoreTwins.IsOtherEntry(stores, 1));
 
         // Whatever order the profile lists them in: the cached entry is kept.
         IReadOnlyList<ComStoreDetail> reversed = new[] { OnlineEntry(), Primary(), CachedEntry() };

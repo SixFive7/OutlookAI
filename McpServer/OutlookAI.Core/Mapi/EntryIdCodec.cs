@@ -77,15 +77,10 @@ namespace OutlookAI.Core.Mapi
                 return false;
             }
 
-            byte rawFirstByte = bytes[0];
             string storeUidHex = Hex.Upper(bytes, 4, 16);
-            string nidHex = Hex.Upper(bytes, 20, 4);
-            int nidLowFiveBits = bytes[20] & 0x1F;
 
             // An address can have 0xEF in front, and the flag bytes of an id in a data file are zero.
-            string entryIdHex = "00000000" + storeUidHex + nidHex;
-
-            decoded = new DecodedEntryId(entryIdHex, storeUidHex, nidHex, nidLowFiveBits, rawFirstByte);
+            decoded = new DecodedEntryId("00000000" + storeUidHex + Hex.Upper(bytes, 20, 4), storeUidHex);
             return true;
         }
 
@@ -106,24 +101,15 @@ namespace OutlookAI.Core.Mapi
             encodedTail = EncodeBytes(bytes);
             return true;
         }
-
-        /// <summary>An attachment's id: what stands between <c>/at=</c> and <c>:</c> in its address. Its length varies.</summary>
-        public static bool TryDecodeAttachmentId(string? encodedAttachmentId, out byte[] bytes)
-        {
-            return TryDecodeEncodedBytes(encodedAttachmentId, out bytes);
-        }
     }
 
     /// <summary>A mail's entry id, read from an address.</summary>
     public sealed class DecodedEntryId
     {
-        internal DecodedEntryId(string entryIdHex, string storeUidHex, string nidHex, int nidLowFiveBits, byte rawFirstByte)
+        internal DecodedEntryId(string entryIdHex, string storeUidHex)
         {
             EntryIdHex = entryIdHex;
             StoreUidHex = storeUidHex;
-            NidHex = nidHex;
-            NidLowFiveBits = nidLowFiveBits;
-            RawFirstByte = rawFirstByte;
         }
 
         /// <summary>48 hex digits, the flag bytes as zeros: what <c>Namespace.GetItemFromID</c> takes.</summary>
@@ -131,16 +117,5 @@ namespace OutlookAI.Core.Mapi
 
         /// <summary>Bytes 4 to 19 in hex: the same for every item of a store.</summary>
         public string StoreUidHex { get; }
-
-        /// <summary>Bytes 20 to 23 in hex: the node id, its lowest byte first.</summary>
-        public string NidHex { get; }
-
-        /// <summary>
-        /// The lowest five bits of the node id, which say what it is of: 4 is a mail ([MS-PST], NID_TYPE_NORMAL_MESSAGE).
-        /// </summary>
-        public int NidLowFiveBits { get; }
-
-        /// <summary>The first byte as the address has it.</summary>
-        public byte RawFirstByte { get; }
     }
 }

@@ -76,9 +76,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The longest a field value may be.</summary>
         internal const int MaxValueLength = 120;
 
-        /// <summary>Where a shipped OutlookAI writes the log.</summary>
-        public static string DefaultPath => Path.Combine(SharedState.Root, FileName);
-
         /// <summary>Where this process writes it: the shipped place, or a test run's throwaway directory.</summary>
         public static string EffectivePath => Path.Combine(AuditLog.EffectiveDirectory, FileName);
 
