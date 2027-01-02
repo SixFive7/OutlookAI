@@ -64,10 +64,10 @@ namespace OutlookAI.Core.Services.SearchFixes
         bool StartByAsking();
 
         /// <summary>
-        /// Stops it and starts it again. Windows can ask the person at the PC for administrator rights, and this returns when that
-        /// is answered and the service was stopped and started.
+        /// Stops it and starts it again, or without <paramref name="stopFirst"/> only starts it. Windows can ask the person at the PC for
+        /// administrator rights, and this returns when that is answered and it was done.
         /// </summary>
-        ServiceRestartResult Restart();
+        ServiceRestartResult Restart(bool stopFirst);
     }
 
     /// <summary>
@@ -102,9 +102,9 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         public bool StartByAsking() => WaitForAnotherThan(null, StartsWithinMs) != null;
 
-        public ServiceRestartResult Restart()
+        public ServiceRestartResult Restart(bool stopFirst)
         {
-            int? before = HealthReporting.TryProcessId(LiveWindowsSearch.IndexerProcessName);
+            int? before = stopFirst ? HealthReporting.TryProcessId(LiveWindowsSearch.IndexerProcessName) : null;
             IReadOnlyList<string> dependants;
             try
             {
@@ -117,7 +117,7 @@ namespace OutlookAI.Core.Services.SearchFixes
 
             try
             {
-                using (Process? process = Process.Start(StartInfo(dependants, before)))
+                using (Process? process = Process.Start(StartInfo(dependants, before, stopFirst)))
                 {
                     if (process == null)
                     {
@@ -146,13 +146,13 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// is never ended. First with the programs it started, and then alone, because taskkill leaves a program
         /// running when one it started cannot be ended. /d keeps the user's own AutoRun command out. The window is
         /// hidden from the start. It is the same for somebody who has administrator rights already: then Windows does
-        /// not ask.
+        /// not ask. Without <paramref name="stopFirst"/> nothing is stopped or ended, so a service that started by itself meanwhile runs on.
         /// </summary>
-        internal static ProcessStartInfo StartInfo(IReadOnlyList<string> dependants, int? indexer)
+        internal static ProcessStartInfo StartInfo(IReadOnlyList<string> dependants, int? indexer, bool stopFirst)
         {
             string net = Quoted("net.exe");
             string end = Quoted("taskkill.exe") + "/f /fi \"PID eq " + indexer?.ToString(CultureInfo.InvariantCulture) + "\" /im " + LiveWindowsSearch.IndexerProcessName + ".exe";
-            IEnumerable<string> steps = new[] { net + "stop " + ServiceName + " /y" }
+            IEnumerable<string> steps = (stopFirst ? new[] { net + "stop " + ServiceName + " /y" } : Array.Empty<string>())
                 .Concat(indexer == null ? Array.Empty<string>() : new[] { end + " /t", end })
                 .Concat(new[] { net + "start " + ServiceName })
                 .Concat(dependants.Where(IsPlainName).Select(name => net + "start \"" + name + "\""));

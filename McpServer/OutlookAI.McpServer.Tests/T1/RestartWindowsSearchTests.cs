@@ -71,7 +71,7 @@ public sealed class RestartWindowsSearchTests
         SearchFixOutcome done = service.FixSearch(request);
 
         // It runs, so it is not started by asking it something.
-        Assert.Equal(("done", 1, 0), (done.Status, world.WindowsSearchService.Restarts, world.WindowsSearchService.Asked));
+        Assert.Equal(("done", 1, 0, 1), (done.Status, world.WindowsSearchService.Restarts, world.WindowsSearchService.Asked, world.WindowsSearchService.Stops));
         Assert.Equal("The Windows Search service was stopped and started again. Windows Search says now: processingNotifications, 900 items wait.", done.Message);
         Assert.Contains("This does not say that searches answer again", Assert.Single(done.Advice!), StringComparison.Ordinal);
     }
@@ -146,7 +146,8 @@ public sealed class RestartWindowsSearchTests
         world.WindowsSearchService.WhenItStarts = () => world.Windows = new WindowsSearchReading { ProcessId = After, Error = "no answer within 30 seconds" };
         SearchFixOutcome done = service.FixSearch(request);
 
-        Assert.Equal((1, startsWhenAsked ? 0 : 1), (world.WindowsSearchService.Asked, world.WindowsSearchService.Restarts));
+        // The user said yes to a start, so that is all the prompt is for.
+        Assert.Equal((1, startsWhenAsked ? 0 : 1, 0), (world.WindowsSearchService.Asked, world.WindowsSearchService.Restarts, world.WindowsSearchService.Stops));
         Assert.Equal(
             ("done", "The Windows Search service was started. Windows Search does not answer yet, which is usual right after a start."), (done.Status, done.Message));
     }
@@ -234,6 +235,50 @@ public sealed class RestartWindowsSearchTests
         world.Windows = new WindowsSearchReading { Running = false };
         Assert.StartsWith("The Windows Search service does not run.", HeldBack(service, request), StringComparison.Ordinal);
         Assert.Equal((0, 0), (world.WindowsSearchService.Asked, world.WindowsSearchService.Restarts));
+    }
+
+    /// <summary>
+    /// Windows, another program or a person can start the service, and a stuck one can move again, between the look that the yes was checked by and
+    /// the repair itself. A service that works is not stopped.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AServiceThatCameBackJustBeforeTheRepair_IsLeftAlone(bool ranBefore)
+    {
+        using MailService service = WhileStuck(out SearchWorld world);
+        if (!ranBefore)
+        {
+            world.Windows = new WindowsSearchReading { Running = false };
+        }
+
+        service.SearchFixes = service.SearchFixes
+            .Select(fix => fix.Name == SearchFixNames.RestartWindowsSearch ? new JustBefore(fix, () => world.Windows = AtWork(ranBefore ? Before : After, 900)) : fix).ToList();
+
+        SearchFixRefusedException refused = NotRestarted(service);
+
+        Assert.Equal("windowsSearchWorks", refused.Reason);
+        Assert.StartsWith("Nothing was changed. ", refused.Message, StringComparison.Ordinal);
+        Assert.Equal((0, 0), (world.WindowsSearchService.Asked, world.WindowsSearchService.Restarts));
+    }
+
+    /// <summary>A repair, and what happens between its plan and the repair itself.</summary>
+    private sealed class JustBefore : ISearchFix
+    {
+        private readonly ISearchFix _fix;
+        private readonly Action _happens;
+
+        internal JustBefore(ISearchFix fix, Action happens) => (_fix, _happens) = (fix, happens);
+
+        public string Name => _fix.Name;
+
+        public SearchFixPlan Plan(SearchFixRequest request) => _fix.Plan(request);
+
+        public SearchFixOutcome Apply(SearchFixRequest request, SearchFixPlan plan)
+        {
+            _happens();
+            return _fix.Apply(request, plan);
+        }
     }
 
     /// <summary>The user was away for an hour. Nothing moved since they were asked, so it is the same standstill and the yes stands.</summary>
@@ -346,6 +391,56 @@ public sealed class RestartWindowsSearchTests
             partly.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>What Windows Search says right after is an extra. Without it the repair has its answer all the same, and the next one can run.</summary>
+    [Fact]
+    public void AWindowsSearchThatDoesNotAnswerAfterTheRestart_KeepsNobodyWaiting()
+    {
+        using MailService service = WhileStuck(out SearchWorld world);
+        using ManualResetEventSlim answers = new();
+        AnswersLate windows = new(service.WindowsSearch, answers);
+        service.WindowsSearch = windows;
+        service.CheckIndexSeconds = 0;
+        world.WindowsSearchService.WhenItStarts = () => windows.IsLate = true;
+
+        SearchFixOutcome done = service.FixSearch(Restart(words: Words));
+        windows.IsLate = false;
+        answers.Set();
+
+        Assert.Equal(
+            ("done", "The Windows Search service was stopped and started again. Windows Search does not answer yet, which is usual right after a start."),
+            (done.Status, done.Message));
+        world.WindowsSearchService.WhenItStarts = null;
+        Assert.True(SpinWait.SpinUntil(() => service.LateQuestions.OpenFor == null, TimeSpan.FromSeconds(30)));
+
+        // It stands still again, which is counted from the first answer on.
+        world.GoesBy(service, 3 * DifferenceWatch.NobodyLooked);
+        Assert.Equal("done", service.FixSearch(Restart(words: Words)).Status);
+    }
+
+    /// <summary>A Windows Search that does not say what it is doing until it is let. It gives up by itself, so that no test waits for ever.</summary>
+    private sealed class AnswersLate : IWindowsSearch
+    {
+        private readonly IWindowsSearch _windows;
+        private readonly ManualResetEventSlim _answers;
+
+        internal AnswersLate(IWindowsSearch windows, ManualResetEventSlim answers) => (_windows, _answers) = (windows, answers);
+
+        internal bool IsLate { get; set; }
+
+        public bool? IsRunning() => _windows.IsRunning();
+
+        public bool? IsDisabled() => _windows.IsDisabled();
+
+        public WindowsSearchReading Read()
+        {
+            return IsLate && !_answers.Wait(TimeSpan.FromSeconds(10)) ? throw new TimeoutException("Somebody waited for this answer.") : _windows.Read();
+        }
+
+        public bool? Indexes(string url) => _windows.Indexes(url);
+
+        public IReadOnlyList<bool> ReadAgain(IReadOnlyList<string> urls) => _windows.ReadAgain(urls);
+    }
+
     // ================================================================ the command
 
     /// <summary>
@@ -355,7 +450,7 @@ public sealed class RestartWindowsSearchTests
     [Fact]
     public void TheCommand_IsWindowsOwn_FromSystem32_ThroughThePrompt_WithoutAWindow_AndStartsAgainWhatItStopped()
     {
-        ProcessStartInfo start = WindowsSearchService.StartInfo(new[] { "WMPNetworkSvc", "Work Folders" }, Before);
+        ProcessStartInfo start = WindowsSearchService.StartInfo(new[] { "WMPNetworkSvc", "Work Folders" }, Before, stopFirst: true);
 
         Assert.Equal(Path.Combine(Environment.SystemDirectory, "cmd.exe"), start.FileName);
         Assert.Equal(Environment.SystemDirectory, start.WorkingDirectory);
@@ -370,8 +465,9 @@ public sealed class RestartWindowsSearchTests
         string starts = net + "start WSearch & " + net + "start \"WMPNetworkSvc\" & " + net + "start \"Work Folders\"\"";
         Assert.Equal("/d /s /c \"" + net + "stop WSearch /y & " + end + " /t & " + end + " & " + starts, start.Arguments);
 
-        // Where none ran there is none to end.
-        Assert.Equal("/d /s /c \"" + net + "stop WSearch /y & " + starts, WindowsSearchService.StartInfo(new[] { "WMPNetworkSvc", "Work Folders" }, null).Arguments);
+        // Where Windows does not say which program ran none is ended, and where only a start was approved nothing is stopped either.
+        string Without(bool stopFirst) => WindowsSearchService.StartInfo(new[] { "WMPNetworkSvc", "Work Folders" }, null, stopFirst).Arguments;
+        Assert.Equal(("/d /s /c \"" + net + "stop WSearch /y & " + starts, "/d /s /c \"" + starts), (Without(stopFirst: true), Without(stopFirst: false)));
     }
 
     [Theory]
@@ -382,6 +478,7 @@ public sealed class RestartWindowsSearchTests
     [InlineData("caf\u00e9")]
     public void ANameThatTheCommandProcessorCouldReadAsMore_StaysOutOfTheCommand(string name)
     {
-        Assert.Equal(WindowsSearchService.StartInfo(Array.Empty<string>(), Before).Arguments, WindowsSearchService.StartInfo(new[] { name }, Before).Arguments);
+        string With(params string[] dependants) => WindowsSearchService.StartInfo(dependants, Before, stopFirst: true).Arguments;
+        Assert.Equal(With(), With(name));
     }
 }

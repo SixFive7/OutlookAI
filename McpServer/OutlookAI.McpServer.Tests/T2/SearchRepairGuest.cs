@@ -149,9 +149,9 @@ internal sealed class NotedSearchService : IWindowsSearchService
         return runs;
     }
 
-    public ServiceRestartResult Restart()
+    public ServiceRestartResult Restart(bool stopFirst)
     {
-        ServiceRestartResult result = _service.Restart();
+        ServiceRestartResult result = _service.Restart(stopFirst);
         Did.Add(nameof(Restart) + " " + result.Came + (result.Detail == null ? string.Empty : " (" + result.Detail + ")"));
         return result;
     }

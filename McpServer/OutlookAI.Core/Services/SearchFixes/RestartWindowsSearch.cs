@@ -31,18 +31,7 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         public SearchFixPlan Plan(SearchFixRequest request)
         {
-            SearchJudgement judged = _mail.LookAtWindowsSearch();
-            SearchRemedy? remedy = SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading);
-            if (remedy?.Fix != Name)
-            {
-                throw new SearchFixRefusedException(
-                    remedy?.Reason ?? "windowsSearchWorks",
-                    judged.Reading.Disabled
-                        ? "Nothing was changed: " + SearchRefusalTexts.ServiceState(judged) + ". " + SearchRefusalTexts.NobodyStartsIt
-                        : "Nothing was changed. A restart helps only when Windows Search is stuck or its service does not run, and now " + Doing(judged)
-                            + ". Search again: a refusal names the repair, if one is needed.");
-            }
-
+            (SearchJudgement judged, SearchRemedy remedy) = LookWhetherItHelps();
             bool runs = judged.Reading.Running;
             return new SearchFixPlan
             {
@@ -59,8 +48,9 @@ namespace OutlookAI.Core.Services.SearchFixes
 
         public SearchFixOutcome Apply(SearchFixRequest request, SearchFixPlan plan)
         {
-            bool ran = _mail.WindowsSearch.IsRunning() != false;
-            ServiceRestartResult result = !ran && _service.StartByAsking() ? new ServiceRestartResult(ServiceRestart.Restarted) : _service.Restart();
+            // Once more, because it can have started or got on since the yes: one that works is not stopped, and one that did not run is only started.
+            bool ran = LookWhetherItHelps().Judged.Reading.Running;
+            ServiceRestartResult result = !ran && _service.StartByAsking() ? new ServiceRestartResult(ServiceRestart.Restarted) : _service.Restart(stopFirst: ran);
             switch (result.Came)
             {
                 case ServiceRestart.PromptRefused:
@@ -88,13 +78,28 @@ namespace OutlookAI.Core.Services.SearchFixes
                         ? null
                         : "Services that depend on it were stopped with it, and these are not seen to run again: " + string.Join(", ", result.StillStopped)
                             + ". The person at this PC can start them in Services (services.msc).",
-                    NowSays(_mail.WindowsSearch.Read())),
+                    NowSays(_mail.LookAtWindowsSearch(_mail.CheckIndexSeconds).Reading)),
                 Advice = new[]
                 {
                     "This does not say that searches answer again: search, and the answer or the refusal says it. Windows Search can need minutes, and after a long standstill hours, to take in "
                     + "what it missed.",
                 },
             };
+        }
+
+        /// <summary>Looks at Windows Search, and refuses when a restart is not what helps now.</summary>
+        private (SearchJudgement Judged, SearchRemedy Remedy) LookWhetherItHelps()
+        {
+            SearchJudgement judged = _mail.LookAtWindowsSearch();
+            SearchRemedy? remedy = SearchRemedies.ForWindowsSearch(judged.Windows, judged.Reading);
+            return remedy?.Fix == Name
+                ? (judged, remedy)
+                : throw new SearchFixRefusedException(
+                    remedy?.Reason ?? "windowsSearchWorks",
+                    judged.Reading.Disabled
+                        ? "Nothing was changed: " + SearchRefusalTexts.ServiceState(judged) + ". " + SearchRefusalTexts.NobodyStartsIt
+                        : "Nothing was changed. A restart helps only when Windows Search is stuck or its service does not run, and now " + Doing(judged)
+                            + ". Search again: a refusal names the repair, if one is needed.");
         }
 
         private static string Doing(SearchJudgement judged)
@@ -110,7 +115,7 @@ namespace OutlookAI.Core.Services.SearchFixes
             }
         }
 
-        /// <summary>One reading, right after: Windows Search answers little in its first minute.</summary>
+        /// <summary>One reading, right after, with little time for it: Windows Search answers little in its first minute, and what was done is known.</summary>
         private static string NowSays(WindowsSearchReading reading)
         {
             return !reading.Running

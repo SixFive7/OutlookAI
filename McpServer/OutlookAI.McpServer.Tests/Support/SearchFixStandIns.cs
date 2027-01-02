@@ -25,6 +25,9 @@ internal sealed class WindowsSearchServiceInMemory : IWindowsSearchService
     /// <summary>How often it was restarted, which on a PC shows the prompt for administrator rights.</summary>
     internal int Restarts { get; private set; }
 
+    /// <summary>In how many of those it was stopped first.</summary>
+    internal int Stops { get; private set; }
+
     /// <summary>What becomes of Windows Search when it is started, either way.</summary>
     internal Action? WhenItStarts { get; set; }
 
@@ -39,9 +42,10 @@ internal sealed class WindowsSearchServiceInMemory : IWindowsSearchService
         return StartsWhenAsked;
     }
 
-    public ServiceRestartResult Restart()
+    public ServiceRestartResult Restart(bool stopFirst)
     {
         Restarts++;
+        Stops += stopFirst ? 1 : 0;
         WhenItStarts?.Invoke();
         return new ServiceRestartResult(Comes, Detail, StillStopped);
     }

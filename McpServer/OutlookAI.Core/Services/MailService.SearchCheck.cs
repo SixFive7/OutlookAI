@@ -237,14 +237,14 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Windows Search by itself, for the repair that restarts it: nothing is counted, so an Outlook or an index that does not
-        /// answer is no hindrance.
+        /// answer is no hindrance. Windows Search itself has <paramref name="indexSeconds"/> for its answer.
         /// </summary>
-        internal SearchJudgement LookAtWindowsSearch()
+        internal SearchJudgement LookAtWindowsSearch(int indexSeconds = SearchIndexTimeoutSeconds)
         {
             Stopwatch clock = Stopwatch.StartNew();
             return WindowsSearch.IsRunning() == false
                 ? NotRunning(clock.ElapsedMilliseconds)
-                : LookAtWindowsSearch(new WindowsSearchCalls(WindowsSearch, LateQuestions, SearchIndexTimeoutSeconds), clock.ElapsedMilliseconds);
+                : LookAtWindowsSearch(new WindowsSearchCalls(WindowsSearch, LateQuestions, indexSeconds), clock.ElapsedMilliseconds);
         }
 
         /// <summary>No mailbox stands in it. The look counts for the standstill as any other does.</summary>
