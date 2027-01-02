@@ -441,7 +441,9 @@ internal sealed class LiveContacts
         }
 
         folder.Delete();
-        com.Keep(com.Keep(com.Keep(Folder(store, DefaultFolderId(store, DeletedItemsFolder)!)).Folders)[name]).Delete();
+        string deleted = LiveOutlookTestMailer.FindMovedFolder((object)Session, StoreId(store), DefaultFolderId(store, DeletedItemsFolder)!, name)
+            ?? throw new InvalidOperationException("The folder that was deleted is not in Deleted Items, so it could not be removed for good.");
+        com.Keep(Folder(store, deleted)).Delete();
     }
 
     /// <summary>

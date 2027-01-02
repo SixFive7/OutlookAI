@@ -128,6 +128,25 @@ public sealed class FolderIdentityLayoutTests
         Assert.False(FolderEntryIdLayout.ValueCarries(EntryIdCodec.EncodeBytes(item), id));
     }
 
+    /// <summary>After a move or a delete Outlook can list the folders as they were for a moment.</summary>
+    [Fact]
+    public void AMovedFolder_ThatIsListedOnlyAtTheThirdLook_IsFound()
+    {
+        StandInStore store = new("hub@example.com");
+        StandInFolder? moved = null;
+        int looks = 0;
+
+        string? found = LiveOutlookTestMailer.LookAgain(() =>
+        {
+            looks++;
+            moved = looks == 3 ? store.DeletedItems.Add("moved", 0) : moved;
+            return LiveOutlookTestMailer.FindFolderIn(store.Session, store.StoreID, store.DeletedItems.EntryID, "moved");
+        });
+
+        Assert.Equal(3, looks);
+        Assert.Equal(moved!.EntryID, found);
+    }
+
     [Fact]
     public void TestFolderChanges_AreRefusedUnlessEveryFolderInvolvedIsATestFolder()
     {

@@ -445,12 +445,18 @@ public static partial class LiveOutlookTestMailer
             Release(item);
             item = null;
 
-            List<TaggedRow> rowsAfter = ReadTaggedRowsWithLongTermIds(session, storeId, deletedItems);
-            PinnedItemSelection after = pin.Select(rowsAfter.Select(r => (r.LongTermEntryId, r.Subject)));
-            int rowsWithSubject = rowsAfter.Count(r => string.Equals(r.Subject, pin.Subject, StringComparison.Ordinal));
-            int itemsAfter = CountItems(deletedItems);
-            bool gone = DeletedItemsPurge.ReadsGone(true, after.Outcome, rowsWithSubject, itemsBefore, itemsAfter);
-            return new DeletedItemsPurge(Present: true, Purged: true, gone, after.OtherTagged, rowsWithSubject, itemsBefore, itemsAfter);
+            DeletedItemsPurge afterwards = null!;
+            _ = LookAgain(() =>
+            {
+                List<TaggedRow> rowsAfter = ReadTaggedRowsWithLongTermIds(session, storeId, deletedItems);
+                PinnedItemSelection after = pin.Select(rowsAfter.Select(r => (r.LongTermEntryId, r.Subject)));
+                int rowsWithSubject = rowsAfter.Count(r => string.Equals(r.Subject, pin.Subject, StringComparison.Ordinal));
+                int itemsAfter = CountItems(deletedItems);
+                bool gone = DeletedItemsPurge.ReadsGone(true, after.Outcome, rowsWithSubject, itemsBefore, itemsAfter);
+                afterwards = new DeletedItemsPurge(Present: true, Purged: true, gone, after.OtherTagged, rowsWithSubject, itemsBefore, itemsAfter);
+                return gone ? afterwards : null;
+            });
+            return afterwards;
         }
         finally
         {
@@ -497,10 +503,10 @@ public static partial class LiveOutlookTestMailer
                 moved = item.Move((object)deletedItems!);
                 string? movedEntryId = TryRead<string>(() => (string?)moved.EntryID);
                 LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
-                return ReadTaggedRowsWithLongTermIds((object)ns, storeId, deletedItems!)
+                return LookAgain(() => ReadTaggedRowsWithLongTermIds((object)ns, storeId, deletedItems!)
                     .Where(r => string.Equals(r.Subject, subject, StringComparison.Ordinal))
                     .Select(r => r.LongTermEntryId)
-                    .ToList();
+                    .ToList() is { Count: > 0 } rows ? rows : null) ?? [];
             }
             finally
             {
@@ -2499,16 +2505,7 @@ public static partial class LiveOutlookTestMailer
     {
         return WithStore(storeDisplayName, "the child lookup", (ns, store) =>
         {
-            dynamic? parent = null;
-            try
-            {
-                parent = ns.GetFolderFromID(parentEntryId, (string)store.StoreID);
-                return FindChildEntryId((object)parent, childName);
-            }
-            finally
-            {
-                Release(parent);
-            }
+            return FindFolderIn((object)ns, (string)store.StoreID, parentEntryId, childName);
         });
     }
 
@@ -2654,20 +2651,10 @@ public static partial class LiveOutlookTestMailer
 
                 folder.MoveTo(newParent);
                 string? sameObject = ReadOrSayWhy(() => (string?)folder.EntryID);
-                string? underNewParent = FindChildEntryId((object)newParent, name);
-
-                // The parent was read before the move and can still list its children as they were. So it is opened
-                // anew by its ID and looked in again, for at most five seconds.
-                for (int attempt = 0; underNewParent == null && attempt < 10; attempt++)
-                {
-                    Thread.Sleep(500);
-                    Release(newParent);
-                    newParent = null;
-                    newParent = ns.GetFolderFromID(newParentEntryId, storeId);
-                    underNewParent = FindChildEntryId((object)newParent, name);
-                }
-
-                return new TestFolderChange(folderEntryId, sameObject, underNewParent, name, null);
+                Release(newParent); // it can still list its folders as they were
+                newParent = null;
+                return new TestFolderChange(
+                    folderEntryId, sameObject, FindMovedFolder((object)ns, storeId, newParentEntryId, name), name, null);
             }
             finally
             {
@@ -2692,7 +2679,8 @@ public static partial class LiveOutlookTestMailer
             dynamic? deletedItems = null;
             try
             {
-                folder = ns.GetFolderFromID(folderEntryId, (string)store.StoreID);
+                string storeId = (string)store.StoreID;
+                folder = ns.GetFolderFromID(folderEntryId, storeId);
                 string name = (string)folder.Name;
                 string? live = RefuseTestFolderChange(name, null, null);
                 if (live != null)
@@ -2703,7 +2691,11 @@ public static partial class LiveOutlookTestMailer
                 EnsureFolderContainsOnlyTaggedItems(folder!);
                 folder.Delete();
                 deletedItems = store.GetDefaultFolder(3); // olFolderDeletedItems
-                return new TestFolderChange(folderEntryId, null, FindChildEntryId((object)deletedItems, name), name, null);
+                string deletedItemsEntryId = (string)deletedItems.EntryID;
+                Release(deletedItems);
+                deletedItems = null;
+                return new TestFolderChange(
+                    folderEntryId, null, FindMovedFolder((object)ns, storeId, deletedItemsEntryId, name), name, null);
             }
             finally
             {
@@ -2762,6 +2754,44 @@ public static partial class LiveOutlookTestMailer
                     : ex.GetType().Name;
             }
         }
+    }
+
+    /// <summary>The ID of the folder <paramref name="childName"/> in the folder <paramref name="parentEntryId"/>, or null.</summary>
+    internal static string? FindFolderIn(object session, string storeId, string parentEntryId, string childName)
+    {
+        dynamic? parent = null;
+        try
+        {
+            parent = ((dynamic)session).GetFolderFromID(parentEntryId, storeId);
+            return FindChildEntryId((object)parent, childName);
+        }
+        finally
+        {
+            Release(parent);
+        }
+    }
+
+    /// <summary>
+    /// The same for a folder that was just moved there. For a moment Outlook can list the folders as they were before the move,
+    /// so the parent is opened anew and looked in again until the folder is there.
+    /// </summary>
+    internal static string? FindMovedFolder(object session, string storeId, string parentEntryId, string childName)
+    {
+        return LookAgain(() => FindFolderIn(session, storeId, parentEntryId, childName));
+    }
+
+    /// <summary>What <paramref name="look"/> finds, asked again every half second while it finds nothing, for five seconds at most.</summary>
+    internal static T? LookAgain<T>(Func<T?> look)
+        where T : class
+    {
+        T? found = look();
+        for (int again = 0; found == null && again < 10; again++)
+        {
+            Thread.Sleep(500);
+            found = look();
+        }
+
+        return found;
     }
 
     private static string? FindChildEntryId(object parentObject, string childName)
