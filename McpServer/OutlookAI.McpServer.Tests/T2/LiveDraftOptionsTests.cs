@@ -381,6 +381,42 @@ public sealed class LiveDraftOptionsTests
         AssertNoTaggedArtifactsRemain(Hub, folderIds: null);
     }
 
+    /// <summary>
+    /// A name as an address book writes it, with a comma in it, is one recipient with the address behind it, and never a recipient
+    /// for each half of the name. Outlook's own answer is read off the saved draft, and the name it shows is printed: the test made it.
+    /// </summary>
+    [Theory]
+    [InlineData("Jansen, Piet <{0}>")]
+    [InlineData("\"Jansen, Piet\" <{0}>")]
+    [Trait("Requires", "MailAccount")]
+    public void NewDraft_ANameWithAComma_IsOneRecipientWithItsAddress(string written)
+    {
+        if (LiveRecipientGuard.Current != null)
+        {
+            _output.WriteLine("NOT RUN: where mail reaches the internet, the guard of the recipients cuts a list at every comma and refuses half a name.");
+            return;
+        }
+
+        string address = LiveRecipientGuard.AddressFor("comma-" + Marker);
+        DraftOutcome outcome = Service.NewDraft(
+            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), string.Format(System.Globalization.CultureInfo.InvariantCulture, written, address),
+            cc: null, _fixture.TaggedSubject("comma"), "One recipient. " + Marker, display: false, signature: "none");
+        try
+        {
+            OutlookAI.Core.AddIn.ComRecipientInfo recipient = Assert.Single(RequireMailInfo(outcome.EntryId, _fixture.GetStoreId(Hub)).Recipients);
+            _output.WriteLine($"written {written}: kind={recipient.Kind} name={recipient.Name} addressRight={recipient.Address == address} unresolved={outcome.UnresolvedRecipients?.Count ?? 0}");
+            Assert.Equal("to", recipient.Kind);
+            Assert.Equal(address, recipient.Address);
+            Assert.Null(outcome.UnresolvedRecipients);
+        }
+        finally
+        {
+            CleanupDraft(Hub, outcome.EntryId);
+        }
+
+        AssertNoTaggedArtifactsRemain(Hub, folderIds: null);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private DraftOutcome CreateNewDraft(string account, string label, string bodyMarker, string? signature)

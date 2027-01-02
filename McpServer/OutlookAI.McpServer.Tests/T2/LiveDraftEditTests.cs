@@ -19,7 +19,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
-public sealed class LiveDraftEditTests
+public sealed partial class LiveDraftEditTests
 {
     private const string Drafted =
         "<p>Line one</p><p>Line two</p><table border=\"1\"><tr><td>Item</td><td>Cost</td></tr><tr><td>Rent</td><td>100</td></tr></table>"
