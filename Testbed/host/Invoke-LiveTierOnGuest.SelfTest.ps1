@@ -515,7 +515,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
         $sessionCheck = $toGuest.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-SessionOf' }, $false)
         $copied = @{ To = @(); Into = '' }
         & {
-            function Get-TestbedVmId([string] $Name) { return 'id-of-B' }
+            Set-Item function:local:Get-TestbedVmId { param([string] $Name) return 'id-of-B' }
             if ($sessionCheck) { . ([scriptblock]::Create($sessionCheck.Extent.Text)) } else { function Assert-SessionOf { } }
             Assert-SelfTestThrows 'Copy-ToGuest.ps1 refuses a session into another VM than it names' { Assert-SessionOf 'id-of-A' 'B' } 'Nothing was copied'
             Assert-SessionOf 'id-of-B' 'B'
@@ -534,7 +534,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
             $repoScratch = Join-Path $signIn 'repo'
             $fixtures = Join-Path $repoScratch 'McpServer\OutlookAI.McpServer.Tests\live-fixtures'
             [void](New-Item -ItemType Directory -Force -Path $fixtures)
-            [System.IO.File]::WriteAllText((Join-Path $fixtures 'vm-credentials.json'), (@{ username = 'someone'; password = 'made-up'; vmName = '' } | ConvertTo-Json))
+            [System.IO.File]::WriteAllText((Join-Path $fixtures 'vm-credentials.json'), (@{ username = 'someone'; password = '<made-up>'; vmName = '' } | ConvertTo-Json))
             # ps51-native-stderr-ok: a script of this repository, not a program
             & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName 'none' -Path $both, (Join-Path $signIn 'three.zip') -Destination 'C:\x' -RepoRoot $repoScratch 6>$null
             Assert-SelfTestEqual 'Copy-ToGuest.ps1 takes a file whose name holds a comma as the one file it is' 'one,two.zip|three.zip' (@($copied.To | ForEach-Object { Split-Path -Leaf $_ }) -join '|')

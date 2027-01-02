@@ -601,7 +601,7 @@ function New-RenderedDocument {
     $stamp = $RenderedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $script:Invariant)
     $document = [ordered]@{}
     $document['_rendered'] = "Rendered for guest '$VMName' by Testbed/host/New-LiveTestSettings.ps1 from $TemplateShown and the liveTestSettings.$VMName section of $ValuesShown at $stamp, from $Provenance. Do not edit it where it lands: correct the values and render again, or the next render silently undoes the edit."
-    $document['_what'] = "The live tier's machine-local settings for this guest: the one store it may write to, the stores it must never touch, and what the count tripwire watches. Gitignored where it lands, like every live-test-settings.json. Testbed/live-test-settings.example.json describes every field."
+    $document['_what'] = "The live tier's machine-local settings for this guest: the store it writes to, the stores it must never touch, and what the count tripwire watches. Gitignored where it lands, like every live-test-settings.json. Testbed/live-test-settings.example.json describes every field."
     if ($Resolved.Omitted -contains 'subjectOnlyProbe') {
         $document['_subjectOnlyProbe'] = 'Absent: testbed.json declares no subject-only probe population for this guest - it has no search index, and every test reading one measures the index.'
     }
@@ -705,7 +705,7 @@ function Get-HubName {
 
     $value = Get-FieldValue $Settings 'testHubStoreDisplayName'
     if (-not $value.Present) {
-        $Problems.Add('testHubStoreDisplayName: missing. The hub is the one store the suite may write to; the loader refuses a file without one.')
+        $Problems.Add('testHubStoreDisplayName: missing. The hub is the store the suite writes to; the loader refuses a file without one.')
         return
     }
     $problem = Test-StoreName -Name $value.Value -Where 'testHubStoreDisplayName'
@@ -953,8 +953,8 @@ function Add-SettingsProblems {
     $hub = Get-HubName -Settings $Settings -Problems $Problems
 
     # hubPopulationManifestPath - the manifest of the population generated into the hub. The hub is rebuilt
-    # from it before every run (Testbed/guest/Reset-HubPopulation.ps1), and the frontier test reads it to
-    # refuse a hub that was not rebuilt. It is named by the id testbed.json gives this guest's hub.
+    # from it before its guest's clock is frozen, and before a run on a guest whose clock is not
+    # (Testbed/guest/Reset-HubPopulation.ps1), and the frontier test reads it to refuse a hub that is too old. It is named by the id testbed.json gives this guest's hub.
     $hubPopulations = @(@($Populations) | Where-Object {
             (Test-IsJsonObject $_) -and $_.guest -is [string] -and $_.guest -ceq $VMName -and
             $_.population -is [string] -and $_.population -ceq 'hub' })
@@ -969,7 +969,7 @@ function Add-SettingsProblems {
 
     $hubManifest = Get-FieldValue $Settings 'hubPopulationManifestPath'
     if (-not $hubManifest.Present) {
-        $Problems.Add("hubPopulationManifestPath: missing. On a test guest it names the hub population's manifest: Testbed/guest/Reset-HubPopulation.ps1 rebuilds the hub from it before every run, and LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier reads it to refuse a hub nobody rebuilt. Left out, that test cannot tell a stale hub from a fresh one.")
+        $Problems.Add("hubPopulationManifestPath: missing. On a test guest it names the hub population's manifest: Testbed/guest/Reset-HubPopulation.ps1 rebuilds the hub from it, and LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier reads it to refuse a hub nobody rebuilt. Left out, that test cannot tell a stale hub from a fresh one.")
     }
     elseif (-not ($hubManifest.Value -is [string]) -or $hubManifest.Value -cnotmatch '^[A-Za-z]:\\') {
         $Problems.Add('hubPopulationManifestPath: must be an absolute path on the guest, like C:\OutlookAI-Q5\corpus-<the hub population''s id>.jsonl.')
@@ -1811,8 +1811,8 @@ Write-Host "Live-test settings for '$VMName':"
 Write-Host ("  file        {0}" -f $outFull)
 Write-Host ("  sha256      {0}" -f $hash)
 Write-Host ("  profile     {0}" -f $parsed.machineProfile)
-Write-Host ("  hub         {0}   - the one store the suite may write to" -f $hub)
-Write-Host ("  hub pop.    {0}   - rebuilt before every run by Testbed/guest/Reset-HubPopulation.ps1" -f $parsed.hubPopulationManifestPath)
+Write-Host ("  hub         {0}   - the store the suite writes to" -f $hub)
+Write-Host ("  hub pop.    {0}   - made by Testbed/guest/Reset-HubPopulation.ps1" -f $parsed.hubPopulationManifestPath)
 Write-Host ("  watched     {0} store(s): {1}" -f @($parsed.expectedStoreDisplayNames).Count, (@($parsed.expectedStoreDisplayNames) -join ', '))
 $indexedList = @($parsed.indexedStoreDisplayNames)
 if ($indexedList.Count -gt 0) {
@@ -1845,8 +1845,9 @@ Write-Host '    (a declared store the running profile does not mount is censused
 Write-Host '  * that the hub is an account''s delivery store, and that account''s SmtpAddress is the hub''s name'
 Write-Host '  * that the hub and bystander POPULATIONS are built and censused -'
 Write-Host '    every hub test, and the probe values above, read them'
-Write-Host ("  * that {0} exists on the guest and the hub was rebuilt for THIS run -" -f $parsed.hubPopulationManifestPath)
-Write-Host '    Testbed/guest/Reset-HubPopulation.ps1 -Execute, first in every run; the frontier test fails on a stale hub'
+Write-Host ("  * that {0} exists on the guest and the hub is young enough -" -f $parsed.hubPopulationManifestPath)
+Write-Host '    a frozen guest brings both back with its checkpoint, and nothing is to rebuild them there; on any other,'
+Write-Host '    Testbed/guest/Reset-HubPopulation.ps1 -Execute comes first in every run. The frontier test fails on a stale hub'
 if ($null -ne (Get-ExactProperty $parsed 'corpus')) {
     Write-Host ("  * that {0} exists on the guest, and the corpus is still fresh - the tier checks both at start" -f $parsed.corpus.manifestPath)
 }

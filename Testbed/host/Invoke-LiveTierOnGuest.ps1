@@ -131,8 +131,8 @@
     the summary's first line says; 4 REFUSED - the request itself, or no guest that can ever take it.
 
     Run it in the background or with a timeout of an hour or more: a full run of the indexed guest takes about 40
-    minutes. A caller stopped part-way leaves the guest leased until the lease expires; the next run restores its
-    checkpoint first anyway.
+    minutes. When a run was stopped part-way, the next one takes its lease over, because its process is gone. An Outlook
+    guest then starts from its checkpoint as always; the Exchange VM goes on from the state the stopped run left.
 
 .PARAMETER VMName
     The guest: OutlookAI-Indexed or OutlookAI-Unindexed, or one of their clones (TestbedPool.ps1), or
@@ -201,14 +201,15 @@
 .PARAMETER SearchServiceRequests
     Before the suite, starts guest\Serve-SearchServiceRequests.ps1 -Start on the guest, elevated: a task of the guest's
     SYSTEM account that stops Windows Search, and freezes or ends its processes, when a test asks for it by file. The
-    suite itself runs not elevated and may do none of that. An indexed guest from its frozen checkpoint only,
-    which the restore at REST brings back whole; never the Exchange VM, whose state is carried from run to run.
+    suite itself runs not elevated and may do none of that. From a frozen checkpoint only, which the restore at REST
+    brings back whole, so never on the Exchange VM, whose state is carried from run to run. On an unindexed guest the
+    run's filter leaves out the tests that would ask.
 
 .PARAMETER SearchRepairs
     For T2 LiveSearchRepairTests: -SearchServiceRequests, and after it guest\Set-SearchRepairTestState.ps1, which makes
     two services that depend on Windows Search and lets a program ask for administrator rights without the question
-    Windows shows for it, which nobody can answer there. An indexed guest from its frozen checkpoint only, which the
-    restore at REST brings back whole. Name those tests alone: they write NOT RUN beside other tests.
+    Windows shows for it, which nobody can answer there. From a frozen checkpoint of an indexed guest. Name those tests
+    alone: they write NOT RUN beside other tests.
     e.g. -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
 
 .PARAMETER ProveCrashDumps
@@ -1228,11 +1229,8 @@ function Get-PriorRunMarkers {
     return $started.ToArray()
 }
 
-# console.txt as text. One '*>' of dotnet test's output is UTF-16LE with its BOM, and is read as that. A file that also
-# gets lines from Add-Content, in the ANSI code page, and output from '*>>', in UTF-16LE without a BOM, holds two
-# encodings at once: read as UTF-8 it has a NUL between every two letters of the suite's lines, and no expression below
-# matches one. So a file without a BOM loses every NUL byte and is read as UTF-8, which leaves every ASCII character of
-# either encoding as it was - the only characters the readers match. Pure.
+# console.txt as text: Windows PowerShell's '*>' writes dotnet test's output as UTF-16LE with its BOM. A file without a
+# BOM is read as UTF-8. Pure.
 function ConvertFrom-ConsoleBytes {
     param([byte[]] $Bytes)
     if ($null -eq $Bytes -or $Bytes.Length -eq 0) { return '' }
@@ -1862,8 +1860,8 @@ function Use-Lease([int] $Minutes, [string] $Name = $facts.Name) {
 # The guest's Hyper-V id - asked once a run - its state and its heartbeat are TestbedPool.ps1's narrow queries by the
 # guest's name: Get-TestbedVmId, Get-TestbedVmState and Wait-TestbedHeartbeat, every 2 s.
 # One PowerShell Direct session for the run's own guest calls. It is opened by the guest's id at the first call that needs
-# it, and closed wherever the guest is restored or restarted, which ends it. The scripts this runner starts, such as
-# Copy-ToGuest.ps1, open their own. All open through TestbedPool.ps1's Open-TestbedSession, which tries again when an
+# it, and closed wherever the guest is restored or restarted, which ends it. A script this runner starts gets it with
+# -Session, or opens one of its own. All open through TestbedPool.ps1's Open-TestbedSession, which tries again when an
 # opening fails.
 $guestSession = $null
 function Close-GuestSession {
@@ -2323,8 +2321,8 @@ try {
         if ($o -notmatch 'SCRIPTS-THERE') { throw 'the guest scripts did not reach the guest - guest\scripts.log' }
         # Before all else there: an update can begin within seconds of the restore.
         if ($facts.Exchange) { Suspend-WindowsUpdates 'windows-updates-pause' }
-        # The clock held, as soon as the script is on the guest after the restore: the check comes 38 to 54 minutes after
-        # it, and none of what follows sets the clock.
+        # The clock held, as soon as the script is on the guest after the restore: Windows' check comes within the hour,
+        # sooner the longer the guest had run at its checkpoint, and none of what follows sets the clock.
         if ($startIsFrozen) {
             $o = Invoke-Guest 'clock-hold' "& '$GuestRoot\$ClockHoldScript' -Execute; `"CLOCK-HOLD-EXIT `$LASTEXITCODE`"" 120 -Session0
             $clockHold = Get-ClockHoldVerdict $o

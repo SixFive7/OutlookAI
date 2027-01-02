@@ -25,9 +25,8 @@
          profile, not with whatever Outlook is running, and no option points it elsewhere. Its own
          store guard refuses a profile with an account, without an override, because a build
          creates unsent items in bulk, and on a profile that can send those could go out.
-      2. Outlook is running, and warm. With nothing running the tool's COM activation starts a cold
-         Outlook on its own STA thread, which can take longer than the tool waits for an answer, and
-         the run ends in a TimeoutException.
+      2. Outlook is running, and warm: it has run for -WarmupSeconds. With nothing running the tool
+         would start an Outlook of its own, and one that has just started does not always answer.
       3. ImportPRF is not set in Outlook's Setup key. The profile scripts build profiles by pointing
          it at a .prf with OverwriteProfile=Yes, and a profile imported again is rebuilt from that
          file: a store attached or filled since is no longer part of it. Outlook removes the value
@@ -220,7 +219,7 @@ function Test-CorpusPrecondition {
 
     # --- precondition 2: Outlook is running, and warm ------------------------------------------
     if ($Facts.OutlookProcessCount -lt 1) {
-        $problems += "OUTLOOK.EXE is not running. The corpus tool COM-activates Outlook.Application, so with nothing running it starts a COLD Outlook inside its own STA thread - which blocks past the three-minute bound and returns 'FATAL: TimeoutException: Corpus STA operation timed out'."
+        $problems += "OUTLOOK.EXE is not running. The corpus tool would start one of its own, and one that has just started does not always answer. Start Outlook and let it run for $($Facts.WarmupSeconds)s first."
     }
     else {
         if ($Facts.OutlookProcessCount -gt 1) {
@@ -294,8 +293,7 @@ when ImportPRF is one of the reasons above.
      leave the profile mid-write.
 
   3. Start Outlook and let it SETTLE. 180 seconds was used successfully; 75 seconds was not always
-     enough. The tool COM-activates Outlook.Application, so a cold one starts inside its STA
-     thread and blocks past the three-minute bound.
+     enough.
 
   4. Run this script again. It re-checks all three preconditions, and the tool then confirms the
      account count over COM and prints it as "profile accounts: 0" when it vets the store. That
@@ -421,7 +419,7 @@ function Invoke-SelfTest {
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookProcessCount 0)
     Assert-SelfTestEqual 'Outlook not running REFUSES' $false $verdict.Ok
-    Assert-SelfTestEqual 'and names the failure it prevents' $true ($verdict.Problems[0] -like '*Corpus STA operation timed out*')
+    Assert-SelfTestEqual 'and says what to do first, and for how long' $true ($verdict.Problems[0].Contains('Start Outlook and let it run for 180s first'))
     Assert-SelfTestEqual 'and nothing is said about warmth when it is not running' 0 $verdict.Notes.Count
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -OutlookUptimeSeconds 40)
