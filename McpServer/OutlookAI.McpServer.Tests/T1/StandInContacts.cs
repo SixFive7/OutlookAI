@@ -156,7 +156,7 @@ public static partial class StandInContacts
 
         public NewItems Items { get; }
 
-        public Table? Rows { get; init; }
+        public Table? Rows { get; set; }
 
         /// <summary>How many items it says it holds; null for three.</summary>
         public int? Held { get; set; }
@@ -166,7 +166,8 @@ public static partial class StandInContacts
 
         public Folder PropertyAccessor => this;
 
-        public Table GetTable() => Rows!.FromTheTop();
+        /// <summary>A table of its own for every call, each at the top.</summary>
+        public Table GetTable() => Rows!.Anew();
 
         /// <summary>The ids of the contacts, or of the groups, that are in it.</summary>
         public Table GetTable(string filter)
@@ -240,11 +241,7 @@ public static partial class StandInContacts
 
         public bool EndOfTable => _next >= _rows;
 
-        public Table FromTheTop()
-        {
-            _next = 0;
-            return this;
-        }
+        public Table Anew() => new(_rows, _cell);
 
         public object GetArray(int most)
         {

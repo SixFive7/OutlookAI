@@ -79,14 +79,24 @@ public sealed class FolderReadingTests
     }
 
     [Fact]
-    public void RowsToPassOver_TakeStepsOfTheirOwn_AndAreInNone()
+    public void AStepThatHasRowsToPassOver_GivesNewRowsAllTheSame_HoweverLongThatTakes()
     {
-        // Another folder was read in between, so this reading begins at the top again.
+        // The table this reading stood in was closed, so a new one begins at the top again. A step without new rows would leave its
+        // place to another reader, and the next one would begin at the top once more, for ever.
         Table table = new(rows: 1_100, millisecondsACall: 600);
-        ComFolderRows none = table.Step(620);
-        Assert.Equal((0, true, 500), (none.Rows.Count, none.More, table.At));
-        Assert.True(table.Reading.GoesOnAt(620));
         Assert.Equal(("620", "869", 250, true), Of(table.Step(620)));
+        Assert.Equal(("870", "1099", 230, false), Of(table.Step(870)));
+    }
+
+    [Fact]
+    public void AReading_GoesOnOnlyWhereItsLastStepEnded()
+    {
+        Table table = new(rows: 1_100, millisecondsACall: 600);
+        Assert.True(table.Step(0).More);
+        Assert.True(table.Reading.GoesOnAt(500));
+        Assert.True(table.Reading.GoesOnAt(499));
+        Assert.False(table.Reading.GoesOnAt(498));
+        Assert.False(table.Reading.GoesOnAt(750));
     }
 
     [Fact]
@@ -110,6 +120,7 @@ public sealed class FolderReadingTests
         ComFolderRows beyond = new Table(rows: 300, millisecondsACall: 1).Step(400);
         Assert.Equal((0, false), (beyond.Rows.Count, beyond.More));
     }
+
     [Fact]
     public void RowsThatAreLeftOut_CountAsPassed_AndALastRowLeftOutIsNotAskedForAgain()
     {

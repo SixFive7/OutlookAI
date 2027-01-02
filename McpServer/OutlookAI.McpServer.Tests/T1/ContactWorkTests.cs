@@ -192,6 +192,70 @@ public sealed class ContactWorkTests
         Assert.InRange(pages, 2, 10);
     }
 
+    /// <summary>
+    /// Two searches, or two lists of contacts, read the same folder in turns. Each goes on in a table of its own: one that began at
+    /// the top again at every turn would read its rows over and over, and in a large folder it would never come to the end.
+    /// </summary>
+    [Fact]
+    public void ReadersThatTakeTurns_EachReadEveryRowOnce()
+    {
+        const int Rows = 1_000;
+        int given = 0;
+        Table table = new(Rows, (r, _) =>
+        {
+            given++;
+            return "C" + r;
+        });
+        Outlook outlook = OneMailbox(new Folder("F8", "One") { Rows = table }, new Folder("F9", "Other") { Rows = table });
+        OutlookComSession.FolderTable folders = new();
+        List<(string Folder, int? Next, List<string> Read)> readers = new() { ("F9", 0, new()), ("F9", 0, new()), ("F8", 0, new()) };
+
+        // Each row counts as a megabyte, so that a page ends after one block of the table.
+        for (int turns = 0; readers.Any(r => r.Next != null); turns++)
+        {
+            Assert.InRange(turns, 0, 10);
+            for (int i = 0; i < readers.Count; i++)
+            {
+                if (readers[i].Next is int skip)
+                {
+                    (List<string> rows, int? next) = folders.Read(
+                        outlook, readers[i].Folder, null, new[] { "EntryID", "Subject", "To", "CC" }, skip,
+                        block => Enumerable.Range(0, block.GetLength(0)).Select(r => (string)block.GetValue(r, 0)!).ToList(), _ => 1024L * 1024);
+                    readers[i].Read.AddRange(rows);
+                    readers[i] = (readers[i].Folder, next, readers[i].Read);
+                }
+            }
+        }
+
+        Assert.All(readers, r => Assert.Equal(Enumerable.Range(0, Rows).Select(n => "C" + n), r.Read));
+        Assert.Equal(readers.Count * Rows * 4, given);
+    }
+
+    /// <summary>A reading that its caller gave up leaves its table open, at a row where the next reading comes by.</summary>
+    [Fact]
+    public void AReading_GoesOnInItsOwnTable_AndNotInOneThatWasLeftAtTheSameRow()
+    {
+        Table Of(int first) => new(1_000, (r, _) => "C" + (first + r));
+        Folder folder = new("F9", "Deep") { Rows = Of(1) };
+        Outlook outlook = OneMailbox(folder);
+        OutlookComSession.FolderTable folders = new();
+        (List<string> Rows, int? Next) Page(int skip) => folders.Read(
+            outlook, "F9", null, new[] { "EntryID", "Subject", "To", "CC" }, skip,
+            block => Enumerable.Range(0, block.GetLength(0)).Select(r => (string)block.GetValue(r, 0)!).ToList(), _ => 1024L * 1024);
+        Assert.NotNull(Page(0).Next);
+
+        // A contact comes in at the top. The table that was left stands behind it, one row further on.
+        folder.Rows = Of(0);
+        List<string> read = new();
+        for (int? skip = 0; skip != null;)
+        {
+            (List<string> rows, skip) = Page(skip.Value);
+            read.AddRange(rows);
+        }
+
+        Assert.Equal(Enumerable.Range(0, 1_000).Select(n => "C" + n), read);
+    }
+
     [Fact]
     public void TheLongestRow_TakesNoMoreThanIsCounted()
     {

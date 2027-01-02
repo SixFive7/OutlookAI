@@ -558,16 +558,20 @@ namespace OutlookAI.Core.Com
         private readonly FolderTable _folderTable = new FolderTable();
 
         /// <summary>
-        /// STA-side: the table of one folder, read in pages of about a second each (<see cref="FolderReading{T}"/>).
-        /// Where a page stopped it stays open for the call that goes on there, until its last row was read, a page
-        /// failed, or another folder is asked for.
+        /// STA-side: the tables of folders, read in pages of about a second each (<see cref="FolderReading{T}"/>).
+        /// Where a page stopped its table stays open for the call that goes on there, until its last row was read or a
+        /// page failed. Two readers that take turns each have their own, also in one folder.
         /// </summary>
         internal sealed class FolderTable
         {
-            private object? _reading;
-            private string? _about;
-            private object? _folder;
-            private object? _table;
+            /// <summary>
+            /// The tables kept open at once. Past these the one that was used longest ago is closed, and its reader
+            /// passes over the rows it had in a new one.
+            /// </summary>
+            internal const int KeptOpen = 4;
+
+            /// <summary>The one used last stands last.</summary>
+            private readonly List<OpenTable> _open = new List<OpenTable>();
 
             /// <summary>
             /// One page, from row <paramref name="skipRows"/> on. It ends with the folder, after its second, or where
@@ -581,19 +585,31 @@ namespace OutlookAI.Core.Com
             {
                 Stopwatch clock = Stopwatch.StartNew();
                 string about = folderEntryId + "/" + storeEntryId;
+
+                // The one used last: an older one at the same row can be of a reading that nobody goes on with.
+                OpenTable? open = _open.LastOrDefault(o => o.About == about && o.Reading is FolderReading<T> there && there.GoesOnAt(skipRows));
                 bool more = false;
                 try
                 {
-                    if (!(_reading is FolderReading<T> reading) || _about != about || !reading.GoesOnAt(skipRows))
+                    if (open != null)
                     {
-                        Close();
-                        _folder = OpenFolderByEntryId(session, folderEntryId, storeEntryId)
+                        _open.Remove(open);
+                    }
+                    else
+                    {
+                        if (_open.Count == KeptOpen)
+                        {
+                            _open[0].Close();
+                            _open.RemoveAt(0);
+                        }
+
+                        open = new OpenTable(about);
+                        open.Folder = OpenFolderByEntryId(session, folderEntryId, storeEntryId)
                             ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
-                        _table = ((dynamic)_folder).GetTable();
-                        dynamic t = _table!;
-                        SetTableColumns(_table!, columns);
-                        _about = about;
-                        reading = new FolderReading<T>(
+                        open.Table = ((dynamic)open.Folder).GetTable();
+                        dynamic t = open.Table!;
+                        SetTableColumns(open.Table!, columns);
+                        open.Reading = new FolderReading<T>(
                             () => (bool)t.EndOfTable,
                             most =>
                             {
@@ -601,30 +617,56 @@ namespace OutlookAI.Core.Com
                                 return (block.GetLength(0), rowsOf(block));
                             },
                             FolderReading.ValuesAtOnce / columns.Length);
-                        _reading = reading;
                     }
 
-                    (List<T> Rows, int? NextSkipRows) page = reading.Step(skipRows, SweepBodyBytesBudget, bytesOf, () => clock.ElapsedMilliseconds);
+                    (List<T> Rows, int? NextSkipRows) page =
+                        ((FolderReading<T>)open.Reading!).Step(skipRows, SweepBodyBytesBudget, bytesOf, () => clock.ElapsedMilliseconds);
                     more = page.NextSkipRows.HasValue;
                     return page;
                 }
                 finally
                 {
-                    if (!more)
+                    if (more)
                     {
-                        Close();
+                        _open.Add(open!);
+                    }
+                    else
+                    {
+                        open?.Close();
                     }
                 }
             }
 
-            /// <summary>Lets go of the table a page stopped in.</summary>
+            /// <summary>Lets go of every table a page stopped in.</summary>
             internal void Close()
             {
-                _reading = null;
-                Release(_table);
-                Release(_folder);
-                _table = null;
-                _folder = null;
+                _open.ForEach(open => open.Close());
+                _open.Clear();
+            }
+
+            /// <summary>One table, where its last page stopped.</summary>
+            private sealed class OpenTable
+            {
+                internal OpenTable(string about)
+                {
+                    About = about;
+                }
+
+                /// <summary>Which folder it is of.</summary>
+                internal string About { get; }
+
+                internal object? Folder { get; set; }
+
+                internal object? Table { get; set; }
+
+                /// <summary>Its <see cref="FolderReading{T}"/>.</summary>
+                internal object? Reading { get; set; }
+
+                internal void Close()
+                {
+                    Release(Table);
+                    Release(Folder);
+                }
             }
         }
 
