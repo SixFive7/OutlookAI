@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     On a test guest, for one run: lets a program get administrator rights without a prompt, and makes two small services

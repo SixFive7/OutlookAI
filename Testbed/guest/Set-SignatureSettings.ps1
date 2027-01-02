@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Makes the signature setting an administrator can deploy, on an Outlook test guest before Outlook starts: a Group

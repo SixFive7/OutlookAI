@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Sets aside the Outlook data files (.ost) of the Exchange test machine, so that Outlook downloads its mailboxes afresh. The

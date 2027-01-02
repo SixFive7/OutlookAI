@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Keeps the clock of an offline Outlook test guest at the time of its checkpoint for a whole run, by turning off Windows'

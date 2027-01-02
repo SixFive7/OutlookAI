@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Makes a test guest keep a full crash dump of OUTLOOK.EXE and WINWORD.EXE in one folder,

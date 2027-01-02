@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Creates the live tests' own mail profile on an offline Outlook guest: one POP3 account on the mail sink of that machine,

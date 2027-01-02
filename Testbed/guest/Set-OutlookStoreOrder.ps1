@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Puts the mailboxes that Exchange added by itself to the Exchange VM's Outlook profile behind those of the profile's
