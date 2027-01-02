@@ -76,7 +76,15 @@ namespace OutlookAI.Core.AddIn
             if (positive._date.Length > 0 || positive._number.Length == 0 || sections.Length < 2 || HasCondition(sections[0]))
                 return positive;
             SheetNumber negative = Section(sections[1]);
-            return negative._number.Length == 0 ? positive : new SheetNumber(positive._before, positive._number, positive._after, negative, positive._power);
+            if (negative._number.Length == 0)
+                return positive;
+            if (negative._before.Trim() == positive._before.Trim() && negative._after.Trim() == positive._after.Trim())
+            {
+                // At most a colour says in Excel that it is below zero, and a text has none.
+                negative = new SheetNumber("-" + negative._before, negative._number, negative._after, null, negative._power);
+            }
+
+            return new SheetNumber(positive._before, positive._number, positive._after, negative, positive._power);
         }
 
         /// <summary>The number of a cell, as text.</summary>
@@ -118,7 +126,9 @@ namespace OutlookAI.Core.AddIn
             double day = from1904 ? number + 1462 : number < 60 ? number + 1 : number;
             if (day < 0 || day >= 2958466 || (number < 1 && _date.StartsWith("y", StringComparison.Ordinal)))
                 return null;
-            var moment = new DateTime(DateTime.FromOADate(day).AddMilliseconds(500).Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
+
+            // .NET has no moment after the last second of the year 9999, which a file may have for "no end".
+            var moment = new DateTime(DateTime.FromOADate(Math.Min(day, 2958465.99999)).AddMilliseconds(500).Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
             return moment.ToString(_date, CultureInfo.InvariantCulture);
         }
 

@@ -12,9 +12,11 @@ namespace OutlookAI.Core.AddIn
     /// The text in a Word, Excel or PowerPoint file, read out of the file itself: no Office is started. Paragraphs and
     /// table rows are lines, the cells of a row have " | " between them. No pictures, charts or layout.
     /// <para>
-    /// Word: headers, the body, footers, footnotes, endnotes and comments; what a tracked change deleted is left out.
-    /// PowerPoint: the slides in their order, each with its notes. Excel: every sheet, each cell as Excel shows it as far
-    /// as the file says how (<see cref="SheetNumber"/>); a formula's last result, and its comments.
+    /// Word: headers, the body, footers, footnotes, endnotes and comments; what a tracked change deleted is left out, and
+    /// so is text that is hidden. PowerPoint: the slides in their order, each with its notes. Excel: every sheet, each cell
+    /// as Excel shows it as far as the file says how (<see cref="SheetNumber"/>); a formula's last result, and its comments.
+    /// A slide, a sheet, a row or a column that the file hides is marked as hidden: the person who attaches the file may not
+    /// know that it is there.
     /// </para>
     /// </summary>
     internal sealed class OfficeText
@@ -122,7 +124,7 @@ namespace OutlookAI.Core.AddIn
 
             for (int i = 0; i < slides.Count; i++)
             {
-                string title = "Slide " + Number(i + 1);
+                string title = "Slide " + Number(i + 1) + (IsHidden(slides[i]) ? " (hidden)" : "");
                 Section(title, Paragraphs(slides[i]), evenEmpty: true);
                 foreach (OfficePackage.Relation relation in _package.RelationsOf(slides[i]))
                 {
@@ -132,6 +134,21 @@ namespace OutlookAI.Core.AddIn
                         Section("Notes of slide " + Number(i + 1), Paragraphs(relation.Target));
                 }
             }
+        }
+
+        /// <summary>Whether a slide is left out when the presentation is shown.</summary>
+        private bool IsHidden(string slide)
+        {
+            using (OfficeXml? xml = _package.Read(slide))
+            {
+                while (xml != null && xml.Next())
+                {
+                    if (xml.IsStart)
+                        return IsFalse(xml.Attribute("show"));
+                }
+            }
+
+            return false;
         }
 
         // ===== Both =====
@@ -160,6 +177,8 @@ namespace OutlookAI.Core.AddIn
                                     text.Append("- ");
                                 continue;
                             case "rPr":
+                                SkipHiddenRun(xml);
+                                continue;
                             case "sectPr":
                             case "tblPr":
                             case "tcPr":
@@ -220,6 +239,25 @@ namespace OutlookAI.Core.AddIn
             }
 
             return text.ToString().Trim();
+        }
+
+        /// <summary>Reads the properties of a run to their end, and the run too when they hide it.</summary>
+        private static void SkipHiddenRun(OfficeXml xml)
+        {
+            if (xml.IsEmpty)
+                return;
+            int depth = xml.Depth;
+            bool hidden = false;
+            while (xml.Next() && xml.Depth > depth)
+            {
+                // Deeper down stand the properties it had before a tracked change.
+                if (xml.Depth == depth + 1 && xml.Starts("vanish"))
+                    hidden = !IsFalse(xml.Attribute("val"));
+            }
+
+            while (hidden && xml.Depth >= depth && xml.Next())
+            {
+            }
         }
 
         /// <summary>Ends a line; one with only a list's mark is empty, and of empty ones in a row one is enough.</summary>
@@ -368,13 +406,25 @@ namespace OutlookAI.Core.AddIn
         {
             int row = 0;
             int column = 0;
+            string hidden = "";
             var line = new StringBuilder();
+            var hiddenColumns = new StringBuilder();
             using (OfficeXml? xml = _package.Read(part))
             {
                 while (xml != null && xml.Next())
                 {
-                    if (xml.Starts("row"))
+                    if (xml.Starts("col") && IsTrue(xml.Attribute("hidden")))
                     {
+                        string first = ColumnName(Integer(xml.Attribute("min")));
+                        string last = ColumnName(Integer(xml.Attribute("max")));
+                        hiddenColumns.Append(hiddenColumns.Length == 0 ? "" : ", ").Append(first == last ? first : first + "-" + last);
+                        Check(hiddenColumns.Length);
+                    }
+                    else if (xml.Ends("cols") && hiddenColumns.Length > 0)
+                        Add("Hidden columns: " + hiddenColumns + "\n");
+                    else if (xml.Starts("row"))
+                    {
+                        hidden = IsTrue(xml.Attribute("hidden")) ? " (hidden)" : "";
                         row = xml.Attribute("r") is string number ? Integer(number) : row + 1;
                         column = 0;
                         line.Clear();
@@ -402,7 +452,7 @@ namespace OutlookAI.Core.AddIn
                     }
                     else if (xml.Ends("row") && line.Length > 0)
                     {
-                        Add(Number(row) + line + "\n");
+                        Add(Number(row) + hidden + line + "\n");
                         line.Clear();
                     }
                 }
@@ -519,6 +569,11 @@ namespace OutlookAI.Core.AddIn
         private static bool IsTrue(string? value)
         {
             return value == "1" || value == "true" || value == "on";
+        }
+
+        private static bool IsFalse(string? value)
+        {
+            return value == "0" || value == "false" || value == "off";
         }
 
         private static int Integer(string? value)

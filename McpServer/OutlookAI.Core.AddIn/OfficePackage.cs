@@ -49,23 +49,56 @@ namespace OutlookAI.Core.AddIn
             return new OfficePackage(new ZipArchive(file, ZipArchiveMode.Read));
         }
 
-        /// <summary>How many parts the archive says it has at its end, asked before .NET makes an object for each.</summary>
+        /// <summary>
+        /// How many parts the archive's directory lists, up to one more than may be. Counted before .NET makes an object for each: what the
+        /// archive says at its end of their number may be a lie, which .NET sees only when it has made them all.
+        /// </summary>
         private static int PartsIn(Stream file)
         {
             const int record = 22;
-            var end = new byte[(int)Math.Min(file.Length, record + ushort.MaxValue)];
-            file.Position = file.Length - end.Length;
-            int have = 0;
-            int more;
-            while (have < end.Length && (more = file.Read(end, have, end.Length - have)) > 0)
-                have += more;
-            for (int at = have - record; at >= 0; at--)
+            byte[] end = Bytes(file, file.Length - Math.Min(file.Length, record + ushort.MaxValue), record + ushort.MaxValue);
+            for (int at = end.Length - record; at >= 0; at--)
             {
-                if (end[at] == 'P' && end[at + 1] == 'K' && end[at + 2] == 5 && end[at + 3] == 6)
-                    return end[at + 10] | (end[at + 11] << 8);
+                if (end[at] != 'P' || end[at + 1] != 'K' || end[at + 2] != 5 || end[at + 3] != 6)
+                    continue;
+                uint directory = BitConverter.ToUInt32(end, at + 16);
+
+                // The numbers that say that the real ones, and another place of the directory, stand elsewhere: an archive of more than
+                // 65,534 parts or 4 GB.
+                bool elsewhere = directory == uint.MaxValue || BitConverter.ToUInt16(end, at + 4) == ushort.MaxValue || BitConverter.ToUInt16(end, at + 10) == ushort.MaxValue;
+                return elsewhere ? int.MaxValue : PartsFrom(file, directory);
             }
 
             throw new InvalidDataException("The archive has no end.");
+        }
+
+        private static int PartsFrom(Stream file, uint directory)
+        {
+            const int header = 46;
+            int parts = 0;
+            long at = directory;
+            byte[] entry;
+            while (parts <= MostParts && (entry = Bytes(file, at, header)).Length == header
+                && entry[0] == 'P' && entry[1] == 'K' && entry[2] == 1 && entry[3] == 2)
+            {
+                // Behind it stand its name, something more, and a remark.
+                at += header + BitConverter.ToUInt16(entry, 28) + BitConverter.ToUInt16(entry, 30) + BitConverter.ToUInt16(entry, 32);
+                parts++;
+            }
+
+            return parts;
+        }
+
+        /// <summary>The bytes from <paramref name="from"/> on, at most <paramref name="count"/>.</summary>
+        private static byte[] Bytes(Stream file, long from, int count)
+        {
+            var bytes = new byte[(int)Math.Max(0, Math.Min(count, file.Length - from))];
+            file.Position = Math.Min(from, file.Length);
+            int have = 0;
+            int more;
+            while (have < bytes.Length && (more = file.Read(bytes, have, bytes.Length - have)) > 0)
+                have += more;
+            return bytes;
         }
 
         public void Dispose()
