@@ -495,8 +495,8 @@ public static partial class OutlookTools
             BodyText = body_text,
             BodyHtml = body_html,
             BodyRtf = body_rtf,
-            Replace = replace?.Select(e => new SignatureTextEdit { Find = e.Find, Replace = e.Replace }).ToList(),
-            Pictures = pictures?.Select(p => new SignaturePictureChange { File = p.File, Path = p.Path, Remove = p.Remove == true }).ToList(),
+            Replace = replace?.Select(ToTextEdit).ToList(),
+            Pictures = pictures?.Select(ToPictureChange).ToList(),
             DefaultForProfile = default_for?.Profile,
             DefaultForAccount = default_for?.Account,
             DefaultForScope = default_for?.Scope,
@@ -537,6 +537,12 @@ public static partial class OutlookTools
         /// <summary>True to remove the file.</summary>
         public bool? Remove { get; set; }
     }
+
+    /// <summary>An edit as the service takes it.</summary>
+    internal static SignatureTextEdit ToTextEdit(TextEditArg arg) => new() { Find = arg.Find, Replace = arg.Replace };
+
+    /// <summary>A picture change as the service takes it.</summary>
+    internal static SignaturePictureChange ToPictureChange(PictureArg arg) => new() { File = arg.File, Path = arg.Path, Remove = arg.Remove == true };
 
     [McpServerTool(Name = "open_in_outlook")]
     [Description("Show the user a mail: opens it in an Outlook window, which stays open for them. Use it when the user "

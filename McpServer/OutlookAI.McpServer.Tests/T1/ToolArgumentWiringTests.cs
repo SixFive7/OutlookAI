@@ -2,6 +2,7 @@
 
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Text.Json;
 using ModelContextProtocol.Server;
 using OutlookAI.Build;
 using OutlookAI.Core.Audit;
@@ -16,8 +17,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// change places, or unread_only be left out, and the program would still build and answer.
 /// <para>
 /// It follows the compiled call of each tool from its arguments to what takes them: a parameter of the service, or a property
-/// of a request. The name there begins with the argument's own, so that after may go into AfterUtc and default_for into
-/// DefaultForScope.
+/// of a request. The name there begins with the argument's own, so that after may go into AfterUtc. Of an argument that is an
+/// object each property goes its own way, default_for's Scope into DefaultForScope. What is in a list is given to a method of its
+/// own, which is called here.
 /// </para>
 /// </summary>
 public sealed class ToolArgumentWiringTests
@@ -40,6 +42,25 @@ public sealed class ToolArgumentWiringTests
         Assert.Equal(
             ["WithCcAndBccSwapped gives bcc to cc", "WithCcAndBccSwapped gives cc to bcc", "WithCcAndBccSwapped passes request_read_receipt to nothing"],
             FaultsOf(swapped).Order(StringComparer.Ordinal));
+
+        MethodInfo account = typeof(ToolArgumentWiringTests).GetMethod(nameof(WithTheAccountAsTheProfile), BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.Equal(
+            ["WithTheAccountAsTheProfile gives default_for.Account to DefaultForProfile", "WithTheAccountAsTheProfile passes default_for.Profile to nothing"],
+            FaultsOf(account).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void AnEntryOfAList_IsHandedOnWhole_AsAnAssistantWritesIt()
+    {
+        static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, OutlookTools.Json)!;
+
+        SignatureTextEdit edit = OutlookTools.ToTextEdit(Read<OutlookTools.TextEditArg>("{\"find\":\"old text\",\"replace\":\"new text\"}"));
+        Assert.Equal(("old text", "new text"), (edit.Find, edit.Replace));
+
+        SignaturePictureChange added = OutlookTools.ToPictureChange(Read<OutlookTools.PictureArg>("{\"file\":\"logo.png\",\"path\":\"C:/logo.png\"}"));
+        Assert.Equal(("logo.png", "C:/logo.png", false), (added.File, added.Path, added.Remove));
+        SignaturePictureChange removed = OutlookTools.ToPictureChange(Read<OutlookTools.PictureArg>("{\"file\":\"image002.png\",\"remove\":true}"));
+        Assert.Equal(("image002.png", null, true), (removed.File, removed.Path, removed.Remove));
     }
 
     private static Func<object> WithCcAndBccSwapped(MailService service, string id, string? cc, string? bcc, bool? request_read_receipt)
@@ -47,12 +68,20 @@ public sealed class ToolArgumentWiringTests
         return () => service.UpdateDraft(id, cc: bcc, bcc: cc);
     }
 
+    private static Func<object> WithTheAccountAsTheProfile(MailService service, OutlookTools.DefaultForArg? default_for)
+    {
+        return () => service.ManageSignature(new ManageSignatureRequest
+        {
+            DefaultForProfile = default_for?.Account, DefaultForAccount = default_for?.Account, DefaultForScope = default_for?.Scope,
+        });
+    }
+
     /// <summary>What is wrong with the way of <paramref name="tool"/>'s arguments, one line for each fault.</summary>
     private static List<string> FaultsOf(MethodInfo tool)
     {
         string[] arguments = [.. tool.GetParameters()
             .Where(p => p.ParameterType != typeof(CancellationToken) && p.ParameterType != typeof(MailService))
-            .Select(p => p.Name!)];
+            .SelectMany(p => IsObject(p.ParameterType) ? p.ParameterType.GetProperties().Select(property => p.Name + "." + property.Name) : [p.Name!])];
         HashSet<string> arrived = [];
         List<string> faults = [];
 
@@ -67,7 +96,7 @@ public sealed class ToolArgumentWiringTests
                 foreach (string argument in from.Where(arguments.Contains))
                 {
                     arrived.Add(argument);
-                    if (!to.StartsWith(argument.Replace("_", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase))
+                    if (!to.StartsWith(argument.Replace("_", string.Empty, StringComparison.Ordinal).Replace(".", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase))
                     {
                         faults.Add(tool.Name + " gives " + argument + " to " + to);
                     }
@@ -78,6 +107,9 @@ public sealed class ToolArgumentWiringTests
         faults.AddRange(arguments.Except(arrived).Select(argument => tool.Name + " passes " + argument + " to nothing"));
         return faults;
     }
+
+    /// <summary>Whether an argument is an object of its own, whose properties are written by name.</summary>
+    private static bool IsObject(Type type) => type.Name.EndsWith("Arg", StringComparison.Ordinal);
 
     /// <summary>
     /// The parameters of the service and the properties of its requests that <paramref name="lambda"/> fills, each with the
@@ -163,6 +195,11 @@ public sealed class ToolArgumentWiringTests
             if (!method.IsStatic && !makes)
             {
                 inIt.UnionWith(stack.Pop());
+            }
+
+            if (IsObject(method.DeclaringType!) && method.Name.StartsWith("get_", StringComparison.Ordinal))
+            {
+                inIt = [.. inIt.Select(argument => argument + "." + method.Name[4..])];
             }
 
             if (makes || (method is MethodInfo { ReturnType: Type returned } && returned != typeof(void)))
