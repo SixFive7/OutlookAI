@@ -92,6 +92,24 @@ public sealed class SignatureFormatTests
         Assert.Equal(Encoding.UTF8.GetBytes("è"), SignatureText.EncodeText("è", utf8));
     }
 
+    /// <summary>A Windows in English can have Polish or Russian for the programs that wrote such a file.</summary>
+    [Fact]
+    public void TextWithoutAMark_IsReadInTheCodePageOfThisPcsOldPrograms()
+    {
+        byte[] letters = { 0xB3, 0xF0 };
+        Assert.Equal("\u0142\u0111", SignatureText.DecodePlain(letters, 1250).Text);
+        Assert.Equal("\u0456\u0440", SignatureText.DecodePlain(letters, 1251).Text);
+        Assert.Equal(1251, SignatureText.DecodePlain(letters, 1251).CodePage);
+
+        if (GetACP() != 65001)
+        {
+            Assert.Equal(GetACP(), (uint)SignatureText.AnsiCodePage);
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern uint GetACP();
+    }
+
     [Fact]
     public void Rtf_IsWrittenSevenBit_ExceptBinaryData_WhichSurvivesAsItIs()
     {

@@ -62,13 +62,22 @@ namespace OutlookAI.Core.AddIn
         }
 #endif
 
-        /// <summary>The ANSI code page a file without a mark is read in: the installed UI culture's, 1252 when it has none.</summary>
+        /// <summary>
+        /// The code page a file without a mark is read in: the one Windows gives programs that do not know Unicode, which wrote it.
+        /// A Windows that has UTF-8 there is asked for that of its display language, because the bytes are no UTF-8 by then.
+        /// </summary>
         public static int AnsiCodePage
         {
             get
             {
-                int codePage = CultureInfo.InstalledUICulture.TextInfo.ANSICodePage;
-                return codePage > 0 ? codePage : 1252;
+                int windows = CodePage(0).CodePage;
+                if (windows != 65001)
+                {
+                    return windows;
+                }
+
+                int language = CultureInfo.InstalledUICulture.TextInfo.ANSICodePage;
+                return language > 0 ? language : 1252;
             }
         }
 
@@ -149,7 +158,9 @@ namespace OutlookAI.Core.AddIn
             return DecodePlain(bytes);
         }
 
-        public static DecodedSignatureText DecodePlain(byte[] bytes)
+        public static DecodedSignatureText DecodePlain(byte[] bytes) => DecodePlain(bytes, AnsiCodePage);
+
+        internal static DecodedSignatureText DecodePlain(byte[] bytes, int ansiCodePage)
         {
             if (bytes == null)
             {
@@ -173,7 +184,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (DecoderFallbackException)
             {
-                Encoding ansi = Encoding.GetEncoding(AnsiCodePage);
+                Encoding ansi = CodePage(ansiCodePage);
                 return new DecodedSignatureText(ansi.GetString(bytes), ansi.WebName, ansi.CodePage, false, bytes.Length);
             }
         }
