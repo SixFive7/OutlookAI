@@ -301,7 +301,7 @@ namespace OutlookAI.Core.Com
                 });
 
                 // Outlook raises no Quit event when it crashes, so its process is watched too.
-                session.WireProcessExitWatch();
+                session.WireProcessExitWatch(session.ConnectTrace?.OutlookProcessId);
 
                 // A session that only reads joins too: the last session out closes the shared pin, and may not close it
                 // under a reader.
@@ -430,22 +430,17 @@ namespace OutlookAI.Core.Com
             _namespace = null;
         }
 
-        private void WireProcessExitWatch()
+        /// <param name="settledOn">The Outlook that the start guard waited for, which is the one this session is connected to.</param>
+        private void WireProcessExitWatch(int? settledOn)
         {
             try
             {
-                Process[] processes = OutlookProcesses.InThisSession();
-                for (int i = 1; i < processes.Length; i++)
-                {
-                    processes[i].Dispose();
-                }
-
-                if (processes.Length == 0)
+                _watchedProcess = OutlookProcesses.TheOne(settledOn);
+                if (_watchedProcess == null)
                 {
                     return;
                 }
 
-                _watchedProcess = processes[0];
                 OutlookProcessId = _watchedProcess.Id;
                 _watchedProcess.EnableRaisingEvents = true;
                 _watchedProcess.Exited += OnWatchedProcessExited;

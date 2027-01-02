@@ -61,8 +61,9 @@ namespace OutlookAI.Core.Com
     /// Every wait keeps the thread's messages flowing (<see cref="PumpedStaRunner.PumpedWait"/>) and keeps looking at
     /// Outlook. An Outlook that stops responding, or a start that runs past
     /// <see cref="OutlookStartPolicy.StartingLimitMilliseconds"/>, ends the wait with an
-    /// <see cref="OutlookNotRespondingException"/> that carries the report. That is inside the connect budget, so the
-    /// caller is told what is stuck and gets no plain timeout.
+    /// <see cref="OutlookNotRespondingException"/> that carries the report. Each of the two waits, for the lock and for Outlook
+    /// to settle, ends inside the connect budget, so the caller is told what is stuck and gets no plain timeout. Only when both
+    /// take long in one connection can the budget run out first.
     /// </para>
     /// <para>
     /// Used only by <see cref="OutlookComSession"/>'s connect, inside one work item: a mutex has to be released by the
@@ -203,7 +204,7 @@ namespace OutlookAI.Core.Com
         /// <exception cref="OutlookNotRespondingException">
         /// Outlook stopped responding, or did not finish starting in time.
         /// </exception>
-        /// <exception cref="InvalidOperationException">Outlook exited while it was waited for.</exception>
+        /// <exception cref="OutlookUnavailableException">Outlook exited while it was waited for.</exception>
         internal void AwaitSettled(bool startedHere)
         {
             BeginStep(OutlookStartSteps.Settle);
@@ -213,6 +214,12 @@ namespace OutlookAI.Core.Com
             while (true)
             {
                 OutlookStartObservation observation = OutlookStartObserver.Observe(connectLockHeldElsewhere: false);
+                if (IsAnother(_record.OutlookProcessId, _record.OutlookStartUtc, observation.Windows.ProcessId, observation.ProcessStartUtc))
+                {
+                    // The wait so far was for the one that is gone, and says nothing about how far this one is.
+                    throw Exited(waited);
+                }
+
                 AdoptOutlook(observation);
                 if (startedHere && !notedStart && observation.Windows.ProcessId is int pid)
                 {
@@ -254,9 +261,7 @@ namespace OutlookAI.Core.Com
                         return;
 
                     case OutlookStartState.NotRunning:
-                        OutlookStartLog.Write("settle.end", OutlookStartLog.Field("outcome", "outlook-exited"),
-                            OutlookStartLog.Field("waitedMs", waited.ElapsedMilliseconds));
-                        throw OutlookUnavailableException.ForThisOnce(OutlookExitedMessage);
+                        throw Exited(waited);
 
                     case OutlookStartState.NotResponding:
                         throw NotResponding("settle.end", verdict, observation, waited);
@@ -367,6 +372,23 @@ namespace OutlookAI.Core.Com
                 OutlookStartLog.Field("waitedMs", waitedMilliseconds),
                 OutlookStartLog.Field("ageMs", observation.AgeMilliseconds),
                 OutlookStartLog.Field("addInStamp", observation.AddIn.Source));
+        }
+
+        private static OutlookUnavailableException Exited(Stopwatch waited)
+        {
+            OutlookStartLog.Write("settle.end", OutlookStartLog.Field("outcome", "outlook-exited"),
+                OutlookStartLog.Field("waitedMs", waited.ElapsedMilliseconds));
+            return OutlookUnavailableException.ForThisOnce(OutlookExitedMessage);
+        }
+
+        /// <summary>
+        /// Whether the Outlook that is seen is another than the one waited for so far: another process id, or the same one
+        /// with another start time. A start time that Windows does not give says nothing.
+        /// </summary>
+        internal static bool IsAnother(int? waitedFor, DateTime? itsStartUtc, int? seen, DateTime? seenStartUtc)
+        {
+            return waitedFor != null && seen != null
+                && (waitedFor != seen || (itsStartUtc != null && seenStartUtc != null && itsStartUtc != seenStartUtc));
         }
 
         private void AdoptOutlook(OutlookStartObservation observation)

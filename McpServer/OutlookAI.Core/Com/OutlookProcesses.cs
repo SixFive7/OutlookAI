@@ -56,6 +56,33 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
+        /// The Outlook with the id <paramref name="processId"/>, or the only one that runs; the caller disposes it. Null when none
+        /// runs, and when several do and none has that id: one Outlook can still be ending while the next one starts, and the
+        /// order Windows lists them in does not say which of them answers.
+        /// </summary>
+        internal static Process? TheOne(int? processId)
+        {
+            Process[] running = InThisSession();
+            int chosen = Choose(running.Select(p => p.Id).ToList(), processId);
+            for (int i = 0; i < running.Length; i++)
+            {
+                if (i != chosen)
+                {
+                    running[i].Dispose();
+                }
+            }
+
+            return chosen < 0 ? null : running[chosen];
+        }
+
+        /// <summary>The place in <paramref name="running"/> of <see cref="TheOne"/>, or -1.</summary>
+        internal static int Choose(List<int> running, int? processId)
+        {
+            int named = processId is int id ? running.IndexOf(id) : -1;
+            return named < 0 && running.Count == 1 ? 0 : named;
+        }
+
+        /// <summary>
         /// This session's Outlooks, each with when it started: 0 for one whose start Windows does not tell.
         /// </summary>
         internal static IReadOnlyList<ProcessStamp> StampsInThisSession()

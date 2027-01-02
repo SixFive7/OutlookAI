@@ -96,6 +96,23 @@ public sealed class OutlookProcessesTests
         Assert.Equal(new[] { typeof(OutlookProcesses).FullName }, namers.Distinct());
     }
 
+    /// <summary>
+    /// One Outlook can still be ending while the next one starts. The order Windows lists them in says nothing, so without an id
+    /// that is there, two are none.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 8, 12 }, 12, 1)]
+    [InlineData(new[] { 8, 12 }, 8, 0)]
+    [InlineData(new[] { 8, 12 }, 16, -1)]
+    [InlineData(new[] { 8, 12 }, null, -1)]
+    [InlineData(new[] { 8 }, 12, 0)]
+    [InlineData(new[] { 8 }, null, 0)]
+    [InlineData(new int[0], 12, -1)]
+    public void TheOutlookThatIsMeant_IsTheOneWithTheId_OrTheOnlyOne(int[] running, int? processId, int expected)
+    {
+        Assert.Equal(expected, OutlookProcesses.Choose(running.ToList(), processId));
+    }
+
     private static bool IsOutlookProcesses(MethodBase method) => method.DeclaringType == typeof(OutlookProcesses);
 
     private static MethodBase Method(Type type, string name)

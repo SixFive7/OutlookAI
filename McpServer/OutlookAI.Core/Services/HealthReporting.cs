@@ -150,31 +150,23 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether the running Outlook has no main window and is in the tray only, as when OutlookAI started it. Null
-        /// when Outlook does not run or Windows did not say.
+        /// when Outlook does not run or Windows did not say. <paramref name="processId"/> is the one meant, should two run
+        /// (<see cref="OutlookProcesses.TheOne"/>).
         /// </summary>
-        public static bool? TryGetOutlookHeadless() => OfTheRunningOutlook<bool>(outlook => outlook.MainWindowHandle == IntPtr.Zero);
+        public static bool? TryGetOutlookHeadless(int? processId = null) =>
+            OfTheRunningOutlook<bool>(processId, outlook => outlook.MainWindowHandle == IntPtr.Zero);
 
         /// <summary>The running Outlook; null when none runs or its start time cannot be read.</summary>
-        public static ProcessStamp? TryGetRunningOutlook() => OfTheRunningOutlook(ProcessStamp.Of);
+        public static ProcessStamp? TryGetRunningOutlook(int? processId) => OfTheRunningOutlook(processId, ProcessStamp.Of);
 
         /// <summary>What is read of the process of the running Outlook; null when none runs or Windows did not say.</summary>
-        private static T? OfTheRunningOutlook<T>(Func<Process, T?> read)
+        private static T? OfTheRunningOutlook<T>(int? processId, Func<Process, T?> read)
             where T : struct
         {
             try
             {
-                Process[] processes = OutlookProcesses.InThisSession();
-                try
-                {
-                    return processes.Length == 0 ? null : read(processes[0]);
-                }
-                finally
-                {
-                    foreach (Process process in processes)
-                    {
-                        process.Dispose();
-                    }
-                }
+                using Process? outlook = OutlookProcesses.TheOne(processId);
+                return outlook == null ? null : read(outlook);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {

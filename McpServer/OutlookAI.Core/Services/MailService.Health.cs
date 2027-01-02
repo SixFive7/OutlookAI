@@ -235,7 +235,7 @@ namespace OutlookAI.Core.Services
             {
                 sessions = HealthReporting.DescribeOutlookSessions(
                     OutlookSessionRegistry.Default.TryRead(),
-                    HealthReporting.TryGetRunningOutlook(),
+                    HealthReporting.TryGetRunningOutlook(startObservation.Windows.ProcessId),
                     ComposeSurface.OutlookShowsAWindow(),
                     ProcessStamp.IsRunning,
                     comHost.ProcessId,
@@ -269,7 +269,7 @@ namespace OutlookAI.Core.Services
                 {
                     Running = outlookRunning,
                     // After Outlook was asked above, because it can have got a window since.
-                    Headless = outlookRunning ? HealthReporting.TryGetOutlookHeadless() : null,
+                    Headless = outlookRunning ? HealthReporting.TryGetOutlookHeadless(startObservation.Windows.ProcessId) : null,
                     Version = outlookVersion,
                     InstallerMutexHeld = mutexHeld,
                     // This asks the connection. One that is dead is let go and not reported as connected.

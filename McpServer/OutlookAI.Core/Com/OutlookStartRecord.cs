@@ -242,7 +242,7 @@ namespace OutlookAI.Core.Com
         /// <paramref name="startedNote"/>, the <see cref="StartedValueName"/> note, when it is about that Outlook, else
         /// null. The connection that started Outlook writes that note under the start lock, as soon as it sees the new
         /// OUTLOOK.EXE and before its settle wait, so it also stands for a start that hung after that. outlook_health's
-        /// start block and its sessions block both answer from it alone, so that they cannot differ.
+        /// start block and its sessions block ask the same note about the same process, so that they say the same.
         /// </summary>
         public static OutlookProcessNote? StarterOf(OutlookProcessNote? startedNote, int? processId, DateTime? processStartUtc)
         {
@@ -260,8 +260,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Notes what one look at Outlook saw, for the report and for health: a window on screen, and when it was first
-        /// seen not responding, which is cleared once it answers. Whichever OutlookAI process sees it first writes it, so
-        /// the "since" is the earliest any of them saw. Writes only when something changed. Never throws.
+        /// seen not responding, which is cleared once it answers. The first OutlookAI process that sees it writes it, and the
+        /// others leave that note; of two that look at once the later one's time can stand. Never throws.
         /// </summary>
         public static void NoteWhatWasSeen(OutlookStartObservation observation, OutlookStartVerdict verdict)
         {

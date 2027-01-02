@@ -347,6 +347,25 @@ public sealed class OutlookStartPolicyTests
         Assert.NotNull(told.RetryAfterSeconds);
     }
 
+    /// <summary>
+    /// While a connection waits for Outlook to settle, that one can end and the next one start between two looks. The time the
+    /// first one had says nothing about how far the second one is, so the wait ends as it does when Outlook exits.
+    /// </summary>
+    [Fact]
+    public void AnOutlookThatTookThePlaceOfTheOneWaitedFor_IsAnother()
+    {
+        DateTime start = new(2026, 11, 18, 9, 0, 0, DateTimeKind.Utc);
+
+        Assert.False(OutlookStartGuard.IsAnother(8, start, 8, start));
+        Assert.True(OutlookStartGuard.IsAnother(8, start, 12, start));
+        Assert.True(OutlookStartGuard.IsAnother(8, start, 8, start.AddSeconds(1))); // Windows gives an id out again.
+
+        // Nothing was seen yet, nothing is seen now, or Windows does not say when it started.
+        Assert.False(OutlookStartGuard.IsAnother(null, null, 12, start));
+        Assert.False(OutlookStartGuard.IsAnother(8, start, null, null));
+        Assert.False(OutlookStartGuard.IsAnother(8, null, 8, start));
+    }
+
     // ------------------------------------------------------------------ settling
 
     [Fact]
