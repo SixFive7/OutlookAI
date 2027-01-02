@@ -273,6 +273,29 @@ public sealed class CorpusPopulationTests
     // ================================================================ all three kinds, dated as the index needs it
 
     [Fact]
+    public void TheShiftOfAnAllKindsPopulation_IsReadFromItsMail_AndNotFromTheDatesOfItsAppointmentsAndTasks()
+    {
+        // Windows gives an appointment and a task a received date of their own, which the manifest then records. The
+        // plan has none for them, so they say nothing about how far the mail's dates moved.
+        CorpusPlan plan = AllKindsHub();
+        CorpusManifest manifest = CorpusManifest.Create(new CorpusManifestHeader(
+            CorpusManifest.CurrentVersion, plan.Options.CorpusId, plan.Options.Seed, CorpusManifest.FormatUtc(Anchor),
+            plan.Options.ShapeKey, HubStore, null, "PropertyAccessor", "InPlaceWithSentFlag"));
+        foreach (int o in Ordinals(plan))
+        {
+            CorpusItemSpec spec = plan.Describe(o);
+            DateTime? received = spec.IsUndated ? plan.Population!.PlannedDeliveryUtc(o) : spec.ReceivedUtc.AddHours(2);
+            manifest.Add(new CorpusManifestItem(
+                o, "SYNTH" + o, spec.FolderId, spec.BodyBytes, received == null ? null : CorpusManifest.FormatUtc(received.Value)));
+        }
+
+        (TimeSpan shift, bool provable) = CorpusFreshness.DeriveAppliedShift(plan, manifest, out int agreeing, out int dated);
+        Assert.True(provable);
+        Assert.Equal(TimeSpan.FromHours(2), shift);
+        Assert.Equal((56, 56), (agreeing, dated));
+    }
+
+    [Fact]
     public void TheAllKindsPopulation_IsVersion2sFullSet_AtItsOrdinals_AndOnlyTheAppointmentsAndTasksGainADate()
     {
         // The full undated set at its own ordinals: four of each kind in the hub, fourteen in the bystander. Only an

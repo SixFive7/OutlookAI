@@ -94,7 +94,7 @@ public static class CorpusFreshness
     /// <param name="plan">The corpus shape.</param>
     /// <param name="manifest">What the build recorded.</param>
     /// <param name="agreeing">How many dated entries carry the returned shift.</param>
-    /// <param name="dated">How many entries carried a received instant at all.</param>
+    /// <param name="dated">How many entries carried a received instant that the plan asked for.</param>
     /// <returns>
     /// The shift, and whether it is provable: false when nothing is dated, or when fewer than
     /// <see cref="ShiftAgreementFloor"/> of the dated entries agree.
@@ -115,8 +115,15 @@ public static class CorpusFreshness
                 continue;
             }
 
+            // An appointment or a task can have a received date in the manifest, and the plan asked for none.
+            CorpusItemSpec spec = plan.Describe(item.Ordinal);
+            if (spec.IsUndated)
+            {
+                continue;
+            }
+
             dated++;
-            long seconds = (long)Math.Round((recorded.Value - plan.Describe(item.Ordinal).ReceivedUtc).TotalSeconds);
+            long seconds = (long)Math.Round((recorded.Value - spec.ReceivedUtc).TotalSeconds);
             tally[seconds] = tally.TryGetValue(seconds, out int n) ? n + 1 : 1;
         }
 
