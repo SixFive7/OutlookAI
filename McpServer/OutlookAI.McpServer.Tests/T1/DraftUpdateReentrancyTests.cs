@@ -337,7 +337,6 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         intents.Forget(DraftId);
 
         Assert.Null(intents.Resume("key", DraftId));
-        Assert.Equal(0, intents.PendingCount);
     }
 
     // ---------------------------------------------------------------- the kill, end to end

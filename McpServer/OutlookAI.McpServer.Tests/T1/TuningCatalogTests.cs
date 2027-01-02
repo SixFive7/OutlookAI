@@ -77,7 +77,7 @@ public sealed class TuningCatalogTests
     {
         TuningEntry written = TuningCatalog.Entries()[0];
 
-        Assert.Equal(HealthReporting.DisableServerAssistedSearchValueName, written.ValueName);
+        Assert.Equal(AddInServerContract.DisableServerAssistedSearchValueName, written.ValueName);
         Assert.Equal(HealthReporting.OutlookSearchKeys.InOrder, written.Keys.InOrder);
     }
 

@@ -233,7 +233,6 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.MailService.CheckSearch"] =
             "the search check: counts items per folder in Outlook and in the index and asks Windows Search for its state",
         ["OutlookAI.Core.Services.MailService.StoreIdOf"] = "gives a mailbox's id in the form the tools use; it asks nobody",
-        ["OutlookAI.Core.Services.MailService.NewMailOf"] = "turns a sweep already made into arrival times per folder, for the search check",
         ["OutlookAI.Core.Services.MailService.FindMissingMails"] =
             "the search check's lookup: reads one folder's table and the index's rows of that folder, and pairs them",
         ["OutlookAI.Core.Com.OutlookProcesses.InThisSession"] =

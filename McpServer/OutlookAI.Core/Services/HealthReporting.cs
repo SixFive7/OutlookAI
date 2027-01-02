@@ -11,10 +11,6 @@ using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
-// These are the add-in's own constants, not copies of them.
-using Contract = global::OutlookAI.Core.AddIn.AddInServerContract;
-using AddInServerContract = global::OutlookAI.Core.AddIn.AddInServerContract;
-
 namespace OutlookAI.Core.Services
 {
     /// <summary>
@@ -23,11 +19,6 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public static class HealthReporting
     {
-        public const string TuningKeyPath = Contract.TuningKeyPath;
-
-        public const string DisableServerAssistedSearchValueName =
-            Contract.DisableServerAssistedSearchValueName;
-
         /// <summary>
         /// The keys Outlook takes DisableServerAssistedSearch from. OutlookAI Settings writes the user's own; a policy
         /// goes before it, and without it a PC whose organization turned local search off would be reported as tuned.
@@ -74,24 +65,24 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(readValue));
             }
 
-            if (AsBool(readValue(Contract.TuningInitializedValueName)) != true)
+            if (AsBool(readValue(AddInServerContract.TuningInitializedValueName)) != true)
             {
                 return new TuningHealthView { Managed = false };
             }
 
-            string? conflicts = readValue(Contract.TuningPolicyConflictsValueName) as string;
-            string? needsAdministrator = readValue(Contract.TuningNeedsAdministratorValueName) as string;
+            string? conflicts = readValue(AddInServerContract.TuningPolicyConflictsValueName) as string;
+            string? needsAdministrator = readValue(AddInServerContract.TuningNeedsAdministratorValueName) as string;
             return new TuningHealthView
             {
                 Managed = true,
-                Enabled = AsBool(readValue(Contract.TuningEnabledValueName)),
-                SearchEnabled = AsBool(readValue(Contract.TuningSearchEnabledValueName)),
-                CachingEnabled = AsBool(readValue(Contract.TuningCachingEnabledValueName)),
-                OstEnabled = AsBool(readValue(Contract.TuningOstEnabledValueName)),
-                RestartNeeded = AsBool(readValue(Contract.TuningRestartNeededValueName)),
+                Enabled = AsBool(readValue(AddInServerContract.TuningEnabledValueName)),
+                SearchEnabled = AsBool(readValue(AddInServerContract.TuningSearchEnabledValueName)),
+                CachingEnabled = AsBool(readValue(AddInServerContract.TuningCachingEnabledValueName)),
+                OstEnabled = AsBool(readValue(AddInServerContract.TuningOstEnabledValueName)),
+                RestartNeeded = AsBool(readValue(AddInServerContract.TuningRestartNeededValueName)),
                 PolicyConflicts = string.IsNullOrWhiteSpace(conflicts) ? null : conflicts,
                 NeedsAdministrator = string.IsNullOrWhiteSpace(needsAdministrator) ? null : needsAdministrator,
-                LastReconcileUtc = readValue(Contract.TuningLastReconcileUtcValueName) as string,
+                LastReconcileUtc = readValue(AddInServerContract.TuningLastReconcileUtcValueName) as string,
             };
         }
 
@@ -104,7 +95,7 @@ namespace OutlookAI.Core.Services
             TuningHealthView view;
             try
             {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(TuningKeyPath, writable: false))
+                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.TuningKeyPath, writable: false))
                 {
                     view = key == null
                         ? new TuningHealthView { Managed = false }
@@ -127,7 +118,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static string ReadUiSearchBackend(Func<string, string, int?> readDword)
         {
-            return (OutlookSearchKeys.Effective(readDword, Contract.DisableServerAssistedSearchValueName) ?? 0) != 0
+            return (OutlookSearchKeys.Effective(readDword, AddInServerContract.DisableServerAssistedSearchValueName) ?? 0) != 0
                 ? UiSearchBackendLocal
                 : UiSearchBackendServerAssisted;
         }
@@ -479,7 +470,7 @@ namespace OutlookAI.Core.Services
             if (installDir == null || snapshot == null)
             {
                 view.Problem = "no installed OutlookAI was found (setup records its folder as InstallDir under HKCU\\"
-                    + Contract.AppKeyPath + "), so RegisterAI was not asked";
+                    + AddInServerContract.AppKeyPath + "), so RegisterAI was not asked";
                 return view;
             }
 

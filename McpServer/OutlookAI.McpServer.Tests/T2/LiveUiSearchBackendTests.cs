@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using Microsoft.Win32;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -49,8 +50,11 @@ public sealed class LiveUiSearchBackendTests
     [Trait("Requires", "AddInRegistry")]
     public void FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates()
     {
-        // A value set by policy goes before the one this test changes.
-        int? policyValue = HealthReporting.OutlookSearchKeys.ByPolicy((key, name) => ReadDword(key), HealthReporting.DisableServerAssistedSearchValueName);
+        // The user-hive flip only controls the EFFECTIVE state while no policy-hive
+        // value exists (policy is authoritative by design). A policy value used to turn this
+        // into a SKIP line and a green result; it is the Q57 pattern now (Q101): a refusal on a
+        // Production profile, a PROVED NOTHING line on a Portable one.
+        int? policyValue = HealthReporting.OutlookSearchKeys.ByPolicy((key, name) => ReadDword(key), AddInServerContract.DisableServerAssistedSearchValueName);
         if (policyValue.HasValue)
         {
             _output.WriteLine($"policy-hive DisableServerAssistedSearch={policyValue} is set and overrides the user hive.");
@@ -73,7 +77,7 @@ public sealed class LiveUiSearchBackendTests
 
         int? original = ReadDword(HealthReporting.OutlookSearchKeys.User);
         RawRegistryValues userHive = RawRegistryValues.Capture(
-            HealthReporting.OutlookSearchKeys.User, HealthReporting.DisableServerAssistedSearchValueName);
+            HealthReporting.OutlookSearchKeys.User, AddInServerContract.DisableServerAssistedSearchValueName);
         _output.WriteLine($"original user-hive DisableServerAssistedSearch: {(original.HasValue ? original.Value.ToString() : "(absent)")}");
         try
         {
@@ -120,8 +124,8 @@ public sealed class LiveUiSearchBackendTests
     }
 
     private static int? ReadDword(string keyPath) =>
-        RawRegistryValues.Read(keyPath, HealthReporting.DisableServerAssistedSearchValueName) as int?;
+        RawRegistryValues.Read(keyPath, AddInServerContract.DisableServerAssistedSearchValueName) as int?;
 
     private static void WriteDword(string keyPath, int value) =>
-        RawRegistryValues.Write(keyPath, HealthReporting.DisableServerAssistedSearchValueName, value, RegistryValueKind.DWord);
+        RawRegistryValues.Write(keyPath, AddInServerContract.DisableServerAssistedSearchValueName, value, RegistryValueKind.DWord);
 }

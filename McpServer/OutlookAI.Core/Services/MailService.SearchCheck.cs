@@ -63,17 +63,11 @@ namespace OutlookAI.Core.Services
             return check;
         }
 
-        /// <summary>What a search's new-mail check read, for <see cref="SearchCheckScope.NewMail"/>.</summary>
-        internal static NewMailRead NewMailOf(ComSweepResult sweep, Func<string?, DateTime> sinceUtc)
-        {
-            return NewMailRead.Of(sweep, sinceUtc);
-        }
-
         /// <summary>
         /// Compares the folders one search covers with the index, together with what its new-mail check read. Only
         /// those folders are counted in Outlook, because listing every folder of a large profile takes 17 to 37 s.
         /// </summary>
-        public SearchCheckView CheckSearch(SearchCheckScope scope)
+        internal SearchCheckView CheckSearch(SearchCheckScope scope)
         {
             ForgetMailboxLists();
             return CheckSearch(scope ?? throw new ArgumentNullException(nameof(scope)), SearchIndexTimeoutSeconds, null, null);

@@ -96,18 +96,6 @@ namespace OutlookAI.Core.Services
 
         public TimeSpan TimeToLive { get; }
 
-        /// <summary>For the tests.</summary>
-        public int PendingCount
-        {
-            get
-            {
-                lock (_lock)
-                {
-                    return _pending.Count;
-                }
-            }
-        }
-
         /// <summary>
         /// What makes one request the same as another. The server works it out, so that a repeat is known for one
         /// without the caller doing anything: the caller is often an agent that sends the failed call again. A key from
@@ -272,7 +260,7 @@ namespace OutlookAI.Core.Services
 
         private void PruneLocked(DateTime now)
         {
-            foreach (string key in ExpiringEntries.ExpiredKeys(_pending, p => p.IssuedUtc, now, TimeToLive))
+            foreach (string key in _pending.Where(p => now - p.Value.IssuedUtc > TimeToLive).Select(p => p.Key).ToList())
             {
                 _ = _pending.Remove(key);
             }

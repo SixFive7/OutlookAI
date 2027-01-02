@@ -455,7 +455,7 @@ if ($searchValueName) {
     if ($copies.Count -eq 0) {
         Fail "Outlook Search value name is defined once" "no .cs file contains the literal $literal, not even McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs where it is declared - this check has stopped finding what it counts and proves nothing."
     } elseif ($copies.Count -gt 1 -or $copies[0] -ne 'McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs') {
-        Fail "Outlook Search value name is defined once" "$literal is written out in $($copies.Count) file$(if ($copies.Count -ne 1) { 's' }) - $($copies -join ', ') - but it may exist only in McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs. Everything else reads AddInServerContract.DisableServerAssistedSearchValueName (the server re-exports it as HealthReporting.DisableServerAssistedSearchValueName). A second copy re-opens a mirror that fails silently: the add-in keeps writing the value, the server reads a name nobody wrote and reports uiSearchBackend as 'server-assisted' on a tuned machine for ever."
+        Fail "Outlook Search value name is defined once" "$literal is written out in $($copies.Count) file$(if ($copies.Count -ne 1) { 's' }) - $($copies -join ', ') - but it may exist only in McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs. Everything else reads AddInServerContract.DisableServerAssistedSearchValueName. A second copy re-opens a mirror that fails silently: the add-in keeps writing the value, the server reads a name nobody wrote and reports uiSearchBackend as 'server-assisted' on a tuned machine for ever."
     } else {
         Pass "Outlook Search value name is defined once" "$searchValueName (McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs)"
     }

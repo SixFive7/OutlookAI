@@ -70,7 +70,7 @@ public sealed class LiveSearchCheckArrivalTests
                     arrived.UnionWith(sweep.Items.Where(m => m.FolderKind == "inbox" && subjects.Contains(m.Subject!)).Select(m => m.EntryId));
                     SearchCheckScope withNewMail = new()
                     {
-                        StoreEntryId = alone.StoreEntryId, FolderEntryId = inbox, IncludeSubfolders = false, NewMail = MailService.NewMailOf(sweep, _ => sinceUtc),
+                        StoreEntryId = alone.StoreEntryId, FolderEntryId = inbox, IncludeSubfolders = false, NewMail = NewMailRead.Of(sweep, _ => sinceUtc),
                     };
                     MailboxCheckView made = Assert.Single(Service.CheckSearch(withNewMail).Mailboxes!);
                     if (InboxIds(Sweep(sinceUtc)).SetEquals(InboxIds(sweep)) && made.InOutlook == look.InOutlook)

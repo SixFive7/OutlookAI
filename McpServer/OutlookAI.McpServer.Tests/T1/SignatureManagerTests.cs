@@ -1310,7 +1310,7 @@ public sealed class SignatureManagerTests : IDisposable
     [Fact]
     public void RtfDerivation_EscapesSpecialsAndNonAscii()
     {
-        string rtf = SignatureManager.BuildRtfFromText("a\\b {c} é 中\r\nsecond");
+        string rtf = SignatureRtf.FromText("a\\b {c} é 中\r\nsecond");
         Assert.Contains(@"a\\b", rtf, StringComparison.Ordinal);
         Assert.Contains(@"\{c\}", rtf, StringComparison.Ordinal);
         Assert.Contains(@"\'e9", rtf, StringComparison.Ordinal);

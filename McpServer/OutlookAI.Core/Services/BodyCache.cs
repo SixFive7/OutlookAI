@@ -96,7 +96,7 @@ namespace OutlookAI.Core.Services
             {
                 _entries[entryId] = new Entry(body, origin ?? "none", _utcNow());
 
-                while (_entries.Count > 1 && IsOverBounds(entryId))
+                while (_entries.Count > 1 && IsOverBounds())
                 {
                     string? oldestKey = null;
                     DateTime oldest = DateTime.MaxValue;
@@ -134,7 +134,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        private bool IsOverBounds(string keepKey)
+        private bool IsOverBounds()
         {
             if (_entries.Count > MaxEntries)
             {
@@ -148,20 +148,7 @@ namespace OutlookAI.Core.Services
             }
 
             // A body larger than the whole limit stays while it is the newest: such mails are what the cache is for.
-            return total > MaxTotalChars && _entries.Count > 1 && HasOtherEntry(keepKey);
-        }
-
-        private bool HasOtherEntry(string keepKey)
-        {
-            foreach (string key in _entries.Keys)
-            {
-                if (!string.Equals(key, keepKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return total > MaxTotalChars && _entries.Count > 1;
         }
 
         private sealed class Entry

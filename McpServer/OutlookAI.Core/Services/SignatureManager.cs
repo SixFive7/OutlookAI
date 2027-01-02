@@ -1968,11 +1968,5 @@ namespace OutlookAI.Core.Services
                 + body
                 + "</body></html>";
         }
-
-        /// <summary>Makes a minimal RTF rendition of plain text.</summary>
-        public static string BuildRtfFromText(string text)
-        {
-            return SignatureRtf.FromText(text);
-        }
     }
 }
