@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Rehearses a release on a test guest in one call: the released version, installed on a guest that never had

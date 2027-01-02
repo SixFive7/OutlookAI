@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Builds the OutlookAI add-in on the host from a named commit, packages it with the product's own

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Fails when two files that must agree about a value have stopped agreeing.

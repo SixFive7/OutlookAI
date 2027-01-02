@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Fails when a PowerShell script in this repository would break under Windows PowerShell 5.1 -
@@ -45,10 +46,10 @@
        Testbed/guest/Register-InteractiveTask.ps1 wraps ends in *>&1, PowerShell Direct is a remoting
        host, and a host script can be run from a job or with its output redirected. There 5.1 ends
        the script on the program's first stderr line whatever the shape of the call. "A program" is
-       read narrowly there: a command that is not a function of the file, a cmdlet or an alias, not a
-       .ps1 - its own calls are checked in its own file - and not a variable the file only ever gives a
-       script block (a [scriptblock] parameter, or $x = { ... }). Any other variable or expression it
-       runs is taken for a program.
+       read narrowly there: a command that is not a function of the file, a cmdlet or an alias, not
+       another script - its own calls are checked in its own file - and not a variable the file only
+       ever gives a script block (a [scriptblock] parameter, or $x = { ... }). Any other variable or
+       expression it runs is taken for a program.
 
        Dot-sourced files are followed. A helper defined in a file the script dot-sources, in either
        form this repository writes -

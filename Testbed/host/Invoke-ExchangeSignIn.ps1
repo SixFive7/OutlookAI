@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Signs the Exchange VM's Outlook in to a Microsoft 365 mailbox: the first account of a new profile, a

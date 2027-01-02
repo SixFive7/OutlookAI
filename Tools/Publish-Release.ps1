@@ -1,6 +1,7 @@
 ﻿# SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Builds, tests, signs and publishes an OutlookAI release from this PC.
