@@ -95,15 +95,22 @@ public sealed class SearchAnswerOrRefusalTests
     [Fact]
     public void APeriodWithAPartOfASecond_HoldsTheWholeOfIt_InTheIndexAndInNewMail()
     {
+        // The first is older than what is read from Outlook as new mail, so only the index can find it.
         SearchWorld world = OneDataFile(out Folder inbox);
-        world.PutIndexed(inbox, "an indexed invoice", Noon);
+        DateTime longAgo = Noon.AddDays(-9);
+        world.PutIndexed(inbox, "an indexed invoice", longAgo);
+        world.PutIndexed(inbox, "an indexed invoice a second later", longAgo.AddSeconds(1));
         world.Put(inbox, "a new invoice", Noon);
-        world.PutIndexed(inbox, "an invoice a second later", Noon.AddSeconds(1));
+        world.Put(inbox, "a new invoice a second later", Noon.AddSeconds(1));
         using MailService service = world.Service();
-        SearchRequest request = Request();
-        request.AfterUtc = Noon;
-        request.BeforeUtc = Noon.AddMilliseconds(500);
-        Assert.Equal(new[] { "a new invoice", "an indexed invoice" }, Subjects(service.Search(request)).Order(StringComparer.Ordinal));
+        foreach ((DateTime from, string subject, string source) in new[] { (longAgo, "an indexed invoice", "index"), (Noon, "a new invoice", "live") })
+        {
+            SearchRequest request = Request();
+            request.AfterUtc = from;
+            request.BeforeUtc = from.AddMilliseconds(500);
+            HitSummary hit = Assert.Single(service.Search(request).Hits);
+            Assert.Equal((subject, source), (hit.Subject, hit.Source));
+        }
     }
 
     private static void AssertRefusedUnasked(SearchRequest request, params string[] said)

@@ -44,6 +44,7 @@ namespace OutlookAI.Core.Com
                         capturedError = waiting == null ? ComConversation.OutboxNotRead : ComErrorTokens.WaitsInOutbox;
                         return null;
                     }
+
                     itemObject = OpenItem(entryIdHex, storeId);
                     object asked = itemObject!;
                     ComMailBrief anchor = SnapshotBrief(_namespace!, asked, null, null, includeBody: false);
@@ -74,14 +75,15 @@ namespace OutlookAI.Core.Com
                         capturedError = "ConversationTableWithoutEntryId";
                         return null;
                     }
+
                     if (notWhole != null)
                     {
                         // Outlook's conversation does not answer for the mailbox then, so no other member is opened.
                         return new ComConversation(new[] { anchor }, false, anchor.ConversationId, anchor.StoreId, anchor.StoreDisplayName, notWhole, apart);
                     }
 
-                    // The newest are wanted, and the table comes in the order of the replies. Without dates every
-                    // member is opened to find them. One without a date is opened as well, because it may be the newest.
+                    // The newest are wanted, and the table comes in the order of the replies. Each one without a date is
+                    // opened to find its date: it can be the newest, and no reason to leave a dated one out.
                     rows.RemoveAll(r => waiting.Contains(r.EntryId));
                     List<(string EntryId, DateTime? Received)> wanted = rows.Where(r => r.Received == null)
                         .Concat(rows.Where(r => r.Received != null).OrderByDescending(r => r.Received).Take(maxItems)).ToList();
