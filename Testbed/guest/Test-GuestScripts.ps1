@@ -72,6 +72,17 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'a page that says the session is signed out is known' ((Test-SaysSignedOut @('Sign out', 'You signed out of your account')) -and (Test-SaysSignedOut @("It's a good idea to close all browser windows.")))
     Assert-SelfTestTrue 'and one that still loads, or asks which account, is not it' (-not (Test-SaysSignedOut @('Sign out', 'Pick an account', 'Which account do you want to sign out of?', '')))
 
+    Write-Host ''
+    Write-Host '== Complete-FirstLogon.ps1: the number of a language, and the keyboard under it =='
+    # ps51-native-stderr-ok: dot-sources functions of a script, no program
+    foreach ($name in @('Get-LanguageNumber', 'Get-InputMethodProblem')) { . (Get-ScriptFunction (Join-Path $PSScriptRoot 'Complete-FirstLogon.ps1') $name) }
+    Assert-SelfTestEqual 'a language with a number of its own has that one' '0413' (Get-LanguageNumber 'nl-NL' $null)
+    Assert-SelfTestEqual 'one that Windows gave a number has the number Windows keeps for it' '2400' (Get-LanguageNumber 'en-NL' 0x2400)
+    Assert-SelfTestEqual 'and one that Windows gave none has none' '' (Get-LanguageNumber 'en-DE' $null)
+    Assert-SelfTestEqual 'the keyboard under the language''s own number is right' '' (Get-InputMethodProblem -Tag 'en-NL' -Tips @('2400:00020409') -Number '2400' -Keyboard '00020409')
+    Assert-SelfTestTrue 'under another language''s number it is not' ((Get-InputMethodProblem -Tag 'en-NL' -Tips @('2000:00020409') -Number '2400' -Keyboard '00020409').Contains('its own number is 2400'))
+    Assert-SelfTestTrue 'nor is another keyboard, nor no input method at all' ((Get-InputMethodProblem -Tag 'nl-NL' -Tips @('0413:00000409') -Number '0413' -Keyboard '00020409') -and (Get-InputMethodProblem -Tag 'nl-NL' -Tips @() -Number '0413' -Keyboard '00020409'))
+
     return (Complete-SelfTest)
 }
 

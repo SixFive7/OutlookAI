@@ -162,6 +162,28 @@ Write-Line '================================================================'
 
 # ---- Languages, keyboards, locale ----
 
+# The number of a language as its input methods carry it, four hex digits, or '' when it has none. A language without a
+# fixed number gets one from Windows at run time, which Windows keeps in the language's own key as TransientLangId. Until
+# then it reads as 0x1000, like every other language without one.
+function Get-LanguageNumber([string] $Tag, $TransientLangId) {
+    if ($TransientLangId) { return ('{0:x4}' -f [int]$TransientLangId) }
+    $fixed = [System.Globalization.CultureInfo]::GetCultureInfo($Tag).LCID
+    if ($fixed -eq 0x1000) { return '' }
+    return ('{0:x4}' -f $fixed)
+}
+
+# What is wrong with the input methods a language has, or ''. Each has to be this keyboard under the language's own number.
+# Without that number only the keyboard can be compared.
+function Get-InputMethodProblem([string] $Tag, [string[]] $Tips, [string] $Number, [string] $Keyboard) {
+    if (@($Tips).Count -eq 0) { return "'$Tag' has no input method." }
+    foreach ($tip in $Tips) {
+        if ($tip -notmatch (':' + [regex]::Escape($Keyboard) + '$')) { return "'$Tag' kept input method tip '$tip', which is not keyboard $Keyboard." }
+        if ($Number -and $tip -ne "${Number}:$Keyboard") { return "'$Tag' has input method tip '$tip', and its own number is $Number." }
+    }
+    return ''
+}
+
+$LanguageKeys = 'HKCU:\Control Panel\International\User Profile'
 Invoke-Step ("preferred language list = " + ($LanguageList -join ', ') + " (keyboard $KeyboardLayout on every entry)") {
     if ($LanguageList.Count -lt 1) { throw 'No languages given.' }
 
@@ -181,9 +203,9 @@ Invoke-Step ("preferred language list = " + ($LanguageList -join ', ') + " (keyb
             if (-not $wanted.Contains($forced)) { $wanted.Add($forced) }
         }
         if ($wanted.Count -eq 0) {
-            # No input method even now. Windows gives its first such number at 0x2000, and this guest has one
-            # language that needs one, so 2000 is the likely number.
-            $wanted.Add('2000:' + $KeyboardLayout)
+            $number = Get-LanguageNumber $entry.LanguageTag (Get-ItemProperty -LiteralPath "$LanguageKeys\$($entry.LanguageTag)" -ErrorAction SilentlyContinue).TransientLangId
+            if (-not $number) { throw "Windows gave '$($entry.LanguageTag)' no input method and no number to make one with." }
+            $wanted.Add("${number}:$KeyboardLayout")
         }
         $entry.InputMethodTips.Clear()
         foreach ($tip in $wanted) { $entry.InputMethodTips.Add($tip) }
@@ -199,11 +221,9 @@ Invoke-Step ("preferred language list = " + ($LanguageList -join ', ') + " (keyb
         }
     }
     foreach ($entry in $final) {
-        foreach ($tip in @($entry.InputMethodTips)) {
-            if ($tip -notmatch (':' + [regex]::Escape($KeyboardLayout) + '$')) {
-                throw ("'{0}' kept input method tip '{1}', which is not keyboard {2}." -f $entry.LanguageTag, $tip, $KeyboardLayout)
-            }
-        }
+        $number = Get-LanguageNumber $entry.LanguageTag (Get-ItemProperty -LiteralPath "$LanguageKeys\$($entry.LanguageTag)" -ErrorAction SilentlyContinue).TransientLangId
+        $problem = Get-InputMethodProblem -Tag $entry.LanguageTag -Tips @($entry.InputMethodTips) -Number $number -Keyboard $KeyboardLayout
+        if ($problem) { throw $problem }
     }
 }
 
