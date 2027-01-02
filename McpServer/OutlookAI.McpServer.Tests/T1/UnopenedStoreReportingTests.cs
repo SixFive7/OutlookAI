@@ -243,7 +243,7 @@ public sealed class UnopenedStoreReportingTests
             "Outlook did not answer when asked for its stores (TimeoutException)",
             MailService.DescribeStoreListUnavailable(new TimeoutException()));
         Assert.Equal(
-            "Outlook did not answer when asked for its stores (it is still working on an earlier call of this server)",
+            "Outlook did not answer when asked for its stores (it was at work on an earlier call of this server)",
             MailService.DescribeStoreListUnavailable(new OutlookBusyException("GetStoreDetails", "TryCreateNewDraft", 5_000)));
         string failed = MailService.DescribeStoreListUnavailable(new COMException("x", unchecked((int)0x8004011D)));
         Assert.StartsWith("Outlook's store list could not be read (", failed, StringComparison.Ordinal);

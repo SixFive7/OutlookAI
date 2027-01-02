@@ -193,6 +193,34 @@ public sealed class ComHostTurnTests
         Assert.Contains("starting it was not allowed", told?.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The app gives up on a read that Outlook is at work on. Its answer still comes, and shows that Outlook answers.
+    /// </summary>
+    [Fact]
+    public async Task AnAnswerThatNobodyWaitsForAnyMore_StillShowsThatOutlookAnswers()
+    {
+        using ComHostSupervisor supervisor = Supervisor(
+            ComHostFaultInjection.SessionAnswerKind + ":4000:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        supervisor.CountTimeout(Stopwatch.GetTimestamp());
+
+        using CancellationTokenSource gaveUp = new(1_500);
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample, gaveUp.Token));
+        Assert.Equal(1, supervisor.ConsecutiveTimeouts);
+
+        await Until(() => supervisor.ConsecutiveTimeouts == 0);
+        Assert.Equal(0, supervisor.RestartCount);
+    }
+
+    private static async Task Until(Func<bool> itIsSo)
+    {
+        using CancellationTokenSource tooLong = new(TimeSpan.FromSeconds(30));
+        while (!itIsSo())
+        {
+            await Task.Delay(50, tooLong.Token);
+        }
+    }
+
     [Fact]
     public async Task ARequestThatHangs_IsEndedAtItsOwnDeadline_AndTheOneBehindItGetsANewHost()
     {
@@ -217,8 +245,16 @@ public sealed class ComHostTurnTests
         // Its turn comes after 4 s of its 5, and it needs 4 more: it gives up at 5, and what it asked ends by itself.
         Task<ComHostInvocationResult> first = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
         Stopwatch waited = Stopwatch.StartNew();
-        _ = await Assert.ThrowsAsync<OutlookBusyException>(() => Ask(supervisor, nameof(IOutlookSession.GetProfileName), 5_000));
+        OutlookBusyException late = await Assert.ThrowsAsync<OutlookBusyException>(() => Ask(supervisor, nameof(IOutlookSession.GetProfileName), 5_000));
         Assert.True(waited.Elapsed < TimeSpan.FromSeconds(7.5), $"it may take 5 s, would have its answer at 8 and took {waited.Elapsed.TotalSeconds:F1} s");
+
+        // The one in front had only a part of its time: "was still at work on it" would be untrue.
+        Assert.Contains("an earlier request, 'GetAccounts', took all or part of that time", late.Message, StringComparison.Ordinal);
+        _ = await first;
+
+        Assert.Equal("InjectedProfile", (await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample)).Result?.GetString());
+        Assert.Equal(host, supervisor.ChildProcessId);
+        Assert.Equal(0, supervisor.RestartCount);
     }
 
     [Fact]

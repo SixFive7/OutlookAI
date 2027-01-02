@@ -36,7 +36,7 @@ internal static class AuditLines
     /// The lines of a log, oldest first; none when it is not there yet. Shared for writing, because other tests and the server of
     /// a live test add lines while this reads.
     /// </summary>
-    private static IEnumerable<string> Read(string path)
+    internal static IEnumerable<string> Read(string path)
     {
         if (!File.Exists(path))
         {

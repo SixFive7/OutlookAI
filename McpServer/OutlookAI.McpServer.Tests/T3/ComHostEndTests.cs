@@ -93,6 +93,24 @@ public sealed class ComHostEndTests
         Assert.NotEqual(held, supervisor.ChildProcessId);
     }
 
+    /// <summary>
+    /// Nobody asked anything in the two minutes after Outlook was closed, so the first look finds one that should have ended
+    /// long ago. What may keep it there is this helper, so it lets go then too; the caller is told what it sees.
+    /// </summary>
+    [Fact]
+    public async Task AnOutlookThatClosedLongAgo_IsLetGoOfAsWell()
+    {
+        OutlookStartObservation outlook = Look(withWindows: true);
+        using ComHostSupervisor supervisor = Supervisor(Answers, () => outlook);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName));
+        Assert.NotNull(supervisor.ChildProcessId);
+
+        outlook = Look(withWindows: false, closingMilliseconds: OutlookStartPolicy.StartingLimitMilliseconds);
+        _ = await Assert.ThrowsAsync<OutlookNotRespondingException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts)));
+        await Until(() => supervisor.ChildProcessId == null);
+        Assert.Equal(0, supervisor.RestartCount);
+    }
+
     /// <summary>The request that has the helper is not cut off: Outlook closes, and what it is at work on ends by itself.</summary>
     [Fact]
     public async Task AnOutlookThatCloses_IsLetGoOf_OnlyWhenNoRequestIsWithIt()
@@ -168,12 +186,13 @@ public sealed class ComHostEndTests
         Assert.Contains(what, told.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(nameof(IOutlookSession.CountStores), told.Message, StringComparison.Ordinal);
         Assert.Equal((2, what), (supervisor.RestartCount, supervisor.LastFailureMessage));
-        Assert.Contains(
-            File.ReadAllLines(OutlookStartLog.EffectivePath),
+
+        // The request has its answer first, and the line follows.
+        await Until(() => AuditLines.Read(OutlookStartLog.EffectivePath).Any(
             line => line.Contains(" host.ended ", StringComparison.Ordinal)
                 && line.Contains("operation=GetAccounts", StringComparison.Ordinal)
                 && line.Contains("exitCode=0x80131623", StringComparison.Ordinal)
-                && line.Contains("comHost=" + crashes, StringComparison.Ordinal));
+                && line.Contains("comHost=" + crashes, StringComparison.Ordinal)));
 
         Assert.Equal("InjectedProfile", (await Ask(supervisor, nameof(IOutlookSession.GetProfileName))).Result?.GetString());
     }
@@ -223,6 +242,25 @@ public sealed class ComHostEndTests
 
         supervisor.BeginReplacement(supervisor.CurrentGeneration(), "it ended");
         Assert.Equal((ComHostState.Faulted, 2), (supervisor.State, supervisor.RestartCount));
+    }
+
+    /// <summary>
+    /// A helper says "ready", and is ended before that was read. It is the word of that helper: taken for the next one's, it
+    /// would have a request sent to a helper that has not connected.
+    /// </summary>
+    [Fact]
+    public async Task TheReadyOfAnEarlierHelper_IsNotTakenForTheNextOnes()
+    {
+        using ComHostSupervisor supervisor = Supervisor(Answers);
+        byte[] frame = ComHostProtocol.EncodeFrame(new ComHostResponse { Id = 0, Event = ComHostEvents.Ready, Ok = true });
+        TaskCompletionSource<bool> itsOwn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ComHostInvocationResult> next = Ask(supervisor, nameof(IOutlookSession.GetProfileName));
+
+        await supervisor.ReadLoopAsync(new MemoryStream(frame), supervisor.CurrentGeneration() - 1, itsOwn, CancellationToken.None);
+
+        Assert.True(itsOwn.Task.IsCompletedSuccessfully);
+        Assert.Equal("InjectedProfile", (await next).Result?.GetString());
+        Assert.Equal(0, supervisor.RestartCount);
     }
 
     /// <summary>A draft can be made larger than what goes over the pipe. It never left, so it cannot have taken effect.</summary>

@@ -46,7 +46,6 @@ namespace OutlookAI.ComHost.Supervision
         private Process? _child;
         private NamedPipeServerStream? _pipe;
         private CancellationTokenSource? _childCts;
-        private TaskCompletionSource<bool>? _ready;
         private long _nextId;
         private volatile ComHostState _state = ComHostState.None;
         private int _consecutiveStartFailures;
@@ -181,8 +180,9 @@ namespace OutlookAI.ComHost.Supervision
             if ((closing || start.Stuck == OutlookStuckKind.NotClosed) && ChildProcessId != null && _turn.Wait(0))
             {
                 // Told to quit by another program, Outlook does not end before the last one that uses it has let go, and
-                // nothing tells the child. While a request is with the child, the next look does this.
-                LetGoOfOutlook(OutlookStartPolicy.ClosingCode);
+                // nothing tells the child. While a request is with the child, a later look does this, also when Outlook
+                // has taken too long by then: it may be this child that it waits for.
+                LetGoOfOutlook(start.ReasonCode);
             }
 
             bool notRunning = start.State == OutlookStartState.NotRunning;
@@ -500,8 +500,7 @@ namespace OutlookAI.ComHost.Supervision
                     throw LimitPassed(operation, busyWith, deadline);
                 }
 
-                // The start of a child falls under this operation's deadline too, and under a limit the caller set without
-                // the floor.
+                // The start of a child has a limit of its own, made from this deadline, whose clock starts after it.
                 //
                 // It takes no notice of a cancel, which the next line answers. Ending the start half way would count as a
                 // host that does not start, and three of those pause every start. A host that is up serves whoever comes
@@ -587,10 +586,6 @@ namespace OutlookAI.ComHost.Supervision
                         operation);
                 }
 
-                Volatile.Write(ref _childHasServed, true);
-
-                // Outlook answers again. A call that failed would say nothing about that.
-                Volatile.Write(ref _consecutiveTimeouts, 0);
                 return new ComHostInvocationResult(response.Result, response.Outputs);
             }
             finally
@@ -621,8 +616,8 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
-        /// What a caller is told whose own limit passed: with what Outlook was busy, or, when nothing was before it
-        /// (<paramref name="busyWith"/> is null), that Outlook did not answer.
+        /// What a caller is told whose own limit passed: what Outlook was busy with before it, which took all or part of that
+        /// time, or, when that was nothing (<paramref name="busyWith"/> is null), that Outlook did not answer.
         /// </summary>
         private static Exception LimitPassed(string operation, string? busyWith, long limitMilliseconds)
         {
@@ -643,12 +638,20 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
-        /// Gives the turn on after <paramref name="answer"/>. A connection that gave up on Outlook holds objects that it
-        /// cannot give back, because that is a call into an Outlook that does not answer. They go with the child, so it is
-        /// ended.
+        /// Gives the turn on after <paramref name="answer"/>, also when its caller has left. A connection that gave up on
+        /// Outlook holds objects that it cannot give back, because that is a call into an Outlook that does not answer. They
+        /// go with the child, so it is ended.
         /// </summary>
         private void ReleaseTurnAfter(ComHostResponse? answer)
         {
+            if (answer?.Ok == true)
+            {
+                Volatile.Write(ref _childHasServed, true);
+
+                // Outlook answers again. A call that failed would say nothing about that.
+                Volatile.Write(ref _consecutiveTimeouts, 0);
+            }
+
             if (string.Equals(answer?.Error?.Type, nameof(OutlookNotRespondingException), StringComparison.Ordinal))
             {
                 LetGoOfOutlook("not-responding");
@@ -666,12 +669,11 @@ namespace OutlookAI.ComHost.Supervision
         /// </summary>
         private void LetGoOfOutlook(string why)
         {
+            int? child = ChildProcessId;
             _ = Task.Run(() =>
             {
                 try
                 {
-                    OutlookStartLog.Write(
-                        "host.let-go", OutlookStartLog.Field("reason", why), OutlookStartLog.Field("comHost", ChildProcessId));
                     lock (_stateLock)
                     {
                         _state = ComHostState.None;
@@ -683,6 +685,9 @@ namespace OutlookAI.ComHost.Supervision
                 {
                     ReleaseTurn();
                 }
+
+                // After it, as every line about the end of a child: a disk that is slow to take it holds up no request.
+                OutlookStartLog.Write("host.let-go", OutlookStartLog.Field("reason", why), OutlookStartLog.Field("comHost", child));
             });
         }
 
@@ -706,12 +711,7 @@ namespace OutlookAI.ComHost.Supervision
                 return;
             }
 
-            OutlookStartLog.Write(
-                "host.killed",
-                OutlookStartLog.Field("operation", pending.Operation),
-                OutlookStartLog.Field("deadlineMs", pending.DeadlineMilliseconds),
-                OutlookStartLog.Field("callerCancelled", pending.CallerCancelled),
-                OutlookStartLog.Field("comHost", ChildProcessId));
+            int? child = ChildProcessId;
 
             // Nothing else gets a blocked COM call back. The order matters:
             //
@@ -721,7 +721,7 @@ namespace OutlookAI.ComHost.Supervision
             // 2. The request ends as a timeout before the kill. The kill breaks the connection, which ends every open
             // request as "the host stopped" and would hide the cause.
             //
-            // 3. The kill comes last, because nothing waits for it.
+            // 3. The kill comes after that, because nothing waits for it, and then the line in the log.
             //
             // Only an expiry that says something about Outlook counts toward the breaker. Otherwise two slow searches of a
             // large mailbox would stop every request for a while.
@@ -737,6 +737,12 @@ namespace OutlookAI.ComHost.Supervision
             pending.Completion.SetException(
                 new ComHostTimeoutException(pending.Operation, pending.DeadlineMilliseconds));
             KillChild(pending.Generation);
+            OutlookStartLog.Write(
+                "host.killed",
+                OutlookStartLog.Field("operation", pending.Operation),
+                OutlookStartLog.Field("deadlineMs", pending.DeadlineMilliseconds),
+                OutlookStartLog.Field("callerCancelled", pending.CallerCancelled),
+                OutlookStartLog.Field("comHost", child));
         }
 
         /// <summary>Counts a deadline that passed at <paramref name="timestamp"/> toward the breaker.</summary>
@@ -832,7 +838,6 @@ namespace OutlookAI.ComHost.Supervision
                 _child = child;
                 _job = job;
                 _childCts = childCts;
-                _ready = ready;
                 _state = ComHostState.Starting;
                 generation = ++_generation;
                 disposed = _disposed;
@@ -867,7 +872,7 @@ namespace OutlookAI.ComHost.Supervision
                 throw new ComHostUnavailableException("The helper process that drives Outlook did not connect.", ex);
             }
 
-            _ = Task.Run(() => ReadLoopAsync(pipe, generation, childCts.Token), CancellationToken.None);
+            _ = Task.Run(() => ReadLoopAsync(pipe, generation, ready, childCts.Token), CancellationToken.None);
 
             long readyBudget = handshakeBudgetMilliseconds - handshake.ElapsedMilliseconds;
             if (readyBudget < 1)
@@ -903,7 +908,12 @@ namespace OutlookAI.ComHost.Supervision
             Volatile.Write(ref _consecutiveStartFailures, 0);
         }
 
-        private async Task ReadLoopAsync(Stream pipe, int generation, CancellationToken cancellationToken)
+        /// <summary>
+        /// Reads what the child of <paramref name="generation"/> sends, until its connection ends. <paramref name="ready"/> is
+        /// that child's: the one after it may be starting while this still reads.
+        /// </summary>
+        internal async Task ReadLoopAsync(
+            Stream pipe, int generation, TaskCompletionSource<bool> ready, CancellationToken cancellationToken)
         {
             string how = "closed the connection";
             try
@@ -920,7 +930,7 @@ namespace OutlookAI.ComHost.Supervision
 
                     if (!string.IsNullOrEmpty(response.Event))
                     {
-                        HandleEvent(response.Event);
+                        HandleEvent(response.Event, ready);
                         continue;
                     }
 
@@ -950,21 +960,16 @@ namespace OutlookAI.ComHost.Supervision
             }
             finally
             {
+                _ = ready.TrySetException(new IOException("it " + how));
                 OnChildConnectionLost(generation, how);
             }
         }
 
-        private void HandleEvent(string name)
+        private void HandleEvent(string name, TaskCompletionSource<bool> ready)
         {
             if (string.Equals(name, ComHostEvents.Ready, StringComparison.Ordinal))
             {
-                TaskCompletionSource<bool>? ready;
-                lock (_stateLock)
-                {
-                    ready = _ready;
-                }
-
-                _ = ready?.TrySetResult(true);
+                _ = ready.TrySetResult(true);
                 return;
             }
 
@@ -978,6 +983,7 @@ namespace OutlookAI.ComHost.Supervision
         {
             // Whoever ends a child on purpose takes it out of Ready first, and has said why.
             string? cause = null;
+            Action? log = null;
             Process? endedByItself = null;
             lock (_stateLock)
             {
@@ -986,10 +992,6 @@ namespace OutlookAI.ComHost.Supervision
                     if (_state == ComHostState.Ready)
                     {
                         endedByItself = _child;
-                    }
-                    else if (_state == ComHostState.Starting)
-                    {
-                        _ = _ready?.TrySetException(new IOException("it " + how));
                     }
 
                     if (_state != ComHostState.None)
@@ -1001,7 +1003,7 @@ namespace OutlookAI.ComHost.Supervision
 
             if (endedByItself != null)
             {
-                cause = NoteEndedByItself(endedByItself, generation, how);
+                cause = NoteEndedByItself(endedByItself, generation, how, out log);
             }
 
             // What was with this child fails now, and with the cause: otherwise its caller would wait for good. Only what
@@ -1018,13 +1020,14 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             OutlookGone?.Invoke();
+            log?.Invoke();
         }
 
         /// <summary>
-        /// Counts and logs a child that ended without being told to, before the request that was with it fails. Returns
-        /// what happened, in a sentence.
+        /// Counts a child that ended without being told to, before the request that was with it fails. Returns what
+        /// happened, in a sentence; <paramref name="log"/> writes its line in the start log.
         /// </summary>
-        private string NoteEndedByItself(Process child, int generation, string how)
+        private string NoteEndedByItself(Process child, int generation, string how, out Action log)
         {
             string? operation = _runningOperation;
             int? pid = null;
@@ -1044,7 +1047,7 @@ namespace OutlookAI.ComHost.Supervision
                 + (operation == null ? " between two calls" : $" while '{operation}' ran")
                 + (exitCode == null ? "." : $", with exit code {code}.");
             BeginReplacement(generation, cause);
-            OutlookStartLog.Write(
+            log = () => OutlookStartLog.Write(
                 "host.ended",
                 OutlookStartLog.Field("operation", operation),
                 OutlookStartLog.Field("exitCode", code),
@@ -1222,7 +1225,6 @@ namespace OutlookAI.ComHost.Supervision
                 _pipe = null;
                 _childCts = null;
                 _job = null;
-                _ready = null;
                 if (_state != ComHostState.None)
                 {
                     _state = ComHostState.Faulted;

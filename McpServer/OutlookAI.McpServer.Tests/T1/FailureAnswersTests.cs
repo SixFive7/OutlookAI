@@ -61,7 +61,7 @@ public sealed class FailureAnswersTests
             """{"error":{"type":"OutlookUnresponsive","outcome":"unchanged","message":"Outlook did not answer 3 call(s) in a row, so a call that needs it is refused at once instead of waiting. That ends by itself as soon as Outlook answers again.","advice":"TELL THE USER that Outlook is not responding and that restarting it would help: that is for them to decide. Outlook is looked at again by itself, so the same call can go through later. outlook_health shows the state.","retryAfterSeconds":20}}"""),
         ["Outlook is busy with an earlier call"] = new(
             () => new OutlookBusyException(Read, Move, 250_000), null,
-            """{"error":{"type":"OutlookBusy","outcome":"unchanged","message":"'TryReadItem' got no answer within its 250 s, because OutlookAI asks Outlook one thing at a time and an earlier request, 'TryMoveItemToFolder', was still running. That request goes on, and nothing was changed by this one.","advice":"Nothing was changed. This call waited for its turn behind earlier calls of this server, and those have to finish first. outlook_health says which one Outlook is working on."}}"""),
+            """{"error":{"type":"OutlookBusy","outcome":"unchanged","message":"'TryReadItem' got no answer within its 250 s, because OutlookAI asks Outlook one thing at a time and an earlier request, 'TryMoveItemToFolder', took all or part of that time. Nothing was changed by this one.","advice":"Nothing was changed. This call waited for its turn behind earlier calls of this server, and those have to finish first. outlook_health says which one Outlook is working on."}}"""),
 
         ["a read over its time"] = new(
             () => new ComHostTimeoutException(Read, 60_000), Read,

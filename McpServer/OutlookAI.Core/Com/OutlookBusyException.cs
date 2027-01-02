@@ -6,8 +6,8 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Raised when a request gave up its wait because an earlier request still had Outlook: the COM host serves one at a
-    /// time. One that changes something raises it only before it was sent, so nothing was changed.
+    /// Raised when a request gave up its wait because an earlier request had Outlook for all or part of it: the COM host
+    /// serves one at a time. One that changes something raises it only before it was sent, so nothing was changed.
     /// </summary>
     public sealed class OutlookBusyException : OutlookNotReadyException, IKnownFailure
     {
@@ -30,7 +30,7 @@ namespace OutlookAI.Core.Com
                 throw new ArgumentNullException(nameof(failure));
             }
 
-            return failure is OutlookBusyException ? "it is still working on an earlier call of this server" : failure.GetType().Name;
+            return failure is OutlookBusyException ? "it was at work on an earlier call of this server" : failure.GetType().Name;
         }
 
         /// <summary>Creates the exception.</summary>
@@ -40,7 +40,7 @@ namespace OutlookAI.Core.Com
         public OutlookBusyException(string operation, string? busyWith, long budgetMilliseconds)
             : base("'" + operation + "' got no answer within its " + ComOperationBudgets.InSeconds(budgetMilliseconds) + ", because OutlookAI asks Outlook one thing at a time and an earlier request"
                  + (string.IsNullOrEmpty(busyWith) ? string.Empty : ", '" + busyWith + "',")
-                 + " was still running. That request goes on, and nothing was changed by this one.")
+                 + " took all or part of that time. Nothing was changed by this one.")
         {
             Operation = operation;
             BusyWith = busyWith;
