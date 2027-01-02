@@ -77,8 +77,8 @@ public sealed class SweepBudgetExpiryTests
             MailService.SweepBudgetMs >= MeasuredSweepHeadroomFactor * extrapolated,
             $"the sweep budget ({MailService.SweepBudgetMs} ms) must hold at least {MeasuredSweepHeadroomFactor}x the "
             + $"measured whole-profile sweep ({extrapolated} ms = {MeasuredProfileStores} stores x "
-            + $"{MeasuredSweepPerStoreMs} ms). Below that the budget expires during ordinary use, which is not a bound - "
-            + "it is new mail left unread on every search, and before 2026-08-19 it was a killed COM host as well.");
+            + $"{MeasuredSweepPerStoreMs} ms). Below that the time is up during ordinary use, "
+            + "and every search leaves new mail unread.");
 
         // The limit the check itself stops by is above the measurement too, or folders would stay unread in every
         // search.

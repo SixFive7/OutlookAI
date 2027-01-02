@@ -47,7 +47,7 @@ public sealed class SweepSortMutationTests
         Assert.True(
             ladder.Count >= 2,
             "a ladder with one rung cannot fall back at all, so a store that refuses that rung gets no sort and "
-            + "the 200-item cap cuts arbitrarily - which is the defect this commit fixed. Kind '"
+            + "the 200-item cap cuts arbitrarily. Kind '"
             + (folderKind ?? "(null)") + "' has: " + string.Join(", ", ladder));
         Assert.Equal(expectedLast, ladder[ladder.Count - 1]);
     }

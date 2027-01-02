@@ -22,7 +22,7 @@ public sealed class UpdatePollScheduleTests
     public void FirstCheckIsDelayedByAboutHalfAMinute()
     {
         Assert.True(UpdatePollSchedule.SettleDelay > TimeSpan.Zero,
-            "a zero due time is the defect: the check then runs inside Outlook's own startup.");
+            "without a delay the check runs inside Outlook's own startup.");
         Assert.Equal(TimeSpan.FromSeconds(30), UpdatePollSchedule.SettleDelay);
         Assert.True(UpdatePollSchedule.SettleDelay < UpdatePollSchedule.BaseInterval,
             "the settle delay is a pause before the first check, not a second poll interval.");

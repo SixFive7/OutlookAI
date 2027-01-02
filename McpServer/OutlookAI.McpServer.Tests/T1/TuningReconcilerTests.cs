@@ -411,7 +411,7 @@ public sealed class TuningReconcilerTests
         TuningReconcileResult second = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now.AddMinutes(5));
 
         Assert.False(second.WroteAny);
-        Assert.False(second.RestartNeeded, "a startup that writes nothing clears the flag, as always");
+        Assert.False(second.RestartNeeded, "a startup that writes nothing clears the flag");
         Assert.Equal(11, Catalog().Count(e => store.Has(TuningReconciler.AppliedKeyPath, e.Id)));
         Assert.DoesNotContain(store.WriteAttempts, a => Catalog().Any(e => a == e.KeyPath + "\\" + e.ValueName));
     }

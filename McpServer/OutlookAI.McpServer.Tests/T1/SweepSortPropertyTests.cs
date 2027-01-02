@@ -56,8 +56,8 @@ public sealed class SweepSortPropertyTests
         Assert.False(
             IsNamespaceReference(ladder[0]),
             "Table.Sort accepts explicit property names only, so a namespace reference in first position means the "
-            + "sweep's sort is refused on every folder of kind '" + (folderKind ?? "(null)") + "' - which is the "
-            + "defect this test exists for. Got: " + ladder[0]);
+            + "sweep's sort is refused on every folder of kind '" + (folderKind ?? "(null)") + "'. "
+            + "Got: " + ladder[0]);
     }
 
     /// <summary>
