@@ -108,11 +108,6 @@ $LiveExclusion = 'Category!=Live'
 # names. T1/TimeZoneMarkerTests reads this line and holds it equal to the mark the tests carry.
 $ZonePassMarker = 'TimeZone=Machine'
 
-# Self-tests that cannot run on this VM, each with its Path and Why. An entry whose script has no -SelfTest is
-# reported.
-$SelfTestExclusions = @(
-)
-
 # Self-tests that need the machine to themselves. They run once the suite has ended, and the others beside it.
 $SelfTestsAlone = @(
     [pscustomobject]@{ Path = 'Testbed/host/Set-TestbedPause.ps1'; Why = 'it measures how busy this machine is, and fills every processor to do so' }
@@ -983,12 +978,6 @@ $selfTestsWaiting = @()
 
 function Invoke-SelfTestScripts([object[]] $Scripts, [bool] $BesideTheSuite) {
     foreach ($c in $Scripts) {
-        $exclusion = @($SelfTestExclusions | Where-Object { $_.Path -eq $c.Relative })
-        if ($exclusion.Count -gt 0) {
-            $record['selfTestSkips'] += [ordered]@{ path = $c.Relative; reason = $exclusion[0].Why }
-            Write-RunLog ("  [{0}/{1}] SKIP {2} - {3}" -f $c.Number, $c.Of, $c.Relative, $exclusion[0].Why)
-            continue
-        }
         $logName = 'selftests\' + ($c.Relative -replace '[\\/:]', '_')
         $step = Start-LoggedStep -FilePath (Join-Path $PSHOME 'powershell.exe') -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $c.Full, '-SelfTest') -LogName $logName -TimeoutSeconds $request['selfTestTimeoutSeconds'] -WorkingDirectory $SelfTestRoot -BelowNormal $BesideTheSuite
         $r = Wait-LoggedStep $step
@@ -1039,19 +1028,13 @@ if (-not $request['skipSelfTests'] -and $restoreState -ne 'missing') {
             if ($declares -eq 'yes') { $candidates += [pscustomobject]@{ Relative = $relative; Full = $f.FullName; Number = 0; Of = 0 } }
         }
     }
-    foreach ($e in $SelfTestExclusions) {
-        if (@($candidates | Where-Object { $_.Relative -eq $e.Path }).Count -eq 0) {
-            $record['notes'] += "the self-test exclusion for $($e.Path) names a script that no longer declares -SelfTest; delete the entry"
-        }
-    }
     $selected = @($candidates | Where-Object { Test-SelfTestSelected $_.Relative $request['selfTestInclude'] })
     # Those that need the machine to themselves come last, also in the numbering.
     $selfTestsBeside = @($selected | Where-Object { -not (Get-AloneReason $_.Relative) })
     $selfTestsWaiting = @($selected | Where-Object { Get-AloneReason $_.Relative })
     $n = 0
     foreach ($c in @($selfTestsBeside) + @($selfTestsWaiting)) { $n++; $c.Number = $n; $c.Of = $selected.Count }
-    $excludedPaths = @($SelfTestExclusions | ForEach-Object { $_.Path })
-    Write-RunLog ("self-tests: {0} script(s) declare -SelfTest; {1} selected, {2} excluded by reason, {3} kept for when the suite has ended" -f $candidates.Count, $selected.Count, @($selected | Where-Object { $excludedPaths -contains $_.Relative }).Count, $selfTestsWaiting.Count)
+    Write-RunLog ("self-tests: {0} script(s) declare -SelfTest; {1} selected, {2} kept for when the suite has ended" -f $candidates.Count, $selected.Count, $selfTestsWaiting.Count)
     Invoke-SelfTestScripts $selfTestsBeside ($halvesRunning.Count -gt 0)
     $selfTestSeconds += ((Get-Date) - $t0).TotalSeconds
 }
