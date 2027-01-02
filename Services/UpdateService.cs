@@ -184,10 +184,8 @@ namespace OutlookAI.Services
         private static HttpClient CreateHttpClient()
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var client = new HttpClient();
+            var client = InternetClient.New();
             client.DefaultRequestHeaders.Add("User-Agent", "OutlookAI-Updater");
-            // Every request has a deadline of its own: this timeout does not cover a body that is read after the headers came.
-            client.Timeout = Timeout.InfiniteTimeSpan;
             return client;
         }
 
