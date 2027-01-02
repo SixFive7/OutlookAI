@@ -3,90 +3,80 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    The frozen guest clock of the two Outlook test guests (Q130 (a)): -Verify checks it before a live
-    run's suite starts; -Execute makes a guest's frozen checkpoint from a running one.
+    The frozen clock of the two Outlook test guests: -Verify checks it before a live run's suite starts,
+    and -Execute makes a guest's frozen checkpoint from a running one.
 
 .DESCRIPTION
-    RUN ON THE HOST. Windows PowerShell 5.1 or PowerShell 7. Everything inside the guest runs over
-    PowerShell Direct, which needs no network.
+    Runs on the host. Everything inside the guest goes over PowerShell Direct, which needs no network.
 
-    WHY A FROZEN CLOCK. Decided by the maintainer 2026-10-03 (Q130 (a), Docs/overnight-review-2026-10-03.md):
-    the live tier's test data has an age, and three checks depend on it - the frontier test needs the
-    hub's newest item younger than the guest's UTC offset less five minutes (T2/LiveHubPopulationFreshness),
-    the unindexed guest's searches reach only the last 7 days (MailService.EmptyIndexSweepWindow), and
-    guest one's tier refuses once a declared corpus window selects none of Corpus A's items
-    (T2/LiveCorpusFreshness, from 2026-11-01 23:59:16Z on a real clock). So on OutlookAI-Indexed and
-    OutlookAI-Unindexed, Hyper-V time synchronisation is OFF and every run restores a checkpoint taken
-    with it off, just after the data's anchor: every run then starts at the same instant, and the data is
-    exactly as old on every run as it was on the first. Testbed/testbed.json, frozenClocks, records each
-    guest's checkpoint and instant; Docs/live-tier-on-the-vm.md section 4.5 is the record of how they
-    were made and what was measured.
+    Why the clock is frozen. The live tests' data has an age, and three checks depend on it: the frontier
+    test needs the hub's newest item to be younger than the guest's UTC offset less five minutes
+    (T2/LiveHubPopulationFreshness); the unindexed guest's searches reach only the last 7 days
+    (MailService.EmptyIndexSweepWindow); and the indexed guest's tests refuse when a declared corpus window
+    selects none of the corpus's items (T2/LiveCorpusFreshness). So on both guests Hyper-V time
+    synchronisation is off, and every run restores a checkpoint taken with it off, just after the data was
+    built. Every run then starts at the same instant, with data of the same age. Testbed/testbed.json,
+    frozenClocks, records each guest's checkpoint and instant.
 
-    WHAT HOLDS IT, measured on OutlookAI-Unindexed 2026-10-03 (runbook section 4.1f) and again here
-    (section 4.5): with time sync off nothing else sets the guest's clock (the Windows Time service is
-    not running); a saved guest's clock stops; a checkpoint taken with time sync off restores to the same
-    instant every time, and the setting travels with the checkpoint. WHAT BREAKS IT: a cold boot or an OS
-    restart after the restore - the guest comes back at the host's time plus the offset it last WROTE to
-    its clock, not at the frozen instant. So nothing in a run may restart the guest:
-    Testbed/host/Restart-Guest.ps1 refuses a guest whose time sync is off unless it is told -Refreeze,
-    which carries the guest's own time across the restart, and a run never passes that.
+    What holds it: with time sync off nothing else sets the guest's clock, because the Windows Time service
+    does not run there; a saved guest's clock stands still; a checkpoint taken with time sync off restores
+    to the same instant every time, and the setting travels with the checkpoint. What breaks it: a cold
+    boot or a restart after the restore. The guest then comes back at the host's time plus the offset it
+    last wrote to its clock. So nothing in a run may restart the guest, and Testbed/host/Restart-Guest.ps1
+    refuses a guest whose time sync is off unless it is told -Refreeze, which a run never does.
 
-    NEVER the build VM, OutlookAI-Build: its runner requires the host's clock within 2 s
-    (Invoke-TestsOnBuildVm.ps1). NEVER OutlookAI-Exchange: Microsoft 365 sign-in needs real time. Both
-    are refused by name.
+    Two machines are never frozen and are refused by name: the build VM, whose runner needs the host's
+    clock within 2 s, and OutlookAI-Exchange, where the Microsoft 365 sign-in needs real time.
 
-    -Verify (THE DEFAULT, READ-ONLY): the guard a live run calls after its restore and staging, right
-    before the suite. It reads this guest's record in testbed.json and checks, changing nothing:
-      * time synchronisation is OFF - on means the guest was not restored from its frozen checkpoint
-        (the setting travels with the checkpoint), or somebody turned it back on;
-      * the guest was restored from the recorded frozen checkpoint (Get-VM's ParentCheckpointName) - with
-        -Checkpoint from that one, which the record lists under otherCheckpoints: the same guest with
-        something else in it, as CP-18B-OFFICE2021 is with Office LTSC 2021;
-      * the guest's clock, read over PowerShell Direct, is no more than -ToleranceSeconds BEFORE the
-        frozen instant and no more than the record's suiteStartWithinMinutes after it. Before: someone
-        set the clock by hand, or the checkpoint is not the recorded one. Long after: the guest
-        restarted or cold-booted after the restore, time sync was on for a while, or the run spent too
-        long before its suite - every date-window check is proven (T1/FrozenGuestClockTests) only up to
-        checksHoldForMinutes after the frozen instant, and the suite needs the difference.
-    It also prints the guest's time zone and UTC offset - the frontier margin is that offset less five
-    minutes, and the frozen date lies in summer time for good.
-      EXIT CODES: 0 FROZEN. 1 NOT-FROZEN or CLOCK-MOVED - do not run the suite; restore the frozen
-      checkpoint and stage again. 3 CANNOT-TELL - the VM is not running, or the guest did not answer.
-      4 REFUSED - no record for this VM, or a VM that is never frozen.
+    -Verify, the default, changes nothing. A live run calls it after its restore and staging, right before
+    the suite. It reads the guest's record in testbed.json and checks:
+      * time synchronisation is off. When it is on, the guest was not restored from its frozen checkpoint,
+        or somebody turned it back on;
+      * the guest was restored from the recorded frozen checkpoint, or with -Checkpoint from that one,
+        which the record must list under otherCheckpoints: the same guest with something else in it, such
+        as another Office;
+      * the guest's clock is no more than -ToleranceSeconds before the frozen instant and no more than the
+        record's suiteStartWithinMinutes after it. Before: somebody set the clock by hand, or this is not
+        the recorded checkpoint. Long after: the guest restarted or cold-booted after the restore, time
+        sync was on for a while, or the run took too long before its suite. The checks on the data's age
+        hold only up to checksHoldForMinutes after the frozen instant (T1/FrozenGuestClockTests), and the
+        suite needs the difference.
+    It also prints the guest's time zone and UTC offset, because the frontier test's margin is that offset
+    less five minutes.
+      Exit codes: 0 FROZEN. 1 NOT-FROZEN or CLOCK-MOVED: do not run the suite, restore the frozen
+      checkpoint and stage again. 3 CANNOT-TELL: the VM does not run, or the guest did not answer.
+      4 REFUSED: no record for this VM, or a VM that is never frozen.
 
-    -Execute -FromCheckpoint <running checkpoint> -NewCheckpoint <name>: makes a frozen checkpoint.
-    Without -Execute it prints what it would do and changes nothing. In order:
-      1. refuses unless the VM is one of the two Outlook guests, -FromCheckpoint exists and was taken
-         RUNNING (only a saved memory image carries a clock; a cold boot comes up at host time), and no
-         checkpoint is named -NewCheckpoint - it never deletes or overwrites a checkpoint. The base
-         should stand just after the guest's data was built, with Outlook closed: to freeze a freshly
-         rebuilt hub (step 9a), close Outlook with Restart-Guest.ps1 -Execute, take an ordinary running
-         checkpoint, and freeze that;
-      2. saves the VM if it is running (a checkpoint applied to a RUNNING VM resumes it at once, before
-         time sync could be turned off - runbook section 4.3), restores -FromCheckpoint, which leaves
-         it Saved, and turns time synchronisation OFF while it is saved;
-      3. starts it - it resumes at -FromCheckpoint's own instant, with nothing to set it to the host's
-         time - and reads the guest's clock three times, 10 s apart: the offset from the host must hold
-         to 2 s (nothing re-syncs it), and time sync must still read off - and stops if OUTLOOK.EXE
-         runs in it: every run stages the commit into the restored guest, staging refuses while Outlook
-         runs, and a run may not restart the guest to close it;
-      4. takes -NewCheckpoint (a standard checkpoint of the running guest) and reads the clock right
-         before and right after it: the frozen instant is the midpoint;
-      5. proves it: saves, restores -NewCheckpoint, checks time sync is off in it, starts it, and reads
-         the clock again - within 10 s of the frozen instant - then saves, restores it once more and
-         leaves the VM SAVED on it, holding no RAM, its next start at the frozen instant;
-      6. prints the frozenClocks record for testbed.json, the instant as text AND as a Unix second
-         count: the count is what scripts read, because ConvertFrom-Json turns an ISO-8601 string into
-         a DateTime whose zone it then loses (Testbed/README.md section 5b).
-    It takes no lease and releases none: the lease belongs to the work around it, and it warns when
-    there is none. It never starts or quits Outlook, never touches a mail item, and never restarts or
-    cold-boots the guest.
-      EXIT CODES: 0 made and proven. 1 a check failed part-way - the VM is left as the message says.
+    -Execute -FromCheckpoint <running checkpoint> -NewCheckpoint <name> makes a frozen checkpoint. Without
+    -Execute it prints what it would do and changes nothing. In order:
+      1. refuses unless -FromCheckpoint exists and was taken from a running guest (only a saved memory
+         image carries a clock) and no checkpoint has the name -NewCheckpoint. It never deletes or
+         overwrites one. -FromCheckpoint should stand just after the guest's data was built, with Outlook
+         closed: for a freshly rebuilt hub (Testbed/README.md section 1, step 9a), close Outlook with
+         Restart-Guest.ps1 -Execute, take an ordinary running checkpoint, and freeze that one;
+      2. saves the VM if it runs, because a checkpoint applied to a running VM resumes it at once, before
+         time sync can be turned off. Then restores -FromCheckpoint and turns time sync off while the VM
+         is saved;
+      3. starts it, which resumes it at the instant of -FromCheckpoint, and reads its clock three times,
+         10 s apart: the offset from the host must hold to 2 s and time sync must still be off. Stops when
+         OUTLOOK.EXE runs in it: every run stages its commit into the restored guest, staging refuses while
+         Outlook runs, and a run may not restart the guest to close it;
+      4. takes -NewCheckpoint, a standard checkpoint of the running guest, and reads the clock right before
+         and right after it. The frozen instant is the middle of the two;
+      5. proves it: restores -NewCheckpoint, checks that time sync is off in it, starts it, and reads the
+         clock again, which must be within 10 s of the frozen instant. Then restores it once more and
+         leaves the VM saved on it, its next start at the frozen instant;
+      6. prints the frozenClocks record for testbed.json, with the instant as text and as a Unix second
+         count. Scripts read the count: ConvertFrom-Json turns an ISO-8601 string into a DateTime and
+         loses its zone.
+    It takes no lease, because the lease belongs to the work around it, and warns when there is none. It
+    never starts or quits Outlook, never touches a mail item, and never restarts or cold-boots the guest.
+      Exit codes: 0 made and proven. 1 a check failed part-way, and the message says how the VM was left.
       4 refused before anything changed.
 
 .PARAMETER VMName
-    MANDATORY. OutlookAI-Indexed or OutlookAI-Unindexed, or a machine built under a new name for practice, which
-    is in no pool (Testbed/README.md section 1) - no default picks a guest (section 4a).
+    Mandatory: OutlookAI-Indexed or OutlookAI-Unindexed, or a machine built under a new name for practice,
+    which is in no pool (Testbed/README.md section 1). -Verify also takes a clone of either guest.
 
 .PARAMETER Verify
     The default. Read-only.
@@ -99,32 +89,30 @@
     With -FromCheckpoint and -NewCheckpoint: make the frozen checkpoint.
 
 .PARAMETER FromCheckpoint
-    The running checkpoint whose instant becomes the frozen one - it should be taken just after the
-    guest's data anchor (the hub rebuild).
+    The running checkpoint whose instant becomes the frozen one.
 
 .PARAMETER NewCheckpoint
     The name of the frozen checkpoint. Must not exist yet.
 
 .PARAMETER ToleranceSeconds
-    How far BEFORE the frozen instant -Verify accepts the guest's clock. A restore comes up 1.7-1.8 s
-    before the instant a checkpoint was taken (runbook section 4.1f). Default 120.
+    How far before the frozen instant -Verify accepts the guest's clock. A restored guest comes up some 2 s
+    before the instant its checkpoint was taken. Default: 120.
 
 .PARAMETER RepoRoot
-    The repository root for the credential loader (Get-GuestCredential.ps1). testbed.json is always
-    read from the repository this script is in.
+    The repository root the guest's credential is read from. Defaults to two levels above this script.
+    testbed.json is always read from the repository this script is in.
 
 .PARAMETER LogPath
-    Optional transcript file on the host.
+    Also write the log to this file on the host.
 
 .PARAMETER SelfTest
-    Pure: the record reader, the verdict table, the refusals and this file's own syntax tree, against
-    synthetic inputs and the committed testbed.json. No Hyper-V, no guest. Runs on the build VM with
-    every other -SelfTest.
+    Check the record reader, the verdicts, the refusals and this file's own syntax tree against made-up
+    inputs and the committed testbed.json. No Hyper-V, no guest. Runs on the build VM with every other
+    -SelfTest.
 
 .EXAMPLE
     pwsh -File Testbed/host/Set-GuestClockFrozen.ps1 -VMName OutlookAI-Indexed -Verify
     pwsh -File Testbed/host/Set-GuestClockFrozen.ps1 -VMName OutlookAI-Unindexed -FromCheckpoint CP-13B-LIVE-GREEN -NewCheckpoint CP-14B-FROZEN-CLOCK
-    pwsh -File Testbed/host/Set-GuestClockFrozen.ps1 -SelfTest
 #>
 [CmdletBinding()]
 param(
@@ -142,13 +130,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Resolved here rather than as a parameter default: Windows PowerShell 5.1 run with -File leaves
-# $PSScriptRoot empty while it evaluates parameter defaults (Tools/Checks/check-powershell-51.ps1, rule 1).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File, and the script would throw before it starts.
 $OwnRepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $RepoRoot) { $RepoRoot = $OwnRepoRoot }
 
 # Hyper-V's Time Synchronization integration service, by its component id: the display name is
-# localised, the id is not. Read off this host 2026-10-03 (Get-VMIntegrationService ... | Select Id).
+# localised, the id is not.
 $script:TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 
 # The two test guests this script freezes, and the two machines it refuses with the reason.
@@ -158,18 +146,17 @@ $script:NeverFrozen = @{
     'OutlookAI-Exchange' = 'the Exchange VM is never frozen: Microsoft 365 sign-in needs real time'
 }
 
-# Say and Get-VmHeartbeatStatus are among the helpers the scripts share, dot-sourced from
-# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why. Say appends to
-# $LogPath when there is one.
+# The helpers the scripts share: Say, which also writes to $LogPath when there is one,
+# Get-VmHeartbeatStatus and the self-test's assertions.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # ---------------------------------------------------------------------------------------------
-# Pure parts - -SelfTest pins them
+# Decisions. Pure; -SelfTest checks them.
 # ---------------------------------------------------------------------------------------------
 
-# The pools (2026-11-17): an Outlook guest's CLONE - its copy at its frozen checkpoint, under that
-# checkpoint's name (New-TestbedClone.ps1) - is frozen at its source's instant and verified against
-# its source's record; it is never frozen on its own, which would part it from that record.
+# The pools: a clone of an Outlook guest is its copy at its frozen checkpoint, under that checkpoint's
+# name (New-TestbedClone.ps1). It is verified against its source's record and never frozen on its own,
+# which would part it from that record.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 # The frozenClocks record a VM is verified against: its own, or for a clone its source's.
@@ -179,13 +166,13 @@ function Get-FrozenRecordName([string] $Name) {
     return $Name
 }
 
-# Why a VM may not be frozen, or $null when it may. -Making: whether a frozen checkpoint is to be
-# MADE on it, which a clone never is.
+# Why a VM may not be frozen, or $null when it may. -Making: a frozen checkpoint is to be made on it, which
+# a clone never allows.
 function Get-NeverFrozenReason([string] $Name, [switch] $Making) {
     if ($script:NeverFrozen.ContainsKey($Name)) { return $script:NeverFrozen[$Name] }
     $record = Get-FrozenRecordName $Name
-    # A machine in no pool is one built under a new name, to practise the build (README section 1): it may be frozen,
-    # and has a record to verify against once its own checkout's testbed.json gives it one.
+    # A machine in no pool is one built under a new name, to practise the build (Testbed/README.md section 1). It may
+    # be frozen, and has a record to verify against once its own checkout's testbed.json gives it one.
     if ($script:OutlookGuests -notcontains $record -and (Get-TestbedPoolOf $Name)) { return "'$Name' is not one of the two Outlook test guests ($($script:OutlookGuests -join ', ')) or a clone of one (TestbedPool.ps1)" }
     if ($Making -and $record -ne $Name) { return "'$Name' is a clone of ${record}: it is frozen at its source's instant and verified against its source's record, and a frozen checkpoint of its own would part it from that record. Make the new frozen checkpoint on $record, record it, and clone it again (Testbed/host/New-TestbedClone.ps1)" }
     return $null
@@ -208,10 +195,10 @@ function Format-Span([TimeSpan] $Span) {
     return ('{0}{1:N1} s' -f $sign, $d.TotalSeconds)
 }
 
-# A guest's frozenClocks record out of a parsed testbed.json, as the fields the checks need - or a
-# throw naming what is missing. The instant is read from frozenUnix only: a number survives
-# ConvertFrom-Json in both shells, an ISO-8601 string does not (Testbed/README.md section 5b).
-# -Checkpoint names another frozen checkpoint of the same guest, listed in its record's otherCheckpoints.
+# A guest's frozenClocks record out of a parsed testbed.json, as the fields the checks need, or a throw
+# that names what is missing. The instant is read from frozenUnix only: a number survives ConvertFrom-Json
+# in both shells, an ISO-8601 string does not. -Checkpoint names another frozen checkpoint of the same
+# guest, listed in its record's otherCheckpoints.
 function Get-FrozenClockRecord($Testbed, [string] $Name, [string] $Checkpoint = '') {
     $section = $null
     if ($Testbed.PSObject.Properties.Name -contains 'frozenClocks') { $section = $Testbed.frozenClocks }
@@ -246,7 +233,7 @@ function Get-FrozenClockRecord($Testbed, [string] $Name, [string] $Checkpoint = 
     }
 }
 
-# The guard's verdict. Pure: what the host read in, a verdict and its reasons out.
+# The guard's verdict, from what the host read: a verdict and its reasons. Pure.
 function Get-FrozenClockVerdict {
     param(
         [Parameter(Mandatory = $true)] $Record,
@@ -293,7 +280,7 @@ function Get-TimeSyncService([string] $Name) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Self-test
+# The self-test.
 # ---------------------------------------------------------------------------------------------
 function Invoke-SelfTest {
     Start-SelfTest
@@ -420,7 +407,7 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 
 # ---------------------------------------------------------------------------------------------
-# Arguments
+# Arguments.
 # ---------------------------------------------------------------------------------------------
 if (-not $VMName) { Say 'REFUSING: -VMName is mandatory (Testbed/README.md section 4a): name the guest you mean.'; exit 4 }
 if ($VMName -notmatch '^[A-Za-z0-9._-]{1,64}$') { Say "REFUSING: VM name '$VMName' is not a plain name."; exit 4 }
@@ -434,7 +421,7 @@ if ($making -and $Checkpoint) { Say 'REFUSING: -Checkpoint names what -Verify ch
 if ($making -and ($NewCheckpoint -notmatch '^[A-Za-z0-9._-]{1,80}$')) { Say "REFUSING: '$NewCheckpoint' is not a plain checkpoint name."; exit 4 }
 
 # ---------------------------------------------------------------------------------------------
-# Plumbing
+# Plumbing.
 # ---------------------------------------------------------------------------------------------
 function Get-VmState { return [string](Get-VM -Name $VMName -ErrorAction Stop).State }
 
@@ -473,13 +460,13 @@ try {
 catch { Say "WARNING: could not read the lease directory: $($_.Exception.Message)" }
 
 # ---------------------------------------------------------------------------------------------
-# -Verify: the pre-suite guard
+# -Verify: the guard before a suite.
 # ---------------------------------------------------------------------------------------------
 if (-not $making) {
     Say "== Set-GuestClockFrozen -Verify: $VMName =="
     try {
         $testbed = Get-Content -LiteralPath (Join-Path $OwnRepoRoot 'Testbed\testbed.json') -Raw | ConvertFrom-Json
-        # A clone is verified against its source's record (Get-FrozenRecordName): the same checkpoint name, the same instant.
+        # A clone is verified against its source's record: the same checkpoint name, the same instant.
         $record = Get-FrozenClockRecord $testbed (Get-FrozenRecordName $VMName) $Checkpoint
     }
     catch { Say "REFUSED: $($_.Exception.Message)"; exit 4 }
@@ -505,7 +492,7 @@ if (-not $making) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# -FromCheckpoint -NewCheckpoint: make a frozen checkpoint
+# -FromCheckpoint -NewCheckpoint: make a frozen checkpoint.
 # ---------------------------------------------------------------------------------------------
 Say "== Set-GuestClockFrozen: $VMName, '$FromCheckpoint' -> '$NewCheckpoint' ($(if ($Execute) { 'EXECUTE' } else { 'DRY RUN' })) =="
 $checkpoints = @(Get-TestbedCheckpointNames $vm[0].Id)
@@ -513,9 +500,8 @@ if ($checkpoints -notcontains $FromCheckpoint) { Say "REFUSING: '$VMName' has no
 $from = Get-VMSnapshot -VMName $VMName -Name $FromCheckpoint -ErrorAction Stop
 if (@($from).Count -ne 1) { Say "REFUSING: '$VMName' has $(@($from).Count) checkpoints named '$FromCheckpoint'."; exit 4 }
 if ($checkpoints -contains $NewCheckpoint) { Say "REFUSING: '$VMName' already has a checkpoint named '$NewCheckpoint'. This script never overwrites or deletes one."; exit 4 }
-# A checkpoint of a running VM carries its memory - and with it the clock. Hyper-V says so on the
-# checkpoint itself: its State is Saved (read on this host 2026-10-03: CP-18C-ALL-KINDS, Standard,
-# Saved); a checkpoint of a VM that was off reads Off.
+# A checkpoint of a running VM carries its memory and with it the clock. Hyper-V says so on the checkpoint
+# itself: its State is Saved, and that of a VM that was off is Off.
 if ([string]$from.State -ne 'Saved') { Say "REFUSING: '$FromCheckpoint' holds no running guest (its state is $($from.State), not Saved). Only a running checkpoint carries a clock; a cold boot comes up at the host's time."; exit 4 }
 Say "  from       '$FromCheckpoint', taken $($from.CreationTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) - the instant its guest resumes at"
 if (-not $Execute) {
@@ -563,16 +549,16 @@ try {
     if ($drift -gt 2) { throw "the guest's offset from the host moved $drift s in 20 s - something is setting its clock" }
     if ((Get-TimeSyncService $VMName).Enabled) { throw 'time synchronisation reads ON again after the start' }
     Say "  zone $($c3.Zone), UTC offset $($c3.OffsetMinutes) min"
-    # Every run stages the commit's server, tools and suite into the restored guest, that swap refuses
-    # while Outlook runs, and a run may not restart the guest to close it: so no running Outlook in a
-    # frozen checkpoint. Close it in the base first (Restart-Guest.ps1 -Execute), then checkpoint that.
+    # Every run stages the commit's server, tools and suite into the restored guest. That refuses while
+    # Outlook runs, and a run may not restart the guest to close it. So no running Outlook in a frozen
+    # checkpoint: close it in the base first (Restart-Guest.ps1 -Execute), then checkpoint that.
     $session = Open-TestbedSession -VMName $VMName -Credential $script:Cred -Say { param($line) Say "  $line" }
     try { $outlooks = Invoke-Command -Session $session -ErrorAction Stop -ScriptBlock { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count } }
     finally { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
     if ([int]$outlooks -gt 0) { throw "OUTLOOK.EXE runs in '$FromCheckpoint'. Every run stages into the restored guest, staging refuses while Outlook runs, and a run may not restart the guest - freeze a checkpoint taken with Outlook closed" }
     Say '  OUTLOOK.EXE not running - a run can stage into it'
 
-    # 3. The frozen checkpoint, bracketed by two clock readings.
+    # 3. The frozen checkpoint, between two readings of the clock.
     Say "== taking '$NewCheckpoint' =="
     $before = Read-GuestClock
     Checkpoint-VM -Name $VMName -SnapshotName $NewCheckpoint
@@ -581,12 +567,12 @@ try {
     $frozen = [DateTime]::new($frozen.Ticks - ($frozen.Ticks % [TimeSpan]::TicksPerSecond), [DateTimeKind]::Utc)
     Say "  the guest read $(Format-Utc $before.GuestUtc) before it and $(Format-Utc $after.GuestUtc) after it: frozen at $(Format-Utc $frozen)"
     if (-not (Get-VMSnapshot -VMName $VMName -Name $NewCheckpoint -ErrorAction SilentlyContinue)) {
-        # Checkpoint-VM has returned before the checkpoint listed, once (New-TestbedVm.ps1) - wait for it.
+        # Checkpoint-VM can return before the checkpoint is listed.
         Start-Sleep -Seconds 10
         if (-not (Get-VMSnapshot -VMName $VMName -Name $NewCheckpoint -ErrorAction SilentlyContinue)) { throw "Checkpoint-VM returned and no checkpoint '$NewCheckpoint' is listed" }
     }
 
-    # 4. Proved: restored, still off, the same instant.
+    # 4. Proven: restored, still off, the same instant.
     Say "== proving it: restore '$NewCheckpoint', start, read the clock =="
     Save-VM -Name $VMName
     if (-not (Wait-VmState 'Saved' 300)) { throw "the VM did not reach Saved (it is $(Get-VmState))" }
@@ -600,7 +586,7 @@ try {
     Say "  the guest came back at $(Format-Utc $p.GuestUtc) UTC - $(Format-Span $off) from the frozen instant; time sync off"
     if ([Math]::Abs($off.TotalSeconds) -gt 10) { throw "the restored guest is $(Format-Span $off) from the frozen instant, not within 10 s" }
 
-    # 5. Rested: saved on the frozen checkpoint, its next start at the frozen instant.
+    # 5. Left saved on the frozen checkpoint, so that its next start is at the frozen instant.
     Save-VM -Name $VMName
     if (-not (Wait-VmState 'Saved' 300)) { throw "the VM did not reach Saved (it is $(Get-VmState))" }
     Restore-VMSnapshot -VMName $VMName -Name $NewCheckpoint -Confirm:$false

@@ -8,60 +8,48 @@
     three cannot disagree.
 
 .DESCRIPTION
-    WHY (2026-12-26). On 2026-12-25 C: had 15 GB free, and 110 GB of what filled it was what the runs of
-    Invoke-TestsOnBuildVm.ps1 and Invoke-LiveTierOnGuest.ps1 had left in each checkout's
-    .work\build-vm-runs and .work\guest-live-runs: archives of the commit, package feeds, published
-    payloads, add-in builds, build trees and crash dumps. Taken away by hand that night. The PC does not
-    do it: its 31 days without a touch are counted for a whole folder of .work, and both of these are
-    written to by every run.
+    The runs of Invoke-TestsOnBuildVm.ps1 and Invoke-LiveTierOnGuest.ps1 leave archives of the commit,
+    package feeds, published payloads, add-in builds and build trees in .work\build-vm-runs and
+    .work\guest-live-runs: some 1.1 GB for a live run, which fills the disk within weeks. The PC's own
+    clean-up does not take them: it goes by the last write in a folder of .work, and every run writes to
+    these two.
 
-    A RUN THAT PASSED keeps what it found and loses its copies ($RunCopyPaths and $RunTreePaths), once its
-    verdict stands: every log, result, TRX file, summary, screenshot and crash dump stays.
+    A run that passed loses its copies ($RunCopyPaths and $RunTreePaths) as soon as its verdict stands.
+    Every log, result, TRX file, summary, screenshot and crash dump stays.
 
-    A RUN THAT DID NOT PASS, OR WAS NEVER TESTED, keeps everything, because somebody will look at it. Every
-    run, before it starts, takes away the copies of every earlier run that ended $FailedRunKeepMinutes minutes
-    ago or more, in EVERY CHECKOUT OF THE REPOSITORY (decided 2026-12-28), and with them what a passed run
-    could not delete.
+    A run that did not pass, or was never tested, keeps everything, because somebody will look at it. Every
+    run, before it starts, takes away the copies of every earlier run, passed or not, that ended
+    $FailedRunKeepMinutes minutes ago or more.
 
-    WHY AN HOUR AND NOT 31 DAYS. The PC keeps .work for 31 days without a touch, and that is far too long
-    here: a live run's copies are 1.1 GB, and 190 live runs of 2026-10-03 to 2026-12-21 did not pass.
-    Measured over the 352 runs of both kinds that did not pass in those weeks: half had another run of
-    their checkout after them within 6 minutes, and 95 in 100 within 51 - by then whoever looked at the
-    failure had gone on. What goes is made again from the commit in about two minutes.
+    An hour is enough: after 95 in 100 of the runs that did not pass, another run of the same checkout
+    started within 51 minutes, so whoever looked at the failure had gone on. What goes is made again from
+    the commit in about two minutes.
 
-    WHY EVERY CHECKOUT AND NOT THE RUN'S OWN. A checkout lives hours, so the last failures of each outlive
-    its last run. Computed over those weeks at 1.1 GB a live run: clearing the run's own checkout after an
-    hour would have peaked at 38 GB and left 36 GB for good; clearing every checkout, 23 GB and 1 GB - and
-    48 and 18 GB at three hours. The checkouts are those git worktree list names.
+    It does so in every checkout that git worktree list names, not only in the run's own. A checkout is used
+    for hours, so its last runs would otherwise stay for good.
 
-    A RUN THAT STILL GOES is never touched. Every run holds its run.lock open, unshared, from the moment
-    it has its folder until it ends; Windows closes it with the process, however that ends. So a lock that
-    opens is a run that ended, also one that was stopped and wrote no summary - 54 such live runs held
-    43 GB. WHOEVER CLEARS AN EARLIER RUN HOLDS ITS run.lock MEANWHILE, so that two runs that start together
-    never clear the same one: the second passes over it. Until 2026-12-28 both did, and each reported some 250
-    files the other was deleting as left, "access denied". A run without a lock is of a runner from before
-    2026-12-26: its summary, written last, says it ended, and without one it counts as ended only when no
-    PowerShell on this host is as old as its folder. Else it is left and counted.
+    A run that still goes is never touched. Every run holds its run.lock open, unshared, from the moment it
+    has its folder until it ends, and Windows closes it with the process, however that ends. So a lock that
+    opens belongs to a run that ended, also one that was stopped and wrote no summary. Whoever clears an
+    earlier run holds its run.lock meanwhile, so that two runs that start together never clear the same one.
+    A run without a lock has ended when it has a summary, which is written last, or when no PowerShell on
+    this host is as old as its folder. Else it is left and counted.
 
-    NOTHING OUTSIDE THE RUN'S FOLDER. Only the paths named here go, each under a run's own folder. A link
-    or a junction is removed as a link, never followed. Paths are given to Windows in their \\?\ form, which
-    has no 260-character limit: git refused 21 of the 39 build trees on 2026-12-26 for that limit. A file
-    in use is left, reported in the summary, and changes no verdict.
+    Nothing outside the run's folder goes, and inside it only the paths named here. A link or a junction is
+    removed as a link, never followed. Paths go to Windows in their \\?\ form, which has no limit of 260
+    characters; git refuses build trees for that limit. A file in use is left, named in the summary, and
+    changes no verdict.
 
-    A BUILD TREE IS A REGISTERED GIT WORKTREE, and somebody may have worked in it. One that holds a change
-    no commit has, a file git ignores outside the builds' own bin and obj, or a repository of its own, and
-    one somebody locked, is left and reported. A commit that no branch, tag or remote branch holds is first
-    saved in the run's folder, as commit.bundle: a branch that was rebased since
-    the run has no other trace of it. Then the files go, and git worktree remove takes its registration -
-    its own and no other, so never git worktree prune, which drops that of any worktree it cannot find.
-
-    ONE catch CLAUSE FOR BOTH "NOT FOUND" EXCEPTIONS. Two of them beside a general one sent a file in use to
-    the wrong one under Windows PowerShell 5.1, once the function had run some 46 times, and it was left
-    without a word (2026-12-28; Tools/Checks/check-powershell-51.ps1, check 5, refuses the shape).
+    A build tree is a registered git worktree, and somebody may have worked in it. It is left and named when
+    it holds a change no commit has, a file git ignores outside the builds' own bin and obj, or a repository
+    of its own, and when somebody locked it. A commit that no branch, tag or remote branch holds is first
+    saved in the run's folder, as commit.bundle or released-commit.bundle: a branch that was rebased since
+    has no other trace of it. Then the files go, and git worktree remove takes that one registration. Never
+    git worktree prune, which drops every worktree it cannot find.
 #>
 
-# A run's copies, relative to its folder: what the two runners, Publish-LiveTierPayload.ps1,
-# Publish-GuestPayload.ps1 and Publish-AddInPayload.ps1 make from the commit. The logs beside them stay.
+# A run's copies, relative to its folder: what the two runners and the three Publish-*.ps1 scripts beside
+# this one make from the commit. The logs beside them stay.
 $RunCopyPaths = @(
     'Source.zip',
     'feed\Source.zip', 'feed\NuGet.zip', 'feed\added.zip', 'feed\source', 'feed\package-cache', 'feed\nuget-offline', 'feed\feed-check',
@@ -71,7 +59,7 @@ $RunCopyPaths = @(
 )
 # Its build trees, each a registered git worktree, and the bundle a commit of it is saved in.
 $RunTreePaths = [ordered]@{ 'tree' = 'commit.bundle' }
-# Where a checkout's runs are, and what a run's folder is called (New-RunId, New-RunDirectory).
+# Where a checkout's runs are, and what a run's folder is called.
 $RunRoots = @('.work\build-vm-runs', '.work\guest-live-runs')
 $RunFolderPattern = '^\d{8}-\d{6}-[A-Za-z0-9._-]+$'
 $RunLockName = 'run.lock'
@@ -93,9 +81,10 @@ function New-RunCopyTally([bool] $Execute = $true) {
     return [pscustomobject]@{ Execute = $Execute; Bytes = [long]0; Files = 0; Left = (New-Object System.Collections.Generic.List[string]) }
 }
 
-# Removes one path, a folder with everything in it. A link goes as a link and is never followed. What cannot
-# be removed is left and noted, and the rest goes on. A path that is gone already is no failure: two runs may
-# start as one of them ends its clearing of the same old run.
+# Removes one path, a folder with everything in it. A link goes as a link and is never followed. What cannot be
+# removed is left and noted, and the rest goes on. A path that is gone already is no failure. Both "not found"
+# exceptions are in one catch: two catches beside a general one can send a file in use to the wrong one under
+# Windows PowerShell 5.1, and it is then left without a word (Tools/Checks/check-powershell-51.ps1 refuses that).
 function Remove-RunPath {
     param([string] $Path, [object] $Tally)
     $long = Get-LongPath $Path
@@ -108,7 +97,7 @@ function Remove-RunPath {
         if ($isFolder -and -not $isLink) {
             $before = $Tally.Left.Count
             foreach ($entry in (New-Object System.IO.DirectoryInfo $long).GetFileSystemInfos()) { Remove-RunPath -Path ($long + '\' + $entry.Name) -Tally $Tally }
-            # A folder that something was left in stays, and what was left is the news.
+            # A folder that something was left in stays, and only what was left in it is noted.
             if ($Tally.Execute -and $Tally.Left.Count -eq $before) { [System.IO.Directory]::Delete($long, $false) }
             return
         }
@@ -125,15 +114,15 @@ function Remove-RunPath {
     catch { $Tally.Left.Add("$($long.Substring(4)) - $($_.Exception.Message)") }
 }
 
-# git, for the build trees: its exit code and its output. The self-test hands Remove-RunTree another, since
-# the build VM has no git.
+# git, for the build trees: its exit code and its output. The self-test gives Remove-RunTree another one,
+# because the build VM has no git.
 $RunCopyGit = {
     param([string[]] $GitArguments)
     $text = (@(Invoke-NativeCommand { & git -c core.longpaths=true @GitArguments 2>&1 }) | Out-String).Trim()
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text }
 }
 
-# Removes a run's build tree. One git still knows goes only when it holds no work: see the banner.
+# Removes a run's build tree. One that git still knows goes only when it holds no work: see the help.
 function Remove-RunTree {
     param([string] $Repo, [string] $Tree, [string] $Bundle, [object] $Tally, [scriptblock] $Git = $RunCopyGit)
     if (-not [System.IO.Directory]::Exists((Get-LongPath $Tree))) { return }
@@ -153,8 +142,8 @@ function Remove-RunTree {
     if ([System.IO.File]::Exists($lock) -and [System.IO.File]::ReadAllText($lock).Trim() -ne 'initializing') { $Tally.Left.Add("$Tree - somebody locked it (git worktree lock)"); return }
     $status = & $Git @('--no-optional-locks', '-C', $Tree, 'status', '--porcelain', '--ignored=matching')
     if ($status.ExitCode -ne 0) { $Tally.Left.Add("$Tree - git cannot say whether it holds work: $($status.Text)"); return }
-    # Only the lines that name a change, not git's warnings beside them; a file that is only missing is no
-    # work - a removal that was stopped half-way leaves those - and nor is what a build made.
+    # Only the lines that name a change, not git's warnings beside them. A file that is only missing is no work: a
+    # removal that was stopped half-way leaves those. Nor is what a build made.
     $work = @(([string]$status.Text) -split "`r?`n" | Where-Object { $_ -cmatch '^([ MTADRCU?]{1,2}|!!) \S' -and $_ -cnotmatch '^\s?D\s' -and $_ -notmatch '^!! (.*[/"])?(bin|obj)/' })
     if ($work.Count -gt 0) { $Tally.Left.Add("$Tree - it holds $($work.Count) thing(s) no commit has and no build made: $(@($work | Select-Object -First 3) -join ', ')"); return }
     $holder = & $Git @('-C', $Tree, 'for-each-ref', '--contains', 'HEAD', '--count=1', '--format=%(refname)', 'refs/heads', 'refs/tags', 'refs/remotes')
@@ -164,12 +153,12 @@ function Remove-RunTree {
         $saved = & $Git @('-C', $Tree, 'bundle', 'create', $Bundle, 'HEAD', '--not', '--branches', '--tags', '--remotes')
         if ($saved.ExitCode -ne 0) { $Tally.Left.Add("$Tree - no branch holds its commit, and git could not save it: $($saved.Text)"); return }
     }
-    # The files here, whatever their path length and never through a link; then git, for the registration.
+    # The files first, whatever their path length and never through a link; then git, for the registration.
     foreach ($entry in (New-Object System.IO.DirectoryInfo (Get-LongPath $Tree)).GetFileSystemInfos()) {
         if ($entry.Name -ne '.git') { Remove-RunPath -Path (Join-Path $Tree $entry.Name) -Tally $Tally }
     }
     [void](& $Git $unregister)
-    # What git left - a file in use keeps its folder - is no tree any more: without .git the next run takes the rest.
+    # Where git left something - a file in use keeps its folder - .git goes, so that the next run takes the rest.
     if ([System.IO.Directory]::Exists((Get-LongPath $Tree))) {
         Remove-RunPath -Path $marker -Tally $Tally
         if ([System.IO.Directory]::GetFileSystemEntries((Get-LongPath $Tree)).Length -eq 0) {
@@ -247,8 +236,8 @@ function Get-RunLastWriteUtc([string] $RunDir) {
     return $newest
 }
 
-# Clears the copies of the earlier runs under -RunsRoot, passed or not, once each ended -KeepMinutes ago or
-# more. -Except is the calling run's own folder. Going counts what somebody holds: a run that goes, or one whose
+# Clears the copies of the earlier runs under -RunsRoot, passed or not, that ended -KeepMinutes ago or more.
+# -Except is the calling run's own folder. Going counts what somebody holds: a run that goes, or one whose
 # copies another run is clearing. Never throws.
 function Clear-EarlierRunCopies {
     param([string] $Repo, [string[]] $RunsRoot, [string] $Except = '', [int] $KeepMinutes = $FailedRunKeepMinutes, [bool] $Execute = $true, [DateTime] $NowUtc = [DateTime]::UtcNow, [scriptblock] $Git = $RunCopyGit)

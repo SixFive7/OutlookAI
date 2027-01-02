@@ -2,95 +2,53 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    RUN 2026-09-17, FIRST TIME, AND IT WORKED. 21 SECONDS, EXIT 0.
-    ============================================================================================
-
-    What it produced, on the maintainer's workstation against HEAD: 5 projects restored,
-    **54 packages / 75.7 MB** - exactly the figure predicted by reading the existing
-    project.assets.json files without running a restore - `Source.zip` 2.6 MB, `NuGet.zip`
-    74.5 MB, and the feed check passing on all five projects with every other source cleared.
-
-    That last step is the one that earns its keep: it proves the offline feed is self-sufficient
-    HERE, in seconds, rather than after a ~283 MB copy into a guest. The payload was then copied
-    into OutlookAI-Indexed and `guest/Install-DotnetSdk.ps1` reached VERDICT: TEST-READY on it -
-    2,698 tests discovered, 17 executed, 0 failed, entirely offline.
-
-    THE THING IT CANNOT STAGE, and it says so at the end of every run: the gitignored per-guest
-    `live-test-settings.json`. It names real stores, so it is per-machine and never committed.
-    Without it the live tier has no write allowlist, and that is a REFUSAL rather than a pass.
-
 .SYNOPSIS
-    Stages, on the HOST, the three things a guest needs before `dotnet test` can run: the SDK
-    installer's identity, the source of the suite, and every NuGet package it uses, as an
-    offline folder feed.
+    Stages on the host what a guest needs before `dotnet test` can run there: the suite's source, and
+    every NuGet package it uses as an offline folder feed. Also checks the staged .NET SDK installer.
 
 .DESCRIPTION
-    THE GUEST HAS NO NETWORK, AND THAT IS ON PURPOSE. Testbed/MEDIA.md's whole model is that
-    anything a guest needs is staged on the host beforehand and copied in - that is how Windows
-    and Office get there, and Testbed/guest/Install-MailSink.ps1 says the same of the mail sink.
-    A restore that reaches nuget.org from a guest is a restore that fails, so the packages are
-    media like everything else.
+    A test guest has no network, so a restore there that reaches for nuget.org fails. What it needs is
+    made here and copied in:
 
-    THREE ARTEFACTS, and the second and third are the ones people forget:
+      Source.zip   -> C:\OutlookAI-Q5\src              the repository at a commit. The guest builds the
+                                                       suite itself.
+      NuGet.zip    -> C:\OutlookAI-Q5\nuget-offline    every .nupkg the suite's restore names, as a
+                                                       folder feed.
+      the SDK      -> C:\OutlookAI-Q5\media\           not made here. Testbed/host/Get-TestbedMedia.ps1
+                                                       fetches the installer; this script holds it to
+                                                       the hash in Testbed/media/media.json and prints
+                                                       that hash, which Testbed/guest/Install-DotnetSdk.ps1
+                                                       asks for.
 
-      Source.zip   -> C:\OutlookAI-Q5\src              the repository at a named commit. The
-                                                       suite is BUILT on the guest; there is no
-                                                       prebuilt test assembly anywhere.
-      NuGet.zip    -> C:\OutlookAI-Q5\nuget-offline    every .nupkg the suite's restore graph
-                                                       names, as a folder feed.
-      the SDK      -> C:\OutlookAI-Q5\media\           NOT copied or produced here. This script
-                                                       only PROVES which file you staged, by
-                                                       printing its hash. See below.
+    The source is a `git archive` of a commit, so that the payload can be made again; uncommitted changes
+    are not in it. It also leaves out bin/ and obj/: an obj/ with the host's package paths makes a guest's
+    build fail in a way that looks like a fault of the SDK.
 
-    WHY THE SDK INSTALLER IS NOT AN OUTPUT OF THIS SCRIPT. It is an install file like Windows and
-    Office: Testbed/host/Get-TestbedMedia.ps1 fetches it, once. This one answers "is the file that is
-    there the one the testbed is built with": it holds it to the hash in Testbed/media/media.json and
-    prints that hash in the form Testbed/guest/Install-DotnetSdk.ps1 wants it.
+    The restore runs on that archive and not on the checkout. `dotnet restore --packages <folder>` points
+    every project's obj/project.assets.json at that folder, which would break the next build of a checkout
+    until it is restored again.
 
-    WHY THE SOURCE COMES FROM `git archive` AND NOT THE WORKING TREE. A payload built from
-    uncommitted edits is a payload nobody can reproduce, and every measurement taken with it is a
-    statement about a tree that exists on one machine. `git archive` also excludes bin/ and obj/
-    for free, which matters: a stale obj/ carrying the host's absolute package paths is exactly
-    the kind of thing that makes a guest build fail in a way that reads as an SDK fault.
+    The last step restores the suite once more, with a NuGet.config that clears every source and every
+    fallback folder and names only the feed. A package that came from a folder of this PC and never landed
+    in the feed is then named here, before some 300 MB are copied into a guest.
 
-    AND WHY THE RESTORE RUNS AGAINST THE ARCHIVE RATHER THAN THE CHECKOUT. A `dotnet restore
-    --packages <elsewhere>` rewrites every project's obj/project.assets.json to point at that
-    elsewhere. Run against the maintainer's checkout, that silently breaks their next build until
-    they restore again. Run against the expanded archive, it touches nothing anyone is using -
-    and it proves the archived source restores, which is the thing the guest is about to do.
+    Source.zip does not hold McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json.
+    It names one guest's stores, so git ignores it and every guest needs its own, which
+    Testbed/host/New-LiveTestSettings.ps1 makes. Without it the live tests refuse to run.
 
-    THE FEED IS VERIFIED OFFLINE BEFORE IT SHIPS. Collecting nupkgs and hoping is how you find
-    out on the guest, 250 MB of copy-in later, that one transitive package was resolved from a
-    machine-wide fallback folder and never landed in the feed. So the last step restores the
-    suite AGAIN, through a generated NuGet.config that clears every source and every fallback
-    folder and names only the feed. If that succeeds, the feed is self-sufficient; if it fails,
-    it names the missing package while the fix still costs a minute.
-
-    WHAT IS DELIBERATELY NOT IN Source.zip, AND IT IS NOT AN OVERSIGHT.
-    McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json is gitignored, so
-    `git archive` cannot carry it and must not: it names real stores and this repository is
-    public. Each guest needs its OWN, describing that guest's mailbox.
-    Testbed/live-test-settings.example.json is the committed shape. A tier run without it is a
-    tier run with no idea which store it may write to, which is the state the StoreWriteAllowlist
-    exists to refuse.
-
-    THIS SCRIPT TAKES NO -VMName, AND THAT IS CORRECT - the same rule
-    Testbed/host/Publish-GuestPayload.ps1 states. It only builds on the host; naming a guest
-    happens in the next command, Testbed/host/Copy-ToGuest.ps1, where -VMName is mandatory
-    because several machines coexist and a default that silently picks one is the shape of
-    mistake this testbed keeps making.
+    It only builds on the host and takes no -VMName. The next command, Testbed/host/Copy-ToGuest.ps1,
+    names the guest. It needs the .NET SDK and the internet.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script.
 
 .PARAMETER OutDir
-    Where the artefacts land. Default: .work/testbed-livetier-payload under the repository root,
-    which is gitignored.
+    Where the files land. Default: .work/testbed-livetier-payload under the repository root, which git
+    ignores.
 
 .PARAMETER SdkInstallerPath
-    The staged .NET SDK installer to identify. Not copied, not produced, never downloaded.
-    Default: the file Testbed/media/media.json names, in .work\media.
+    The staged .NET SDK installer to check. Never copied or downloaded. Default: the file
+    Testbed/media/media.json names, in .work\media.
 
 .PARAMETER ExpectedSha512
     The SHA-512 the staged installer must have, or the script stops. Default: the one
@@ -100,15 +58,13 @@
     The commit to archive. HEAD by default.
 
 .PARAMETER SkipSource
-    Leave Source.zip alone and reuse what a previous run staged.
+    Leave Source.zip alone and reuse what an earlier run staged.
 
 .PARAMETER SkipPackages
-    Leave NuGet.zip alone. Useful when only the source changed - but note the two can drift: a
-    new PackageReference needs a new feed.
+    Leave NuGet.zip alone, for when only the source changed. A new PackageReference needs a new feed.
 
 .PARAMETER SkipFeedVerify
-    Skip the offline re-restore. Only do this if it is failing for a reason you have already
-    understood; it is the check that stops a broken feed reaching a guest.
+    Skip the offline restore at the end. A package missing from the feed then shows up only on the guest.
 
 .EXAMPLE
     pwsh -File Testbed/host/Publish-LiveTierPayload.ps1
@@ -125,9 +81,8 @@ param(
     [switch] $SkipPackages,
     [switch] $SkipFeedVerify
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File, and the script would throw before it starts.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
@@ -135,23 +90,23 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
 
-# Get-FileHash, on the staged SDK installer, is 5.1's Utility module's; Windows PowerShell 5.1
-# started from PowerShell 7 loads 7's copy of that module instead, which lacks it.
+# For Get-FileHash, on the staged SDK installer: Windows PowerShell 5.1 started from PowerShell 7 loads
+# 7's copy of the Utility module, which lacks it.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
 # The list of install files, for the SDK's name and hash.
 . (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
 
 if (-not $OutDir) { $OutDir = Join-Path $RepoRoot '.work\testbed-livetier-payload' }
-# Made absolute: the feed check's NuGet.config names the feed by this path, and NuGet reads a
-# relative source against the config file's own folder - so a relative -OutDir failed every
-# project's check with "the local source doesn't exist" (measured 2026-11-18).
+# Made absolute: the feed check's NuGet.config names the feed by this path, and NuGet reads a relative
+# source against the config file's own folder, so every project's check would fail with "the local source
+# doesn't exist".
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 $sdkItem = Get-TestbedMediaItem 'dotnet-sdk'
 if (-not $SdkInstallerPath) { $SdkInstallerPath = Join-Path $RepoRoot ".work\media\$($sdkItem.file)" }
 if (-not $ExpectedSha512) { $ExpectedSha512 = $sdkItem.sha512 }
 
-# Where each artefact goes on the guest. Repeated in the instructions this script prints, and
-# kept here so there is one place to change it.
+# Where each file goes on the guest, for the instructions this script prints.
+# Tools/Checks/check-testbed-references.ps1 holds New-LiveTestSettings.ps1 to the same $GuestSourceRoot.
 $GuestSourceRoot = 'C:\OutlookAI-Q5\src'
 $GuestFeedRoot   = 'C:\OutlookAI-Q5\nuget-offline'
 $GuestMediaRoot  = 'C:\OutlookAI-Q5\media'
@@ -165,20 +120,19 @@ $checkDir  = Join-Path $OutDir 'feed-check'
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-# A restore or a build that leaves idle MSBuild workers behind is a nuisance on a host and a
-# checkpoint hazard on a guest. Off everywhere, for one reason.
+# No idle MSBuild workers left behind: on this host they are in the way, and on a guest they would be in
+# the next checkpoint.
 $env:MSBUILDDISABLENODEREUSE = '1'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 function SizeMb([string] $path) { return [math]::Round((Get-Item -LiteralPath $path).Length / 1MB, 1) }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# The helpers the scripts share: Say, and Invoke-NativeCommand, through which every program is called, so
+# that Windows PowerShell 5.1 does not end the script on a program's first line on stderr.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # ---------------------------------------------------------------------------------------------
-# 1. The SDK installer. Identified, never produced.
+# 1. The SDK installer, checked and not made.
 # ---------------------------------------------------------------------------------------------
 Say '== The SDK installer =='
 if (-not (Test-Path -LiteralPath $SdkInstallerPath)) {
@@ -207,15 +161,13 @@ A mismatch means "check which version you staged", not necessarily "the file is 
 }
 
 # ---------------------------------------------------------------------------------------------
-# 2. Source.zip, from a commit rather than from the working tree.
+# 2. Source.zip, from a commit and not from the working tree.
 # ---------------------------------------------------------------------------------------------
 Say ''
 Say '== Source =='
 if (-not $SkipSource) {
     if (Test-Path -LiteralPath $sourceZip) { Remove-Item -LiteralPath $sourceZip -Force }
-    # git's own complaint is what goes into the error below, so its stderr is merged in - which
-    # under Windows PowerShell 5.1 is exactly what used to end the script first; see
-    # Invoke-NativeCommand.
+    # Its stderr is merged in, because git's own complaint goes into the error below.
     $resolved = (@(Invoke-NativeCommand { & git -C $RepoRoot rev-parse --verify $Ref 2>&1 }) | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw "git could not resolve '$Ref' in $RepoRoot - $resolved" }
 
@@ -236,9 +188,11 @@ else {
     Say "  reusing $sourceZip  ($(SizeMb $sourceZip) MB)"
 }
 
-# The restore below runs against the ARCHIVE, not the checkout - see the banner. Expanded only for a restore or for the
-# feed's check: with -SkipPackages and no feed of an earlier run beside it, neither runs. And by .NET itself:
-# Expand-Archive took 143 s for these 950 files on the full PC of 2026-12-28, under Windows PowerShell 5.1.
+# The restore below runs on the archive, not on the checkout: see the help. Expanded only for a restore or for the
+# feed's check: with -SkipPackages and no feed of an earlier run beside it, neither runs. Expanded by .NET itself:
+# under Windows PowerShell 5.1, Expand-Archive takes minutes for these 950 files on a busy PC.
+# Only the projects under McpServer/: the add-in at the repository root is a VSTO project, which `dotnet restore`
+# cannot read.
 $projects = @()
 if (Test-Path -LiteralPath $sourceDir) { Remove-Item -LiteralPath $sourceDir -Recurse -Force }
 if (-not $SkipPackages -or (-not $SkipFeedVerify -and (Test-Path -LiteralPath $feedDir))) {
@@ -253,10 +207,6 @@ if (-not $SkipPackages -or (-not $SkipFeedVerify -and (Test-Path -LiteralPath $f
     Say "  $($projects.Count) project(s) in the archive:"
     foreach ($p in $projects) { Say ("    " + $p.Name) }
 }
-
-# The add-in at the repository root is MSBuild-only (VSTO) and `dotnet restore` cannot read it.
-# Restricting to McpServer/ is what AGENTS.md says about building this repository, restated as
-# code so it cannot be forgotten here.
 
 # ---------------------------------------------------------------------------------------------
 # 3. NuGet.zip - the offline folder feed. PackageFeedStore.ps1 keeps it for every run that needs the same
@@ -273,10 +223,8 @@ if (-not $SkipPackages) {
     foreach ($p in $projects) {
         Say "  restoring $($p.Name)"
         $log = Join-Path $OutDir ("restore-" + [IO.Path]::GetFileNameWithoutExtension($p.Name) + ".log")
-        # Output to a file, never streamed: a restore that spawns its own children can hold the
-        # pipe open long after it has finished. Stdout and stderr both land in the log, as they
-        # did with *>, and through Invoke-NativeCommand so that Windows PowerShell 5.1 does not
-        # end the script on the first line a restore writes to stderr.
+        # To a file and not through a pipe: a restore that starts children of its own can hold the pipe
+        # open long after it has finished.
         Invoke-NativeCommand { & dotnet restore $p.FullName --packages $cacheDir 2>&1 } |
             Out-File -LiteralPath $log
         if ($LASTEXITCODE -ne 0) {
@@ -285,8 +233,8 @@ if (-not $SkipPackages) {
         }
     }
 
-    # Flatten to .nupkg files. NuGet reads a folder source in either layout, and flat is both
-    # smaller than the extracted cache and obvious to eyeball.
+    # Flattened to .nupkg files: NuGet reads a folder source in either layout, and this one is smaller
+    # than the extracted cache.
     $nupkgs = @(Get-ChildItem -Path $cacheDir -Filter '*.nupkg' -Recurse -File)
     if ($nupkgs.Count -eq 0) { throw "The restore produced no .nupkg under $cacheDir, so there is nothing to ship." }
     foreach ($n in $nupkgs) {
@@ -305,7 +253,7 @@ else {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 4. Prove the feed is self-sufficient, here, where a fix is cheap.
+# 4. The feed is proven to be complete here, where a fix is cheap.
 # ---------------------------------------------------------------------------------------------
 Say ''
 Say '== Feed check =='
@@ -320,9 +268,8 @@ else {
     if (Test-Path -LiteralPath $checkDir) { Remove-Item -LiteralPath $checkDir -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $checkDir | Out-Null
 
-    # The same config shape Install-DotnetSdk.ps1 writes on the guest: every source cleared,
-    # every fallback folder cleared, the feed named once. Passing it with --configfile is what
-    # makes this an OFFLINE test on a machine that has a perfectly good network.
+    # The same config Install-DotnetSdk.ps1 writes on the guest: every source and every fallback folder
+    # cleared, and the feed named once. --configfile makes this an offline test on a PC that has a network.
     $checkConfig = Join-Path $checkDir 'NuGet.config'
     Set-Content -LiteralPath $checkConfig -Encoding UTF8 -Value @"
 <?xml version="1.0" encoding="utf-8"?>

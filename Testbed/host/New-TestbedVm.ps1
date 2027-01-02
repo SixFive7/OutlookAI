@@ -3,117 +3,67 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Creates the Hyper-V guest the live tier runs on, and records the spec it chose.
+    Creates a Hyper-V guest for the testbed, records what it was given, and finishes its install.
+    A dry run unless -Execute.
 
 .DESCRIPTION
-    THE SPECIFICATION BELOW IS CHOSEN BY THIS SCRIPT. IT IS NOT A RECORD OF THE ORIGINAL VM.
+    The values below are defaults that work, each with its reason. Override any of them. What the VM
+    really got is written to -SpecOut, and that file is the record: keep a copy off this PC.
 
-    That distinction is the whole point of this header. The generation, firmware, vCPU count,
-    RAM, disk size and checkpoint type of the machine every measurement in this repository was
-    taken on were never written down, and there is no way to recover them from the repository.
-    A script that quietly defaulted to plausible values would read, a year from now, as a record
-    of what was there - which is worse than an admitted gap, because it would be believed.
+    * Generation 2: UEFI, which a current Windows 11 ISO expects.
+    * Secure Boot and the vTPM on: Windows 11 asks for both, and a guest built with those checks
+      switched off is not the machine people run.
+    * 4 processors and 8 GB. Building a corpus is one COM call after another, so more processors buy
+      it nothing. 8 GB is Outlook, the indexer and some room.
+    * Dynamic memory, unless -StaticMemory. New-VM turns it on by itself: startup as asked, minimum
+      512 MB, maximum 1 TB. -StaticMemory gives the VM exactly -MemoryStartupBytes. The build VM has
+      that, because a saved state and a checkpoint are as large as the memory. The spec records what
+      the VM has after it was made.
+    * A 128 GB dynamic disk. A corpus of 20,000 mails is about 400 MB as a PST; Windows, Office and a
+      few checkpoints are what fills the disk.
+    * Standard checkpoints. Production checkpoints use VSS, which quiesces the guest, and with Outlook
+      running and a PST open that is harder to restore than a plain saved state.
+    * No network, unless -SwitchName. Everything a guest is built from is staged on the host
+      (Testbed/MEDIA.md), and a VM with a mail server and a route to the outside is an open relay.
 
-    So: these are defaults picked to work, with a reason each. Override any of them. Whatever you
-    end up with, the script writes to -SpecOut, and THAT file is the record. Keep it somewhere
-    that is not this machine.
-
-    WHY EACH DEFAULT
-
-    * Generation 2. UEFI, no legacy emulation, and it is what a current Windows 11 ISO expects.
-      Generation 1 would need a different disk and boot arrangement throughout.
-    * Secure Boot on, vTPM on. Windows 11 setup refuses without them unless you fight it, and
-      fighting it is a source of differences from an ordinary desktop that nobody wants in a
-      test machine.
-    * 4 vCPU / 8 GB. The corpus build is COM round trips - one item at a time, latency-bound,
-      not parallel - so more cores buy nothing. 8 GB is Outlook plus the indexer plus headroom.
-    * DYNAMIC MEMORY IS WHAT New-VM GIVES YOU, unless -StaticMemory. Measured 2026-10-03 building
-      OutlookAI-Build: New-VM on this host created the VM with dynamic memory on - startup as
-      asked, minimum 512 MB, MAXIMUM 1 TB - and the spec file recorded only the startup figure,
-      so every guest's record read as a fixed size it never had. The spec now records the memory
-      settings read back after creation. -StaticMemory turns dynamic memory off, so the VM has
-      exactly -MemoryStartupBytes: the build VM uses it, because a saved state and a restored
-      checkpoint are only as large as the memory, and a test VM with a 1 TB ceiling has no ceiling.
-    * 128 GB dynamic disk. A 20,000-item corpus is ~225 MB of body text and the PST lands near
-      400 MB; Windows plus Office plus a couple of checkpoints is what actually fills this.
-    * STANDARD checkpoints, deliberately. Production checkpoints use VSS, which quiesces the
-      guest - with Outlook mid-run and a PST open that is a different and less predictable
-      thing to restore than a plain saved state.
-    * NO network switch by default. The mail sink binds to loopback and nothing here needs the
-      internet: everything a guest is built from is staged on the host (Testbed/MEDIA.md). A test
-      VM running a mail server with a route to the outside is an open relay waiting to happen.
-
-    THE INSTALL IS UNATTENDED. Pass -AnswerIsoPath and the guest installs Windows, creates its
-    local administrator, sets the locale to match the maintainer's machine and logs itself in,
-    with nobody watching. Build that ISO first:
+    The install is unattended with -AnswerIsoPath: the guest installs Windows, creates its local
+    administrator, sets its locale and logs itself in. Build that ISO first:
 
         pwsh -File Testbed/host/New-AnswerFile.ps1 -VMName <name>
 
     Two DVD drives are attached: the Windows ISO, which is the first boot device, and the answer
-    volume. Windows Setup finds autounattend.xml at the root of any removable volume, which is
-    exactly what the second drive is. Nothing here changes the firmware requirements: Secure Boot
-    and the vTPM stay ON, because a Generation 2 VM meets Windows 11's requirements natively and
-    a guest built by disabling those checks is not the machine the userbase runs.
+    volume, where Windows Setup finds autounattend.xml at the root. Without -AnswerIsoPath the VM is
+    made, but somebody has to click through the install.
 
-    WITHOUT -AnswerIsoPath the VM is still created, but the install is an ordinary interactive
-    one and the script says so rather than letting you discover it at the language page.
+    One key has to be pressed. Microsoft's ISO prints "Press any key to boot from CD or DVD" and gives
+    up after a few seconds. The prompt comes from the boot image in the ISO, so no VM setting turns it
+    off. -Start therefore types at the guest's own keyboard, through the WMI class Msvm_Keyboard, for
+    the first seconds: no window, no change of focus. When the host cannot reach that class, press a
+    key in the VM's console once; the rest is unattended either way.
 
-    THE ONE KEYSTROKE NOBODY CAN AVOID. Microsoft's retail ISO boots through a loader that
-    prints "Press any key to boot from CD or DVD" and gives up after a few seconds. That prompt
-    comes from the boot image inside the ISO, not from Hyper-V, so no VM setting turns it off.
-    -Start therefore types a key at the guest's synthetic keyboard through the Msvm_Keyboard WMI
-    class for the first few seconds - no window, no focus change, nothing on the host's screen.
-    If your host cannot reach that class, start the VM yourself and press a key in the console
-    once; everything after that is unattended either way. The deterministic alternative, if this
-    ever needs to be hands-off on a machine where the WMI route is blocked, is to rebuild the
-    Windows ISO with oscdimg using efisys_noprompt.bin as the EFI boot image - correct, but it
-    rewrites 8 GB to save one keystroke.
-
-    THE DISCS COME OUT BEFORE THE FIRST CHECKPOINT - -CompleteInstall, added 2026-09-24. The
-    answer volume carries the guest password in clear text, and a checkpoint taken while a disc
-    is attached keeps a reference to that disc's file: delete the file afterwards and a restore
-    of that checkpoint has nothing to attach. Both guests built on 2026-09-15 are in exactly that
-    state - their CP-01-WIN-CLEAN was taken with the answer disc in (read off both guests
-    2026-09-24) - so their answer ISOs have to stay until those guests are replaced. So a
-    from-scratch build now ends with:
+    The discs come out before the first checkpoint. The answer volume holds the guest password in
+    clear text, and a checkpoint taken while a disc is attached keeps a reference to that file: once
+    the file is deleted, the checkpoint cannot be restored whole. So a build ends with:
 
         pwsh -File Testbed/host/New-TestbedVm.ps1 -Name <name> -CompleteInstall -Execute
 
-    which, in this order and refusing at the first thing that is not so:
-      1. waits for C:\Windows\Setup\first-logon.log on the guest to end in its DONE line. The
-         answer volume is needed until then, because Complete-FirstLogon.ps1 runs FROM it at
-         first logon; a run that reported failures, or never found the script, keeps both discs
-         for the re-run and stops here;
-      2. ejects every disc - the Windows ISO and the answer volume - and reads the drives back
-         empty;
+    which does this, in this order, and refuses at the first thing that is not so:
+      1. waits for C:\Windows\Setup\first-logon.log on the guest to end in its DONE line. The answer
+         volume is needed until then, because Complete-FirstLogon.ps1 runs from it. A run that
+         reported failures, or never found the script, keeps both discs for the re-run and stops here;
+      2. ejects every disc and reads the drives back empty;
       3. takes CP-01-WIN-CLEAN, and reads it back holding no disc;
-      4. deletes the answer ISO - only a file named <name>-unattend.iso, the shape
-         New-AnswerFile.ps1 writes, and only once no VM and no checkpoint on this host still
-         references it - with the build log beside it and any staging directory that
-         New-AnswerFile.ps1 -KeepStaging left, which holds the same password.
-    It refuses outright on a guest whose CP-01-WIN-CLEAN already holds a disc, changing nothing,
-    and it can be re-run: once CP-01-WIN-CLEAN exists without a disc it goes straight to step 4,
-    which is how an ISO that something else still referenced gets deleted later. The Windows ISO
-    is ejected and never deleted: it is staged media, a precondition, not an artefact. Its
-    decisions - the first-logon log's verdict, which file is the answer ISO, what references it -
-    are pure functions, and -SelfTest runs them anywhere, reading no VM.
-
-    WHAT HAS RUN AND WHAT HAS NOT. The create path has: it built OutlookAI-Unindexed on
-    2026-09-15, and the first time it ran it found the relative-path bug commented below.
-    -CompleteInstall has run twice, on 2026-10-03: on OutlookAI-Build and on OutlookAI-Exchange
-    (Testbed/README.md section 1b).
+      4. deletes the answer ISO - only a file named <name>-unattend.iso, the name New-AnswerFile.ps1
+         gives, and only when no VM and no checkpoint on this host references it - with the build log
+         beside it and a staging folder that New-AnswerFile.ps1 -KeepStaging left, which holds the
+         same password.
+    It refuses a guest whose CP-01-WIN-CLEAN already holds a disc, and changes nothing. It can be run
+    again: when CP-01-WIN-CLEAN is there without a disc it goes straight to step 4. The Windows ISO is
+    ejected and never deleted.
 
 .PARAMETER Name
-    MANDATORY. The VM name to create. There is no default: FOUR MACHINES COEXIST -
-    OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build and OutlookAI-Exchange - and a default that silently
-    picks one of four is the exact shape of mistake this testbed keeps making. This script also
-    derives the VHD path and the spec file from the name, so a wrong default is a new disk in
-    somebody else's directory, or a refusal on top of a VM that already exists.
-
-    `OutlookAI-TestVM` was the ORIGINAL guest, retired and deleted on 2026-10-03 (Q105);
-    Docs/live-tier-on-the-vm.md and Testbed/testbed.json still name it because they describe the
-    machine the published measurements were taken on. It is not a name to build under: a new VM
-    called that would make their record ambiguous.
+    Mandatory. The name of the VM to create or to finish. There is no default, because the testbed has
+    several VMs, and the folder, the disk and the spec file all take this name.
 
 .PARAMETER IsoPath
     Windows 11 installation ISO. You supply this; see Testbed/MEDIA.md.
@@ -123,13 +73,32 @@
     second DVD drive. Omit it and the install is interactive.
 
 .PARAMETER ProjectPath
-    The folder that holds one folder per testbed VM (2026-11-30): the VM goes in <ProjectPath>\<Name>\ -
-    New-VM -Path makes its "Virtual Machines" folder there - its disk in its "Virtual Hard Disks"
-    folder, its checkpoints and smart paging in its own folder, and the spec beside them. Default: the
-    folder that holds every OutlookAI-* VM on this host already, read from Hyper-V; the script refuses
-    when there is none, or they disagree, and then this must be given. Never the host's default
-    folders, which on the testbed host point at a folder kept empty on purpose, so that a VM made
-    without explicit paths stands out.
+    The folder that holds one folder per testbed VM. The VM goes in <ProjectPath>\<Name>\: its
+    "Virtual Machines" and "Virtual Hard Disks" folders, its checkpoints, its smart paging and the
+    spec. Default: the folder that holds every OutlookAI-* VM on this host, read from Hyper-V. The
+    script refuses when there is none or they disagree, and then this must be given. It never uses the
+    host's default folders, so that a VM made without a place of its own stands out there.
+
+.PARAMETER Generation
+    The VM's generation. Default 2. Secure Boot and the vTPM are set on generation 2 only.
+
+.PARAMETER ProcessorCount
+    How many virtual processors. Default 4.
+
+.PARAMETER MemoryStartupBytes
+    The memory it starts with. Default 8GB.
+
+.PARAMETER StaticMemory
+    Dynamic memory off: the VM has exactly -MemoryStartupBytes.
+
+.PARAMETER VhdSizeBytes
+    The largest size of its dynamic disk. Default 128GB.
+
+.PARAMETER CheckpointType
+    Standard (default) or Production.
+
+.PARAMETER SwitchName
+    The Hyper-V switch to connect it to. Without it the network adapter stays disconnected.
 
 .PARAMETER SpecOut
     Where to write the record of what was created. Defaults beside the VM's folders:
@@ -143,28 +112,31 @@
     ISO's "press any key" prompt does not time out. Ignored without -Execute.
 
 .PARAMETER NoBootKeystroke
-    Start the VM but do not type anything. Use it if the Msvm_Keyboard route is blocked on this
-    host and you would rather press the key in the console yourself.
+    Start the VM but type nothing. For a host where Msvm_Keyboard cannot be reached, and somebody
+    presses the key in the console.
+
+.PARAMETER BootKeystrokeSeconds
+    How long -Start types at the guest's keyboard. Default 20.
 
 .PARAMETER CompleteInstall
     Finish a guest this script created: wait for its first logon, eject both discs, take
-    CP-01-WIN-CLEAN without them, and delete the answer ISO. See THE DISCS COME OUT BEFORE THE
-    FIRST CHECKPOINT above. Without -Execute it reads and reports, and changes nothing. Exit 0
-    when all of it is done; exit 3 when everything but the deletion is, because something on this
-    host still references the ISO - it names what, and a re-run finishes the job once that is gone.
+    CP-01-WIN-CLEAN without them, and delete the answer ISO. Without -Execute it reads and reports,
+    and changes nothing. Exit 0 when all of it is done; exit 3 when everything but the deletion is,
+    because something on this host still references the ISO. It names what, and a run after that is
+    gone finishes the job.
 
 .PARAMETER InstallTimeoutMinutes
-    How long -CompleteInstall waits for the first-logon log's DONE line. The unattended build of
-    2026-09-15 reached its desktop about seven minutes after -Start.
+    How long -CompleteInstall waits for the first-logon log's DONE line. Default 60. An unattended
+    install takes about seven minutes from -Start.
 
 .PARAMETER RepoRoot
-    Repository root, for the guest credential -CompleteInstall reads the first-logon log with.
-    Defaults to two levels above this script; point it at the main checkout when running from a
-    worktree, because the credential is gitignored and lives only there.
+    Repository root, for the guest credential that -CompleteInstall reads the first-logon log with.
+    Defaults to two levels above this script. From a worktree, give the main checkout: the credential
+    is gitignored and stands only there.
 
 .PARAMETER SelfTest
-    Run -CompleteInstall's decisions against synthetic inputs and exit. Reads no VM, no guest and
-    no credential - two source files beside this one, and nothing else.
+    Checks -CompleteInstall's decisions and a VM's folders with made-up values. Reads no VM, no guest
+    and no credential. Runs on the build VM with every other -SelfTest.
 
 .EXAMPLE
     pwsh -File Testbed/host/New-TestbedVm.ps1 -Name OutlookAI-Unindexed -IsoPath D:\iso\Win11.iso
@@ -209,22 +181,17 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ---------------------------------------------------------------------------------------------
-# -CompleteInstall's names. The first checkpoint is the one Docs/live-tier-on-the-vm.md section
-# 2.11 and Testbed/testbed.json list first; the log is Complete-FirstLogon.ps1's default -LogPath,
-# which -SelfTest holds equal to that script's own default.
-# ---------------------------------------------------------------------------------------------
+# The name of the first checkpoint, and the log Complete-FirstLogon.ps1 writes by default, which
+# -SelfTest compares with that script.
 $FirstCheckpointName = 'CP-01-WIN-CLEAN'
 $FirstLogonLogPath = 'C:\Windows\Setup\first-logon.log'
 
 # =============================================================================================
-# PURE DECISIONS for -CompleteInstall. No Hyper-V, no guest, no credential, no output.
+# Decisions. No Hyper-V, no guest, no credential, no output.
 # =============================================================================================
 
-# Where a testbed VM's files go (2026-11-30): a folder of its own in the project folder, named after
-# it - New-VM -Path makes "Virtual Machines" in it - its disk in "Virtual Hard Disks" there, its
-# checkpoints and smart paging in the folder itself, and the spec beside them. Strings only, through
-# System.IO.Path: Join-Path under Windows PowerShell 5.1 asks the drive to exist.
+# Where a testbed VM's files go: a folder of its own in the project folder, named after it. Through
+# System.IO.Path, because Join-Path under Windows PowerShell 5.1 asks the drive to exist.
 function Get-TestbedVmLayout {
     param([string] $ProjectPath, [string] $Name)
     $folder = [System.IO.Path]::Combine($ProjectPath, $Name)
@@ -235,8 +202,8 @@ function Get-TestbedVmLayout {
     }
 }
 
-# The project folder the testbed's VMs already share, from the folders Hyper-V keeps them in: Path, and
-# Refusal '' - or Path '' and why it cannot be told: no testbed VM yet, or two that disagree.
+# The folder the testbed's VMs share, from the folders Hyper-V keeps them in: Path, and Refusal ''.
+# Or Path '' and why it cannot be told: no testbed VM yet, or two that disagree.
 function Get-TestbedProjectPath {
     param([string[]] $VmFolders)
     $parents = @($VmFolders | Where-Object { $_ } | ForEach-Object { [System.IO.Path]::GetDirectoryName(([string]$_).TrimEnd('\')).TrimEnd('\') } | Sort-Object -Unique)
@@ -246,23 +213,20 @@ function Get-TestbedProjectPath {
 }
 
 <#
-    What C:\Windows\Setup\first-logon.log says about the first logon, judged on the LAST run in
-    it: Complete-FirstLogon.ps1 appends, so a re-run by hand after a failure is a second header
-    and a second DONE line further down, and only the last one counts.
+    What C:\Windows\Setup\first-logon.log says about the first logon. The last run in it counts:
+    Complete-FirstLogon.ps1 appends, so a re-run by hand is a second header and a second DONE line.
 
-      Absent    no log. Setup has not reached first logon yet - or Complete-FirstLogon.ps1 was
-                found and REFUSED: its guest guard runs before it opens the log, so a refusal
-                writes nothing (or, less likely, it died before its first line). Wait; at the
-                deadline, say so.
-      Running   a log with no DONE line after its last header (or no header yet - the first line
-                it writes is a separator). Wait.
-      Done      the last run ended "DONE. All N step(s) succeeded." The answer volume is spent.
+      Absent    no log. Setup has not reached the first logon yet, or Complete-FirstLogon.ps1
+                refused: its guest guard runs before it opens the log. Wait; at the deadline, say so.
+      Running   no DONE line after the last header, or no header yet: the first line written is a
+                separator. Wait.
+      Done      the last run ended "DONE. All N step(s) succeeded." The answer volume is used up.
       Failed    the last run ended "DONE WITH N FAILURE(S)". Keep the discs: the answer volume
-                holds the script to re-run.
-      NotFound  the answer file's own fallback line - the script was on no drive at all.
+                holds the script to run again.
+      NotFound  the answer file's own line: the script was on no drive.
 
-    The strings are Complete-FirstLogon.ps1's and autounattend.template.xml's own; -SelfTest
-    reads both files and fails if either stops writing them.
+    Complete-FirstLogon.ps1 and autounattend.template.xml write these strings; -SelfTest reads both
+    files and fails when one stops writing them.
 #>
 function Get-FirstLogonVerdict {
     param([string[]] $Lines)
@@ -290,8 +254,8 @@ function Get-FirstLogonVerdict {
     return [pscustomobject]@{ State = 'Running'; Failed = $failed }
 }
 
-# Whether a path names THIS guest's answer ISO: the one file shape New-AnswerFile.ps1 writes,
-# '<VMName>-unattend.iso'. Nothing else is ever deleted - not the Windows ISO, not another guest's.
+# Whether a path names this guest's answer ISO, '<VMName>-unattend.iso', the name New-AnswerFile.ps1
+# gives. Nothing else is ever deleted: not the Windows ISO, not another guest's.
 function Test-IsAnswerIsoFor {
     param([string] $Path, [string] $VMName)
 
@@ -308,14 +272,13 @@ function Get-NormalisedPath {
 
 <#
     Which of the given disc references - @{ Where; Path }, one per DVD drive of a VM or of a
-    checkpoint that holds a disc - point at $Path. Compared on the full path, ignoring case,
-    because Hyper-V stores what it was handed resolved and Windows paths are case-insensitive.
+    checkpoint that holds a disc - point at $Path. Compared on the full path, ignoring case.
 #>
 function Find-DiscReference {
     param([string] $Path, [object[]] $References)
 
-    # Emitted one by one, NOT returned as ', $array': a caller's @() around a comma-returned
-    # array counts ONE element whatever it holds (measured in both shells, 2026-09-24).
+    # Written out one by one, not returned as ', $array': a caller's @() around that counts one
+    # element whatever it holds.
     if ([string]::IsNullOrWhiteSpace($Path)) { return }
     $wanted = Get-NormalisedPath $Path
     foreach ($reference in @($References)) {
@@ -427,8 +390,7 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# The self-test asserts through the shared assertions (Q232 (1)), helpers the scripts share, dot-sourced from
-# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+# The helpers the scripts share: the self-test's assertions.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($PSCmdlet.ParameterSetName -eq 'SelfTest') { exit (Invoke-SelfTest) }
@@ -438,7 +400,7 @@ if ($Name -notmatch '^[A-Za-z0-9._-]{1,64}$') {
 }
 
 # =============================================================================================
-# -CompleteInstall. Everything below this block, down to the end of the file, is the create path.
+# -CompleteInstall. Everything after this block creates a VM.
 # =============================================================================================
 if ($PSCmdlet.ParameterSetName -eq 'CompleteInstall') {
     if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
@@ -556,10 +518,8 @@ replaced; a fresh build runs -CompleteInstall BEFORE its first checkpoint, and n
                 # -Path $null empties the drive and leaves the drive itself in place.
                 Set-VMDvdDrive -VMDvdDrive $drive -Path $null
             }
-            # Read back by NAME, freshly, and give it a moment. The first real run of this path -
-            # OutlookAI-Build, 2026-10-03 - read the drives back through the VirtualMachine object
-            # fetched before the eject, saw both ISOs still named and refused; queried by name a
-            # minute later, both drives were empty. The object had kept the list it was read with.
+            # Read back by name: a VM object fetched before the eject keeps the drives it was read
+            # with and still names both ISOs. Hyper-V takes a moment, so this waits.
             $still = @()
             $ejectDeadline = (Get-Date).AddSeconds(30)
             while ($true) {
@@ -573,9 +533,8 @@ replaced; a fresh build runs -CompleteInstall BEFORE its first checkpoint, and n
             Write-Host "  ejected $($held.Count) disc(s); every DVD drive reads back empty"
 
             Checkpoint-VM -VM $vm -SnapshotName $FirstCheckpointName
-            # By name too, and polled: on the same first run, Get-VMSnapshot straight after
-            # Checkpoint-VM returned listed NO checkpoint of that name, and listed it seconds later -
-            # the script refused, safely, with the checkpoint taken and the ISO kept.
+            # By name too, and waited for: right after Checkpoint-VM returns, Get-VMSnapshot can
+            # list no checkpoint of that name and list it seconds later.
             $firstCheckpoint = @()
             $checkpointDeadline = (Get-Date).AddSeconds(60)
             while ($true) {
@@ -643,7 +602,7 @@ replaced; a fresh build runs -CompleteInstall BEFORE its first checkpoint, and n
     return
 }
 
-# THE VM'S FOLDERS (2026-11-30): <ProjectPath>\<Name>\, never the host's default folders.
+# The VM's folders: <ProjectPath>\<Name>\, never the host's default folders.
 if (-not $ProjectPath) {
     $found = Get-TestbedProjectPath -VmFolders @(Get-VM -ErrorAction Stop | Where-Object { $_.Name -like 'OutlookAI-*' -and $_.Name -ne $Name } | ForEach-Object { [string]$_.Path })
     if ($found.Refusal) { throw "REFUSING: $($found.Refusal)" }
@@ -700,15 +659,11 @@ if ($AnswerIsoPath -and -not (Test-Path -LiteralPath $AnswerIsoPath)) {
     throw "Answer volume not found: $AnswerIsoPath. Build it with Testbed/host/New-AnswerFile.ps1."
 }
 
-# RESOLVE BOTH TO ABSOLUTE PATHS, and do it here rather than at each use.
-# Hyper-V accepts a relative path on Add-VMDvdDrive but STORES the resolved absolute one, so the
-# verification below - which reads the drive back and matches on Path - compared an absolute
-# against a relative and found zero drives. It threw after the VM, its disk, Secure Boot and the
-# vTPM had all been created, leaving a half-built guest with no answer volume and no boot device.
-# Measured the first time this script was ever run, 2026-09-15.
+# Both as absolute paths: Hyper-V stores the absolute path of a disc, and the check below looks for a
+# drive by its path. A relative one would be found in no drive, and stop this with the VM half built.
 $IsoPath = (Resolve-Path -LiteralPath $IsoPath).ProviderPath
 if ($AnswerIsoPath) { $AnswerIsoPath = (Resolve-Path -LiteralPath $AnswerIsoPath).ProviderPath }
-# Every VM asked for, not this one: a question that fails must stop this, never read as "the name is free" (2026-12-28).
+# Every VM is asked for, not this one: a question that fails must stop this, never read as "the name is free".
 if (@(Get-VM -ErrorAction Stop | Where-Object { $_.Name -eq $Name }).Count -gt 0) { throw "A VM named '$Name' already exists. Refusing to touch it." }
 if (Test-Path -LiteralPath $layout.Folder) { throw "'$($layout.Folder)' exists already. A new VM gets a folder of its own; refusing to write into this one." }
 
@@ -726,10 +681,8 @@ $newVmArgs = @{
 if ($SwitchName) { $newVmArgs['SwitchName'] = $SwitchName }
 New-VM @newVmArgs | Out-Null
 
-# Never started with the host, and SAVED - not shut down - when the host stops. The maintainer's
-# rule of 2026-10-03: test VMs stay off, saved to disk, unless something is using them. With the
-# old StartIfRunning + ShutDown pair, his restart at 12:06Z that day booted both Outlook guests
-# again and left them holding his RAM; with these two, a restart leaves every VM saved.
+# Never started with the host, and saved, not shut down, when the host stops: a test VM that starts
+# with the host takes memory and processors from the person who works there.
 Set-VM -Name $Name -ProcessorCount $ProcessorCount -CheckpointType $CheckpointType `
     -AutomaticCheckpointsEnabled $false -AutomaticStartAction Nothing -AutomaticStopAction Save `
     -SnapshotFileLocation $layout.Folder -SmartPagingFilePath $layout.Folder
@@ -737,13 +690,12 @@ Set-VM -Name $Name -ProcessorCount $ProcessorCount -CheckpointType $CheckpointTy
 if ($StaticMemory) {
     Set-VMMemory -VMName $Name -DynamicMemoryEnabled $false -StartupBytes $MemoryStartupBytes
 }
-# What the VM actually got, not what was asked for: New-VM left dynamic memory on with a 1 TB
-# ceiling here, and a record of the startup figure alone hid that (the banner).
+# What the VM got, not what was asked for: New-VM turns dynamic memory on, with a ceiling of 1 TB.
 $memory = Get-VMMemory -VMName $Name
 $spec['dynamicMemory'] = [bool] $memory.DynamicMemoryEnabled
 if ($memory.DynamicMemoryEnabled) {
-    # Only then do they mean anything: with dynamic memory off, Hyper-V keeps the old figures
-    # and ignores them (measured on a throwaway VM, 2026-10-03).
+    # Only then do they mean anything: with dynamic memory off, Hyper-V keeps the old figures and
+    # ignores them.
     $spec['memoryMinimumBytes'] = [int64] $memory.Minimum
     $spec['memoryMaximumBytes'] = [int64] $memory.Maximum
 }
@@ -756,9 +708,8 @@ if ($Generation -eq 2) {
     Set-VMFirmware -VMName $Name -EnableSecureBoot On -SecureBootTemplate 'MicrosoftWindows'
 }
 
-# The Windows ISO first, so it is DVD drive zero, then the answer volume beside it. Setup scans
-# every removable volume for autounattend.xml at its root, so the order of the two only matters
-# for which one boots - and that is pinned explicitly below rather than left to the enumeration.
+# The Windows ISO first, so that its drive can be found by its path and made the one that boots. Setup
+# looks for autounattend.xml on every removable volume, so the order of the two does not matter to it.
 Add-VMDvdDrive -VMName $Name -Path $IsoPath
 $windowsDvd = @(Get-VMDvdDrive -VMName $Name | Where-Object { $_.Path -eq $IsoPath })
 if ($windowsDvd.Count -ne 1) {
@@ -770,8 +721,7 @@ if ($AnswerIsoPath) {
     Write-Host "Answer volume attached as a second DVD drive: $AnswerIsoPath"
 }
 
-# FirstBootDevice takes ONE device. Resolving it after both drives exist, by matching the path,
-# is what stops this handing Set-VMFirmware an array the day a second drive was added.
+# FirstBootDevice takes one device, so it is the drive found by its path above.
 Set-VMFirmware -VMName $Name -FirstBootDevice $windowsDvd[0]
 
 if (-not $SwitchName) {
@@ -792,18 +742,13 @@ if ($Start) {
         Write-Host 'Not typing anything. Press a key in the VM console within a few seconds or the DVD will not boot.'
     }
     else {
-        # "Press any key to boot from CD or DVD" comes from the boot image inside Microsoft's
-        # ISO, so there is no VM setting that removes it. Msvm_Keyboard.TypeKey posts to the
-        # guest's synthetic keyboard over WMI: no console window, no focus change, nothing drawn
-        # on the host. 0x20 is VK_SPACE. It is sent repeatedly because the prompt appears a few
-        # seconds into firmware POST and lasts only a few seconds after that, and a single
-        # well-timed keystroke is a race this script would lose.
+        # Sent again and again, because the prompt appears some seconds after the start and lasts
+        # only a few: one keystroke would have to hit it. 0x20 is VK_SPACE.
         $typed = 0
         $lastError = $null
         try {
-            # The Hyper-V host is itself an Msvm_ComputerSystem, so this is filtered by name and
-            # then counted rather than trusted: typing at the wrong one is not a thing to leave
-            # to an assumption.
+            # Asked by name and counted: the host itself is an Msvm_ComputerSystem too, and the
+            # keys must not go to another machine.
             $guest = @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName 'Msvm_ComputerSystem' `
                     -Filter "ElementName='$Name'" -ErrorAction Stop)
             if ($guest.Count -ne 1) { throw "Expected one Msvm_ComputerSystem named '$Name'; found $($guest.Count)." }

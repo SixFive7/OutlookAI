@@ -3,35 +3,34 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Reads a Windows crash dump (a minidump - what Windows Error Reporting's LocalDumps writes) with
-    nothing but what ships with Windows: the exception, the faulting module and offset, the faulting
+    Reads a Windows crash dump (a minidump, which is what Windows Error Reporting's LocalDumps writes)
+    with nothing but what ships with Windows: the exception, the faulting module and offset, the faulting
     thread's stack unwound by Windows' own dbghelp.dll, and the C++ classes of the objects on it.
 
 .DESCRIPTION
-    Written 2026-10-04 for the OUTLOOK.EXE crashes on the Outlook test guests (Docs/live-tier-on-the-vm.md
-    section 4.6), whose dumps Testbed/host/Invoke-LiveTierOnGuest.ps1 now fetches. The Debugging Tools
-    for Windows (WinDbg, cdb) are not on this machine and would need an exception to the Dependencies
-    rule (AGENTS.md), so this does what a first look in a debugger does, from the dump file alone:
+    For the OUTLOOK.EXE crash dumps that Testbed/host/Invoke-LiveTierOnGuest.ps1 fetches from the test
+    guests. The Debugging Tools for Windows are not used: this repository installs no outside programs
+    (AGENTS.md, Dependencies). It does what a first look in a debugger does, from the dump file alone:
 
       * the header, the system, the process, and every stream the dump holds;
       * the exception: code (named), flags, address, its module and offset, and for an access violation
         whether it read, wrote or executed, and where;
-      * the faulting thread's stack, UNWOUND - dbghelp.dll's StackWalk64 (System32, every Windows) on
-        the dump's own memory, each function's unwind data read from its module's .pdata in that memory;
-        a frame is named module!export+0xN when it is inside an exported function, else module+0xRVA
-        with the start of the function it is in - Office ships no exports for most of itself and no
-        symbols are fetched, so that is as far as names go;
-      * a SCAN of the same stack for return addresses (a value just after a CALL into a module) - the
-        cross-check when the unwind stops early;
+      * the faulting thread's stack, unwound by StackWalk64 of dbghelp.dll on the dump's own memory, each
+        function's unwind data read from its module's .pdata in that memory. A frame is named
+        module!export+0xN when it is inside an exported function, else module+0xRVA with the start of
+        the function it is in. Office exports hardly any names and no symbols are fetched, so names go no
+        further than that;
+      * a scan of the same stack for return addresses (a value just after a CALL into a module), to
+        check against when the unwind stops early;
       * the C++ class of every object a register or a stack slot points at, from MSVC's run-time type
-        information in the dump's memory (the vtable, its complete-object locator, the type
-        descriptor's decorated name - ".?AVCDocument@@" is class CDocument). COM objects are C++
-        objects with vtables, so this names what was being called or released, when the module keeps RTTI;
+        information in the dump's memory: the vtable, its complete-object locator, the type
+        descriptor's decorated name (".?AVCDocument@@" is class CDocument). COM objects are C++ objects
+        with vtables, so this names what was being called or released, when the module keeps RTTI;
       * every other thread's top frames, briefly;
-      * each faulting-stack module's version and CodeView record (PDB name, GUID, age) - what a symbol
-        server would be asked for, if fetching symbols is ever allowed.
+      * each faulting-stack module's version and CodeView record (PDB name, GUID, age), which is what a
+        symbol server would be asked for.
 
-    Read-only: it maps the dump file and nothing else. Prints the report; -OutFile writes it too.
+    It only reads the dump, and prints the report; -OutFile writes it too.
 
 .PARAMETER Path
     The dump file.
@@ -43,13 +42,11 @@
     How many top frames each other thread gets. Default 6; 0 leaves the other threads out.
 
 .PARAMETER SelfTest
-    Builds a small minidump in memory - header, system, module, thread, exception and memory streams,
-    a module image with an export and .pdata, a stack and an RTTI-carrying object - and holds the reader
-    to what it put there. No file, no process.
+    Builds a small minidump in memory and holds the reader to what it put there. Reads no file and no
+    process. Runs on the build VM with every other -SelfTest.
 
 .EXAMPLE
     pwsh -File Testbed/host/Read-CrashDump.ps1 .work\guest-live-runs\<run>\dumps\OutlookAI-Indexed\OUTLOOK.EXE.4242.dmp
-    pwsh -File Testbed/host/Read-CrashDump.ps1 -SelfTest
 #>
 [CmdletBinding(DefaultParameterSetName = 'Read')]
 param(
@@ -61,8 +58,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# C# 5 on purpose: Windows PowerShell 5.1's Add-Type compiles with the .NET Framework's csc, which
-# stops at C# 5 - no interpolation, no ?., no nameof - and the build VM runs -SelfTest there.
+# C# 5 and nothing newer: Windows PowerShell 5.1's Add-Type compiles with the .NET Framework's csc, which
+# knows no interpolation, no ?. and no nameof.
 $Source = @'
 using System;
 using System.Collections.Generic;
@@ -805,8 +802,7 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# The self-test asserts through the shared assertions (Q232 (1)), helpers the scripts share, dot-sourced from
-# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+# The helpers the scripts share; the self-test uses their assertions.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }

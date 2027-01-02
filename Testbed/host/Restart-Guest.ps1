@@ -3,178 +3,130 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Restarts a testbed guest WITHOUT FORCING ANYTHING: Outlook is quit gracefully first, exactly
-    as mailbox-safety rule 7 describes, then Windows restarts unforced, and the script waits until
-    the guest is usable again - heartbeat OK and the console session Active.
+    Restarts a testbed guest without forcing anything: Outlook is quit gracefully first, as mailbox-safety
+    rule 7 describes, then Windows restarts, and the script waits until the guest is usable again, with its
+    heartbeat OK and its console session Active.
 
 .DESCRIPTION
-    RUN ON THE HOST. Windows PowerShell 5.1 or PowerShell 7. Everything inside the guest runs
-    over PowerShell Direct, which needs no network.
+    Runs on the host. Everything inside the guest goes over PowerShell Direct, which needs no network.
 
-    WHY THIS EXISTS. The guest restarts on record before 2026-09-24 - the earlier rounds' scratch
-    scripts under .work/ - were `shutdown /r` with a timeout: /t 5 in most, 10, 15 or 20 in others,
-    /t 0 in a few. Microsoft documents, on the shutdown command's own page, that "if the timeout
-    period is greater than 0, the /f parameter is implied" - and /f is "forces running applications
-    to close without warning users". So every one of those with a timeout FORCE-CLOSED whatever
-    Outlook was still running, PSTs open, which is as close to `taskkill OUTLOOK.EXE` as makes no
-    difference. Mailbox-safety rule 7
-    forbids the kill; a forced close skips the same shutdown path the kill skips. Nothing broke
-    that anyone noticed - which is not the same as nothing having broken.
+    Never restart a guest with `shutdown /r` and a timeout. Microsoft documents that "if the timeout period
+    is greater than 0, the /f parameter is implied", and /f closes Outlook without its own shutdown, its
+    data files open. That skips the same path as killing it, which rule 7 forbids.
     https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/shutdown
 
-    WHAT IT DOES, in order. Each phase must pass before the next one runs, and nothing is ever
-    forced - a phase that cannot complete gracefully STOPS the script and says why.
+    What it does, in order. Each phase must pass before the next one runs. A phase that cannot complete
+    gracefully stops the script, which says why.
 
-      1. PREFLIGHT (session 0, read-only). The VM exists and is Running, its heartbeat is OK, the
-         guest's current boot time (so a restart can be PROVED rather than inferred from a
-         heartbeat blip), whether OUTLOOK.EXE is running, at which integrity level, and whether a
-         known COM client of Outlook is running. The project README says why that last one
-         refuses: Application.Quit() with agent sessions attached makes Outlook "tear down and
-         park indefinitely, waiting for the attached clients".
+      1. Preflight, read-only. The VM exists and runs, its heartbeat is OK, the guest's boot time, whether
+         OUTLOOK.EXE runs and at which integrity level, and whether a known COM client of Outlook runs.
+         A client is a refusal: with one attached, Application.Quit() parks Outlook until the client is
+         gone (README.md, "Outlook Lifetime and the Tray Icon").
 
-      2. QUIT OUTLOOK GRACEFULLY, in session 1 - only if it is running. PowerShell Direct lands in
-         session 0, where Outlook's object is not reachable, so this runs as a one-shot
-         scheduled task in the interactive session, at the SAME integrity level as the running
-         Outlook (an elevated caller cannot see a non-elevated Outlook in the Running Object
-         Table, and the reverse - the "elevation mismatch breaks COM attach" rule). The task:
-           * REFUSES if the add-in installer's OutlookAISetup mutex is held (v3 S7);
-           * REFUSES if Outlook shows ANY visible dialog - a modal wait nobody on an unattended
-             guest answers, and Quit() behind one parks. It names the dialog. The one exception,
-             only with -CancelLogonPrompt: the "Internet Email - <account>" logon prompt a POP3
-             account of the tier profile raises at a start while it has no stored password, which
-             is cancelled - that sends nothing and stores nothing. (The guests' loopback sink is
-             there and takes any password, but Outlook asks before it connects; once
-             Testbed/guest/New-TierProfile.ps1 -StoreSinkPassword has stored one, the prompt
-             stops - runbook 2.7.) A security prompt, such as the Object Model Guard's, is never
-             clicked from here;
-           * ATTACHES to the running instance - through the Running Object Table first
-             (Marshal.GetActiveObject), which cannot start anything. Office registers there only
-             once its window has LOST focus (Microsoft KB 238610), and on an unattended guest
-             nothing may ever take focus from it: measured 2026-09-24, an Outlook nine minutes up
-             answered MK_E_UNAVAILABLE for a full minute. So after 20 s it asks COM for the
-             RUNNING instance's class object (Activator.CreateInstance on the ProgID - how the
-             product's own server attaches). Outlook is single-instance, so with OUTLOOK.EXE
-             running that binds to it and cannot start a second one; the process is checked
-             immediately before, and an Outlook that has gone is "nothing to quit";
-           * REFUSES if ANY Inspector is open. Rule 7 names unsent compose windows; this is
-             stricter on purpose, because an Inspector with unsaved edits makes Quit() either
-             discard them or raise a save prompt, and a prompt on an unattended guest is a hang;
-           * REFUSES if the default store's Outbox cannot be read, or ANY store's Outbox holds
-             an item (rule 7: "the Outbox is empty");
-           * RELEASES every COM reference it took - folders, item collections, stores, the
-             NameSpace - and runs the finalizers, BEFORE calling Quit() (rule 7: "quitting
-             while refs are held zombifies the process"). Only the Application reference is
-             still held when Quit() is called, because it is the object Quit() is called on;
-             it is released immediately after, and the task process then exits, which drops
-             anything PowerShell's COM adapter might still have held.
-         Then the host WAITS for OUTLOOK.EXE to leave the process list, up to
-         -OutlookExitTimeoutSeconds. IT NEVER KILLS IT. If Outlook is still there at the
-         deadline the script stops, names the candidate processes still holding it, and does
-         not restart the guest - a restart would force exactly what this script exists to avoid.
+      2. Quit Outlook, when it runs. PowerShell Direct lands in session 0, where Outlook's object cannot
+         be reached, so this is a one-shot scheduled task in session 1, at the same integrity level as
+         Outlook: an elevated caller does not see a non-elevated Outlook, nor the reverse. The task:
+           * refuses while the add-in installer holds its OutlookAISetup mutex;
+           * refuses when Outlook shows a dialog, and names it: on an unattended guest nobody answers it,
+             and Quit() behind one parks. The one exception is the logon prompt of -CancelLogonPrompt. A
+             security prompt, such as the Object Model Guard's, is never clicked from here;
+           * attaches to the running Outlook through the Running Object Table, which cannot start anything.
+             Office registers there only once its window has lost focus (Microsoft KB 238610), which on an
+             unattended guest may never happen. So after 20 s it asks COM for the running instance's class
+             object, as the product's own server does. Outlook is single-instance, so while OUTLOOK.EXE
+             runs, that binds to it and cannot start a second one; the process is checked right before;
+           * refuses when an Inspector is open. Rule 7 names unsent compose windows; this is stricter,
+             because an Inspector with unsaved edits makes Quit() discard them or ask, and nobody answers;
+           * refuses when the default store's Outbox cannot be read, or any store's Outbox holds an item;
+           * releases every COM reference it took before it calls Quit(), because quitting while references
+             are held leaves OUTLOOK.EXE behind. The Application reference goes right after the call.
+         Then the host waits for OUTLOOK.EXE to end, up to -OutlookExitTimeoutSeconds, and never kills it.
+         If it is still there, the script stops, names the processes that may hold it, and does not restart
+         the guest.
 
-      3. RESTART, UNFORCED: `shutdown.exe /r /t 0 /d p:4:1 /c <reason>`. A timeout of 0 is the
-         only one that does not imply /f, and /f is not passed. If an application in the guest
-         refuses to close, Windows holds the restart for it - and this script reports "the
-         restart did not happen" rather than forcing it.
+      3. Restart: `shutdown.exe /r /t 0 /d p:4:1 /c <reason>`. A timeout of 0 is the only one that does not
+         imply /f. An application that refuses to close holds the restart, and the script then says that the
+         restart did not happen.
 
-      4. WAIT UNTIL USABLE. The heartbeat integration service leaves OK and comes back to OK;
-         PowerShell Direct answers; the guest reports a LastBootUpTime LATER than the one read
-         in phase 1 (the proof that a restart happened, rather than a heartbeat blip); and
-         `query session` shows the console session Active with the autologon user in it. That
-         last one is what everything in session 1 depends on - Register-InteractiveTask.ps1 has
-         nowhere to land until it is true.
+      4. Wait until the guest is usable: the heartbeat is OK again, PowerShell Direct answers, the guest's
+         boot time is later than in phase 1, and `query session` shows the console session Active with the
+         autologon user in it, which everything that runs in session 1 needs.
 
-    A FROZEN GUEST IS NOT RESTARTED - decided by the maintainer 2026-10-03 (Q130 (a)). The two
-    Outlook guests run with Hyper-V time synchronisation OFF, from a checkpoint whose clock stands just
-    after their test data's anchor (Testbed/host/Set-GuestClockFrozen.ps1, Testbed/testbed.json
-    frozenClocks). A restart brings such a guest back at the host's time plus the offset it last wrote
-    to its clock - measured, Docs/live-tier-on-the-vm.md section 4.1f - not where its clock stood, and
-    the data is then as stale as the real date makes it. So when the VM's time synchronisation is off
-    this script REFUSES in its preflight, exit 2, before anything changes - and inside a live run that
-    is the only answer: a run never restarts a frozen guest. Outside a run - work on a frozen guest
-    that needs a restart before a new frozen checkpoint is taken - -Refreeze restarts it and carries the
-    guest's OWN time across: it reads the guest's clock and the host's right before the restart, and
-    once the guest is usable it sets the clock to where the guest's time would have run to had it not
-    restarted - the time before the restart plus the host's elapsed time - and checks it to 5 s. The
-    boot itself cannot be made to come back there: measured 2026-10-03 on OutlookAI-Unindexed restored
-    to CP-08-MAIL-SINK (runbook section 4.5), the guest came back 610,668 s (7.07 days) ahead of its
-    own time even with its present written to its clock (Set-Date) just before the restart, so that
-    write was taken out again; the correction after the boot left it 0.2 s off. In the 20-odd seconds
-    between the boot and the correction the guest runs on that other clock - harmless outside a run,
-    with Outlook not started. -Refreeze on a guest whose time sync is on is refused: there is no frozen
-    time to carry.
+    A frozen guest is not restarted. The Outlook guests run with Hyper-V time synchronisation off, from a
+    checkpoint whose clock stands just after their test data was built (Testbed/host/Set-GuestClockFrozen.ps1,
+    frozenClocks in Testbed/testbed.json). A restart brings such a guest back at the host's time plus the
+    offset it last wrote to its clock, and its test data is then as old as the real date makes it. So the
+    preflight refuses when time synchronisation is off, and a live run never restarts such a guest.
 
-    EXIT CODES. 0 restarted and usable. 2 refused before anything changed (Outlook state - an
-    Inspector, a dialog, an Outbox item, the installer mutex - a COM client attached, the VM not
-    ready, a frozen guest without -Refreeze, -Refreeze on a guest that is not frozen). 3 Outlook was
-    asked to quit and did not exit - the guest was NOT restarted. 4 the restart was requested and did
-    not happen. 5 the guest restarted but did not come back to a usable state within the deadline.
-    6 -Refreeze: the guest restarted and is usable, but its clock could not be put back where its
-    own time had run to - do not take a frozen checkpoint of it. 1 anything unexpected.
+    -Refreeze is for work outside a run, when a frozen guest needs a restart before a new frozen checkpoint
+    is taken. It reads the guest's clock and the host's right before the restart, and once the guest is
+    usable it sets the guest's clock to the time before the restart plus the host's elapsed time, and checks
+    it to 5 s. The boot itself cannot be made to come back there, also not by writing the guest's present to
+    its clock first. So for the 20-odd seconds between the boot and the correction the guest runs on another
+    clock, which does no harm while Outlook is not started.
 
-    WHAT IT NEVER DOES. It never kills a process, never passes /f, never uses Stop-VM,
-    Restart-VM or a Hyper-V reset (each is a power operation, not a graceful OS restart), never
-    creates an Outlook COM object, never touches a mail item, and never touches the host's own
-    Outlook: it runs no Outlook, COM or MAPI code on the host at all.
+    Exit codes:
+      0  restarted and usable; or a dry run that would have gone ahead
+      1  anything unexpected
+      2  refused before anything changed: Outlook's state (an Inspector, a dialog, an Outbox item, the
+         installer's mutex), a COM client, a VM that is not ready, a frozen guest without -Refreeze, or
+         -Refreeze on a guest that is not frozen
+      3  Outlook was asked to quit and did not end; the guest was not restarted
+      4  the restart was asked for and did not happen
+      5  the guest restarted and was not usable within the deadline
+      6  -Refreeze: the guest is usable, but its clock could not be put right. Take no frozen checkpoint
+         of it
 
-    HOLD A LEASE WHILE YOU USE IT. A restart takes minutes, and the idle-saver saves a testbed VM
-    that holds no live lease (Testbed/README.md section 5b). This script warns when there is no
-    lease; it does not take one, because the lease belongs to the work around the restart.
+    It never kills a process, never passes /f, never uses Stop-VM, Restart-VM or a Hyper-V reset, never
+    touches a mail item, and runs no Outlook, COM or MAPI code on the host.
+
+    Hold a lease while you use it (Testbed/host/Set-TestbedLease.ps1): a restart takes minutes, and the
+    idle-saver saves a testbed VM that has no live lease. This script warns when there is none and takes
+    none, because the lease belongs to the work around the restart.
 
 .PARAMETER VMName
-    MANDATORY. The guest to restart. There is no default, for the reason there is none anywhere
-    in Testbed/host/: three machines coexist and a default that silently picks one of them is the
-    exact shape of mistake this testbed keeps making.
+    The guest to restart. Mandatory, with no default, so that no guest is restarted by accident.
 
 .PARAMETER Execute
-    Do it. Without it the script runs the read-only preflight, prints what it would do, and
-    changes nothing - the convention every writing script in Testbed/ follows.
+    Do it. Without it the script runs the read-only preflight, prints what it would do and changes nothing.
 
 .PARAMETER Reason
-    Free text passed to shutdown.exe /c and printed in the log.
+    Free text for shutdown.exe /c and the log.
 
 .PARAMETER OutlookExitTimeoutSeconds
-    How long to wait for OUTLOOK.EXE to exit after Quit(). Outlook flushes its PSTs on the way
-    out; the corpus store is ~400 MB.
+    How long to wait for OUTLOOK.EXE to end after Quit(); it writes its data files on the way out. At
+    least 30. Default: 600.
 
 .PARAMETER CancelLogonPrompt
-    Press CANCEL on Outlook's "Internet Email - <account>" logon prompts before quitting - every one:
-    Outlook raises one per POP3 account, the next only after the previous is answered (measured:
-    'tier', then 'identity' three seconds later), so it cancels in rounds until a round finds none.
-    Without it such a prompt - like any other visible Outlook dialog - is a refusal. A POP3 account
-    of the tier profile raises one at every start while it has no stored password: the guests' sink
-    has been there since 2026-09-24 and accepts any password, but Outlook asks before it connects.
-    Testbed/guest/New-TierProfile.ps1 -StoreSinkPassword stores one on every sink account and the
-    prompt stops (runbook 2.7) - both guests' current checkpoints have it. So this is needed between
-    adding an account and that step - the identity account's import, runbook 2.8b - and harmless
-    after it: a round that finds no prompt ends the cancelling. Cancelling sends nothing and stores
-    nothing. Nothing else is ever clicked: a security prompt is a refusal whatever this says.
+    Press Cancel on Outlook's "Internet Email - <account>" logon prompts before quitting. Without it such a
+    prompt is a refusal, like any other dialog. Outlook raises one at a start for every POP3 account without
+    a stored password, before it connects, and the next one only after the previous is answered, so this
+    cancels in rounds until it finds none. It is needed between adding an account and
+    Testbed/guest/New-TierProfile.ps1 -StoreSinkPassword, which stores the passwords and ends the prompts.
+    Cancelling sends nothing and stores nothing, and nothing else is ever clicked.
 
 .PARAMETER Refreeze
-    Restart a FROZEN guest - one whose Hyper-V time synchronisation is off - and carry its own time
-    across the restart (A FROZEN GUEST, above). Never inside a live run. Refused on a guest whose time
-    sync is on.
+    Restart a frozen guest, one whose Hyper-V time synchronisation is off, and carry its own time across.
+    Never inside a live run. Refused on a guest whose time synchronisation is on.
 
 .PARAMETER RestartTimeoutMinutes
-    How long each wait in phase 4 may take.
+    How long each wait of phase 4 may take. Default: 15.
 
 .PARAMETER RepoRoot
-    Repository root, for the credential loader.
+    Repository root, for the guest's credential. Defaults to two levels above this script.
 
 .PARAMETER LogPath
-    Optional transcript file on the host.
+    Also write the log to this file on the host.
 
 .PARAMETER SelfTest
-    Pure. Checks the parsers and the decision table this script's phases rest on - the
-    `query session` reader, the quit task's exit-code meanings, the COM-client list and the
-    integrity-level to run-level mapping - against synthetic inputs. Needs no VM and no
-    Hyper-V; ignores every other switch. Exit 0 only if every case passes.
+    Check the parsers, the decisions and the text of the quit script against made-up inputs, and exit 0
+    only when every case passes. Needs no VM and no Hyper-V. Runs on the build VM with every other
+    -SelfTest.
 
 .EXAMPLE
     Testbed/host/Set-TestbedLease.ps1 -VMName OutlookAI-Indexed -Minutes 45 -Reason 'restart'
     Testbed/host/Restart-Guest.ps1 -VMName OutlookAI-Indexed
     Testbed/host/Restart-Guest.ps1 -VMName OutlookAI-Indexed -Execute -Reason 'after scope change'
-    Testbed/host/Restart-Guest.ps1 -SelfTest
 #>
 [CmdletBinding()]
 param(
@@ -192,16 +144,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Resolved here rather than as a parameter default: Windows PowerShell 5.1 run with -File leaves
-# $PSScriptRoot empty while it evaluates parameter defaults (measured 2026-09-24).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File, and the script would throw before it starts.
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 
-# Processes that hold Outlook's object model open while they run. Quit() with any of them
-# attached parks Outlook indefinitely (README.md, "Outlook Lifetime and the Tray Icon"), so their
-# presence is a refusal, not a warning. testhost / vstest.console are the live suite.
+# Processes that hold Outlook's object model open while they run. Quit() with one of them attached parks
+# Outlook (README.md, "Outlook Lifetime and the Tray Icon"). testhost and vstest.console are the live
+# suite.
 $script:ComClientProcessNames = @('OutlookAI.McpServer', 'OutlookAI.RemediationTools', 'testhost', 'testhost.x86', 'vstest.console')
 
-# The quit task's exit codes, in one table so the host and the guest cannot disagree.
+# The quit task's exit codes, as the quit script below gives them.
 $script:QuitCodes = @{
     0  = 'QUIT-CALLED'
     10 = 'ATTACH-FAILED'
@@ -213,17 +165,16 @@ $script:QuitCodes = @{
     16 = 'REFUSED-DIALOG-OPEN'
 }
 
-# Say and Get-VmHeartbeatStatus are among the helpers the scripts share, dot-sourced from
-# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why. Say appends to
-# $LogPath when there is one.
+# The helpers the scripts share: Say, which also writes to $LogPath when there is one,
+# Get-VmHeartbeatStatus, Get-ProcessElevation and the self-test's assertions.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 # Whether Hyper-V has the guest, its state, its sessions and its clock.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 # `query session` output -> the console row, or $null. Pure, so -SelfTest can pin it.
-# Active console with a user looks like: " console           vmadmin                   1  Active"
-# (a leading '>' marks the caller's own session). Before autologon completes the console row
-# has no user and a state of Conn - which is NOT usable, and must not match.
+# Active with a user looks like: " console           vmadmin                   1  Active"
+# (a leading '>' marks the caller's own session). Before the autologon completes, the row has no user and
+# the state Conn: that is not usable and does not match.
 function Get-ConsoleSessionState {
     param([string] $QueryText, [string] $ExpectedUser)
     foreach ($line in ($QueryText -split "`r?`n")) {
@@ -254,12 +205,11 @@ function Get-QuitMeaning {
     return "UNEXPECTED($Code)"
 }
 
-# Hyper-V's Time Synchronization integration service, by its component id - the display name is
-# localised, the id is not (Testbed/host/Set-GuestClockFrozen.ps1 reads it the same way).
+# Hyper-V's Time Synchronization integration service, by its component id: the display name is
+# localised, the id is not.
 $script:TimeSyncComponentId = '2497F4DE-E9FA-4204-80E4-4B75C46419C0'
 
-# Whether a restart may go ahead on a guest whose time sync is on or off, with or without -Refreeze.
-# Pure, so -SelfTest pins the table: a frozen guest is restarted only when told to carry its time.
+# Whether a restart may go ahead on a guest whose time sync is on or off, with or without -Refreeze. Pure.
 function Get-FrozenRestartDecision {
     param([bool] $TimeSyncEnabled, [bool] $Refreeze)
     if ($TimeSyncEnabled -and $Refreeze) { return 'REFUSE-NOT-FROZEN' }
@@ -274,10 +224,9 @@ function Get-RefreezeTarget {
     return $GuestBeforeUtc + ($HostNowUtc - $HostBeforeUtc)
 }
 
-# The quit script's dialog walk, compiled on the guest after Core's window calls (NativeWindows.cs, Q171 (c)): both
-# reach the guest as one value, $DialogsSource, ahead of the quit script (Get-QuitScriptPreamble). The self-test
-# compiles them here. Outlook's elevation the quit script reads with the scripts' shared Get-ProcessElevation
-# (ScriptHelpers.ps1, Q154's P10), which the preamble defines on the guest from its text.
+# The quit script's dialog walk. It is compiled on the guest together with Core's window calls
+# (NativeWindows.cs); both reach the guest as one value, $DialogsSource, ahead of the quit script
+# (Get-QuitScriptPreamble). The self-test compiles them here.
 $script:DialogsCSharp = @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using OutlookAI.Core.AddIn;
 public static class OaiRestartDialogs {
@@ -317,9 +266,9 @@ public static class OaiRestartDialogs {
 }
 '@
 
-# What the quit script's text is sent after: $CancelLogonPrompt; $DialogsSource as base64, so no character of the
-# C# is read by the guest's PowerShell as anything but text; and Get-ProcessElevation, defined from the shared
-# function's own text, as Read-GuestState hands that text to the guest.
+# What the quit script's text is sent after: $CancelLogonPrompt; $DialogsSource as base64, so that the
+# guest's PowerShell reads none of the C# as code; and Get-ProcessElevation, which reads Outlook's
+# elevation, from the shared function's own text.
 function Get-QuitScriptPreamble([bool] $CancelLogon) {
     $dialogs = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($script:DialogsCSharp + "`n" + (Get-NativeWindowsSource)))
     return ('$CancelLogonPrompt = $' + $CancelLogon.ToString().ToLowerInvariant() + "`n" +
@@ -328,7 +277,7 @@ function Get-QuitScriptPreamble([bool] $CancelLogon) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# The session-1 quit script. Sent as text, written into a job directory in the guest, run by a
+# The quit script, for session 1. Sent as text, written into a job directory in the guest, run by a
 # one-shot interactive scheduled task. Windows PowerShell 5.1. Exit codes: $script:QuitCodes.
 # ---------------------------------------------------------------------------------------------
 $script:QuitScript = @'
@@ -477,11 +426,10 @@ exit 0
 '@
 
 # ---------------------------------------------------------------------------------------------
-# -SelfTest: pure.
+# The self-test. Pure.
 # ---------------------------------------------------------------------------------------------
 # The commands a graceful restart must never issue, and the arguments shutdown.exe must never get.
-# Checked on the PARSED script (command names from the AST), not on its text, so the prose above
-# that names them in order to forbid them does not count as a use.
+# Looked for in the parsed script, not in its text, so that the help above may name them.
 function Get-ForbiddenCommandUse {
     param([Parameter(Mandatory = $true)] [string] $ScriptText)
     $errors = $null
@@ -543,7 +491,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'run level: elevated Outlook -> Highest only' 'Highest' ((Get-QuitRunLevels -Elevation 1) -join ',')
     Assert-SelfTestEqual 'run level: non-elevated Outlook -> Limited only' 'Limited' ((Get-QuitRunLevels -Elevation 0) -join ',')
     Assert-SelfTestEqual 'run level: unknown elevation -> Highest then Limited' 'Highest,Limited' ((Get-QuitRunLevels -Elevation -1) -join ',')
-    # The guest state read hands the guest the shared token read as text (Q154, P10): no class of its own.
+    # The guest state read hands the guest the shared token read as text and has no class of its own.
     $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $stateFn = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Read-GuestState' }, $true))
     $stateText = ''
@@ -564,8 +512,8 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual "COM client list names $n" $true ($script:ComClientProcessNames -contains $n)
     }
 
-    # The quit script must parse, must attach rather than create, must release before Quit(),
-    # and must contain no kill. Checked on its text, because that text is what runs in the guest.
+    # The quit script must parse, attach and not create, release before Quit(), and contain no kill.
+    # Checked on its text, because that text is what runs in the guest.
     $errors = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($script:QuitScript, [ref] $null, [ref] $errors)
     Assert-SelfTestEqual 'the quit script parses' 0 (@($errors).Count)
@@ -599,10 +547,9 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the quit script calls no .Kill() method' $false ($script:QuitScript -match '\.Kill\(')
     Assert-SelfTestEqual 'this file issues no forced shutdown, Stop-VM, Restart-VM, Stop-Process or taskkill' '' ((Get-ForbiddenCommandUse -ScriptText ([IO.File]::ReadAllText($PSCommandPath))) -join '; ')
 
-    # Every command this file calls must exist - a function defined here, or a command this
-    # PowerShell knows (Hyper-V's cmdlets are allowed by name: the self-test must also run on a
-    # machine without that module). A call to a function that is not there is otherwise found only
-    # by running the one path that makes it.
+    # Every command this file calls must exist: a function defined here, or a command this PowerShell
+    # knows. Hyper-V's cmdlets are allowed by name, because the self-test also runs on a machine without
+    # that module. Otherwise a call to a function that is not there shows only when its path runs.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $defined = @{}
     foreach ($fd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $defined[$fd.Name] = $true }
@@ -635,7 +582,7 @@ if ($VMName -notmatch '^[A-Za-z0-9._-]{1,64}$') { throw "VM name '$VMName' is no
 if ($OutlookExitTimeoutSeconds -lt 30) { throw '-OutlookExitTimeoutSeconds below 30 cannot cover a PST flush.' }
 
 # ---------------------------------------------------------------------------------------------
-# Plumbing
+# Plumbing.
 # ---------------------------------------------------------------------------------------------
 $cred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
 $expectedUser = $cred.UserName
@@ -657,8 +604,8 @@ function Read-GuestState {
         $outlook = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)
         $elevation = -2
         if ($outlook.Count -gt 0) {
-            # Get-ProcessElevation, the token read the scripts share from ScriptHelpers.ps1 (Q154, P10): this
-            # block runs on the guest, which does not have this script's functions, so it is handed the text.
+            # Get-ProcessElevation, as text: this block runs on the guest, which does not have this
+            # script's functions.
             # ps51-native-stderr-ok: a script block made from Get-ProcessElevation's text, not a program
             $elevation = & ([scriptblock]::Create($elevationText)) -ProcessId $outlook[0].Id
         }
@@ -688,7 +635,7 @@ function Invoke-QuitTask([string] $RunLevel) {
         $out = Join-Path $jobDir 'out.txt'
         $exitFile = Join-Path $jobDir 'exit.txt'
         Set-Content -LiteralPath $work -Value $scriptText -Encoding UTF8
-        # exit.txt is written LAST, so its existence means finished (Register-InteractiveTask.ps1's contract).
+        # exit.txt is written last, so its existence means finished.
         $wrapper = @"
 `$code = 1
 try {
@@ -721,7 +668,7 @@ finally { "`$code" | Out-File -FilePath '$exitFile' -Encoding utf8 }
 }
 
 # ---------------------------------------------------------------------------------------------
-# Phase 1: preflight
+# Phase 1: preflight.
 # ---------------------------------------------------------------------------------------------
 $t0 = Get-Date
 Say "== Restart-Guest: $VMName ($(if ($Execute) { 'EXECUTE' } else { 'DRY RUN' })) =="
@@ -732,7 +679,7 @@ if ($vm[0].State -ne 'Running') { Say "REFUSING: '$VMName' is $($vm[0].State), n
 $hb = Get-VmHeartbeatStatus $VMName
 if ($hb -ne 'OK') { Say "REFUSING: the heartbeat reads '$hb', not OK - the guest is not in a state to be restarted cleanly."; exit 2 }
 
-# A frozen guest (time sync off, Q130 (a)) is not restarted unless told to carry its time across.
+# A frozen guest, with time sync off, is not restarted unless told to carry its time across.
 $timeSyncService = @(Get-VMIntegrationService -VMName $VMName -ErrorAction Stop | Where-Object { ([string]$_.Id).ToUpperInvariant().EndsWith($script:TimeSyncComponentId) -or $_.Name -eq 'Time Synchronization' })
 if ($timeSyncService.Count -lt 1) { Say "REFUSING: '$VMName' has no Time Synchronization integration service this script can find, so it cannot tell whether its clock is frozen."; exit 2 }
 $timeSyncOn = [bool]$timeSyncService[0].Enabled
@@ -790,7 +737,7 @@ if (-not $Execute) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Phase 2: quit Outlook gracefully
+# Phase 2: quit Outlook gracefully.
 # ---------------------------------------------------------------------------------------------
 if ($outlookRunning) {
     $quit = $null
@@ -831,13 +778,12 @@ if ($outlookRunning) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Phase 3: restart, unforced
+# Phase 3: restart, unforced.
 # ---------------------------------------------------------------------------------------------
 $refreezeFrom = $null
 if ($frozenDecision -eq 'RESTART-REFREEZE') {
-    # The guest's own time, and the host's beside it. Not written back to the guest's clock first:
-    # that was tried, and the boot still came back days away (runbook section 4.5) - the correction
-    # after the boot is what carries the time.
+    # The guest's own time, and the host's beside it. Writing it back to the guest's clock here does not
+    # help: the boot still comes back days away. The correction after the boot carries the time.
     Say '== frozen guest: reading its clock and the host''s =='
     $refreezeFrom = Read-Clocks
     Say ("  guest {0:yyyy-MM-ddTHH:mm:ss}Z, host {1:yyyy-MM-ddTHH:mm:ss}Z" -f $refreezeFrom.GuestUtc, $refreezeFrom.HostUtc)
@@ -864,14 +810,12 @@ catch {
 $tr = Get-Date
 
 # ---------------------------------------------------------------------------------------------
-# Phase 4: wait until the guest is usable
+# Phase 4: wait until the guest is usable.
 # ---------------------------------------------------------------------------------------------
 $limit = [TimeSpan]::FromMinutes($RestartTimeoutMinutes)
-# The heartbeat alone is not enough to see a restart: measured 2026-09-24, a guest went down and
-# was back within the polling interval and the heartbeat never read anything but OK, so this loop
-# sat out its full deadline in front of a guest that had long since restarted. So every ~10 s it
-# also asks the guest for its boot time, and a later one ends the wait just as a dropped heartbeat
-# does.
+# The heartbeat alone can miss a restart: a guest can go down and be back within the polling interval, and
+# this loop would then sit out its full deadline. So every 10 s or so it also asks the guest for its boot
+# time, and a later one ends the wait as a dropped heartbeat does.
 $dropped = $false
 $seenRestart = $false
 $lastBootCheck = Get-Date
@@ -913,9 +857,8 @@ while (((Get-Date) - $tc) -lt $limit) {
             [pscustomobject]@{ LastBoot = $os.LastBootUpTime.ToUniversalTime().ToString('o'); Sessions = ((query session 2>&1) -join "`n"); Outlook = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count }
         }
         $last = $state
-        # LastBootUpTime is derived (now minus uptime), and two reads of an unrestarted guest were
-        # measured 6 s apart on 2026-09-24; a real restart moves it by the whole previous uptime
-        # plus the shutdown and the boot. So "later" means later by more than 10 s.
+        # LastBootUpTime is now minus uptime, and two reads of one boot can differ by some 6 s. A restart
+        # moves it by the whole uptime before it, so "later" means later by more than 10 s.
         $restarted = (([DateTime]::Parse($state.LastBoot) - [DateTime]::Parse($before.LastBoot)).TotalSeconds -gt 10)
         if (-not $restarted -and -not $dropped) {
             Say 'STOPPING: the guest did NOT restart - its boot time is unchanged and its heartbeat never dropped.'
@@ -942,9 +885,9 @@ if ($refreezeFrom) {
     $target = Get-RefreezeTarget -GuestBeforeUtc $refreezeFrom.GuestUtc -HostBeforeUtc $refreezeFrom.HostUtc -HostNowUtc $clocks.HostUtc
     $came = $clocks.GuestUtc - $target
     Say ("  it came back {0:N1} s from where its own time had run to" -f $came.TotalSeconds)
-    # The guest is handed the time itself, over a session that is open already, and counts nothing. Measured 2026-12-31:
-    # Set-Date -Adjust counts in local time, and came out an hour short when the boot was in winter time and the guest's own
-    # date in summer time; a difference added to the guest's UtcNow came out 50 hours late once, for a reason not found.
+    # The guest is handed the time itself, over a session that is open already, and counts nothing:
+    # Set-Date -Adjust counts in local time, and comes out an hour short when the boot is in winter time and
+    # the guest's own date in summer time. A difference added to the guest's UtcNow has come out 50 hours late.
     try {
         $session = Open-TestbedSession -VMName $VMName -Credential $cred -Say { param($line) Say "  $line" }
         try {

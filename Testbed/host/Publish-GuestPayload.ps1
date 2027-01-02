@@ -3,59 +3,46 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Publishes the MCP server and the remediation tools on the HOST and zips them for the guest.
+    Publishes the MCP server and the remediation tools on the host and zips them for a guest.
 
 .DESCRIPTION
-    A NEW GUEST HAS NO .NET AT ALL until Testbed/README.md section 1 step 8b, and the corpus is
-    built before that. That is why this script exists and why the guest's working directory holds
-    `McpServer.zip` and `Tools.zip` rather than a clone.
+    A new guest has no .NET until Testbed/README.md section 1 step 8b, and its corpus is built before
+    that. So both are published self-contained, for win-x64:
 
-    Two payloads, because they are used at different times by different things:
-
-      McpServer.zip -> C:\OutlookAI-Q5\server\   the MCP server plus its COM host child. The
-                                                 measurement driver talks raw stdio to it.
-      Tools.zip     -> C:\OutlookAI-Q5\tools\    OutlookAI.RemediationTools, which is every
+      McpServer.zip -> C:\OutlookAI-Q5\server\   the MCP server and its COM host, which the guest's
+                                                 signature scripts talk to.
+      Tools.zip     -> C:\OutlookAI-Q5\tools\    OutlookAI.RemediationTools, which has every
                                                  corpus-* verb.
 
-    SELF-CONTAINED, changed 2026-09-15. This used to publish framework-dependent, on the
-    reasoning that "the guest already has the matching runtime (10.0.10) and a self-contained
-    publish would triple the copy for nothing". That was true of the hand-built guest and is
-    false of the ones the answer file builds: they get Windows and Office and nothing else, so
-    the first corpus build on a fresh guest died with "You must install .NET to run this
-    application."
+    With the runtime inside, a guest needs no .NET installed and no network for it, and the payload does
+    not depend on a runtime the guest happens to have. x64 is needed: both projects set PlatformTarget
+    x64, and the index search uses the Search.CollatorDSO OLE DB provider.
 
-    Self-contained is the better answer rather than merely the quicker one. Installing a runtime
-    would add a precondition to MEDIA.md, a download, and a reason to connect a guest that is
-    deliberately kept off the network - to save disk that this host has 367 GB of. It also makes
-    the payload independent of whatever runtime a future guest happens to carry, which is one
-    fewer thing that can silently drift between the two guests.
+    The tests do not run this server. They start the one built beside the suite when the guest builds it
+    (step 8b), whose path the build writes into the test assembly.
 
-    x64 is pinned explicitly below for the same reason it was always required.
+    It only builds on the host and takes no -VMName. The next command, Copy-ToGuest.ps1, names the guest;
+    one payload serves both Outlook guests.
 
-    x64 is not optional. Both projects set PlatformTarget x64, and the index tier reads the
-    Search.CollatorDSO OLE DB provider, which has no 32-bit story in this arrangement.
-
-    NOT WHAT THE TESTS RUN. Tier-3 tests find the server through
-    AssemblyMetadata("McpServerExePath"), baked in when the guest builds the suite (step 8b): the
-    server built beside it, not this copy.
+.PARAMETER RepoRoot
+    Repository root. Defaults to two levels above this script. The working tree is published as it is,
+    uncommitted changes included.
 
 .PARAMETER OutDir
-    Where the two zips land. Default: .work/testbed-payload under the repository root, which is
-    gitignored.
+    Where the two zips land. Default: .work/testbed-payload under the repository root, which git ignores.
 
 .PARAMETER Configuration
-    Release by default. A Debug payload is fine for diagnosis but do not measure with one.
+    Release by default. Measure nothing with a Debug payload.
+
+.PARAMETER Framework
+    The target framework to publish for: this repository's own. host/Invoke-LiveTierOnGuest.ps1 -ReleasedServer
+    names an older one when it publishes a released version, whose projects target it.
+
+.PARAMETER Only
+    One of the two payloads: McpServer or Tools. Both without it.
 
 .PARAMETER SkipBuild
-    Zip whatever a previous run already staged, without publishing again.
-
-.NOTES
-    THIS SCRIPT TAKES NO -VMName, AND THAT IS CORRECT. It only builds on the host; nothing here
-    touches a guest. The naming of a guest happens in the next command, Copy-ToGuest.ps1, where
-    -VMName is mandatory - FOUR MACHINES COEXIST (OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build
-    and OutlookAI-Exchange) and a default that silently picks one of four is the exact shape of
-    mistake this testbed keeps making. One payload serves both Outlook guests; each copy-in says
-    which machine it is for.
+    Zip what an earlier run staged, without publishing again.
 
 .EXAMPLE
     pwsh -File Testbed/host/Publish-GuestPayload.ps1
@@ -68,9 +55,8 @@ param(
     [ValidateSet('Release', 'Debug')] [string] $Configuration = 'Release',
     [switch] $SkipBuild
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File, and the script would throw before it starts.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
@@ -78,9 +64,8 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# The helpers the scripts share: Invoke-NativeCommand, through which every program is called, so that
+# Windows PowerShell 5.1 does not end the script on a program's first line on stderr.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if (-not $OutDir) { $OutDir = Join-Path $RepoRoot '.work\testbed-payload' }
@@ -103,10 +88,8 @@ foreach ($p in $payloads) {
     if (-not $SkipBuild) {
         if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
         Write-Host "Publishing $($p.Project) -> $dest"
-        # Output is captured rather than streamed: a publish that spawns its own children can
-        # otherwise hold the pipe open long after it has finished. Stdout and stderr both land in
-        # the log, as they did with *>; Invoke-NativeCommand is what lets a warning on stderr do
-        # that under Windows PowerShell 5.1 instead of ending the script.
+        # To a file and not through a pipe: a publish that starts children of its own can hold the pipe
+        # open long after it has finished.
         $log = Join-Path $OutDir ("publish-" + [IO.Path]::GetFileNameWithoutExtension($p.Zip) + ".log")
         # No -p:AppHostDotNetSearch or -p:AppHostRelativeDotNet on this line (2026-11-20).
         # McpServer/Directory.Build.props sets the installed server's runtime search only when the

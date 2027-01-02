@@ -3,74 +3,53 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Take, renew or release a lease on a testbed VM so the idle-saver leaves it alone.
+    Takes, renews or releases a lease on a testbed VM, so that the idle-saver leaves it alone.
 
 .DESCRIPTION
-    THE POINT OF THIS FILE. The testbed VMs are SAVED (not paused) whenever nobody is using
-    them, so the host gets its RAM and CPU back. Something has to decide "nobody is using it",
-    and the obvious answer - watch the guest's CPU - is wrong here in a way that would be found
-    as a mystery rather than as a bug.
+    The testbed VMs are saved to disk when nobody uses them. Whether somebody does is declared with a
+    lease, and not read from the guest's processor: a live run spends much of its time waiting for
+    Outlook, so a guest that looks idle for minutes in the middle of a run is ordinary. Saving it there
+    would stop the run inside a COM call, and show up later as a test that timed out for no reason.
 
-    A live tier run is roughly 27 minutes of driving Outlook through COM, and Outlook spends a
-    great deal of that waiting: on a store to open, on a folder to enumerate, on a save to
-    commit. A guest that looks idle for two minutes in the middle of a run is entirely
-    ordinary. Saving it there suspends the run mid-COM-call, and what the operator sees
-    afterwards is a test that timed out for no reason on a machine that looks fine.
+    Take a lease before you use a VM, renew it while you work, and release it when you are done. A lease
+    whose holder has died stops protecting the VM when it expires.
 
-    So usage is DECLARED, not inferred. Anything intending to use a VM takes a lease with an
-    expiry and renews it while it works. The idle-saver refuses to touch a VM holding a live
-    lease. A lease whose holder died simply stops protecting the VM when it expires, which is
-    the right failure - the alternative is a VM pinned awake for ever by a process that no
-    longer exists.
+    A lease is never taken from a holder who still has it, nor released under one. This script takes, or
+    releases, a lease only when
+      - there is none, or it has expired or cannot be read;
+      - it is the caller's own, which is told by the same -Reason: each run's reason holds its id;
+      - or the process that took it has ended: a run that was stopped, or a host that restarted. The lease
+        records the process id and the second it started, so another process that has the id since does
+        not count.
+    Anything else is refused, and the refusal says who holds the lease and until when. The runners judge a
+    lease by the same rule (Get-LeaseDecision in Testbed/guest/ScriptHelpers.ps1).
 
-    Leases live in a fixed machine-wide directory, not in the repository (they are machine
-    state, not source) and not in a per-user profile (the saver runs as a scheduled task and
-    has to read the same leases the operator writes).
+    A lease taken by hand, by running this script from a prompt, has no process that lives as long as its
+    holder. So only its expiry, or a release with its -Reason, ends it.
 
-    A LEASE IS NEVER TAKEN FROM A HOLDER WHO STILL HAS IT, NOR RELEASED UNDER ONE (2026-11-20).
-    Until then this script wrote over whatever lease was there, and -Release deleted whatever lease
-    was there: a person who leased a VM a run was using took it from the run without a word, and a
-    live-tier run stopped at its next renewal, which found the lease somebody else's. Now it takes,
-    or releases, a lease only when
-      - there is none, or it has expired or cannot be read (TestbedLeasePath.ps1's Get-TestbedLease);
-      - it is the caller's own: the same -Reason, which is how the runners tell their own lease -
-        each run's reason holds its id;
-      - or the process that took it has ended - a run that was stopped, a host that restarted -
-        judged as the queue's tickets are (TestbedPool.ps1's Test-TestbedTicketAlive): its process
-        id, started at the second the lease records, and not another process given that id since.
-    The decision is the runners' own, Testbed/guest/ScriptHelpers.ps1's Get-LeaseDecision, so a run
-    takes over a lease whose process has ended as this script does. Anything else is refused, and the
-    refusal says who holds the lease and until when. A lease taken BY HAND - this script run from a
-    prompt, not called by a script - has no process that lives as long as its holder, so only its
-    expiry or a release with its -Reason ends it. A lease written before 2026-11-20 does not say which
-    it is, and is judged by its process. By hand, the read and the write are one step under the
-    lease's claim (TestbedLeasePath.ps1's Enter-TestbedLeaseClaim); a script holds that claim around
-    its call itself, as the runners do.
+    By hand, the read and the write are one step under the lease's claim (TestbedLeasePath.ps1's
+    Enter-TestbedLeaseClaim). A script holds that claim itself, around its call.
 
 .PARAMETER VMName
-    MANDATORY, and always has been. The VM to lease. There is no default here for the same
-    reason there is none anywhere else in Testbed/host/: FOUR MACHINES COEXIST -
-    OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build and OutlookAI-Exchange - and a default that silently
-    picks one of four is the exact shape of mistake this testbed keeps making. A lease taken on
-    the wrong machine protects nothing and reads, in the log, exactly like one that worked.
+    The VM to lease. Mandatory, with no default: a lease on the wrong VM protects nothing, and its line in
+    the log reads like one that worked.
 
 .PARAMETER Minutes
-    How long the lease lasts from now. Renew before it expires. Do NOT take a very long lease
-    to avoid renewing: a crashed holder then pins the VM awake for that long.
+    How long the lease lasts from now, 1 to 480. Default: 30. Renew it before it expires. Do not take a
+    long one to avoid that: when its holder dies, the VM stays awake for that long.
 
 .PARAMETER Release
-    Drop the lease now instead of taking one. Do this when the work finishes, so the saver can
-    reclaim the resources without waiting for the expiry. Give the -Reason the lease was taken with:
-    another holder's live lease is refused, as a take is.
+    Drop the lease instead of taking one, so that the VM can be saved without waiting for the expiry. Give
+    the -Reason the lease was taken with: another holder's live lease is refused.
 
 .PARAMETER Reason
-    Free text recorded in the lease, so an operator who finds a VM awake can see why. It is also
-    what makes a lease its taker's own: renew and release one with the -Reason it was taken with.
+    Free text in the lease, which says why the VM is awake. It also makes the lease its taker's own: renew
+    and release it with the same -Reason.
 
 .PARAMETER SelfTest
-    Checks the rule above on leases in a scratch directory - never the machine's - with two helper
-    processes of its own, started hidden and stopped before it ends, and that every script that
-    releases a lease gives its -Reason. No Hyper-V. Runs on the build VM with every other -SelfTest.
+    Check the rule above on leases in a scratch directory, never the machine's, with two hidden helper
+    processes that it stops again, and check that every script that releases a lease gives its -Reason.
+    No Hyper-V. Runs on the build VM with every other -SelfTest.
 
 .EXAMPLE
     Testbed/host/Set-TestbedLease.ps1 -VMName OutlookAI-Indexed -Minutes 45 -Reason 'live tier'
@@ -91,26 +70,26 @@ param(
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
-# Test-TestbedTicketAlive: whether a lease's holder still runs, judged as a queue ticket's run is.
+# Test-TestbedTicketAlive: whether a lease's holder still runs, judged as for a run in the queue.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
-# Get-LeaseDecision and Get-LeaseHolderState: the runners' judgment of a lease, which this one shares.
+# Get-LeaseDecision and Get-LeaseHolderState: the rule, which the runners use too.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
-# Who is asking: the script that called this one, or '' when a person ran it - $MyInvocation names a
-# calling script only when there is one, under Windows PowerShell 5.1 and PowerShell 7 alike.
+# Who is asking: the script that called this one, or '' when a person ran it. $MyInvocation names a calling
+# script only when there is one, in Windows PowerShell 5.1 and in PowerShell 7.
 $CallerScript = ''
 if ($MyInvocation.PSCommandPath) { $CallerScript = Split-Path -Leaf $MyInvocation.PSCommandPath }
 
-# A Unix second count for a person to read, in UTC as the line a lease taken prints its expiry.
+# A Unix second count for a person to read, in UTC.
 function Format-LeaseTime([long] $Unix) {
     return [DateTimeOffset]::FromUnixTimeSeconds($Unix).UtcDateTime.ToString('u')
 }
 
 # Whether a caller giving $Reason may take - with -Release, release - $Lease, the live lease
-# Get-TestbedLease read or $null, and what to say: Take, and Text - the refusal when it may not, what
-# it took over or released when the holder's process had ended, '' otherwise. The decision is
-# Get-LeaseDecision's, the runners' own; $IsAlive answers for a holder's process, given as a ticket is
-# ({ pid, processStartUnix }), so that the -SelfTest can answer for it too.
+# Get-TestbedLease read or $null, and what to say. Returns Take, and Text: the refusal when it may not, what
+# it took over or released when the holder's process had ended, '' otherwise. $IsAlive answers for a
+# holder's process, given as a queue ticket is ({ pid, processStartUnix }), so that the self-test can answer
+# for it.
 function Get-LeaseVerdict {
     param([string] $VMName, [object] $Lease, [string] $Reason, [long] $NowUnix, [string] $ComputerName, [scriptblock] $IsAlive, [switch] $Release)
 
@@ -150,9 +129,9 @@ function Get-LeaseVerdict {
     return [pscustomobject]@{ Take = $false; Text = $text }
 }
 
-# Takes, or renews, the lease on $VMName for $Minutes - or refuses, by throwing the verdict's text: the
-# script's work, a function so that the -SelfTest can call it both as a script and as a person would.
-# $CallerScript is the calling script's file name, '' by hand; by hand, under the lease's claim.
+# Takes or renews the lease on $VMName for $Minutes, or refuses by throwing the verdict's text. A function
+# so that the self-test can call it as a script and as a person would: $CallerScript is the calling script's
+# file name, and '' by hand, where it works under the lease's claim.
 function Set-Lease {
     param([string] $VMName, [int] $Minutes, [string] $Reason, [string] $CallerScript, [int] $ClaimTimeoutSeconds = 60)
 
@@ -172,10 +151,8 @@ function Set-Lease {
             takenUtc        = $now.ToString('o')
             takenUnix       = $nowUnix
             expiresUtc      = $expires.ToString('o')
-            # The number is what the saver compares. ConvertFrom-Json silently coerces an ISO-8601
-            # STRING into a DateTime, and re-parsing that object's local rendering loses the UTC
-            # marker - which made every lease read as already expired, two hours in the past.
-            # A Unix second count cannot be coerced into anything but a number.
+            # The number is what readers compare. ConvertFrom-Json turns an ISO-8601 string into a DateTime
+            # and loses the UTC marker, so the lease would read as expired hours before it is.
             expiresUnix     = [long]([DateTimeOffset]::new($expires, [TimeSpan]::Zero).ToUnixTimeSeconds())
             # The holder, as a queue ticket names its run: the process, and the second it started.
             holderPid       = $PID
@@ -193,9 +170,8 @@ function Set-Lease {
     finally { if ($null -ne $claim) { $claim.Dispose() } }
 }
 
-# Releases the lease on $VMName - or refuses, by throwing the verdict's text - by the rule a lease is
-# taken by (Get-LeaseVerdict -Release): the caller's own by its -Reason, one that has expired, or one
-# whose process has ended. By hand, under the lease's claim, as a lease is taken.
+# Releases the lease on $VMName, or refuses by throwing the verdict's text, by the same rule
+# (Get-LeaseVerdict -Release). By hand, under the lease's claim.
 function Remove-Lease {
     param([string] $VMName, [string] $Reason, [string] $CallerScript, [int] $ClaimTimeoutSeconds = 60)
 
@@ -294,8 +270,8 @@ function Invoke-SelfTest {
     try {
         Write-Host ''
         Write-Host '== a holder''s process, alive or not (TestbedPool.ps1''s Test-TestbedTicketAlive) =='
-        # Each helper's handle is read at once (Testbed/guest/Install-DotnetSdk.ps1: a Process from
-        # Start-Process -PassThru whose handle was never read cannot be waited on once it has gone).
+        # Each helper's handle is read at once: a Process from Start-Process -PassThru whose handle was never
+        # read cannot be waited on once it has gone.
         $live = Start-Process -FilePath $shellPath -ArgumentList $helperArgs -WindowStyle Hidden -PassThru
         [void]$live.Handle
         $liveStart = ([DateTimeOffset]$live.StartTime).ToUnixTimeSeconds()
@@ -421,8 +397,7 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# The VM name is operator-supplied and becomes a filename; keep it to a safe shape rather than
-# trusting it.
+# The VM name becomes a file name, so only a plain one is taken.
 if ($VMName -notmatch '^[A-Za-z0-9._-]{1,64}$') {
     throw "VM name '$VMName' is not a plain name; refusing to build a lease path from it."
 }

@@ -3,111 +3,76 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Fills the unattended-install answer file with the real guest credential and packages it as a
-    small ISO for Hyper-V. Writes into gitignored scratch only.
+    Fills the unattended-install answer file with the guest credential and packs it as a small ISO
+    for Hyper-V. Writes only into a gitignored folder.
 
 .DESCRIPTION
-    THE TEMPLATE IN THE REPOSITORY HAS NO PASSWORD IN IT AND MUST NEVER HAVE ONE. This
-    repository is public and a guest password has already been published from it once; it
-    survives in git history and had to be rotated. So the shape is: a committed template
-    (Testbed/guest/autounattend.template.xml) carrying placeholder tokens, this script to fill
-    them, and an output path that is gitignored scratch. The filled file never goes back into
-    Testbed/, and this script refuses to write it there even if asked.
+    This repository is public, so the committed template, Testbed/guest/autounattend.template.xml,
+    holds placeholders and never a password. This script fills them, and refuses to write the filled
+    file under Testbed/ or anywhere else in the repository outside .work.
 
-    The credential comes from exactly one place, the one Testbed/host/Get-GuestCredential.ps1
-    already documents: McpServer/OutlookAI.McpServer.Tests/live-fixtures/vm-credentials.json,
-    gitignored. This script calls that loader rather than reading the file itself, so there is
-    one definition of where a credential may live and no second mechanism to keep in step.
+    The credential comes from Testbed/host/Get-GuestCredential.ps1, which says where it may stand.
 
-    WHY AN ISO AND NOT A VHD. Windows Setup looks for autounattend.xml at the root of removable
-    media before it looks anywhere a person would have to configure, so any volume that presents
-    as a removable drive is enough. Three reasons the removable one is an ISO on a second DVD
-    drive rather than a small VHDX:
+    The answer volume is an ISO for a second DVD drive and not a VHDX:
 
-      * A VHDX attached to the VM is a FIXED disk, not removable media, so finding the answer
-        file on it depends on behaviour Microsoft does not document. A DVD is the documented
-        case.
-      * A second disk makes "disk 0" ambiguous at exactly the moment the answer file is wiping
-        disk 0 and creating partitions on it. Getting that wrong destroys the wrong volume, and
-        the failure is silent until much later. A DVD drive is not a disk and cannot be
-        confused with one.
-      * Writing a file into a VHDX means creating, mounting, partitioning, formatting and
-        dismounting it - which needs elevation and the Hyper-V or storage modules on the host.
-        An ISO is built from a directory by a plain user with no mounting at all.
+      * Windows Setup looks for autounattend.xml at the root of removable media. A DVD is that. A
+        VHDX attached to a VM is a fixed disk, and Microsoft does not document that Setup looks there.
+      * A second disk makes "disk 0" ambiguous while the answer file wipes disk 0 and makes its
+        partitions. A DVD drive cannot be taken for a disk.
+      * Filling a VHDX needs elevation and the Hyper-V or storage modules. An ISO is built from a
+        folder by an ordinary user.
 
-    HOW THE ISO IS BUILT. By New-DiscImage (Testbed/host/TestbedMedia.ps1): with oscdimg.exe of the
-    Windows ADK when the PC has it, else with IMAPI2FS, which every Windows has - so nothing needs to
-    be installed for it. The image is looked at after it is built and removed when it is not one,
-    because a broken answer volume shows as an install that stops on the language page.
+    New-DiscImage (Testbed/host/TestbedMedia.ps1) builds the ISO: with oscdimg.exe of the Windows ADK
+    when the PC has it, else with IMAPI2FS, which every Windows has. It removes an image that is not
+    one, because a broken answer volume shows only as an install that stops on the language page.
 
-    THE ACCOUNT'S PASSWORD NEVER EXPIRES (2026-11-17). Windows' default maximum password age is 42
-    days and an answer file has no setting for an account's expiry, so the first-logon script sets
-    it (Set-LocalUser -PasswordNeverExpires). Until then nothing did: OutlookAI-Build, installed
-    2026-10-03, would have refused every run's PowerShell Direct logon from 2026-11-14, and
-    OutlookAI-Exchange did, the same day. This script refuses to build a volume whose first-logon
-    script does not set it (Get-AnswerVolumeProblems), and -SelfTest pins that refusal.
+    The account's password never expires. Windows lets a password live 42 days by default, an answer
+    file has no setting for it, and PowerShell Direct and the autologon stop with the password. So the
+    first-logon script sets it (Set-LocalUser -PasswordNeverExpires), and this script refuses to build
+    a volume whose first-logon script does not.
 
-    WHAT COMES OUT, ALL OF IT IN SCRATCH AND ALL OF IT HOLDING A CREDENTIAL:
+    What it makes, all of it in the scratch folder:
 
         <OutDir>\answer-volume\autounattend.xml        the filled answer file
-        <OutDir>\answer-volume\Complete-FirstLogon.ps1 the first-logon fix-ups, verbatim
+        <OutDir>\answer-volume\Complete-FirstLogon.ps1 the first-logon script, unchanged
         <OutDir>\<VMName>-unattend.iso                 the volume to attach to the VM
 
-    The password is in the ISO in clear text, because the answer file declares PlainText. That
-    is deliberate and it is the only honest option here: the alternative Windows offers is a
-    base64 encoding with a documented salt suffix, which is obfuscation rather than encryption
-    and would be untested code standing between a rebuild and a working guest. Treat the ISO as
-    a secret and keep it in scratch.
+    The password is in the ISO in clear text. The one other form Windows offers is base64 with a known
+    suffix, which hides nothing. Treat the ISO as a secret and keep it in the scratch folder.
 
-    WHAT DELETES IT, AND WHY NOT BY HAND (2026-09-24). Testbed/host/New-TestbedVm.ps1
-    -CompleteInstall does, once Windows setup has consumed it: it waits for the guest's first
-    logon, ejects both discs, takes CP-01-WIN-CLEAN with no disc in it, and only then deletes
-    this ISO - and only while no VM and no checkpoint on the host references it. The order is the
-    point. A checkpoint taken with the disc attached references this file for as long as the
-    checkpoint exists, and a restore of it needs the file back. Both guests built on 2026-09-15
-    are in exactly that state, so their two ISOs stay until those guests are replaced.
+    Do not delete the ISO by hand. Testbed/host/New-TestbedVm.ps1 -CompleteInstall does that once
+    Windows setup has used it: it waits for the guest's first logon, ejects both discs, takes
+    CP-01-WIN-CLEAN with no disc in it, and deletes the ISO only when no VM and no checkpoint on the
+    host references it. A checkpoint taken with the disc attached needs the file for as long as the
+    checkpoint exists.
 
-    IT REFUSES TO REPLACE AN ISO THAT IS ALREADY THERE, unless -Replace says so. On the route
-    above, a finished build leaves no ISO behind, so one that is still there belongs either to a
-    build that never finished or to a guest whose checkpoints still reference it - and replacing
-    it deletes the old file first, so a build that then failed would leave those checkpoints
-    pointing at nothing. Pass -Replace once nothing references it, or build the new volume
-    somewhere else with -OutDir and leave the old one alone. Proven on the maintainer's
-    workstation the same day, against a stand-in file: it refused with zero calls reaching a
-    tripwire that stood in for every write command, so before it created its output directory -
-    which comes before the credential is read - and the directory read back unchanged. The
-    -Replace path itself has not been run since: running it builds a real ISO with the password.
+    An ISO that is already there is not replaced without -Replace. A finished build leaves none
+    behind, so it belongs to a build that never finished or to a guest whose checkpoints still
+    reference it. Replacing it deletes the old file first, so a build that then fails leaves those
+    checkpoints pointing at nothing. Pass -Replace once nothing references it, or build the new
+    volume somewhere else with -OutDir.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script. Used to find the credential and
     to enforce where output may go.
 
 .PARAMETER VMName
-    MANDATORY. Which guest this answer file is for. Passed to Get-GuestCredential.ps1, which
-    refuses a credential pinned to a different VM, and used to name the ISO and derive the
-    computer name.
+    Mandatory. The guest this answer file is for. Get-GuestCredential.ps1 refuses a credential pinned
+    to another VM, and the name gives the ISO its name and the guest its computer name.
 
-    NO DEFAULT, DELIBERATELY. FOUR MACHINES COEXIST - OutlookAI-Indexed, OutlookAI-Unindexed,
-    OutlookAI-Build and OutlookAI-Exchange - and a default that silently picks one of four is the exact shape of
-    mistake this testbed keeps making. Here it would be worse than usual: the name also decides
-    the computer name baked into the answer file and the directory the ISO lands in, so a wrong
-    default produces a guest that installs cleanly under somebody else's identity.
+    There is no default, because the testbed has several guests: a wrong one would build a guest that
+    installs cleanly under another guest's name.
 
-    THREE GUESTS, ONE CREDENTIAL FILE. The loader's refusal is per-name, so building answer
-    volumes for all of them from a single vm-credentials.json needs its `vmName` left empty -
-    which is now its recorded setting. The loader only enforces the match when the field has a
-    value. The alternative is one credential file per guest, which means all but one are not at
-    the documented path. Empty `vmName` is the intended route; the field exists to stop a
-    credential being handed to a machine it was not meant for, and with one shared account there
-    is no such machine.
+    One account serves every guest, so `vmName` in vm-credentials.json stays empty. The loader refuses
+    only when that field names another VM.
 
 .PARAMETER ComputerName
     The Windows computer name to give the guest. Defaults to the VM name with its 'OutlookAI-'
     prefix shortened to 'OAI-', which is what keeps it inside the 15 characters NetBIOS allows.
-    Refuses rather than truncates if that is still too long.
+    Refused, not cut short, when it is still too long, and when it does not start with 'OAI-'.
 
 .PARAMETER ImageName
-    Which edition to install out of the multi-edition ISO. 'Windows 11 Pro' matches the host.
+    Which edition to install from the multi-edition Windows ISO.
 
 .PARAMETER TemplatePath
     The committed template. Defaults to Testbed/guest/autounattend.template.xml beside this
@@ -118,31 +83,29 @@
     Testbed/guest/Complete-FirstLogon.ps1.
 
 .PARAMETER OutDir
-    Where the filled answer file and the ISO go. Defaults to .work/testbed-answer/<VMName>,
-    which is gitignored. Anything inside the repository that is not under .work is refused.
+    Where the filled answer file and the ISO go. Defaults to .work/testbed-answer/<VMName>, which is
+    gitignored. A place inside the repository that is not under .work is refused.
 
 .PARAMETER VolumeLabel
     ISO volume label. Uppercase, no spaces, 32 characters or fewer.
 
 .PARAMETER IsoBuilder
-    Auto (default), Oscdimg or Imapi. Force one when you want to know which produced an image.
+    Auto (default), Oscdimg or Imapi. Auto takes oscdimg when it is there.
 
 .PARAMETER OscdimgPath
-    An explicit oscdimg.exe, when it is somewhere this script would not look.
+    Where oscdimg.exe is, when this script would not find it by itself.
 
 .PARAMETER KeepStaging
-    Leave the staging directory in place. It holds the same credential the ISO does.
+    Leave the staging folder in place. It holds the same password as the ISO.
 
 .PARAMETER Replace
-    Replace an answer ISO that is already at the output path. Without it the script refuses,
-    before it reads the credential or writes anything - see IT REFUSES TO REPLACE above.
+    Replace an answer ISO that is already at the output path. Without it the script refuses, before
+    it reads the credential or writes anything.
 
 .PARAMETER SelfTest
-    Fills the committed template with synthetic values and checks the volume it would build with
-    the committed first-logon script - the checks every build makes on what it is about to write,
-    the password-never-expires step among them (2026-11-17) - and that each check refuses what it
-    should. Reads the two files; no credential, no output, no ISO. Runs on the build VM with every
-    other -SelfTest.
+    Fills the committed template with made-up values, checks the volume it would build with the
+    committed first-logon script, and checks that each thing that is wrong is refused. Reads those two
+    files; no credential, no output, no ISO. Runs on the build VM with every other -SelfTest.
 
 .EXAMPLE
     pwsh -File Testbed/host/New-AnswerFile.ps1 -VMName OutlookAI-Indexed
@@ -170,14 +133,12 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # =============================================================================================
-# PURE: the template filled, and what makes an answer volume unusable. The build calls both on what
-# it is about to write; -SelfTest calls them on the committed template and first-logon script with
-# synthetic values - no credential is read and nothing is written.
+# The template filled, and what makes an answer volume unusable. Neither reads a credential or
+# writes anything, so -SelfTest calls them with made-up values.
 # =============================================================================================
 
-# The template with every token filled, or a throw naming what is wrong: a token the template lacks
-# (it has changed shape, and filling it would build an answer file that is quietly wrong), or one
-# left over that nothing fills.
+# The template with every token filled. Throws on a token the template lacks - it has changed shape,
+# and the answer file would be quietly wrong - and on one left over that nothing fills.
 function Get-FilledAnswerFile {
     param([string] $TemplateText, [System.Collections.IDictionary] $Substitutions, [string] $TemplatePath)
     $filled = $TemplateText
@@ -215,11 +176,8 @@ function Test-SetsPasswordNeverExpires {
 #   * the filled answer file is not XML Setup can parse;
 #   * it lacks the local account's or the autologon's password, or one is empty;
 #   * its first logon does not run Complete-FirstLogon.ps1;
-#   * that script does not set the account's password never to expire (2026-11-17). Windows expires
-#     a password after 42 days, and PowerShell Direct and the autologon end with it: every VM built
-#     from here before this check stopped answering, or would have, 42 days after its install. Read
-#     from the script's syntax tree - a Set-LocalUser call with -PasswordNeverExpires $true - so a
-#     comment or a string that mentions it does not count.
+#   * that script does not set the account's password never to expire. This is read from the script's
+#     syntax tree, so a comment or a string that mentions it does not count.
 function Get-AnswerVolumeProblems {
     param([string] $FilledText, [string] $FirstLogonText)
     $problems = New-Object System.Collections.Generic.List[string]
@@ -289,19 +247,16 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end the script
-# on a program's first stderr line (Q78), and the self-test asserts through the shared assertions (Q232 (1)):
-# helpers the scripts share, dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)),
-# which says why.
+# The helpers the scripts share: the self-test's assertions, and Invoke-NativeCommand, through which
+# TestbedMedia.ps1 runs oscdimg.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 # New-DiscImage, which the Office images are built with too.
 . (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File, and the script would throw before it starts.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
@@ -313,11 +268,9 @@ if (-not $FirstLogonScriptPath) { $FirstLogonScriptPath = Join-Path $guestDir 'C
 if (-not $OutDir) { $OutDir = Join-Path $RepoRoot (Join-Path '.work\testbed-answer' $VMName) }
 
 if (-not $ComputerName) {
-    # NetBIOS caps a computer name at 15 characters and Setup fails the specialize pass on a
-    # longer one rather than truncating for you. Every testbed VM name starts 'OutlookAI-',
-    # which alone is two thirds of the budget, so abbreviate that prefix rather than chop the
-    # end off - 'OutlookAI-Unindexed' truncated is 'OutlookAI-Unind', which reads like a typo
-    # forever afterwards.
+    # NetBIOS allows 15 characters, and Setup fails the specialize pass on a longer name. The prefix
+    # 'OutlookAI-' takes ten of them, so the prefix is shortened: a name cut off at the end,
+    # 'OutlookAI-Unind', reads like a typing mistake.
     $ComputerName = $VMName -replace '^OutlookAI-', 'OAI-'
     if ($ComputerName.Length -gt 15) {
         throw "Cannot derive a NetBIOS computer name from VM name '$VMName' - '$ComputerName' is $($ComputerName.Length) characters and the limit is 15. Pass -ComputerName explicitly."
@@ -326,12 +279,10 @@ if (-not $ComputerName) {
 if ($ComputerName -notmatch '^[A-Za-z0-9-]{1,15}$') {
     throw "Computer name '$ComputerName' is not a legal NetBIOS name (letters, digits and hyphens, 15 characters or fewer)."
 }
-# The first-logon guard in guest/Complete-FirstLogon.ps1 refuses any computer name that does not
-# start with its -ExpectedComputerNamePrefix, 'OAI-', compared ordinal and case-insensitive. It
-# travels alone on the answer disc, so it has nothing else to tell a guest from a workstation with.
-# An answer file naming anything else therefore builds a guest that stops at first logon - about
-# seven minutes into an unattended install. Refuse it here, on the host, before any of that, using
-# the same comparison the guard uses.
+# The guard in guest/Complete-FirstLogon.ps1 refuses a computer name that does not start with 'OAI-',
+# compared ordinally and ignoring case: that script travels alone on the answer disc and has nothing
+# else to tell a guest from a workstation by. A guest with another name would stop at its first
+# logon, minutes into the install. So it is refused here, by the same comparison.
 if (-not $ComputerName.StartsWith('OAI-', [System.StringComparison]::OrdinalIgnoreCase)) {
     throw ("Computer name '$ComputerName' does not start with 'OAI-'. The first-logon script's guest " +
         "guard (guest/Complete-FirstLogon.ps1) refuses any other name, so this guest would stop at its " +
@@ -348,11 +299,9 @@ foreach ($required in @($TemplatePath, $FirstLogonScriptPath)) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# WHERE OUTPUT MAY GO. This guard is the whole reason the template is safe to commit, so it
-# refuses rather than warns.
+# Where output may go. The filled file holds the password and this repository is public, so a wrong
+# place is refused before any folder is made.
 # ---------------------------------------------------------------------------------------------
-# Resolve WITHOUT creating anything. Checking a path after making the directory would already
-# have put a directory named after the answer file inside Testbed/ before refusing to fill it.
 $outFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir).TrimEnd('\')
 $repoFull = (Resolve-Path -LiteralPath $RepoRoot).ProviderPath.TrimEnd('\')
 $scratchFull = Join-Path $repoFull '.work'
@@ -370,8 +319,7 @@ The output holds the guest password in clear text.
 "@
 }
 
-# AN ISO ALREADY THERE IS NOT REPLACED UNLESS -Replace SAYS SO - and this is asked before the
-# credential is read or anything is written. See IT REFUSES TO REPLACE in the banner.
+# Asked before the credential is read or anything is written: replacing the ISO deletes it first.
 $existingIso = Join-Path $outFull ($VMName + '-unattend.iso')
 if ((Test-Path -LiteralPath $existingIso) -and -not $Replace) {
     throw @"
@@ -395,7 +343,7 @@ The credential has not been read, and nothing has been written.
 New-Item -ItemType Directory -Force -Path $outFull | Out-Null
 
 # ---------------------------------------------------------------------------------------------
-# The credential, from the one place one may live.
+# The credential.
 # ---------------------------------------------------------------------------------------------
 $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
 $guestUser = $credential.UserName
@@ -426,9 +374,8 @@ $substitutions = [ordered]@{
 
 $filled = Get-FilledAnswerFile -TemplateText $templateText -Substitutions $substitutions -TemplatePath $TemplatePath
 
-# Check what is about to be written, not what was read - the answer file AND the first-logon script
-# beside it: an answer file Setup cannot parse is indistinguishable, from the VM console, from one it
-# never found, and a guest whose password expires stops answering 42 days later.
+# What is about to be written is checked, the answer file and the first-logon script both: on the VM's
+# console, an answer file Setup cannot parse looks the same as one it never found.
 $volumeProblems = @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText ([System.IO.File]::ReadAllText($FirstLogonScriptPath)))
 if ($volumeProblems.Count -gt 0) {
     throw ("Refusing to build this answer volume:`n  " + ($volumeProblems -join "`n  ") + "`nTemplate: $TemplatePath`nFirst-logon script: $FirstLogonScriptPath")
@@ -441,8 +388,7 @@ $staging = Join-Path $outFull 'answer-volume'
 if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 
-# UTF-8 WITH a byte order mark, which is what Windows System Image Manager itself writes and
-# what Setup is known to accept.
+# UTF-8 with a byte order mark, as Windows System Image Manager writes it and Setup accepts it.
 $answerPath = Join-Path $staging 'autounattend.xml'
 $utf8Bom = New-Object System.Text.UTF8Encoding($true)
 [System.IO.File]::WriteAllText($answerPath, $filled, $utf8Bom)
@@ -462,8 +408,8 @@ if (-not $KeepStaging) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Report. The user name is worth printing - "wrong account" is otherwise indistinguishable from
-# "wrong password" - and the password is never written to a stream, a log or the console.
+# The report. It names the user, because a wrong account looks the same as a wrong password, and
+# never prints the password.
 # ---------------------------------------------------------------------------------------------
 Write-Host ''
 Write-Host "Answer volume for '$VMName':"

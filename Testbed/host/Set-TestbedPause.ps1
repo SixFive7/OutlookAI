@@ -3,32 +3,30 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    The testbed's PAUSE SWITCH (Q195 (e), decided by the maintainer 2026-11-18). -On: no new test run
-    starts on this host until -Off; runs already going finish. With neither: whether it is on, the
-    host's load, which runs wait and which VMs run.
+    The testbed's pause switch. -On: no new test run starts on this host until -Off; runs already going
+    finish. With neither: whether it is on, the host's load, which runs wait and which VMs run.
 
 .DESCRIPTION
-    For when the maintainer needs the PC - for gaming, for example. Turning the switch on stops
-    nothing: a build run that holds its VM, a live run that holds its guest and a clone being made all
-    finish as they would have. It holds back every run that has not started yet -
-    Invoke-TestsOnBuildVm.ps1 before it takes a build VM, Invoke-LiveTierOnGuest.ps1 before it builds
-    and again before it takes a guest, New-TestbedClone.ps1 -Execute before it takes the source. Each
-    waits holding no VM's lock or lease, prints that the testbed is paused and since when, and once the
-    switch is off starts as the load limit allows (TestbedLoad.ps1): one after another, not all at once.
-    A run waits up to its own time limit (-QueueTimeoutMinutes, -LeaseWaitMinutes) and then gives up as
-    INFRA, not tested.
+    For when somebody needs the PC, for a game for example. Turning the switch on stops nothing: a build
+    run that holds its VM, a live run that holds its guest and a clone being made all finish as they would
+    have. It holds back every run that has not started yet: Invoke-TestsOnBuildVm.ps1 before it takes a
+    build VM, Invoke-LiveTierOnGuest.ps1 before it builds and again before it takes a guest,
+    New-TestbedClone.ps1 -Execute before it takes the source. Each waits without a VM's lock or lease,
+    prints that the testbed is paused and since when, and once the switch is off starts as the host's load
+    allows (TestbedLoad.ps1): one after another, not all at once. A run that waits longer than its own
+    limit (-QueueTimeoutMinutes, -LeaseWaitMinutes) gives up as not tested.
 
-    THE SWITCH IS THE MAINTAINER'S. An agent turns it on or off only when he asks for that in the
-    current message (AGENTS.md, "Test VMs stay saved unless in use").
+    An agent turns the switch on or off only when the maintainer asks for that in the current message
+    (AGENTS.md, "Test VMs stay saved unless in use").
 
-    It is a file, %SystemDrive%\OutlookAI-Testbed\gate\paused.json, machine-wide like the leases, so
-    every checkout's runner reads the same switch. It records when it was turned on and the -Reason
-    given, not who turned it on. A file there that cannot be read counts as on; -Off deletes it.
+    The switch is the file %SystemDrive%\OutlookAI-Testbed\gate\paused.json, one for the whole PC, so that
+    every checkout's runner reads the same one. It holds when it was turned on and the -Reason, not who
+    turned it on. A file there that cannot be read counts as on; -Off deletes it.
 
-    No elevation is needed. The status lists the running testbed VMs when Hyper-V answers (local
-    Hyper-V Administrators membership), and says so when it does not.
+    It needs no administrator rights. The status lists the running testbed VMs when Hyper-V answers, for
+    which the account must be in the local Hyper-V Administrators group, and says so when it does not.
 
-    EXIT CODES: 0 done; 1 the switch could not be read or written; -SelfTest 1 when a check failed.
+    Exit codes: 0 done; 1 the switch could not be read or written, or a check of -SelfTest failed.
 
 .PARAMETER On
     Turn the switch on: no new run starts. Turned on again, it keeps the moment it was first turned on.
@@ -40,10 +38,10 @@
     With -On: a few words every waiting run prints, such as 'gaming'.
 
 .PARAMETER SelfTest
-    TestbedLoad.ps1's decisions, its files on a scratch directory, this machine's processor times read
-    for real - with every processor kept busy for a few seconds at below-normal and at normal priority,
-    to see which of them count - the gate's wait and start, and that AGENTS.md and Testbed/README.md name this
-    command. No Hyper-V. Runs on the build VM with every other -SelfTest.
+    Check TestbedLoad.ps1: its decisions, its files on a scratch directory, the gate's wait and start, and
+    this machine's processor times, for which it keeps every processor busy for some seconds, first below
+    normal priority and then at it. Also checks that AGENTS.md and Testbed/README.md name this command.
+    No Hyper-V. Runs on the build VM with every other -SelfTest.
 
 .EXAMPLE
     pwsh -File Testbed/host/Set-TestbedPause.ps1 -On -Reason 'gaming'
@@ -233,10 +231,9 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'with no VM at work nothing is to come back, and a run the memory holds goes' '' (& $told @($mail) @() 'OutlookAI-Build' 23GB)
     Assert-SelfTestEqual 'two that can start now but not together: the memory goes to the first' 'OutlookAI-Unindexed goes to run big, queued before this one: with that, the host has 27.0 GB available, and the test VMs will take 6.0 GB more as they grow to their realistic sizes (OutlookAI-Unindexed 6.0 GB more); OutlookAI-Build needs 6.0 GB, and 16 GB stay free for the maintainer' (& $told @($big) @() 'OutlookAI-Build' 27GB)
 
-    # The start itself, on scratch directories, as it stood at 04:17 on 2026-12-28: a live run waiting behind
-    # three build VMs, and a build run queued after it. The VMs' sizes and the budget, 12 as it was then, are
-    # stand-ins, which end with their block, and memory is no reason to wait in it: each VM holds all it
-    # needs, and none is kept free.
+    # The start itself, on scratch directories: a live run waiting behind three build VMs, and a build run
+    # queued after it. The VMs' sizes and a budget of 12 are stand-ins, which end with their block. Memory is
+    # no reason to wait here: each VM holds all it needs, and none is kept free.
     $orderScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-order-selftest-' + [guid]::NewGuid().ToString('N'))
     $script:TestbedLeaseDirectoryOverride = Join-Path $orderScratch 'leases'
     $script:TestbedQueueDirectoryOverride = Join-Path $orderScratch 'queue'
@@ -355,7 +352,7 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'one start is written as an array of one and read back as one' $true (([System.IO.File]::ReadAllText((Join-Path $scratch 'starts.json'))).TrimStart().StartsWith('[') -and @(Read-TestbedStarts).Count -eq 1)
         Write-TestbedStarts @()
         # Without its white space: Windows PowerShell 5.1 writes an empty array as '[', two line breaks
-        # and ']', where PowerShell 7 writes '[]' (build VM run 20261118-081540-450d0af33ff9).
+        # and ']', where PowerShell 7 writes '[]'.
         Assert-SelfTestEqual 'none is written as an empty array' '[]' (([System.IO.File]::ReadAllText((Join-Path $scratch 'starts.json'))) -replace '\s', '')
         [System.IO.File]::WriteAllText((Join-Path $scratch 'starts.json'), 'not json')
         Assert-SelfTestEqual 'an unreadable starts file is no starts' 0 @(Read-TestbedStarts).Count
@@ -369,7 +366,7 @@ function Invoke-SelfTest {
         $stale = [ordered]@{ pid = $PID; processStartUnix = 1; what = 'a run that was stopped'; why = 'x'; sinceUnix = 1; updatedUnix = 1 }
         [System.IO.File]::WriteAllText((Join-Path (Join-Path $scratch 'waiting') '424242.json'), ($stale | ConvertTo-Json))
         Assert-SelfTestEqual 'one whose process is gone - or is another process now - is dropped, not listed' '0|False' ("{0}|{1}" -f @(Get-TestbedWaiting).Count, (Test-Path -LiteralPath (Join-Path (Join-Path $scratch 'waiting') '424242.json')))
-        # A record that goes between the list and the read is passed over, not a throw (2026-11-18).
+        # A record that goes between the list and the read is passed over and throws nothing.
         Set-TestbedWaiting -What 'a self-test run' -Why 'the switch' -Since (Get-Date)
         $waitingDir = Join-Path (Get-TestbedGateDirectory) 'waiting'
         $listed = @(Get-TestbedStateFiles $waitingDir)
@@ -392,9 +389,9 @@ function Invoke-SelfTest {
 
         Write-Host ''
         Write-Host '== what low priority is, on this machine for real: every processor kept busy, at one priority after another =='
-        # One busy loop a processor, each this same shell at the priority named, ended after. Low work gives
-        # way to whatever else runs here just then, so it has five windows of 3 s to show; one is proof,
-        # since work that counts would fill every one of them.
+        # One busy loop a processor, each this same shell at the priority named. Low work gives way to
+        # whatever else runs here just then, so it gets five windows of 3 s to show; one is proof, because
+        # work that counts would fill every one of them.
         $shellExe = (Get-Process -Id $PID).Path
         foreach ($case in @(@{ Class = 'BelowNormal'; Low = $true }, @{ Class = 'Normal'; Low = $false })) {
             $loops = @()
@@ -404,7 +401,7 @@ function Invoke-SelfTest {
                     $loops += $p
                     $p.PriorityClass = $case.Class
                 }
-                # Past their start, which is work too: the window begins once every loop has run a while.
+                # The window begins once every loop has run a while: their start is work too.
                 $until = [DateTime]::UtcNow.AddSeconds(30)
                 while ([DateTime]::UtcNow -lt $until -and @($loops | Where-Object { $_.Refresh(); $_.TotalProcessorTime.TotalSeconds -lt 1.5 }).Count -gt 0) { Start-Sleep -Milliseconds 200 }
                 $asExpected = $false
@@ -446,8 +443,8 @@ function Invoke-SelfTest {
         if ($waitAt -ge 0) { $waitBody = $gateText.Substring($waitAt) }
         Assert-SelfTestEqual 'between looks a waiting run sleeps on the testbed''s files, 30 s at most - never a poll of its own' $true ($waitBody.Contains('[void](Wait-TestbedChange -Seconds $PollSeconds)') -and $waitBody.Contains('[int] $PollSeconds = $TestbedWaitSeconds') -and -not $waitBody.Contains('Start-Sleep') -and $TestbedWaitSeconds -eq 30)
 
-        # The start, under the gate's claim: TestbedLeasePath.ps1's, in the machine's leases directory -
-        # on the build VM, which every run restores.
+        # The start, under the gate's claim, which TestbedLeasePath.ps1 keeps in the machine's own leases
+        # directory.
         $quiet = [pscustomobject]@{ Go = $true; BusyPercent = 95.0; NormalPercent = 60.0; Seconds = 30.0; Note = '' }
         $first = Enter-TestbedStart -Look $quiet -Run 'r-first'
         try {
@@ -493,9 +490,9 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# =============================================================================================
-# THE SWITCH, AND WHAT IT HOLDS.
-# =============================================================================================
+# ---------------------------------------------------------------------------------------------
+# The switch, and what it holds.
+# ---------------------------------------------------------------------------------------------
 
 function Format-Unix([object] $Unix, [string] $Format = 'yyyy-MM-dd HH:mm') {
     try { if ([long]$Unix -gt 0) { return [DateTimeOffset]::FromUnixTimeSeconds([long]$Unix).LocalDateTime.ToString($Format) } } catch { }

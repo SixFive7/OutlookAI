@@ -2,236 +2,132 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    RUN 2026-09-24 ON THE MAINTAINER'S WORKSTATION, THREE TIMES. THE HOST WAS LEFT UNCHANGED.
-    ITS PAYLOAD HAS SINCE BEEN INSTALLED ON BOTH GUESTS, AND PRINTED ADDIN-READY THERE.
-    ============================================================================================
-
-    On a guest (Docs/live-tier-on-the-vm.md): OutlookAI-Unindexed, 2026-09-24, built from 04f1029 -
-    Testbed/guest/Install-OutlookAIAddIn.ps1 printed NOT-INSTALLED, then ADDIN-READY twice (section
-    4.1 step 4, CP-09-ADDIN-READY); OutlookAI-Indexed from d498004 the same day (section 4.2 step 4,
-    CP-14-ADDIN-READY) and again from c46074e on 2026-09-27 (section 4.2b step 4.4,
-    CP-14C-ADDIN-READY), the same verdicts each time.
-
-    What ran, against HEAD 0b0debb, with VS 2026 Community 18.10 (MSBuild 18.10.1, Office
-    workload) and Inno Setup 6, while the maintainer's own Outlook was running with its own add-in:
-
-      * RUN 1 REFUSED, TWICE, AND BOTH REFUSALS WERE RIGHT. The target list had been passed as
-        `CopyFilesToOutputDirectory%3BVisualStudioForApplicationsBuild`, and MSBuild looked for ONE
-        target of that name (MSB4057) - a list takes a real, quoted semicolon; see
-        Format-MSBuildProperty. And guard 3 found the throwaway certificate's thumbprint in
-        Cert:\CurrentUser\CA: New-SelfSignedCertificate puts a copy of what it makes there as well
-        as in My. That copy was removed by hand and Remove-ThrowawayCertificate now sweeps every
-        store. Nothing else had been written.
-      * RUNS 2 AND 3: guard 1 proven by MSBuild's own evaluation before anything ran; the build
-        took 4 seconds with 0 warnings and 0 errors; SignFile signed both manifests with the
-        throwaway key; both stand-ins logged and RegisterOfficeAddin never appeared in the
-        detailed log; the throwaway certificate was removed from My and CA; and guard 3 compared
-        376 host lines - the Outlook add-in registration, every VSTO trust entry, the form-region
-        keys, Software\OutlookAI and six certificate stores - IDENTICAL before and after. An
-        independent snapshot taken outside the script agreed after all three runs. The installer
-        compiled at 41.1 MB; AddIn.zip is 40.6 MB.
-      * -SelfTest: 96 assertions, 0 failures, under Windows PowerShell 5.1 and PowerShell 7. Four
-        of its rules were broken on purpose in a scratch copy - the registration target left on
-        the chain, Override dropped, the %3B list spelling, the forward-slash footprint - and each
-        was caught.
-      * 2026-09-27, THE LAUNCH MODE Q81 FOUND IN Tools/Switch-AddInBuild.ps1. Windows PowerShell
-        5.1 started by Start-Process from PowerShell 7 ran this script for 2 seconds and stopped
-        on Get-FileHash, before building anything (OwnEditionModules.ps1 says why). Fixed the
-        way that script was, then run end to end from 77824cf both ways - 5.1 by Start-Process
-        from 7 (21 s) and 5.1 started directly from a 7 prompt (18 s): exit 0 both times, guard 3
-        UNCHANGED over 358 lines, and a reg export of the add-in registration and of the VSTO
-        trust list byte-identical before and after each run. The AddIn.zip the framework's zip
-        now writes expands under 5.1's Expand-Archive to the stage's two files, hash for hash.
-        -SelfTest 96/0 under PowerShell 7.6.6 and under 5.1 in both launch modes.
-      * 2026-09-27, later: the import moved into Testbed/host/OwnEditionModules.ps1, which every host
-        script that needs either module now dot-sources.
-      * 2026-09-27, later still: an -OutDir holding ',' or ';' is refused before anything runs
-        (Get-MSBuildPathProblem says how each breaks MSBuild). Refused in under a second under 5.1
-        from 7 and under 7, for both characters, with no directory and no certificate made; then,
-        with both changes above, run end to end from 425d757 under 5.1 from 7 with the default
-        -OutDir: exit 0, guard 3 UNCHANGED over 358 lines, the reg export byte-identical.
-        -SelfTest 100/0 under 7 and under 5.1 in both launch modes.
-
 .SYNOPSIS
-    Builds the OutlookAI Outlook add-in on the HOST from a NAMED COMMIT, packages it with the
-    product's own installer, and stages it for a test guest - WITHOUT registering, trusting or
-    loading anything on the host.
+    Builds the OutlookAI add-in on the host from a named commit, packages it with the product's own
+    installer, and stages it for a test guest - without registering, trusting or loading anything on
+    the host.
 
 .DESCRIPTION
-    WHY THIS EXISTS. Two live tests read state that only the add-in writes, the first time it
-    runs inside Outlook: T3/Phase7LiveMcpToolShapeTests.Health_OverStdio_OnThisMachine_HasOutlookVersionAndTuning
-    (declares Requires=AddInRegistry) and T2/LiveHealthTests.Health_OnThisMachine_ReportsOkWithFullDetail
-    (needs it too and does not declare it). Both read HKCU\Software\OutlookAI\Tuning through
-    HealthReporting.ReadTuningState. The script-built guests have no add-in, so on a guest both
-    fail - not skip. This is the host half of fixing that; the guest half is
-    Testbed/guest/Install-OutlookAIAddIn.ps1.
+    Some live tests read what only the add-in writes, the first time it runs inside Outlook (they
+    declare Requires=AddInRegistry), and fail on a guest without it. This is the host half of putting it
+    there; the guest half is Testbed/guest/Install-OutlookAIAddIn.ps1.
 
-    WHY A BUILD AND NOT A RELEASED INSTALLER. The tests should exercise the code being tested. The
-    add-in and the mail server agree about those registry values through ONE file, Core's
-    AddIn/AddInServerContract.cs, which both use (Q163 (a)), and the suite on the guest is built
-    from a named commit by Testbed/host/Publish-LiveTierPayload.ps1. A released installer would
-    pair that suite with whatever add-in shipped last, and a contract change made since would go
-    untested - or pass for the wrong reason. So the add-in comes from a commit too, the same way
-    the suite does: a `git archive` of it, never the working tree. The manifest this script writes
-    records which commit, and the guest script compares it with the suite's.
+    It builds a commit, a `git archive` of it and never the working tree, and does not take a released
+    installer. The add-in and the mail server agree about those registry values through one file, Core's
+    AddIn/AddInServerContract.cs, and the suite on the guest is built from a commit by
+    Testbed/host/Publish-LiveTierPayload.ps1. A released add-in beside that suite would leave a change to
+    the contract untested, or let it pass for the wrong reason. The manifest this script writes records
+    the commit, and the guest script compares it with the suite's.
 
-    WHAT IT PRODUCES, in -OutDir:
+    What it makes, in -OutDir:
 
-      AddIn.zip -> C:\OutlookAI-Q5\addin\   the add-in's own installer (Installer.iss, compiled
-                                            here) plus addin-payload.json, the manifest that
-                                            pins every hash the guest checks.
+      AddIn.zip -> C:\OutlookAI-Q5\addin\   the add-in's installer (Installer.iss, compiled here) and
+                                            addin-payload.json, the manifest that pins every hash the
+                                            guest checks.
 
-    and it IDENTIFIES, never produces, one piece of media:
+    What it needs and only checks:
 
-      vstor_redist.exe -> C:\OutlookAI-Q5\media\   the VSTO runtime redistributable, pinned by the
-                                                   same SHA-256 and length every release
-                                                   pins. It is staged by a human
-                                                   (Testbed/MEDIA.md). The installer compiles it
-                                                   in, as every release does, but a SILENT install
-                                                   skips it - so the guest script installs it
-                                                   itself, from this copy.
+      vstor_redist.exe -> C:\OutlookAI-Q5\media\   the VSTO runtime redistributable, held to its pinned
+                                                   SHA-256 and length (Testbed/MEDIA.md). The installer
+                                                   carries it, but a silent install skips it, so the
+                                                   guest script installs it from this copy.
 
-    ============================================================================================
-    THE HAZARD THIS SCRIPT IS BUILT AROUND: A PLAIN BUILD OF THE ADD-IN REGISTERS IT ON THE HOST.
-    ============================================================================================
-
-    Read in the VSTO build targets (MSBuild\Microsoft\VisualStudio\v18.0\OfficeTools\
-    Microsoft.VisualStudio.Tools.Office.targets) on 2026-09-24. Every build of a VSTO add-in
-    project runs, as part of an ordinary Build:
+    A plain build of the add-in registers it on the PC that builds it. The VSTO build targets
+    (Microsoft.VisualStudio.Tools.Office.targets, under Visual Studio's MSBuild folder) run, as part of
+    an ordinary Build:
 
       RegisterOfficeAddin     -> SetOffice2007AddInRegistration writes
                                  HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI with
-                                 Manifest = <this build's output>\OutlookAI.vsto|vstolocal.
-                                 THAT IS THE SAME KEY THE INSTALLER WRITES. On the maintainer's
-                                 workstation it silently repoints the REAL Outlook at the build
-                                 output, from its next start.
-      SetInclusionListEntry   -> a VSTO trust entry under HKCU\Software\Microsoft\VSTO\Security\
-                                 Inclusion for the build output, signed by the build's key.
-      RegisterFormRegions     -> Outlook form-region registrations (none exist in this add-in, so
-                                 the real task writes nothing - but it is a writer).
+                                 Manifest = <this build's output>\OutlookAI.vsto|vstolocal. The
+                                 installer writes the same key, so the build silently points the PC's
+                                 own Outlook at the build output, from its next start.
+      SetInclusionListEntry   -> a VSTO trust entry for the build output, under
+                                 HKCU\Software\Microsoft\VSTO\Security\Inclusion.
+      RegisterFormRegions     -> Outlook form-region registrations. This add-in has none, so it writes
+                                 nothing today.
 
-    The measured consequence: the maintainer's workstation carries VSTO trust entries for add-in
-    builds under this repository's own agent worktrees, left by builds nobody meant to register.
-    None of that is acceptable here: the hard rule is that the add-in is NEVER installed,
-    registered or run on the host. So the build runs with THREE independent guards, and the third
-    one is the one that counts:
+    The add-in must never be installed, registered or run on the host. Three independent guards see to
+    that, and the third is the one that counts:
 
-      1. RegisterOfficeAddin IS NOT SCHEDULED. PrepareForRunDependsOn is passed as a GLOBAL
-         property, which MSBuild does not let a project file override, set to exactly the chain
-         the VSTO targets would have built (CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild)
-         minus the registration target.
-      2. THE THREE WRITING TASKS ARE REPLACED BY NO-OPS. A generated targets file, imported through
-         the documented CustomBeforeMicrosoftCommonTargets hook, declares
-         SetOffice2007AddInRegistration, SetInclusionListEntry and RegisterFormRegions as inline
-         tasks with Override="true" (MSBuild 17.2+; documented: "the first UsingTask ... is used;
-         to override tasks you must define a new UsingTask before the existing one, or specify
-         Override="true""). Each logs a TESTBED-NO-HOST-WRITE line naming what it did NOT write,
-         and the build log is checked for them afterwards - a stand-in that never ran is a real
-         task that did.
-      3. THE HOST IS SNAPSHOTTED BEFORE AND AFTER, AND THE SCRIPT FAILS ON ANY TRACE. The keys
-         those tasks write, the add-in's own key, and six CurrentUser certificate stores. Any
-         value naming this build's directory, the throwaway signing key or its thumbprint is a
-         failure, and so is ANY change to the OutlookAI add-in registration - which, if it ever
-         happens, is put back to its snapshotted value before the script stops.
+      1. RegisterOfficeAddin is not scheduled. PrepareForRunDependsOn is passed as a global property,
+         which a project file cannot override, set to the chain the VSTO targets would have built
+         without the registration target.
+      2. The three writing tasks are replaced. A generated targets file, imported through MSBuild's
+         CustomBeforeMicrosoftCommonTargets hook, declares them as inline tasks with Override="true"
+         that only log a TESTBED-NO-HOST-WRITE line naming what they did not write. The build log is
+         checked for those lines afterwards: a stand-in that never ran is a real task that did.
+      3. The host is compared before and after, and the script fails on any trace: the keys those tasks
+         write, the add-in's own key and six CurrentUser certificate stores. A value that names this
+         build's directory, its signing key or that key's thumbprint is a failure. So is any change to
+         the OutlookAI add-in registration, which is put back before the script stops.
 
-    Nothing Microsoft ships is edited, copied or patched: the VSTO targets run unmodified. The
-    manifests they produce do not depend on the three tasks (the form-region list they would have
-    fed the add-in manifest is empty either way, and the script refuses a source tree that
-    declares a form region, because then it would not be).
+    The VSTO targets themselves run unmodified. The manifests they make do not depend on the three tasks,
+    as long as the add-in has no form region; the script refuses a commit that declares one.
 
-    SIGNING WITHOUT THE RELEASE KEY. VSTO requires signed manifests. A release is signed with the
-    maintainer's own key (THE RELEASE BUILD, below); a testbed build signs with a THROWAWAY
-    self-signed certificate made for this one build in Cert:\CurrentUser\My, and deletes it, private
-    key included, before the script ends. The guest trusts that build's PUBLIC key, which the
-    manifest carries; nobody can sign anything else with it afterwards, because the private half no
-    longer exists.
+    Signing: VSTO needs signed manifests. A testbed build signs with a throwaway self-signed certificate
+    made for this one build in Cert:\CurrentUser\My, and deletes it, private key included, before the
+    script ends. The guest trusts that build's public key, which the manifest carries.
 
-    VERSION. 99.99.99.0 by default - what every developer build of this repository carries
-    (Properties/AssemblyInfo.cs, McpServer/Directory.Build.props). It is higher than any release,
-    so the add-in's own updater can never decide a release is newer and replace the build under
-    test. The commit is the identity; the manifest records it.
+    Version: 99.99.99.0 by default, which is what every developer build carries and is higher than any
+    release, so the add-in's own updater never replaces the build under test. The commit is what
+    identifies the build; the manifest records it.
 
-    WHAT THE INSTALLER DOES NOT CARRY: the MCP server. The release puts it in {app}\McpServer; the
-    live tier never uses that copy - it builds and spawns its own from the suite source - and the
-    add-in only needs it to register itself with Claude Code, which a guest does not have. Nor the
-    helper that sets up the server's private .NET runtime (Q172): it comes with the server. A test of
-    the installed product itself - setup's runtime step, the server it leaves behind - builds with
-    -WithServer, and then the installer carries both, as a release's does (-WithServer, below).
+    The installer leaves out the MCP server and the helper that sets up its .NET runtime. The live tier
+    builds and starts a server of its own from the suite's source, and the add-in needs one only to
+    register it with AI apps, which a guest does not have. A test of the installed product builds with
+    -WithServer, and then the installer carries both, and RegisterAI, as a release's does.
 
-    OUTLOOKAI.CORE, AND THE RESTORE (Q167 (a), decided by the maintainer 2026-11-18). The add-in
-    references McpServer/OutlookAI.Core for its net48 build (OutlookAI.csproj says how), so the build
-    restores first - MSBuild's own /restore, which restores Core's packages in an evaluation of its own
-    before the build evaluates anything - and the publish carries OutlookAI.Core.dll and
-    System.Reflection.DispatchProxy.dll beside OutlookAI.dll. The add-in's own project has no
-    package. The restore writes Core's obj\ inside the build tree and NuGet's own caches under the
-    user profile, as any restore does; the guards do not change, and guard 1's evaluation still runs
-    no target and restores nothing (Get-MSBuildEvaluationArgumentList). A commit from before the
-    reference builds as it did: the restore then finds nothing to do.
+    The add-in references McpServer/OutlookAI.Core, so the build restores Core's packages first and the
+    add-in's folder gets OutlookAI.Core.dll and System.Reflection.DispatchProxy.dll as well. The restore
+    writes inside the build tree and in NuGet's own caches under the user profile.
 
-    THE RELEASE BUILD (-ReleaseSigningThumbprint). There is no CI any more: on 2026-10-03 the
-    maintainer decided that only his own machine builds and tests ("No CI pipelines on github"),
-    and Tools/Publish-Release.ps1 builds every release THROUGH THIS SCRIPT, so the three guards
-    above stand between a release build and his Outlook as well. The release build differs in
-    exactly what the release workflow did differently, and in nothing else:
-      * the manifests are signed with THAT certificate - the release key, already in
-        Cert:\CurrentUser\My with its private key - and no certificate is created or deleted.
-        Guard 3 then counts the key's thumbprint and public key as a trace only on lines the build
-        ADDED, because the key is on the host before the build and must still be there after it;
-        the build directory still counts wherever it appears;
-      * Properties/AssemblyInfo.cs is stamped with -Version, and the flattened OutlookAI.dll must
-        carry it - the file the registration loads;
-      * so must OutlookAI.Core.dll beside it, when the commit has one: MSBuild's Version property
-        carries -Version into Core's build, as the server's publish below carries it into Core's
-        other copy, so one release has one version;
-      * the MCP server is published into publish\McpServer, framework-dependent, with the same
-        version, so the installer carries it, and both of its executables must carry the version;
-      * so is the helper that sets up the server's private .NET runtime, OutlookAI.RuntimeSetup,
-        into publish\RuntimeSetup - for .NET Framework 4.8, because it runs before any .NET 11 is on
-        the machine - and its executable must carry the version too (Q172, 2026-11-18);
-      * and RegisterAI, the maintainer's own registrar, which that helper, the add-in and OutlookAI
-        Settings run to keep the server registered in the AI apps on the PC
-        (Q246, Q250, Q252, 2026-12-15), is copied into publish\RegisterAI from
-        the staged media -RegisterAiPath names, held to its pinned SHA-256 and length first;
-      * it stops at the UNSIGNED installer: no guest manifest, no AddIn.zip. Signing the installer
-        and publishing it are Tools/Publish-Release.ps1's.
+    The release build (-ReleaseSigningThumbprint) is for Tools/Publish-Release.ps1, which builds every
+    release through this script, so that the three guards hold there too. It differs in this:
+      * the manifests are signed with that certificate, which is already in Cert:\CurrentUser\My with its
+        private key, and no certificate is made or deleted. Guard 3 then counts the key's thumbprint and
+        public key as a trace only on lines the build added, because the key belongs on the host. The
+        build directory counts wherever it appears;
+      * Properties/AssemblyInfo.cs is stamped with -Version, and the OutlookAI.dll and OutlookAI.Core.dll
+        that Outlook loads must carry it, so one release has one version;
+      * the MCP server is published into publish\McpServer, framework-dependent, and both of its
+        executables must carry the version;
+      * the runtime helper, OutlookAI.RuntimeSetup, is published into publish\RuntimeSetup for .NET
+        Framework 4.8, because it runs before any .NET 11 is on the PC, and must carry the version;
+      * RegisterAI, which that helper, the add-in and OutlookAI Settings run to keep the server registered
+        in the AI apps on the PC, is copied into publish\RegisterAI, held to its pinned hash and length;
+      * it stops at the unsigned installer: no guest manifest and no AddIn.zip. Signing the installer and
+        publishing it are Tools/Publish-Release.ps1's.
 
-    -CompareInstalledTargets RUNS ONE READ-ONLY COMPARISON AND NOTHING ELSE: guard 2's stand-ins
-    against the VSTO targets of every Visual Studio on this machine that has the Office workload -
-    the comparison the self-test makes, and skips where there is no Visual Studio, as on the build
-    VM. A Visual Studio update can change those targets, and a stand-in that no longer covers a
-    parameter or a writer reopens Q81's hole without a word. So Tools/Publish-Release.ps1 runs this
-    before every release, on the machine that builds it, and refuses to release unless it passes
-    (D7 (c), decided by the maintainer 2026-10-03). In this mode a machine with no such Visual
-    Studio FAILS rather than skips: a comparison that did not run proves nothing.
+    -CompareInstalledTargets only compares guard 2's stand-ins with the VSTO targets of every Visual
+    Studio on this PC that has the Office workload. An update of Visual Studio can change those targets,
+    and a stand-in that misses a parameter or a writer lets a build register the add-in again, without a
+    word. Tools/Publish-Release.ps1 runs this before every release and refuses one unless it passes. It
+    fails on a PC with no such Visual Studio, where the self-test only skips the comparison.
 
-    THIS SCRIPT TAKES NO -VMName, AND THAT IS CORRECT - the same rule
-    Testbed/host/Publish-GuestPayload.ps1 states. It only builds on the host; naming a guest
-    happens in the next command, Testbed/host/Copy-ToGuest.ps1, where -VMName is mandatory.
+    It takes no -VMName, because it only builds on the host. The next command,
+    Testbed/host/Copy-ToGuest.ps1, names the guest.
 
-    WINDOWS POWERSHELL 5.1 AND POWERSHELL 7 BOTH. No ternary, no `??`.
+    Runs under Windows PowerShell 5.1 and PowerShell 7. It needs Visual Studio with the Office workload
+    and Inno Setup 6; a release and -WithServer also need the .NET 11 SDK and the staged RegisterAI.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script.
 
 .PARAMETER OutDir
-    Where everything lands. Default: .work/testbed-addin-payload under the repository root, which
-    is gitignored. Refused anywhere inside a git working tree except under .work/, and refused when
-    the full path contains ',' or ';', which MSBuild's command line splits on (see
-    Get-MSBuildPathProblem) - before anything is built.
+    Where everything lands. Default: .work/testbed-addin-payload under the repository root, which git
+    ignores. Refused inside a git working tree anywhere but under .work/, and refused when the full path
+    contains ',' or ';', which MSBuild's command line splits on.
 
 .PARAMETER Ref
-    The commit to build. HEAD by default. Uncommitted edits are NOT in the build, on purpose.
+    The commit to build. HEAD by default. Uncommitted changes are not in the build.
 
 .PARAMETER VstoRuntimePath
-    The staged VSTO runtime redistributable. Default: .work/media/vstor_redist.exe, the place
-    Testbed/MEDIA.md declares. Identified by hash, copied into the build tree for the installer
-    compile, never downloaded.
+    The staged VSTO runtime redistributable. Default: .work/media/vstor_redist.exe. Held to its pinned
+    hash and copied into the build tree for the installer, never downloaded.
 
 .PARAMETER RegisterAiPath
-    The staged RegisterAI.exe (Q246). Default: .work/media/RegisterAI.exe, the place Testbed/MEDIA.md
-    declares. Identified by hash and length, copied into publish\RegisterAI for a build that carries
-    the server (the release, -WithServer), never downloaded. A build without the server needs none.
+    The staged RegisterAI.exe. Default: .work/media/RegisterAI.exe. Held to its pinned hash and length and
+    copied into the build tree, never downloaded. Only a release and -WithServer need it.
 
 .PARAMETER MSBuildPath
     MSBuild.exe to use. Default: found with vswhere, from a Visual Studio that has the Office
@@ -241,31 +137,33 @@
     Inno Setup's ISCC.exe. Default: PATH, then the per-user and per-machine Inno Setup 6 folders.
 
 .PARAMETER Version
-    Four-part version stamped on the ClickOnce manifests and the installer. See VERSION above.
+    Four-part version for the ClickOnce manifests and the installer, and for the server when the
+    installer carries it. Default: 99.99.99.0.
+
+.PARAMETER BuildTimeoutMinutes
+    How long the add-in's build, and each publish of the server and its helper, may take before it is
+    stopped. Default: 20.
 
 .PARAMETER SelfTest
-    Run the pure decisions against synthetic inputs and exit. No build, no git, no certificate, no
-    registry read. Safe anywhere.
+    Run the pure decisions against made-up inputs and exit. Builds nothing and reads no registry and no
+    certificate. Runs on the build VM with every other -SelfTest.
 
 .PARAMETER ReleaseSigningThumbprint
-    FOR Tools/Publish-Release.ps1. Build the RELEASE (see THE RELEASE BUILD above): sign with this
-    certificate from Cert:\CurrentUser\My, stamp -Version into the add-in and the MCP server, put
-    the server in the installer, and stop at the unsigned installer. -Version must then be the
-    release's own, never 99.99.99.0.
+    For Tools/Publish-Release.ps1: build the release, signed with this certificate from
+    Cert:\CurrentUser\My, and stop at the unsigned installer. -Version must then be the release's own,
+    never 99.99.99.0.
 
 .PARAMETER WithServer
-    A testbed build whose installer carries the MCP server and its runtime helper, as a release's
-    does: everything else as without it - the throwaway certificate, 99.99.99.0, the guest manifest
-    and AddIn.zip. For a test of the installed product on a guest (Q172, 2026-11-18): setup's runtime
-    step, and the server it leaves in {app}\McpServer. A release has them anyway.
+    A testbed build whose installer carries the MCP server, its runtime helper and RegisterAI, as a
+    release's does. For a test of the installed product on a guest. The rest is as without it: the
+    throwaway certificate, the guest manifest and AddIn.zip.
 
 .PARAMETER CompareInstalledTargets
-    Compare guard 2's stand-ins with the installed VSTO targets and exit: 0 when every Visual Studio
-    with the Office workload here passes, 1 when one does not or when there is none. Reads one XML
-    file per Visual Studio and writes nothing.
+    Compare guard 2's stand-ins with the installed VSTO targets and exit: 0 when every Visual Studio with
+    the Office workload here passes, 1 when one does not or when there is none. Reads one XML file per
+    Visual Studio and writes nothing.
 
 .EXAMPLE
-    pwsh -File Testbed/host/Publish-AddInPayload.ps1 -SelfTest
     pwsh -File Testbed/host/Publish-AddInPayload.ps1 -CompareInstalledTargets
     pwsh -File Testbed/host/Publish-AddInPayload.ps1
     pwsh -File Testbed/host/Publish-AddInPayload.ps1 -Ref 1a2b3c4 -VstoRuntimePath D:\media\vstor_redist.exe
@@ -292,98 +190,94 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
 
-# The running edition's OWN Security and Utility modules, imported by path - the fix
-# Tools/Switch-AddInBuild.ps1 made for Q81, shared by the host scripts through the file below, whose
-# header has the measurement. Windows PowerShell 5.1 started by Start-Process from PowerShell 7
-# resolves both modules to 7's copies and can use neither: this script stopped on Get-FileHash,
-# before it built anything, and the Cert: drive and Get-AuthenticodeSignature were missing too.
+# The running edition's own Security and Utility modules, by path: Windows PowerShell 5.1 started from
+# PowerShell 7 finds 7's copies and can use neither, and this script needs Get-FileHash, the Cert: drive
+# and Get-AuthenticodeSignature. That file's header has the whole of it.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
 
-# Defaulted HERE rather than in param(): Windows PowerShell 5.1 leaves $PSScriptRoot EMPTY inside a
-# param() default (the reason Testbed/host/New-LiveTestSettings.ps1 does the same).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File, and the script would throw before it starts.
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 
 # ---------------------------------------------------------------------------------------------
 # Everything this script names, in one place.
 # ---------------------------------------------------------------------------------------------
 
-# The pins of both install files are Testbed/media/media.json's, the one list of them; no build downloads
-# either: Testbed/host/Get-TestbedMedia.ps1 does, and this script holds what is there to its pin.
+# The pins of both install files are in Testbed/media/media.json. No build downloads either:
+# Testbed/host/Get-TestbedMedia.ps1 does, and this script holds what is there to its pin.
 . (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
 
-# The VSTO runtime redistributable, the same file every release compiles into its installer.
+# The VSTO runtime redistributable, which every installer carries.
 $vstoRuntimeItem   = Get-TestbedMediaItem 'vsto-runtime'
 $VstoRuntimeSha256 = $vstoRuntimeItem.sha256.ToUpperInvariant()
 $VstoRuntimeBytes  = $vstoRuntimeItem.bytes
 $VstoRuntimeSource = $vstoRuntimeItem.url
 
-# RegisterAI, the maintainer's own registrar (Q246, decided 2026-12-15: "do it the same as browserai"):
-# setup's helper, the add-in and OutlookAI Settings run it to keep the mail server registered in the AI
-# apps on the PC (Q250, Q252).
+# RegisterAI, which setup's helper, the add-in and OutlookAI Settings run to keep the mail server
+# registered in the AI apps on the PC.
 $registerAiItem    = Get-TestbedMediaItem 'registerai'
 $RegisterAiVersion = $registerAiItem.version
 $RegisterAiSha256  = $registerAiItem.sha256.ToUpperInvariant()
 $RegisterAiBytes   = $registerAiItem.bytes
 $RegisterAiSource  = $registerAiItem.url
 # Where the installer carries it: publish\RegisterAI lands at {app}\RegisterAI, where OutlookAI.Core's
-# RegisterAiTool.Under looks for it (T1 InstallerClientRegistrationTests holds the two together).
+# RegisterAiTool.Under looks for it. T1 InstallerClientRegistrationTests holds the two together.
 $RegisterAiPublishFolder = 'RegisterAI'
 $RegisterAiFileName = 'RegisterAI.exe'
 
 $StandInSentinel = 'TESTBED-NO-HOST-WRITE'
-# The throwaway signing certificate's subject: what a testbed build signs with, and the one thing
-# Remove-ThrowawayCertificate matches besides its thumbprint.
+# The throwaway signing certificate's subject. The cleanup after the build looks in every store for a
+# certificate with this subject and the build's thumbprint.
 $ThrowawaySubject = 'CN=OutlookAI Testbed'
 
-# What every developer build carries (Properties/AssemblyInfo.cs, McpServer/Directory.Build.props),
-# and therefore what a release build may never carry.
+# What every developer build carries (Properties/AssemblyInfo.cs, McpServer/Directory.Build.props), so
+# a release build may not carry it.
 $DeveloperVersion = '99.99.99.0'
 
-# The two executables the MCP server's publish must produce, each stamped with the release version.
+# The two executables the MCP server's publish must produce, each stamped with this build's version.
 $ServerExecutables = @('OutlookAI.McpServer.exe', 'OutlookAI.ComHost.exe')
-# The helper Installer.iss runs from {app}\RuntimeSetup to set up the server's runtime (Q172).
+# The helper Installer.iss runs from {app}\RuntimeSetup to set up the server's .NET runtime.
 $RuntimeSetupExecutable = 'OutlookAI.RuntimeSetup.exe'
-# Where in OutlookAI's folder the packages' own notice files go, as the packages ship them (Q218 (a)).
+# Where in OutlookAI's folder the packages' own notice files go.
 $PackageNoticesFolder = 'package-notices'
 
-# The one registry key whose change is always a failure, never a warning: it is what makes the
-# maintainer's own Outlook load an add-in, and the build is the only thing here that could touch it.
+# The one registry key whose change is always a failure and never a warning: Outlook loads an add-in
+# by it.
 $AddinRegistrationKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'
 
-# The files through which the add-in and the mail server agree: OutlookAI.Core's, in its add-in
-# namespace, which both use since the code-sharing refactor's stage S3 - the add-in from the Core.dll
-# beside it, built from the same commit. The manifest carries their hashes;
+# The files through which the add-in and the mail server agree: OutlookAI.Core's, which both use, the
+# add-in from the Core.dll beside it. The manifest carries their hashes;
 # Testbed/guest/Install-OutlookAIAddIn.ps1 holds the same list.
 $ContractFiles = @('McpServer/OutlookAI.Core/AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core/AddIn/OfficeSettingKeys.cs')
 
-# What the guest script expects, repeated in the instructions this prints.
+# Where the guest script expects the files; the instructions this prints name them.
 $GuestAddInRoot = 'C:\OutlookAI-Q5\addin'
 $GuestMediaRoot = 'C:\OutlookAI-Q5\media'
 $ManifestFileName = 'addin-payload.json'
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
+# The helpers the scripts share: Say, the self-test's assertions, and Invoke-NativeCommand, through which
+# every program is called, so that Windows PowerShell 5.1 does not end the script on a program's first
+# line on stderr.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
-# The add-in build's three guards and their helpers, and the values they rest on, in one copy for this
-# script and Tools/Switch-AddInBuild.ps1, the two that may build the add-in (Q81 rule 2; Q154, P07).
+# The add-in build's three guards, their helpers and the values they rest on. Tools/Switch-AddInBuild.ps1,
+# the other script that builds the add-in, uses them too.
 . (Join-Path $PSScriptRoot 'AddInBuild.ps1')
 
-# =============================================================================================
-# PURE DECISIONS. Everything below this line up to the I/O section decides from its arguments
-# alone, so -SelfTest can drive it on any machine.
-# =============================================================================================
+# ---------------------------------------------------------------------------------------------
+# Decisions. Everything up to the I/O section decides from its arguments, so -SelfTest can drive it on
+# any machine; the few that read a package folder say so.
+# ---------------------------------------------------------------------------------------------
 
 function Test-IsTestbedGuestIdentity {
     param([string] $ComputerName, [string] $UserName)
-    # This script builds on the HOST. A guest has no Visual Studio, and the guest identity is the
-    # one Testbed/host/New-AnswerFile.ps1 hands out: OAI-* machines, logged on as vmadmin.
+    # This script builds on the host. A guest has the identity Testbed/host/New-AnswerFile.ps1 gives it:
+    # an OAI-* machine, logged on as vmadmin.
     if ($ComputerName -and $ComputerName.StartsWith('OAI-', [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
     if ($UserName -and $UserName -eq 'vmadmin') { return $true }
     return $false
 }
 
-# Guard 3. A snapshot is a sorted list of lines; comparing two is set arithmetic.
+# Guard 3. A snapshot is a sorted list of lines, compared as a set.
 function Compare-HostSnapshot {
     param([string[]] $Before, [string[]] $After)
     $b = @{}
@@ -401,10 +295,10 @@ function Compare-HostSnapshot {
     }
 }
 
-# Guard 3's verdict on traces. A THROWAWAY key did not exist before the build, so any line naming it
-# afterwards is a trace. The RELEASE key did, and must still be there afterwards - in My, and in
-# TrustedPublisher and CA where the installed release put its public half - so for it only lines the
-# build ADDED count. The build directory counts wherever it appears, in both modes.
+# Guard 3's verdict on traces. A throwaway key did not exist before the build, so any line that names it
+# afterwards is a trace. The release key did, and belongs there afterwards too - in My, and in
+# TrustedPublisher and CA where the installed release put its public half - so for it only lines the build
+# added count. The build directory counts wherever it appears.
 function Find-HostTraces {
     param([string[]] $Before, [string[]] $After, [string] $BuildDirectory, [string] $Thumbprint, [string] $ModulusBase64, [switch] $KeyExistedBefore)
     if (-not $KeyExistedBefore) {
@@ -416,9 +310,8 @@ function Find-HostTraces {
     return @($hits | Where-Object { $null -ne $_ } | Sort-Object -Unique)
 }
 
-# The release workflow's "Stamp assembly version", kept by the release build: every AssemblyVersion and
-# AssemblyFileVersion attribute gets the release version. Both must be there - a source with only
-# one would ship a DLL whose two versions disagree - so a text missing either returns $null.
+# Gives every AssemblyVersion and AssemblyFileVersion attribute the release version. A source with only
+# one of them would ship a DLL whose two versions disagree, so a text that misses either returns $null.
 function Set-AssemblyInfoVersion {
     param([string] $Text, [string] $Version)
     $assembly = [regex]'AssemblyVersion\("[^"]*"\)'
@@ -428,9 +321,9 @@ function Set-AssemblyInfoVersion {
     return $file.Replace($Text, ('AssemblyFileVersion("' + $Version + '")'))
 }
 
-# The release workflow's "Publish MCP server": framework-dependent on purpose (self-contained would add about
-# 70 MB and pass the updater's 50 MB download cap), win-x64, and -p:Version so the server carries
-# the add-in's version - one app, one version. No build servers: nothing may outlive the publish.
+# The MCP server's publish. Framework-dependent: self-contained would add about 70 MB and pass the
+# updater's 50 MB download cap. -p:Version gives the server the add-in's version. No build servers, so
+# nothing outlives the publish.
 function Get-ServerPublishArgumentList {
     param([string] $ProjectPath, [string] $Version, [string] $OutputDir)
     $project = $ProjectPath
@@ -441,13 +334,12 @@ function Get-ServerPublishArgumentList {
         "-p:Version=$Version", '-o', $output, '--disable-build-servers', '--nologo')
 }
 
-# Every program file the installer carries that this repository does not build has its licence notice
-# in THIRD-PARTY-NOTICES.txt, which names each one by its place in OutlookAI's folder, on a line of its
-# own (Q218 (a), decided by the maintainer 2026-12-15). A package that enters the payload with no notice
-# stops the build here, not at a reader who finds its licence missing. A program file is a .dll or an
-# .exe, or the add-in's deployment copy of one, which has .deploy added to its name and sits in a folder
-# named after the version; the list calls that folder Application Files\OutlookAI_<version>\. OutlookAI's
-# own files, OutlookAI*, are under LICENSE, and a file that is no program needs no entry.
+# Every program file the installer carries that this repository does not build has its licence notice in
+# THIRD-PARTY-NOTICES.txt, which names each one by its place in OutlookAI's folder, on a line of its own.
+# A package that enters the payload without one stops the build here. A program file is a .dll or an .exe,
+# or the add-in's deployment copy of one, which has .deploy added to its name and sits in a folder named
+# after the version; the list calls that folder Application Files\OutlookAI_<version>\. OutlookAI's own
+# files, OutlookAI*, are under LICENSE, and a file that is no program needs no entry.
 function Test-ForeignProgramFile {
     param([string] $RelativePath)
     $leaf = Split-Path -Leaf $RelativePath
@@ -461,7 +353,7 @@ function ConvertTo-NoticePlace {
 }
 
 # The files the list does not name, each in the form the list would give it: the program files of
-# other makers, and the packages' own notice files copied under package-notices\ (Q218 (a)).
+# other makers, and the packages' own notice files copied under package-notices\.
 function Get-UnnoticedPayloadFiles {
     param([string[]] $RelativePaths, [string] $NoticesText)
     $missing = @()
@@ -474,18 +366,17 @@ function Get-UnnoticedPayloadFiles {
     return $missing
 }
 
-# Whether a tree's Installer.iss puts THIRD-PARTY-NOTICES.txt in OutlookAI's folder, as every commit
-# since Q218 (a) does. -Ref can name an older commit, whose installer carries no notices to hold to.
+# Whether a tree's Installer.iss puts THIRD-PARTY-NOTICES.txt in OutlookAI's folder. -Ref can name a
+# commit whose installer carries no notices, and there is then nothing to hold it to.
 function Test-InstallerCarriesNotices {
     param([string] $InstallerText)
     return [regex]::IsMatch($InstallerText, '(?mi)^[ \t]*Source:[ \t]*"THIRD-PARTY-NOTICES\.txt"')
 }
 
-# A package's own notice of the other people's code it may hold - THIRD-PARTY-NOTICES.TXT in
-# Microsoft's packages - which NuGet leaves in the package cache and no build copies into its output.
-# Setup carries each one as the package ships it, under package-notices\ (Q218 (a); how, by the
-# coordinator's decision of 2026-12-15). Copied at build time, never committed: they hold other
-# people's e-mail addresses, which Tools/Checks/check-personal-data.ps1 keeps out of this repository.
+# A package's own notice of the other people's code it may hold - THIRD-PARTY-NOTICES.TXT in Microsoft's
+# packages - which NuGet leaves in the package cache and no build copies into its output. Setup carries
+# each one as the package ships it, under package-notices\. They are copied at build time and never
+# committed: they hold other people's e-mail addresses, which this repository may not.
 function Test-PackageNoticeFileName {
     param([string] $Name)
     return [bool]($Name -match '^third-?party-?notices(\.txt|\.md)?$')
@@ -540,10 +431,10 @@ function Get-PackageFolder {
     throw "No package folder the restore records name holds $Key."
 }
 
-# WHERE A FILE OF THE PAYLOAD COMES FROM, as THIRD-PARTY-NOTICES.txt names it in its second column: the
+# Where a file of the payload comes from, as THIRD-PARTY-NOTICES.txt names it in its second column: the
 # package and version whose file it is, byte for byte. When no package's file of that name has its bytes, it
 # is every package that provides the name, and with none 'Visual Studio', whose tools put the rest there.
-# $Provided is Get-ProvidedFiles' for the payload's names.
+# $Provided is Get-ProvidedFiles' for the payload's names. Reads the file and the package folders.
 function Get-PayloadFileOrigins {
     param([object[]] $AssetsRecords, [hashtable] $Provided, [string] $Path)
     $name = ((Split-Path -Leaf $Path) -replace '\.deploy$', '').ToLowerInvariant()
@@ -558,10 +449,10 @@ function Get-PayloadFileOrigins {
     return @($candidates | ForEach-Object { $_.Key -replace '/', ' ' } | Sort-Object -Unique)
 }
 
-# THE LIST NAMES THE VERSION THE INSTALLER CARRIES (2026-12-28). $Origins says of each program file of
-# another maker, by its place, where it comes from (above). Reported: a listed file whose line names
-# something else, and any other place in the notices that names one of those packages with another version -
-# the heading over a licence, for one. A file with no line at all is Get-UnnoticedPayloadFiles'. Pure.
+# The list must name the version the installer carries. $Origins says of each program file of another
+# maker, by its place, where it comes from (above). Reported are a listed file whose line names something
+# else, and any other place in the notices that names one of those packages at another version, such as the
+# heading over a licence. A file with no line at all is for Get-UnnoticedPayloadFiles. Pure.
 function Get-WrongNotices {
     param([System.Collections.IDictionary] $Origins, [string] $NoticesText)
     $problems = @()
@@ -622,9 +513,9 @@ function Get-NoticeCopyPlan {
     return [pscustomobject]@{ Copies = @($byName.Values); Problems = @($problems) }
 }
 
-# Each notice file the packages that provide the given file names carry, found through the restore
-# records and the package folders they name: the package, the file, its name under package-notices\
-# and its SHA-256. A package with no notice file adds nothing.
+# Each notice file the packages that provide the given file names carry, read from the package folders
+# the restore records name: the package, the file, its name under package-notices\ and its SHA-256. A
+# package with no notice file adds nothing.
 function Get-PackageNotices {
     param([object[]] $AssetsRecords, [string[]] $FileNames)
     $notices = @()
@@ -648,8 +539,8 @@ function Get-PackageNotices {
     return $notices
 }
 
-# The runtime helper: .NET Framework 4.8, for which -r and --self-contained mean nothing - it runs on
-# the Framework every supported Windows has, before any .NET 11 is on the machine (Q172).
+# The runtime helper: .NET Framework 4.8, for which -r and --self-contained mean nothing. It runs on the
+# Framework that Windows has, before any .NET 11 is on the PC.
 function Get-RuntimeSetupPublishArgumentList {
     param([string] $ProjectPath, [string] $Version, [string] $OutputDir)
     $project = $ProjectPath
@@ -662,14 +553,14 @@ function Get-RuntimeSetupPublishArgumentList {
 
 function Test-ThumbprintText { param([string] $Value) return [bool]($Value -match '^[0-9A-Fa-f]{40}$') }
 
-# =============================================================================================
-# SELF-TEST
-# =============================================================================================
+# ---------------------------------------------------------------------------------------------
+# The self-test.
+# ---------------------------------------------------------------------------------------------
 function Invoke-SelfTest {
     Start-SelfTest
 
-    # Compared with -ceq and searched with String.Contains. Never -like: Testbed/README.md
-    # section 4b records the false greens a bracket in a -like pattern produced.
+    # Compared with -ceq and searched with String.Contains, never with -like: a bracket in a -like
+    # pattern is a character class, and such a check passes on text it does not hold.
 
     Write-Host '== host identity guard =='
     Assert-SelfTestEqual 'the maintainer workstation is not a guest' $false (Test-IsTestbedGuestIdentity -ComputerName 'DEV-PC' -UserName 'devuser')
@@ -720,9 +611,9 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'and only when it exists' $true ($import.GetAttribute('Condition').StartsWith('Exists('))
     }
 
-    # Against the REAL VSTO targets, when this machine has them: every attribute the targets pass
-    # each writing task must be declared by its stand-in, or MSBuild refuses the call. The same
-    # comparison -CompareInstalledTargets makes - which FAILS where this skips (D7 (c)).
+    # Against the real VSTO targets, when this machine has them: every attribute the targets pass each
+    # writing task must be declared by its stand-in, or MSBuild refuses the call. -CompareInstalledTargets
+    # makes the same comparison, and fails where this skips.
     $installedTargets = @(Find-InstalledVstoTargets)
     if ($installedTargets.Count -gt 0) {
         foreach ($r in @(Compare-StandInsWithTargets -TargetsText (Get-Content -LiteralPath $installedTargets[0] -Raw))) {
@@ -970,8 +861,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'a file the list does not name at all is the other check''s' 0 @(Get-WrongNotices -Origins ([ordered]@{ 'McpServer\Other.dll' = @('Other 1.0.0') }) -NoticesText $versionNotices).Count
     Assert-SelfTestEqual 'the repository''s notices name RegisterAI at the pinned version, and refuse it at another' '0|1' ('{0}|{1}' -f @(Get-WrongNotices -Origins ([ordered]@{ 'RegisterAI\RegisterAI.exe' = @("RegisterAI $RegisterAiVersion") }) -NoticesText $realNotices).Count, @(Get-WrongNotices -Origins ([ordered]@{ 'RegisterAI\RegisterAI.exe' = @('RegisterAI 99.0.0') }) -NoticesText $realNotices).Count)
 
-    # Real files, in a scratch directory under %TEMP% that is removed afterwards: the one place these
-    # cases touch a disk, because what is pinned is reading a package folder and its .nuspec.
+    # Real files, in a scratch directory under %TEMP% that is removed afterwards: these cases are about
+    # reading a package folder and its .nuspec.
     $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-notices-selftest-' + [guid]::NewGuid().ToString('N'))
     try {
         $cache = Join-Path $scratch 'packages'
@@ -1018,8 +909,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'a space is accepted - Format-MSBuildProperty quotes it' '' ([string](Get-MSBuildPathProblem 'C:\a b\.work\testbed-addin-payload'))
 
     Write-Host '== the toolchain refusal belongs to the VSTO check (this file''s own syntax tree) =='
-    # 39a6197 inserted the release block between `if ($vstoTargets.Count -gt 0)` and its else, so the
-    # else - the "no VSTO targets" refusal - became the release check's and refused EVERY testbed build.
+    # Lines put between `if ($vstoTargets.Count -gt 0)` and its else would bind the refusal to another
+    # if, and then refuse a machine that has the targets and let through one that has none.
     $ownAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
     $refusalIfs = @($ownAst.FindAll({
                 param($n)
@@ -1045,12 +936,12 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     return (Complete-SelfTest)
 }
 
-# =============================================================================================
-# I/O
-# =============================================================================================
+# ---------------------------------------------------------------------------------------------
+# I/O.
+# ---------------------------------------------------------------------------------------------
 
-# What is wrong with the staged RegisterAI, or $null when it is the pinned file (Q246). Pure, so -SelfTest
-# holds the refusal's words: a missing file names where it comes from, a wrong one names both hashes.
+# What is wrong with the staged RegisterAI, or $null when it is the pinned file. Pure: a missing file's
+# message names where it comes from, a wrong one's names both hashes.
 function Get-RegisterAiMediaProblem {
     param([bool] $Exists, [string] $Path, [string] $Sha256, [long] $Bytes)
     if (-not $Exists) {
@@ -1105,12 +996,11 @@ function Resolve-Dotnet {
     throw 'REFUSING TO BUILD THE RELEASE: dotnet.exe was not found (PATH, Program Files\dotnet). The release publishes the MCP server with the .NET 11 SDK.'
 }
 
-# Only ever called when guard 3 has already found the registration changed: puts back exactly
-# what the snapshot recorded, and says so. Reversing our own side effect is strictly safer than
-# leaving the maintainer's Outlook pointed at a build.
+# Called only when guard 3 has found the registration changed: puts back exactly what the snapshot
+# recorded, so the PC's Outlook is not left pointed at a build.
 function Restore-AddinRegistration {
     param([string[]] $BeforeLines)
-    # The key's OWN values only - not a subkey's, which Select-KeyLines also returns.
+    # The key's own values only, not a subkey's, which Select-KeyLines also returns.
     $own = 'HKCU\' + $AddinRegistrationKey + '|'
     $mine = @($BeforeLines | Where-Object { $_ -and $_.StartsWith($own, [System.StringComparison]::OrdinalIgnoreCase) -and -not $_.EndsWith('|<key>') })
     $existedBefore = @(Select-KeyLines -Lines $BeforeLines -KeyPath $AddinRegistrationKey).Count -gt 0
@@ -1140,9 +1030,9 @@ function Restore-AddinRegistration {
     finally { $key.Close() }
 }
 
-# =============================================================================================
-# MAIN
-# =============================================================================================
+# ---------------------------------------------------------------------------------------------
+# The run.
+# ---------------------------------------------------------------------------------------------
 if ($SelfTest -and ($CompareInstalledTargets -or $ReleaseSigningThumbprint)) { throw '-SelfTest runs alone.' }
 if ($CompareInstalledTargets -and $ReleaseSigningThumbprint) { throw '-CompareInstalledTargets runs alone.' }
 if ($SelfTest) { exit (Invoke-SelfTest) }
@@ -1197,11 +1087,8 @@ Say "  MSBuild  $msbuild ($msbuildVersion)"
 Say "  ISCC     $iscc"
 if ($vstoTargets.Count -gt 0) { Say "  VSTO     $($vstoTargets[0])" }
 else { throw 'REFUSING TO BUILD: vswhere found no VSTO build targets (OfficeTools\Microsoft.VisualStudio.Tools.Office.targets) in any Visual Studio with the Office workload.' }
-# That refusal belongs to the VSTO targets and to nothing else. From 39a6197 until 2026-10-03 the
-# release's dotnet lines sat between that if and its else, which bound the else to `if ($Release)`:
-# every testbed build stopped here, "found no VSTO build targets", on a machine that has them, and a
-# release build on a machine without them was never refused.
-# -SelfTest pins the shape from this file's own syntax tree.
+# Keep that else right behind its if: lines in between would make it the else of something else. The
+# self-test checks it in this file's own syntax tree.
 $dotnet = $null
 if ($Release -or $WithServer) {
     $dotnet = Resolve-Dotnet
@@ -1271,14 +1158,13 @@ foreach ($p in @($sourceZip, $sourceDir, $installerDir, $stageDir)) {
 }
 Invoke-NativeCommand { & git -C $RepoRoot archive --format=zip -o $sourceZip $commit }
 if ($LASTEXITCODE -ne 0) { throw "git archive failed (exit $LASTEXITCODE)." }
-# The framework's own zip rather than Expand-Archive and Compress-Archive, whose module a mixed
-# PSModulePath (see OwnEditionModules.ps1, dot-sourced at the top) hands to the other edition -
-# measured: 7's Archive 1.2.6 running inside 5.1. As Tools/Switch-AddInBuild.ps1 does.
+# The framework's own zip, not Expand-Archive and Compress-Archive: Windows PowerShell 5.1 started from
+# PowerShell 7 loads 7's Archive module for those.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory($sourceZip, $sourceDir)
 Say "  $Ref = $commit"
 if ($Release) {
-    # The release workflow's "Stamp assembly version" - in the build tree only; the commit keeps 99.99.99.0.
+    # In the build tree only; the commit keeps 99.99.99.0.
     $assemblyInfo = Join-Path $sourceDir 'Properties\AssemblyInfo.cs'
     $infoBytes = [System.IO.File]::ReadAllBytes($assemblyInfo)
     $infoHasBom = ($infoBytes.Length -ge 3 -and $infoBytes[0] -eq 0xEF -and $infoBytes[1] -eq 0xBB -and $infoBytes[2] -eq 0xBF)
@@ -1329,7 +1215,7 @@ try {
         Say "  Cert:\CurrentUser\My\$thumb"
     }
 
-    # A release stamps its version into OutlookAI.Core.dll as well (THE RELEASE BUILD, above).
+    # A release stamps its version into OutlookAI.Core.dll as well.
     $coreVersion = $null
     if ($Release) { $coreVersion = $Version }
     $msbuildArgs = Get-MSBuildArgumentList -ProjectPath $project -Thumbprint $thumb -StandInTargets $standInPath `
@@ -1367,7 +1253,8 @@ try {
         if (-not $sentinels.Ok) { $buildProblems += $sentinels.Problems }
         else { Say '  both scheduled stand-ins logged; the registration target was not scheduled' }
 
-        # The release workflow's "Flatten VSTO payload next to the manifest (|vstolocal)", line for line.
+        # The files the manifest names go beside it, without their .deploy: a |vstolocal registration
+        # loads them from there.
         $publish = Join-Path $sourceDir 'publish'
         $appFiles = Join-Path $publish 'Application Files'
         $verDirs = @(Get-ChildItem -LiteralPath $appFiles -Directory -ErrorAction SilentlyContinue)
@@ -1379,21 +1266,20 @@ try {
             foreach ($required in @('OutlookAI.vsto', 'OutlookAI.dll.manifest', 'OutlookAI.dll')) {
                 if (-not (Test-Path -LiteralPath (Join-Path $publish $required))) { $buildProblems += "Missing after flatten: publish\$required" }
             }
-            # The release workflow's check: the assembly next to the manifest is the one the registration
-            # loads, so any version but the release's is a dead add-in.
+            # The assembly beside the manifest is the one the registration loads, so with any version but
+            # the release's the add-in does not load.
             if ($Release -and (Test-Path -LiteralPath (Join-Path $publish 'OutlookAI.dll'))) {
                 $dllVersion = (Get-Item -LiteralPath (Join-Path $publish 'OutlookAI.dll')).VersionInfo.FileVersion
                 if ($dllVersion -ne $Version) { $buildProblems += "The flattened OutlookAI.dll is $dllVersion, not $Version." }
                 else { Say "  publish\OutlookAI.dll carries $dllVersion" }
             }
-            # And the Core beside it, which a commit from before Q167 does not have.
+            # And the Core beside it, where the commit has one.
             if ($Release -and (Test-Path -LiteralPath (Join-Path $publish 'OutlookAI.Core.dll'))) {
                 $coreDllVersion = (Get-Item -LiteralPath (Join-Path $publish 'OutlookAI.Core.dll')).VersionInfo.FileVersion
                 if ($coreDllVersion -ne $Version) { $buildProblems += "The flattened OutlookAI.Core.dll is $coreDllVersion, not $Version - the release's Version did not reach Core's build." }
                 else { Say "  publish\OutlookAI.Core.dll carries $coreDllVersion" }
             }
-            # The PUBLIC half only, DER - what the release workflow's Export-Certificate -Type CERT wrote. The
-            # installer imports it into the guest user's TrustedPublisher store, as it does for users.
+            # The public half only, DER. The installer imports it into the user's TrustedPublisher store.
             [System.IO.File]::WriteAllBytes((Join-Path $publish 'OutlookAI.cer'),
                 $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
             $signingKeyXml = Get-ManifestSigningKeyXml -ManifestXml (Get-Content -LiteralPath (Join-Path $publish 'OutlookAI.vsto') -Raw)
@@ -1459,8 +1345,8 @@ if ($Release -or $WithServer) {
         Show-LogTail $serverPublish.Out 40
         throw "dotnet publish of the MCP server exited $($serverPublish.ExitCode) (timed out: $($serverPublish.TimedOut))."
     }
-    # Both executables: the COM host rides in by ProjectReference, and nothing else would notice
-    # one that went missing or unstamped - the installer's mail tools would fail on their first call.
+    # Both executables: the COM host comes in by ProjectReference, and nothing else would notice that it
+    # is missing or unstamped. The mail tools would then fail on their first call.
     foreach ($name in $ServerExecutables) {
         $exe = Join-Path $serverOut $name
         if (-not (Test-Path -LiteralPath $exe)) { throw "$name is missing from the MCP server publish output." }
@@ -1469,7 +1355,7 @@ if ($Release -or $WithServer) {
         Say "  $name $stamped"
     }
 
-    # The helper Installer.iss runs to set up the server's private .NET runtime (Q172).
+    # The helper Installer.iss runs to set up the server's .NET runtime.
     $setupOut = Join-Path $sourceDir 'publish\RuntimeSetup'
     $setupProject = Join-Path $sourceDir 'McpServer\OutlookAI.RuntimeSetup\OutlookAI.RuntimeSetup.csproj'
     $setupArgs = Get-RuntimeSetupPublishArgumentList -ProjectPath $setupProject -Version $Version -OutputDir $setupOut
@@ -1485,7 +1371,7 @@ if ($Release -or $WithServer) {
     if ($setupStamped -ne $Version) { throw "$RuntimeSetupExecutable is stamped $setupStamped, not $Version." }
     Say "  $RuntimeSetupExecutable $setupStamped"
 
-    # RegisterAI, which that helper runs (Q246): the staged file, checked again once copied.
+    # RegisterAI, which that helper runs: the staged file, checked again once copied.
     $registerAiOut = New-Item -ItemType Directory -Force -Path (Join-Path $sourceDir ('publish\' + $RegisterAiPublishFolder))
     $registerAiCopy = Join-Path $registerAiOut.FullName $RegisterAiFileName
     Copy-Item -LiteralPath $RegisterAiPath -Destination $registerAiCopy -Force
@@ -1506,8 +1392,8 @@ if (-not $carriesNotices) {
 }
 else {
     $publishRoot = Join-Path $sourceDir 'publish'
-    # The packages' own notices (Q218 (a)): each distinct one, byte for byte, from the package cache
-    # this build restored from - found through the restore records the builds above left.
+    # The packages' own notices: each distinct one, byte for byte, from the package folders this build
+    # restored from, found through the restore records the builds above left.
     $assetsRecords = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File -Filter 'project.assets.json' |
         Where-Object { -not $_.FullName.StartsWith($publishRoot + '\', [System.StringComparison]::OrdinalIgnoreCase) } |
         ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) | ConvertFrom-Json })
@@ -1595,7 +1481,7 @@ $manifest = [ordered]@{
         bytes  = $VstoRuntimeBytes
     }
     # The files the add-in and the mail server agree through, as this commit has them. The guest
-    # compares them with the suite it will run: equal means the tests read the names this add-in
+    # compares them with the suite it will run: when they are equal, the tests read the names this add-in
     # writes, whatever commits the two were built from.
     contract    = [ordered]@{}
     toolchain   = [ordered]@{
@@ -1626,7 +1512,7 @@ New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 Copy-Item -LiteralPath $installer -Destination $stageDir -Force
 Set-Content -LiteralPath (Join-Path $stageDir $ManifestFileName) -Value ($manifest | ConvertTo-Json -Depth 6) -Encoding UTF8
 if (Test-Path -LiteralPath $addinZip) { Remove-Item -LiteralPath $addinZip -Force }
-# The stage folder's CONTENTS at the root of the zip, as Compress-Archive of stage\* made them.
+# The stage folder's contents, at the root of the zip.
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $addinZip)
 Say "  AddIn.zip  $([math]::Round((Get-Item -LiteralPath $addinZip).Length / 1MB, 1)) MB  (commit $commit)"
 

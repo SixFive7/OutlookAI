@@ -2,142 +2,84 @@
 
 #Requires -Version 5.1
 <#
-    ============================================================================================
-    HAS RENDERED ONE REAL GUEST'S FILE - OutlookAI-Unindexed's, on 2026-09-24, 2026-09-27 AND
-    2026-10-03 (twice: the second with the throwaway key), each copied into that guest
-    (Docs/live-tier-on-the-vm.md sections 4.1 step 8, 4.1a, 4.1d and 4.1e). THE LIVE TIER HAS RUN ON
-    IT: four full runs of the unindexed filter there on 2026-10-03, the loader admitting the file
-    every time (section 4.1e).
-    ============================================================================================
-
-    Corrected 2026-10-03: the lines below were written on 2026-09-24, before any guest's values
-    existed, and their "What has NOT run" paragraph is the state of that morning.
-
-    What was executed, on the maintainer's workstation and on no guest:
-
-      * -SelfTest under Windows PowerShell 5.1 and under PowerShell 7: 142 assertions, 0 failures
-        on both. It was also run with its live-fixtures rule deliberately broken, and all 15
-        assertions about that rule failed - so they are not decorative.
-      * 2026-09-24, after the watched/indexed list split and the probe fields: -SelfTest 168
-        assertions, 0 failures under both editions, and a synthetic INDEXED-guest render from a
-        filled copy of testbed.json in .work/ under both, identical apart from the render time -
-        which is also the first run of the git provenance calls under 5.1 with their stderr
-        guarded (see Get-GitProvenance).
-      * A full render from a SYNTHETIC values file in .work/, under both editions: written, read
-        back and parsed again. The two files were byte-identical apart from the render time.
-      * The refusal this script exists for. -OutPath was pointed at the main checkout's REAL
-        McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json four ways: the
-        plain path under both editions (once with -Force), as ..\..\..\ from a worktree, and in
-        forward slashes, upper case and a trailing dot. All four were refused by the live-fixtures
-        rule before anything was read. The file's LastWriteTime, length and SHA-256, and its
-        directory's LastWriteTime and entry count, were identical before and after. This script
-        never read its contents and nothing printed them.
-      * A render for each of the two guests from Testbed/testbed.json's own sections: both
-        refused, each naming all eight of its placeholders, and nothing written.
-
-    What has NOT run: no guest's file has been rendered, because nobody has yet read a guest's
-    store names off it - so none has been copied into a guest, and the live tier has never loaded
-    one. T1/LiveTestSettingsTemplateTests proves the TEMPLATE renders into something the loader
-    accepts; nothing yet proves a GUEST's values do.
-
-    Replace this banner with what it actually did once it has rendered a real guest's file and the
-    tier has started on it.
-
 .SYNOPSIS
-    Renders one test guest's gitignored live-test-settings.json from the committed template and
-    that guest's section of Testbed/testbed.json, checks it the way the live tier will, and
-    writes it into gitignored scratch. HOST ONLY. It never writes into a live-fixtures directory.
+    Renders one test guest's live-test-settings.json from the committed template and that guest's
+    section of Testbed/testbed.json, checks it the way the live tier will, and writes it into a
+    gitignored folder. Run it on the host.
 
 .DESCRIPTION
-    WHY THIS EXISTS. The live tier reads a machine-local settings file naming the machine's
-    stores: the hub it may write to, the bystanders nothing may touch, the delegate stores, the
-    machine profile, the corpus, the mail sink. Without it the tier has no write allowlist and
-    refuses to start - correctly. It names real stores, so it is gitignored and no script could
-    supply it; on every guest it had to be written by hand, and a hand-written file is exactly
-    where the rules below get broken. So this takes the shape New-AnswerFile.ps1 already has:
+    The live tier reads a settings file that names the machine's stores: the hub it may write to, the
+    bystanders nothing may touch, the delegate mailboxes, the machine profile, the corpus and the
+    mail sink. Without it the tier has no write allowlist and refuses to start. The file is
+    gitignored, and a hand-written one is where the rules below get broken. So:
 
-      Testbed/live-test-settings.template.json   committed, TOKENS ONLY
-      Testbed/testbed.json, liveTestSettings      committed per-guest values, keyed by VM name -
-                                                  safe to commit only because a test guest's
-                                                  stores are synthetic, named after nothing real
-      this script                                 puts the two together for ONE guest, refuses
-                                                  anything the tier would refuse, and writes it
-                                                  to .work/
+      Testbed/live-test-settings.template.json   committed, tokens only
+      Testbed/testbed.json, liveTestSettings      committed values per guest, by VM name. They can be
+                                                  committed because a test guest's stores are made up;
+                                                  the Exchange VM's addresses are placeholders there
+      this script                                 puts the two together for one guest, refuses what
+                                                  the tier would refuse, and writes it to .work/
 
-    THE HAZARD THIS SCRIPT IS BUILT AROUND. On the host,
-    McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json is the maintainer's
-    REAL settings file, for his production profile. This script never writes, overwrites, moves,
-    reads or prints it, and it REFUSES ANY OUTPUT PATH THAT RESOLVES INTO A DIRECTORY CALLED
-    live-fixtures - wider than McpServer/**/live-fixtures/ on purpose. That check runs first,
-    before a single file is read, and it runs twice:
+    It never writes into a directory called live-fixtures. On the host,
+    McpServer/OutlookAI.McpServer.Tests/live-fixtures/live-test-settings.json is the maintainer's own
+    settings file, for a real profile: this script never writes, moves, reads or prints it. An output
+    path that leads into any directory of that name is refused before a single file is read, and it
+    is looked at twice:
 
-      * on the path as spelled, made absolute WITHOUT touching the disk - so '..', relative
-        paths, forward slashes, case, trailing dots and spaces, and a '\\?\' or admin-share
-        spelling are all refused on their text alone;
-      * then on the path WINDOWS reports for the deepest directory that exists
-        (GetFinalPathNameByHandle, on a handle opened for no access at all), which is what
-        defeats a junction, a symbolic link, a SUBST or mapped drive and an 8.3 short name.
-        -SelfTest exercises the junction and short-name cases on a synthetic directory; the
-        SUBST and mapped-drive cases rest on that call's documented behaviour and have not been
-        exercised here.
+      * as spelled, made absolute without touching the disk, so '..', relative paths, forward
+        slashes, case, trailing dots and spaces, and a '\\?\' or admin-share spelling are refused on
+        their text alone;
+      * as Windows reports the deepest directory that exists (GetFinalPathNameByHandle, on a handle
+        opened for no access), which catches a junction, a symbolic link, a SUBST or mapped drive and
+        an 8.3 short name. -SelfTest tries a junction and a short name; SUBST and mapped drives rest
+        on what that call is documented to do.
 
-    The contents of an existing output file are never read; only what it IS gets asked - a
-    directory, a link, a file with more than one name. Inside ANY git working tree it may only
-    land under that tree's .work\ - which also keeps it out of the main checkout's tracked files
-    when run from a worktree - and an existing file is replaced by writing a new file beside it
-    and renaming it over the old NAME, so a hard link or symbolic link at the destination is
-    unlinked rather than written through. It refuses those anyway, because one there is almost
-    certainly a mistake worth looking at.
+    An existing output file is never read, only asked what it is: a directory, a link, a file with
+    more than one name. Inside a git working tree the file may only land under that tree's .work\. An
+    existing file is replaced by writing a new one beside it and renaming it over the old name, so a
+    link there would be unlinked and not written through. A link is refused all the same, because it
+    is almost certainly a mistake.
 
-    The rendered file reaches the GUEST's live-fixtures directory through
-    Testbed/host/Copy-ToGuest.ps1, and this prints the exact command line for it.
+    Testbed/host/Copy-ToGuest.ps1 puts the file into the guest's own live-fixtures directory; this
+    prints the command line for it.
 
-    WHAT IT REFUSES, before anything is written and with every reason at once:
+    What it refuses, before anything is written and with every reason at once:
 
-      * a guest whose testbed.json values are not ready - any value still beginning '<FILL', any
-        field the template needs that the section lacks, any field the section has that the
-        template does not (a typo there would be silently ignored by the loader), and any block
-        that is neither complete nor null. Each is named.
-      * a rendered file with a token left in it, or that does not parse as JSON.
-      * everything the live tier itself refuses before it touches a mailbox, checked here so it
-        fails in seconds on the host instead of at the top of a guest run: no hub, no store to
-        watch, a machineProfile other than Portable (a test guest is Portable by decision - see
-        testbed.json's _decided), a partial subjectOnlyProbe, corpus or mailSink block, a delegate
-        store inside the identity-draft grant, the hub declared a bystander, a configuration that
-        leaves the count tripwire no store it could fail on, and an INDEXED list that names a store
-        the census does not watch, a delegate mailbox, or leaves out the hub.
-      * and the rules a TEST GUEST's file keeps that the tier does not enforce, because a rendered
-        file should not lean on the tier's leniency: every bystander ALSO named in
-        expectedStoreDisplayNames - the tier censuses a bystander missing from that list anyway,
-        and does not refuse it (Docs/live-tier-on-the-vm.md section 2.10, corrected 2026-09-24 on
-        Q77), but outlook_health's reachability check and list_accounts read only that list; the
-        corpus store declared a bystander; the hub shaped as an SMTP address, because tests hand
-        it to NewDraft as one; every store named as an address ending in .invalid; the indexed
-        list ordered hub first and corpus last, with every entry but the corpus named as an
-        address; an indexed guest carrying a probe term and a subject-only probe in the hub, and an
-        unindexed guest carrying neither and no indexed store; one spelling per store across every
-        list; a sink on loopback only; the manifest named corpus-<corpusId>.jsonl; and corpusId,
-        seed, anchor and item count agreeing with testbed.json's corpusIdConvention - including the
-        indexed guest's minimum corpus size. And, since the per-run hub rebuild (2026-09-24), the
-        hub population's manifest named on every guest - hubPopulationManifestPath, an absolute
-        path ending corpus-<id>.jsonl for the id corpusIdConvention.populations gives that guest's
-        hub, and never the corpus's own manifest: Testbed/guest/Reset-HubPopulation.ps1 rebuilds
-        the hub from it, and the frontier test refuses a hub nobody rebuilt by it.
+      * a guest whose values in testbed.json are not ready: a value that still begins '<FILL', a field
+        the template needs and the section lacks, a field the section has and the template does not (the
+        loader would ignore a typing mistake there without a word), and a block that is neither complete
+        nor null. Each is named.
+      * a rendered file that still holds a token, or does not parse as JSON.
+      * what the live tier itself refuses before it touches a mailbox, so that it fails here in seconds
+        and not at the start of a run: no hub, no store to watch, a machineProfile other than Portable, a
+        partial subjectOnlyProbe, corpus or mailSink block, a delegate mailbox inside the identity-draft
+        grant, the hub declared a bystander, a configuration in which the count tripwire has no store it
+        could fail on, and an indexed list that names a store the census does not watch, names a delegate
+        mailbox or leaves out the hub.
+      * what a test guest's file has to keep and the tier does not enforce: every bystander also in
+        expectedStoreDisplayNames, because outlook_health's reachability check and list_accounts read
+        only that list; the corpus store a bystander; the hub shaped as an SMTP address, because tests
+        hand it to NewDraft as one; every store that is named as an address under .invalid; the indexed
+        list with the hub first and the corpus last, and every entry but the corpus named as an address;
+        a probe term and a subject-only probe in the hub on an indexed guest, and neither of them nor an
+        indexed store on an unindexed one; one spelling per store; a sink on loopback only; the manifest
+        named corpus-<corpusId>.jsonl; corpusId, seed, anchor and item count as testbed.json's
+        corpusIdConvention has them, and not under the smallest corpus it allows; and the manifest of the
+        hub's population, hubPopulationManifestPath: an absolute path that ends in corpus-<id>.jsonl for
+        the id testbed.json gives that guest's hub, and not the corpus's own manifest.
+        Testbed/guest/Reset-HubPopulation.ps1 rebuilds the hub from it before a run, and the frontier
+        test refuses a hub that was not rebuilt.
 
-    WHAT IT CANNOT CHECK, and it prints this on every render: whether the guest's TIER profile
-    actually mounts every declared store under exactly those names. A declared store the running
-    profile does not mount is censused, is not found, and refuses the tier. Only the guest can
-    answer that, over COM - which is where the placeholder values have to come from.
+    What it cannot check, and says on every render: whether the guest's Outlook profile holds every
+    declared store under exactly those names. A store the profile does not hold makes the tier refuse.
+    Only the guest can answer that, over COM, and that is where the values have to come from.
 
-    Windows PowerShell 5.1 compatible: no ternary, no '??', no three-argument Join-Path. It also
-    runs under PowerShell 7, where ConvertFrom-Json would otherwise turn an ISO-8601 anchor into
-    a DateTime; that is prevented, and refused where it cannot be undone exactly.
+    PowerShell 7's ConvertFrom-Json turns an ISO-8601 anchor into a DateTime. That is prevented, and
+    refused where it cannot be undone exactly.
 
 .PARAMETER VMName
-    MANDATORY. The guest to render for - a key of the liveTestSettings section of
-    Testbed/testbed.json. No default, for the reason Testbed/README.md section 4a gives: several
-    guests coexist, and a default that silently picks one is the mistake this testbed keeps
-    making. Here it would be a settings file describing one machine's stores copied onto another.
+    Mandatory. The guest to render for: a key of the liveTestSettings section of Testbed/testbed.json.
+    There is no default, because a wrong one would put one guest's stores into another guest's file.
 
 .PARAMETER OutPath
     Where the rendered file goes. Default: .work\live-test-settings\<VMName>\live-test-settings.json
@@ -145,31 +87,32 @@
     live-fixtures, and anywhere inside a git working tree except that tree's .work\.
 
 .PARAMETER Force
-    Replace an existing file OUTSIDE every git working tree. Inside one - which means under its
-    .work\ - a previous render is replaced without it.
+    Replace an existing file outside every git working tree. Inside one, which means under its .work\,
+    an earlier render is replaced without it.
 
 .PARAMETER CredentialRoot
     The Exchange VM only: the checkout whose gitignored live-fixtures hold its credential files, from
-    which the addresses its placeholders stand for are read (Q189 (b)). Default: the main checkout of
-    -RepoRoot's repository, which is where they live - a worktree has none.
+    which the addresses behind its placeholders are read. Default: the main checkout of -RepoRoot's
+    repository, because a worktree has none.
 
 .PARAMETER SharedMailboxName
-    The Exchange VM only: render the settings of its SECOND Outlook profile, which holds the real mailbox's
-    account alone, so that the test account's mailbox opens there as somebody else's (Q109, Q160, Q203 (d);
-    Docs/live-tier-on-the-vm.md section 4.21). Named here as Outlook shows that mailbox: its display name,
-    which no committed file holds. The profile is ExchangeGuest - every write refused - the real mailbox is
-    the one account, and the named mailbox its one delegate, with the folder in a folder a first run left
-    there as delegateNestedFolderProbe. Everything else is what this renders without it.
+    The Exchange VM only: render the settings of its second Outlook profile, which holds the real
+    mailbox's account alone, so that the test account's mailbox opens there as somebody else's
+    (Docs/live-tier-on-the-vm.md section 4.21). Give that mailbox's display name as Outlook shows it;
+    no committed file holds it. The file refuses every write (machineProfile ExchangeGuest), names the
+    real mailbox as the one account and the given mailbox as its one delegate, and names the folder in
+    a folder that an earlier run left there as delegateNestedFolderProbe.
 
 .PARAMETER TestAccountAlone
-    The Exchange VM only: render the settings of an Outlook profile that holds the test account and nothing
-    else (Docs/live-tier-on-the-vm.md section 4.24). The profile is ExchangeGuest, every write refused, because
-    the count tripwire has nothing but that account to watch. Everything else is what this renders without it.
+    The Exchange VM only: render the settings of an Outlook profile that holds the test account and
+    nothing else. The file refuses every write (machineProfile ExchangeGuest), because the count
+    tripwire has no other account to watch there.
 
 .PARAMETER SelfTest
-    Run the decision tests and exit. Reads the committed template and testbed.json, and writes
-    only a scratch directory under .work\ that it removes again: no guest, no COM, no registry,
-    and never a live-fixtures directory other than a synthetic one inside that scratch.
+    Checks every decision with made-up values, the committed template and testbed.json. Writes only a
+    scratch directory under .work\ and removes it again. No guest, no COM, no registry, and no
+    live-fixtures directory but a made-up one in that scratch. Runs on the build VM with every other
+    -SelfTest.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script.
@@ -205,18 +148,15 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
 
-# Get-FileHash, on the rendered file, is 5.1's Utility module's; Windows PowerShell 5.1 started from
-# PowerShell 7 loads 7's copy of that module instead, which lacks it.
+# Get-FileHash comes from the Utility module, and Windows PowerShell 5.1 started from PowerShell 7 would
+# load 7's copy of that module, which lacks it.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
 
-# Defaulted HERE rather than in param(): Windows PowerShell 5.1 leaves $PSScriptRoot EMPTY inside
-# the param() defaults of an advanced script run with -File (measured 2026-09-24; PowerShell 7 fills
-# it), so the usual one-liner there throws before the script starts.
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File, and the script would throw before it starts.
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 
-# Every placeholder in testbed.json begins with this. Matched ordinally at the START of a string,
-# never with -like: '<' is harmless there, but Testbed/README.md section 4b says why this
-# directory does not assert with wildcards at all.
+# Every placeholder in testbed.json begins with this.
 $script:PlaceholderMarker = '<FILL'
 
 # A double-brace token. Its name is the JSON path of its own value.
@@ -225,14 +165,13 @@ $script:TokenPattern = '\{\{[A-Za-z0-9_.]+\}\}'
 # The directory this script never writes into, anywhere, however it is spelled.
 $script:ForbiddenDirectory = 'live-fixtures'
 
-# Where the suite is BUILT on a guest - Testbed/host/Publish-LiveTierPayload.ps1 expands Source.zip
-# here, and Tools/Checks/check-testbed-references.ps1 check 8 pins the two values together.
+# Where the suite is built on a guest: Testbed/host/Publish-LiveTierPayload.ps1 expands Source.zip here,
+# and Tools/Checks/check-testbed-references.ps1 holds the two values together.
 $script:GuestSourceRoot = 'C:\OutlookAI-Q5\src'
 $script:GuestSettingsRelative = 'McpServer\OutlookAI.McpServer.Tests\live-fixtures\live-test-settings.json'
 
-# What the rules below know about. The template must name exactly these; -SelfTest asserts it and
-# a render refuses a template that has drifted, because a field nobody wrote a rule for is a field
-# nobody checked.
+# The fields the rules below know. A template that names others is refused, and -SelfTest checks the
+# committed one: a field nobody wrote a rule for is a field nobody checked.
 $script:TopLevelFields = @('machineProfile', 'testHubStoreDisplayName', 'hubPopulationManifestPath',
     'expectedStoreDisplayNames', 'indexedStoreDisplayNames', 'expectedDelegateStoreDisplayNames',
     'bystanderStoreDisplayNames', 'probeTerm', 'subjectOnlyProbe', 'corpus', 'mailSink')
@@ -242,27 +181,24 @@ $script:BlockFields = @{
     mailSink         = @('submitHost', 'submitPort', 'retrieveHost', 'retrievePort', 'connectTimeoutMs')
 }
 
-# The folder in a folder that T2/LiveSharedMailboxTests leaves in the test account for the second profile's run, and
-# the folder that holds it (T1/LiveSharedMailboxSessionTests holds the two names to that class's).
+# The folder in a folder that T2/LiveSharedMailboxTests leaves in the test account for the run on the second
+# profile, and the folder that holds it. T1/LiveSharedMailboxSessionTests compares the names with that class.
 $script:SharedNestedFolder = 'OutlookAI-McpTest-Folder-SharedNested'
 $script:SharedParentFolder = 'OutlookAI-McpTest-Folder-Shared'
 
-# A store name shaped like an SMTP address. Matched with -cmatch against a literal pattern, never -like.
+# A store name shaped like an SMTP address.
 $script:AddressPattern = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
 
-# MailSinkSettings says "Loopback, always", and Docs/live-tier-on-the-vm.md section 2.7 says why: a
-# listener that needs anything else is a listener bound to 0.0.0.0, which on a test VM is an open relay.
+# A sink that can be reached any other way listens on 0.0.0.0, and on a test VM that is an open relay.
 $script:LoopbackHosts = @('127.0.0.1', 'localhost', '::1')
 
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 
 # =============================================================================================
-# WINDOWS' OWN ANSWER TO "WHERE IS THIS, REALLY". kernel32 only, compiled by Add-Type - which on
-# Windows PowerShell 5.1 is the .NET Framework's own csc.exe, so nothing is installed for it (the
-# repository's Dependencies rule). C# 5, because that is what that compiler speaks. The open, the
-# final path and the file information are Core's own (Q171 (c)): Interop\Win32File.cs of this
-# script's own checkout, compiled in the same Add-Type as the probe below, which keeps only what
-# Core has no use for.
+# Windows' own answer to where a path really is. kernel32 only, compiled by Add-Type, which on Windows
+# PowerShell 5.1 is the .NET Framework's own csc.exe and speaks C# 5; nothing is installed for it. The
+# open, the final path and the file information are Core's own: this checkout's Interop\Win32File.cs,
+# compiled together with the probe below, which adds only what Core has no use for.
 # =============================================================================================
 
 $script:Win32FileSource = Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core\Interop\Win32File.cs'
@@ -338,9 +274,9 @@ if (-not ('OutlookAI.Testbed.LiveSettingsPathProbe' -as [type])) {
 }
 
 # =============================================================================================
-# PURE DECISIONS. Everything this script decides is decided here, from arguments, so -SelfTest
-# decides it too. The only ones that touch the disk are the path checks, and those only ask
-# Windows about directories; they never open the output file.
+# Decisions. Everything this script decides is decided here, from arguments, so that -SelfTest can
+# check it. The only ones that touch the disk are the path checks: they ask Windows about directories
+# and never open the output file.
 # =============================================================================================
 
 function Test-IsInteger {
@@ -376,9 +312,8 @@ function Test-IsPlaceholder {
 }
 
 <#
-    A property by its EXACT name. PowerShell's own property lookup ignores case, and a field
-    spelled differently from the template's is a typo this script exists to catch rather than
-    quietly accept.
+    A property by its exact name. PowerShell's own lookup ignores case, and a field spelled otherwise
+    than the template spells it is a mistake to report.
 #>
 function Get-ExactProperty {
     param($Object, [string] $Name)
@@ -390,10 +325,9 @@ function Get-ExactProperty {
 }
 
 <#
-    Undoes PowerShell 7's date coercion. ConvertFrom-Json there turns "2026-08-19T00:00:00Z" into
-    a DateTime, and a DateTime written back out loses its 'Z' - the exact trap
-    Testbed/host/TestbedLeasePath.ps1 records. -DateKind String prevents it on 7.5 and later;
-    this repairs the rest, and refuses the one case it cannot repair exactly.
+    Undoes what PowerShell 7 does to dates: its ConvertFrom-Json turns "2026-08-19T00:00:00Z" into a
+    DateTime, and a DateTime written back out loses its 'Z'. -DateKind String prevents it on 7.5 and
+    later; this repairs the rest, and refuses the one case it cannot repair exactly.
 #>
 function Repair-JsonDates {
     param($Node, [string] $Path = '')
@@ -460,11 +394,11 @@ function ConvertTo-JsonString {
 }
 
 <#
-    A small JSON writer, rather than ConvertTo-Json, for three reasons that each bit somebody: its
-    default depth of 2 silently flattens a nested list into the text "System.Object[]"; its layout
-    and escaping differ between Windows PowerShell and PowerShell 7, so one input rendered two ways;
-    and a one-element list piped through it can come out as a bare string, which the loader then
-    refuses as the wrong type. This writes the few shapes a settings file has, identically on both.
+    A small JSON writer, because ConvertTo-Json gives a wrong file in three ways: its default depth of
+    2 turns a nested list into the text "System.Object[]" without a word; its layout and escaping differ
+    between Windows PowerShell and PowerShell 7; and a one-element list piped through it can come out as
+    a bare string, which the loader refuses. This writes the few shapes a settings file has, the same on
+    both.
 #>
 function ConvertTo-JsonLiteral {
     param($Value, [int] $Level = 0)
@@ -546,9 +480,8 @@ function Get-TemplateFields {
 }
 
 <#
-    Whether the template names exactly the fields the rules below were written for. A difference
-    means somebody changed the template (and so the example, which check 8 holds it to) without
-    teaching this script - and a field nobody wrote a rule for is a field nobody checked.
+    Whether the template names exactly the fields the rules below were written for. A difference means
+    that somebody changed the template without teaching this script.
 #>
 function Get-TemplateDriftProblems {
     param($Fields)
@@ -571,9 +504,9 @@ function Get-TemplateDriftProblems {
 }
 
 <#
-    Matches a guest's section against the template's fields. Returns ByPath (path -> value),
-    Omitted (blocks declared null) and Problems - every problem, not the first, because a guest
-    being filled in has several gaps at once and finding them one render at a time is slow.
+    Matches a guest's section against the template's fields. Returns ByPath (path -> value), Omitted
+    (blocks declared null) and Problems: every problem, because a guest being filled in has several
+    gaps at once.
 #>
 function Resolve-GuestValues {
     param($Fields, $Guest, [string] $Where)
@@ -766,16 +699,9 @@ function ConvertFrom-AnchorText {
 }
 
 <#
-    Every rule a rendered settings file must satisfy, applied to the PARSED ARTEFACT rather than to
-    the values that went into it - what is checked is what will be read. $Assigned is testbed.json's
-    corpusIdConvention.assigned, and $Populations its corpusIdConvention.populations.assigned.
-#>
-<#
-    The rules for the Exchange test VM (testbed.json's exchangeVm block; decided by the maintainer
-    2026-10-03, Q108 to Q111): ONE real Exchange mailbox, cached and indexed, which is also the hub; no
-    PST, no generated population, no mail sink; read-only until the maintainer approves its Phase 2
-    write-safety design. Every rule below is that sentence, field by field - and the address is NOT held
-    to the .invalid domain a synthetic guest's stores are, because this one is real.
+    The rules for the Exchange test VM (testbed.json's exchangeVm block) with one account in the profile:
+    that one real Exchange mailbox, cached and indexed, is also the hub; no PST, no generated population,
+    no mail sink, and no write. Its address is not held to the .invalid domain, because it is real.
 #>
 function Add-ExchangeGuestProblems {
     param($Settings, [string] $VMName, [bool] $IsExchangeVm, [System.Collections.Generic.List[string]] $Problems, [object[]] $ExchangeAccounts = @(), [string] $SharedMailboxName = '')
@@ -857,9 +783,9 @@ function Add-ExchangeGuestProblems {
 }
 
 <#
-    What the second Outlook profile adds to the rules above (-SharedMailboxName, 2026-12-28): its one account is the
-    bystander on record - never the test account, whose mailbox is the one delegate here - and the folder in a folder
-    a first run left in that mailbox is named, for the one delegate test that reads it.
+    What the second Outlook profile (-SharedMailboxName) adds to the rules above: its one account is the
+    bystander on record - never the test account, whose mailbox is the one delegate here - and the folder
+    in a folder that an earlier run left in that mailbox is named, for the one delegate test that reads it.
 #>
 function Add-SharedMailboxProblems {
     param($Settings, [string] $Hub, $Delegates, [System.Collections.Generic.List[string]] $Problems, [object[]] $ExchangeAccounts, [string] $SharedMailboxName)
@@ -901,13 +827,12 @@ function Add-SharedMailboxFields {
 }
 
 <#
-    The Exchange VM's settings since 2026-10-08, when the maintainer's dedicated test account joined its
-    profile ("the account you can use extensively for tests"): machineProfile ExchangeTestAccount, the TEST
-    ACCOUNT the writable hub and every other mailbox a read-only bystander. The accounts and their roles are
-    testbed.json's exchangeVm.accounts - read off the guest's Outlook over COM - so the file is held to that
-    record, field by field: the hub is the account whose role is 'hub', the bystanders are exactly the
-    accounts whose role is 'bystander', both are watched and indexed, and nothing else is named. Still no
-    delegate (Q109), no generated population, no probe term, no corpus and no sink.
+    The rules for the Exchange test VM's own profile, machineProfile ExchangeTestAccount: the test account
+    is the writable hub and every other mailbox a read-only bystander. The accounts and their roles are
+    testbed.json's exchangeVm.accounts, and the file is held to that record field by field: the hub is the
+    account whose role is 'hub', the bystanders are exactly those whose role is 'bystander', all are watched
+    and indexed, and nothing else is named. No delegate, no generated population, no probe term, no corpus
+    and no sink.
 #>
 function Add-ExchangeTestAccountProblems {
     param($Settings, [string] $VMName, [System.Collections.Generic.List[string]] $Problems, [object[]] $ExchangeAccounts = @())
@@ -969,6 +894,11 @@ function Add-ExchangeTestAccountProblems {
     }
 }
 
+<#
+    Every rule a rendered settings file must satisfy, applied to the parsed file and not to the values that
+    went into it: what is checked is what will be read. $Assigned is testbed.json's
+    corpusIdConvention.assigned, and $Populations its corpusIdConvention.populations.assigned.
+#>
 function Add-SettingsProblems {    param(
         $Settings,
         [string] $VMName,
@@ -993,10 +923,9 @@ function Add-SettingsProblems {    param(
         }
     }
 
-    # The Exchange VM (testbed.json's exchangeVm; Q108 to Q111) is a different kind of machine with a
-    # rule set of its own. Branched on the record AND on the declaration, so neither can carry the
-    # other's profile: the Exchange VM may not render as Portable - which would let the suite write in
-    # a real mailbox - and no other guest may render as ExchangeGuest.
+    # The Exchange VM has a rule set of its own. Chosen on the record and on the declaration, so that
+    # neither can carry the other's profile: the Exchange VM may not render as Portable, which would let
+    # the suite write in a real mailbox, and no other guest may render with an Exchange profile.
     $declared = Get-FieldValue $Settings 'machineProfile'
     $declaresExchange = $declared.Present -and $declared.Value -is [string] -and ($declared.Value -ceq 'ExchangeGuest' -or $declared.Value -ceq 'ExchangeTestAccount')
     $isExchangeVm = (-not [string]::IsNullOrEmpty($ExchangeVmName)) -and $VMName -ceq $ExchangeVmName
@@ -1005,7 +934,7 @@ function Add-SettingsProblems {    param(
         return
     }
 
-    # machineProfile - Portable, spelled as the documented example spells it.
+    # machineProfile - Portable, spelled exactly so.
     $machineProfile = Get-FieldValue $Settings 'machineProfile'
     if (-not $machineProfile.Present) {
         $Problems.Add("machineProfile: missing. Absent means Production to the loader, which this template cannot satisfy.")
@@ -1033,10 +962,9 @@ function Add-SettingsProblems {    param(
         else { $hub = $hubValue.Value }
     }
 
-    # hubPopulationManifestPath - the manifest of the population generated into the hub. On a test
-    # guest the hub is rebuilt before every run from it (Testbed/guest/Reset-HubPopulation.ps1), and
-    # the frontier test reads it to refuse a hub nobody rebuilt - so it is required, and named by the
-    # id corpusIdConvention.populations assigns this guest's hub, as every manifest is named by its id.
+    # hubPopulationManifestPath - the manifest of the population generated into the hub. The hub is rebuilt
+    # from it before every run (Testbed/guest/Reset-HubPopulation.ps1), and the frontier test reads it to
+    # refuse a hub that was not rebuilt. It is named by the id testbed.json gives this guest's hub.
     $hubPopulations = @(@($Populations) | Where-Object {
             (Test-IsJsonObject $_) -and $_.guest -is [string] -and $_.guest -ceq $VMName -and
             $_.population -is [string] -and $_.population -ceq 'hub' })
@@ -1075,8 +1003,8 @@ function Add-SettingsProblems {    param(
     $delegates = Get-StoreNameList -Settings $Settings -Field 'expectedDelegateStoreDisplayNames' -AllowEmpty -Problems $Problems
     $bystanders = Get-StoreNameList -Settings $Settings -Field 'bystanderStoreDisplayNames' -AllowEmpty -Problems $Problems
 
-    # The guest's own record in corpusIdConvention.assigned - which corpus id it may use, and whether
-    # it is the INDEXED guest. Looked up once: the indexed-list rules and the corpus rules both read it.
+    # The guest's own record in corpusIdConvention.assigned: which corpus id it may use, and whether it is
+    # the indexed guest. The rules for the indexed list and for the corpus both read it.
     $mine = @(@($Assigned) | Where-Object { (Test-IsJsonObject $_) -and $_.guest -is [string] -and $_.guest -ceq $VMName })
     $entry = $null
     $guestIndexed = $null
@@ -1090,7 +1018,7 @@ function Add-SettingsProblems {    param(
         else { $Problems.Add("corpusIdConvention.assigned's entry for '$VMName' carries no true/false 'indexed', so nothing says whether this guest's index is on - and the indexed list, the probe term and the subject-only probe all depend on it.") }
     }
 
-    # The corpus store's name, peeked at here: the indexed list's ORDER is stated against it.
+    # The corpus store's name, looked up here because the order of the indexed list is checked against it.
     $corpusName = $null
     $corpusPeek = Get-FieldValue $Settings 'corpus'
     if ($corpusPeek.Present -and (Test-IsJsonObject $corpusPeek.Value)) {
@@ -1132,7 +1060,7 @@ function Add-SettingsProblems {    param(
     }
 
     # indexedStoreDisplayNames - the stores the index tier measures. The loader's own rules first
-    # (watched, never a delegate, the hub included), then the ORDER and NAMING a test guest keeps.
+    # (watched, never a delegate, the hub included), then the order and the names a test guest keeps.
     foreach ($store in $indexed) {
         if (Test-NameIn $store $delegates) {
             $Problems.Add("indexedStoreDisplayNames: '$store' is a delegate mailbox. A delegate is indexed under its owner's subtree and has no index scope of its own; the loader refuses it.")
@@ -1179,7 +1107,7 @@ function Add-SettingsProblems {    param(
         }
     }
 
-    # subjectOnlyProbe - the SF-6 population, which the hub population holds.
+    # subjectOnlyProbe - the mails that hold a word in their subject only, a part of the hub's population.
     $subjectProbe = Get-FieldValue $Settings 'subjectOnlyProbe'
     $subjectProbeStore = $null
     if ($subjectProbe.Present) {
@@ -1228,8 +1156,8 @@ function Add-SettingsProblems {    param(
         $Problems.Add('subjectOnlyProbe: present on a guest with no index. Every test that reads it measures the index; leave it out (null in testbed.json).')
     }
 
-    # Every store named as an address is a synthetic one, under RFC 2606's .invalid - a guest's
-    # stores are named after nothing real, and an address that resolved would be one somebody owns.
+    # A store that is named as an address is a made-up one, under RFC 2606's .invalid: an address that
+    # could be reached might be somebody's.
     $allNamed = @()
     if ($null -ne $hub) { $allNamed += $hub }
     $allNamed += @($expected) + @($indexed) + @($delegates) + @($bystanders)
@@ -1318,9 +1246,8 @@ function Add-SettingsProblems {    param(
                 }
             }
 
-            # One corpus, one record. The testbed record assigns each guest its id, and holds the
-            # build parameters once a build has produced them. The record itself was looked up
-            # above, and a guest with none has already been told so.
+            # The testbed record assigns each guest its corpus id, and holds the build parameters once a
+            # build has produced them. A guest without a record was told so above.
             if ($null -ne $entry) {
                 $minimum = (Get-FieldValue $entry 'minimumItemCount').Value
                 if ((Test-IsInteger $minimum) -and (Test-IsInteger $itemCount) -and [decimal]$itemCount -lt [decimal]$minimum) {
@@ -1403,9 +1330,8 @@ function Add-SettingsProblems {    param(
 }
 
 <#
-    The stores a settings file lets the suite write to besides the hub - draft and delete only, for
-    the identity tests. Reported on every render, because it is the one list a reader most needs and
-    the file never states outright.
+    The stores a settings file lets the suite write to besides the hub - draft and delete only, for the
+    identity tests. Printed on every render, because the file itself never states them outright.
 #>
 function Get-IdentityGrant {
     param($Settings)
@@ -1464,9 +1390,9 @@ function Find-GitWorkTree {
 }
 
 <#
-    Where Windows says a path really is. Walks up to the deepest DIRECTORY that exists - the output
-    file itself is never opened, even when it exists - asks for that directory's final path, and
-    puts the rest back on. Returns $null when no part of the path exists.
+    Where Windows says a path really is. Walks up to the deepest directory that exists - the output file
+    itself is never opened - asks for that directory's final path, and puts the rest back on. Returns
+    $null when no part of the path exists.
 #>
 function Get-CanonicalPath {
     param([string] $FullPath)
@@ -1481,7 +1407,7 @@ function Get-CanonicalPath {
     }
     if (-not $dir) { return $null }
 
-    # Without Windows' \\?\ prefix already: Win32File.FinalPath takes it off.
+    # Win32File.FinalPath gives it without Windows' \\?\ prefix.
     $final = [OutlookAI.Testbed.LiveSettingsPathProbe]::FinalPath($dir)
 
     $result = $final
@@ -1490,8 +1416,8 @@ function Get-CanonicalPath {
 }
 
 <#
-    The refusal for an output path, or $null. The live-fixtures rule runs first and on the text
-    alone, so the one path that matters most is refused before this asks the disk anything.
+    The refusal for an output path, or $null. The live-fixtures rule runs first and on the text alone, so
+    the path that matters most is refused before this asks the disk anything.
 #>
 function Get-OutputPathProblem {
     param([string] $Path)
@@ -1575,9 +1501,9 @@ function Format-CopyToGuestLine {
 }
 
 <#
-    Writes a NEW file beside the target and renames it over the target's name. A hard link or a
-    symbolic link at the destination is therefore unlinked, never written through - though both are
-    refused before this runs. The bytes are ASCII: the writer above escapes everything else.
+    Writes a new file beside the target and renames it over the target's name. A hard link or a symbolic
+    link at the destination would so be unlinked, never written through; both are refused before this
+    runs. The bytes are ASCII: the writer above escapes everything else.
 #>
 function Write-RenderedFile {
     param([string] $FullPath, [string] $Text)
@@ -1618,17 +1544,14 @@ function Get-DisplayPath {
 
 function Get-GitProvenance {
     param([string] $Root, [string[]] $Inputs)
-    # Provenance only: a render is right or wrong by its checks, not by this line. So git missing or
-    # failing is reported as 'unknown' rather than stopping anything.
+    # For the reader of the file only: a render is right or wrong by its checks. So a git that is missing
+    # or fails is reported as 'unknown' and stops nothing.
     $inside = @($Inputs | Where-Object { -not [System.IO.Path]::IsPathRooted($_) })
     $outside = @($Inputs | Where-Object { [System.IO.Path]::IsPathRooted($_) })
 
-    # WINDOWS POWERSHELL 5.1: with the preference at 'Stop', the FIRST line a native program writes
-    # to stderr is a terminating NativeCommandError - whether it is sent to $null, merged with 2>&1 or
-    # left alone to a file - and git writes warnings there. PowerShell 7 does not do this. So each git
-    # call runs under 'Continue', restored in a finally, and success is judged by $LASTEXITCODE alone.
-    # With 'Continue' the redirected lines arrive as ErrorRecord objects rather than strings; 2>$null
-    # discards them, and only the success stream is read.
+    # Under 'Stop', Windows PowerShell 5.1 ends the script on the first line a program writes to stderr,
+    # also when it is redirected, and git writes warnings there. So each git call runs under 'Continue',
+    # put back in a finally, and $LASTEXITCODE alone says whether it worked.
     $text = $null
     try {
         $saved = $ErrorActionPreference
@@ -1660,20 +1583,14 @@ function Read-TextFile {
     return [System.IO.File]::ReadAllText($Path)
 }
 
-# =============================================================================================
-# SELF-TEST. Reads the committed template and testbed.json; writes only a scratch directory under
-# .work\ and removes it. No guest, no COM, no registry, no real live-fixtures directory.
-# =============================================================================================
-
 <#
-    THE EXCHANGE VM'S ADDRESSES ARE NOT IN testbed.json (Q189 (b), decided by the maintainer
-    2026-11-17). Its mailboxes are real, so the record names each by a PLACEHOLDER under the reserved
-    .invalid domain - '<role>@exchange-vm.invalid', in exchangeVm.accounts and in the VM's
-    liveTestSettings section alike - and the address is read at render time from the account's own
-    gitignored credential file: the "account" field of exchangeVm.accounts' credentialFile, in the
-    main checkout's live-fixtures, through Get-ExchangeCredential.ps1 -AddressOf, which decrypts
-    nothing. The guest's Outlook is the cross-check at run time: T2/LiveMailboxIdentity.cs refuses
-    the tier unless the hub the rendered file names is an account signed in there (Q189 (d)).
+    The Exchange VM's mailboxes are real and this repository is public, so testbed.json names each by a
+    placeholder under the reserved .invalid domain - '<role>@exchange-vm.invalid', in exchangeVm.accounts
+    and in the VM's liveTestSettings section. The address is read while rendering, from the account's own
+    gitignored credential file: the "account" field of the credentialFile that exchangeVm.accounts names,
+    in the main checkout's live-fixtures, through Get-ExchangeCredential.ps1 -AddressOf, which decrypts
+    nothing. On the guest, T2/LiveMailboxIdentity.cs refuses the tier unless the hub the rendered file
+    names is an account signed in there.
 #>
 $script:ExchangeAddressPlaceholder = '^(?<role>[a-z]+)@exchange-vm\.invalid$'
 
@@ -1696,10 +1613,9 @@ function Get-ExchangeAddressPlaceholders {
     return @($found | Sort-Object -Unique)
 }
 
-# The Exchange VM's address placeholders a render has to resolve: the guest's own settings', and - for the
-# Exchange VM alone - its accounts'. Another guest renders none of the accounts, so only a placeholder in its
-# own settings refuses it. Until 2026-11-18 the accounts' were counted for every guest, and every render of
-# the Outlook guests refused (found by stream K's runs on master c34457f).
+# The address placeholders a render has to resolve: those in the guest's own settings, and for the Exchange
+# VM its accounts' too. Another guest renders none of the accounts, so they must not count there: every
+# render of an Outlook guest would be refused.
 function Get-RenderPlaceholders {
     param($GuestSettings, [object[]] $ExchangeAccounts, [bool] $IsExchangeVm)
     $own = @(Get-ExchangeAddressPlaceholders $GuestSettings)
@@ -1747,11 +1663,11 @@ function Resolve-ExchangeAddressPlaceholders {
     return $Value
 }
 
-# The main checkout of the repository $Root belongs to - git's common directory's parent - which is
-# where the gitignored credential files live; a worktree has none.
+# The main checkout of the repository $Root belongs to: the parent of git's common directory. The
+# gitignored credential files stand there, and a worktree has none.
 function Get-MainCheckout {
     param([string] $Root)
-    # WINDOWS POWERSHELL 5.1: see Get-GitProvenance - git runs under 'Continue', judged by its exit code.
+    # Under 'Continue' and judged by its exit code, as in Get-GitProvenance.
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try { $common = @(& git -C $Root rev-parse --path-format=absolute --git-common-dir 2>$null) }
@@ -1760,11 +1676,15 @@ function Get-MainCheckout {
     return (Split-Path -Parent ([System.IO.Path]::GetFullPath(([string]$common[0]).Trim())))
 }
 
+# =============================================================================================
+# The self-test. Writes only a scratch directory under .work\ and removes it.
+# =============================================================================================
+
 function Invoke-SelfTest {
     Start-SelfTest
 
-    # Assertions compare with -ceq and search with String.Contains. Never -like: see Testbed/README.md
-    # section 4b for the false greens a bracket in a -like pattern produced in a sibling script.
+    # Assertions compare with -ceq and search with String.Contains, never with -like: a bracket in a -like
+    # pattern is a character class, and such an assertion passes for the wrong reason.
 
     function Test-Refused {
         param([string] $What, $Message, [string] $Needle)
@@ -1787,8 +1707,7 @@ function Invoke-SelfTest {
     $repoFull = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd('\')
     $vm = 'OutlookAI-Synthetic'
 
-    # The synthetic guest is a committed fixture, which T1 LiveTestSettingsTemplateTests renders the template with
-    # too: one copy of its values for both (the code-sharing survey's T16).
+    # The made-up guest is a committed file, which T1/LiveTestSettingsTemplateTests renders the template with too.
     $guestPath = Join-Path $repoFull 'Testbed\live-test-settings.synthetic.json'
     if (-not (Test-Path -LiteralPath $guestPath)) { throw "the synthetic guest's values are missing: $guestPath" }
     $guestText = [System.IO.File]::ReadAllText($guestPath)
@@ -2052,8 +1971,8 @@ function Invoke-SelfTest {
     Add-SettingsProblems -Settings $parsed -VMName $vm -Assigned $assigned -Populations $populations -Problems $problems
     Assert-SelfTestEqual 'a guest with neither block breaks no rule' '' ($problems -join ' | ')
 
-    # The unindexed guest's shape: nothing indexed, no probe term, no subject-only probe - rendered,
-    # with the probe block left OUT, and accepted for a guest the record calls unindexed.
+    # The unindexed guest's shape: nothing indexed, no probe term, no subject-only probe. Rendered with the
+    # probe block left out, and accepted for a guest the record calls unindexed.
     $guest = New-Guest
     $guest.corpus = $null
     $guest.indexedStoreDisplayNames = @()
@@ -2307,8 +2226,7 @@ function Invoke-SelfTest {
     Test-HasProblem 'a subject-only probe written as null is refused - absent means left out' (Get-RuleProblems { param($s) $s.subjectOnlyProbe = $null }) 'never written as null'
     Test-HasProblem 'a corpus below the recorded minimum size is refused' (Get-RuleProblems { param($s) $s.corpus.itemCount = 999 }) 'below the 1000 corpusIdConvention requires'
 
-    # The hub population's manifest - what the per-run rebuild reads, and what the frontier test
-    # refuses a stale hub by.
+    # The hub population's manifest.
     Test-HasProblem 'a guest without the hub population manifest is refused' (Get-RuleProblems { param($s) $s.PSObject.Properties.Remove('hubPopulationManifestPath') }) 'hubPopulationManifestPath: missing'
     Test-HasProblem 'and the refusal names the script that rebuilds the hub' (Get-RuleProblems { param($s) $s.PSObject.Properties.Remove('hubPopulationManifestPath') }) 'Reset-HubPopulation.ps1'
     Test-HasProblem 'a relative hub manifest path is refused' (Get-RuleProblems { param($s) $s.hubPopulationManifestPath = 'corpus-hub-synthetic.jsonl' }) 'hubPopulationManifestPath: must be an absolute path'
@@ -2339,14 +2257,13 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# ConvertTo-SelfTestText, by which the self-test compares, is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154, S7a).
+# The helpers the scripts share: the self-test's assertions.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
-# THE RENDER.
+# The render.
 # =============================================================================================
 
 # 1. The guest name, before it is used to build any path.
@@ -2359,8 +2276,7 @@ if (-not $TemplatePath) { $TemplatePath = Join-Path $repoFull 'Testbed\live-test
 if (-not $TestbedJsonPath) { $TestbedJsonPath = Join-Path $repoFull 'Testbed\testbed.json' }
 if (-not $OutPath) { $OutPath = Join-Path $repoFull (Join-Path '.work\live-test-settings' (Join-Path $VMName 'live-test-settings.json')) }
 
-# 2. Where it may go - FIRST, before anything is read, so the most dangerous mistake is refused
-#    before any other can be reported.
+# 2. Where it may go - before anything is read, so that the most dangerous mistake is refused first.
 $pathProblem = Get-OutputPathProblem -Path $OutPath
 if ($null -ne $pathProblem) { throw $pathProblem }
 $outFull = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutPath))
@@ -2409,8 +2325,8 @@ if ($null -ne $exchangeRecord -and (Test-IsJsonObject $exchangeRecord.Value)) {
     if ($null -ne $accountsProperty -and $null -ne $accountsProperty.Value) { $exchangeAccounts = @($accountsProperty.Value) }
 }
 
-# The Exchange VM's real addresses, read now from its credential files (Q189 (b); see
-# Get-ExchangeAddressPlaceholders): testbed.json holds only placeholders for them.
+# The Exchange VM's real addresses, read now from its credential files: testbed.json holds only
+# placeholders for them.
 $placeholders = @(Get-RenderPlaceholders $guestProperty.Value $exchangeAccounts $isExchangeVm)
 if ($placeholders.Count -gt 0) {
     if (-not $isExchangeVm) {
@@ -2454,7 +2370,7 @@ if ($SharedMailboxName) { Add-SharedMailboxFields -Document $document -SharedMai
 if ($TestAccountAlone) { $document['_exchangeGuest'] = $script:TestAccountAloneNote }
 $text = (ConvertTo-JsonLiteral -Value $document) + "`n"
 
-# 5. Check the ARTEFACT - what will be read - rather than the values that went into it.
+# 5. Check the file's text, which is what will be read, and not the values that went into it.
 $leftover = @([regex]::Matches($text, $script:TokenPattern) | ForEach-Object { $_.Value } | Sort-Object -Unique)
 if ($leftover.Count -gt 0) {
     throw "REFUSING: the rendered file still holds token(s) $($leftover -join ', '). Nothing was written."

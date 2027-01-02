@@ -3,55 +3,53 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    THE PACKAGES A REVISION NEEDS, ready before a run takes a test machine: staged once for each set of
-    packages, whichever checkout or revision asks, and proven to be the stored file each time they are used.
-    Dot-sourced by the two runners; it does nothing by itself.
+    The NuGet packages a commit needs, ready before a run takes a test machine: staged once for each set
+    of packages, whichever checkout or commit asks, and proven to be the stored file each time they are
+    used. Dot-sourced by the two runners; it does nothing by itself.
 
 .DESCRIPTION
-    WHY (2026-12-28). Since the move to .NET 11 (Q172) the build VMs' base checkpoint holds a feed
-    without three packages the project uses, so every run found that out on the VM: a first attempt,
-    then Publish-LiveTierPayload.ps1 on the host - seven restores and seven offline proofs - and a
-    second attempt, all of it with the VM held. 60 to 115 seconds a run on a quiet PC, 145 to 560 on a
-    full one, in every whole run since 2026-12-15, for the same 54 packages. Get-PackageFeed does that
-    work before a machine is taken, and once: the next revision with the same key copies one file.
+    A test machine has no network and can lack packages the commit uses. Staging them takes minutes on a
+    busy PC: Publish-LiveTierPayload.ps1 restores every project and proves the feed offline.
+    Get-PackageFeed does that before a machine is taken, and once: the next commit with the same key
+    copies one file.
 
-    THE KEY IS WHAT DECIDES WHICH PACKAGES A RESTORE TAKES, and nothing else, so that a set is staged once:
-    of every project, property and target file of the commit its elements about packages, frameworks and
-    SDKs, with the properties and conditions they hang on, and never the file's path or its other text; the whole text of a global.json, a NuGet file or a response file; and the SDK's version,
-    which brings packages of its own. Two commits with one key ask for the same packages, because a
-    published version never changes on nuget.org and no project names a floating one. The add-in's project
-    is left out: dotnet cannot restore it.
+    The key holds what decides which packages a restore takes, and nothing else:
+      - of every project, property and target file of the commit, its elements about packages, frameworks
+        and SDKs, with the properties and conditions they hang on - not the file's path or its other
+        text, so a new comment in a project is not a new key;
+      - the whole text of a global.json, a NuGet file or a response file;
+      - the SDK's version, which brings packages of its own.
+    Two commits with one key ask for the same packages, because a published version never changes on
+    nuget.org and no project names a floating one. The add-in's project is left out: dotnet cannot
+    restore it.
 
-    Until 2026-12-29 it was those files' blob ids and the staging script's text. A new line in
-    Tools/Build/RiskyCalls.targets or a comment in a project was then another key: 18 keys in 15 hours, all
-    of the same 45 packages, and each of them 2 to 13 minutes of staging on a full PC. Changed what
-    Publish-LiveTierPayload.ps1 puts in NuGet.zip? Raise $PackageFeedSchema: the script is not in the key.
+    After a change to what Publish-LiveTierPayload.ps1 puts in NuGet.zip, raise $PackageFeedSchema: that
+    script is not in the key.
 
-    A WRONG FILE CANNOT PASS UNNOTICED, and four things see to it:
-      - the store's record holds the whole key and the archive's SHA-256, and the copy a run gets is
-        hashed after it was copied; anything that differs is staged afresh;
+    Four things keep a wrong file from being used:
+      - the store's record holds the whole key and the archive's SHA-256, and a run's copy is hashed
+        after it was copied; anything that differs is staged afresh;
       - an entry is written beside its place and moved there whole, under a lock of its key, so a run
         that was stopped leaves none that is half there;
-      - the machine's own restore still decides: it has that feed and no network, so a package that is
-        not there ends the restore by name, and the runner then stages the revision's own packages and
-        starts again, as it always did;
-      - and a restore that took another version than the one asked for, because the feed has only that,
+      - the machine's own restore has that feed and no network, so a package that is not there ends the
+        restore by name, and the runner then stages the commit's own packages and starts again;
+      - a restore that took another version than the one asked for, because the feed has only that,
         counts as a package that is not there (Invoke-BuildVmRun.ps1's Get-ApproximatedPackages).
 
-    WHERE: .work\package-feeds\ of the main checkout, one folder a key, shared by every worktree. This
-    PC clears .work of what was not touched for 31 days, and a use touches the entry.
+    The store is .work\package-feeds\ of the main checkout, one folder a key, shared by every worktree.
+    This PC clears .work of what was not touched for 31 days, and a use touches the entry.
 #>
 
 $PackageFeedFolder = '.work\package-feeds'
 $PackageFeedSchema = 2
 $PackageFeedArchive = 'NuGet.zip'
-# The files of a commit that can decide what a restore takes: git's paths, forward slashes. Those MSBuild reads give
-# the elements below, the others their whole text.
+# The files of a commit that can decide what a restore takes: git's paths, forward slashes. Of those MSBuild reads,
+# the elements below count; of the others, the whole text.
 $PackageFeedInputs = '(?i)(\.(proj|csproj|vbproj|fsproj|props|targets|rsp)|(^|/)(global\.json|nuget\.config|packages\.config|packages\.lock\.json|dotnet-tools\.json))$'
 $PackageFeedMSBuild = '(?i)\.(proj|csproj|vbproj|fsproj|props|targets)$'
 $PackageFeedAddInProject = 'OutlookAI.csproj'
 # The items that name a package, or a framework that brings some, and the properties that choose between them. A
-# reference to another project names none: that project's own file does.
+# reference to another project is not one of them: that project's own file is read too.
 $PackageFeedItems = '(?i)^(.*Package(Reference|Version|Download)|DotNetCliToolReference|FrameworkReference|Known.*(Pack|Reference)|Sdk)$'
 $PackageFeedProperties = '(?i)^(Target(Framework|Platform).*|RuntimeIdentifiers?|RuntimeFrameworkVersion|SelfContained|Publish(Aot|Trimmed|ReadyToRun|SingleFile)|Use(WPF|WindowsForms|AppHost)|DisableImplicit.*|EnableWindowsTargeting|.*(NuGet|Package|Restore).*)$'
 
@@ -68,7 +66,7 @@ function Get-FileSha256([string] $Path) {
     finally { $stream.Dispose(); $sha.Dispose() }
 }
 
-# One element of a project file as one line: its name, attributes in order of name, and its text or its children; no comment.
+# One element of a project file as one line: its name, its attributes in order of name, and its text or its children. No comments.
 function Format-ProjectElement([System.Xml.XmlElement] $Element) {
     $attributes = @($Element.Attributes | Where-Object { $_.Name -ne 'xmlns' } | ForEach-Object { "$($_.Name)=$($_.Value.Trim())" })
     [Array]::Sort($attributes, [System.StringComparer]::Ordinal)
@@ -77,9 +75,9 @@ function Format-ProjectElement([System.Xml.XmlElement] $Element) {
     return "$($Element.LocalName)($($attributes -join '; '))[$($children -join '; ')]"
 }
 
-# What a project, property or target file says about packages, a line each and sorted: the elements above, each under
-# the conditions it stands under, and the properties those name, down to the last. Nothing for a file that says
-# nothing about them. Throws when the text is no XML.
+# What a project, property or target file says about packages, a line each and sorted: the elements above, each with
+# the conditions it stands under, and the properties those name, and so on until none is new. Nothing for a file that
+# says nothing about them. Throws when the text is no XML.
 function Get-PackageDecisions([string] $Text) {
     $xml = New-Object System.Xml.XmlDocument
     $xml.XmlResolver = $null
@@ -108,8 +106,7 @@ function Get-PackageDecisions([string] $Text) {
 }
 
 # The key, from the commit's files that can decide a package - each a Path, as git writes it, and its Text - and the
-# SDK's version. Pure. Throws when the commit names no project: a key of nothing would be one that every such
-# commit shares.
+# SDK's version. Pure. Throws when the commit names no project: every such commit would share one key.
 function Get-PackageFeedKey {
     param([object[]] $Files, [string] $SdkVersion)
     if (-not $SdkVersion.Trim()) { throw 'the .NET SDK did not name its version, which is part of the key' }
@@ -125,15 +122,15 @@ function Get-PackageFeedKey {
         if ($decisions.Count -gt 0) { $rows.Add($decisions -join "`n") }
     }
     if ($projects -eq 0) { throw 'the commit names no project whose packages could be staged' }
-    # By their characters, not by Sort-Object -Unique: that asks the language's rules, and Windows PowerShell and
-    # PowerShell 7 have two sets of those, so each had a key of its own for one commit.
+    # By their characters, not by Sort-Object -Unique: that follows the language's rules, which Windows PowerShell and
+    # PowerShell 7 have different sets of, so one commit would get two keys.
     $sorted = @([System.Linq.Enumerable]::Distinct([string[]]$rows.ToArray()))
     [Array]::Sort($sorted, [System.StringComparer]::Ordinal)
     return (Get-TextSha256 ("schema $PackageFeedSchema`nsdk $($SdkVersion.Trim())`n" + ($sorted -join "`n`n")))
 }
 
-# The commit's files that can decide a package, as Get-PackageFeedKey takes them: git packs them once into $Scratch,
-# which is one start of a program for all of them.
+# The commit's files that can decide a package, as Get-PackageFeedKey takes them. git packs them into $Scratch in one
+# go, so it is started once and not for each file.
 function Get-PackageFeedFiles([string] $RepoRoot, [string] $Sha, [string] $Scratch) {
     $tree = @(Invoke-NativeCommand { & git -C $RepoRoot -c core.quotePath=false ls-tree -r --name-only $Sha 2>&1 })
     if ($LASTEXITCODE -ne 0) { throw "git could not list $Sha - $(($tree | Select-Object -First 1) | Out-String)" }
@@ -159,8 +156,8 @@ function Get-PackageFeedEntry([string] $StoreRoot, [string] $Key) {
     return [pscustomobject]@{ Folder = $dir; Archive = (Join-Path $dir $PackageFeedArchive); Record = (Join-Path $dir 'feed.json'); Lock = (Join-Path $StoreRoot "$short.lock") }
 }
 
-# Copies a key's archive to $To and proves the copy: '' when it is the stored file, or why it is not to be
-# used - in which case nothing is left at $To.
+# Copies a key's archive to $To and proves the copy. Returns '' when it is the stored file, or why it is not to be
+# used, and then nothing is left at $To.
 function Copy-StoredPackageFeed {
     param([string] $StoreRoot, [string] $Key, [string] $To)
     $entry = Get-PackageFeedEntry $StoreRoot $Key
@@ -237,11 +234,12 @@ function New-ArchiveOfFiles {
 }
 
 # A commit's packages as $OutDir\NuGet.zip: copied from the store, or staged and then stored. Needs Say and
-# Invoke-NativeCommand (Testbed/guest/ScriptHelpers.ps1). $BeforeStaging runs before a staging, which loads
-# this host: the runners wait there for the testbed's gate, and it throws when that never opens. -Fresh stages
-# them whatever the store holds, for a machine that found those wanting, and puts them in their place - under the
-# key's lock, so never while another run copies them. Throws when the packages cannot be had; the caller says what
-# it does then.
+# Invoke-NativeCommand (Testbed/guest/ScriptHelpers.ps1).
+#   -BeforeStaging  runs before a staging, which loads this host: the runners wait there for the testbed's gate,
+#                   and it throws when that never opens.
+#   -Fresh          stages them whatever the store holds, for a machine that found the stored ones wanting, and puts
+#                   them in their place - under the key's lock, so never while another run copies them.
+# Throws when the packages cannot be had; the caller says what it does then.
 function Get-PackageFeed {
     param(
         [string] $RepoRoot,
@@ -287,8 +285,8 @@ function Get-PackageFeed {
         if ($null -ne $BeforeStaging) { & $BeforeStaging }
         Say "packages: staged on this host, for every run that needs the same ones - $why"
         $log = Join-Path $OutDir 'publish.log'
-        # Its whole transcript goes to a file: it ends with copy-in instructions meant for a person staging a
-        # guest by hand, and only the lines about the packages are shown here.
+        # Its whole transcript goes to a file: it ends with steps for a person who stages a guest by hand, and only
+        # the lines about the packages are shown here.
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & $script -RepoRoot $RepoRoot -Ref $Sha -OutDir $OutDir *> $log
         foreach ($line in @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'package\(s\)|NuGet\.zip  .* MB  |The feed restores|FAIL' })) { Write-Host "  host| $($line.Trim())" }

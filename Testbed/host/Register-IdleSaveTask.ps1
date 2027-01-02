@@ -3,29 +3,19 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Register the scheduled task that saves idle testbed VMs. Needs Hyper-V group membership, not elevation.
+    Registers the scheduled task that saves idle testbed VMs, which needs no administrator rights.
 
 .DESCRIPTION
-    The task runs as the invoking user at ordinary privilege - NOT as SYSTEM and NOT elevated.
-    It relies on the account being a member of the local Hyper-V Administrators group, which is
-    what lets Save-VM work without administrator rights. Register it once that membership is in
-    the account's token (group membership is fixed when a logon session is created, so it takes
-    effect at the next logon).
+    The task runs Invoke-TestbedIdleSave.ps1 as the user who registers it, at ordinary privilege. Saving a
+    VM needs membership of the local Hyper-V Administrators group and nothing more, so the task holds no
+    administrator rights. Windows puts a group in an account's token at logon: after adding the account,
+    log on again and then run this.
 
-    Deliberately not elevated: a saver that only ever calls Save-VM does not need administrator
-    rights, and a scheduled task holding them is a standing capability that outlives the reason
-    it was created.
-
-    Every fifteen minutes is deliberate. More often buys nothing - a VM that has been idle for
-    an hour is not more idle at 5-minute granularity - and it costs a wake on a machine that
-    might be asleep. Less often leaves several gigabytes parked for longer than necessary.
-
-    THIS TASK ONLY EVER SAVES. It never starts, never stops, never checkpoints and never
-    deletes. If it goes wrong the worst case is a VM saved while someone was using it, which is
-    visible immediately and fixed by resuming.
+    The task only ever saves a VM. At worst it saves one that somebody was using without a lease, and
+    starting the VM again brings it back where it was.
 
 .PARAMETER IntervalMinutes
-    How often to check.
+    How often to check. Default: 15.
 
 .PARAMETER Unregister
     Remove the task instead of creating it.
@@ -43,8 +33,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $taskName = 'OutlookAI-TestbedIdleSave'
 
-# Fail early and clearly if Hyper-V is not reachable as this account - otherwise the task
-# registers happily and then does nothing every fifteen minutes for ever.
+# Without Hyper-V access the task would register and then do nothing, time after time.
 try {
     Get-VM -ErrorAction Stop | Out-Null
 } catch {
@@ -62,10 +51,9 @@ if (-not (Test-Path -LiteralPath $script)) {
     throw "Cannot find the saver beside this script at $script."
 }
 
-# NEVER powershell.exe directly. It is a console program, so every run opened a console window -
-# a Windows Terminal window on the maintainer's workstation - that took keyboard focus for 1-2 s
-# every 15 minutes (2026-10-03). wscript.exe is a GUI-subsystem host; the .vbs beside this script
-# starts PowerShell hidden from creation and waits for it, so the task's result stays the saver's.
+# Never powershell.exe directly: it is a console program, so every run would open a console window, which
+# takes the keyboard from whoever works at this PC. wscript.exe opens none. The .vbs beside this script
+# starts PowerShell hidden from its creation and waits for it, so the task's result is the saver's.
 $launcher = Join-Path $PSScriptRoot 'Invoke-TestbedIdleSave.vbs'
 if (-not (Test-Path -LiteralPath $launcher)) {
     throw "Cannot find the hidden launcher beside this script at $launcher."
@@ -73,8 +61,7 @@ if (-not (Test-Path -LiteralPath $launcher)) {
 $action = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR 'System32\wscript.exe') `
     -Argument ('//B //NoLogo "{0}"' -f $launcher)
 
-# The invoking user, ordinary privilege. Hyper-V group membership is what makes Save-VM work;
-# no elevation is involved, and the task has no rights beyond what the account already has.
+# The user who runs this, at ordinary privilege: Hyper-V group membership is what makes Save-VM work.
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
 $trigger = New-ScheduledTaskTrigger -Once -At ([DateTime]::Now.AddMinutes(1)) `

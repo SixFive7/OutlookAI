@@ -3,90 +3,70 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Makes CLONES of a testbed VM for its pool (Testbed/host/TestbedPool.ps1): whole copies of the
-    VM at the checkpoint its runner restores, under new names, so that runs stop queueing on one
-    machine. A dry run unless -Execute.
+    Makes clones of a testbed VM for its pool (Testbed/host/TestbedPool.ps1): whole copies of the VM
+    at the checkpoint its runner restores, so that several runs can go at once. A dry run unless
+    -Execute.
 
 .DESCRIPTION
-    RUN ON THE HOST. Windows PowerShell 5.1 or PowerShell 7, as a member of the local Hyper-V
-    Administrators group - no elevation. It needs no guest credential: nothing here logs on to a
+    Run it on the host, in Windows PowerShell 5.1 or PowerShell 7, as a member of the local Hyper-V
+    Administrators group. It needs no elevation and no guest credential: nothing here logs on to a
     guest. A run that names a clone proves it afterwards.
 
-    WHY (2026-11-17). The maintainer: "try to parallelize as much as possible. Even create extra
-    virtual machines if you think that can speed things up." Eight agents queued on OutlookAI-Build
-    and the two Outlook guests. A clone is the cheapest correct second machine: no install, no
-    build-out, no new checkpoint to prove from nothing - the source's own runner checkpoint,
-    copied.
+    What a clone is. The checkpoint the source's runner restores - runnerBaseCheckpoint of the build
+    VM, the frozen checkpoint of an Outlook guest, both in Testbed/testbed.json - is exported once
+    with Export-VMSnapshot, which writes it as a VM of its own: the disk chain merged into one VHDX,
+    and the memory the checkpoint was taken with. For each clone that export is imported as a copy
+    with a new id, into a folder of its own beside the source's. It is renamed in the compatibility
+    report, before it is registered, so the host never holds two VMs of one name. Then a checkpoint
+    of it is taken, still saved, under the same name as the source's. So a runner finds that name on
+    whichever pool member it takes, and a clone resumes where the source does: the same disk, memory
+    and clock. A frozen guest's clone is frozen at the same instant, with its time synchronisation
+    off. The export is deleted at the end.
 
-    WHAT A CLONE IS. The source's runner checkpoint - OutlookAI-Build's runnerBaseCheckpoint, an
-    Outlook guest's frozen checkpoint (Testbed/testbed.json, buildVm and frozenClocks) - written out
-    ONCE with Export-VMSnapshot, which exports a checkpoint as a VM of its own: its disk chain merged
-    into one VHDX, and the memory the checkpoint was taken with. Then, for each clone, that export
-    imported as a COPY with a NEW ID (Import-VM -Copy -GenerateNewId) into a folder of the clone's
-    own, beside its source's (2026-11-30: <project folder>\<clone>\, with its disks in "Virtual Hard
-    Disks" there), renamed in the compatibility report BEFORE it is registered - so the host never holds two
-    VMs of one name - and a checkpoint of it, still saved, under the SAME NAME as the source's.
-    Every runner restores that name on whichever pool member it takes, and a clone resumes exactly
-    where the source does: the same disk, memory and clock. A frozen guest's clone is frozen at the
-    same instant, its time synchronisation off with it. The export is deleted at the end.
+    What a clone shares with its source: the computer name, the machine SID, the account and its
+    password, the stores, the mail server on loopback, and the vTPM with its key protector, which
+    unwraps on this host only. None of it meets another machine: the adapters are disconnected, and
+    PowerShell Direct finds a VM by its Hyper-V name. A new computer name would need a restart, and a
+    restart brings a frozen guest's clock back at the real date. So the runners hold a clone to its
+    source's computer name, and a live run's opt-in is that name.
 
-    WHAT A CLONE KEEPS OF ITS SOURCE, deliberately: the computer name (OAI-BUILD, OAI-INDEXED,
-    OAI-UNINDEXED), the machine SID, the account and its password, the stores, the mail sink on
-    loopback and the vTPM with its key protector, which unwraps on this host only. None of it meets
-    another machine: the build VMs and the Outlook guests have no network - their adapters are
-    disconnected, and a clone's is disconnected if it is not - and PowerShell Direct finds a VM by
-    its Hyper-V name, never by its computer name. A new computer name would need a restart, which a
-    frozen guest may never have (it brings the clock back at the real date), and a new checkpoint
-    to prove; it would buy nothing. So the runners hold a clone to its source's computer name, and
-    a live run's opt-in is that name.
+    Licences. A clone is one more Windows and Office like the ones the testbed already runs: Windows
+    is the consumer Pro image, not activated, which does not expire, and the days of grace of a
+    frozen guest's Office stand still with its clock. It adds nothing to what Testbed/MEDIA.md names.
 
-    LICENSING, checked 2026-11-17 against Testbed/MEDIA.md. Windows is the consumer Pro image,
-    unactivated, as on every testbed VM: no expiry - it watermarks and nags, and stops nothing.
-    Office on the Outlook guests is ProPlus 2024 volume, a KMS client that has never reached a KMS
-    host (no network): a frozen guest's grace stands where its frozen instant put it - Office was
-    installed 2026-09-15, so about twelve of its 30 days remain, for ever - and MEDIA.md measured
-    every COM read and a cold start working past grace anyway. The build VM has no Office. A clone
-    adds no component and no media, so the Dependencies rule in AGENTS.md is untouched; it is one
-    more unactivated Windows (and Office) like the ones the testbed already runs.
+    OutlookAI-Exchange is never cloned. It is signed in to a real Microsoft 365 tenant and holds the
+    device state that goes with that: a copy would be a second device signed in there. It is refused
+    by name, before anything else.
 
-    NEVER OutlookAI-Exchange. It holds a real Microsoft 365 sign-in and the device state that goes
-    with it (Q108, Q111); a copy would be a second device signed in to the maintainer's tenant.
-    Refused by name, before anything else.
+    Only names that TestbedPool.ps1 lists in the source's pool, and never the source itself: a clone
+    that no runner and no idle-saver knows is a VM nothing uses and nothing saves. So list it there,
+    make it, prove it with a run that names it, and record it in testbed.json's vmPools.
 
-    ONLY NAMES TestbedPool.ps1 ALREADY LISTS in the source's pool, and never the source itself: a
-    clone no runner and no idle-saver knows is a VM nothing uses and nothing saves. List it there,
-    make it, prove it with a run that names it, then record it in testbed.json's vmPools; the clone
-    joins the pool on master when that branch lands.
+    Room. A clone holds at most what its source's checkpoint chain holds, merged, plus the
+    checkpoint's saved memory. In practice it is far less: about 28 GB for a build clone and 40 GB
+    for an indexed one. The export holds as much once more until it is deleted. The script refuses
+    unless the drive has that for every clone and the export, plus 60 GB. A clone at rest is saved
+    and takes no memory.
 
-    BUDGETS. Disk: a clone holds what its source's checkpoint chain holds, merged - at most the
-    chain's size (2026-11-17: Build 49 GB, Indexed 109 GB, Unindexed 93 GB), and far less: a build
-    clone measured 27.5 GB at rest and the indexed one 40 GB - plus the checkpoint's
-    saved memory; the export holds as much once more until it is deleted at the end. Refused unless
-    the drive has that for every clone and the export, plus 60 GB. Memory: none while a clone rests
-    saved. The runners start one only while the host has room for it (Testbed/host/TestbedLoad.ps1).
-
-    THE GATE FIRST (Q195 (e), decided by the maintainer 2026-11-18; Testbed/host/TestbedLoad.ps1). A
-    clone's export and imports load the host like a run, so -Execute starts them only when a run could
-    start: the testbed's pause switch off (Set-TestbedPause.ps1) and the host's processors under 70 %
-    busy over the last 30 seconds, work at low priority not counted, the VMs runs took in the last two minutes counted. It waits for that
-    before it takes anything, says what for and since when once a minute, and gives up after
+    The gate comes first (Testbed/host/TestbedLoad.ps1). An export and its imports load the host like
+    a run does, so -Execute waits until a run could start: the pause switch off
+    (Set-TestbedPause.ps1), and the host's processors under 70 % busy over the last 30 seconds, work
+    at low priority not counted and the VMs that runs took in the last two minutes counted. It waits
+    before it takes anything, says once a minute what for and since when, and gives up after
     -LeaseWaitMinutes with nothing changed.
 
-    WHAT IT HOLDS WHILE IT EXPORTS - once, however many clones. The source's lease - it waits for a
-    live one somebody else holds and never takes one over - and, for the build VM, the runner's lock
-    too, so that no run restores the checkpoint while it is read. It waits for both at the head of
-    the testbed's queue (TestbedPool.ps1, Join-TestbedQueue -Ahead), because the minutes they are held
-    end the queue it jumps, and without asking Hyper-V or polling: it sleeps until a lock's owner
-    file, a lease or a ticket changes, or 30 s pass - where until 2026-11-18 it asked for the lock
-    every quarter second. Both are let go as soon as the export is written: the imports touch only
-    the clones' own folders.
+    While it exports it holds the source's lease - it waits for a live one that somebody else holds,
+    and never takes one over - and for the build VM the runner's lock too, so that no run restores
+    the checkpoint while it is read. It waits for both at the head of the testbed's queue
+    (TestbedPool.ps1, Join-TestbedQueue -Ahead), without asking Hyper-V or polling: it sleeps until a
+    lock's owner file, a lease or a ticket changes, or 30 s pass. Both are let go as soon as the
+    export is written, because the imports touch only the clones' own folders.
 
-    VM SETTINGS. Each clone gets the testbed's: AutomaticStartAction Nothing, AutomaticStopAction
-    Save, automatic checkpoints off, Standard checkpoints (New-TestbedVm.ps1 sets the same), and
-    rests SAVED on its checkpoint. The idle-saver watches every pool member (TestbedPool.ps1).
+    Each clone gets the testbed's settings: AutomaticStartAction Nothing, AutomaticStopAction Save,
+    automatic checkpoints off, Standard checkpoints. It rests saved on its checkpoint.
 
-    EXIT CODES: 0 done, or a dry run that would proceed; 1 a step failed (it says what is left on
-    the host); 4 refused.
+    Exit codes: 0 done, or a dry run that would proceed; 1 a step failed, and it says what is left on
+    the host; 4 refused.
 
 .PARAMETER Source
     The pool's source VM: OutlookAI-Build, OutlookAI-Indexed or OutlookAI-Unindexed.
@@ -99,16 +79,16 @@
     Make the clones. Without it, everything is checked and nothing is written.
 
 .PARAMETER ExportRoot
-    Where the export is staged and deleted again. Default: _exports in the project folder - the folder
-    that holds the source VM's own folder. Never the host's default folders.
+    Where the export is staged and deleted again. Default: _exports in the project folder, which is
+    the folder that holds the source VM's own folder.
 
 .PARAMETER LeaseWaitMinutes
-    How long to wait for the gate (THE GATE FIRST), and then for the source's lease or the build
-    runner's lock. Default 120.
+    How long to wait for the gate, and then again for the source's lease and the build runner's lock.
+    Default 120.
 
 .PARAMETER SelfTest
-    The refusals, the paths, the checkpoint each source is cloned from, read from the committed
-    testbed.json, and this file's syntax tree. No Hyper-V. Runs on the build VM with every other
+    Checks the refusals, the paths, the checkpoint each source is cloned from, as the committed
+    testbed.json has it, and this file's own code. No Hyper-V. Runs on the build VM with every other
     -SelfTest.
 
 .EXAMPLE
@@ -129,7 +109,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
-# THE GATE (Q195 (e)): the pause switch and the load limit, before the source is taken.
+# The gate: the pause switch and the load limit, asked before the source is taken.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
 
 $ExchangeVmName = 'OutlookAI-Exchange'
@@ -138,7 +118,7 @@ $LeaseReasonPrefix = 'New-TestbedClone'
 $DiskMarginBytes = 60GB
 
 # =============================================================================================
-# PURE. -SelfTest pins every one.
+# No Hyper-V and no output: -SelfTest checks every one.
 # =============================================================================================
 
 # Why these clones may not be made - or '' when they may. $ExistingNames: the VMs on the host.
@@ -172,10 +152,9 @@ function Get-CloneRefusal {
     return ''
 }
 
-# Where a clone's files go (2026-11-30): a folder of its own beside its source's, in the project
-# folder that holds the source's - its configuration, checkpoints and smart paging there, its disks in
-# "Virtual Hard Disks" in it - so no file name of the source's, its VHDX names or its checkpoint ids, can
-# meet one of the clone's. Never the host's default folders.
+# Where a clone's files go: a folder of its own beside its source's - its configuration, checkpoints
+# and smart paging there, its disks in "Virtual Hard Disks" in it - so none of the source's file names,
+# its VHDX names or its checkpoint ids, can meet one of the clone's.
 function Get-ClonePaths {
     param([string] $Name, [string] $ProjectPath)
     $vmDir = [System.IO.Path]::Combine($ProjectPath, $Name)
@@ -254,8 +233,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'it never asks the host for its default folders' $false ($names -contains 'Get-VMHost')
     $renames = @($commands | Where-Object { $_.GetCommandName() -eq 'Rename-VM' } | ForEach-Object { $_.Extent.Text })
     Assert-SelfTestEqual 'it renames only the VM in an import''s report, before it is registered' '1|1' ("{0}|{1}" -f @($renames | Where-Object { $_ -match '^Rename-VM -VM \$report\.VM ' }).Count, $renames.Count)
-    # The gate (Q195 (e)) and the waits (2026-11-18), looked for in the code after this function, whose own
-    # lines name the same text.
+    # The gate and the waits, looked for in the code after this function, whose own lines name the same text.
     $selfTestAst = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-SelfTest' }, $false))
     $runCode = ''
     if ($selfTestAst.Count -eq 1) { $runCode = [System.IO.File]::ReadAllText($PSCommandPath).Substring($selfTestAst[0].Extent.EndOffset) }
@@ -271,15 +249,13 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# Say and Stop-Refused, and the shared assertions the self-test makes (Q232 (1)), are among the helpers the
-# scripts share, dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which
-# says why.
+# The helpers the scripts share: Say, Stop-Refused, Split-CommaList and the self-test's assertions among them.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
-# THE CLONES.
+# The clones.
 # =============================================================================================
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 
@@ -303,12 +279,12 @@ $checkpointName = Get-SourceCheckpointName $testbed $Source
 $checkpoint = @(Get-VMSnapshot -VM $sourceVm | Where-Object { $_.Name -ceq $checkpointName })
 if ($checkpoint.Count -ne 1) { Stop-Refused "'$Source' has $($checkpoint.Count) checkpoint(s) named '$checkpointName', not one." }
 $checkpoint = $checkpoint[0]
-# Only a checkpoint taken running carries memory - and with it a frozen guest's clock. Hyper-V says so
-# on the checkpoint itself: a running one reads Saved (Set-GuestClockFrozen.ps1 reads it the same way).
+# Only a checkpoint taken running carries memory, and with it a frozen guest's clock. Hyper-V says so
+# on the checkpoint itself: one taken running reads Saved.
 if ([string]$checkpoint.State -ne 'Saved') { Stop-Refused "'$checkpointName' holds no running guest (its state is $($checkpoint.State)); a clone of it would cold-boot, and a frozen guest's would come back at the real date." }
 $sourceTimeSync = Get-TimeSyncEnabled (@($checkpoint | Get-VMIntegrationService))
 
-# The project folder: the one that holds the source's own folder (2026-11-30). A clone goes beside it.
+# The project folder: the one that holds the source's own folder. A clone goes beside it.
 $projectPath = [System.IO.Path]::GetDirectoryName(([string]$sourceVm.Path).TrimEnd('\'))
 if (-not $projectPath) { Stop-Refused "Hyper-V gives '$Source' no folder ($($sourceVm.Path)), so a clone has no place beside it." }
 if (-not $ExportRoot) { $ExportRoot = [System.IO.Path]::Combine($projectPath, '_exports') }
@@ -351,7 +327,7 @@ if (-not $Execute) {
 }
 
 $leaseReason = "$LeaseReasonPrefix $($names -join ',')"
-# ---- 0. the gate (THE GATE FIRST): waits holding nothing, before the source is taken.
+# ---- 0. the gate: waits holding nothing, before the source is taken.
 Say "gate: the pause switch, then the host's load over the last $TestbedLoadWindowSeconds s (Testbed/host/TestbedLoad.ps1)"
 $gate = Wait-TestbedGate -Run $leaseReason -What "New-TestbedClone.ps1 -Source $Source -Name $($names -join ',')" -TimeoutMinutes $LeaseWaitMinutes -Say { param($line) Say $line }
 if (-not $gate.Go) { Say "FAILED: the gate did not open in $LeaseWaitMinutes minutes - $($gate.Why). Nothing was changed."; exit 1 }
@@ -373,7 +349,7 @@ try {
                 if (-not $said) { Say "waiting: a run holds $Source's runner lock"; $said = $true }
                 if ((Get-Date) -ge $deadline) { throw "$Source's runner lock stayed held for $LeaseWaitMinutes minutes" }
                 # Asked again as soon as a lock's owner file goes - a run lets go of its lock right
-                # after it - or after 30 s: no poll in between.
+                # after it - or after 30 s.
                 [void](Wait-TestbedChange)
             }
         }
@@ -384,9 +360,9 @@ try {
         $claim = Enter-TestbedLeaseClaim -VMName $Source
         try {
             $lease = Get-TestbedLease -VMName $Source
-            # A build run's own lease outlives its lock by moments, and the lock is ours now.
+            # A build run's own lease outlives its lock by moments, and this script holds the lock now.
             $runs = ($pool -eq 'build' -and $null -ne $lease -and ([string]$lease.reason).StartsWith('Invoke-TestsOnBuildVm'))
-            # 'free', 'ours' or 'gone' (Testbed/guest/ScriptHelpers.ps1): none, its own, or one whose process has ended.
+            # 'free', 'ours' or 'gone' (ScriptHelpers.ps1): none, its own, or one whose process has ended.
             if ($runs -or (Get-LeaseDecision $lease $leaseReason ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -IsAlive ${function:Test-TestbedTicketAlive}) -ne 'theirs') {
                 & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $Source -Minutes 90 -Reason $leaseReason | Out-Null
                 $leaseTaken = $true
