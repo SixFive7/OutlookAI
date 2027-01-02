@@ -7,9 +7,9 @@ namespace OutlookAI.Core.IndexSearch
     /// <summary>
     /// The language the words of a search are asked in: the number Windows Search takes as the third argument of
     /// <c>CONTAINS</c> and cuts the words by. It is this PC's system language, the one for programs that do not use
-    /// Unicode: of seven numbers it alone found every mail that names no language on the test guest, where it differed from both
-    /// the user's regional format and the keyboard (question 260, Q8). A mail that names one, or shows it by its text, is cut in
-    /// that, so a word with a digit or a mark is asked in more numbers (<see cref="WsSqlBuilder"/>).
+    /// Unicode: of seven numbers that were tried it alone found every mail that names no language, on a PC where it differed from
+    /// both the user's regional format and the keyboard. A mail that names a language, or shows it by its text, is cut in
+    /// that one, so a word with a digit or a mark is asked in more numbers (<see cref="WsSqlBuilder"/>).
     /// </summary>
     internal static class SearchLanguage
     {

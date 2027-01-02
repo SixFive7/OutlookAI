@@ -6,83 +6,33 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
-    /// Row admission for the index tier, applied in code AFTER the SQL returns.
+    /// Says of each row that comes back whether it is an item or an attachment the query asks for.
     /// <para>
-    /// Why this exists (measured read-only probe 2026-07-27):
-    /// the shipped predicate <c>(System.Kind='email' OR System.Kind='document')</c> assumed
-    /// every attachment-content row is a <c>document</c>. It is not. An attachment row
-    /// carries the kind of the ATTACHMENT, so images index as <c>picture</c>, embedded
-    /// <c>.msg</c>/<c>.eml</c> as <c>communication</c>, <c>.ics</c> invites as
-    /// <c>calendar</c>, plus <c>music</c>/<c>video</c>. Measured across five stores,
-    /// <b>some 710 of 3,100 attachment rows (22.6%)</b> were structurally unmatchable: a term
-    /// living only inside an image, an embedded message or an invite could never find its
-    /// parent mail.
+    /// This is done here and not with <c>System.Kind</c> in the statement, because the kind does not say it. An attachment has the kind of its
+    /// file (a picture, a <c>.msg</c> as <c>communication</c>, an <c>.ics</c> as <c>calendar</c>): asking for <c>document</c> missed 22.6% of
+    /// the attachments in five mailboxes. And a meeting request is <c>calendar</c>. So an attachment is known by its address, and an item is
+    /// let through whatever its class (<see cref="OutlookAI.Core.Mapi.MailItemAdmission"/>). That lets through an appointment or a contact as
+    /// well, because the index does not say what kind of folder a row is in; the answer names the class of such a hit.
     /// </para>
     /// <para>
-    /// Shape shipped (the block-(q) recommendation): drop the Kind predicate from the SQL
-    /// and decide here instead - an ATTACHMENT-child row (<c>/at=</c>) is kept whatever its
-    /// kind, and a MESSAGE-level row (URL without <c>/at=</c>) is kept because it is a
-    /// message.
-    /// </para>
-    /// <para>
-    /// MESSAGE ROWS ARE NO LONGER JUDGED ON THEIR KIND (gap B3, maintainer decision
-    /// 2026-08-18). They used to need <c>email</c>, which dropped every meeting request and
-    /// response (they index as <c>calendar</c>) from a search while the freshness sweep
-    /// beside them returned all of them - so the same query gave a different answer
-    /// depending on which tier reached the mail first. Item class narrows nothing anywhere
-    /// now (<see cref="OutlookAI.Core.Mapi.MailItemAdmission"/>).
-    /// </para>
-    /// <para>
-    /// WHAT THAT COSTS, stated rather than hidden. The index carries no folder-TYPE column,
-    /// so this tier cannot draw the line the COM tiers draw structurally by only entering
-    /// mail folders: a store-scoped statement emits no kind predicate at all, so an
-    /// appointment in the Calendar or a card in Contacts is now admitted alongside the
-    /// meeting request in the Inbox that the decision was about. That is over-return, which
-    /// a caller can see (every such hit carries <c>itemClass</c>) and filter, in place of
-    /// under-return, which nothing downstream can detect. An UNSCOPED statement is
-    /// unaffected in practice: it still carries <see cref="UnscopedKinds"/>, which the
-    /// provider needs anyway to stay off the file system.
-    /// </para>
-    /// <para>
-    /// A FOLDER'S OWN ROW IS NOT AN ITEM (2026-10-03). The index keeps one row for every
-    /// folder of a store, its root included: kind <c>folder</c>, undated, and with no item
-    /// segment in its URL. With no kind predicate under a mapi SCOPE they reached the caller
-    /// as hits - measured on the indexed test guest, a term-less search of the hub returned 21
-    /// of them (Calendar, Quick Step Settings, the root, the emptied subfolders in Deleted
-    /// Items...) beside its 79 items, and nothing a caller can open. They are dropped here
-    /// (<see cref="IsFolderRow"/>), on the kind AND the missing item segment together, so an
-    /// item is never taken for a folder on its kind alone. A contact card or an appointment is
-    /// still an item, admitted as above.
-    /// </para>
-    /// <para>
-    /// The mapi-namespace check is load-bearing: without a Kind predicate an UNSCOPED
-    /// statement would also match the file system, so only <c>mapi16://</c> rows are
-    /// admitted here (an <c>.eml</c> file on disk indexes as kind <c>email</c> and would
-    /// otherwise pass). <see cref="WsSqlBuilder"/> keeps an enumerated kind predicate on
-    /// unscoped statements so the provider narrows too; this filter is the correctness
-    /// guarantee in both cases.
+    /// Left out is a folder's own row, which the index keeps for every folder of a store (<see cref="IsFolderRow"/>), and everything that is
+    /// not in Outlook: a statement without a scope also finds files on the disk, and an <c>.eml</c> file there has the kind <c>email</c>.
     /// </para>
     /// </summary>
     public static class IndexRowFilter
     {
-        /// <summary>Only rows in the MAPI namespace are mail; everything else is the file system.</summary>
+        /// <summary>How the address of everything in Outlook begins; any other address is a file on the disk.</summary>
         public const string MapiUrlPrefix = "mapi16://";
 
-        /// <summary>URL marker of an attachment-content row: <c>&lt;messageUrl&gt;/at=...</c>.</summary>
+        /// <summary>What an attachment's address has behind its mail's: <c>&lt;mail&gt;/at=...</c>.</summary>
         public const string AttachmentMarker = "/at=";
 
-        /// <summary>
-        /// The one kind that marks a message-level row as ordinary mail. It is no longer an
-        /// admission test - only <see cref="KindFilter.MailKindOnly"/>, the store-discovery
-        /// shape, still reads it that way.
-        /// </summary>
+        /// <summary>The kind of an ordinary mail. Only <see cref="KindFilter.MailKindOnly"/> asks for it.</summary>
         public const string EmailKind = Mapi.MailItemAdmission.EmailKind;
 
         /// <summary>
-        /// Kinds enumerated on an UNSCOPED statement, where SCOPE cannot fence the query to
-        /// the MAPI namespace. This is the measured union of message-level and
-        /// attachment-row kinds on this profile; anything outside it is still
-        /// caught by <see cref="Keep"/>, this list only keeps the provider selective.
+        /// The kinds a statement without a scope asks for, which keeps most of the files on the disk out of it: those that were seen on items and
+        /// attachments. What is not in Outlook is left out by <see cref="Keep"/>.
         /// </summary>
         public static readonly IReadOnlyList<string> UnscopedKinds = new[]
         {
@@ -95,40 +45,33 @@ namespace OutlookAI.Core.IndexSearch
             "video",
         };
 
-        /// <summary>True when <paramref name="itemUrl"/> addresses an Outlook item.</summary>
+        /// <summary>Whether <paramref name="itemUrl"/> is the address of something in Outlook.</summary>
         public static bool IsMapiRow(string? itemUrl)
         {
             return itemUrl != null && itemUrl.StartsWith(MapiUrlPrefix, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
-        /// True when <paramref name="itemUrl"/> is an attachment-content row. Deliberately a
-        /// raw URL test rather than <c>MapiItemUrl.TryParse</c>: a malformed
-        /// attachment URL must still be recognised as an attachment, not promoted to a
-        /// message-level row that would then be judged on its (attachment) kind.
+        /// Whether <paramref name="itemUrl"/> is the address of an attachment. By the text alone, so that an address
+        /// <c>MapiItemUrl.TryParse</c> cannot read is not taken for an item.
         /// </summary>
         public static bool IsAttachmentRow(string? itemUrl)
         {
             return itemUrl != null && itemUrl.IndexOf(AttachmentMarker, StringComparison.Ordinal) >= 0;
         }
 
-        /// <summary>
-        /// The kind the index gives a FOLDER's own row (measured 2026-10-03 on the indexed test
-        /// guest: every folder of the hub, its root included, <c>System.Kind = folder</c>).
-        /// </summary>
+        /// <summary>The kind of a folder's own row.</summary>
         public const string FolderKind = "folder";
 
-        /// <summary>True when the row's kinds contain <c>email</c> (System.Kind is case-insensitive).</summary>
+        /// <summary>Whether <c>email</c> is among the kinds, in any case.</summary>
         public static bool HasEmailKind(IReadOnlyList<string>? kinds)
         {
             return HasKind(kinds, EmailKind);
         }
 
         /// <summary>
-        /// True for a FOLDER's own row, never an item: not an attachment row, of
-        /// <see cref="FolderKind"/>, AND with no item segment in its URL - no EntryID was
-        /// decoded from it. Both halves are required, so a row whose URL addresses an item is
-        /// kept whatever kind it carries.
+        /// Whether this is a folder's own row: of the kind <see cref="FolderKind"/>, and without the id of an item in its address. Both have to
+        /// hold, so that an item is never left out for its kind.
         /// </summary>
         public static bool IsFolderRow(IndexHit hit)
         {
@@ -158,7 +101,7 @@ namespace OutlookAI.Core.IndexSearch
             return false;
         }
 
-        /// <summary>Admits one mapped row under <paramref name="kinds"/>.</summary>
+        /// <summary>Whether <paramref name="hit"/> is a row that <paramref name="kinds"/> asks for.</summary>
         public static bool Keep(IndexHit hit, KindFilter kinds)
         {
             if (hit == null)
@@ -175,18 +118,10 @@ namespace OutlookAI.Core.IndexSearch
             switch (kinds)
             {
                 case KindFilter.MailKindOnly:
-                    // The store-discovery shape, and the only surviving kind test: it wants
-                    // a row it is CERTAIN is a mail message, to read a store prefix off it.
                     return !attachment && HasEmailKind(hit.Kinds);
                 case KindFilter.MessagesAndAttachments:
-                    // Everything the statement offered in the mapi namespace - but a folder's
-                    // own row, which is not an item at all.
                     return attachment || !IsFolderRow(hit);
                 case KindFilter.MessagesOnly:
-                    // Every message-level row, whatever its item class - a folder's own row is
-                    // not one. The mapi-namespace check above is what keeps this honest:
-                    // without a kind test it is the ONLY thing standing between this filter
-                    // and the file system.
                     return !attachment && !IsFolderRow(hit);
                 default:
                     throw new ArgumentException("Unknown KindFilter value.", nameof(kinds));
@@ -194,16 +129,8 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// SQL <c>TOP</c> to request so that post-filtering still yields
-        /// <paramref name="requestedTop"/> admitted rows. Dropping the Kind predicate lets
-        /// rows through that this filter then removes (file-system rows on an unscoped
-        /// statement; attachments under <see cref="KindFilter.MessagesOnly"/>), so a bare <c>TOP n</c> could return fewer
-        /// than n admitted rows while more existed. The over-fetch is unchanged by the
-        /// widening of message-row admission, which only ever removes drops: the factors
-        /// were already generous relative to the measured rates (the message-level calendar
-        /// rows they were sized for, 0.3-1.2% of a scoped folder, are now KEPT) and cost
-        /// little - the provider orders and caps the same way, and the drain stops as soon
-        /// as enough rows are admitted.
+        /// How many rows the statement asks for, so that <paramref name="requestedTop"/> are left when this filter has taken out its own: more
+        /// of them without a scope, where files on the disk come along.
         /// </summary>
         public static int ComputeSqlTop(int requestedTop, bool scoped, int maxTop)
         {

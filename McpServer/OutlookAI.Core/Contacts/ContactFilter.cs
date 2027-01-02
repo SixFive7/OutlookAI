@@ -12,9 +12,9 @@ namespace OutlookAI.Core.Contacts
     /// <summary>
     /// The filter of <c>list_contacts</c>. Every word of it stands somewhere in the contact's listed fields, in any case and with
     /// or without accents. Words that hold only digits and what people put between them are one telephone number, together:
-    /// its digits stand in the digits of one of the contact's numbers, whatever spaces and brackets either has. Without its
-    /// leading zeros, so that a number given without a country code is found however it was written. A number may also be part of
-    /// a name, such as a company called after its house number. Pure.
+    /// its digits stand in the digits of one of the contact's numbers, whatever spaces and brackets either has. Its leading
+    /// zeros do not count, so that <c>06 1234</c> finds <c>+31 6 1234</c>. A number may also be part of a name, such as a company
+    /// called after its house number.
     /// </summary>
     internal sealed class ContactFilter
     {

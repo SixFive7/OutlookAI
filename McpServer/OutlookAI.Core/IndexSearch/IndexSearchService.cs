@@ -10,7 +10,7 @@ using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.IndexSearch
 {
-    /// <summary>Result of one index search: compact hits plus timing/provenance.</summary>
+    /// <summary>What one search of the index gave: the hits, and how they came.</summary>
     public sealed class IndexSearchResult
     {
         internal IndexSearchResult(
@@ -31,19 +31,7 @@ namespace OutlookAI.Core.IndexSearch
             CandidatesExhausted = candidatesExhausted;
         }
 
-        /// <summary>
-        /// The result of a query that was never SENT, for a caller that must skip the index
-        /// tier rather than run it wrong - today only a store the profile has and the index
-        /// cannot address (<see cref="OutlookAI.Core.Services.FolderScopeKind.StoreNotIndexed"/>).
-        /// <para>
-        /// Every counter is zero because nothing happened, which is the honest reading:
-        /// <see cref="RowsScanned"/> 0 with <see cref="Sql"/> empty says no statement ran,
-        /// where a fabricated non-empty statement would read as one that ran and matched
-        /// nothing. <see cref="Provider"/> has no "none" member and nothing on this path
-        /// reads it; the empty statement beside it is what tells a diagnostic reader which
-        /// case this is.
-        /// </para>
-        /// </summary>
+        /// <summary>The result of a search for which the index was not asked: empty, and with an empty <see cref="Sql"/>.</summary>
         internal static IndexSearchResult NotQueried()
         {
             return new IndexSearchResult(
@@ -57,69 +45,36 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Mapped hits, newest first, with rows the ordering cannot rank last
-        /// (<see cref="IndexOrderGuard.RankableFirst"/>) rather than wherever the provider's
-        /// NULL collation put them.
+        /// The hits in the order asked for, those without a value to sort by last (<see cref="IndexOrderGuard.RankableFirst"/>).
         /// </summary>
         public IReadOnlyList<IndexHit> Hits { get; }
 
-        /// <summary>
-        /// Wall-clock cost of the query, and of a wider one where the first left too few rows, including connection open and row drain, and of the
-        /// displacement refetch when one ran (<see cref="IndexOrderGuard"/>).
-        /// </summary>
+        /// <summary>How long all statements of this search took, those that asked for more rows included.</summary>
         public long ElapsedMilliseconds { get; }
 
-        /// <summary>
-        /// The WS-SQL statement that ANSWERED the search (diagnostics/tests). A displacement
-        /// refetch, when one runs, is this statement plus
-        /// <see cref="WsSqlBuilder.BuildOrderKeyPresence"/>; it is a recovery query rather
-        /// than the search, so it is not reported here.
-        /// </summary>
+        /// <summary>The statement that answered, for diagnosis and tests; one that was run again by <see cref="IndexOrderGuard"/> is not given.</summary>
         public string Sql { get; }
 
-        /// <summary>Provider that served the query.</summary>
+        /// <summary>By which way the index was asked.</summary>
         public IndexProviderKind Provider { get; }
 
-        /// <summary>
-        /// Rows the statement returned before <see cref="IndexRowFilter"/> ran, plus the
-        /// refetch's rows when one ran.
-        /// </summary>
+        /// <summary>How many rows the statement gave, with those of a second one (<see cref="IndexOrderGuard"/>).</summary>
         public int RowsScanned { get; }
 
         /// <summary>
-        /// Rows the statement offered and <see cref="IndexRowFilter"/> refused: rows outside
-        /// the mapi namespace (only reachable without a SCOPE), and rows of the wrong SHAPE
-        /// for the requested <see cref="KindFilter"/> - an attachment row under
-        /// <see cref="KindFilter.MessagesOnly"/> - plus the rows its caller does not admit
-        /// (<see cref="IndexQuery.Admits"/>).
-        /// <para>
-        /// It no longer counts message rows dropped for their item class, because no search
-        /// drops any (gap B3). Since 2026-08-18 it reaches the payload as <c>index.rowsDropped</c> instead
-        /// of dying here.
-        /// </para>
-        /// <para>
-        /// Counted over every row both statements returned. It used to stop at the first
-        /// <c>Top</c> admitted rows, so it under-reported the refusals by exactly the tail
-        /// nobody looked at.
-        /// </para>
+        /// How many of those rows were not let through: what is not in Outlook, a row the <see cref="KindFilter"/> does not ask for, and what the
+        /// caller does not take (<see cref="IndexQuery.Admits"/>).
         /// </summary>
         public int RowsDropped { get; }
 
         /// <summary>
-        /// True when this tier could not establish that the list holds every match it should:
-        /// either the over-fetched candidate list ran out before enough rows were admitted,
-        /// or the displacement refetch (<see cref="IndexOrderGuard"/>) failed, which leaves
-        /// the rows the ordering may have hidden unrecovered. Both mean "possibly short of
-        /// matches" and both are reported rather than silent (no-silent-caps discipline, D42).
+        /// True when there may be more hits than these: the statement was full and too few of its rows were let through, or the second statement
+        /// (<see cref="IndexOrderGuard"/>) failed.
         /// </summary>
         public bool CandidatesExhausted { get; }
     }
 
-    /// <summary>
-    /// Staleness self-report: the index only advances while classic Outlook
-    /// runs, so the newest indexed DateReceived versus the clock is surfaced to callers -
-    /// stale results are served, never silently.
-    /// </summary>
+    /// <summary>How far the index has come: the newest mail it holds. It takes in new mail only while Outlook runs.</summary>
     public sealed class IndexStalenessReport
     {
         internal IndexStalenessReport(DateTime? newestIndexedReceivedUtc, DateTime clockUtc)
@@ -128,29 +83,23 @@ namespace OutlookAI.Core.IndexSearch
             ClockUtc = clockUtc;
         }
 
-        /// <summary>
-        /// The report for a scope the index provably holds no mail for, WITHOUT probing -
-        /// used where probing is impossible rather than merely expensive: a store the
-        /// profile has and the index cannot address has no scope to probe, and the only
-        /// probe available (the profile-wide one) would answer about OTHER stores. Same
-        /// shape as a probe that ran and found nothing, because that is the same fact.
-        /// </summary>
+        /// <summary>The report for a place that has no address in the index, so that there is nothing to ask.</summary>
         internal static IndexStalenessReport NoRows()
         {
             return new IndexStalenessReport(null, DateTime.UtcNow);
         }
 
-        /// <summary>Newest System.Message.DateReceived in the (scoped) index, UTC; null if no rows.</summary>
+        /// <summary>When the newest mail in it arrived, UTC; null when it holds none.</summary>
         public DateTime? NewestIndexedReceivedUtc { get; }
 
-        /// <summary>UTC clock at probe time.</summary>
+        /// <summary>When the index was asked, UTC.</summary>
         public DateTime ClockUtc { get; }
 
-        /// <summary>Age of the newest indexed mail relative to the probe clock.</summary>
+        /// <summary>How old the newest mail was then.</summary>
         public TimeSpan? Age => NewestIndexedReceivedUtc.HasValue ? ClockUtc - NewestIndexedReceivedUtc.Value : (TimeSpan?)null;
     }
 
-    /// <summary>A store subtree discovered in the index.</summary>
+    /// <summary>A store in the index.</summary>
     public sealed class StoreScopeInfo
     {
         internal StoreScopeInfo(string storePrefix, string storeDisplayName, int sampleCount, bool hasDelegateSubtree)
@@ -174,9 +123,8 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// The scope of the store root at <paramref name="storePrefix"/> -
-        /// <c>mapi16://{SID}/name($hash)</c> - or null when it is not one. For callers holding a
-        /// root URL from elsewhere (a test, a listing of their own); nothing is queried.
+        /// The store whose root is at <paramref name="storePrefix"/>, <c>mapi16://{SID}/name($hash)</c>; null when that is not the address of a
+        /// root. The index is not asked.
         /// </summary>
         public static StoreScopeInfo? FromStorePrefix(string? storePrefix)
         {
@@ -189,37 +137,33 @@ namespace OutlookAI.Core.IndexSearch
             return new StoreScopeInfo(parsed.StorePrefix, parsed.StoreDisplayName, 0, false);
         }
 
-        /// <summary>Whole-store SCOPE prefix (mapi16://{SID}/store($hash)).</summary>
+        /// <summary>The address of the whole store, to search in: <c>mapi16://{SID}/store($hash)</c>.</summary>
         public string StorePrefix { get; }
 
         /// <summary>
-        /// Store display name parsed from the prefix - the store's OWN name, which need not be
-        /// <c>Store.DisplayName</c> - with the URL's percent-escapes decoded
-        /// (<see cref="OutlookAI.Core.Mapi.MapiUrlSegment"/>); <see cref="StoreSegment"/> keeps the
-        /// index's spelling.
+        /// The store's own name, which need not be <c>Store.DisplayName</c>, decoded from the address
+        /// (<see cref="OutlookAI.Core.Mapi.MapiUrlSegment"/>).
         /// </summary>
         public string StoreDisplayName { get; }
 
-        /// <summary>The prefix's store segment as the index spells it: <c>&lt;name&gt;($hash)</c>.</summary>
+        /// <summary>The store's part of the address as the index spells it: <c>&lt;name&gt;($hash)</c>.</summary>
         public string StoreSegment { get; }
 
         /// <summary>
-        /// The segment's <c>($hash)</c> as a number - what <see cref="StoreIndexMatcher"/> ties a
-        /// store by - or null when the segment carries none.
+        /// The hash in the address, by which <see cref="StoreIndexMatcher"/> ties a store of Outlook's to it; null when it has none.
         /// </summary>
         public uint? StoreHash { get; }
 
-        /// <summary>How many sampled item URLs fell under this prefix.</summary>
+        /// <summary>How many of the sampled addresses were in this store.</summary>
         public int SampleCount { get; }
 
-        /// <summary>True when SCOPE='&lt;prefix&gt;/1' returned rows (delegate-store subtree).</summary>
+        /// <summary>Whether shared mailboxes stand below it, under <c>&lt;prefix&gt;/1</c>.</summary>
         public bool HasDelegateSubtree { get; }
     }
 
     /// <summary>
-    /// The index search core: WS-SQL over the SystemIndex with
-    /// compact hit mapping, store-scope discovery and the staleness probe. Stateless and
-    /// parallel-safe; works with Outlook closed (results go stale, never wrong).
+    /// Asks the Windows index: searches, counts, and what stores and folders it holds. It keeps nothing between two calls, so calls can run
+    /// side by side, and it needs no Outlook.
     /// </summary>
     public sealed class IndexSearchService
     {
@@ -227,8 +171,8 @@ namespace OutlookAI.Core.IndexSearch
         private readonly Func<int> _wordLanguage;
 
         /// <summary>
-        /// Creates a service over an explicit client (tests inject fakes here). <paramref name="wordLanguage"/> says in which language
-        /// words are asked, <see cref="SearchLanguage.OfThisPc"/> when it is null.
+        /// A service over <paramref name="client"/>. <paramref name="wordLanguage"/> says in which language words are asked,
+        /// <see cref="SearchLanguage.OfThisPc"/> when it is null.
         /// </summary>
         public IndexSearchService(IIndexClient client, Func<int>? wordLanguage = null)
         {
@@ -236,7 +180,7 @@ namespace OutlookAI.Core.IndexSearch
             _wordLanguage = wordLanguage ?? SearchLanguage.OfThisPc;
         }
 
-        /// <summary>Provider that serves this service's queries.</summary>
+        /// <summary>By which way the index is asked.</summary>
         public IndexProviderKind Provider => _client.Provider;
 
         /// <summary>
@@ -249,11 +193,8 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Runs one search; see <see cref="WsSqlBuilder.Build"/> for the emitted shape.
-        /// <paramref name="commandTimeoutSeconds"/> defaults to
-        /// <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/>; callers with a
-        /// tool-level budget above them pass their own, so one saturated-indexer query
-        /// cannot consume a budget that was meant for the whole call.
+        /// Runs one search (<see cref="WsSqlBuilder.Build(IndexQuery)"/>). <paramref name="commandTimeoutSeconds"/> is the limit of each statement,
+        /// <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/> when it is null.
         /// </summary>
         public IndexSearchResult Search(IndexQuery query, int? commandTimeoutSeconds = null)
         {
@@ -264,14 +205,11 @@ namespace OutlookAI.Core.IndexSearch
 
             query.WordLanguage = query.WordLanguage ?? _wordLanguage();
 
-            // The Kind predicate no longer fences the statement (attachment rows carry the
-            // attachment's kind), so admission happens in code and the
-            // statement over-fetches candidates to keep "TOP n" meaning n ADMITTED rows.
+            // Rows are left out after they come back (IndexRowFilter), so the statement asks for more than are wanted.
             int sqlTop = IndexRowFilter.ComputeSqlTop(query.Top, query.Scope != null, WsSqlBuilder.MaxTop);
             IndexSearchResult result = Search(query, sqlTop, commandTimeoutSeconds, out bool wider);
 
-            // A full statement with too few admitted rows says nothing about the rows behind it, so it is asked for more:
-            // a caller is told of matches it did not get, or gets them.
+            // A full statement with too few hits says nothing about the rows behind it, so more are asked for.
             while (wider && sqlTop < WsSqlBuilder.MaxTop)
             {
                 sqlTop = Math.Min(sqlTop * WiderBy, WsSqlBuilder.MaxTop);
@@ -319,9 +257,7 @@ namespace OutlookAI.Core.IndexSearch
             Stopwatch stopwatch = Stopwatch.StartNew();
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, sqlTop, commandTimeoutSeconds);
 
-            // EVERY returned row is mapped and judged, not just the first Top of them: the
-            // trim below happens after the ordering guard has run, and a row it never looked
-            // at cannot be ranked. This is also what makes RowsScanned mean what it says.
+            // Every row is looked at, not only the first Top: which of them come first is decided below.
             List<IndexHit> mapped = MapRows(rows);
             List<IndexHit> admitted = Admit(mapped, query);
             IReadOnlyList<IndexHit> candidates = admitted;
@@ -334,10 +270,8 @@ namespace OutlookAI.Core.IndexSearch
             if (IndexOrderGuard.NeedsOrderKeyRefetch(
                 rows.Count, sqlTop, IndexOrderGuard.AnyRowMissingOrderKey(mapped, query.OrderBy)))
             {
-                // Rows the ORDER BY cannot rank took slots in a statement that was cut off,
-                // so rows it CAN rank may never have left the provider (IndexOrderGuard says
-                // why this is the exact condition). Ask again for the rankable ones only and
-                // union the two answers, which can add rows and can never remove any.
+                // Rows without a value to sort by are in a full statement, so others may be missing from it: they
+                // are asked for by themselves, and added.
                 try
                 {
                     IReadOnlyList<IReadOnlyDictionary<string, object?>> refetchRows =
@@ -351,20 +285,14 @@ namespace OutlookAI.Core.IndexSearch
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    // The recovery query failed, so this answer is the un-recovered one -
-                    // today's rows, possibly short of mail the ordering hid. Reported through
-                    // CandidatesExhausted rather than thrown: the caller still gets the rows
-                    // the search found, and a search that dies outright because a SECOND
-                    // statement was rejected would be a worse answer than a flagged one.
+                    // What was found is given all the same, and marked as perhaps not everything.
                     refetchFailed = true;
                 }
             }
 
             candidates = AttachmentRows.OneEach(candidates);
 
-            // Unrankable rows go last HERE, before the trim, because the trim is the second
-            // place they could displace mail: taking the provider's first Top admitted rows
-            // keeps them even when the dated rows are already in hand.
+            // Sorted before the cut: in the order the rows came, some without a date could push out mail.
             IReadOnlyList<IndexHit> ordered = IndexOrderGuard.RankableFirst(candidates, query.OrderBy);
             stopwatch.Stop();
 
@@ -396,10 +324,7 @@ namespace OutlookAI.Core.IndexSearch
             return mapped.Where(hit => IndexRowFilter.Keep(hit, query.Kinds) && (query.Admits == null || query.Admits(hit))).ToList();
         }
 
-        /// <summary>
-        /// Probes the newest indexed DateReceived up to now (optionally scoped to one store/folder)
-        /// against the current clock.
-        /// </summary>
+        /// <summary>When the newest mail in the index arrived, up to now, in one store or folder when <paramref name="scope"/> is given.</summary>
         public IndexStalenessReport GetStaleness(string? scope = null, int? commandTimeoutSeconds = null)
         {
             DateTime now = DateTime.UtcNow;
@@ -415,7 +340,7 @@ namespace OutlookAI.Core.IndexSearch
             return new IndexStalenessReport(IndexRowMapper.AsUtcDateTime(newest), now);
         }
 
-        /// <summary>True when at least one indexed item exists under <paramref name="scope"/>.</summary>
+        /// <summary>Whether the index holds anything under <paramref name="scope"/>.</summary>
         public bool ScopeHasAnyItem(string scope, int? commandTimeoutSeconds = null)
         {
             string sql = WsSqlBuilder.BuildScopeExistenceProbe(scope);
@@ -423,9 +348,8 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// True when the index holds at least one row for a folder scope (scope plus
-        /// optional folder-path equalities), ignoring every search filter. It tells "this
-        /// folder holds no match" apart from "nothing stands at this address in the index".
+        /// Whether the index holds anything at all in a folder that is searched: it tells a folder without a hit from an address nothing
+        /// stands at.
         /// </summary>
         public bool FolderScopeHasAnyItem(string? scope, IReadOnlyList<string>? folderPaths, int? commandTimeoutSeconds = null)
         {
@@ -434,18 +358,8 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Targeted store-scope discovery for one account: unordered URL samples are
-        /// dominated by the big stores (a 30k sample missed the tiny idle store on this
-        /// machine), and SCOPE demands the exact store segment including the ($hash)
-        /// suffix, so small stores are found by querying mail addressed to / sent by the
-        /// account (per-column CONTAINS, index-backed, ~60 ms) and taking the store
-        /// prefix of hits whose store display name equals the address.
-        /// <para>
-        /// The sender probe matches display NAME as well as address since B1, which only
-        /// ever offers this loop MORE candidate rows. It cannot widen the answer: the store
-        /// prefix is taken from a hit whose store display name EQUALS the address, and that
-        /// test is unchanged.
-        /// </para>
+        /// The store of one account, by its address: a sample of addresses (<see cref="DiscoverStoreScopes"/>) is filled by the big stores and
+        /// misses a small one. It asks for mail to and from the account and takes the store that is called by that address.
         /// </summary>
         public StoreScopeInfo? TryDiscoverStoreScopeByAddress(string smtpAddress, int? commandTimeoutSeconds = null)
         {
@@ -454,7 +368,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentException("Address must not be blank.", nameof(smtpAddress));
             }
 
-            // The address as one phrase: its parts apart would fill the fifty rows with other people's mail.
+            // As one phrase: its parts apart would fill the fifty rows with other people's mail.
             SearchWords? address = SearchWords.Parse("\"" + smtpAddress.Replace("\"", " ") + "\"", nameof(smtpAddress));
             IndexQuery[] probes =
             {
@@ -480,7 +394,7 @@ namespace OutlookAI.Core.IndexSearch
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
-                        // Best-effort delegate probe.
+                        // Whether there are any is not known then, which counts as none.
                     }
 
                     return new StoreScopeInfo(hit.StorePrefix, hit.StoreDisplayName!, 1, hasDelegates);
@@ -491,9 +405,8 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// The most store roots <see cref="ListStoreRoots"/> reads. One Windows user's index holds
-        /// one root per store of every Outlook profile they have; a few hundred is far past any
-        /// real profile, and a bound keeps a malformed index from being drained whole.
+        /// The most store roots <see cref="ListStoreRoots"/> reads. The index has one for every store of every Outlook profile of the user, so no
+        /// real one comes near this.
         /// </summary>
         public const int MaxStoreRoots = 500;
 
@@ -555,17 +468,15 @@ namespace OutlookAI.Core.IndexSearch
             return found;
         }
 
-        /// <summary>A date column of a row, which Windows Search hands over in UTC without saying so; null when it is empty.</summary>
+        /// <summary>A date column of a row, which Windows Search gives in UTC without saying so; null when it is empty.</summary>
         private static DateTime? UtcOf(IReadOnlyDictionary<string, object?> row, string column)
         {
             return row.TryGetValue(column, out object? value) && value is DateTime moment ? DateTime.SpecifyKind(moment, DateTimeKind.Utc) : (DateTime?)null;
         }
 
         /// <summary>
-        /// The current Windows user's MAPI root in the index, <c>mapi16://{SID}/</c>: Outlook
-        /// pushes every store of every profile of this user under it (Office 16.0, i.e. Outlook
-        /// 2016 through Microsoft 365). The SID is the process's own user - the index trims every
-        /// query to the caller's rows anyway.
+        /// The address everything of the current Windows user's Outlook stands under in the index, <c>mapi16://{SID}/</c>: every store of every
+        /// profile. That is its form for Outlook 2016 and later.
         /// </summary>
         public static string CurrentUserMapiRoot()
         {
@@ -573,21 +484,11 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Every store root the index holds under <paramref name="userRoot"/>
-        /// (<see cref="CurrentUserMapiRoot"/>), one per store, read by ONE shallow
-        /// <c>DIRECTORY</c> traversal (<see cref="WsSqlBuilder.BuildStoreRootListing"/>): stores
-        /// of every Outlook profile of this user, stores without a single mail item, and stores
-        /// a sample of mail rows would never reach. Rows that are not a store root - anything
-        /// with a path below the store segment - are ignored, as is a second row for one root.
+        /// Every store root the index holds under <paramref name="userRoot"/> (<see cref="CurrentUserMapiRoot"/>), by one statement
+        /// (<see cref="WsSqlBuilder.BuildStoreRootListing"/>): the stores of every Outlook profile of this user, also those without a mail.
         /// <para>
-        /// A ROOT IS NOT CONTENT. After a catalog reset or a store rename the root can be back
-        /// while nothing below it is (measured, Docs/live-tier-on-the-vm.md section 8 item 24),
-        /// so whether a store holds anything is a separate question
-        /// (<see cref="ScopeHasAnyItem"/>), which never matches the root row itself.
-        /// </para>
-        /// <para>
-        /// No delegate probe per root, unlike <see cref="DiscoverStoreScopes"/>: the store map
-        /// this feeds never asks it, and a delegate is resolved under its owner as before.
+        /// A root says nothing about content. After the index was made anew, or a store got another name, the root can be there and nothing below
+        /// it; <see cref="ScopeHasAnyItem"/> tells.
         /// </para>
         /// </summary>
         public IReadOnlyList<StoreScopeInfo> ListStoreRoots(string userRoot, int? commandTimeoutSeconds = null)
@@ -618,13 +519,10 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// The store roots of this user's index whose items carry <paramref name="providerUidHex"/> - the
-        /// provider UID at bytes 4..19 of every entry id in a store (a PST's record key) - read off the
-        /// item ids in a sample of each root's row URLs (Q132 (i), measured on the indexed guest: Q115,
-        /// runbook section 8 item 31). Index only: no Outlook. A root whose sample holds no item id says
-        /// nothing and is not matched. The index is one per Windows user and holds every profile's stores,
-        /// so a byte copy of a PST that was never attached beside its original can carry the same UID:
-        /// the caller refuses more than one match rather than picking between them.
+        /// The store roots of this user's index whose items have <paramref name="providerUidHex"/> in their ids: the 16 bytes at 4 to 19 of every
+        /// entry id, which are one store's own. They are read from a sample of each root's rows. A root whose sample holds no item is not among
+        /// them. A copy of a .pst file has the same bytes as the file it was copied from, and the index holds the stores of every profile, so
+        /// there can be two: the caller refuses then.
         /// </summary>
         public IReadOnlyList<StoreScopeInfo> FindStoreRootsByProviderUid(string providerUidHex, int? commandTimeoutSeconds = null)
         {
@@ -657,9 +555,8 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// The URLs of the rows under <paramref name="storeScope"/> whose <c>System.ProviderItemID</c> is
-        /// <paramref name="providerItemId"/>: for a PST folder's node id, the folder's OWN row, whose URL is
-        /// the folder's names path - the index scope of the folder (Q132 (i)). Index only.
+        /// The addresses of the rows under <paramref name="storeScope"/> whose <c>System.ProviderItemID</c> is <paramref name="providerItemId"/>.
+        /// For the node id of a folder in a .pst file that is the folder's own row, and its address is where the folder is searched.
         /// </summary>
         public IReadOnlyList<string> FindRowUrlsByProviderItemId(string storeScope, string providerItemId, int? commandTimeoutSeconds = null)
         {
@@ -679,22 +576,20 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The index's entry of the item with this address (<see cref="IndexHit.ItemUrl"/>); null when it has none.</summary>
         public IndexHit? FindItem(string storeScope, string itemUrl, int? commandTimeoutSeconds = null)
         {
-            // The index compares without regard to case, and the id at the end of an address is written in letters.
+            // The index compares without regard to case, and the id at the end of an address differs by case.
             return MapRows(_client.ExecuteRows(WsSqlBuilder.BuildItemLookup(storeScope.TrimEnd('/') + "/", itemUrl), int.MaxValue, commandTimeoutSeconds))
                 .FirstOrDefault(hit => string.Equals(hit.ItemUrl, itemUrl, StringComparison.Ordinal));
         }
 
-        /// <summary>Rows sampled per store root to read its store UID: enough to pass the folder rows a root lists first.</summary>
+        /// <summary>How many rows of a store root are read for its store id: enough to get past the rows of folders, which come first.</summary>
         private const int StoreUidSampleRows = 200;
 
-        /// <summary>Rows asked for by one provider-item-id lookup: one is the answer, more is a refusal.</summary>
+        /// <summary>How many rows are asked for by a provider item id: one is the answer, and more than one is refused.</summary>
         private const int ProviderItemIdRows = 5;
 
         /// <summary>
-        /// Whether <paramref name="url"/> is a store ROOT directly under
-        /// <paramref name="userRoot"/>: one non-empty segment, nothing below it. A store's own
-        /// name never holds a <c>/</c> - the index spells it <c>%2F</c> - so the first one ends
-        /// the store segment.
+        /// Whether <paramref name="url"/> is a store root directly under <paramref name="userRoot"/>: one part and nothing below it. A <c>/</c> in
+        /// a store's name is no problem, because the index writes it as <c>%2F</c>.
         /// </summary>
         internal static bool TryReadStoreRoot(string url, string userRoot, out MapiItemUrl? parsed)
         {
@@ -715,18 +610,9 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// Discovers store scopes by sampling email item URLs and grouping their store
-        /// prefixes (WS-SQL has no DISTINCT). For each discovered store, probes
-        /// SCOPE='&lt;prefix&gt;/1' to detect delegate subtrees. A busy store can dominate
-        /// small samples - use <see cref="TryDiscoverStoreScopeByAddress"/> for stores the
-        /// sample misses (the 2000-row pull measured 552 ms in the first probes).
-        /// <para>
-        /// <paramref name="commandTimeoutSeconds"/> reaches BOTH statements - the sample and
-        /// the per-store delegate probe. It was declared and then passed to neither, so
-        /// outlook_health's 8 s per-store index budget silently escaped to the 30 s default
-        /// on every one of them; on a delegate-heavy profile with a saturated indexer the
-        /// tool whose whole promise is answering fast could spend minutes here.
-        /// </para>
+        /// The stores in a sample of the index's mails, and for each whether shared mailboxes stand below it. Big stores fill the sample, so a
+        /// small one can be missing (<see cref="TryDiscoverStoreScopeByAddress"/>). <paramref name="commandTimeoutSeconds"/> is the limit of each
+        /// statement.
         /// </summary>
         public IReadOnlyList<StoreScopeInfo> DiscoverStoreScopes(int sampleSize = 2000, int? commandTimeoutSeconds = null)
         {
@@ -768,7 +654,7 @@ namespace OutlookAI.Core.IndexSearch
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    // Delegate probe is best-effort; a failing scope probe means "none seen".
+                    // Whether there are any is not known then, which counts as none.
                 }
 
                 result.Add(new StoreScopeInfo(entry.Key, entry.Value.DisplayName, entry.Value.Count, hasDelegates));

@@ -6,20 +6,18 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
-    /// One compact SystemIndex hit (payload discipline: subject, sender,
-    /// date, folder, decoded EntryID, snippet - nothing bulkier). Full bodies are read
-    /// through COM in a later layer; the index snippet (<see cref="AutoSummary"/>) is for
-    /// triage only.
+    /// One hit of the Windows index: what it holds of a mail or of an attachment. The text is read through Outlook;
+    /// <see cref="AutoSummary"/> is only enough to choose by.
     /// </summary>
     public sealed class IndexHit
     {
-        /// <summary>Raw mapi16:// item URL from System.ItemUrl.</summary>
+        /// <summary>System.ItemUrl: the item's address in the index.</summary>
         public string ItemUrl { get; internal set; } = string.Empty;
 
-        /// <summary>System.Kind values (e.g. "email"; "document" for attachment-content entries).</summary>
+        /// <summary>System.Kind: <c>email</c> for a mail, and for an attachment the kind of the file, such as <c>document</c>.</summary>
         public IReadOnlyList<string> Kinds { get; internal set; } = Array.Empty<string>();
 
-        /// <summary>System.Subject (null on attachment entries without one).</summary>
+        /// <summary>System.Subject; an attachment may have none.</summary>
         public string? Subject { get; internal set; }
 
         /// <summary>System.Message.FromAddress.</summary>
@@ -31,19 +29,16 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>System.Message.ToAddress values.</summary>
         public IReadOnlyList<string> ToAddresses { get; internal set; } = Array.Empty<string>();
 
-        /// <summary>
-        /// System.Message.DateReceived. Windows Search reports datetimes in UTC; the value
-        /// carries DateTimeKind.Utc (verified against COM ReceivedTime in the live tests).
-        /// </summary>
+        /// <summary>System.Message.DateReceived. Windows Search gives it in UTC, and it is marked so here.</summary>
         public DateTime? DateReceivedUtc { get; internal set; }
 
         /// <summary>System.ItemPathDisplay: "/StoreDisplayName/Folder/.../ItemName".</summary>
         public string? ItemPathDisplay { get; internal set; }
 
-        /// <summary>System.ItemNameDisplay (subject for mail; file name for attachment entries).</summary>
+        /// <summary>System.ItemNameDisplay: the subject of a mail, the file name of an attachment.</summary>
         public string? ItemNameDisplay { get; internal set; }
 
-        /// <summary>System.Search.AutoSummary snippet (~1 KB), when populated.</summary>
+        /// <summary>System.Search.AutoSummary: the beginning of the text, about 1 KB, when the index has it.</summary>
         public string? AutoSummary { get; internal set; }
 
         /// <summary>System.Size in bytes.</summary>
@@ -55,22 +50,21 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>System.Message.HasAttachments.</summary>
         public bool? HasAttachments { get; internal set; }
 
-        /// <summary>System.Message.ConversationID (string or hex of the raw value).</summary>
+        /// <summary>System.Message.ConversationID, as text or as the hex of its bytes.</summary>
         public string? ConversationId { get; internal set; }
 
-        // ---- Derived via EntryIdCodec / MapiItemUrl ----
+        // ---- What follows is read out of ItemUrl. ----
 
         /// <summary>
-        /// Decoded 48-hex-char MAPI EntryID ready for Namespace.GetItemFromID. For
-        /// attachment hits this is the PARENT message's EntryID. Null when the URL tail
-        /// did not decode - use <see cref="ItemPathDisplay"/> fallback mapping instead.
+        /// The MAPI EntryID for Namespace.GetItemFromID, 48 hex characters; for an attachment its mail's. Null when the address does not hold one:
+        /// the mail is then looked for by <see cref="ItemPathDisplay"/>.
         /// </summary>
         public string? EntryIdHex { get; internal set; }
 
-        /// <summary>32-hex-char store UID embedded in the EntryID (constant per store).</summary>
+        /// <summary>The store's id inside the EntryID, 32 hex characters, the same for every item of a store.</summary>
         public string? StoreUidHex { get; internal set; }
 
-        /// <summary>Store display name parsed from the item URL.</summary>
+        /// <summary>The name of the store.</summary>
         public string? StoreDisplayName { get; internal set; }
 
         /// <summary>
@@ -82,22 +76,22 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The id the tools give that store; null when <see cref="StoreEntryId"/> is.</summary>
         public string? StoreId { get; internal set; }
 
-        /// <summary>Whole-store scope prefix parsed from the item URL.</summary>
+        /// <summary>The address of the whole store, to search in.</summary>
         public string? StorePrefix { get; internal set; }
 
-        /// <summary>Store type URL segment: 0 default, 1 delegate, 2 public-folder favorites.</summary>
+        /// <summary>The kind of store in the address: 0 a store of its own, 1 a shared mailbox, 2 public-folder favorites.</summary>
         public int? StoreType { get; internal set; }
 
-        /// <summary>Folder segments parsed from the item URL (store-relative).</summary>
+        /// <summary>The folder's path below the store.</summary>
         public IReadOnlyList<string> FolderSegments { get; internal set; } = Array.Empty<string>();
 
-        /// <summary>True when this hit is an indexed attachment-content entry (/at= URL).</summary>
+        /// <summary>True when this is the row of an attachment.</summary>
         public bool IsAttachmentHit { get; internal set; }
 
-        /// <summary>Attachment file name, for attachment hits.</summary>
+        /// <summary>The attachment's file name; null for a mail.</summary>
         public string? AttachmentFileName { get; internal set; }
 
-        /// <summary>Parent message URL, for attachment hits.</summary>
+        /// <summary>The address of the attachment's mail; null for a mail.</summary>
         public string? ParentItemUrl { get; internal set; }
 
         internal IndexHit()

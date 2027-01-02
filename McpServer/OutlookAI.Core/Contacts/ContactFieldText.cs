@@ -10,7 +10,7 @@ namespace OutlookAI.Core.Contacts
 {
     /// <summary>
     /// The text form of a contact's fields: what Outlook gives as text, and text as what Outlook takes. Both ways in one
-    /// place, so that what is read can be written again. Pure.
+    /// place, so that what is read can be written again.
     /// </summary>
     public static class ContactFieldText
     {

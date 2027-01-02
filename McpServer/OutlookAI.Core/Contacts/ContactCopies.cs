@@ -12,12 +12,12 @@ namespace OutlookAI.Core.Contacts
     /// <summary>
     /// The runs of changes to contacts on the disk: a folder for each inside <see cref="ContactCopyFolder.Root"/>, with its journal
     /// (<see cref="ContactJournal"/>) and, written by the Outlook side, the copies of the contacts it touched. They hold what
-    /// stands in people's address books, so they go after <see cref="KeptDays"/> days: when the mail server starts and when a
-    /// run starts, so that it also ends when nobody changes a contact any more.
+    /// stands in people's address books, so they go after <see cref="KeptDays"/> days: when the mail server starts, which also
+    /// reaches those of somebody who changes no more contacts, and when a run starts.
     /// </summary>
     internal sealed class ContactCopies
     {
-        /// <summary>How long a run can be undone, by the owner's choice of 2026-12-28 (question 271).</summary>
+        /// <summary>How many days a run can be undone.</summary>
         public const int KeptDays = 90;
 
         private const string JournalName = "journal.jsonl";

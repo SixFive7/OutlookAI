@@ -8,8 +8,8 @@ namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
     /// One attachment, one hit. The index files each attachment as a row of its own, below its mail. When Exchange takes a mail that was sent, Outlook can
-    /// make its attachment anew, under another id and with a few bytes more, and the row of the old one stays: one of four mails on 2026-12-30, by 24
-    /// bytes, also after a new start of Outlook. Pure.
+    /// make its attachment anew, under another id and with a few bytes more (24 were seen), and the row of the old one stays, also after Outlook has
+    /// started again.
     /// </summary>
     internal static class AttachmentRows
     {

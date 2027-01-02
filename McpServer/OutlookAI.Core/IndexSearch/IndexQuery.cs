@@ -12,50 +12,45 @@ namespace OutlookAI.Core.IndexSearch
     {
         /// <summary>
         /// Every property Outlook's own search box looks in (<see cref="WsSqlBuilder.SearchedColumns"/>): subject,
-        /// text, sender, recipients, attachment names and text, categories, place, to-do title. THE DEFAULT.
+        /// text, sender, recipients, attachment names and text, categories, place, to-do title. The default.
         /// </summary>
         Everywhere = 0,
 
-        /// <summary><c>System.Subject</c> alone - for a word that is noisy in the text (quoted threads, footers).</summary>
+        /// <summary><c>System.Subject</c> alone, for a word that stands in many texts (quoted mails, footers).</summary>
         SubjectOnly = 1,
 
         /// <summary>
         /// The text of the mail and that of its attachments (<c>System.Search.Contents</c>,
-        /// <c>System.Message.AttachmentContents</c>) - for a word that is noisy in subjects (alert prefixes, ticket tags).
+        /// <c>System.Message.AttachmentContents</c>), for a word that stands in many subjects (prefixes of alerts, ticket numbers).
         /// </summary>
         BodyOnly = 2,
     }
 
-    /// <summary>
-    /// Wire names for <see cref="SearchIn"/> and the host-neutral parser behind the
-    /// <c>search_in</c> tool argument (Core carries no MCP types).
-    /// </summary>
+    /// <summary>The values of the <c>search_in</c> argument of the tools, and how it is read.</summary>
     public static class SearchInValues
     {
-        /// <summary>Wire name of <see cref="SearchIn.Everywhere"/> - the default.</summary>
+        /// <summary><see cref="SearchIn.Everywhere"/>, the default.</summary>
         public const string EverywhereName = "everywhere";
 
-        /// <summary>Wire name of <see cref="SearchIn.SubjectOnly"/>.</summary>
+        /// <summary><see cref="SearchIn.SubjectOnly"/>.</summary>
         public const string SubjectName = "subject";
 
-        /// <summary>Wire name of <see cref="SearchIn.BodyOnly"/>.</summary>
+        /// <summary><see cref="SearchIn.BodyOnly"/>.</summary>
         public const string BodyName = "body";
 
-        /// <summary>The scope used when the argument is omitted.</summary>
+        /// <summary>What is meant when the argument is left out.</summary>
         public const SearchIn Default = SearchIn.Everywhere;
 
-        /// <summary>The three accepted wire values, in schema order.</summary>
+        /// <summary>The three values, in the order the tool names them.</summary>
         public static readonly IReadOnlyList<string> WireNames = new[]
         {
             EverywhereName, SubjectName, BodyName,
         };
 
         /// <summary>
-        /// Parses a <c>search_in</c> argument. Null/blank yields <see cref="Default"/>;
-        /// matching is case- and whitespace-insensitive and tolerates the two obvious
-        /// near-misses (<c>subject_only</c>/<c>body_only</c>) and the default's name until 2026-12
-        /// (<c>subject_and_body</c>, all of which the default still searches) rather than failing a
-        /// whole tool call over a name. Anything else throws with the valid values.
+        /// Reads a <c>search_in</c> argument, in any case; nothing or blanks is <see cref="Default"/>. An assistant also gives
+        /// <c>subject_only</c>, <c>body_only</c> and <c>subject_and_body</c>, which are taken too, the last one as the default, which searches
+        /// both. Anything else throws, with the values there are.
         /// </summary>
         public static SearchIn Parse(string? value)
         {
@@ -83,7 +78,7 @@ namespace OutlookAI.Core.IndexSearch
             }
         }
 
-        /// <summary>Wire name of a scope (inverse of <see cref="Parse"/>).</summary>
+        /// <summary>The value for a scope: the other way round from <see cref="Parse"/>.</summary>
         public static string ToWireName(SearchIn scope)
         {
             switch (scope)
@@ -101,104 +96,67 @@ namespace OutlookAI.Core.IndexSearch
     }
 
     /// <summary>
-    /// Which ROW SHAPES an index query covers - message-level rows, attachment-content
-    /// rows, or both. A query is never emitted without one.
-    /// <para>
-    /// THE NAMES CHANGED WITH THE RULE (gap B3, maintainer decision 2026-08-18). They used
-    /// to be <c>EmailAndDocuments</c> / <c>EmailOnly</c> / <c>DocumentsOnly</c> /
-    /// <c>MessagesAnyClass</c>, from a time when a message row had to be kind <c>email</c>
-    /// to be admitted at all. Item class no longer narrows any tier
-    /// (<see cref="OutlookAI.Core.Mapi.MailItemAdmission"/>), so those names would now
-    /// describe a filter that is gone - which is the same defect as <c>FromAddressContains</c>
-    /// matching names: a field name the next reader believes instead of the code.
-    /// </para>
+    /// Which rows of the index a query covers: those of the items themselves, those of their attachments, or both. No search leaves out an
+    /// item for its class (<see cref="OutlookAI.Core.Mapi.MailItemAdmission"/>).
     /// </summary>
     public enum KindFilter
     {
-        /// <summary>
-        /// Message-level rows of EVERY item class plus attachment-content rows of every
-        /// kind - the widest shape there is, and what <c>search</c> asks for by default.
-        /// Emits no Kind predicate under a mapi SCOPE (the namespace is the guard) and the
-        /// enumerated kind list without one.
-        /// </summary>
+        /// <summary>Items of every class, and attachments of every kind: what <c>search</c> asks for by default.</summary>
         MessagesAndAttachments = 0,
 
         /// <summary>
-        /// Message-level rows of every item class, and no attachment-content rows: what
-        /// <c>search</c> asks for when <c>include_attachment_hits</c> is false, and what
-        /// <c>thread</c> always asks for (gap C2 - a meeting request carries the
-        /// surrounding mail's ConversationID and indexes as <c>calendar</c>, so a
-        /// kind-narrowed thread dropped real members of a conversation the tool promises
-        /// whole). Admission is <see cref="IndexRowFilter.Keep"/>'s "not an attachment row"
-        /// alone.
+        /// Items of every class without the rows of attachments: what <c>search</c> asks for when <c>include_attachment_hits</c> is false, and
+        /// <c>thread</c> always. A meeting request belongs to a conversation too, and the index has it as <c>calendar</c>.
         /// </summary>
         MessagesOnly = 1,
 
         /// <summary>
-        /// <c>System.Kind='email'</c>: the one narrow shape left, and no search uses it.
-        /// It exists for store-scope DISCOVERY
-        /// (<see cref="IndexSearchService.TryDiscoverStoreScopeByAddress"/>), which needs a
-        /// row that is certainly a mail message in order to read a store prefix off it, for the
-        /// newest mail of a mailbox Outlook is not connected for, and
-        /// for the completeness oracle's parity mode. Narrowing a user-facing search with
-        /// it is what gap B3 was.
+        /// Only rows of the kind <c>email</c>. No search of a user asks for it. It is for a row that is certainly a mail: to read a store's
+        /// address from it (<see cref="IndexSearchService.TryDiscoverStoreScopeByAddress"/>), and for the newest mail of a mailbox Outlook is
+        /// not connected for.
         /// </summary>
         MailKindOnly = 2,
     }
 
-    /// <summary>Result ordering for an index query.</summary>
+    /// <summary>In which order the hits come.</summary>
     public enum IndexOrder
     {
-        /// <summary>ORDER BY System.Message.DateReceived DESC - the default.</summary>
+        /// <summary>The newest first, by System.Message.DateReceived: the default.</summary>
         DateReceivedDescending = 0,
 
-        /// <summary>ORDER BY System.Size DESC (Phase-2 truncation tests: find big mails).</summary>
+        /// <summary>The biggest first, by System.Size.</summary>
         SizeDescending = 1,
     }
 
-    /// <summary>
-    /// Parameters for one SystemIndex search. Translated to Windows Search SQL by
-    /// <see cref="WsSqlBuilder"/>, which holds every statement to the rules its summary lists.
-    /// </summary>
+    /// <summary>One search of the index, which <see cref="WsSqlBuilder"/> writes as Windows Search SQL.</summary>
     public sealed class IndexQuery
     {
         /// <summary>
-        /// SCOPE predicate value restricting the search to a store or folder subtree, e.g.
-        /// <c>mapi16://{SID}/account($hash)</c> or <c>.../account($hash)/0/Inbox</c>.
-        /// Must use a mapi scheme when set - path filtering via
-        /// <c>System.ItemPathDisplay LIKE</c> is a 9-10 s property scan.
-        /// Null searches the whole index (all stores; anything else indexed is excluded by
-        /// the kind filter).
+        /// The address of a store or a folder to search in, subfolders included, such as <c>mapi16://{SID}/account($hash)</c> or
+        /// <c>.../account($hash)/0/Inbox</c>. Null searches everything in the index, files on the disk too, which
+        /// <see cref="IndexRowFilter"/> leaves out.
         /// </summary>
         public string? Scope { get; set; }
 
         /// <summary>
-        /// Non-recursive folder narrowing: the exact <c>System.ItemFolderPathDisplay</c>
-        /// values a row may carry, ORed. Combined with <see cref="Scope"/> this selects
-        /// specific folders WITHOUT their subfolders, including their attachment-content
-        /// rows (those inherit the parent message's folder display path).
+        /// The folders to search without their subfolders: the values of <c>System.ItemFolderPathDisplay</c> a row may have. An attachment has its
+        /// mail's. Null for the whole of <see cref="Scope"/>.
         /// <para>
-        /// Equality on this column is index-backed (<c>isColumn</c> in the property
-        /// schema; measured 6-49 ms) - it is NOT the slow <c>LIKE</c>-on-
-        /// <c>System.ItemPathDisplay</c> property scan. The shallow <c>DIRECTORY=</c>
-        /// predicate is deliberately NOT used: it returns zero <c>System.Kind='document'</c>
-        /// rows, dropping up to 41% of a folder's hits.
+        /// The index answers an equality on this column in 6 to 49 ms, and a <c>LIKE</c> on <c>System.ItemPathDisplay</c> in 9 to 10 s. The
+        /// predicate <c>DIRECTORY=</c> does not do: it gives no rows of attachments, which were up to 41% of a folder's hits.
         /// </para>
         /// <para>
-        /// Null = no folder narrowing (a bare <see cref="Scope"/> is recursive). Values
-        /// are derived from the scope URL by
-        /// <see cref="OutlookAI.Core.Mapi.MapiItemUrl.TryBuildFolderPathDisplay"/> -
-        /// never from a store display name.
+        /// A value comes from the folder's address (<see cref="OutlookAI.Core.Mapi.MapiItemUrl.TryBuildFolderPathDisplay"/>), never from a
+        /// store's display name, which the index need not use.
         /// </para>
         /// </summary>
         public IReadOnlyList<string>? FolderPathsAnyOf { get; set; }
 
         /// <summary>
         /// Which entries may be hits, for a rule only the caller knows: a search shows no entry of mail that is gone, none of a
-        /// mailbox it leaves out and none of a place no open mailbox is tied to. Applied in code over the over-fetched candidates,
-        /// like the kind filter - counted in <see cref="IndexSearchResult.RowsDropped"/>, and a candidate list it runs dry is
-        /// <see cref="IndexSearchResult.CandidatesExhausted"/> - so <see cref="Top"/> still means admitted rows. Null admits
-        /// everything.
+        /// mailbox it leaves out and none of a place no open mailbox is tied to. Asked of each row in code, like the kind: what it refuses is
+        /// counted in <see cref="IndexSearchResult.RowsDropped"/>, and when too few rows are left the result says so
+        /// (<see cref="IndexSearchResult.CandidatesExhausted"/>). So <see cref="Top"/> counts what was let through. Null lets everything through.
         /// </summary>
         internal Func<IndexHit, bool>? Admits { get; set; }
 
@@ -215,50 +173,43 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>Where <see cref="Words"/> are looked for. Default: every property Outlook's box looks in.</summary>
         public SearchIn SearchIn { get; set; } = SearchInValues.Default;
 
-        /// <summary>Which row shapes the query covers. Default: every message row plus every attachment row.</summary>
+        /// <summary>Which rows the query covers. Default: every item and every attachment.</summary>
         public KindFilter Kinds { get; set; } = KindFilter.MessagesAndAttachments;
 
         /// <summary>
-        /// Sender filter: the words of a name or an address, over the four sender properties
-        /// (<see cref="WsSqlBuilder.SenderColumns"/>) as Outlook's own <c>from:</c> asks them. Names and addresses
-        /// both, because half the senders in a mailbox have a name that is nowhere in their address (measured
-        /// 2026-08-18: about 220 of 420).
+        /// The words of the sender's name or address, over the four sender properties (<see cref="WsSqlBuilder.SenderColumns"/>), as Outlook's own
+        /// <c>from:</c> asks them. Names as well as addresses, because about half the senders in a mailbox have a name that is nowhere in
+        /// their address.
         /// </summary>
         public SearchWords? Sender { get; set; }
 
         /// <summary>
-        /// Recipient filter: the words of a name or an address, over the names and addresses of To, Cc and Bcc
-        /// (<see cref="WsSqlBuilder.RecipientColumns"/>).
+        /// The words of a recipient's name or address, over To, Cc and Bcc (<see cref="WsSqlBuilder.RecipientColumns"/>).
         /// </summary>
         public SearchWords? Recipient { get; set; }
 
-        /// <summary>Lower bound (inclusive) on System.Message.DateReceived, UTC.</summary>
+        /// <summary>The earliest System.Message.DateReceived, UTC; that moment itself is in.</summary>
         public DateTime? ReceivedOnOrAfterUtc { get; set; }
 
-        /// <summary>Upper bound (exclusive) on System.Message.DateReceived, UTC.</summary>
+        /// <summary>The end of System.Message.DateReceived, UTC; that moment itself is out.</summary>
         public DateTime? ReceivedBeforeUtc { get; set; }
 
-        /// <summary>Filter on read state (System.IsRead).</summary>
+        /// <summary>Whether the mail is read (System.IsRead).</summary>
         public bool? IsRead { get; set; }
 
-        /// <summary>Filter on attachment presence (System.Message.HasAttachments).</summary>
+        /// <summary>Whether the mail has attachments (System.Message.HasAttachments).</summary>
         public bool? HasAttachments { get; set; }
 
         /// <summary>
-        /// Exact-match filter on System.Message.ConversationID (thread tool). NOTE: '='
-        /// on a non-CONTAINS column is a property scan - always combine with
-        /// <see cref="Scope"/> when the store is known, and keep Top small.
+        /// The System.Message.ConversationID, for <c>thread</c>. The index compares it with every row, so it goes with a
+        /// <see cref="Scope"/> wherever the store is known.
         /// </summary>
         public string? ConversationIdEquals { get; set; }
 
-        /// <summary>Result ordering; DateReceived DESC unless stated otherwise.</summary>
+        /// <summary>The order of the hits.</summary>
         public IndexOrder OrderBy { get; set; } = IndexOrder.DateReceivedDescending;
 
-        /// <summary>
-        /// Maximum rows (SELECT TOP n). Compact-payload discipline: default 25, hard cap
-        /// 5000 (the cap exists for the completeness oracle and store discovery, not for
-        /// agent-facing result lists).
-        /// </summary>
+        /// <summary>The most hits wanted, up to <see cref="WsSqlBuilder.MaxTop"/>.</summary>
         public int Top { get; set; } = 25;
     }
 }

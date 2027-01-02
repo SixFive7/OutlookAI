@@ -11,15 +11,12 @@ using OutlookAI.Core.Mapi;
 namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
-    /// Maps raw SystemIndex rows (column name -> provider value) to compact
-    /// <see cref="IndexHit"/> records, including the EntryID decode and attachment
-    /// parent mapping. Tolerant of nulls/DBNull and of provider type differences
-    /// (System.Data.OleDb vs the ADODB COM fallback return arrays and integers in
-    /// slightly different shapes).
+    /// Makes an <see cref="IndexHit"/> of a row. System.Data.OleDb and ADODB give lists and whole numbers in different types, and both are
+    /// taken here.
     /// </summary>
     public static class IndexRowMapper
     {
-        /// <summary>Maps one row. Rows without a parsable System.ItemUrl still map (URL fields null).</summary>
+        /// <summary>Makes a hit of one row. Without an address that can be read, what comes from the address stays null.</summary>
         public static IndexHit Map(IReadOnlyDictionary<string, object?> row)
         {
             if (row == null)

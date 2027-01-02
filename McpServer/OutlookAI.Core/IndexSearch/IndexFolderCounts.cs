@@ -16,7 +16,7 @@ namespace OutlookAI.Core.IndexSearch
             Items = items;
         }
 
-        /// <summary><c>System.ItemFolderPathDisplay</c>: <c>/store/folder/subfolder</c>; null for rows that carry none.</summary>
+        /// <summary><c>System.ItemFolderPathDisplay</c>: <c>/store/folder/subfolder</c>; null for rows that have none.</summary>
         public string? FolderPath { get; }
 
         /// <summary>Items in that folder itself, not in the folders below it.</summary>
@@ -53,10 +53,10 @@ namespace OutlookAI.Core.IndexSearch
     }
 
     /// <summary>
-    /// How many items the index holds per folder, each folder under the index store it belongs to (question 260).
+    /// How many items the index holds per folder, each folder under the index store it belongs to.
     /// <para>
-    /// A folder path starts with its store's NAME and does not carry the store's hash, so two index stores of one
-    /// name - a rebuilt data file's old copy beside the live one, or another Outlook profile's - would add up under
+    /// A folder path starts with its store's name and does not carry the store's hash, so two index stores of one
+    /// name (the old copy of a data file that was made anew beside the live one, or another Outlook profile's) would add up under
     /// one path. One statement counts everything; a store that shares its name with another is counted by a statement
     /// of its own, whose scope does carry the hash.
     /// </para>
@@ -82,9 +82,9 @@ namespace OutlookAI.Core.IndexSearch
         public long Total => _byStore.Values.Sum(folders => folders.Values.Sum());
 
         /// <summary>
-        /// Counts every folder under <paramref name="userRoot"/> and files each under one of <paramref name="stores"/> -
-        /// every store root the index lists (<see cref="IndexSearchService.ListStoreRoots"/>), so that a name two of
-        /// them share is seen. With <paramref name="arrivedBeforeUtc"/> it leaves out what arrived from then on.
+        /// Counts every folder under <paramref name="userRoot"/> and files each under one of <paramref name="stores"/>: all store
+        /// roots the index lists (<see cref="IndexSearchService.ListStoreRoots"/>), so that a name two of them share is seen. With
+        /// <paramref name="arrivedBeforeUtc"/> it leaves out what arrived from then on.
         /// </summary>
         public static IndexFolderCounts Read(
             IndexSearchService index, string userRoot, IReadOnlyList<StoreScopeInfo> stores, int maxFolders, int? commandTimeoutSeconds = null,
@@ -110,7 +110,7 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Files the counts of one statement under the stores whose names their paths start with, and takes the counts
-        /// in <paramref name="apart"/> - keyed by store prefix - for the stores that share a name. Pure.
+        /// in <paramref name="apart"/>, by store prefix, for the stores that share a name.
         /// </summary>
         public static IndexFolderCounts Place(
             IReadOnlyList<IndexFolderCount> all,

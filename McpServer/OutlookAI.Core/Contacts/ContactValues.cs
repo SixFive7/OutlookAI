@@ -9,7 +9,7 @@ namespace OutlookAI.Core.Contacts
 {
     /// <summary>
     /// The values of a contact's fields in their two forms: what an assistant gives and gets (a text, a list or yes/no), and the
-    /// one text of <see cref="ContactFields"/> everything else works with. Pure.
+    /// one text of <see cref="ContactFields"/> everything else works with.
     /// </summary>
     internal static class ContactValues
     {

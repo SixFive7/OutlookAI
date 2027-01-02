@@ -10,59 +10,51 @@ using System.Runtime.InteropServices;
 
 namespace OutlookAI.Core.IndexSearch
 {
-    /// <summary>Which query path reached the SystemIndex (recorded either way).</summary>
+    /// <summary>By which way the index is asked.</summary>
     public enum IndexProviderKind
     {
-        /// <summary>System.Data.OleDb over Search.CollatorDSO - the primary path.</summary>
+        /// <summary>System.Data.OleDb over Search.CollatorDSO: the usual way.</summary>
         OleDb = 0,
 
-        /// <summary>Late-bound ADODB COM (probe-proven on this machine) - the fallback path.</summary>
+        /// <summary>ADODB, late bound: the spare way.</summary>
         AdodbCom = 1,
     }
 
-    /// <summary>Executes Windows Search SQL against the SystemIndex catalog.</summary>
+    /// <summary>Runs Windows Search SQL against the index (SystemIndex).</summary>
     public interface IIndexClient
     {
-        /// <summary>Which provider this client uses.</summary>
+        /// <summary>The way this client takes.</summary>
         IndexProviderKind Provider { get; }
 
         /// <summary>
-        /// Runs <paramref name="sql"/> and returns up to <paramref name="maxRows"/> rows as
-        /// case-insensitive column-name -> value maps. WS-SQL recordsets are forward-only;
-        /// rows are drained eagerly.
+        /// Runs <paramref name="sql"/> and returns up to <paramref name="maxRows"/> rows, each by column name in any case. Every row is read
+        /// before this returns.
         /// </summary>
+        /// <param name="sql">The statement.</param>
+        /// <param name="maxRows">How many rows are read at most.</param>
         /// <param name="commandTimeoutSeconds">
-        /// Per-query timeout. Defaults to <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/>.
-        /// outlook_health passes a much shorter one: it must answer while the machine is
-        /// struggling, and a saturated indexer is exactly when it gets asked.
+        /// How long the statement may take; <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/> when it is null. <c>outlook_health</c>
+        /// gives a much shorter time, because it has to answer while Windows Search is busy.
         /// </param>
         IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null);
     }
 
-    /// <summary>Primary client: System.Data.OleDb over the Search.CollatorDSO provider.</summary>
+    /// <summary>The usual way: System.Data.OleDb over the provider of Windows Search.</summary>
     public sealed class OleDbIndexClient : IIndexClient
     {
-        /// <summary>Connection string from the validated probes.</summary>
+        /// <summary>How the provider of Windows Search is opened.</summary>
         public const string ConnectionString = "Provider=Search.CollatorDSO;Extended Properties='Application=Windows';";
 
         /// <inheritdoc />
         public IndexProviderKind Provider => IndexProviderKind.OleDb;
 
         /// <summary>
-        /// Default per-query timeout for index queries - the fallback for a caller that
-        /// passes none. Every product call site passes one; only tests still rely on this.
-        /// <para>
-        /// It is a CEILING as well as a default: T1 asserts the search path never asks for
-        /// more index time than this, so it must stay at or above
-        /// <c>MailService.SearchIndexTimeoutSeconds</c>. Raised from 30 to 60 on 2026-08-19
-        /// when that one moved, for the same reason - on a ~50 GB profile a saturated or
-        /// still-building index is an ordinary state, and a statement that gives up hands
-        /// back a degraded answer where one that waits hands back the real one.
-        /// </para>
+        /// How long a statement may take when the caller does not say; the product always does. A test holds
+        /// <c>MailService.SearchIndexTimeoutSeconds</c> to at most this. It is long because on a profile of some 50 GB an index that is
+        /// busy or still being built is ordinary, and a statement that is broken off gives no answer.
         /// </summary>
         public const int DefaultCommandTimeoutSeconds = 60;
 
-        // Q125 triage of CA2100, 2026-10-04: a false positive, suppressed here and only here.
         [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
             Justification = "Every statement this runs is built by WsSqlBuilder, which takes a search only as SearchWords cuts it - words of letters, digits and underscores, and the word as typed without double quotes, stars and control characters, inside phrase quotes - and doubles every single quote in every string literal it emits (WsSqlBuilderTests pins both). Search.CollatorDSO takes no command parameters, so escaping is the only way a value can travel, and WS-SQL is SELECT-only over the user's own security-trimmed SystemIndex.")]
         public IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null)
@@ -108,12 +100,9 @@ namespace OutlookAI.Core.IndexSearch
     }
 
     /// <summary>
-    /// Fallback client: late-bound ADODB COM (the exact path the first probe scripts
-    /// proved on this machine). Used when the OleDb provider path fails, and always for a GROUP ON
-    /// statement: that answers with a column holding each group's own rows, and System.Data.OleDb
-    /// cannot read past it - 80 of 80 tries on the indexed guest on 2026-12-28 ended in a null
+    /// The spare way: ADODB, late bound. Used when System.Data.OleDb fails, and always for a GROUP ON statement. That answers with a
+    /// column that holds each group's own rows, and System.Data.OleDb cannot read past it: every one of 80 tries ended in a null
     /// reference inside the library (RowBinding.FreeChapter) or in 0x80040E25 (rows not released).
-    /// ADODB gave the right counts 120 times out of 120, in a tenth to a third of a second.
     /// </summary>
     public sealed class AdodbIndexClient : IIndexClient
     {
@@ -139,8 +128,8 @@ namespace OutlookAI.Core.IndexSearch
                 connection = CreateConnection(commandTimeoutSeconds);
                 connection.Open(OleDbIndexClient.ConnectionString);
 
-                // Through the connection, not a recordset of our own: ADO documents the connection's
-                // CommandTimeout for Execute. The recordset it returns is forward-only and read-only.
+                // Through the connection, because ADO documents its CommandTimeout for Execute. The recordset that
+                // gives is forward-only and read-only.
                 recordset = connection.Execute(sql);
 
                 dynamic fields = recordset.Fields;
@@ -184,9 +173,8 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// An unopened connection that carries the statement's time limit, under the same rule as the primary
-        /// client: the caller's own, or the default. Until 2026-12-28 the argument was ignored here and ADO's
-        /// own 30 s stood for every caller, outlook_health's 4 s included.
+        /// A connection, not yet open, that carries the statement's time limit: the caller's own, or the default. Without it ADO's own 30 s
+        /// would stand for every caller.
         /// </summary>
         internal static object CreateConnection(int? commandTimeoutSeconds)
         {
@@ -214,7 +202,7 @@ namespace OutlookAI.Core.IndexSearch
             }
             catch (COMException)
             {
-                // Best-effort close; release below regardless.
+                // It is released all the same.
             }
 
             object o = comObject;
@@ -229,8 +217,8 @@ namespace OutlookAI.Core.IndexSearch
     internal static class IndexFailures
     {
         /// <summary>
-        /// The failure's own words. Windows Search gives none for most of what it breaks off, a statement that ran into its time limit among them, and
-        /// then the library tells only that it found none: the number says more than that.
+        /// The failure's own words. Windows Search gives none for most of what it breaks off, such as a statement that ran into its time limit,
+        /// and then the library says only that it found none; the number says more than that.
         /// </summary>
         internal static string ReasonOf(Exception failure)
         {
@@ -241,11 +229,11 @@ namespace OutlookAI.Core.IndexSearch
     }
 
     /// <summary>
-    /// The index by the way in that works on this PC: System.Data.OleDb, or ADODB where that does not. A statement that answers
-    /// in groups always goes through ADODB. The choice is made in here so that whoever puts a client around this one gets it too.
+    /// The index by the way that works on this PC: System.Data.OleDb, or ADODB where that does not. A statement that answers
+    /// in groups always goes through ADODB. The choice is made here, so that a client that is put around this one gets it too.
     /// <para>
     /// The first statement that is answered decides. One that fails decides nothing: Windows Search can be stopped at that moment,
-    /// and a server that kept that failure had no search for the rest of the chat. Both ways share the statement's own limit.
+    /// and a server that remembered it would have no search until it is started again. Both ways share the statement's own limit.
     /// </para>
     /// </summary>
     public sealed class WorkingIndexClient : IIndexClient
@@ -260,7 +248,7 @@ namespace OutlookAI.Core.IndexSearch
         {
         }
 
-        /// <summary>The same over two others, for T1.</summary>
+        /// <summary>The same over two others, for tests.</summary>
         internal WorkingIndexClient(IIndexClient usual, IIndexClient spare)
         {
             _usual = usual;
@@ -325,7 +313,7 @@ namespace OutlookAI.Core.IndexSearch
         }
     }
 
-    /// <summary>Opens the index at once and says by which way, for a test or a tool that wants to know before it begins.</summary>
+    /// <summary>Asks the index one row at once and says by which way it answered, for a test or a tool that wants to know before it begins.</summary>
     public static class IndexClientFactory
     {
         /// <summary>The product's client, asked for one row. It throws when neither way is answered.</summary>

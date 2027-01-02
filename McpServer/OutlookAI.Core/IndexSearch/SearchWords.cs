@@ -10,18 +10,15 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
-    /// What the words of a search mean - the ONE place that says so, for both ways a mail is found: the
-    /// Windows index (<see cref="WsSqlBuilder"/>) and the mail newer than the index, read through Outlook
-    /// (<c>FreshMerge</c>). So no mail is found or missed depending on which of the two looked at it.
+    /// What the words of a search mean, for both ways a mail is found: the Windows index (<see cref="WsSqlBuilder"/>) and the mail newer
+    /// than the index, read through Outlook (<c>FreshMerge</c>). So no mail is found or missed by which of the two looked at it.
     /// <para>
-    /// The rule is that of Outlook's own search box, because a mail the box shows may not be missed here
-    /// (question 260, decided by the maintainer 2026-12-26). It was read out of the statements Outlook sends
-    /// to the index, 82 queries typed into the box on the indexed test guest
-    /// (<c>Docs/research/q260-search-truth/</c>):
+    /// The rule is that of Outlook's own search box, because a mail the box shows may not be missed here. It was read out of the
+    /// statements Outlook sends to the index for 82 searches typed into the box (<c>Docs/research/q260-search-truth/</c>):
     /// </para>
     /// <list type="bullet">
     /// <item><b>A word</b> is cut at every character that is not a letter, a digit or an underscore, and each
-    /// piece has to BEGIN a word somewhere in the mail. The pieces may stand in different places:
+    /// piece has to begin a word somewhere in the mail. The pieces may stand in different places:
     /// <c>report.pdf</c> asks for <c>report</c> and for <c>pdf</c>. An amount (<c>1.234,56</c>, <c>3.5</c>) stays whole.</item>
     /// <item><b>Words in double quotes</b>, straight or curly, are one phrase of whole words, in that order, their
     /// marks read as spaces. A <c>*</c> before the closing quote leaves every word of it open: <c>"annual rep*"</c>
@@ -32,9 +29,9 @@ namespace OutlookAI.Core.IndexSearch
     /// <item>Capitals and accents make no difference, nor does the way a letter is written: <c>ss</c> for <c>ß</c>.</item>
     /// </list>
     /// <para>
-    /// What the box can and this rule cannot - <c>OR</c>, <c>NOT</c>, a leading minus, <c>from:</c> - is
-    /// REFUSED, with what to do instead, and so is what other mail programs read as one. Taken as ordinary words
-    /// they gave a list that was short and did not say so.
+    /// What the box can and this rule cannot (<c>OR</c>, <c>NOT</c>, a leading minus, <c>from:</c>) is refused, with what to do
+    /// instead, and so is what other mail programs read as one. Taken as ordinary words they would give a list that is short and
+    /// does not say so.
     /// </para>
     /// </summary>
     public sealed class SearchWords
@@ -91,7 +88,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// Reads what was typed, or returns null when nothing was: no words, so no condition. Throws an
         /// <see cref="ArgumentException"/> whose message says what to do instead for an operator, a field name
-        /// and a text without a letter or a digit. Pure.
+        /// and a text without a letter or a digit.
         /// </summary>
         /// <param name="text">The text as the caller gave it.</param>
         /// <param name="parameterName">The tool's own name for it, which the messages use.</param>
@@ -159,7 +156,7 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Whether a mail read through Outlook holds every word: <paramref name="fields"/> are the texts of the
-        /// fields searched, each made with <see cref="Fold"/>. Null is that only the index can say (<see cref="InEitherReading"/>). Pure.
+        /// fields searched, each made with <see cref="Fold"/>. Null is that only the index can say (<see cref="InEitherReading"/>).
         /// </summary>
         public bool? MatchedBy(IReadOnlyList<string> fields)
         {
@@ -177,7 +174,7 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Whether the people of a mail read through Outlook hold every word, as <c>from</c> and <c>to</c> ask: their
-        /// <paramref name="names"/> and <paramref name="addresses"/>, each made with <see cref="Fold"/>. Null as in <see cref="MatchedBy"/>. Pure.
+        /// <paramref name="names"/> and <paramref name="addresses"/>, each made with <see cref="Fold"/>. Null as in <see cref="MatchedBy"/>.
         /// </summary>
         public bool? MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> addresses)
         {
@@ -204,9 +201,7 @@ namespace OutlookAI.Core.IndexSearch
         /// which Outlook does not tell. In a German, French or Italian mail an apostrophe between two letters, straight or curly, ends a
         /// word and begins another: <c>école</c> finds <c>l'école</c>. In an English or a Dutch one, or one that names no language, it is
         /// inside the word: <c>école</c> does not find it, nor <c>"O'Brien"</c> in quotes <c>O'Brien's</c>, and <c>OBrien</c> finds
-        /// <c>O'Brien</c> (question 260, Q8 and QA). That last was not asked of the others and follows from the lists: English asks for
-        /// both forms and did not find <c>O'Brien</c> there. So a mail is read both ways, with <paramref name="reading"/>, and where
-        /// they differ the index has to say.
+        /// <c>O'Brien</c>. So a mail is read both ways, with <paramref name="reading"/>, and where they differ the index has to say.
         /// </summary>
         private bool? InEitherReading(IEnumerable<string> fields, Func<bool, Func<SearchWord, bool>> reading)
         {
@@ -240,7 +235,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// <paramref name="text"/> without its capitals and accents, and with each letter in its plainest spelling, as
         /// the index compares words (<c>zébrafinch</c> and <c>Zebrafinch</c>, <c>Hauptstraße</c> and <c>Hauptstrasse</c>
-        /// find each other in the box). Only for comparing. Pure.
+        /// find each other in the box). Only for comparing.
         /// </summary>
         public static string Fold(string? text)
         {
@@ -374,7 +369,7 @@ namespace OutlookAI.Core.IndexSearch
             return at > 0 && at < text.Length - 1 && Array.IndexOf(marks, text[at]) >= 0 && char.IsLetter(text[at - 1]) && char.IsLetter(text[at + 1]);
         }
 
-        /// <summary><paramref name="text"/> without those of the <paramref name="marks"/> that stand between two letters. Pure.</summary>
+        /// <summary><paramref name="text"/> without those of the <paramref name="marks"/> that stand between two letters.</summary>
         internal static string JoinWords(string text, char[] marks)
         {
             if (text.IndexOfAny(marks) < 0)
@@ -495,7 +490,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The whole word or phrase as the index is asked for it in one place: what <c>from</c> and <c>to</c> ask first.</summary>
         public string InOnePlace { get; }
 
-        /// <summary>A word typed outside quotes, or null when it holds only marks. Pure.</summary>
+        /// <summary>A word typed outside quotes, or null when it holds only marks.</summary>
         internal static SearchWord? Typed(string token)
         {
             IReadOnlyList<string> pieces = Cut(token, out string? inOnePiece);
@@ -507,7 +502,7 @@ namespace OutlookAI.Core.IndexSearch
                     joined.Length == token.Length ? null : Typed(joined), withoutApostrophes);
         }
 
-        /// <summary>A phrase typed in quotes, or null when it holds only marks. Pure.</summary>
+        /// <summary>A phrase typed in quotes, or null when it holds only marks.</summary>
         internal static SearchWord? Phrase(string quoted)
         {
             string trimmed = quoted.TrimEnd();
@@ -537,7 +532,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// Whether one of the <paramref name="fields"/> holds this phrase, or whether the fields together hold every
         /// piece of this word. The fields are folded (<see cref="SearchWords.Fold"/>). <paramref name="apostropheCuts"/> is
-        /// whether a word ends at an apostrophe between two letters and another begins after it. Pure.
+        /// whether a word ends at an apostrophe between two letters and another begins after it.
         /// </summary>
         internal bool MatchedBy(IReadOnlyList<string> fields, bool apostropheCuts)
         {
@@ -547,7 +542,7 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Whether one of the names and addresses in <paramref name="all"/> holds this word whole, or the
-        /// <paramref name="names"/> hold every piece of it. Folded, and with the apostrophe read, as for <see cref="MatchedBy"/>. Pure.
+        /// <paramref name="names"/> hold every piece of it. Folded, and with the apostrophe read, as for <see cref="MatchedBy"/>.
         /// </summary>
         internal bool MatchedByPeople(IReadOnlyList<string> names, IReadOnlyList<string> all, bool apostropheCuts)
         {
@@ -602,12 +597,11 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// THE PLACE FOR THE RULE ON NUMBERS. Where the amount that starts at <paramref name="at"/> ends, or
-        /// <paramref name="at"/> itself when none starts there. The box asks an amount whole, and cut into its numbers
-        /// one is not found (<c>1.234,56</c>); so what has the shape of an amount stays whole, with no letter, digit or
-        /// further mark of that kind on either side. Everything else that points and commas hold together - a date, an
-        /// address, a version, a telephone number - is cut as any other word: its pieces, or the whole as typed, which
-        /// finds what the whole alone does and more.
+        /// The rule for numbers. Where the amount that starts at <paramref name="at"/> ends, or <paramref name="at"/> itself when none
+        /// starts there. The box asks an amount whole, and cut into its numbers one is not found (<c>1.234,56</c>); so what has the shape
+        /// of an amount stays whole, with no letter, digit or further mark of that kind on either side. Everything else that points and
+        /// commas hold together (a date, an address, a version, a telephone number) is cut as any other word: its pieces, or the whole as
+        /// typed, which finds what the whole alone does and more.
         /// </summary>
         private static int AmountEnd(string text, int at)
         {
@@ -632,7 +626,7 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>
         /// Whether digits and marks have the shape of an amount: one mark (<c>3.5</c>, <c>1.234</c>), or thousands in
         /// threes with one mark between them and perhaps the other mark before the rest (<c>1.234.567</c>,
-        /// <c>1,234.56</c>). Pure.
+        /// <c>1,234.56</c>).
         /// </summary>
         private static bool IsAmount(string number)
         {

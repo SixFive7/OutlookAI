@@ -79,7 +79,7 @@ namespace OutlookAI.Core.Contacts
 
     /// <summary>
     /// The journal of a run: a first line for the run itself, a line before each write and a line after it, each one JSON object. So
-    /// a run that was cut off can be undone as far as it went. Pure; <see cref="ContactCopies"/> writes the lines.
+    /// a run that was cut off can be undone as far as it went. <see cref="ContactCopies"/> writes the lines.
     /// </summary>
     internal static class ContactJournal
     {
