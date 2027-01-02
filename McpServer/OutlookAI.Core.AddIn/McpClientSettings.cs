@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace OutlookAI.Core.AddIn
@@ -33,10 +34,13 @@ namespace OutlookAI.Core.AddIn
         {
             SwitchedOff = (switchedOff ?? Enumerable.Empty<string>()).ToList();
             ToolsWithoutAsking = toolsWithoutAsking;
-            RemovalOwed = SwitchedOff.Intersect(removalOwed ?? Enumerable.Empty<string>(), StringComparer.Ordinal).ToList();
+            RemovalOwed = SwitchedOff.Intersect(removalOwed ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        /// <summary>The apps a person switched off, by RegisterAI's ids.</summary>
+        /// <summary>
+        /// The apps a person switched off, by RegisterAI's ids, and as the registry has their keys: in any case, which means nothing
+        /// there. So whoever needs an id for RegisterAI takes RegisterAI's own, and asks <see cref="Wants"/> about it.
+        /// </summary>
         public IReadOnlyList<string> SwitchedOff { get; }
 
         /// <summary>
@@ -53,10 +57,16 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public bool? ToolsWithoutAsking { get; }
 
+        /// <summary>Whether a removal is still owed to <paramref name="client"/>.</summary>
+        public bool OwesRemoval(string client)
+        {
+            return RemovalOwed.Contains(client, StringComparer.OrdinalIgnoreCase);
+        }
+
         /// <summary>Whether OutlookAI keeps itself registered in <paramref name="client"/>.</summary>
         public bool Wants(string client)
         {
-            return !SwitchedOff.Contains(client, StringComparer.Ordinal);
+            return !SwitchedOff.Contains(client, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -100,35 +110,35 @@ namespace OutlookAI.Core.AddIn
     public static class McpClientSettingsStore
     {
         /// <summary>The settings to show. Never throws: what cannot be read shows as its default.</summary>
-        public static McpClientSettings Read()
+        public static McpClientSettings Read(IWindowsRegistry? registry = null)
         {
-            return Read(toShow: true);
+            return Read(registry ?? WindowsRegistry.Live, toShow: true);
         }
 
         /// <summary>
-        /// The settings to act on. Throws where they cannot be read: with the defaults in their place, a pass would register OutlookAI
-        /// in an app a person switched off, and let it send without asking.
+        /// The settings to act on. Throws where they cannot be read, also where a value is there and is no number: with the defaults in
+        /// their place, a pass would register OutlookAI in an app a person switched off, and let it send without asking.
         /// </summary>
-        public static McpClientSettings ReadToActOn()
+        public static McpClientSettings ReadToActOn(IWindowsRegistry? registry = null)
         {
-            return Read(toShow: false);
+            return Read(registry ?? WindowsRegistry.Live, toShow: false);
         }
 
-        private static McpClientSettings Read(bool toShow)
+        private static McpClientSettings Read(IWindowsRegistry registry, bool toShow)
         {
-            var registered = new Dictionary<string, int>(StringComparer.Ordinal);
+            var registered = new Dictionary<string, int>();
             var owed = new List<string>();
             int? legacy = null, toolsWithoutAsking = null;
             try
             {
-                legacy = WindowsRegistry.Live.Read(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName) as int?;
-                toolsWithoutAsking = WindowsRegistry.Live.Read(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpToolsWithoutAskingValueName) as int?;
-                foreach (string client in WindowsRegistry.Live.KeyNames(AddInServerContract.McpClientsKeyPath))
+                legacy = Number(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName);
+                toolsWithoutAsking = Number(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpToolsWithoutAskingValueName);
+                foreach (string client in registry.KeyNames(AddInServerContract.McpClientsKeyPath))
                 {
                     string keyPath = AddInServerContract.McpClientsKeyPath + "\\" + client;
-                    if (WindowsRegistry.Live.Read(keyPath, AddInServerContract.McpClientRegisteredValueName) is int value)
+                    if (Number(keyPath, AddInServerContract.McpClientRegisteredValueName) is int value)
                         registered[client] = value;
-                    if (WindowsRegistry.Live.Read(keyPath, AddInServerContract.McpClientRemovalOwedValueName) is int still && still != 0)
+                    if (Number(keyPath, AddInServerContract.McpClientRemovalOwedValueName) is int still && still != 0)
                         owed.Add(client);
                 }
             }
@@ -138,6 +148,14 @@ namespace OutlookAI.Core.AddIn
             }
 
             return From(registered, legacy, toolsWithoutAsking, owed);
+
+            int? Number(string keyPath, string valueName)
+            {
+                object? value = registry.Read(keyPath, valueName);
+                if (value == null || value is int || toShow)
+                    return value as int?;
+                throw new InvalidDataException("the value " + valueName + " under HKCU\\" + keyPath + " is no number");
+            }
         }
 
         /// <summary>
@@ -148,7 +166,7 @@ namespace OutlookAI.Core.AddIn
         public static McpClientSettings From(IReadOnlyDictionary<string, int> registered, int? legacyClaudeCode, int? toolsWithoutAsking, IEnumerable<string>? removalOwed = null)
         {
             List<string> off = registered.Where(pair => pair.Value == 0).Select(pair => pair.Key).ToList();
-            if (legacyClaudeCode == 0 && !registered.ContainsKey(McpClients.ClaudeCode))
+            if (legacyClaudeCode == 0 && !registered.Keys.Contains(McpClients.ClaudeCode, StringComparer.OrdinalIgnoreCase))
                 off.Add(McpClients.ClaudeCode);
             return new McpClientSettings(off, toolsWithoutAsking.HasValue ? toolsWithoutAsking.Value != 0 : (bool?)null, removalOwed);
         }
@@ -156,16 +174,18 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// A person's switch for <paramref name="client"/>. Off is stored, with the removal the next pass owes. On stores nothing, and
         /// takes Claude Code's old opt-in away too, whose 0 would switch it off again. Never throws; false when it could not be
-        /// written.
+        /// written, and then the switch is as it was: what decides is written last. A removal that is owed counts for nothing while the
+        /// app is on.
         /// </summary>
-        public static bool WriteWanted(string client, bool wanted)
+        public static bool WriteWanted(string client, bool wanted, IWindowsRegistry? registry = null)
         {
+            registry = registry ?? WindowsRegistry.Live;
             string keyPath = AddInServerContract.McpClientsKeyPath + "\\" + client;
-            if (!wanted)
-                return Write(keyPath, AddInServerContract.McpClientRegisteredValueName, false) && Write(keyPath, AddInServerContract.McpClientRemovalOwedValueName, true);
-            return Delete(keyPath, AddInServerContract.McpClientRegisteredValueName)
-                && Delete(keyPath, AddInServerContract.McpClientRemovalOwedValueName)
-                && (client != McpClients.ClaudeCode || Delete(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName));
+            return wanted
+                ? (client != McpClients.ClaudeCode || registry.TryDelete(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName))
+                    && registry.TryDelete(keyPath, AddInServerContract.McpClientRegisteredValueName)
+                : registry.TryWrite(keyPath, AddInServerContract.McpClientRemovalOwedValueName, 1)
+                    && registry.TryWrite(keyPath, AddInServerContract.McpClientRegisteredValueName, 0);
         }
 
         /// <summary>Records whether the next pass still owes <paramref name="client"/> a removal. Never throws; false when it could not be written.</summary>
@@ -173,25 +193,14 @@ namespace OutlookAI.Core.AddIn
         {
             string keyPath = AddInServerContract.McpClientsKeyPath + "\\" + client;
             return owed
-                ? Write(keyPath, AddInServerContract.McpClientRemovalOwedValueName, true)
-                : Delete(keyPath, AddInServerContract.McpClientRemovalOwedValueName);
+                ? WindowsRegistry.Live.TryWrite(keyPath, AddInServerContract.McpClientRemovalOwedValueName, 1)
+                : WindowsRegistry.Live.TryDelete(keyPath, AddInServerContract.McpClientRemovalOwedValueName);
         }
 
         /// <summary>Records whether every app runs OutlookAI's tools without asking. Never throws; false when it could not be written.</summary>
         public static bool WriteToolsWithoutAsking(bool withoutAsking)
         {
-            return Write(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpToolsWithoutAskingValueName, withoutAsking);
-        }
-
-        /// <summary>Deletes one value. True too when there is none.</summary>
-        private static bool Delete(string keyPath, string valueName)
-        {
-            return WindowsRegistry.Live.TryDelete(keyPath, valueName);
-        }
-
-        private static bool Write(string keyPath, string valueName, bool on)
-        {
-            return WindowsRegistry.Live.TryWrite(keyPath, valueName, on ? 1 : 0);
+            return WindowsRegistry.Live.TryWrite(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpToolsWithoutAskingValueName, withoutAsking ? 1 : 0);
         }
     }
 }

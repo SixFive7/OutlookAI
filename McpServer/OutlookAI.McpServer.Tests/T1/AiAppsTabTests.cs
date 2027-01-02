@@ -57,6 +57,21 @@ public sealed class AiAppsTabTests
     }
 
     /// <summary>
+    /// The window can be closed before a run has its answer. So a change is taken up by the run or starts one
+    /// (<see cref="OneRunAtATimeTests"/>), and nothing that applies it waits for the window.
+    /// </summary>
+    [Fact]
+    public void AChangeIsAppliedWhateverBecomesOfTheWindow()
+    {
+        Assert.Matches(@"if \(_clientRuns\.Ask\(\)\)\s*RunForTheApps\(\(\) => null\);", Member("private void ReconcileClientsNow("));
+        Assert.Matches(@"if \(_clientRuns\.Start\(\)\)\s*RunForTheApps\(", Member("private void RefreshApps("));
+
+        string run = Member("private void RunForTheApps(");
+        Assert.Matches(@"(?s)while \(_clientRuns\.GoOn\(\)\)\s*reading = McpRegistrationService\.ReconcileClients\(McpClientPass\.Settings\)\?\.Reading;.*UiThread\.Post\(", run);
+        Assert.DoesNotContain("ReconcileClientsNow", run, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// What stands under a switch reaches a screen reader through the switch, a problem is said in words beside its colour,
     /// and an &amp; in a path is shown: a label takes it for a shortcut key unless it is told not to.
     /// </summary>

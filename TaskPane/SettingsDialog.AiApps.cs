@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using OutlookAI.Core.AddIn;
@@ -27,8 +26,8 @@ namespace OutlookAI.TaskPane
     /// </para>
     /// <para>
     /// RegisterAI takes about a second when nothing has to change and up to half a minute, so it runs on the thread pool and its
-    /// answer comes back through <see cref="UiThread.Post"/>. A change made meanwhile is applied by another run right after it, also
-    /// when the window has been closed by then, so the last choice wins.
+    /// answer comes back through <see cref="UiThread.Post"/>. A change made meanwhile is applied right after it, also when the window
+    /// has been closed by then (<see cref="OneRunAtATime"/>), so the last choice wins.
     /// </para>
     /// </summary>
     public partial class SettingsDialog
@@ -52,11 +51,8 @@ namespace OutlookAI.TaskPane
         /// <summary>RegisterAI's last answer this window has, or null: a refresh that runs keeps showing it.</summary>
         private RegisterAiDocument _appsDocument;
 
-        /// <summary>A RegisterAI run is going.</summary>
-        private bool _clientsBusy;
-
-        /// <summary>1 while there is a change that no run has taken up. Through <see cref="Interlocked"/>: the run is on another thread.</summary>
-        private int _clientsChanged;
+        /// <summary>The runs of RegisterAI, each asked for by a change or by <b>Check again</b>, or started to read what the apps hold.</summary>
+        private readonly OneRunAtATime _clientRuns = new OneRunAtATime();
 
         /// <summary>Whether the state line says a problem. Kept for its colour, which a change of the look sets again.</summary>
         private bool _appsProblem;
@@ -218,29 +214,29 @@ namespace OutlookAI.TaskPane
             RelayoutAfterTextChange();
             // The kept reading is from before this pass: a window opened meanwhile has to wait for the pass.
             RegistryMcpClientStatusStore.Invalidate();
-            Interlocked.Exchange(ref _clientsChanged, 1);
-            if (!_clientsBusy)
+            if (_clientRuns.Ask())
                 RunForTheApps(() => null);
         }
 
-        /// <summary>Runs RegisterAI on the thread pool: for <paramref name="first"/>, and then for every change made meanwhile.</summary>
+        /// <summary>
+        /// Runs RegisterAI on the thread pool, once the turn is taken: for <paramref name="first"/>, and then for every change that was
+        /// asked for. Only what the window shows needs the window.
+        /// </summary>
         private void RunForTheApps(Func<McpClientStatusReading> first)
         {
-            _clientsBusy = true;
             Task.Run(() =>
             {
                 McpClientStatusReading reading = first();
-                // Here and not once the window has the answer: it can be closed by then, and the change is stored and has to be applied.
                 // A pass reads every app at its end, unless it did not get its turn.
-                while (Interlocked.Exchange(ref _clientsChanged, 0) != 0)
+                while (_clientRuns.GoOn())
                     reading = McpRegistrationService.ReconcileClients(McpClientPass.Settings)?.Reading;
 
                 UiThread.Post(this, _disposedCustom, () =>
                 {
-                    _clientsBusy = false;
-                    if (Volatile.Read(ref _clientsChanged) != 0)
-                        ReconcileClientsNow();
-                    else if (reading != null)
+                    // A later run shows its own answer.
+                    if (_clientRuns.Runs)
+                        return;
+                    if (reading != null)
                         ShowReading(reading);
                     else
                         RefreshApps();
@@ -255,7 +251,7 @@ namespace OutlookAI.TaskPane
         private void RefreshApps()
         {
             ShowApps();
-            if (_clientsBusy)
+            if (_clientRuns.Runs)
                 return;
 
             // Called from the constructor too, before there is a window for an answer to come back to. OnShown asks again.
@@ -284,7 +280,8 @@ namespace OutlookAI.TaskPane
 
             SetAppsState(AskingText, false);
             RelayoutAfterTextChange();
-            RunForTheApps(() => McpClientStatusCache.ForInstall(installDir).Read());
+            if (_clientRuns.Start())
+                RunForTheApps(() => McpClientStatusCache.ForInstall(installDir).Read());
         }
 
         private const string AskingText = "Asking RegisterAI what the AI apps hold...";

@@ -68,6 +68,86 @@ public sealed class McpClientSettingsTests
     }
 
     /// <summary>
+    /// The registry takes a key in any case, so a switch in another case than RegisterAI writes the app's id is that app's too. The
+    /// same app is not off a second time through Claude Code's old opt-in.
+    /// </summary>
+    [Fact]
+    public void ASwitchCountsInAnyCase()
+    {
+        var registry = new FakeRegistry();
+        registry.Set(KeyOf("Codex"), AddInServerContract.McpClientRegisteredValueName, 0);
+        registry.Set(KeyOf("CODEX"), AddInServerContract.McpClientRemovalOwedValueName, 1);
+        registry.Set(KeyOf("Claude-Code"), AddInServerContract.McpClientRegisteredValueName, 1);
+        registry.Set(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName, 0);
+
+        McpClientSettings settings = McpClientSettingsStore.ReadToActOn(registry);
+
+        Assert.False(settings.Wants("codex"));
+        Assert.True(settings.OwesRemoval("codex"));
+        Assert.True(settings.Wants("claude-code"));
+    }
+
+    /// <summary>
+    /// A value that is there and is no number may be a person's "off", so nothing acts on it: with the default in its place, OutlookAI
+    /// would go back into that app. The window shows the default, and the next click stores a number.
+    /// </summary>
+    [Theory]
+    [InlineData(AddInServerContract.McpClientRegisteredValueName, "0")]
+    [InlineData(AddInServerContract.McpClientRegisteredValueName, 0L)]
+    [InlineData(AddInServerContract.McpClientRemovalOwedValueName, "1")]
+    [InlineData(AddInServerContract.McpToolsWithoutAskingValueName, "0")]
+    [InlineData(AddInServerContract.McpGlobalRegistrationValueName, 0L)]
+    public void AValueThatIsNoNumberStopsWhoeverActsOnIt(string name, object value)
+    {
+        string key = name == AddInServerContract.McpToolsWithoutAskingValueName ? AddInServerContract.McpClientsKeyPath
+            : name == AddInServerContract.McpGlobalRegistrationValueName ? AddInServerContract.McpKeyPath
+            : KeyOf("codex");
+        var registry = new FakeRegistry();
+        registry.Set(key, name, value);
+
+        var refused = Assert.Throws<InvalidDataException>(() => McpClientSettingsStore.ReadToActOn(registry));
+
+        Assert.Contains(name, refused.Message, StringComparison.Ordinal);
+        McpClientSettings shown = McpClientSettingsStore.Read(registry);
+        Assert.Empty(shown.SwitchedOff);
+        Assert.Null(shown.ToolsWithoutAsking);
+
+        Assert.True(McpClientSettingsStore.WriteWanted("codex", false, registry));
+        Assert.Equal(0, registry.Get(KeyOf("codex"), AddInServerContract.McpClientRegisteredValueName));
+        Assert.Equal(1, registry.Get(KeyOf("codex"), AddInServerContract.McpClientRemovalOwedValueName));
+    }
+
+    /// <summary>A click stores the switch whole or leaves it as it was, whichever of its writes Windows refuses.</summary>
+    [Theory]
+    [InlineData("codex", AddInServerContract.McpClientRegisteredValueName)]
+    [InlineData("codex", AddInServerContract.McpClientRemovalOwedValueName)]
+    [InlineData("claude-code", AddInServerContract.McpClientRegisteredValueName)]
+    [InlineData("claude-code", AddInServerContract.McpClientRemovalOwedValueName)]
+    [InlineData("claude-code", AddInServerContract.McpGlobalRegistrationValueName)]
+    public void AClickThatIsNotStoredLeavesTheSwitchAsItWas(string client, string refused)
+    {
+        foreach (bool on in new[] { true, false })
+        {
+            var registry = new FakeRegistry();
+            if (client == McpClients.ClaudeCode)
+                registry.Set(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName, on ? 1 : 0);
+            Assert.True(McpClientSettingsStore.WriteWanted(client, on, registry));
+            Assert.Equal(on, McpClientSettingsStore.ReadToActOn(registry).Wants(client));
+
+            registry.BrokenValueNames.Add(refused);
+            bool stored = McpClientSettingsStore.WriteWanted(client, !on, registry);
+
+            Assert.Equal(stored ? !on : on, McpClientSettingsStore.ReadToActOn(registry).Wants(client));
+            registry.BrokenValueNames.Clear();
+            Assert.True(McpClientSettingsStore.WriteWanted(client, !on, registry));
+            Assert.Equal(!on, McpClientSettingsStore.ReadToActOn(registry).Wants(client));
+            Assert.Equal(on, McpClientSettingsStore.ReadToActOn(registry).OwesRemoval(client));
+        }
+    }
+
+    private static string KeyOf(string client) => AddInServerContract.McpClientsKeyPath + "\\" + client;
+
+    /// <summary>
     /// One switch for every app. While nobody has used it, it shows as on, and RegisterAI approves where an entry says
     /// nothing and keeps a line that somebody wrote. Only a person's 0 turns it off.
     /// </summary>

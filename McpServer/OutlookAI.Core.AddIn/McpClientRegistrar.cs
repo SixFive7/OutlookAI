@@ -129,7 +129,7 @@ namespace OutlookAI.Core.AddIn
             return document.Results.Select(result =>
             {
                 bool wanted = settings.Wants(result.Harness);
-                McpClientPassReport? last = records.FirstOrDefault(r => r.Client == result.Harness && !r.IsWhatWasAskedFor);
+                McpClientPassReport? last = records.FirstOrDefault(r => string.Equals(r.Client, result.Harness, StringComparison.OrdinalIgnoreCase) && !r.IsWhatWasAskedFor);
                 bool still = last != null && !AsAsked(result, last, settings);
                 return new McpClientLine(result.Harness, result.Name, result.Path != null, wanted,
                     still ? last!.Detail : Describe(result, wanted), still || IsProblem(result, wanted));
@@ -164,7 +164,7 @@ namespace OutlookAI.Core.AddIn
             if (now.Error != null)
                 return false;
             if (!settings.Wants(now.Harness))
-                return !now.After.MayBeOurs && !settings.RemovalOwed.Contains(now.Harness, StringComparer.Ordinal);
+                return !now.After.MayBeOurs && !settings.OwesRemoval(now.Harness);
             if (now.After.State != "ours")
                 return false;
             return last.Outcome != McpClientOutcome.SettingsNotSet || now.After.ToolApproval == null

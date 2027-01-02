@@ -38,8 +38,16 @@ public sealed class McpClientReconcilerTests
         /// <summary>What <see cref="McpClientSettingsStore.WriteWanted"/> stores for a person's click.</summary>
         public Switches Switch(string client, bool on)
         {
-            _ = on ? Off.Remove(client) : Off.Add(client);
-            _ = on ? Owed.Remove(client) : Owed.Add(client);
+            if (on)
+            {
+                Off.Remove(client);
+            }
+            else
+            {
+                Off.Add(client);
+                Owed.Add(client);
+            }
+
             return this;
         }
 
@@ -429,6 +437,31 @@ public sealed class McpClientReconcilerTests
         Reconcile(McpClientPass.Settings, install, tool, switches.Switch(client, true));
         Assert.Empty(Options(Assert.Single(tool.Calls)));
         Assert.Equal(install.Server, app.Command);
+    }
+
+    /// <summary>
+    /// The key of a switch can stand in the registry in another case than RegisterAI's id, and RegisterAI takes only its own: the app
+    /// is left out and taken out by that one.
+    /// </summary>
+    [Fact]
+    public void AnAppThatIsOffInAnotherCaseIsNamedAsRegisterAiNamesIt()
+    {
+        using var install = new Install();
+        var tool = new SimulatedRegisterAi();
+        tool.Codex.Command = install.Server;
+        var switches = new Switches();
+        switches.Off.Add("Codex");
+        var store = new MemoryStore();
+
+        McpClientReconcileResult result = Reconcile(McpClientPass.Launch, install, tool, switches, store);
+
+        Assert.Equal(new[] { "--except-harness", "codex" }, Options(tool.Calls[1]));
+        Assert.Equal(new[] { "--harness", "codex" }, Options(tool.Calls[2]));
+        Assert.Null(tool.Codex.Command);
+        Assert.Null(result.Problem);
+        McpClientLine line = McpClientRegistrar.Lines(store.Saved!.Document, result.Reports, switches.Read()).Single(l => l.Client == "codex");
+        Assert.False(line.Wanted);
+        Assert.False(line.Problem);
     }
 
     /// <summary>

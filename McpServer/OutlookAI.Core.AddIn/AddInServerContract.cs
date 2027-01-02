@@ -165,7 +165,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// DWORD on a client's subkey: 1 while OutlookAI still has to take its entry out of an app that is off,
         /// whatever RegisterAI reads there. Set when a person switches the app off, and kept while the removal failed
-        /// or left the approval behind (RegisterAI's exit codes 1 and 6), because the entry itself can be gone then.
+        /// or left the approval behind (RegisterAI's exit codes 1 and 6), because the entry itself can be gone then. It counts
+        /// only while the app is off, and can stand there still after that.
         /// </summary>
         public const string McpClientRemovalOwedValueName = "RemovalOwed";
 

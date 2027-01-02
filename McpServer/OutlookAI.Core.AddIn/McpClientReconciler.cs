@@ -282,7 +282,7 @@ namespace OutlookAI.Core.AddIn
                 return;
             }
 
-            // A switch can be of an app that this RegisterAI does not know, and only one it knows may be named.
+            // A switch can be of an app that this RegisterAI does not know, and only one it knows may be named, as it writes it.
             var off = new List<string>();
             if (settings.SwitchedOff.Count > 0)
             {
@@ -292,7 +292,7 @@ namespace OutlookAI.Core.AddIn
                     return;
                 }
 
-                off.AddRange(settings.SwitchedOff.Where(id => known!.Contains(id, StringComparer.Ordinal)));
+                off.AddRange(known!.Where(id => !settings.Wants(id)));
             }
 
             bool registering = CanRegister(run, installDir, runtimeMissing);
@@ -358,7 +358,7 @@ namespace OutlookAI.Core.AddIn
             foreach (string client in off)
             {
                 RegisterAiResult? found = answer?.For(client);
-                if (settings.RemovalOwed.Contains(client, StringComparer.Ordinal) || (found != null && found.After.MayBeOurs))
+                if (settings.OwesRemoval(client) || (found != null && found.After.MayBeOurs))
                     takeOut.Add(client);
                 else if (found != null)
                     run.Reports.Add(McpClientRegistrar.KeptOutReport(run.Pass, found, run.UtcNow()));
@@ -376,7 +376,7 @@ namespace OutlookAI.Core.AddIn
                 if (report != null)
                     run.Reports.Add(report);
                 bool owed = report == null || !report.IsWhatWasAskedFor;
-                if (owed != settings.RemovalOwed.Contains(client, StringComparer.Ordinal))
+                if (owed != settings.OwesRemoval(client))
                     store.WriteRemovalOwed(client, owed);
             }
         }
