@@ -20,12 +20,41 @@ namespace OutlookAI.Core.Com
     /// The HTML is in it because Outlook makes <c>MailItem.Body</c> from it and leaves things out: a link that leads somewhere
     /// else under the same words gives the same text. A null digest counts as empty.
     /// </para>
+    /// <para>
+    /// A preview says two things that are not of the draft itself: that it lies in Deleted Items, and that a window of Outlook did
+    /// not say which mail it shows. A yes counts for those too (<see cref="AsShown"/>).
+    /// </para>
     /// </summary>
     public static class SendContentHash
     {
+        private static readonly bool[] Yes = { true };
+
+        private static readonly bool[] NoOrYes = { false, true };
+
         /// <summary>
-        /// The hash of a draft as it was read, in lower-case hex. The preview, the check of a code and the send itself all
-        /// take it from here.
+        /// The hash of what a preview shows: the draft (<see cref="Of"/>), that it lies in Deleted Items, and
+        /// <paramref name="windowsNotRead"/>.
+        /// </summary>
+        public static string AsShown(ComSendableDraftState draft, string? sentOnBehalfOf, bool windowsNotRead) =>
+            Covering(draft, sentOnBehalfOf, windowsNotRead)[0];
+
+        /// <summary>
+        /// The hashes of every preview after which a yes lets this draft go as it is now: first that of <see cref="AsShown"/>, and
+        /// then those with a warning that is over. Who said yes in spite of a warning said yes to the mail without it too, and is not
+        /// asked again when the draft was taken out of Deleted Items or the window closed.
+        /// </summary>
+        public static IReadOnlyList<string> Covering(ComSendableDraftState draft, string? sentOnBehalfOf, bool windowsNotRead)
+        {
+            string content = Of(draft, sentOnBehalfOf);
+            return (from thrownAway in draft.InDeletedItems ? Yes : NoOrYes
+                    from notRead in windowsNotRead ? Yes : NoOrYes
+                    select !thrownAway && !notRead
+                        ? content
+                        : Hex.Sha256Lower(Encoding.UTF8.GetBytes(content + "\nthrownAway=" + thrownAway + "\nwindowsNotRead=" + notRead))).ToList();
+        }
+
+        /// <summary>
+        /// The hash of a draft as it was read, in lower-case hex, without the warnings of <see cref="AsShown"/>.
         /// </summary>
         /// <param name="draft">The draft.</param>
         /// <param name="sentOnBehalfOf">The name the call asks to send on behalf of; null for the one the draft itself has.</param>

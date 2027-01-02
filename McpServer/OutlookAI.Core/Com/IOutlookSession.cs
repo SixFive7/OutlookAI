@@ -270,7 +270,8 @@ namespace OutlookAI.Core.Com
         ComSendableDraftState? TryGetSendableDraftState(string entryIdHex, string? storeId, out string? error);
 
         /// <summary>
-        /// Sends a draft, but only when the hash of its content is still <paramref name="expectedContentHash"/>.
+        /// Sends a draft, but only when it is still what <paramref name="expectedContentHash"/> was given for
+        /// (<see cref="SendContentHash.Covering"/>).
         /// </summary>
         ComSendResult? TrySendDraft(
             string entryIdHex,

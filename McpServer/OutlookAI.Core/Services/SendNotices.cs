@@ -141,7 +141,7 @@ namespace OutlookAI.Core.Services
             + draft.ResolvedAccountSmtp + ". For the other one, the user presses Send in Outlook, or the mail is made anew with new_draft in "
             + "that account";
 
-        private static string WindowsNotRead(string why) =>
+        internal static string WindowsNotRead(string why) =>
             "A window of Outlook did not say which mail it shows (" + why + "), so the user can have this draft open there with changes that are "
             + "not saved.";
 

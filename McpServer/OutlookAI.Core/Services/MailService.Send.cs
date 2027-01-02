@@ -49,7 +49,8 @@ namespace OutlookAI.Core.Services
         /// Without <paramref name="confirmToken"/> and <paramref name="userDirection"/> nothing is sent. The answer
         /// shows what goes out: the account, the recipients, the subject, the text, the attachments and how it is
         /// delivered (<see cref="SendNotices"/>), with the code that sends it (<see cref="SendApproval"/>). The code fits
-        /// for as long as the draft is unchanged.
+        /// for as long as the draft is unchanged and the preview would warn of nothing more
+        /// (<see cref="SendContentHash.Covering"/>).
         /// </para>
         /// <para>
         /// With <paramref name="userDirection"/>, the user's own words to send without asking, one call sends, and the
@@ -186,12 +187,12 @@ namespace OutlookAI.Core.Services
                 throw RefuseUnreadDraft(unread, state, sendStarted: false);
             }
 
-            string contentHash = SendContentHash.Of(state, sentOnBehalfOf);
+            string shown = SendContentHash.AsShown(state, sentOnBehalfOf, windowsNotRead != null);
             string? onBehalfOf = sentOnBehalfOf ?? state.Delivery.OnBehalfOf;
             string? thrownAway = state.InDeletedItems ? DescribeDraftInDeletedItems(state) : null;
             if (code == null && direction == null)
             {
-                return PreviewSend(state, contentHash, hitId, onBehalfOf, thrownAway, heldUnsaved, windowsNotRead);
+                return PreviewSend(state, shown, hitId, onBehalfOf, thrownAway, heldUnsaved, windowsNotRead);
             }
 
             // A code that does not fit refuses the call only when it comes alone. With the user's words beside it, they
@@ -199,23 +200,31 @@ namespace OutlookAI.Core.Services
             string? codeSetAside = null;
             if (code != null)
             {
-                SendCodeFit fit = SendApproval.Check(code, state.EntryId, contentHash);
-                if (fit != SendCodeFit.Fits)
+                // The hash the code was given for, when that preview covers the draft as it is now.
+                string? FitsOneOf(bool notRead) => SendContentHash.Covering(state, sentOnBehalfOf, notRead)
+                    .FirstOrDefault(hash => SendApproval.Check(code, state.EntryId, hash) == SendCodeFit.Fits);
+                if (FitsOneOf(windowsNotRead != null) is string seen)
                 {
-                    string reason = fit == SendCodeFit.DraftChanged ? "draft_changed" : "wrong_confirm_token";
+                    shown = seen;
+                }
+                else
+                {
+                    bool onlyTheWindows = windowsNotRead != null && FitsOneOf(false) != null;
+                    bool ofThisDraft = SendApproval.Check(code, state.EntryId, shown) == SendCodeFit.DraftChanged;
+                    codeSetAside = onlyTheWindows ? WindowsNotReadReason : ofThisDraft ? "draft_changed" : "wrong_confirm_token";
                     if (direction == null)
                     {
-                        throw RefuseSend(
-                            reason, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
-                            fit == SendCodeFit.DraftChanged ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
+                        throw onlyTheWindows
+                            ? RefuseWindowsNotRead(windowsNotRead!, state, sendStarted: false)
+                            : RefuseSend(
+                                codeSetAside, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                                ofThisDraft ? DraftChangedSinceCodeMessage : WrongConfirmCodeMessage);
                     }
-
-                    codeSetAside = reason;
                 }
             }
 
             bool codeApproved = code != null && codeSetAside == null;
-            string heldBackAs = HeldBackAs(state, contentHash);
+            string heldBackAs = HeldBackAs(state, SendContentHash.Of(state, sentOnBehalfOf));
             using HeldBackOnce.Attempt attempt = _heldBack.Begin(heldBackCode);
             IReadOnlyList<(string Name, string Why)> first = codeApproved
                 ? Array.Empty<(string, string)>()
@@ -252,7 +261,7 @@ namespace OutlookAI.Core.Services
             ComSendResult? sent;
             try
             {
-                sent = _gateway.Run(s => s.TrySendDraft(state.EntryId, state.StoreId, contentHash, sentOnBehalfOf, out sendError));
+                sent = _gateway.Run(s => s.TrySendDraft(state.EntryId, state.StoreId, shown, sentOnBehalfOf, out sendError));
             }
             catch (Exception ex) when (IsSendRoundTripFailure(ex))
             {
@@ -370,7 +379,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// What <see cref="HeldBackOnce"/> knows a send by: the draft and its content. The user's words are not part of
-        /// it, so the same code also goes with new words.
+        /// it, so the same code also goes with new words. Nor is what it is held back for, which
+        /// <see cref="HeldBackOnce"/> keeps itself: a reason that is over holds nothing back again.
         /// </summary>
         private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
 
@@ -381,14 +391,14 @@ namespace OutlookAI.Core.Services
 
         private SendOutcome PreviewSend(
             ComSendableDraftState state,
-            string contentHash,
+            string shown,
             string? hitId,
             string? onBehalfOf,
             string? thrownAway,
             bool heldUnsaved,
             string? windowsNotRead)
         {
-            string code = SendApproval.CodeFor(state.EntryId, contentHash);
+            string code = SendApproval.CodeFor(state.EntryId, shown);
             try
             {
                 Audit.AuditLog.Append(
@@ -558,8 +568,8 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The refusal for what <c>TrySaveOpenDraft</c> and the send itself say of the window of the draft; null when nothing
-        /// stops it. Windows that did not read stop nothing: the preview says it, and a send on the user's words is held back
-        /// once for it.
+        /// stops it. Windows that did not read are not refused here: the preview says it, and a send on the user's words is held
+        /// back once for it (<see cref="RefuseWindowsNotRead"/>).
         /// </summary>
         private static SendRefusedException? RefuseItsWindow(string? error, ComSendableDraftState state, bool sendStarted)
         {
@@ -579,6 +589,22 @@ namespace OutlookAI.Core.Services
                     + reason + "). What would go out is not what they see, so nothing was sent. Ask them to save the draft with "
                     + "Ctrl+S, or to close its window, and then call send again.",
                     sendStarted);
+        }
+
+        /// <summary>The refusal's code when a window of Outlook did not say which mail it shows, and nobody was told that.</summary>
+        private const string WindowsNotReadReason = "windows_not_read";
+
+        /// <summary>
+        /// The refusal of a send whose preview said nothing of a window that gives no answer now: what the user typed there would
+        /// not go out. Most often it answers the next time.
+        /// </summary>
+        private static SendRefusedException RefuseWindowsNotRead(string why, ComSendableDraftState state, bool sendStarted)
+        {
+            return RefuseSend(
+                WindowsNotReadReason, state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                SendNotices.WindowsNotRead(why) + " Nothing was sent. Send the same call again. When this comes back, call send without "
+                + "confirm_token: that preview says it, and its confirm_token sends the mail all the same.",
+                sendStarted);
         }
 
         /// <summary>
@@ -610,7 +636,7 @@ namespace OutlookAI.Core.Services
         /// The line before Outlook is asked to send; without it nothing is sent. It says how the send was approved, by
         /// the code, the user's words or both, and holds the words. A repeated call reads it when the answer to this
         /// one was lost. <paramref name="codeSetAside"/> is why a code beside the words did not fit
-        /// (<c>draft_changed</c> or <c>wrong_confirm_token</c>), written as <c>confirmTokenIgnored</c>; null when there
+        /// (<c>draft_changed</c>, <c>windows_not_read</c> or <c>wrong_confirm_token</c>), written as <c>confirmTokenIgnored</c>; null when there
         /// was none or it fitted.
         /// </summary>
         private static void AuditSendStarted(
@@ -671,6 +697,11 @@ namespace OutlookAI.Core.Services
             if (RefuseItsWindow(sendError, state, sendStarted: true) is SendRefusedException itsWindow)
             {
                 return itsWindow;
+            }
+
+            if (ComErrorTokens.TryRead(sendError, ComErrorTokens.WindowsNotRead, out string notRead))
+            {
+                return RefuseWindowsNotRead(notRead, state, sendStarted: true);
             }
 
             if (sendError == "ContentChangedSinceToken")

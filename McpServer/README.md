@@ -682,6 +682,11 @@ attachments by name and size, and the HTML, because a link can be pointed elsewh
 (`SendContentHash`). It also covers how the mail goes: the account, the name in From, where the answers go, its
 delivery time, the two receipts and the importance (`ComDraftDelivery`).
 
+The code also covers two things the preview warns of that are not in the draft: that it lies in Deleted Items, and that a
+window of Outlook did not say which mail it shows. A code from before such a warning does not fit any more, so the user
+hears of it before the mail goes. A code from a preview that had the warning fits with it and without it. Both are looked
+at again in the call that sends.
+
 **What a person easily passes over gets a sentence in the preview, and only when the mail has it** (`SendNotices`): that
 it takes files along, goes out on behalf of somebody, waits for a delivery time or asks for a receipt. The preview only
 says it: the agent decides with the user.

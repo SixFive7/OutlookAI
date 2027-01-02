@@ -395,8 +395,8 @@ namespace OutlookAI.Core.Services
         public string? UserDirection { get; set; }
 
         /// <summary>
-        /// Why a confirm_token beside the user's words did not count, "draft_changed" or "wrong_confirm_token", when
-        /// the words sent the mail.
+        /// Why a confirm_token beside the user's words did not count, "draft_changed", "windows_not_read" or
+        /// "wrong_confirm_token", when the words sent the mail.
         /// </summary>
         public string? ConfirmTokenIgnored { get; set; }
 

@@ -329,9 +329,11 @@ namespace OutlookAI.Core.Com
         /// Why an approved send may not go ahead, from the draft as it reads just before <c>Send()</c>, or null. A
         /// draft that did not read whole is stopped before the hashes are compared: two reads that miss the same
         /// recipient give the same hash, and the mail would still go to that recipient. The hash covers the attachments
-        /// and the HTML too.
+        /// and the HTML too, and what the preview warned of (<see cref="SendContentHash.Covering"/>).
         /// </summary>
-        internal static string? WhatStopsTheSend(ComSendableDraftState now, string expectedContentHash, string? sentOnBehalfOfName)
+        /// <param name="ofItsWindow">What <see cref="SaveItsWindow"/> said, when a window did not say which mail it shows.</param>
+        internal static string? WhatStopsTheSend(
+            ComSendableDraftState now, string expectedContentHash, string? sentOnBehalfOfName, string? ofItsWindow = null)
         {
             string? unread = now.UnreadPart();
             if (unread != null)
@@ -339,8 +341,9 @@ namespace OutlookAI.Core.Com
                 return DraftNotReadWholePrefix + unread;
             }
 
-            return string.Equals(SendContentHash.Of(now, sentOnBehalfOfName), expectedContentHash, StringComparison.Ordinal)
-                ? null
+            bool Covers(bool windowsNotRead) => SendContentHash.Covering(now, sentOnBehalfOfName, windowsNotRead).Contains(expectedContentHash, StringComparer.Ordinal);
+            return Covers(ofItsWindow != null) ? null
+                : ofItsWindow != null && Covers(false) ? ofItsWindow
                 : "ContentChangedSinceToken";
         }
 
@@ -429,15 +432,14 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    // Read again just before the send. That a window gave no answer stops nothing here: the service says
-                    // it before it lets a send come this far.
-                    ComSendableDraftState now = ReadToSend(item!, isSent: false, inDeletedItems: false, out account);
+                    // Read again just before the send. That a window gave no answer stops only a send of which nobody was told so.
+                    ComSendableDraftState now = ReadToSend(item!, isSent: false, IsInDeletedItems(item!, _namespace!), out account);
                     string? accountSmtp = now.ResolvedAccountSmtp;
                     capturedError = account == null || string.IsNullOrWhiteSpace(accountSmtp)
                         ? now.AccountNotOpened == null
                             ? NoSendingAccountForStore
                             : ComErrorTokens.With(NoSendingAccountForStore, now.AccountNotOpened)
-                        : WhatStopsTheSend(now, expectedContentHash, sentOnBehalfOfName);
+                        : WhatStopsTheSend(now, expectedContentHash, sentOnBehalfOfName, ofItsWindow);
                     if (capturedError != null)
                     {
                         return null;
