@@ -150,10 +150,9 @@ public sealed class ComposeOnReopenedDraftTests
     public void WordIsLoadedUnseen_BeforeTheDraftIsRead_ByBothWaysToADraft()
     {
         string reopened = CodeOnly(MemberBody("ComposeReopened"));
-        int load = reopened.IndexOf("LoadWordUnseen(ref mail, entryId!, reopenStoreId);", StringComparison.Ordinal);
-        Assert.True(load > reopened.IndexOf("mail = reopened;", StringComparison.Ordinal) && load < reopened.IndexOf("ReviseHeldDocument(", StringComparison.Ordinal));
+        TextOrder.Holds(reopened, "mail = reopened;", "LoadWordUnseen(ref mail, entryId!, reopenStoreId);", "ReviseHeldDocument(");
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
-        load = update.IndexOf("LoadWordUnseen(ref item, entryIdHex, storeId);", StringComparison.Ordinal);
+        int load = update.IndexOf("LoadWordUnseen(ref item, entryIdHex, storeId);", StringComparison.Ordinal);
         int window = update.IndexOf("MailInItsWindow(", StringComparison.Ordinal);
         Assert.True(window >= 0 && load > window && load < update.IndexOf("DraftBefore.Read(item!)", StringComparison.Ordinal));
         Assert.Contains("if (openWindow == IntPtr.Zero && (body != null || signatureOverride != null))", update[window..load], StringComparison.Ordinal);
@@ -412,8 +411,10 @@ public sealed class ComposeOnReopenedDraftTests
     {
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
         int fresh = body.IndexOf("if (error == null && asked.JustDerived)", StringComparison.Ordinal);
-        Assert.True(fresh > body.IndexOf("ComposeSurface.ObtainWordEditor(", StringComparison.Ordinal), "a draft is marked once its editor is there");
-        Assert.True(body.IndexOf("UnmarkedQuote.MarkWhatIsThere(document!)", StringComparison.Ordinal) > fresh);
+
+        // A draft is marked once its editor is there.
+        TextOrder.Holds(
+            body, "ComposeSurface.ObtainWordEditor(", "if (error == null && asked.JustDerived)", "UnmarkedQuote.MarkWhatIsThere(document!)");
         int saved = body.IndexOf("else if (error == null)", fresh, StringComparison.Ordinal);
         int mark = body.IndexOf("UnmarkedDraft.Mark(document!, draftObject);", StringComparison.Ordinal);
         Assert.True(saved > fresh && mark > saved, "a saved draft is marked as the pane marks one (UnmarkedDraftTests)");

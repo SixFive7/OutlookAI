@@ -121,7 +121,7 @@ public sealed class InstallerKeepsThePreviousVersionTests
         after = after[after.IndexOf("ssPostInstall", StringComparison.Ordinal)..];
 
         foreach (string slow in new[] { "InstallVstoRuntime;", "SetUpServerRuntime;", "ReconcileClients;" })
-            Assert.InRange(after.IndexOf(slow, StringComparison.Ordinal), after.IndexOf("DropPreviousVersion;", StringComparison.Ordinal), after.Length);
+            TextOrder.Holds(after, "DropPreviousVersion;", slow);
     }
 
     [Fact]

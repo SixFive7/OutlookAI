@@ -117,7 +117,7 @@ public sealed class DraftTitleTests
     {
         DraftPrompt words = new DraftPrompt(_ => "");
         string edit = words.Edit("Fix it", null, DraftRound.First(Version(Read("", "Lunch")), startsOver: false), first: true);
-        Assert.True(edit.IndexOf("## Title", StringComparison.Ordinal) < edit.IndexOf("## Current Draft", StringComparison.Ordinal));
+        TextOrder.Holds(edit, "## Title", "## Current Draft");
         Assert.Contains("Write the updated draft text only. The line for the title goes in front of it", edit, StringComparison.Ordinal);
 
         // Said again in a later message too: whose it is can have changed, and the rule with it.

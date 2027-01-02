@@ -113,11 +113,12 @@ public sealed class InstallerKeepsSettingsTests
     {
         string back = InstallerScript.Routine(InstallerScript.Text(), "procedure", "PutSettingsBack");
 
-        int copy = back.IndexOf("'copy \"HKCU\\' + SettingsKey + '\" \"HKCU\\' + KeptSettingsKey + '\" /s /f'", StringComparison.Ordinal);
-        int refused = back.IndexOf("if ResultCode <> 0 then", StringComparison.Ordinal);
-        int delete = back.IndexOf("RegDeleteKeyIncludingSubkeys(HKCU, SettingsKey)", StringComparison.Ordinal);
-        int rename = back.IndexOf("RenameSettingsKey(KeptSettingsKey, SettingsName);", StringComparison.Ordinal);
-        Assert.True(copy > 0 && refused > copy && delete > refused && rename > delete, "copy, stop when that failed, delete, rename: in that order");
+        TextOrder.Holds(
+            back,
+            "'copy \"HKCU\\' + SettingsKey + '\" \"HKCU\\' + KeptSettingsKey + '\" /s /f'",
+            "if ResultCode <> 0 then",
+            "RegDeleteKeyIncludingSubkeys(HKCU, SettingsKey)",
+            "RenameSettingsKey(KeptSettingsKey, SettingsName);");
         Assert.DoesNotContain("RegDeleteKeyIncludingSubkeys(HKCU, KeptSettingsKey)", InstallerScript.Text(), StringComparison.Ordinal);
     }
 

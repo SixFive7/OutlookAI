@@ -43,9 +43,6 @@ public sealed class HtmlBodyComposerTests
             "<html><head><style>p{}</style></head>"
             + "<body lang=EN-US link=blue style='word-wrap:break-word'><div>agent</div><p>signature</p><p>quote</p></body></html>",
             result);
-
-        // The new text stands above what was there.
-        Assert.True(result.IndexOf("agent", StringComparison.Ordinal) < result.IndexOf("signature", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -59,7 +59,7 @@ public sealed class ClaudeServiceProcessTests
 
         // Files are read ahead only for a request that gets files.
         Assert.Equal(1, Occurrences(pane, ".ReadFilesAhead("));
-        Assert.True(pane.IndexOf("if (first == null)", StringComparison.Ordinal) < pane.IndexOf(".ReadFilesAhead(", StringComparison.Ordinal));
+        Assert.Matches(@"\n( +)if \(first == null\)\n\1\{(?:\n\1 [^\n]*|\n)*\.ReadFilesAhead\(", pane);
     }
 
     /// <summary>
@@ -87,9 +87,7 @@ public sealed class ClaudeServiceProcessTests
         const string paneType = "TaskPane/AITaskPane";
         string[] pane = SourceText.Lines(SourceText.OfType("TaskPane/AITaskPane"));
         string click = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async void btnDraft_Click(", "        ", paneType));
-        int asks = click.IndexOf("if (!MayReplaceDraft())", StringComparison.Ordinal);
-        int clears = click.IndexOf("EndSession();", StringComparison.Ordinal);
-        Assert.True(asks >= 0 && asks < clears && clears < click.IndexOf("startsOver: true);", StringComparison.Ordinal), click);
+        TextOrder.Holds(click, "if (!MayReplaceDraft())", "EndSession();", "startsOver: true);");
         Assert.Equal(1, Occurrences(string.Join("\n", pane), "startsOver: true"));
 
         // A draft that Word does not give for a moment is not an empty one: nothing may be cleared then.
@@ -121,8 +119,7 @@ public sealed class ClaudeServiceProcessTests
         Assert.Equal(1, Occurrences(pane, "read: read,"));
 
         // Whether an answer can go in is asked before Claude is, and a new draft is written as one.
-        Assert.True(pane.IndexOf("ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver)", StringComparison.Ordinal)
-            < pane.IndexOf("DraftRound.RunAsync(", StringComparison.Ordinal));
+        TextOrder.Holds(pane, "ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver)", "DraftRound.RunAsync(");
         Assert.Matches(@"round\.StartsOver\s*\? DraftAnswer\.ReadNew\(answer, sent: round\.Draft\.Text, request\)", pane);
     }
 

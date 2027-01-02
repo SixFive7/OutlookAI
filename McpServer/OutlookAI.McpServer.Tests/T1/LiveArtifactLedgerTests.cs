@@ -323,8 +323,7 @@ public sealed class LiveArtifactLedgerTests
         string mailer = classes.Single(c => c.Class == nameof(LiveOutlookTestMailer)).Source;
         Assert.Equal(2, classes.Sum(c => Regex.Matches(SourceText.CodeOnly(c.Source), @"\bDeleteTaggedContacts\(").Count));
         string caller = SourceText.CodeOnly(MailerBody(SourceText.Lines(mailer), "DeleteTaggedArtifacts"));
-        int asked = caller.IndexOf("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Contact,", StringComparison.Ordinal);
-        Assert.True(asked >= 0 && asked < caller.IndexOf("DeleteTaggedContacts(", StringComparison.Ordinal), "the sweep of contacts deletes before it asks the write guard");
+        TextOrder.Holds(caller, "LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Contact,", "DeleteTaggedContacts(");
 
         int without = ChangesWithoutTheGuard(classes, new Regex("(?!)")).Count;
         Assert.True(without >= 40, "with no guard anywhere the rule finds only " + without + " members that change mail");
@@ -395,14 +394,10 @@ public sealed class LiveArtifactLedgerTests
     {
         string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer"));
         string sweep = SourceText.CodeOnly(MailerBody(lines, "SweepLedgerEntries"));
-        Assert.Contains("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));", sweep, StringComparison.Ordinal);
         Assert.Contains("LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(SweepLedgerEntries));", sweep, StringComparison.Ordinal);
 
         // A move is asked of the guard only where the allowlist grants one.
-        Assert.True(
-            sweep.IndexOf("if (mayMove)", StringComparison.Ordinal) >= 0
-                && sweep.IndexOf("if (mayMove)", StringComparison.Ordinal) < sweep.IndexOf("StoreWriteKind.Move, nameof(SweepLedgerEntries)", StringComparison.Ordinal),
-            "the ledger purge asks the guard for a move in a store the allowlist grants none");
+        TextOrder.Holds(sweep, "if (mayMove)", "LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Move, nameof(SweepLedgerEntries));");
 
         // Which items that covers is decided by what each one is, for a contact may be moved where a mail may not.
         Assert.Contains(
@@ -411,21 +406,16 @@ public sealed class LiveArtifactLedgerTests
             StringComparison.Ordinal);
 
         // A store with nothing recorded is left before the guard is asked for a write the sweep will not make.
-        int empty = sweep.IndexOf("if (entries.Count == 0)", StringComparison.Ordinal);
-        Assert.True(
-            empty >= 0 && empty < sweep.IndexOf("LiveStoreWriteGuard.Assert(", StringComparison.Ordinal)
-                && sweep.IndexOf("return new LedgerSweepTally(storeDisplayName, mayDelete, stage);", StringComparison.Ordinal) < sweep.IndexOf("LiveStoreWriteGuard.Assert(", StringComparison.Ordinal),
-            "the ledger purge asks the guard for a move and a delete in a store where nothing was recorded");
+        TextOrder.Holds(
+            sweep, "if (entries.Count == 0)", "return new LedgerSweepTally(storeDisplayName, mayDelete, stage);", "LiveStoreWriteGuard.Assert(");
 
         string purge = SourceText.CodeOnly(SourceText.MemberBody(lines, "private static void PurgeLedgerItem(", "    ", "LiveOutlookTestMailer"));
         int deletes = Regex.Matches(purge, @"\.Delete\(\);").Count;
         int judged = Regex.Matches(purge, @"LedgerPurgePlan\.CarriesTagAndARecordedMarker\(").Count;
         Assert.Equal(2, deletes);
         Assert.Equal(deletes, judged);
-        Assert.True(
-            purge.IndexOf("CarriesTagAndARecordedMarker(subject", StringComparison.Ordinal) < purge.IndexOf("item.Delete();", StringComparison.Ordinal)
-            && purge.IndexOf("CarriesTagAndARecordedMarker(movedSubject", StringComparison.Ordinal) < purge.IndexOf("again.Delete();", StringComparison.Ordinal),
-            "the ledger purge deletes an item before it judged the copy it deletes");
+        TextOrder.Holds(purge, "CarriesTagAndARecordedMarker(subject", "item.Delete();");
+        TextOrder.Holds(purge, "CarriesTagAndARecordedMarker(movedSubject", "again.Delete();");
     }
 
     [Fact]
@@ -433,33 +423,24 @@ public sealed class LiveArtifactLedgerTests
     {
         string[] sweep = SourceText.Lines(SourceText.LiveSource("LiveArtifactSweep"));
         string proof = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void ProveNoTaggedArtifactRemains(", "    ", "LiveArtifactSweep"));
-        int[] steps = new[] { "ArtifactSweepPolicy.SweepTestFolders(", "ArtifactSweepPolicy.Run(", "SweepLedger(settings, stage, output)", "SweepThroughMapi(" }
-            .Select(step => proof.IndexOf(step, StringComparison.Ordinal)).ToArray();
-        Assert.True(
-            steps[0] >= 0 && steps.SequenceEqual(steps.Order()),
-            "the proof does not sweep the test folders, whose items land in Deleted Items, then the items, the ledger and the server's copy, in that order");
+
+        // The items of the test folders land in Deleted Items, which is swept after them.
+        TextOrder.Holds(
+            proof, "ArtifactSweepPolicy.SweepTestFolders(", "ArtifactSweepPolicy.Run(", "SweepLedger(settings, stage, output)", "SweepThroughMapi(");
 
         string end = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep"));
         Assert.Contains("LiveOutlookCrashWatch.TakeUnexpectedEnds()", end, StringComparison.Ordinal);
-        Assert.True(
-            end.IndexOf("LedgerSweepTally.AfterAnUnexpectedEnd", StringComparison.Ordinal) < end.IndexOf("Restart(settings, collectionName, output)", StringComparison.Ordinal)
-            && end.IndexOf("Restart(settings, collectionName, output)", StringComparison.Ordinal) < end.IndexOf("LedgerSweepTally.AfterRestart", StringComparison.Ordinal),
-            "after an unexpected end the run's items are not swept, Outlook restarted, and the items swept again, in that order");
+        TextOrder.Holds(
+            end, "LedgerSweepTally.AfterAnUnexpectedEnd", "Restart(settings, collectionName, output)", "LedgerSweepTally.AfterRestart");
 
         string[] tripwire = SourceText.Lines(SourceText.LiveSource("LiveStoreCountTripwire"));
         string finished = SourceText.CodeOnly(SourceText.MemberBody(tripwire, "public static void CollectionFinished(", "    ", "LiveStoreCountTripwire"));
-        Assert.True(
-            finished.IndexOf("LiveArtifactSweep.AtCollectionEnd(", StringComparison.Ordinal) >= 0
-            && finished.IndexOf("LiveArtifactSweep.AtCollectionEnd(", StringComparison.Ordinal) < finished.IndexOf("Verify(final:", StringComparison.Ordinal),
-            "the end of a collection does not sweep before the census");
+        TextOrder.Holds(finished, "LiveArtifactSweep.AtCollectionEnd(", "Verify(final:");
         Assert.Contains("sweepRegardless: position != GuardedCollectionPosition.NotLast", finished, StringComparison.Ordinal);
 
         string baseline = SourceText.CodeOnly(SourceText.MemberBody(tripwire, "public static void EnsureBaseline(", "    ", "LiveStoreCountTripwire"));
         Assert.Contains("_settings ??= settings;", baseline, StringComparison.Ordinal);
-        Assert.True(
-            baseline.IndexOf("LiveOutlookCrashWatch.Observe();", StringComparison.Ordinal) >= 0
-            && baseline.IndexOf("LiveOutlookCrashWatch.Observe();", StringComparison.Ordinal) < baseline.IndexOf("if (_baseline != null)", StringComparison.Ordinal),
-            "a fixture does not have the Outlook it starts with watched");
+        TextOrder.Holds(baseline, "LiveOutlookCrashWatch.Observe();", "if (_baseline != null)");
     }
 
     [Fact]
@@ -482,9 +463,7 @@ public sealed class LiveArtifactLedgerTests
         Assert.Contains("Q149Drafts.DeleteCreated(Run)", teardown, StringComparison.Ordinal);
 
         string dispose = SourceText.MemberBody(lines, "public void Dispose(", "    ", "LiveQ149Fixture");
-        Assert.True(
-            dispose.IndexOf("ReleaseService();", StringComparison.Ordinal) < dispose.IndexOf("LiveStoreCountTripwire.CollectionFinished(LiveCollections.ComposeSurface);", StringComparison.Ordinal),
-            "the compose collection hands itself to the sweep before it let go of the product's session");
+        TextOrder.Holds(dispose, "ReleaseService();", "LiveStoreCountTripwire.CollectionFinished(LiveCollections.ComposeSurface);");
     }
 
     /// <summary>The body of the mailer's member <paramref name="name"/>, whose declaration names it with an opening parenthesis.</summary>

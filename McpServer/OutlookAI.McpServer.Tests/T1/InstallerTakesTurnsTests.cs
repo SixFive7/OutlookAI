@@ -173,7 +173,7 @@ public sealed class InstallerTakesTurnsTests
         Assert.True(TimeSpan.FromSeconds(seconds) > McpClientRegistrar.RunWait, "OutlookAI's own programs give it as long");
         // Inno Setup's step before the first change.
         Assert.Contains("WaitForRegisterAi;", InstallerScript.Routine(iss, "function", "PrepareToInstall"), StringComparison.Ordinal);
-        Assert.True(unregister.IndexOf("WaitForRegisterAi;", StringComparison.Ordinal) > unregister.IndexOf("RunClientsPass(", StringComparison.Ordinal));
+        TextOrder.Holds(unregister, "RunClientsPass(", "WaitForRegisterAi;");
     }
 
     /// <summary>

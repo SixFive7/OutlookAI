@@ -278,7 +278,7 @@ public sealed class ComposeMeasurementTests
         string line = attempt.ToLine();
         Assert.StartsWith(Q149Cells.LinePrefix, line, StringComparison.Ordinal);
         Assert.DoesNotContain("\n", line, StringComparison.Ordinal);
-        Assert.True(line.IndexOf("\"alpha\"", StringComparison.Ordinal) < line.IndexOf("\"zeta\"", StringComparison.Ordinal));
+        TextOrder.Holds(line, "\"alpha\"", "\"zeta\"");
         Assert.DoesNotContain("gone", line, StringComparison.Ordinal);
 
         IReadOnlyDictionary<string, JsonElement>? parsed = Q149Attempt.TryParse("[xUnit.net 00:01:02]     " + line);
@@ -419,11 +419,10 @@ public sealed class ComposeMeasurementTests
         string draft = "<html><head></head><body><div class=WordSection1><p class=MsoNormal>OLD1</p><p class=MsoNormal>OLD2</p>"
             + "<p class=MsoNormal><o:p>&nbsp;</o:p></p><p class=MsoNormal><a name=\"_MailAutoSig\">Groet</a></p><p>SIG</p></div></body></html>";
         string? updated = HtmlOnlyDraftComposer.ReplaceDraftRegion(draft, "<p class=MsoNormal>NEW</p>");
-        Assert.NotNull(updated);
-        Assert.DoesNotContain("OLD1", updated!, StringComparison.Ordinal);
-        Assert.DoesNotContain("OLD2", updated, StringComparison.Ordinal);
-        Assert.Contains("<p class=MsoNormal><a name=\"_MailAutoSig\">Groet</a></p><p>SIG</p>", updated, StringComparison.Ordinal);
-        Assert.True(updated.IndexOf("NEW", StringComparison.Ordinal) < updated.IndexOf("_MailAutoSig", StringComparison.Ordinal));
+        Assert.Equal(
+            "<html><head></head><body><div class=WordSection1>\n<p class=MsoNormal>NEW</p><p class=MsoNormal><o:p>&nbsp;</o:p></p>\n"
+            + "<p class=MsoNormal><a name=\"_MailAutoSig\">Groet</a></p><p>SIG</p></div></body></html>",
+            updated);
 
         // With the quote as the only boundary, the header block and the quote survive.
         string reply = "<div class=WordSection1><p>OLD</p><div style='border:none;border-top:solid #E1E1E1 1.0pt'><p>From</p></div><p>QUOTE</p></div>";
