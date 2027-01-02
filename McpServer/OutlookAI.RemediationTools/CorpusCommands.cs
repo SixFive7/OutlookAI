@@ -1177,20 +1177,40 @@ public static class CorpusCommands
     /// </summary>
     private static void SweepOtherStores(CorpusOptions options, string corpusId, TextWriter output, string when)
     {
-        IReadOnlyList<ComCorpusMailbox.ResidueSweep> swept =
-            ComCorpusMailbox.SweepProbeResidueOutsideTarget(options.Store!, corpusId);
-        if (swept.Count == 0)
+        foreach (string line in OtherStoreSweepLines(
+            ComCorpusMailbox.SweepProbeResidueOutsideTarget(options.Store!, corpusId), corpusId, when))
         {
-            output.WriteLine($"Cross-store residue sweep ({when}): no probe item of '{corpusId}' in any other store.");
-            return;
+            output.WriteLine(line);
+        }
+    }
+
+    /// <summary>
+    /// What the sweep of the other stores says: what it found in each, and each place it could not read. "No
+    /// probe item in any other store" is said only when it read them all.
+    /// </summary>
+    public static IReadOnlyList<string> OtherStoreSweepLines(
+        IReadOnlyList<ComCorpusMailbox.ResidueSweep> swept, string corpusId, string when)
+    {
+        ArgumentNullException.ThrowIfNull(swept);
+        string head = $"Cross-store residue sweep ({when}): ";
+        var lines = new List<string>();
+        foreach (ComCorpusMailbox.ResidueSweep store in swept.Where(s => s.Found > 0))
+        {
+            lines.Add(head + $"{store.Found.ToString(CultureInfo.InvariantCulture)} probe "
+                + $"item(s) of '{corpusId}' found in '{store.Store}', which is NOT the target; "
+                + $"{store.Deleted.ToString(CultureInfo.InvariantCulture)} deleted by the two-key rule.");
         }
 
-        foreach (ComCorpusMailbox.ResidueSweep line in swept)
+        string[] unread = swept.SelectMany(s => s.Unread.Select(what => $"'{s.Store}': {what}")).ToArray();
+        if (lines.Count == 0)
         {
-            output.WriteLine($"Cross-store residue sweep ({when}): {line.Found.ToString(CultureInfo.InvariantCulture)} probe "
-                + $"item(s) of '{corpusId}' found in '{line.Store}', which is NOT the target; "
-                + $"{line.Deleted.ToString(CultureInfo.InvariantCulture)} deleted by the two-key rule.");
+            lines.Add(head + (unread.Length == 0
+                ? $"no probe item of '{corpusId}' in any other store."
+                : $"no probe item of '{corpusId}' in what it could read of the other stores."));
         }
+
+        lines.AddRange(unread.Select(what => head + "NOT READ, so a probe item there would not be known - " + what));
+        return lines;
     }
 
     private static CorpusDateWriteMethod ReportProbes(IReadOnlyList<CorpusDateProbe> probes, TextWriter output)
@@ -1246,7 +1266,12 @@ public static class CorpusCommands
         return manifest;
     }
 
-    private static StreamWriter OpenManifest(string path, bool writeHeader, CorpusManifestHeader header)
+    /// <summary>
+    /// Opens the manifest for the records of a build: a new one with its header, or an existing one to go on
+    /// with. A build that was cut off can leave half a line at its end, and the next record written behind it
+    /// would be as unreadable as that half; so the line is ended first.
+    /// </summary>
+    public static StreamWriter OpenManifest(string path, bool writeHeader, CorpusManifestHeader header)
     {
         string? directory = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(directory))
@@ -1254,27 +1279,36 @@ public static class CorpusCommands
             Directory.CreateDirectory(directory);
         }
 
+        bool cutOff = !writeHeader && EndsInsideALine(path);
         var writer = new StreamWriter(path, append: !writeHeader);
         if (writeHeader)
         {
             writer.WriteLine(CorpusManifest.RenderLine(header));
             writer.Flush();
         }
+        else if (cutOff)
+        {
+            writer.WriteLine();
+            writer.Flush();
+        }
 
         return writer;
+    }
+
+    private static bool EndsInsideALine(string path)
+    {
+        using FileStream file = File.OpenRead(path);
+        if (file.Length == 0)
+        {
+            return false;
+        }
+
+        file.Seek(-1, SeekOrigin.End);
+        return file.ReadByte() != '\n';
     }
 
     private static string Rate(int items, TimeSpan elapsed)
         => elapsed.TotalSeconds <= 0
             ? "rate unavailable"
             : (items / elapsed.TotalSeconds).ToString("F1", CultureInfo.InvariantCulture) + " items/s";
-
-    private static string FolderName(int folderId) => folderId switch
-    {
-        3 => "Deleted Items",
-        5 => "Sent Items",
-        6 => "Inbox",
-        23 => "Junk Email",
-        _ => "folder " + folderId.ToString(CultureInfo.InvariantCulture),
-    };
 }

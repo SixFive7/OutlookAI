@@ -2,6 +2,7 @@
 
 using System.Text.RegularExpressions;
 using OutlookAI.McpServer.Tests.T2;
+using OutlookAI.RemediationTools;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -11,7 +12,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// when a probe throws. A probe that failed is the one that leaves something behind, so the look may not be skipped
 /// then.
 /// <para>
-/// The test reads the source, because the probes need a real Outlook.
+/// Where that look stands is read from the source, because the probes need a real Outlook. What it says is tested on
+/// made-up results.
 /// </para>
 /// </summary>
 public sealed class CorpusProbeSweepFinallyTests
@@ -49,6 +51,35 @@ public sealed class CorpusProbeSweepFinallyTests
             Assert.False(OpensAFinally(source, site), "line " + LineOf(source, site));
         }
     }
+
+    [Fact]
+    public void NothingFoundInAnyOtherStore_IsSaidOnlyWhenEveryOneWasRead()
+    {
+        Assert.Equal(
+            "Cross-store residue sweep (teardown): no probe item of 'vm1' in any other store.",
+            Assert.Single(Lines()));
+
+        IReadOnlyList<string> lines = Lines(
+            new ComCorpusMailbox.ResidueSweep("archive", 0, 0, new[] { "Drafts - COMException: busy" }),
+            new ComCorpusMailbox.ResidueSweep("store 3 of the profile", 0, 0, new[] { "its name could not be read" }));
+        Assert.Equal(3, lines.Count);
+        Assert.DoesNotContain(lines, line => line.Contains("in any other store", StringComparison.Ordinal));
+        Assert.EndsWith("NOT READ, so a probe item there would not be known - 'archive': Drafts - COMException: busy", lines[1], StringComparison.Ordinal);
+        Assert.EndsWith("'store 3 of the profile': its name could not be read", lines[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatWasFoundInAnotherStore_IsSaidWithItsCounts_BesideWhatWasNotRead()
+    {
+        IReadOnlyList<string> lines = Lines(
+            new ComCorpusMailbox.ResidueSweep("archive", 2, 1, new[] { "Deleted Items - COMException: busy" }));
+        Assert.Equal(2, lines.Count);
+        Assert.Contains("2 probe item(s) of 'vm1' found in 'archive', which is NOT the target; 1 deleted", lines[0], StringComparison.Ordinal);
+        Assert.Contains("NOT READ", lines[1], StringComparison.Ordinal);
+    }
+
+    private static IReadOnlyList<string> Lines(params ComCorpusMailbox.ResidueSweep[] swept)
+        => CorpusCommands.OtherStoreSweepLines(swept, "vm1", "teardown");
 
     /// <summary>
     /// True when the only text between the nearest preceding <c>finally</c> keyword and the call is

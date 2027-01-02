@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Globalization;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.RemediationTools;
@@ -140,11 +141,12 @@ public static partial class ComCorpusMailbox
     /// <param name="Store">The store's display name.</param>
     /// <param name="Found">Probe items of this corpus it found there.</param>
     /// <param name="Deleted">How many of them it deleted, by the two-key rule.</param>
-    public sealed record ResidueSweep(string Store, int Found, int Deleted);
+    /// <param name="Unread">What it could not read there, each with the reason.</param>
+    public sealed record ResidueSweep(string Store, int Found, int Deleted, IReadOnlyList<string> Unread);
 
     /// <summary>
     /// Removes this corpus's probe items from every store of the profile except the target. Returns one line
-    /// for each store it found anything in.
+    /// for each store it found anything in or could not read whole.
     /// <para>
     /// Outlook files a new unsent item's first save in the Drafts of the profile's default store, whichever
     /// store's folder created it. A probe rung that fails between that save and its move leaves its item there,
@@ -187,14 +189,24 @@ public static partial class ComCorpusMailbox
                     dynamic other = slot.Store!;
                     string? name = TryRead<string>(() => (string)other!.DisplayName);
                     string? otherId = TryRead<string>(() => (string)other!.StoreID);
-                    if (name == null || otherId == null
-                        || string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(name, storeDisplayName, StringComparison.OrdinalIgnoreCase))
                     {
+                        continue;
+                    }
+
+                    if (name == null || otherId == null)
+                    {
+                        results.Add(new ResidueSweep(
+                            name ?? "store " + slot.Position.ToString(CultureInfo.InvariantCulture) + " of the profile",
+                            0,
+                            0,
+                            new[] { name == null ? "its name could not be read" : "its id could not be read" }));
                         continue;
                     }
 
                     int found = 0;
                     int deleted = 0;
+                    var unread = new SortedSet<string>(StringComparer.Ordinal);
                     for (int pass = 0; pass < ProbeResiduePasses; pass++)
                     {
                         var rows = new List<ScanRow>();
@@ -204,15 +216,24 @@ public static partial class ComCorpusMailbox
                             dynamic? folder = null;
                             try
                             {
-                                folder = ResolveVisibleDefaultFolder((object)other!, folderId, out _, out _);
+                                folder = ResolveVisibleDefaultFolder(
+                                    (object)other!, folderId, out OutlookComSession.DefaultFolderResolution resolution, out _);
                                 if (folder != null)
                                 {
-                                    CollectCorpusItems(folder!, folderId, corpusId, rows, ref legacy, checkpoint);
+                                    string? failure = CollectCorpusItems((object)folder!, folderId, corpusId, rows, ref legacy, checkpoint);
+                                    if (failure != null)
+                                    {
+                                        unread.Add(NameOfSweptFolder(folderId) + " - " + failure);
+                                    }
+                                }
+                                else if (resolution == OutlookComSession.DefaultFolderResolution.Unreadable)
+                                {
+                                    unread.Add(NameOfSweptFolder(folderId) + " - the store could not say which folder it is");
                                 }
                             }
                             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                             {
-                                // A folder that will not open is skipped; its probe items are not found.
+                                unread.Add(NameOfSweptFolder(folderId) + " - " + ToolFailure.Describe(ex));
                             }
                             finally
                             {
@@ -241,16 +262,17 @@ public static partial class ComCorpusMailbox
                         }
                     }
 
-                    if (found > 0)
+                    if (found > 0 || unread.Count > 0)
                     {
-                        results.Add(new ResidueSweep(name, found, deleted));
+                        results.Add(new ResidueSweep(name, found, deleted, unread.ToArray()));
                     }
                 }
-
 
                 return (IReadOnlyList<ResidueSweep>)results;
             });
     }
+
+    private static string NameOfSweptFolder(int folderId) => folderId == DraftsFolderId ? "Drafts" : "Deleted Items";
 
     /// <summary>
     /// Removes what the manifest records, and then what those removals turned into.

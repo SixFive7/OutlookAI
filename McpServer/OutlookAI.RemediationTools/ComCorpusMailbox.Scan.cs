@@ -375,16 +375,18 @@ public static partial class ComCorpusMailbox
     /// <summary>
     /// Adds every item of one folder whose subject parses as this corpus's, and counts those with the legacy
     /// corpus tag. A <c>GetTable</c> LIKE prefilter narrows the walk: its fragment holds no brackets and is in
-    /// every subject of either kind. The ordinal parse of the row's own subject decides.
+    /// every subject of either kind. The ordinal parse of the row's own subject decides. Returns why the walk
+    /// ended early, or null when it read the folder to its end.
     /// </summary>
-    private static void CollectCorpusItems(
-        dynamic folder,
+    private static string? CollectCorpusItems(
+        object folderObject,
         int folderId,
         string corpusId,
         List<ScanRow> rows,
         ref int legacyTagged,
         ComStaCheckpoint checkpoint)
     {
+        dynamic folder = folderObject;
         dynamic? table = null;
         int legacyHere = 0;
         try
@@ -418,10 +420,12 @@ public static partial class ComCorpusMailbox
                     Release(row);
                 }
             }
+
+            return null;
         }
         catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
-            // A folder whose table will not open is skipped; the teardown's final count is what fails the run.
+            return ToolFailure.Describe(ex);
         }
         finally
         {

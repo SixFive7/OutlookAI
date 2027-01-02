@@ -8,7 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A corpus manifest can be read while it is still open for writing.
+/// A corpus manifest can be read while it is still open for writing, and a build can go on with one that was cut off.
 /// <para>
 /// At the end of a build the tool reads the manifest back for its census, the one check that every item is where the
 /// plan puts it. <see cref="File.ReadLines(string)"/> cannot open a file that is open for writing, also not when the
@@ -120,6 +120,36 @@ public sealed class CorpusManifestSharedReadTests
                 writer.Flush();
                 Assert.Equal(2, CorpusManifest.ReadFile(path).Items.Count);
             }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// A build that goes on behind a line that was cut off ends that line first. Only the half line is then lost, and
+    /// not the record written after it, without which a teardown would leave that item in the store.
+    /// </summary>
+    [Theory]
+    [InlineData("{\"ordinal\":1,\"entr", 1)]
+    [InlineData("", 0)]
+    public void OpenManifest_GoesOnBehindAHalfLine_OnALineOfItsOwn(string leftBehind, int unreadable)
+    {
+        string path = NewTempPath();
+        try
+        {
+            File.WriteAllText(path, Header() + Environment.NewLine + leftBehind);
+            using (StreamWriter writer = CorpusCommands.OpenManifest(path, writeHeader: false, CorpusManifest.ReadFile(path).Header))
+            {
+                writer.WriteLine(CorpusManifest.RenderLine(new CorpusManifestItem(
+                    2, "ENTRY00000002", 6, 512, CorpusManifest.FormatUtc(new DateTime(2026, 9, 2, 12, 0, 0, DateTimeKind.Utc)))));
+            }
+
+            CorpusManifest read = CorpusManifest.ReadFile(path);
+            Assert.Equal("ENTRY00000002", Assert.Single(read.Items).Value.EntryId);
+            Assert.Equal(unreadable, read.UnparseableLines.Count);
+            Assert.Equal(2 + unreadable, File.ReadAllLines(path).Length);
         }
         finally
         {
