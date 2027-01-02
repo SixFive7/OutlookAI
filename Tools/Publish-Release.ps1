@@ -55,8 +55,14 @@
           self-signed key, and the signer's thumbprint. The signed file may be no larger than the
           50 MB that the updater of version 3.1.0.325 takes.
       10. Tests: Testbed/host/Invoke-TestsOnBuildVm.ps1 <HEAD>, the whole non-live suite and every
-          script's self-test, on the build VM. Anything but exit 0 refuses. It is this late because
-          it is slow, and the cheap failures come first.
+          script's self-test, on the build VM. Anything but exit 0 refuses, and so does a run in which
+          no test of the suite, none of the second time zone or no self-test ran. It is this late
+          because it is slow, and the cheap failures come first. Then it says, here and at the end, what
+          it refuses nothing for: how many tests ran beside the last passed run of an earlier commit,
+          and how the newest whole live run on each kind of guest and the newest whole rehearsal
+          (Testbed/host/Invoke-LiveTierOnGuest.ps1 and Invoke-ReleaseRehearsal.ps1) ended, and how far
+          their commit is from this one. It reads those from the runs' own records, in every checkout
+          of this repository on this PC.
       11. Stamp commit: HEAD's tree with only CHANGELOG.md changed - "## Unreleased", a blank line,
           "## v<version> - <date>" - made with git plumbing, so neither the working tree nor a branch
           moves. Its difference must be those two lines and nothing else, and the committed
@@ -67,7 +73,8 @@
           step 3; the release is read back; and a local master that is checked out is fast-forwarded
           to the stamp commit.
 
-    Everything lands in <WorkRoot>\v<version>\, and release.json there is the record of the run.
+    Everything lands in <WorkRoot>\v<version>\, and release.json there is the record of the run: what
+    step 10 says of the tests is testCounts, liveTests and rehearsal in it.
 
     It needs both PowerShell 7 and Windows PowerShell 5.1, and runs under either. It also needs Visual
     Studio with the Office workload, Inno Setup 6, the Windows SDK's signtool, the .NET 11 SDK, gh
@@ -228,12 +235,17 @@ $CompareSwitch = 'CompareInstalledTargets'
 $BuildScript = 'Testbed\host\Publish-AddInPayload.ps1'
 $TestRunner = 'Testbed\host\Invoke-TestsOnBuildVm.ps1'
 
+# What a live run proves nothing about, as paths for git: a change in these leaves its verdict as good as it was.
+$NotProvenLive = @('Testbed', 'Tools', 'Docs', '*.md', 'McpServer/OutlookAI.McpServer.Tests/T1', 'McpServer/OutlookAI.McpServer.Tests/T3', 'McpServer/OutlookAI.RemediationTools', 'McpServer/OutlookAI.AuditLogStress')
+
 # Step 7. It takes -OutDir, so its record lands with the release's.
 $VulnerablePackagesScript = 'Tools\Test-VulnerablePackages.ps1'
 
 # Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
 # 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\Testbed\guest\ScriptHelpers.ps1')
+# Get-RunRoots: where the runs of every checkout are.
+. (Join-Path $PSScriptRoot '..\Testbed\host\RunCopies.ps1')
 
 # =============================================================================================
 # Pure decisions: what -SelfTest checks.
@@ -801,6 +813,66 @@ function Get-TestRunDirectory {
     return $null
 }
 
+# The newest run in -Roots whose folder's name matches -Pattern and whose record -Accept takes: what its
+# summary.json says, or $null when there is none. A folder's name starts with the time its run started.
+function Find-NewestRun {
+    param([string[]] $Roots, [string] $Pattern, [scriptblock] $Accept)
+    $folders = @($Roots | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory } | Where-Object { $_.Name -cmatch $Pattern })
+    foreach ($folder in @($folders | Sort-Object Name -Descending)) {
+        $file = Join-Path $folder.FullName 'summary.json'
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        try { $said = [System.IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { continue }
+        if (& $Accept $said) { return $said }
+    }
+    return $null
+}
+
+# A live run or a rehearsal that says something of the whole: it left nothing out, and came to its end.
+$WholeRunWithVerdict = { param($Said) $Said.narrowed -eq $false -and @('PASS', 'FAIL') -ccontains $Said.verdict }
+
+# How much ran in a run on the build VM, from its summary.json. Nothing at all gives zeros.
+function Get-TestCounts {
+    param([object] $Said)
+    return [ordered]@{ suite = [int]$Said.suite.passed; secondTimeZone = [int]$Said.zonePass.suite.passed; selfTests = [int]$Said.selfTests.run; skipped = [int]$Said.suite.skipped }
+}
+
+# The part of that run in which nothing ran, as a refusal, or $null.
+function Get-EmptyCountProblem {
+    param([System.Collections.IDictionary] $Counts)
+    $empty = @()
+    if ($Counts['suite'] -eq 0) { $empty += 'no test of the suite' }
+    if ($Counts['secondTimeZone'] -eq 0) { $empty += 'no test in the second time zone' }
+    if ($Counts['selfTests'] -eq 0) { $empty += 'no self-test' }
+    if ($empty.Count -eq 0) { return $null }
+    return "the build VM's run passed, and $($empty -join ' and ') ran in it, so it shows nothing of them."
+}
+
+# Those counts in one line, each beside that of -Before, the last passed run of an earlier commit.
+function Get-TestCountWords {
+    param([System.Collections.IDictionary] $Counts, [System.Collections.IDictionary] $Before, [string] $BeforeCommit)
+    $names = [ordered]@{ suite = 'in the suite'; secondTimeZone = 'in the second time zone'; selfTests = 'self-tests'; skipped = 'skipped' }
+    $words = @($names.Keys | ForEach-Object { "$($Counts[$_]) $($names[$_])$(if ($null -ne $Before) { " (was $($Before[$_]))" })" }) -join ', '
+    if ($null -eq $Before) { return "$words; no passed run of an earlier commit is kept to set beside it" }
+    $words += "; before: the last passed run of an earlier commit, $($BeforeCommit.Substring(0, 12))"
+    if (@('suite', 'secondTimeZone', 'selfTests' | Where-Object { $Counts[$_] -lt $Before[$_] }).Count -gt 0) { return "FEWER THAN BEFORE: $words" }
+    return $words
+}
+
+# One line on a live run or a rehearsal: how it ended, when, and how far its commit is from this release's.
+# -FilesChanged is the number of files it proves something about that differ, $null when git cannot say.
+function Get-RunWords {
+    param([object] $Said, [string] $Head, [object] $FilesChanged)
+    if ($null -eq $Said) { return 'NONE FOUND: no record of a whole one is kept on this PC' }
+    $sha = [string]$Said.revision.sha
+    $words = "$($Said.verdict) on $(([string]$Said.runId) -replace '^(\d{4})(\d\d)(\d\d)-.*$', '$1-$2-$3')"
+    if ($null -ne $Said.suite) { $words += ", $([int]$Said.suite.passed) passed, $([int]$Said.suite.failed) failed" }
+    if ($sha -ceq $Head) { return "$words, of this commit" }
+    if (-not $sha -or $null -eq $FilesChanged) { return "$words, of another commit, and git cannot say how far it is from this one" }
+    $words += ", of $($sha.Substring(0, 12)); "
+    if ($FilesChanged -eq 0) { return $words + 'nothing it proves something about has changed since' }
+    return $words + "$FilesChanged file(s) of the product or the live tests have changed since"
+}
+
 # =============================================================================================
 # Self-test.
 # =============================================================================================
@@ -1004,6 +1076,43 @@ function Invoke-SelfTest {
         $aside = New-ReleaseDirectory -Path $folder -Now $now
         Assert-SelfTestEqual 'the next one keeps the record of the one before it, aside' "$folder-before-20270102-102030 the first run" "$aside $([System.IO.File]::ReadAllText((Join-Path $aside 'release.json')))"
         Assert-SelfTestEqual 'and starts with an empty folder' 0 @(Get-ChildItem -LiteralPath $folder -Force).Count
+    }
+    finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
+
+    Write-Host ''
+    Write-Host '== what the release says of the tests =='
+    $all = '{"runId":"20270102-101500-aaaaaaaaaaaa","verdict":"PASS","revision":{"sha":"aaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"suite":{"total":12,"passed":10,"failed":0,"skipped":2},"zonePass":{"suite":{"passed":3}},"selfTests":{"run":5}}' | ConvertFrom-Json
+    $counts = Get-TestCounts $all
+    Assert-SelfTestEqual 'the counts of a run' '10 3 5 2' ($counts.Values -join ' ')
+    Assert-SelfTestEqual 'a run in which each part ran is no problem' $true ($null -eq (Get-EmptyCountProblem $counts))
+    Assert-SelfTestEqual 'a passed run that left no record refuses, each part named' $true ([string](Get-EmptyCountProblem (Get-TestCounts $null))).Contains('no test of the suite and no test in the second time zone and no self-test ran')
+    Assert-SelfTestEqual 'and so does one in which every test was skipped' $true ([string](Get-EmptyCountProblem (Get-TestCounts ('{"suite":{"total":12,"passed":0,"skipped":12},"zonePass":{"suite":{"passed":3}},"selfTests":{"run":5}}' | ConvertFrom-Json)))).Contains('and no test of the suite ran')
+    Assert-SelfTestEqual 'with no earlier run there is nothing to compare' '10 in the suite, 3 in the second time zone, 5 self-tests, 2 skipped; no passed run of an earlier commit is kept to set beside it' (Get-TestCountWords $counts $null '')
+    Assert-SelfTestEqual 'as many as before' '10 in the suite (was 10), 3 in the second time zone (was 3), 5 self-tests (was 5), 2 skipped (was 2); before: the last passed run of an earlier commit, cccccccccccc' (Get-TestCountWords $counts $counts ('c' * 40))
+    $more = Get-TestCounts $all
+    $more['selfTests'] = 6
+    Assert-SelfTestEqual 'one self-test fewer is said first' $true (Get-TestCountWords $counts $more ('c' * 40)).StartsWith('FEWER THAN BEFORE: 10 in the suite (was 10)')
+    Assert-SelfTestEqual 'no live run is said, not passed over' $true (Get-RunWords $null ('a' * 40) $null).StartsWith('NONE FOUND')
+    $live = '{"runId":"20261231-125646-indexed-dddddddddddd","verdict":"FAIL","narrowed":false,"revision":{"sha":"dddddddddddddddddddddddddddddddddddddddd"},"suite":{"passed":340,"failed":4}}' | ConvertFrom-Json
+    Assert-SelfTestEqual 'a live run of this commit' 'FAIL on 2026-12-31, 340 passed, 4 failed, of this commit' (Get-RunWords $live ('d' * 40) 0)
+    Assert-SelfTestEqual 'one of another commit, with what changed since' 'FAIL on 2026-12-31, 340 passed, 4 failed, of dddddddddddd; 7 file(s) of the product or the live tests have changed since' (Get-RunWords $live ('a' * 40) 7)
+    Assert-SelfTestEqual 'or that nothing did' $true (Get-RunWords $live ('a' * 40) 0).EndsWith('nothing it proves something about has changed since')
+    Assert-SelfTestEqual 'or that git cannot say' $true (Get-RunWords $live ('a' * 40) $null).EndsWith('git cannot say how far it is from this one')
+    $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('release-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        foreach ($run in @(
+                @('a', '20261230-080000-indexed-dddddddddddd', '{"runId":"oldest","verdict":"PASS","narrowed":false}'),
+                @('b', '20261231-080000-indexed-dddddddddddd', '{"runId":"wanted","verdict":"PASS","narrowed":false}'),
+                @('a', '20261231-090000-indexed-dddddddddddd', '{"runId":"narrowed","verdict":"PASS","narrowed":true}'),
+                @('a', '20261231-100000-unindexed-dddddddddddd', '{"runId":"other kind","verdict":"PASS","narrowed":false}'),
+                @('a', '20261231-110000-indexed-dddddddddddd', 'not json'),
+                @('a', '20261231-120000-indexed-dddddddddddd', $null))) {
+            $folder = New-Item -ItemType Directory -Force -Path (Join-Path $scratch "$($run[0])\$($run[1])")
+            if ($null -ne $run[2]) { [System.IO.File]::WriteAllText((Join-Path $folder.FullName 'summary.json'), $run[2]) }
+        }
+        $found = Find-NewestRun -Roots @((Join-Path $scratch 'a'), (Join-Path $scratch 'b'), (Join-Path $scratch 'none')) -Pattern '^\d{8}-\d{6}-indexed-' -Accept $WholeRunWithVerdict
+        Assert-SelfTestEqual 'the newest whole run of a kind is taken, over every checkout, past one that went unfinished' 'wanted' $found.runId
+        Assert-SelfTestEqual 'and no run of a kind is nothing' $true ($null -eq (Find-NewestRun -Roots @($scratch) -Pattern '^\d{8}-\d{6}-exchange-' -Accept $WholeRunWithVerdict))
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 
@@ -1442,6 +1551,38 @@ if ($r.TimedOut -or $r.ExitCode -ne 0) {
     throw "REFUSING TO RELEASE: the build VM's verdict on $head is exit $($r.ExitCode) (timed out: $($r.TimedOut)) - 1 a failure, 2 does not build, 3 not tested, 4 refused. Log: $($r.Out)"
 }
 Say '  exit 0: the whole non-live suite and every self-test passed'
+$said = $null
+if ($runDir -and (Test-Path -LiteralPath (Join-Path $runDir 'summary.json'))) { $said = [System.IO.File]::ReadAllText((Join-Path $runDir 'summary.json')) | ConvertFrom-Json }
+$counts = Get-TestCounts $said
+$emptyProblem = Get-EmptyCountProblem $counts
+if ($emptyProblem) { throw "REFUSING TO RELEASE: $emptyProblem" }
+# What follows is said, and refuses nothing.
+$runRoots = @(Get-RunRoots -Repo $RepoRoot)
+$before = Find-NewestRun -Roots $runRoots -Pattern '^\d{8}-\d{6}-[0-9a-f]{12}' -Accept {
+    param($Said)
+    return $Said.verdict -ceq 'PASS' -and $Said.filter -ceq 'Category!=Live' -and [int]$Said.selfTests.run -gt 0 -and $Said.revision.sha -cne $head -and
+    (Invoke-Git -Arguments @('merge-base', '--is-ancestor', [string]$Said.revision.sha, $head) -AllowFailure).ExitCode -eq 0
+}
+$beforeCounts = $null
+if ($null -ne $before) { $beforeCounts = Get-TestCounts $before }
+$record.testCounts = [ordered]@{ now = $counts; before = $beforeCounts; beforeCommit = [string]$before.revision.sha; says = (Get-TestCountWords $counts $beforeCounts ([string]$before.revision.sha)) }
+$testWords = @("tests           $($record.testCounts.says)")
+$record.liveTests = [ordered]@{}
+$rehearsalRoots = @($runRoots | ForEach-Object { Join-Path (Split-Path -Parent $_) 'release-rehearsals' } | Sort-Object -Unique)
+foreach ($kind in @('indexed', 'unindexed', 'exchange', 'rehearsal')) {
+    if ($kind -eq 'rehearsal') { $run = Find-NewestRun -Roots $rehearsalRoots -Pattern '^\d{8}-\d{6}-' -Accept $WholeRunWithVerdict }
+    else { $run = Find-NewestRun -Roots $runRoots -Pattern "^\d{8}-\d{6}-$kind-" -Accept $WholeRunWithVerdict }
+    $changed = $null
+    if ($null -ne $run -and $run.revision.sha) {
+        $diff = Invoke-Git -Arguments (@('diff', '--name-only', '--no-renames', [string]$run.revision.sha, $head, '--', '.') + @($NotProvenLive | ForEach-Object { ":(exclude)$_" })) -AllowFailure
+        if ($diff.ExitCode -eq 0) { $changed = @($diff.Lines | Where-Object { $_ }).Count }
+    }
+    $words = Get-RunWords $run $head $changed
+    $facts = [ordered]@{ says = $words; verdict = [string]$run.verdict; commit = [string]$run.revision.sha; filesChangedSince = $changed; folder = [string]$run.results }
+    if ($kind -eq 'rehearsal') { $record.rehearsal = $facts; $testWords += "the rehearsal   $words" }
+    else { $record.liveTests[$kind] = $facts; $testWords += "live, $($kind.PadRight(9)) $words" }
+}
+foreach ($l in $testWords) { Say "  $l" }
 
 # ---------------------------------------------------------------------------------------------
 Say ''
@@ -1491,6 +1632,7 @@ if (-not $Execute) {
     Say "  git $($pushArgs -join ' ')"
     Say "  gh $($ghArgs -join ' ')"
     Say "  and fast-forward a local $ReleaseBranch that sits on $($head.Substring(0, 12))."
+    foreach ($l in $testWords) { Say "  $l" }
     Say "  Record: $recordPath"
     exit 0
 }
@@ -1526,4 +1668,5 @@ $record.published = $true
 Set-Content -LiteralPath $recordPath -Value ($record | ConvertTo-Json -Depth 6) -Encoding UTF8
 Say ''
 Say "RELEASED $tag in $([int]((Get-Date) - $started).TotalMinutes) minute(s). Record: $recordPath"
+foreach ($l in $testWords) { Say "  $l" }
 exit 0

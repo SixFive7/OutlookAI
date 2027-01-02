@@ -34,7 +34,7 @@
     section 4.19 says what that leaves unproven.
 
     EXIT CODES: 0 PASS; 1 FAIL, a check did not hold; 3 no check failed, and it did not come to its end (the
-    guest, the queue, PowerShell Direct, the limit); 4 refused. summary.txt in the run's folder has every check.
+    guest, the queue, PowerShell Direct, the limit); 4 refused. summary.txt in the run's folder has every check; summary.json there is what a release reads.
 
 .PARAMETER Candidate
     The signed installer, OutlookAI-v<a.b.c.d>.exe.
@@ -250,6 +250,19 @@ function Get-RehearsalVerdict([object[]] $Done, [bool] $Ended) {
     return 'INFRA'
 }
 
+# What a release reads of a run (Tools/Publish-Release.ps1). Narrowed: a case of an ordinary run was left out.
+# Revision.sha is the commit the candidate was built from, or '' when no release.json stands beside it.
+function New-RehearsalRecord {
+    param([string] $RunId, [string] $Verdict, [string] $Why, [string] $Guest, [object] $Installer, [string[]] $Cases, [string] $Results)
+    $leftOut = @($AllCases.Keys | Where-Object { -not $AllCases[$_].Extra -and $Cases -notcontains $_ })
+    return [ordered]@{
+        runId = $RunId; verdict = $Verdict; why = $Why; exitCode = $ExitCodes[$Verdict]; guest = $Guest
+        revision = [ordered]@{ sha = $Installer.Commit }
+        candidate = [ordered]@{ version = $Installer.Version; sha256 = $Installer.Sha256 }
+        cases = @($Cases); narrowed = ($leftOut.Count -gt 0); results = $Results
+    }
+}
+
 # What a phase runs on the guest, in the run's session. An elevated phase is a process of its own, ended at the limit;
 # the others are a task in session 1, where Register-InteractiveTask.ps1 keeps the limit.
 $PhaseCall = {
@@ -297,6 +310,12 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'one did not, and it came to its end or stopped after that' 'FAIL FAIL' "$(Get-RehearsalVerdict @($held, $failed) $true) $(Get-RehearsalVerdict @($held, $failed) $false)"
     Assert-SelfTestEqual 'it stopped with no check failed, or before the first' 'INFRA INFRA' "$(Get-RehearsalVerdict @($held) $false) $(Get-RehearsalVerdict @() $false)"
 
+    $ordinary = @($AllCases.Keys | Where-Object { -not $AllCases[$_].Extra })
+    $installer = [pscustomobject]@{ Version = '3.2.0.9'; Commit = 'c' * 40; Sha256 = 'AB' }
+    $r = New-RehearsalRecord -RunId 'r' -Verdict 'PASS' -Why '' -Guest 'g' -Installer $installer -Cases $ordinary -Results 'C:\r' | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+    Assert-SelfTestEqual 'the record of a whole run has the candidate''s commit, and is not narrowed' "PASS $('c' * 40) False C:\r" "$($r.verdict) $($r.revision.sha) $($r.narrowed) $($r.results)"
+    Assert-SelfTestEqual 'one that left an ordinary case out is' $true (New-RehearsalRecord -RunId 'r' -Verdict 'PASS' -Installer $installer -Cases @($ordinary | Select-Object -Skip 1)).narrowed
+
     $phaseScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('rehearsal-phase-' + [guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $phaseScratch)
     try {
@@ -338,7 +357,10 @@ function Get-CheckedInstaller([string] $Path, [string] $Parameter) {
     $text = "OutlookAI v$number"
     $file = Join-Path (Split-Path -Parent $at) 'release-notes.md'
     if (Test-Path -LiteralPath $file) { $text = [System.IO.File]::ReadAllText($file) }
-    return [pscustomobject]@{ Path = $at; Version = $number; Tree = $from; Length = $bytes; Sha256 = (Get-FileHash -LiteralPath $at -Algorithm SHA256).Hash; Notes = $text }
+    $commit = ''
+    $record = Join-Path (Split-Path -Parent $at) 'release.json'
+    if (Test-Path -LiteralPath $record) { $commit = [string]([System.IO.File]::ReadAllText($record) | ConvertFrom-Json).head }
+    return [pscustomobject]@{ Path = $at; Version = $number; Commit = $commit; Tree = $from; Length = $bytes; Sha256 = (Get-FileHash -LiteralPath $at -Algorithm SHA256).Hash; Notes = $text }
 }
 $leftOut = @()
 if (-not $Cases) {
@@ -579,5 +601,6 @@ $summary = @("$verdict - an installed $released updating itself to $version on $
 if ($leftOut) { $summary += "LEFT OUT - $missing" }
 foreach ($d in $done) { $summary += "$($d.Phase)"; foreach ($c in $d.Checks) { $summary += "  $(if ($c.ok) { 'ok  ' } else { 'FAIL' }) $($c.what) - $($c.seen)" } }
 [System.IO.File]::WriteAllLines((Join-Path $runDir 'summary.txt'), $summary)
+[System.IO.File]::WriteAllText((Join-Path $runDir 'summary.json'), (New-RehearsalRecord -RunId $runId -Verdict $verdict -Why $why -Guest $guest -Installer $new -Cases $Cases -Results $runDir | ConvertTo-Json -Depth 5), $utf8)
 Say "VERDICT: $verdict$(if ($why) { " - $why" }) - $(Join-Path $runDir 'summary.txt')"
 exit $ExitCodes[$verdict]

@@ -1460,7 +1460,9 @@ this one. Without `-Next` the cases `NewUpdater` and `CutOffUpdate` are left out
 
 Exit 0 is PASS. `summary.txt` in `.work\release-rehearsals\<run>\` has every check, and each case's folder numbered pictures
 of its steps. **Look at them**: a check sees only what it was written for, and a cut-off pane was found in a picture. The
-candidate that a release then publishes is built again from the same commit under another signature.
+candidate that a release then publishes is built again from the same commit under another signature. A release stops for no
+missing or failed rehearsal: it says how the newest whole one ended, from its `summary.json`, and how many files changed since.
+It says the same of the newest whole live run on each kind of guest.
 
 **Its cases**, each on the restored guest (`-Cases` takes some of them, in the order given):
 
