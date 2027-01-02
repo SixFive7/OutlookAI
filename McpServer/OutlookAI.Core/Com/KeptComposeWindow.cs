@@ -49,7 +49,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Opens so many empty mails at once and closes them, the second first. Says whether the window of the first is
-        /// gone then.
+        /// gone then, and no where that window was not seen.
         /// </summary>
         private static bool IsGoneAfter(int mails, object application)
         {
@@ -85,7 +85,7 @@ namespace OutlookAI.Core.Com
                 }
             }
 
-            return !NativeWindows.IsWindow(kept);
+            return kept != IntPtr.Zero && !NativeWindows.IsWindow(kept);
         }
     }
 }

@@ -45,11 +45,20 @@ public sealed class KeptComposeWindowTests
     [DllImport("user32.dll")]
     private static extern IntPtr GetDesktopWindow();
 
-    /// <summary>The reply is made all the same, so nothing is thrown, and no window is left behind.</summary>
+    /// <summary>
+    /// The reply is made all the same, so nothing is thrown, and no window is left behind. Where it was not seen which window was
+    /// kept, nobody knows that it is gone, so the three are opened too.
+    /// </summary>
     [Theory]
-    [InlineData("mail 1 open", "mail 1 plain", "mail 1 open")]
-    [InlineData("mail 2 plain", "mail 1 plain", "mail 1 open", "mail 2 plain", "mail 1 closed 1")]
-    [InlineData("mail 2 open", "mail 1 plain", "mail 1 open", "mail 2 plain", "mail 2 open", "mail 1 closed 1")]
+    [InlineData(
+        "mail 1 open", "mail 1 plain", "mail 1 open",
+        "mail 2 plain", "mail 2 open", "mail 3 plain", "mail 3 open", "mail 4 plain", "mail 4 open", "mail 3 closed 1", "mail 2 closed 1", "mail 4 closed 1")]
+    [InlineData(
+        "mail 2 plain", "mail 1 plain", "mail 1 open", "mail 2 plain", "mail 1 closed 1",
+        "mail 3 plain", "mail 3 open", "mail 4 plain", "mail 4 open", "mail 5 plain", "mail 5 open", "mail 4 closed 1", "mail 3 closed 1", "mail 5 closed 1")]
+    [InlineData(
+        "mail 2 open", "mail 1 plain", "mail 1 open", "mail 2 plain", "mail 2 open", "mail 1 closed 1",
+        "mail 3 plain", "mail 3 open", "mail 4 plain", "mail 4 open", "mail 5 plain", "mail 5 open", "mail 4 closed 1", "mail 3 closed 1", "mail 5 closed 1")]
     [InlineData("mail 2 closed 1", "mail 1 plain", "mail 1 open", "mail 2 plain", "mail 2 open", "mail 2 closed 1", "mail 1 closed 1")]
     public void WhatOutlookRefuses_IsLeft_AndEveryOpenWindowIsClosed(string refused, params string[] said)
     {
@@ -70,8 +79,8 @@ public sealed class KeptComposeWindowTests
 
         internal string? Refuses { get; init; }
 
-        /// <summary>The window the first mail opens in.</summary>
-        internal IntPtr KeptWindow { get; init; }
+        /// <summary>The window the first mail opens in: one that no longer exists, unless a test says otherwise.</summary>
+        internal IntPtr KeptWindow { get; init; } = new(0x7FFF_FFF0);
 
         public object CreateItem(int itemType)
         {
