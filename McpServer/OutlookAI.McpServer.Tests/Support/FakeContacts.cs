@@ -11,7 +11,7 @@ namespace OutlookAI.McpServer.Tests;
 /// <summary>
 /// Contacts folders in memory behind <see cref="IOutlookSession"/>, for the tests of the contact tools. It keeps the rules of
 /// the contract: a contact that is moved gets another entry id, every write moves the time of the last change, and a write is
-/// refused when that time is not the one expected. Any call can be made to fail, before or after it did its work.
+/// refused when that time is not the one expected or does not read. Any call can be made to fail, before or after it did its work.
 /// </summary>
 internal sealed class FakeContacts
 {
@@ -77,6 +77,14 @@ internal sealed class FakeContacts
     internal void Touch(Contact contact, string field, string value)
     {
         contact.Values[field] = value;
+        contact.Modified = Tick();
+    }
+
+    /// <summary>Moves a contact as a person does in Outlook, which gives it another id.</summary>
+    internal void Drag(Contact contact, ComContactFolder target)
+    {
+        contact.Folder = target;
+        contact.EntryId = NewEntryId(target.StoreDisplayName!);
         contact.Modified = Tick();
     }
 
@@ -223,7 +231,8 @@ internal sealed class FakeContacts
     {
         Contact? contact = Find(args[0], args[1]);
         string? error = contact == null ? "ItemNotFound"
-            : args[2] is DateTime expected && expected != contact.Modified ? "ChangedSince"
+            : contact.Modified == null ? "LastChangeUnreadable"
+            : (DateTime?)args[2] != contact.Modified ? "ChangedSince"
             : write(contact);
         ProxyArgs.SetOut(member, args, "error", error);
         return error == null ? contact!.Snapshot() : null;
@@ -242,9 +251,7 @@ internal sealed class FakeContacts
             return target == null ? "FolderNotFound" : "AlreadyInTargetFolder";
         }
 
-        contact.Folder = target;
-        contact.EntryId = NewEntryId(target.StoreDisplayName!);
-        contact.Modified = Tick();
+        Drag(contact, target);
         return null;
     }
 
@@ -312,7 +319,8 @@ internal sealed class FakeContacts
 
         public ComContactFolder Folder { get; set; } = null!;
 
-        public DateTime Modified { get; set; }
+        /// <summary>When it was last changed; null when Outlook does not say.</summary>
+        public DateTime? Modified { get; set; }
 
         public bool IsGroup { get; set; }
 
@@ -332,6 +340,7 @@ internal sealed class FakeContacts
 
         public Dictionary<string, string> OwnFields { get; private set; } = new(StringComparer.Ordinal);
 
+        /// <summary>The fields Outlook does not give, whatever is in them.</summary>
         public List<string> Unread { get; } = new();
 
         /// <summary>Everything in it, to compare.</summary>
@@ -350,7 +359,8 @@ internal sealed class FakeContacts
         public ComContact Snapshot()
         {
             return new ComContact(
-                EntryId, Folder, IsGroup, Modified, new Dictionary<string, string>(Values), OwnFields.Count == 0 ? null : new Dictionary<string, string>(OwnFields),
+                EntryId, Folder, IsGroup, Modified, Values.Where(v => !Unread.Contains(v.Key)).ToDictionary(v => v.Key, v => v.Value),
+                OwnFields.Count == 0 ? null : new Dictionary<string, string>(OwnFields),
                 HasPhoto ? new[] { new ComAttachmentInfo(1, "ContactPicture.jpg", PhotoBytes!.Value) } : Array.Empty<ComAttachmentInfo>(),
                 HasPhoto ? 1 : null, Unread.ToList(), FormattedNotes);
         }

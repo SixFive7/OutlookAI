@@ -66,7 +66,10 @@ public static partial class StandInContacts
 
         public Dictionary<string, object> Values { get; } = new();
 
-        public object GetProperty(string name) => Values.TryGetValue(name, out object? value) ? value : throw NotFound();
+        /// <summary>The one that Outlook fails to read.</summary>
+        public string? Unreadable { get; set; }
+
+        public object GetProperty(string name) => name == Unreadable ? throw Failed() : Values.TryGetValue(name, out object? value) ? value : throw NotFound();
 
         public void SetProperty(string name, object value)
         {
@@ -308,12 +311,13 @@ public static partial class StandInContacts
     {
         private readonly Dictionary<string, object?> _fields = new();
         private readonly Dictionary<string, object?> _savedDays = new();
+        private readonly string _id;
         private string? _savedAddress;
         private bool _saved = true;
 
         public Contact(string id)
         {
-            EntryID = id;
+            _id = id;
             PropertyAccessor = new MapiProperties(Written);
             PropertyAccessor.Values[LastChange] = DateTime.SpecifyKind(Noon, DateTimeKind.Unspecified);
         }
@@ -334,7 +338,10 @@ public static partial class StandInContacts
         /// <summary>What it is: 40 is a contact, 69 a group.</summary>
         public int Class { get; set; } = 40;
 
-        public string EntryID { get; }
+        public string EntryID => GivesNoId ? throw Failed() : _id;
+
+        /// <summary>Whether Outlook fails to give its id.</summary>
+        public bool GivesNoId { get; init; }
 
         public object? Parent { get; set; }
 
@@ -562,7 +569,12 @@ public static partial class StandInContacts
     /// <summary>A window and what it shows.</summary>
     public sealed class Window
     {
-        public object? CurrentItem { get; init; }
+        private readonly object? _item;
+
+        public object? CurrentItem { get => GivesNoItem ? throw Failed() : _item; init => _item = value; }
+
+        /// <summary>Whether Outlook fails to give what it shows.</summary>
+        public bool GivesNoItem { get; init; }
     }
 
     /// <summary>Outlook itself, both its application and its session.</summary>

@@ -48,7 +48,7 @@ public sealed class ContactReadingTests : IDisposable
         Assert.Equal(TestFolders.StoreId("Team"), list.Folders[2].StoreId);
 
         ContactRowView row = Assert.Single(list.Folders[0].Contacts);
-        Assert.Equal(ana.Modified.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture), row.Mark);
+        Assert.Equal(ana.Modified!.Value.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture), row.Mark);
         Assert.Null(row.Group);
         Assert.Equal(new[] { "FullName", "Email1Address" }, row.Fields.Keys);
         Assert.True(Assert.Single(list.Folders[2].Contacts).Group);

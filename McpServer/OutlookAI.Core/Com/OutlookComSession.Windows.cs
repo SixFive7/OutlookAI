@@ -67,10 +67,10 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Hands each open mail window and its item to <paramref name="found"/> until that says yes, and returns
-        /// whether it did. A window whose item does not read is passed over. Throws when Outlook gives no list of
-        /// windows. Runs on the STA thread.
+        /// whether it did. A window whose item does not read is passed over, or ends it with yes when
+        /// <paramref name="unreadCounts"/>. Throws when Outlook gives no list of windows. Runs on the STA thread.
         /// </summary>
-        private static bool FindInspector(object application, Func<object, object, bool> found)
+        private static bool FindInspector(object application, Func<object, object, bool> found, bool unreadCounts = false)
         {
             object? inspectors = null;
             try
@@ -93,6 +93,10 @@ namespace OutlookAI.Core.Com
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
+                        if (unreadCounts)
+                        {
+                            return true;
+                        }
                     }
                     finally
                     {

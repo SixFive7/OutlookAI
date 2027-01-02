@@ -275,6 +275,25 @@ public sealed class ContactChangeTests : IDisposable
         Assert.Contains("keeps for itself", Refused(Move(Add("Bo Example"), "Remembered")), StringComparison.Ordinal);
     }
 
+    /// <summary>Two times that do not read are not the same time.</summary>
+    [Fact]
+    public void AContactThatDoesNotSayWhenItWasLastChanged_IsNotWritten()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        ContactChangesOutcome done = Change(Entry("change", ana, ("JobTitle", "Planner")));
+        ContactChangeRequest next = Entry("change", ana, ("JobTitle", "Director"));
+        DateTime? changed = ana.Modified;
+        ana.Modified = null;
+
+        Assert.Contains("Entry 1: Outlook does not say when this contact was last changed", Refused(next), StringComparison.Ordinal);
+        NotUndone(done.Run!, "Outlook does not say when it was last changed");
+        Assert.Equal("Planner", ana.Values["JobTitle"]);
+
+        ana.Modified = changed;
+        Undo(done.Run!, 1);
+        Assert.False(ana.Values.ContainsKey("JobTitle"));
+    }
+
     // ------------------------------------------------------------------ what goes wrong
 
     [Theory]
@@ -957,7 +976,19 @@ public sealed class ContactChangeTests : IDisposable
         return new ContactChangeRequest { Action = "move", Id = contact.EntryId, Mark = MarkOf(contact), FolderId = FolderId(path) };
     }
 
+    private static ContactChangeRequest Create(string name) => new() { Action = "create", FolderId = FolderId("Contacts"), Fields = Fields(("FullName", name)) };
+
     private ContactChangesOutcome Change(params ContactChangeRequest[] changes) => _service.ChangeContacts(changes);
+
+    /// <summary>Asks for the undo of a run of one entry, which says why it is left and writes nothing, and gives that.</summary>
+    private string NotUndone(string run, string why)
+    {
+        string before = Everything();
+        ContactChangeView entry = Assert.Single(_service.UndoContactChanges(run).Entries);
+        Assert.Equal((false, before), (entry.Done, Everything()));
+        Assert.Contains(why, entry.Error, StringComparison.Ordinal);
+        return entry.Error!;
+    }
 
     private string Refused(params ContactChangeRequest[] changes)
     {

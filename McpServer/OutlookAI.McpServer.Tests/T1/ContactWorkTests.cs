@@ -371,6 +371,40 @@ public sealed class ContactWorkTests
 
     // ------------------------------------------------------------------ writing
 
+    /// <summary>Two times that do not read are not the same time, also when the caller had none.</summary>
+    [Fact]
+    public void AContactThatDoesNotSayWhenItWasLastChanged_IsNotWritten()
+    {
+        Outlook outlook = OneMailbox();
+        Contact contact = outlook.Put(new Contact("C1"), "F1");
+        contact.PropertyAccessor.Unreadable = LastChange;
+        foreach (DateTime? expected in new DateTime?[] { null, Noon })
+        {
+            _ = Work(outlook).Change("C1", null, expected, Values(("FullName", "Jane")), out string? error);
+            Assert.Equal(("LastChangeUnreadable", 0), (error, contact.Written.Count));
+            _ = Work(outlook).Move("C1", null, expected, "F2", out _, out error);
+            Assert.Equal(("LastChangeUnreadable", 0), (error, contact.Written.Count));
+        }
+    }
+
+    /// <summary>What a window shows and does not say can be this contact, with edits that are not saved.</summary>
+    [Fact]
+    public void AWindowThatDoesNotSayWhatItShows_KeepsAContactFromBeingWritten()
+    {
+        Window[] windows =
+        {
+            new() { GivesNoItem = true }, new() { CurrentItem = new Contact("C1") { GivesNoId = true } },
+        };
+        foreach (Window? window in windows.Append(null))
+        {
+            Outlook outlook = OneMailbox();
+            Contact contact = outlook.Put(new Contact("C1"), "F1");
+            outlook.Inspectors = new ListOf<Window>(new Window { CurrentItem = new Contact("C2") { Saved = false } }, window);
+            _ = Work(outlook).Change("C1", null, Noon, Values(("FullName", "Jane")), out string? error);
+            Assert.Equal(("OpenWithUnsavedEdits", 0), (error, contact.Written.Count));
+        }
+    }
+
     [Fact]
     public void AChange_SetsInTheOrderOfTheFieldList_KeepsTheNameShownWithAnAddress_AndReadsBack()
     {
@@ -424,7 +458,7 @@ public sealed class ContactWorkTests
             outlook.Put(contact, folder);
             if (open)
             {
-                outlook.Inspectors = new ListOf<Window>(null, new Window { CurrentItem = new Contact("C2") { Saved = false } }, new Window { CurrentItem = contact });
+                outlook.Inspectors = new ListOf<Window>(new Window { CurrentItem = new Contact("C2") { Saved = false } }, new Window { CurrentItem = contact });
             }
 
             Assert.Null(Work(outlook).Change("C1", null, expectedChange ?? Noon, Values(value), out string? error));

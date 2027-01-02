@@ -44,7 +44,10 @@ namespace OutlookAI.Core.Com
         /// <summary>The contact changed since the moment the caller read it.</summary>
         public const string ChangedSince = "ChangedSince";
 
-        /// <summary>A window has the contact open with edits that are not saved.</summary>
+        /// <summary>Outlook does not say when the contact was last changed, so nobody can tell whether it was since.</summary>
+        public const string LastChangeUnreadable = "LastChangeUnreadable";
+
+        /// <summary>A window has the contact open with edits that are not saved, or does not say what it has open.</summary>
         public const string OpenWithUnsavedEdits = "OpenWithUnsavedEdits";
 
         /// <summary>

@@ -172,7 +172,8 @@ has every value and does that better.
   writes and notes again, contact by contact (`MailService.ContactChanges.cs`). The first that fails ends the run, and
   `notAttempted` says which came after it.
 - **`mark` is the moment of a contact's last change.** A write gives it back, and is refused when the contact has
-  another by then.
+  another by then or does not say. It is refused as well while the contact is open in a window with edits that are not
+  saved, and while a window does not say what it has open.
 - **A move or a delete that Outlook answers with an error** is settled as a mail's is ([Moving and archiving
   mail](#moving-and-archiving-mail)): a contact that still stands in its folder is `unchanged`, and the same call can
   be sent again. Between two mailboxes Outlook copies and then deletes, so there the target folder is counted too. One

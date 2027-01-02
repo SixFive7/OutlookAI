@@ -589,7 +589,14 @@ namespace OutlookAI.Core.Com
                     return ContactErrorTokens.HiddenFolder;
                 }
 
-                if (Mark(ComSpecialFolderStore.ReadProperty(contact, LastChangeColumn).Value) != Mark(expectedModifiedUtc))
+                // Two times that do not read are no sign that nothing changed.
+                DateTime? changed = Mark(ComSpecialFolderStore.ReadProperty(contact, LastChangeColumn).Value);
+                if (changed == null)
+                {
+                    return ContactErrorTokens.LastChangeUnreadable;
+                }
+
+                if (changed != Mark(expectedModifiedUtc))
                 {
                     return ContactErrorTokens.ChangedSince;
                 }
@@ -597,25 +604,14 @@ namespace OutlookAI.Core.Com
                 return IsOpenWithUnsavedEdits((string)((dynamic)contact).EntryID) ? ContactErrorTokens.OpenWithUnsavedEdits : null;
             }
 
-            /// <summary>Whether a window shows the item with this id and holds edits of it that are not saved, or does not say.</summary>
+            /// <summary>
+            /// Whether a window shows the item with this id and holds edits of it that are not saved. Also when a window does not say
+            /// what it shows, because it can be this item.
+            /// </summary>
             private bool IsOpenWithUnsavedEdits(string entryId)
             {
-                return FindInspector(_application, (_, shown) =>
-                {
-                    if (!SameId(TryGetString(() => (string?)((dynamic)shown).EntryID), entryId))
-                    {
-                        return false;
-                    }
-
-                    try
-                    {
-                        return !(bool)((dynamic)shown).Saved;
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        return true;
-                    }
-                });
+                return FindInspector(
+                    _application, (_, shown) => SameId((string?)((dynamic)shown).EntryID, entryId) && !(bool)((dynamic)shown).Saved, unreadCounts: true);
             }
 
             /// <summary>The contacts folder with this id when a contact may go into it, the caller's to release; null with why not.</summary>

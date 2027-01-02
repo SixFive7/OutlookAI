@@ -275,7 +275,12 @@ namespace OutlookAI.Core.Services
                 contacts[asked.Id!] = contacts[contact.EntryId] = held;
             }
 
-            if (!string.IsNullOrWhiteSpace(asked.Mark) && !string.Equals(asked.Mark!.Trim(), MarkOf(held.Now.ModifiedUtc), StringComparison.Ordinal))
+            if (held.Now.ModifiedUtc == null)
+            {
+                faults.Add("Outlook does not say when this contact was last changed, so whether somebody changed it since it was read is not known. "
+                    + "Read it again later.");
+            }
+            else if (!string.IsNullOrWhiteSpace(asked.Mark) && !string.Equals(asked.Mark!.Trim(), MarkOf(held.Now.ModifiedUtc), StringComparison.Ordinal))
             {
                 faults.Add("The contact was changed after this mark. Read it again, and see whether the change is still right.");
             }
@@ -681,7 +686,10 @@ namespace OutlookAI.Core.Services
                 ContactErrorTokens.NoDeletedItems => "its mailbox has no Deleted Items, and nothing is deleted for good",
                 ContactErrorTokens.DeletedItemsUnreadable => "Outlook does not say which folder is Deleted Items, and nothing is deleted for good",
                 ContactErrorTokens.ChangedSince => "it was changed after it was read. Read it again",
-                ContactErrorTokens.OpenWithUnsavedEdits => "it is open in Outlook with changes that are not saved. The user has to close that window first",
+                ContactErrorTokens.LastChangeUnreadable => "Outlook does not say when it was last changed, so whether somebody changed it since is not known. "
+                    + "Try it again later",
+                ContactErrorTokens.OpenWithUnsavedEdits => "it is open in Outlook with changes that are not saved, or a window does not say what it has open. "
+                    + "The user has to close that window first",
                 ContactErrorTokens.FieldRefused => "Outlook does not take this value of " + detail,
                 ContactErrorTokens.FieldRefusedInWindow => "Outlook does not take this value of " + detail + ". The contact is open in Outlook, and that "
                     + "window now shows other new values, not saved. Ask the user to close it without saving",
