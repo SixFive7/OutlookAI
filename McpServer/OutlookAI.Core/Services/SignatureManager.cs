@@ -178,7 +178,8 @@ namespace OutlookAI.Core.Services
                     break;
                 case "update":
                 case "delete":
-                    if (existing.Count == 0)
+                    // A delete also clears away a picture folder that is left alone, as one that stopped part-way leaves it.
+                    if (action == "delete" ? existing.Count == 0 : !existing.Any(File.Exists))
                     {
                         throw new ArgumentException(
                             "Signature '" + name + "' was not found in " + root + ". Use list_signatures for the installed signature names.");
@@ -191,7 +192,7 @@ namespace OutlookAI.Core.Services
 
                     break;
                 case "set_default":
-                    if (existing.Count == 0)
+                    if (!existing.Any(File.Exists))
                     {
                         throw new ArgumentException(
                             "Signature '" + name + "' was not found in " + root + ", so it cannot be a default. Use list_signatures.");
