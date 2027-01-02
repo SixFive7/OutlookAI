@@ -305,6 +305,7 @@ namespace OutlookAI.Core.Text
                 && (slash == 0 || char.IsWhiteSpace(rawAttributes[slash - 1]) || rawAttributes[slash - 1] == '"' || rawAttributes[slash - 1] == '\'');
         }
 
+        /// <summary>Adds a text, and says whether there is something of it to read.</summary>
         private static bool AppendText(string text, StringBuilder output, OpenElements open, AdjustmentLog notes)
         {
             bool visible = false;
@@ -323,11 +324,12 @@ namespace OutlookAI.Core.Text
                 return false; // Word's import goes wrong on white space between these tags.
             }
 
-            string style = visible && ShowsNothing(open.Look) && HasLetters(text) ? StyleThatShows(open.Look, notes) : string.Empty;
+            bool letters = visible && HasLetters(text);
+            string style = letters && ShowsNothing(open.Look) ? StyleThatShows(open.Look, notes) : string.Empty;
             output.Append(style.Length == 0 ? style : "<span style=\"" + style + "\">");
             AppendEscapedText(text, output, notes);
             output.Append(style.Length == 0 ? style : "</span>");
-            return visible;
+            return letters;
         }
 
         private static bool ShowsNothing(TextLook look) => look.IsInvisible || look.IsTooSmall;
@@ -335,7 +337,7 @@ namespace OutlookAI.Core.Text
         /// <summary>Whether there is something to read in a text, not only the space that keeps a row of a table apart.</summary>
         private static bool HasLetters(string text)
         {
-            foreach (char c in WebUtility.HtmlDecode(text))
+            foreach (char c in UnseenCharacters.Without(WebUtility.HtmlDecode(text)))
             {
                 if (!char.IsWhiteSpace(c) && char.GetUnicodeCategory(c) is not (UnicodeCategory.Format or UnicodeCategory.NonSpacingMark))
                 {

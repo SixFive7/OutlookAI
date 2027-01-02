@@ -315,6 +315,10 @@ public sealed class HtmlFragmentNormalizerTests
     [InlineData("   ")]
     [InlineData("<script>alert(1)</script>")]
     [InlineData("<p>   </p>")]
+    [InlineData("<p>&nbsp;</p>")]
+    [InlineData("<p>&#160;<br></p><p>\u00A0</p>")]
+    [InlineData("<div>&#8203;&zwnj;</div>")]
+    [InlineData("<p>&#1;</p>")]
     public void InputWithNothingVisible_IsReportedAsEmpty(string input)
     {
         Assert.False(HtmlFragmentNormalizer.Normalize(input).HasVisibleContent);
