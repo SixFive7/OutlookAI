@@ -66,8 +66,8 @@
                    Then beside a mail server that runs as administrator: what that one runs goes at the next sign-in.
       RuntimeLater Outlook, Settings and the mail server without the runtime; then it can be had, and the next
                    start of Outlook has to bring it.
-      PracticeGround, ChatUpdate and the rest of the practice cases' phases are RehearsalPractice.ps1's, which says
-      what each does.
+      OwnUpdate, CutOffUpdate and the phases of the practice cases are RehearsalPractice.ps1's, which says what each
+      does.
 
     The stand-in for Claude Code is the live pane tests' own (T2 ClaudeCliStandIn): the host takes its source
     out of that class, and the guest compiles it to where the pane starts Claude Code. No login, no model.
@@ -105,7 +105,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('', 'Prepare', 'Serve', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain', 'BrokenUninstall', 'FreshInstall', 'UpdateStalls', 'RuntimeLater', 'InstallCandidate', 'NoCertificate', 'HeldUpdate', 'AbortedSetup', 'LeftAlone', 'EmptyMoment', 'OpenUninstall', 'PracticeGround', 'ChatUpdate', 'NextReady', 'KeptInstaller', 'Meanwhile', 'FullDiskUpdate', 'BusyOutlook', 'FullDisk', 'MachineRuntime', 'OtherUser', 'OtherUserRun')] [string] $Phase = '',
+    [ValidateSet('', 'Prepare', 'Serve', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain', 'BrokenUninstall', 'FreshInstall', 'UpdateStalls', 'RuntimeLater', 'InstallCandidate', 'NoCertificate', 'HeldUpdate', 'AbortedSetup', 'LeftAlone', 'EmptyMoment', 'OpenUninstall', 'PracticeGround', 'ChatUpdate', 'OwnUpdate', 'CutOffUpdate', 'NextReady', 'KeptInstaller', 'Meanwhile', 'FullDiskUpdate', 'BusyOutlook', 'FullDisk', 'MachineRuntime', 'OtherUser', 'OtherUserRun')] [string] $Phase = '',
     [string]   $Dir = 'C:\OutlookAI-Q5\release-rehearsal',
     [switch]   $Execute,
     [string[]] $ExpectedUser = @('vmadmin'),

@@ -4,13 +4,13 @@
 
 <#
 .SYNOPSIS
-    The phases of the release rehearsal's practice cases: a chat of Claude Code or Codex that is open during an update, the
-    update after that one, an Outlook that is busy, a full disk, and another Windows user. Measure-ReleaseRehearsal.ps1
-    loads this file. It defines functions and runs nothing.
+    The phases in which the candidate's own updater installs a later version, and those of the release rehearsal's practice
+    cases: a chat of Claude Code or Codex that is open during an update, the update after that one, an Outlook that is busy, a
+    full disk, and another Windows user. Measure-ReleaseRehearsal.ps1 loads this file. It defines functions and runs nothing.
 
 .DESCRIPTION
-    The cases are OpenChat, NextUpdate, BusyPc and OtherPc of Testbed/host/Invoke-ReleaseRehearsal.ps1, which runs them only
-    when -Cases names them. Docs/live-tier-on-the-vm.md section 4.19 says what each case is.
+    The practice cases are OpenChat, NextUpdate, BusyPc and OtherPc of Testbed/host/Invoke-ReleaseRehearsal.ps1, which runs
+    them only when -Cases names them. Docs/live-tier-on-the-vm.md section 4.19 says what each case is.
 
     The chats are the real programs, without a login. The guest has no network, so they ask OpenChat.cs, a stand-in for the
     AI services on the guest itself. That says two things only: "call the mail tool", and what the tool answered. Everything
@@ -27,6 +27,10 @@
                        back for the whole machine.
       ChatUpdate       Outlook is open and an update is ready. Every chat reads mail, Outlook is closed, the update installs
                        itself, and each chat is asked again.
+      OwnUpdate        of the case NewUpdater: the candidate finds and fetches a later version and installs it once Outlook
+                       has closed.
+      CutOffUpdate     of the case of that name: what waits for Outlook to close is ended first, as Windows ends it together
+                       with Outlook when a PC is shut down. The next start of Outlook installs the later version beside it.
       NextReady        the candidate is installed with an older .NET runtime under it, and a later version is ready to
                        install.
       KeptInstaller    that update is refused because a file is in use, and is taken up again without a second download.
@@ -436,6 +440,74 @@ function Invoke-ChatUpdate {
 }
 
 # ---- The update after this one.
+# The line with the version in the pane of a new mail, which is closed again. '' when there is none.
+function Read-PaneVersion([string] $Picture) {
+    $mail = Open-NewMail
+    if (-not $mail) { return '' }
+    $line = [string](Get-VersionLine $mail)
+    Move-PointerAway
+    Save-Picture $Picture
+    Close-WithoutSaving $mail
+    return $line
+}
+function Get-Installers { return @(Get-ChildItem -Path (Join-Path $env:TEMP 'OutlookAI-*.exe') -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) }
+function Get-PowerShells { return @(Get-Process -Name 'powershell' -ErrorAction SilentlyContinue) }
+
+# Outlook is opened, and the candidate fetches the later version. Returns what started meanwhile to wait for Outlook to close.
+function Start-OwnUpdate {
+    $were = @(Get-PowerShells | ForEach-Object { $_.Id })
+    $o = Start-OutlookAsAPerson -AnswerTrust
+    Add-Check "Outlook opens with $($config.releasedVersion)" ($null -ne $o.Window) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
+    $got = Wait-Until 180 { (Get-DownloadCount) -gt 0 }
+    Start-Sleep -Seconds 10
+    $line = Read-PaneVersion 'own-update-ready'
+    $waits = @(Get-PowerShells | Where-Object { $were -notcontains $_.Id })
+    Add-Check "it finds and fetches $($config.candidateVersion), and its pane says that this waits for Outlook to close" ([bool]$got -and $line.Contains('close Outlook to install') -and $waits.Count -gt 0) "downloads $(Get-DownloadCount); '$line'; $($waits.Count) program(s) that wait"
+    return $waits
+}
+
+# Outlook is opened once more: it has the later version, and nothing of the update is left.
+function Add-OwnUpdateChecks {
+    $o = Start-OutlookAsAPerson
+    $line = Read-PaneVersion 'own-update-installed'
+    Add-Check "the next Outlook has $($config.candidateVersion) and asks nothing" ($null -ne $o.Window -and @($o.Asked).Count -eq 0 -and (Test-VersionLine $line $config.candidateVersion)) "$($o.Seconds) s; it asked: $($o.Asked -join ', '); '$line'"
+    $h = Get-ServerHealth 'own-update'
+    Add-Check 'and its mail server answers an agent' $h.Ok $h.Text
+    Add-Check 'no installer is left behind' (@(Get-Installers).Count -eq 0) (@(Get-Installers) -join ', ')
+    Clear-Outlook
+}
+
+function Invoke-OwnUpdate {
+    [void](Start-OwnUpdate)
+    $c = Close-OutlookAsAPerson
+    $ran = Watch-Update
+    Add-Check 'the update starts once Outlook has closed and ends by itself, nobody asked anything' ($c.Closed -and $ran.Started -and $ran.Ended -and @($ran.Windows | Where-Object { $_ -match '#32770' }).Count -eq 0) "Outlook ended after $($c.Seconds) s $($c.Left); setup started $($ran.Started) after $($ran.After) s, about $($ran.Seconds) s; its windows: $($ran.Windows -join ', ')"
+    Add-WholeCheck "$($config.candidateVersion) is there, whole" $config.candidateVersion
+    Add-OwnUpdateChecks
+}
+
+function Invoke-CutOffUpdate {
+    $waits = @(Start-OwnUpdate)
+    foreach ($p in $waits) { try { $p.Kill() } catch { } }
+    $c = Close-OutlookAsAPerson
+    Start-Sleep -Seconds 15
+    $left = @(Get-Installers)
+    Add-Check 'an update whose wait was cut off installs nothing when Outlook closes, and its installer stays' ($c.Closed -and @(Get-SetupProcesses).Count -eq 0 -and $left.Count -eq 1 -and (Get-InstalledState).version -eq $config.releasedVersion) "Outlook ended after $($c.Seconds) s $($c.Left); installers: $($left -join ', '); registered $((Get-InstalledState).version)"
+    $fetched = Get-DownloadCount
+    $o = Start-OutlookAsAPerson
+    Add-Check 'Outlook opens with the version that was there and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
+    $ran = Watch-Update
+    Add-Check 'the update installs beside that Outlook, without a window' ($ran.Started -and $ran.Ended -and @($ran.Windows).Count -eq 0 -and $null -ne (Get-ExplorerWindow)) "started $($ran.Started), about $($ran.Seconds) s; its windows: $($ran.Windows -join ', '); Outlook still there: $($null -ne (Get-ExplorerWindow))"
+    Add-WholeCheck "$($config.candidateVersion) is there, whole" $config.candidateVersion
+    Add-Check 'from the installer that was there, without a second download' ((Get-DownloadCount) -eq $fetched) "downloads before $fetched, now $(Get-DownloadCount)"
+    $line = Read-PaneVersion 'own-update-beside-outlook'
+    Add-Check 'the pane of that Outlook says to restart it' ($line.Contains("restart Outlook to use v$($config.candidateVersion)")) "'$line'"
+    $c = Close-OutlookAsAPerson
+    $again = Wait-Until 20 { @(Get-SetupProcesses).Count -gt 0 }
+    Add-Check 'nothing installs once more when it closes' ($c.Closed -and -not $again) "$($c.Seconds) s $($c.Left); a setup started: $([bool]$again)"
+    Add-OwnUpdateChecks
+}
+
 function Invoke-NextReady {
     # Puts an older .NET runtime in the place of this version's own, and lets no download of the right one succeed yet.
     $own = Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet'
@@ -1035,6 +1107,8 @@ function Invoke-OtherUserRun {
 function Invoke-PracticePhase {
     switch ($Phase) {
         'ChatUpdate' { Invoke-ChatUpdate }
+        'OwnUpdate' { Invoke-OwnUpdate }
+        'CutOffUpdate' { Invoke-CutOffUpdate }
         'NextReady' { Invoke-NextReady }
         'KeptInstaller' { Invoke-KeptInstaller }
         'Meanwhile' { Invoke-Meanwhile }

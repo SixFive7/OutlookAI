@@ -1409,9 +1409,9 @@ Every script's own help, at its top, says what it does, what it refuses and what
 | `guest/Measure-OfflineWindow.ps1` | On the Exchange VM: sets in the profile how much mail the test account keeps on the PC, and reads it from Outlook's own dialog. The runner uses it around every run (runbook section 4.23) |
 | `guest/Reset-OutlookOfflineStore.ps1` | On the Exchange VM: sets the `.ost` files aside after a checkpoint was restored, has the index built again and waits for it |
 | `host/Read-CrashDump.ps1` | Reads a crash dump with what Windows has: the exception, the module, the stack. The live runner runs it on every dump (runbook section 4.6) |
-| `host/Invoke-ReleaseRehearsal.ps1` | The release candidate as people get it: the released version on a guest updates itself to the candidate, and more cases by name (runbook section 4.19) |
+| `host/Invoke-ReleaseRehearsal.ps1` | The release candidate as people get it: the released version on a guest updates itself to the candidate, the candidate to a later version, and more cases by name (runbook section 4.19) |
 | `guest/Measure-ReleaseRehearsal.ps1` | Its half on the guest |
-| `guest/RehearsalPractice.ps1` | The phases of its practice cases, loaded by the one above |
+| `guest/RehearsalPractice.ps1` | The phases in which the candidate updates itself to a later version, and those of the practice cases, loaded by the one above |
 | `guest/OpenChat.cs` | Not a script: the stand-in for the AI services that those cases talk to |
 
 **Shared by the scripts, not run on their own:**

@@ -68,6 +68,10 @@
                        open, and one beside such a mail server
       RuntimeRefused   the update while Microsoft's .NET runtime cannot be had, and what the next start does
       RuntimeStalls    the update while that download stops half-way: as long as setup's own limit
+      NewUpdater       with -Next: the candidate's own updater, which has to bring every later release, installs -Next once
+                       Outlook has closed
+      CutOffUpdate     with -Next: the same on a PC that is shut down with Outlook open, so that the update installs at the
+                       next start of Outlook, beside it
       PaneOnly         only when it is named here: the pane of the candidate at each scale, about five minutes
       NoCertificate    only when it is named here: what Outlook does with an OutlookAI whose certificate could not
                        be installed
@@ -84,8 +88,9 @@
                        apostrophe in its name
 
 .PARAMETER Next
-    For NextUpdate and BusyPc: the signed installer of a version after the candidate, made as the candidate is, so that the
-    candidate's own updater has something to find.
+    The signed installer of a version after the candidate, so that the candidate's own updater has something to find: a second
+    dry run of the same commit with a higher -VersionBump makes it. NewUpdater, CutOffUpdate, NextUpdate and BusyPc need it.
+    Without it a run leaves out the first two, and says so.
 
 .PARAMETER LimitMinutes
     How long the cases may take together, from the first restore on. No phase starts after it.
@@ -103,7 +108,7 @@
     Tests the decisions, and what this script reads from other files of the repository. No guest, no network.
 
 .EXAMPLE
-    pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate .work\release\v3.2.0.1900\OutlookAI-v3.2.0.1900.exe -Execute
+    pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate .work\release\v3.2.0.1900\OutlookAI-v3.2.0.1900.exe -Next .work\release\v3.3.0.1900\OutlookAI-v3.3.0.1900.exe -Execute
 #>
 [CmdletBinding()]
 param(
@@ -142,6 +147,8 @@ $AllCases = [ordered]@{
     AbortedUpdate   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'HeldUpdate', 'Update', 'AbortedSetup', 'LeftAlone', 'EmptyMoment', 'OpenUninstall'); Runtime = 'served'; Apps = $true }
     RuntimeRefused  = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'RuntimeLater'); Runtime = 'refused'; Apps = $true }
     RuntimeStalls   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'UpdateStalls', 'RuntimeLater'); Runtime = 'stalls'; Apps = $true }
+    NewUpdater      = @{ Phases = @('Prepare', 'Install', 'OwnUpdate'); Runtime = 'served'; Apps = $false; Later = $true }
+    CutOffUpdate    = @{ Phases = @('Prepare', 'Install', 'CutOffUpdate'); Runtime = 'served'; Apps = $false; Later = $true }
     # The pane alone, for a repair of it. The case Update has all of it.
     PaneOnly        = @{ Phases = @('Prepare', 'InstallCandidate', 'Scaled'); Runtime = 'served'; Apps = $true; Extra = $true }
     # What setup's message about a certificate it cannot install says of Outlook.
@@ -292,7 +299,13 @@ function Get-CheckedInstaller([string] $Path, [string] $Parameter) {
     if (Test-Path -LiteralPath $file) { $text = [System.IO.File]::ReadAllText($file) }
     return [pscustomobject]@{ Path = $at; Version = $number; Tree = $from; Length = $bytes; Sha256 = (Get-FileHash -LiteralPath $at -Algorithm SHA256).Hash; Notes = $text }
 }
-if (-not $Cases) { $Cases = @($AllCases.Keys | Where-Object { -not $AllCases[$_].Extra }) }
+$leftOut = @()
+if (-not $Cases) {
+    $ordinary = @($AllCases.Keys | Where-Object { -not $AllCases[$_].Extra })
+    if (-not $Next) { $leftOut = @($ordinary | Where-Object { $AllCases[$_].Later }) }
+    $Cases = @($ordinary | Where-Object { $leftOut -notcontains $_ })
+}
+$missing = "$($leftOut -join ', '): without -Next nothing shows that the candidate's own updater installs a later release"
 $Cases = @(Split-CommaList $Cases)
 foreach ($c in $Cases) { if (-not $AllCases.Contains($c)) { Stop-Refused "-Cases knows $($AllCases.Keys -join ', '), not '$c'." } }
 $new = Get-CheckedInstaller $Candidate 'Candidate'
@@ -352,6 +365,7 @@ if ($later) { Write-Host "   next      $($later.Path) ($($later.Length) bytes, s
 Write-Host "   release   $releasedPath, as GitHub publishes it"
 Write-Host "   AI apps   $(if ($AiApps) { "$AiApps; the released version registered in Claude Code: $claudeCode" } else { 'none on the guest: -AiApps' })"
 Write-Host "   cases     $($Cases -join ', ')"
+if ($leftOut) { Write-Host "   LEFT OUT  $missing" }
 Write-Host "   results   $runDir"
 if (-not $Execute) { Write-Host 'DRY RUN - no guest touched. Add -Execute to run it.'; exit 0 }
 
@@ -526,6 +540,7 @@ finally {
     if ($guest) { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $guest -Release -Reason $reason | Out-Null; Say "released the lease on $guest" }
 }
 $summary = @("$verdict - an installed $released updating itself to $version on ${guest}, $(if ($apps.Count) { "Claude Code and Codex there, the released version registered in Claude Code: $claudeCode" } else { 'no AI app there' }), $(Get-Date -Format 'yyyy-MM-dd HH:mm')$(if ($why) { " - $why" })", "candidate sha256 $($new.Sha256)$(if ($later) { "; next v$($later.Version) sha256 $($later.Sha256)" })")
+if ($leftOut) { $summary += "LEFT OUT - $missing" }
 foreach ($d in $done) { $summary += "$($d.Phase)"; foreach ($c in $d.Checks) { $summary += "  $(if ($c.ok) { 'ok  ' } else { 'FAIL' }) $($c.what) - $($c.seen)" } }
 [System.IO.File]::WriteAllLines((Join-Path $runDir 'summary.txt'), $summary)
 Say "VERDICT: $verdict$(if ($why) { " - $why" }) - $(Join-Path $runDir 'summary.txt')"

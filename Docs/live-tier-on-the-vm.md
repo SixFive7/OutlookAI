@@ -1452,7 +1452,11 @@ no sign of a leak.
 today's code runs it. So before a release one call shows the whole way on an unindexed Outlook guest:
 
     pwsh -File Tools/Publish-Release.ps1 -VersionBump X.Y.Z          # the dry run: builds and signs the candidate
-    pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate .work\release\v<version>\OutlookAI-v<version>.exe -Execute
+    pwsh -File Tools/Publish-Release.ps1 -VersionBump <a higher one>  # the same commit once more, as the version after it
+    pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate .work\release\v<version>\OutlookAI-v<version>.exe -Next .work\release\v<the one after it>\OutlookAI-v<the one after it>.exe -Execute
+
+`-Next` is what the candidate's own updater finds, and that updater has to bring every later release to everybody who has
+this one. Without `-Next` the cases `NewUpdater` and `CutOffUpdate` are left out, and the summary says so.
 
 Exit 0 is PASS. `summary.txt` in `.work\release-rehearsals\<run>\` has every check, and each case's folder numbered pictures
 of its steps. **Look at them**: a check sees only what it was written for, and a cut-off pane was found in a picture. The
@@ -1468,6 +1472,8 @@ candidate that a release then publishes is built again from the same commit unde
 | `AbortedUpdate` | an update that finds a file of OutlookAI's in use, taken up again at the next Outlook start, and refused there by a mail server that runs as administrator; a setup by hand with Outlook open and such a file in use; one cancelled and one ended by force while it writes, then Outlook, which starts without OutlookAI, and the setup run again by hand; an update refused twice with nobody at the PC; an Outlook opened while OutlookAI's folder is empty; an uninstall with Outlook open, and one beside a mail server that runs as administrator | a setup that does not finish leaves the version that was there, file for file, but one ended by force, after which the next setup makes OutlookAI whole; the second refusal names what is in the way, and its message ends by itself after five minutes, after which mail works again; an Outlook opened while there is no whole OutlookAI asks nothing, and the next one has it; an uninstall leaves nothing of the program, or has Windows delete at the next sign-in what still runs, and says so |
 | `RuntimeRefused` | the update while Microsoft's .NET runtime cannot be had; after that it can, and Outlook is started again | setup ends; Settings names the missing runtime; the next start brings it, and the mail server works with nobody doing anything |
 | `RuntimeStalls` | the same, while the download stops half-way with its connection open, and Outlook is opened meanwhile | Outlook opens; setup ends within its own limit; that Outlook starts OutlookAI once setup is done, without being closed; then as above |
+| `NewUpdater` | the candidate installed and started; it finds `-Next`, fetches it, and Outlook is closed | the update installs itself and asks nothing; the next Outlook has the later version, whole, and its mail server answers; no installer is left |
+| `CutOffUpdate` | the same, but what waits for Outlook to close is ended first, as Windows does to it when a PC is shut down with Outlook open | nothing installs when Outlook closes, and the installer stays; the next start of Outlook installs it beside that Outlook, without a window and without a second download, and its pane says to restart Outlook |
 
 **Run only when they are named:**
 
@@ -1480,7 +1486,7 @@ candidate that a release then publishes is built again from the same commit unde
 | `BusyPc` | the same two versions: the download on a full disk; setup over an Outlook with mails being written, a window that waits for an answer, or one that runs as administrator; setup on a full disk |
 | `OtherPc` | the candidate on a PC that has .NET 11 for every user, and for a Windows user whose folder has an apostrophe in its name |
 
-`NextUpdate` and `BusyPc` need a second installer, of a version after the candidate, which its own updater then finds:
+`NextUpdate` and `BusyPc` need `-Next` too:
 
     pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate <the candidate> -Next <a later one> -Cases OpenChat,NextUpdate,BusyPc,OtherPc -LimitMinutes 160 -Execute
 
