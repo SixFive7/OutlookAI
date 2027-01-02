@@ -20,6 +20,12 @@ public sealed class HtmlBodyComposerTests
     }
 
     [Fact]
+    public void ToHtmlFragment_KeepsAWrittenEntityAsItsLetters_AndBreaksALineOnceForEachEnd()
+    {
+        Assert.Equal("<div>&amp;amp; &amp;lt;<br><br><br>x</div>", HtmlBodyComposer.ToHtmlFragment("&amp; &lt;\r\r\n\nx"));
+    }
+
+    [Fact]
     public void ToHtmlFragment_EmptyTextYieldsEmptyDiv()
     {
         Assert.Equal("<div></div>", HtmlBodyComposer.ToHtmlFragment(string.Empty));

@@ -645,18 +645,7 @@ namespace OutlookAI.Core.Text
 
         private static string EscapeAttribute(string value)
         {
-            var sb = new StringBuilder(value.Length);
-            for (int i = 0; i < value.Length; i++)
-            {
-                char c = value[i];
-                if (c == '&') sb.Append("&amp;");
-                else if (c == '"') sb.Append("&quot;");
-                else if (c == '<') sb.Append("&lt;");
-                else if (c == '>') sb.Append("&gt;");
-                else if (c == '\r' || c == '\n' || c == '\t') sb.Append(' ');
-                else sb.Append(c);
-            }
-            return sb.ToString();
+            return HtmlBodyComposer.Escape(value).Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
         }
 
         /// <summary>Where the element ends whose tag ends at <paramref name="from"/>, behind its end tag; -1 when it has none.</summary>

@@ -142,8 +142,7 @@ namespace OutlookAI.Core.Services
 
             // Only what HTML itself reserves is escaped: other characters go in as they are, and the
             // file's own charset decides how they are stored (SignatureText.EncodeHtml), as Word does it.
-            string encoded = (replace ?? string.Empty)
-                .Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;")
+            string encoded = Text.HtmlBodyComposer.Escape(replace ?? string.Empty)
                 .Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "<br>\r\n");
             StringBuilder result = new StringBuilder(html.Length + accepted.Count * encoded.Length);
             int at = 0;

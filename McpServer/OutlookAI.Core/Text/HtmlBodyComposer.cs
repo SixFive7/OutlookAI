@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
-using System.Text;
 
 namespace OutlookAI.Core.Text
 {
@@ -19,44 +18,13 @@ namespace OutlookAI.Core.Text
                 throw new ArgumentNullException(nameof(plainText));
             }
 
-            StringBuilder sb = new StringBuilder(plainText.Length + 32);
-            sb.Append("<div>");
-            for (int i = 0; i < plainText.Length; i++)
-            {
-                char c = plainText[i];
-                switch (c)
-                {
-                    case '&':
-                        sb.Append("&amp;");
-                        break;
-                    case '<':
-                        sb.Append("&lt;");
-                        break;
-                    case '>':
-                        sb.Append("&gt;");
-                        break;
-                    case '"':
-                        sb.Append("&quot;");
-                        break;
-                    case '\r':
-                        if (i + 1 < plainText.Length && plainText[i + 1] == '\n')
-                        {
-                            i++;
-                        }
+            return "<div>" + Escape(plainText).Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "<br>") + "</div>";
+        }
 
-                        sb.Append("<br>");
-                        break;
-                    case '\n':
-                        sb.Append("<br>");
-                        break;
-                    default:
-                        sb.Append(c);
-                        break;
-                }
-            }
-
-            sb.Append("</div>");
-            return sb.ToString();
+        /// <summary>A text with what HTML reserves written as HTML writes it, also for within the double quotes of an attribute.</summary>
+        internal static string Escape(string text)
+        {
+            return text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
         }
 
         /// <summary>
