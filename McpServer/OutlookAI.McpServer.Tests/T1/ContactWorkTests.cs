@@ -164,6 +164,17 @@ public sealed class ContactWorkTests
         Assert.All(ContactFields.All.Where(f => f.Listed && f.Name != ContactFields.GroupName), f => Assert.Contains(f.Name, OutlookComSession.ContactWork.RowColumns));
     }
 
+    /// <summary>It is no contact anybody can name, and it is not nothing either.</summary>
+    [Fact]
+    public void ARowWithoutAnId_OrThatDoesNotSayWhatItIs_ComesWithNeither()
+    {
+        (string? Id, string? Kind)[] rows = { ("C1", "IPM.Contact"), (null, "IPM.Contact"), ("C3", null), (null, "IPM.Task"), (null, "IPM.DistList") };
+        Table table = new(rows.Length, (r, c) => c switch { "EntryID" => rows[r].Id, "MessageClass" => rows[r].Kind, LastChange => Noon, _ => "text" });
+        IReadOnlyList<ComContactRow> read = Work(OneMailbox(new Folder("F9", "Deep") { Rows = table })).ReadRows("F9", null, 0).Rows;
+        Assert.Equal(new[] { "C1", string.Empty, string.Empty, string.Empty }, read.Select(r => r.EntryId));
+        Assert.All(read.Skip(1), r => Assert.Empty(r.Values));
+    }
+
     [Fact]
     public void APageEndsBySize_AndTheNextOneGoesOnWhereItEnded()
     {

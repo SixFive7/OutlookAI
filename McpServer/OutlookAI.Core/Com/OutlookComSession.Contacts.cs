@@ -459,7 +459,10 @@ namespace OutlookAI.Core.Com
                 return new ComContactRows(rows, next);
             }
 
-            /// <summary>The contacts and the groups of a page of the table, rows by columns.</summary>
+            /// <summary>
+            /// The contacts and the groups of a page of the table, rows by columns. A row without its id, or that does not say what
+            /// it is, comes with an empty id and no values, so that it can be counted as not read.
+            /// </summary>
             internal static List<ComContactRow> RowsOf(Array page)
             {
                 List<ComContactRow> rows = new List<ComContactRow>(page.GetLength(0));
@@ -468,14 +471,21 @@ namespace OutlookAI.Core.Com
                 {
                     object? Cell(string column) => page.GetValue(r, first + Array.IndexOf(RowColumns, column));
 
+                    string? entryId = IdText(page.GetValue(r, first));
                     string? messageClass = page.GetValue(r, first + 1) as string;
                     bool isGroup = IsOneOf(Groups, messageClass);
-                    if (!isGroup && !IsOneOf(Contacts, messageClass))
+                    if (messageClass != null && !isGroup && !IsOneOf(Contacts, messageClass))
                     {
                         continue;
                     }
 
                     Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.Ordinal);
+                    if (messageClass == null || entryId == null)
+                    {
+                        rows.Add(new ComContactRow(string.Empty, isGroup, null, values));
+                        continue;
+                    }
+
                     for (int i = 0; i < ListedFields.Length; i++)
                     {
                         ContactField field = ListedFields[i];
@@ -492,7 +502,7 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    rows.Add(new ComContactRow(IdText(page.GetValue(r, first)) ?? string.Empty, isGroup, Mark(page.GetValue(r, first + 2)), values));
+                    rows.Add(new ComContactRow(entryId, isGroup, Mark(page.GetValue(r, first + 2)), values));
                 }
 
                 return rows;

@@ -180,6 +180,24 @@ public sealed class ContactReadingTests : IDisposable
         Assert.Empty(_service.ListContacts(offset: 5000).Folders[0].Contacts);
     }
 
+    /// <summary>Without an id a contact cannot be read or changed, and two without one are not one contact.</summary>
+    [Fact]
+    public void WhatHasNoIdInOutlooksTable_IsCountedAsNotRead_AndNotOffered()
+    {
+        ComContactFolder work = _contacts.AddFolder();
+        _contacts.Add(work, "FullName", "Ana Example");
+        _contacts.Add(work, "FullName", "Bo Example").EntryId = string.Empty;
+        _contacts.Add(work, "FullName", "Cem Example").EntryId = string.Empty;
+
+        ContactListOutcome list = _service.ListContacts();
+
+        Assert.Equal("Ana Example", Names(list));
+        Assert.Equal(1, list.Matched);
+        NotReadView unread = Assert.Single(list.NotRead!);
+        Assert.Equal(("Work", "Contacts"), (unread.Store, unread.Folder));
+        Assert.StartsWith("Outlook gave no id for 2 of what is in it", unread.Reason, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ThePagesAfterTheFirst_AskOutlookNothing_UntilSomethingCanHaveChanged()
     {

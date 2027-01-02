@@ -250,18 +250,26 @@ namespace OutlookAI.Core.Services
         {
             // By entry id: a contact that is added while the pages are read shifts the rows, and one can come twice.
             Dictionary<string, ComContactRow> rows = new Dictionary<string, ComContactRow>(StringComparer.OrdinalIgnoreCase);
+            int withoutId = 0;
             try
             {
                 int? skip = 0;
                 while (skip.HasValue)
                 {
                     ComContactRows page = _gateway.Run(s => s.ReadContactRows(folder.EntryId, folder.StoreEntryId, skip.Value));
-                    foreach (ComContactRow row in page.Rows.Where(fits.Fits))
+                    withoutId += page.Rows.Count(row => row.EntryId.Length == 0);
+                    foreach (ComContactRow row in page.Rows.Where(row => row.EntryId.Length > 0 && fits.Fits(row)))
                     {
                         rows[row.EntryId] = row;
                     }
 
                     skip = page.NextSkipRows;
+                }
+
+                if (withoutId > 0)
+                {
+                    notRead.Add(new ComNotRead(
+                        folder.StoreDisplayName, folder.Path, "Outlook gave no id for " + Number(withoutId) + " of what is in it, or did not say what it is"));
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not OutlookUnavailableException)

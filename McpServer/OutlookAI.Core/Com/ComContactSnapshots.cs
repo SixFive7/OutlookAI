@@ -124,6 +124,7 @@ namespace OutlookAI.Core.Com
             Values = values;
         }
 
+        /// <summary>Empty for a row that did not give its id, or did not say what it is; that one has no values either.</summary>
         public string EntryId { get; }
 
         public bool IsGroup { get; }
