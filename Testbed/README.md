@@ -1380,7 +1380,7 @@ Every script's own help, at its top, says what it does, what it refuses and what
 | `guest/Rename-OutlookStore.ps1` | Gives a store an exact name |
 | `guest/Set-DefaultOutlookProfile.ps1` | Makes a profile the default, with no prompt; `-CreateEmpty` makes an empty one first. The corpus tool logs on with the default profile, whatever Outlook runs |
 | `guest/New-OutlookProfile.ps1` | `-Verify` checks a profile without an account, `-ClearImportPrf` takes a waiting import away (section 4b-i) |
-| `guest/Set-AccountSignature.ps1` | Gives an account its signature through the shipped `manage_signature`. For one that exists give `-BodyHtml` and `-BodyRtf` beside `-BodyText`, or the tool refuses |
+| `guest/Set-AccountSignature.ps1` | Gives an account its signature through the shipped `manage_signature`. One that exists keeps its text and is made the default; to change its text give `-BodyHtml` and `-BodyRtf` beside `-BodyText` |
 | `guest/Install-MailSink.ps1` | Installs the mail server on the guest's own address from the staged file. `-Verify` proves the round trip over SMTP and POP3, in mailboxes of its own |
 | `guest/Install-DotnetSdk.ps1` | Installs the .NET SDK from the staged file, and ends in `TEST-READY` only when it has built the suite, listed its tests and run a class of them |
 | `guest/Install-OutlookAIAddIn.ps1` | Installs the add-in (`-Phase Install`, elevated) and starts Outlook once (`-Phase FirstRun`, not elevated); ends in `ADDIN-READY` when the add-in wrote its values after that start and answers a call |

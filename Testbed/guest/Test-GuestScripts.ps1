@@ -82,6 +82,18 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and so is one that is gone' $true (Wait-TaskEnd { $null } 30)
 
     Write-Host ''
+    Write-Host '== Set-AccountSignature.ps1: a second run is no change the server refuses =='
+    # ps51-native-stderr-ok: dot-sources one function of a script, no program
+    . (Get-ScriptFunction (Join-Path $PSScriptRoot 'Set-AccountSignature.ps1') 'Get-SignatureCall')
+    $default = @{ account = 'identity@vm.invalid' }
+    $call = Get-SignatureCall $false 'Identity' 'a text' '' '' $default
+    Assert-SelfTestEqual 'a new signature is made from its text' 'create a text' "$($call['action']) $($call['body_text'])"
+    $call = Get-SignatureCall $true 'Identity' 'a text' '' '' $default
+    Assert-SelfTestEqual 'one that is there is only made the default' 'action=set_default default_for name=Identity' (@($call.Keys | Sort-Object | ForEach-Object { if ($_ -eq 'default_for') { $_ } else { "$_=$($call[$_])" } }) -join ' ')
+    $call = Get-SignatureCall $true 'Identity' 'a text' '<p>a text</p>' '{\rtf1 a text}' $default
+    Assert-SelfTestEqual 'and with every form given it is changed' 'update a text <p>a text</p> {\rtf1 a text}' "$($call['action']) $($call['body_text']) $($call['body_html']) $($call['body_rtf'])"
+
+    Write-Host ''
     Write-Host '== Complete-FirstLogon.ps1: the number of a language, and the keyboard under it =='
     # ps51-native-stderr-ok: dot-sources functions of a script, no program
     foreach ($name in @('Get-LanguageNumber', 'Get-InputMethodProblem')) { . (Get-ScriptFunction (Join-Path $PSScriptRoot 'Complete-FirstLogon.ps1') $name) }

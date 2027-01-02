@@ -19,6 +19,9 @@
     the profile's 9375CFF0413111d3B88A00104B2A6676 key. Whether Outlook then puts the signature in a new mail is what
     LiveDraftOptionsTests checks.
 
+    It can be run again. A signature of the name that is there already keeps its text, and only becomes the account's default,
+    unless a new text is given in every form (-BodyRtf).
+
     The name may not begin with OutlookAI-McpTest-. The live tests delete signatures of that name, and this one has to stay.
 
     Exit codes: 0 made and read back; 2 made, and the account's default could not be read; an error otherwise.
@@ -36,8 +39,8 @@
     The HTML of the signature.
 
 .PARAMETER BodyRtf
-    The RTF of the signature. For a signature that exists already, give -BodyHtml and -BodyRtf beside -BodyText: the server
-    refuses a change that leaves out a form the signature has, and then nothing is written.
+    The RTF of the signature. To change the text of a signature that exists already, give -BodyHtml and -BodyRtf beside
+    -BodyText: the server refuses a change that leaves out a form the signature has, and then nothing is written.
 
 .PARAMETER Scope
     For which mail it becomes the account's default: 'new', 'reply' or 'both'. The live tests need 'new'.
@@ -78,6 +81,22 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 . "$PSScriptRoot\McpStdioClient.ps1"
+
+# What manage_signature is asked. A signature that is there already has an HTML and an RTF form too, and the server refuses a
+# change that leaves one out. So with only a text, it is made the default as it is.
+function Get-SignatureCall([bool] $IsThere, [string] $Name, [string] $Text, [string] $Html, [string] $Rtf, [hashtable] $DefaultFor) {
+    $call = @{ name = $Name; default_for = $DefaultFor }
+    if ($IsThere -and -not $Html -and -not $Rtf) {
+        $call['action'] = 'set_default'
+        return $call
+    }
+    $call['action'] = 'create'
+    if ($IsThere) { $call['action'] = 'update' }
+    $call['body_text'] = $Text
+    if ($Html) { $call['body_html'] = $Html }
+    if ($Rtf) { $call['body_rtf'] = $Rtf }
+    return $call
+}
 
 if ($SignatureName -like 'OutlookAI-McpTest-*') {
     throw @"
@@ -146,26 +165,14 @@ Accounts this profile does have: $($addresses -join ', ')
 "@
     }
 
-    # 2. Create or update.
+    # 2. Make it, change it, or only make it the default.
     $signatures = Invoke-McpTool -Session $session -Tool 'list_signatures' -Id 11
-
-    $existing = @()
-    foreach ($s in $signatures.signatures) { $existing += $s.name }
-
-    $action = 'create'
-    foreach ($name in $existing) {
-        if ($name -ieq $SignatureName) { $action = 'update' }
+    $isThere = @($signatures.signatures | Where-Object { $_.name -ieq $SignatureName }).Count -gt 0
+    $callArgs = Get-SignatureCall $isThere $SignatureName $BodyText $BodyHtml $BodyRtf @{ profile = $OutlookProfile; account = $Account; scope = $Scope }
+    Write-Host "signature '$SignatureName' -> $($callArgs['action'])"
+    if ($callArgs['action'] -eq 'set_default') {
+        Write-Host '  It is there already and keeps the text it has. To change that, give -BodyText, -BodyHtml and -BodyRtf.'
     }
-    Write-Host "signature '$SignatureName' -> $action"
-
-    $callArgs = @{
-        action      = $action
-        name        = $SignatureName
-        body_text   = $BodyText
-        default_for = @{ profile = $OutlookProfile; account = $Account; scope = $Scope }
-    }
-    if ($BodyHtml) { $callArgs['body_html'] = $BodyHtml }
-    if ($BodyRtf) { $callArgs['body_rtf'] = $BodyRtf }
 
     # A refusal by the server throws with what it said.
     [void](Invoke-McpTool -Session $session -Tool 'manage_signature' -Arguments $callArgs -Id 12)
