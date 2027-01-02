@@ -801,7 +801,8 @@ if ($Execute -or $Enable) {
     if ($Enable) {
         Say '== Execute (-Enable): putting Outlook IN the index =='
         Write-PolicyValue -Value 0
-        # The rule comes last, so no restart follows it.
+        # The restart makes Windows Search start with the policy at 0. Whether it would see the change without one has not been
+        # measured, so the restart stays until somebody tries it on a guest. The rule comes last, so no restart follows it.
         Restart-SearchService
         Set-MapiScopeRule -Include $true
         Assert-ScopeIs -Included $true
