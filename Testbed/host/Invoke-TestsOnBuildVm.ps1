@@ -527,6 +527,12 @@ function Find-PrivateList([string] $Checkout, [string] $MainCheckout) {
     return $null
 }
 
+# The summary of a run that stops before it has a VM, and the line it ends with.
+function Write-StoppedBeforeVm([string] $RunDir, [string] $RunId, [string] $Why) {
+    [System.IO.File]::WriteAllText((Join-Path $RunDir 'summary.txt'), "== $RunId - INFRA (exit $($ExitCodes['INFRA'])) - $Why ==`r`n")
+    return "$Why (INFRA, exit $($ExitCodes['INFRA']))"
+}
+
 # What a run says about the check of personal data: State for summary.json, Line for summary.txt, and Headline for
 # the first line when the known identifiers were not checked, so that nobody takes the run for a full check.
 function Get-PersonalDataState([bool] $SelfTestsSkipped, [string] $StagedFrom, [object] $GuestPlaced, [string[]] $LookedIn) {
@@ -1043,9 +1049,23 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 
+    Write-Host ''
+    Write-Host '== a run that stops before it has a VM =='
+    $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('build-run-stopped-' + [guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $scratch)
+    try {
+        Assert-SelfTestEqual 'says why, and that it is no verdict' 'the lock could not be read (INFRA, exit 3)' (Write-StoppedBeforeVm -RunDir $scratch -RunId 'r1' -Why 'the lock could not be read')
+        Assert-SelfTestEqual 'and leaves a summary.txt, as every other run does' '== r1 - INFRA (exit 3) - the lock could not be read ==' ([System.IO.File]::ReadAllText((Join-Path $scratch 'summary.txt')).Trim())
+    }
+    finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
+    $takeAt = $mainCode.IndexOf('try { $lock = Enter-PoolVm')
+    $takeText = $mainCode.Substring($takeAt, $mainCode.IndexOf('Set-TestbedRunnerPriority $true', $takeAt) - $takeAt)
+    Assert-SelfTestEqual 'both ways out while it takes a VM do' @(2, 2) @([regex]::Matches($takeText, 'Say \(Write-StoppedBeforeVm ').Count, [regex]::Matches($takeText, '(?m)^\s*exit ').Count)
+    Assert-SelfTestTrue 'and a lease it had is let go' ($takeText.Contains('if ($leaseTaken) {') -and $takeText.Contains('-VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId"'))
+
     $sessionAt = $mainCode.IndexOf('function Get-VmSession(')
     $sessionText = $mainCode.Substring($sessionAt, $mainCode.IndexOf('function Invoke-GuestRun(') - $sessionAt)
-    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession $Minutes)') -and ([regex]::Matches($mainCode, 'Open-TestbedSession -VMName \$BuildVmName')).Count -eq 1 -and $mainCode.IndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -ge 0 -and $mainCode.LastIndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -gt $mainCode.IndexOf('if ($infraError) { Wait-GuestDone -Minutes 5 }') -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not $mainCode.Contains('-FromSession $session'))
+    Assert-SelfTestTrue 'the run''s session on the VM is opened anew once it has broken, in one place, and every call and the fetch ask for it there' ($sessionText.Contains("[string]`$script:session.State -eq 'Opened'") -and $sessionText.Contains('Invoke-Command -Session (Get-VmSession $Minutes)') -and ([regex]::Matches($mainCode, 'Open-TestbedSession -VMName \$BuildVmName')).Count -eq 1 -and $mainCode.IndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -ge 0 -and $mainCode.LastIndexOf('[void](Get-VmSession $TestbedConnectMinutes)') -gt $mainCode.IndexOf('if ($infraError) { Wait-GuestDone -Minutes 5 }') -and $mainCode.Contains('Copy-Item -FromSession (Get-VmSession)') -and -not [regex]::IsMatch($mainCode, '-(From|To)Session \$session'))
 
     Write-Host ''
     Write-Host '== every Hyper-V call names the build VM, and none stops, removes or checkpoints one =='
@@ -1904,7 +1924,13 @@ $script:gateSeconds = 0.0
 $script:gateNoted = $false
 try { $lock = Enter-PoolVm -Candidates $candidates -TimeoutMinutes $QueueTimeoutMinutes }
 catch {
-    Say "INFRA: $($_.Exception.Message) This run did not start; nothing was touched."
+    # It can throw with a VM's lease taken, and nothing else would let that go before it runs out.
+    $stopped = "no VM was started and no test ran: $($_.Exception.Message)"
+    if ($leaseTaken) {
+        try { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $BuildVmName -Release -Reason "$LeaseReasonPrefix $runId" | Out-Null; $stopped += " The lease on $BuildVmName was taken already and is released." }
+        catch { $stopped += " The lease on $BuildVmName was taken already and could not be released: $($_.Exception.Message)" }
+    }
+    Say (Write-StoppedBeforeVm -RunDir $runDir -RunId $runId -Why $stopped)
     exit $ExitCodes['INFRA']
 }
 Measure-Phase 'queue' $t0
@@ -1912,9 +1938,7 @@ Measure-Phase 'queue' $t0
 $timings['gate'] = [math]::Round($script:gateSeconds, 1)
 $timings['queue'] = [math]::Round([Math]::Max(0.0, $timings['queue'] - $script:gateSeconds), 1)
 if ($null -eq $lock) {
-    $gaveUp = Format-TestbedGaveUp $QueueTimeoutMinutes $script:queueWhy
-    [System.IO.File]::WriteAllText((Join-Path $runDir 'summary.txt'), "== $runId - INFRA (exit $($ExitCodes['INFRA'])) - $gaveUp ==`r`n")
-    Say "$gaveUp (INFRA, exit $($ExitCodes['INFRA']))"
+    Say (Write-StoppedBeforeVm -RunDir $runDir -RunId $runId -Why (Format-TestbedGaveUp $QueueTimeoutMinutes $script:queueWhy))
     exit $ExitCodes['INFRA']
 }
 Set-TestbedRunnerPriority $true
@@ -2117,10 +2141,10 @@ try {
         New-Item -ItemType Directory -Force -Path $root | Out-Null
         New-Item -ItemType Directory -Force -Path (Join-Path $root 'personal-data') | Out-Null
     }
-    Copy-Item -LiteralPath $archive -Destination (Join-Path $GuestRunRoot 'Source.zip') -ToSession $session
-    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) (Join-Path 'guest' $GuestScriptName)) -Destination (Join-Path $GuestRunRoot $GuestScriptName) -ToSession $session
-    Copy-Item -LiteralPath $requestPath -Destination (Join-Path $GuestRunRoot 'request.json') -ToSession $session
-    if ($privateList) { Copy-Item -LiteralPath $privateList -Destination (Join-Path $GuestRunRoot $GuestPrivateListRelative) -ToSession $session }
+    Copy-Item -LiteralPath $archive -Destination (Join-Path $GuestRunRoot 'Source.zip') -ToSession (Get-VmSession)
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) (Join-Path 'guest' $GuestScriptName)) -Destination (Join-Path $GuestRunRoot $GuestScriptName) -ToSession (Get-VmSession)
+    Copy-Item -LiteralPath $requestPath -Destination (Join-Path $GuestRunRoot 'request.json') -ToSession (Get-VmSession)
+    if ($privateList) { Copy-Item -LiteralPath $privateList -Destination (Join-Path $GuestRunRoot $GuestPrivateListRelative) -ToSession (Get-VmSession) }
     if ($null -ne $packageFeed) { Add-GuestPackages $packageFeed }
     Measure-Phase 'stage' $t0
 
@@ -2144,7 +2168,7 @@ try {
         Measure-Phase 'packages-again' $tp
         # The private list again: the first attempt moved it into the source tree, and the second expands that tree
         # afresh. Without this the known identifiers would not be checked.
-        if ($privateList) { Copy-Item -LiteralPath $privateList -Destination (Join-Path $GuestRunRoot $GuestPrivateListRelative) -ToSession $session }
+        if ($privateList) { Copy-Item -LiteralPath $privateList -Destination (Join-Path $GuestRunRoot $GuestPrivateListRelative) -ToSession (Get-VmSession) }
         $t0 = Get-Date
         $code = Invoke-GuestRun -Attempt 2
     }
