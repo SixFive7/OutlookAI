@@ -233,7 +233,8 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    // As a template: Outlook opens such a file too, but does not move or save what it opened (measured 2026-12-29).
+                    // As a template: Outlook 16.0.17932 opens such a file too, but refuses to move or save what it
+                    // opened.
                     storeId = StoreIdOf(folder);
                     item = ((dynamic)_application).CreateItemFromTemplate(messageFile, folder);
                     object contact = item!;
@@ -243,7 +244,7 @@ namespace OutlookAI.Core.Com
                         return null;
                     }
 
-                    // Only its save puts it somewhere, and that may never be another mailbox than it came from.
+                    // Only its save puts it somewhere, and that may never be in another mailbox than it came from.
                     if (!SameId(TryReadFolderOf(contact)?.EntryId, TryReadFolderEntryId(folder)))
                     {
                         error = ComErrorTokens.With(ContactErrorTokens.NotWritten, "it would go to another folder");
@@ -278,8 +279,8 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Deletes an item that is open as a person does in Outlook, and reads it back where that put it. Not with a move:
-            /// Outlook makes a mail of a contact that is moved to a folder for mail, as Deleted Items is.
+            /// Deletes an item that is open, as a person does in Outlook, and reads it back where that put it. A move
+            /// to Deleted Items is no delete: Outlook makes a mail of a contact that is moved to a folder for mail.
             /// </summary>
             private ComContact? Delete(
                 ref object? item, string entryId, bool isGroup, object folder, bool withDays, out string? savedEntryId, out string? error)
@@ -356,8 +357,9 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Moves an item that is open into a folder, and reads it back there under its new id. To another mailbox Outlook copies
-            /// it and then deletes it, so a failure can leave it in both: that is said, and neither is touched.
+            /// Moves an item that is open into a folder, and reads it back there under its new id. To another mailbox
+            /// Outlook copies it and then deletes it, so a failure can leave it in both. That is said, and neither is
+            /// touched.
             /// </summary>
             private ComContact? MoveInto(
                 ref object? item, string entryId, bool isGroup, object folder, object target, out string? savedEntryId, out string? error)
@@ -407,12 +409,13 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Puts the birthday and the anniversary of a contact in the calendar of the mailbox it is in now: emptied and set again, which
-            /// has Outlook make them there, and then the ones of the mailbox it left are deleted. Outlook leaves those behind, does not
-            /// always find them itself, and can have them in both calendars once the contact is back (measured 2026-12-31). One of a
-            /// contact that came back is also set again when no calendar has it. Any other stays as it is: nobody knows whose it is, or
-            /// the user took it out. When Outlook refuses this, the contact was moved all the same, and what is read back says which
-            /// day it lost.
+            /// Puts the birthday and the anniversary of a contact in the calendar of the mailbox it is in now. Both are
+            /// emptied and set again, which has Outlook make them there, and then the ones of the mailbox it left are
+            /// deleted by their id: Outlook 16.0.17932 leaves those behind, does not always find them itself, and can
+            /// have them in both calendars once the contact is back. One of a contact that came back is also set again
+            /// when no calendar has it. Any other stays as it is: nobody can tell whose it is, or the user took it out.
+            /// When Outlook refuses this, the contact was moved all the same, and what is read back says which day it
+            /// lost.
             /// </summary>
             private void KeepDays(object contact, string? leftStoreId, bool cameBack)
             {
@@ -505,9 +508,9 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// The id an item has in the target after its move or delete failed there all the same; null, with what is known of it,
-            /// when it is not seen there (<see cref="FindAfterFailedMove"/>). Outlook can go on showing an item that is still held as
-            /// it was, so this one is let go of first.
+            /// The id an item has in the target when its move or delete worked in spite of a failure. Null, with what
+            /// is known of it, when it is not seen there (<see cref="FindAfterFailedMove"/>). Outlook can go on showing
+            /// an item that is still held as it was, so this one is let go of first.
             /// </summary>
             private string? FindAfterFailure(ref object? item, string entryId, object folder, object target, Exception failure, out string? error)
             {
@@ -653,8 +656,9 @@ namespace OutlookAI.Core.Com
             // -------------------------------------------------------------- fields
 
             /// <summary>
-            /// Every value as what Outlook takes, before anything is set, or the refusal of the first that has no place here: a
-            /// name that is no field of this kind of contact, one that is only read, and a text that is no value of its field.
+            /// Every value as what Outlook takes, before anything is set, or the refusal of the first that has no place
+            /// here: a name that is no field of this kind of contact, a field that is only read, or a text that is no
+            /// value of its field.
             /// </summary>
             private static string? CheckValues(IReadOnlyDictionary<string, string> values, bool isGroup, out Dictionary<string, object> writes)
             {
@@ -699,9 +703,9 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Outlook makes the name shown with an e-mail address itself when it saves a new address, over one that was set with it.
-            /// So a name that was asked for is set once more on the saved contact. When Outlook refuses that, the contact is
-            /// written all the same, and what is read back says which name it has.
+            /// Sets the names that were asked for once more on the saved contact. When Outlook saves a new e-mail
+            /// address, it makes the name shown with it itself, over one that was set at the same time. When Outlook
+            /// refuses this, the contact is written all the same, and what is read back says which name it has.
             /// </summary>
             private static void KeepShownNames(object item, IReadOnlyDictionary<string, object> writes)
             {
@@ -729,8 +733,9 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Sets the fields in the order of <see cref="ContactFields.All"/>, then the notes with their formatting, over the plain
-            /// ones, and the picture. Nothing is saved. Ends at the first field Outlook refuses and names it.
+            /// Sets the fields in the order of <see cref="ContactFields.All"/>, then the notes with their formatting
+            /// over the plain ones, and the picture. Nothing is saved. Ends at the first field Outlook refuses, and
+            /// names it.
             /// </summary>
             private string? SetFields(object item, IReadOnlyDictionary<string, object> writes)
             {
@@ -800,8 +805,8 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Makes these the members of a group: who is not among them goes, who is new comes, and the others are not touched, so
-            /// that a member which points at a contact goes on doing so.
+            /// Makes these the members of a group. Who is not among them goes, who is new comes, and the others are not
+            /// touched, so that a member that points at a contact goes on doing so.
             /// </summary>
             private void SetMembers(object group, string[] wanted)
             {

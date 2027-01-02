@@ -8,28 +8,32 @@ using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
-    // The Outbox and Drafts for a search's check of new mail (question 260). Every call here only reads.
+    // The Outbox and Drafts, for a search's check of new mail. Every call here only reads.
     public sealed partial class OutlookComSession
     {
         /// <summary>
-        /// What <see cref="ComMailBrief.FolderKind"/> says of the Outbox, which a sweep reads whole (<see cref="IsReadWhole"/>):
-        /// nothing promises that Windows Search takes in a mail that is waiting to be sent.
+        /// What <see cref="ComMailBrief.FolderKind"/> says of the Outbox. A sweep reads it whole
+        /// (<see cref="IsReadWhole"/>), because nothing promises that Windows Search takes in a mail that waits to be
+        /// sent.
         /// </summary>
         public const string WholeSweptFolderKind = "outbox";
 
         /// <summary>
-        /// The same of Drafts: a draft gets its text a while after it was made, and gets another at every edit, and no number
-        /// of mails shows either.
+        /// The same for Drafts. A draft gets its text a while after it was made, and another at every edit, and no
+        /// number of mails shows either.
         /// </summary>
         public const string DraftsFolderKind = "drafts";
 
         /// <summary>
-        /// The most mails of such a folder a sweep reads, those that changed last. A row takes under a millisecond and no
-        /// item is opened, so this is some half a second at the very most.
+        /// The most mails of such a folder that a sweep reads: those that changed last. A row takes under a millisecond
+        /// and no item is opened, so this stays under a second.
         /// </summary>
         public const int WholeFolderCap = 1000;
 
-        /// <summary>How many of them one call asks for: between two calls the sweep looks at the clock, and Outlook at its window.</summary>
+        /// <summary>
+        /// How many of them one call asks for. Between two calls the sweep looks at the clock, and Outlook at its
+        /// window.
+        /// </summary>
         private const int WaitingRowsPerCall = 100;
 
         /// <summary>Whether a sweep reads a folder of this kind from its first item to its last, whenever each was written.</summary>
@@ -39,9 +43,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The columns of such a folder. One that Outlook does not give costs what it says and no mail: without one of the texts a mail
-        /// counts as not wholly read, and without its conversation's ID nobody can say which conversation it belongs to. Only the first
-        /// is needed. Internal for the live test of the Outbox, which asks Outlook for these and no list of its own.
+        /// The columns of such a folder; only the first is needed. Without one of the texts a mail counts as not wholly
+        /// read, and without its conversation's ID nobody can say which conversation it belongs to. Internal for the
+        /// live test of the Outbox, which asks Outlook for exactly these.
         /// </summary>
         internal static readonly IReadOnlyList<string> WaitingMailColumns = new[]
         {
@@ -62,18 +66,19 @@ namespace OutlookAI.Core.Com
         private const string FromAddressColumn = "http://schemas.microsoft.com/mapi/proptag/0x5D02001F"; // PR_SENT_REPRESENTING_SMTP_ADDRESS_W
 
         /// <summary>
-        /// PR_BODY_W. Not by the name "Body": a table takes that column and then refuses every row with 0x80070057 (measured
-        /// 2026-12-29), though Microsoft's list of what a table supports names it.
+        /// PR_BODY_W. Not by the name "Body": Outlook 16.0.17932 takes that column and then refuses every row with
+        /// 0x80070057, though Microsoft's list of what a table supports names it.
         /// </summary>
         internal const string WaitingMailText = "http://schemas.microsoft.com/mapi/proptag/0x1000001F";
 
         internal const string WaitingMailConversation = "http://schemas.microsoft.com/mapi/proptag/0x30130102"; // PR_CONVERSATION_ID
 
         /// <summary>
-        /// STA-side: every item of the Outbox or of Drafts, from the folder's table alone, the one that changed last first. No
-        /// item is opened, because a program that touches a mail in the Outbox can stop it from being sent. The table gives the
-        /// first <see cref="TableTextLimit"/> characters of a text, so a longer one counts as cut. Where Outlook refuses the list,
-        /// the folder is read once more without the columns it is refused for. Internal so T1 can hand it a folder.
+        /// STA-side: every item of the Outbox or of Drafts, the one that changed last first, from the folder's table
+        /// alone. No item is opened, because a program that touches a mail in the Outbox can stop it from being sent.
+        /// The table gives the first <see cref="TableTextLimit"/> characters of a text, so a longer one counts as cut.
+        /// Where Outlook refuses the list, the folder is read once more without the columns it is refused for. Internal
+        /// so T1 can hand it a folder.
         /// </summary>
         internal static SweepOutcome ReadWaitingMail(
             object folder, string folderKind, string storeName, string storeId, string? folderEntryId, string? folderPath, List<ComMailBrief> results,
@@ -149,8 +154,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: whether a list of this folder with this one column gives its first row. Adding the column says too little: Outlook
-        /// can take one and refuse the rows for it.
+        /// STA-side: whether a list of this folder with this one column gives its first row. Outlook can take a column
+        /// and then refuse the rows for it, so adding the column says too little.
         /// </summary>
         private static bool GivesTableColumn(object folder, string name)
         {
@@ -212,7 +217,8 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    // Only for the size of the answer: so few drafts need no clock, though one to many people takes half a second.
+                    // Only for the size of the answer. So few drafts need no clock, though one to many people takes
+                    // half a second.
                     SweepTally tally = new SweepTally(timeBudgetMs: 0);
                     foreach (string id in here)
                     {
@@ -227,7 +233,7 @@ namespace OutlookAI.Core.Com
                         }
                         catch (Exception ex) when (IsRefusal(ex))
                         {
-                            // Not in the answer: the search then does not know whether it matches, and says so.
+                            // Not in the answer. The search then does not know whether it matches, and says so.
                         }
                         finally
                         {
@@ -246,12 +252,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// A page of such a folder's table as mails, null for a row without an id. The names of a mail's attachments are not in
-        /// the table, and neither are the addresses of the people it goes to. Its time is its last change, as it was not sent
-        /// yet. Pure; internal so T1 can hand it a page.
+        /// A page of such a folder's table as mails, null for a row without an id. The table has neither the names of a
+        /// mail's attachments nor the addresses of the people it goes to. Its time is its last change, as it was not
+        /// sent yet. Pure; internal so T1 can hand it a page.
         /// </summary>
         /// <param name="page">The rows, by <paramref name="columns"/>.</param>
-        /// <param name="columns">Those of <see cref="WaitingMailColumns"/> the table has, in the table's order.</param>
+        /// <param name="columns">
+        /// Those of <see cref="WaitingMailColumns"/> that the table has, in the table's order.
+        /// </param>
         internal static List<ComMailBrief?> WaitingMailOf(
             Array page, IReadOnlyList<string> columns, string folderKind, string storeName, string storeId, string? folderName, string? folderEntryId, string? folderPath)
         {
@@ -267,7 +275,8 @@ namespace OutlookAI.Core.Com
                     continue;
                 }
 
-                // The table cuts a long text off without a word, so one of that length is not read whole.
+                // The table cuts a long text off without saying so. A text of that length therefore counts as not read
+                // whole.
                 bool ReadWhole(string column, List<string> into)
                 {
                     if (!places.ContainsKey(column) || !TryReadTexts(At(column), out IReadOnlyList<string> found))

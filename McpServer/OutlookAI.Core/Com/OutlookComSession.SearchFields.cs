@@ -9,13 +9,13 @@ using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
-    // What a search looks in besides the subject and the text of a new mail (question 260). Every call here only reads.
+    // What a search looks in besides the subject and the text of a new mail. Every call here only reads.
     public sealed partial class OutlookComSession
     {
         /// <summary>
         /// The most recipients of one new mail that are asked for their address. Each takes four to six questions to
-        /// Outlook of some 1.7 ms (Docs/magic-numbers.md), so fifty take a third to half a second. A choice, not a
-        /// measurement: a mail to more people counts as not wholly read when it does not match.
+        /// Outlook of some 1.7 ms (Docs/magic-numbers.md), so fifty take a third to half a second. The number is chosen
+        /// and not measured. A mail to more people counts as not wholly read when it does not match.
         /// </summary>
         internal const int MostRecipientsRead = 50;
 
@@ -24,10 +24,8 @@ namespace OutlookAI.Core.Com
         private const string ToDoTitleProperty = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/85A4001F"; // PidLidToDoTitle
 
         /// <summary>
-        /// The properties a search looks in that no other read of the sweep gives, asked in ONE call a mail: who the
-        /// mail is from and who sent it - the name, the address, and the SMTP address where an Exchange one stands in
-        /// the address - who it is to, the categories, a meeting's place, a flagged mail's to-do title, and when it was
-        /// delivered. An array of objects, as Outlook takes no array of texts here.
+        /// The properties a search looks in that no other read of the sweep gives, asked in one call for each mail.
+        /// Outlook takes no array of texts here, so this is an array of objects.
         /// </summary>
         private static readonly object[] SearchFieldProperties =
         {
@@ -46,15 +44,18 @@ namespace OutlookAI.Core.Com
             DeliveryTimeColumn,
         };
 
-        /// <summary>Where the names of the recipients start in <see cref="SearchFieldProperties"/>; before them come the sender's, by turns of three.</summary>
+        /// <summary>
+        /// Where the names of the recipients start in <see cref="SearchFieldProperties"/>. Before them come the
+        /// senders, three each: the name, the address, and the SMTP address, for where the address is an Exchange one.
+        /// </summary>
         private const int FirstRecipientProperty = 6;
 
         /// <summary>Where the other texts start.</summary>
         private const int FirstOtherProperty = 9;
 
         /// <summary>
-        /// The texts of one new mail that a search looks in besides its subject and its text, and which of them Outlook did
-        /// not give: such a mail is not "no match" but not checked.
+        /// The texts of one new mail that a search looks in besides its subject and its text, and which of them Outlook
+        /// did not give. A mail with such a gap is not "no match" but not checked.
         /// </summary>
         /// <param name="item">The opened mail, or the bounce, receipt or request that came in as one.</param>
         /// <param name="textsRead">Whether Outlook gave its subject and its text.</param>
@@ -125,8 +126,10 @@ namespace OutlookAI.Core.Com
             List<string> recipientNames = people.Select(p => p.Name).OfType<string>().Where(name => name.Length > 0).ToList();
             List<string> recipientAddresses = people.Select(p => p.Address).OfType<string>().Where(MailRecipients.IsSmtpAddress).ToList();
 
-            // A bounce, a receipt and a task request have no list of recipients, only the names as they are shown. Beside a list a shown
-            // name that is not in it is nobody's, such as the "undisclosed-recipients:" of a newsletter, whose list is empty.
+            // A bounce, a receipt and a task request have no list of recipients, only the names as they are shown.
+            // Where there is a list, a
+            // shown name that is not in it is nobody's, such as the "undisclosed-recipients:" of a newsletter, whose
+            // list is empty.
             List<string> onlyShown = shownRecipients.Where(name => !recipientNames.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
             recipientNames.AddRange(onlyShown);
             recipientAddresses.AddRange(onlyShown.Where(MailRecipients.IsSmtpAddress));
@@ -143,8 +146,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether each of these, From and Sender, has an SMTP address: beside the name, beside the same name of the other, or
-        /// the name itself is one. Pure.
+        /// Whether each of these, From and Sender, has an SMTP address: beside its name, beside the same name of the
+        /// other, or as the name itself. Pure.
         /// </summary>
         private static bool AllHaveAnAddress(params (string? Name, string? Address, string? SmtpAddress)[] senders)
         {
@@ -160,9 +163,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The texts in a property's value, one string or the strings of a property with several, and whether Outlook gave
-        /// it. A property the mail does not have comes back as an error number that says so: read, and without a text. Any
-        /// other error - a text too long for this way of asking is one - is a property that was not read. Pure.
+        /// The texts in a property's value, one string or the strings of a property with several, and whether Outlook
+        /// gave it. A property the mail does not have comes back as an error number that says so; it counts as read,
+        /// without a text. Any other error is a property that was not read, such as a text too long for this way of
+        /// asking. Pure.
         /// </summary>
         private static bool TryReadTexts(object? value, out IReadOnlyList<string> texts)
         {

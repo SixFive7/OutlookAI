@@ -19,10 +19,11 @@ namespace OutlookAI.Core.Com
 
         /// <inheritdoc />
         /// <remarks>
-        /// Two folders of one name can stand side by side - the Exchange guest has two <c>Conversation Action Settings</c> at the top - and the
-        /// index keeps one path for both, while <c>Folders[name]</c> gives the first. The others are looked in only when that one has no such
-        /// mail or is not found, because it takes reading the names of all folders beside it (<see cref="FolderPathCandidates"/>). That also
-        /// reaches a folder whose own name holds <c>/</c>.
+        /// Two folders of one name can stand side by side, as two <c>Conversation Action Settings</c> at the top of an
+        /// Exchange mailbox do. The index keeps one path for both, and <c>Folders[name]</c> gives the first. The others
+        /// are looked in only when that one is not found or has no such mail, because it takes reading the names of all
+        /// folders beside it (<see cref="FolderPathCandidates"/>). That also reaches a folder whose own name holds
+        /// <c>/</c>.
         /// </remarks>
         public IReadOnlyList<ComMailCandidate> FindMails(
             string storeDisplayName, string? storeEntryId, IReadOnlyList<string> folderPath, ComMailMarks asked, out string? error)
@@ -82,8 +83,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether the other folders at a path are worth looking in after the first one failed with <paramref name="reason"/>. Never for the
-        /// store's top folder, which has no namesake, and never when the store or its top folder is out of reach. Pure.
+        /// Whether the other folders at a path are worth looking in after the first one failed with
+        /// <paramref name="reason"/>. Never for the store's top folder, which has no namesake, nor when the store or
+        /// its top folder is out of reach. Pure.
         /// </summary>
         internal static bool MayTryNamesakes(IReadOnlyList<string> folderPath, string? reason)
         {
@@ -93,9 +95,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: the mails of the first other folder at <paramref name="folderPath"/> that has any. Leaves <paramref name="reason"/> as the
-        /// most informative failure (<see cref="HitLocator.MoreInformative"/>), and answers "no folder of that name" only when it read every
-        /// folder on the way (<see cref="HitLocator.FoldersNotAllRead"/>). A walk that fails as a whole keeps the first folder's answer.
+        /// STA-side: the mails of the first other folder at <paramref name="folderPath"/> that has any. Leaves the most
+        /// informative failure in <paramref name="reason"/> (<see cref="HitLocator.MoreInformative"/>), and "no folder
+        /// of that name" only when it read every folder on the way (<see cref="HitLocator.FoldersNotAllRead"/>). When
+        /// the walk as a whole fails, the first folder's answer stays.
         /// </summary>
         private IReadOnlyList<ComMailCandidate> FindInNamesakes(
             string storeDisplayName, string? storeEntryId, IReadOnlyList<string> folderPath, string? alreadyReadEntryId, ComMailMarks asked, ref string? reason)
@@ -166,8 +169,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: the mails of one folder that can be the one asked for (<see cref="SameMail.CanBe"/>), from its table, without opening one.
-        /// An item that never came in is found by when it was made.
+        /// STA-side: the mails of one folder that can be the one asked for (<see cref="SameMail.CanBe"/>), from its
+        /// table, without opening one. An item that never came in is found by when it was made.
         /// </summary>
         private static IReadOnlyList<ComMailCandidate> ReadMailsWith(ComMailMarks asked, object folder)
         {
@@ -202,8 +205,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The rows to ask a folder's table for: those of the seconds around the time, or those with the subject for a mail the index has no
-        /// time of. Outlook compares a moment to the second. Pure.
+        /// The rows to ask a folder's table for: those of the seconds around the time, as Outlook compares a moment to
+        /// the second. For a mail the index has no time of, those with its subject. Pure.
         /// </summary>
         private static IEnumerable<string> FiltersFor(ComMailMarks asked)
         {
@@ -241,8 +244,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: a store by its entry id, and by its name only where no id is known: two stores can have one name, and then none is
-        /// taken (<see cref="StoreTwins.OnlyOneNamed"/>). Null with a content-free error. CALLER releases.
+        /// STA-side: a store by its entry id. By its name only where no id is known: two stores can have one name, and
+        /// then none is taken (<see cref="StoreTwins.OnlyOneNamed"/>). Null with an error that holds nothing of the
+        /// mailbox. The caller releases it.
         /// </summary>
         private object? FindStore(string displayName, string? storeEntryId, out string? error)
         {

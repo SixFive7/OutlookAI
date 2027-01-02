@@ -7,14 +7,14 @@ using System.Runtime.InteropServices;
 
 namespace OutlookAI.Core.Com
 {
-    // One mail's conversation as Outlook has it, for thread. It only reads.
+    // One mail's conversation as Outlook has it, for <c>thread</c>. It only reads.
     public sealed partial class OutlookComSession
     {
         /// <summary>
-        /// The folders a conversation is not complete for. Outlook's table "does not include items in the conversation that
-        /// have been moved to the Deleted Items folder" (Microsoft, <c>Conversation.GetTable</c>), and of drafts Microsoft
-        /// says nothing, so they count as left out until a measurement shows them there. A mail in the Outbox is left out here:
-        /// a program that opens it can stop it from being sent, and the new-mail check reads that folder without opening one.
+        /// The folders a conversation is not complete for. Outlook's table "does not include items in the conversation
+        /// that have been moved to the Deleted Items folder" (Microsoft, <c>Conversation.GetTable</c>). Of drafts
+        /// Microsoft says nothing, so they count as left out. A mail in the Outbox is left out here: a program that
+        /// opens it can stop it from being sent, and the new-mail check reads that folder without opening one.
         /// </summary>
         private static readonly int[] FoldersOutsideAConversation =
         {
@@ -47,15 +47,16 @@ namespace OutlookAI.Core.Com
                     }
                     catch (Exception ex) when (IsRefusal(ex))
                     {
-                        // A COM failure, or an item class the binder finds no GetConversation on - since gap B3
-                        // the index tier hands out appointments, tasks and contacts as hits too.
+                        // A COM failure, or an item without GetConversation: the index also gives appointments, tasks
+                        // and contacts.
                         conversation = null;
                     }
 
                     if (conversation == null)
                     {
                         // An unsent mail, a store without conversations, or conversations switched off (Microsoft,
-                        // MailItem.GetConversation): Outlook knows this one mail, and says nothing of others.
+                        // MailItem.GetConversation).
+                        // Outlook knows this one mail, and says nothing of others.
                         return new ComConversation(
                             new[] { anchor }, false, anchor.ConversationId, anchor.StoreId, anchor.StoreDisplayName, ComConversation.NoConversation);
                     }
@@ -73,12 +74,13 @@ namespace OutlookAI.Core.Com
                     IReadOnlyList<ComDefaultFolderInfo> apart = FoldersApartOf(anchor.StoreId, waiting, ref notWhole);
                     if (notWhole != null)
                     {
-                        // Which of them wait in the Outbox is not known either, so none is opened.
+                        // Which of them wait in the Outbox is then not known either, so none is opened.
                         return new ComConversation(new[] { anchor }, false, anchor.ConversationId, anchor.StoreId, anchor.StoreDisplayName, notWhole, apart);
                     }
 
-                    // The newest are wanted, and the table comes in the order of the replies. Without dates every member is
-                    // opened to find them; one without a date is opened as well, because it may be the newest.
+                    // The newest are wanted, and the table comes in the order of the replies. Without dates every
+                    // member is opened to find
+                    // them. One without a date is opened as well, because it may be the newest.
                     rows.RemoveAll(r => waiting.Contains(r.EntryId));
                     bool all = !dated || rows.Count <= maxItems;
                     List<ComMailBrief> members = new List<ComMailBrief>();
@@ -157,8 +159,9 @@ namespace OutlookAI.Core.Com
         /// <summary>STA-side: a member of a conversation; null when Outlook does not open it.</summary>
         private ComMailBrief? TryOpenMember(string entryId, string? storeId)
         {
-            // Outlook finds the mailbox by the id alone where it can, and a member may stand in another one than the
-            // mail that was asked about; the second try names the mailbox for an id that does not lead there by itself.
+            // By the id alone Outlook finds the mailbox where it can, and a member may stand in another one than the
+            // mail that was
+            // asked about. The second try names the mailbox, for an id that does not lead there by itself.
             foreach (string? store in new[] { null, storeId }.Distinct())
             {
                 object? member = null;
@@ -183,8 +186,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: <see cref="FoldersOutsideAConversation"/> of one mailbox, looked up without making one (Q84), and the ids of
-        /// what waits in its Outbox. <paramref name="notWhole"/> is set when one of these could not be read.
+        /// STA-side: <see cref="FoldersOutsideAConversation"/> of one mailbox, looked up without making one, and the
+        /// ids of what waits in its Outbox. <paramref name="notWhole"/> is set when one of these could not be read.
         /// </summary>
         private IReadOnlyList<ComDefaultFolderInfo> FoldersApartOf(string? storeId, HashSet<string> waiting, ref string? notWhole)
         {

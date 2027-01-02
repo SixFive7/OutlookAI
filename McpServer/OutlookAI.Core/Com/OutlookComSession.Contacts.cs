@@ -11,8 +11,9 @@ using OutlookAI.Core.Contacts;
 
 namespace OutlookAI.Core.Com
 {
-    // What the contact tools ask of Outlook: the nine operations, and the half of them that only reads. What writes is in
-    // OutlookComSession.ContactWrites.cs.
+    // What the contact tools ask of Outlook: the nine operations, and the work of those that only read. The work of
+    // those that write is
+    // in OutlookComSession.ContactWrites.cs.
     public sealed partial class OutlookComSession
     {
         /// <inheritdoc />
@@ -198,8 +199,8 @@ namespace OutlookAI.Core.Com
             private static readonly ContactField[] ListedFields = ContactFields.All.Where(f => f.Listed).ToArray();
 
             /// <summary>
-            /// The columns of <see cref="ReadRows"/>, in the order <see cref="RowsOf"/> reads them. Outlook refuses a group's name as
-            /// a column by its own name, so that one goes by its MAPI name.
+            /// The columns of <see cref="ReadRows"/>, in the order <see cref="RowsOf"/> reads them. Outlook refuses a
+            /// column for a group's name by its own name, so that one goes by its MAPI name.
             /// </summary>
             internal static readonly string[] RowColumns = new[] { "EntryID", "MessageClass", LastChangeColumn }
                 .Concat(ListedFields.Select(f => f.Name == ContactFields.GroupName ? AddressProperty + "8053001F" : f.Name))
@@ -506,8 +507,8 @@ namespace OutlookAI.Core.Com
             private static bool Has(bool isGroup, ContactField field) => isGroup ? field.OnGroup : field.OnContact;
 
             /// <summary>
-            /// The last change as a mark that two readings can be compared by: to the thousandth of a second, which is what the table
-            /// and the contact both give (measured 2026-12-29).
+            /// The last change as a mark that two readings can be compared by. It goes to the thousandth of a second,
+            /// which is what the table and the contact both give.
             /// </summary>
             private static DateTime? Mark(object? value)
             {

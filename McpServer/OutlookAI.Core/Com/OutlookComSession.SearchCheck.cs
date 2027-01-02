@@ -10,15 +10,17 @@ using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
-    // What the search check asks Outlook (question 260). Every call here only reads.
+    // What the search check asks Outlook. Every call here only reads.
     public sealed partial class OutlookComSession
     {
-        /// <summary>The longest text a folder table hands over; Outlook cuts a longer subject off there (Table object, Microsoft).</summary>
+        /// <summary>
+        /// The longest text a folder's table hands over; Outlook cuts a longer one off there (Table object, Microsoft).
+        /// </summary>
         public const int TableTextLimit = 255;
 
         /// <summary>
-        /// Rows asked for in one call of the table. 110,000 rows took 2.5 s (measured 2026-12-26), so a thousand keep
-        /// Outlook busy for about 25 ms, under the tenth of a second after which a person notices a window waiting.
+        /// Rows asked for in one call of the table. 110,000 rows took 2.5 s, so a thousand keep Outlook busy for about
+        /// 25 ms: under the tenth of a second after which a person notices a window waiting.
         /// </summary>
         internal const int TableRowsPerCall = 1_000;
 
@@ -110,9 +112,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: the store with this ID, the caller's to release. Of a mailbox and its second view, which carry one ID
-        /// (<see cref="StoreTwins"/>), Outlook opens by the ID whichever it likes, and one of the two reads from the server: so the
-        /// one at the given position is taken, when it still has the ID.
+        /// STA-side: the store with this ID, the caller's to release. A mailbox and its second view carry one ID
+        /// (<see cref="StoreTwins"/>). By that ID Outlook opens either of them, and one of the two reads from the
+        /// server. So the one at the given position is taken, when it still has the ID.
         /// </summary>
         private object OpenStore(string storeEntryId, int? position)
         {
@@ -141,10 +143,7 @@ namespace OutlookAI.Core.Com
             return ((dynamic)_namespace!).GetStoreFromID(storeEntryId);
         }
 
-        /// <summary>
-        /// What the walks that count and find folders ask of one, in one call: its name, its number of items, whether it has folders
-        /// below it, its id, what it is for, whether Outlook hides it, and its type.
-        /// </summary>
+        /// <summary>What the walks that count and find folders ask of each folder, in one call.</summary>
         private static readonly object[] FolderFactProperties =
         {
             "http://schemas.microsoft.com/mapi/proptag/0x3001001F", // PR_DISPLAY_NAME_W
@@ -165,16 +164,18 @@ namespace OutlookAI.Core.Com
         /// <summary>The container classes of Outlook's folders for something else than mail.</summary>
         private static readonly string[] OtherFolders = { "IPF.Appointment", "IPF.Contact", "IPF.Task", "IPF.StickyNote", "IPF.Journal" };
 
-        /// <summary>The message classes of what those folders hold, which a mail folder such as Deleted Items can hold too.</summary>
+        /// <summary>
+        /// The message classes of what those folders hold. A mail folder such as Deleted Items can hold them too.
+        /// </summary>
         private static readonly string[] OtherItems =
         {
             "IPM.Appointment", "IPM.Contact", "IPM.DistList", "IPM.Task", "IPM.StickyNote", "IPM.Activity",
         };
 
         /// <summary>
-        /// Whether a folder of this container class is for mail: the folders the new-mail check reads, by a property that
-        /// comes with the count instead of one more call for each folder (<c>DefaultItemType</c>). A folder without a
-        /// class is one. Pure.
+        /// Whether a folder of this container class is for mail, which is what the new-mail check reads. The class
+        /// comes with the count, where <c>DefaultItemType</c> takes one more call for each folder. A folder without a
+        /// class is for mail. Pure.
         /// </summary>
         internal static bool IsMailFolderClass(string? containerClass)
         {
@@ -183,8 +184,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Whether an item of this message class is mail, for the one question whether a mailbox holds any: everything
-        /// but a contact, an appointment and the like, and so a class that did not read. It decides nothing about what a
-        /// search returns (<see cref="Mapi.MailItemAdmission"/>). Pure.
+        /// but a contact, an appointment and the like, so also a class that did not read. What a search returns is
+        /// decided by <see cref="Mapi.MailItemAdmission"/>. Pure.
         /// </summary>
         internal static bool IsMailItemClass(string? messageClass)
         {
@@ -225,8 +226,9 @@ namespace OutlookAI.Core.Com
                     {
                         store = OpenStore(storeEntryId, storePosition);
                         start = ((dynamic)store!).GetRootFolder();
-                        // Counting makes no folder, in a shared mailbox least of all. So the Outbox is looked for only where the store
-                        // shows that it is there: elsewhere it is counted like any folder.
+                        // Counting makes no folder, least of all in a shared mailbox. So the Outbox is looked for only
+                        // where the store shows that it
+                        // is there. Elsewhere it is counted like any folder.
                         syncIssues = LeftOutOfAWholeMailbox(store, _namespace!, storeEntryId);
                         SpecialFolderGuards.ResolveEntryId(
                             new ComSpecialFolderStore(store, _namespace!, storeEntryId, provenOnly: true), SpecialFolders.OlFolderOutbox, out outbox);
@@ -263,7 +265,7 @@ namespace OutlookAI.Core.Com
             return ReadTables(mailboxes, onTheServer: true, timeLimitMs).Select(ComServerFolders.Of).ToList();
         }
 
-        /// <summary>Off Outlook's own thread: only the profile's name is asked there.</summary>
+        /// <summary>Runs off Outlook's own thread: only the profile's name is asked there.</summary>
         private IReadOnlyList<MailboxTable> ReadTables(IReadOnlyList<ComMailboxToCount> mailboxes, bool onTheServer, int timeLimitMs)
         {
             if (mailboxes == null)
@@ -280,9 +282,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// A mailbox's table as <see cref="CountFolders"/> says it: with the Outbox and "Sync Issues" marked where the mailbox names a
-        /// folder that is there, and with the folders programs are asked not to show, which Outlook gives like any other (measured
-        /// 2026-12-29). Null when the table is not all there is. Pure; internal for T1.
+        /// A mailbox's table as <see cref="CountFolders"/> says it. The Outbox and "Sync Issues" are marked where the
+        /// mailbox names a folder that is there. Folders that programs are asked not to show are counted too, as
+        /// Outlook itself gives them like any other. Null when the table is not all there is. Pure; internal for T1.
         /// </summary>
         internal static ComFolderCounts? CountsOf(MailboxTable table, int maxFolders)
         {
@@ -308,22 +310,23 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: the folders a search of a whole mailbox leaves out, by entry id: "Sync Issues", with Outlook's logs and copies
-        /// of conflicts, which Outlook's own box finds only when it is asked in that folder (measured 2026-12-28). This is the one
-        /// place where that is decided. The query, the check of new mail, the count and the pairing
-        /// go by what is marked here (<see cref="ComFolderCount.IsSyncIssues"/>), so with an empty list they take it in like any folder.
+        /// STA-side: the entry ids of the folders that a search of a whole mailbox leaves out: "Sync Issues", with
+        /// Outlook's logs and copies of conflicts. Outlook's own box also finds those only when it is asked in that
+        /// folder. Only this method decides it: the query, the check of new mail, the count and the pairing go by what
+        /// is marked here (<see cref="ComFolderCount.IsSyncIssues"/>), so with an empty list they take the folder in
+        /// like any other.
         /// <para>
-        /// The Inbox names them, and every Exchange mailbox has one, so asking for it makes nothing. It is not first looked for in
-        /// what the mailbox says of its own folders: on a PC with two shared mailboxes neither said a thing, and a copy the index
-        /// lacked in "Conflicts" stopped every search over them (2026-12-31).
+        /// The Inbox names them, and every Exchange mailbox has an Inbox, so asking for it makes nothing. What the
+        /// mailbox itself says of its folders is not relied on, because a shared mailbox can say nothing of them. Were
+        /// the folder missed, a copy in "Conflicts" that the index lacks would stop every search over that mailbox.
         /// </para>
         /// </summary>
         internal static IReadOnlyCollection<string> LeftOutOfAWholeMailbox(object store, object session, string storeEntryId) =>
             SpecialFolders.SyncIssuesEntryIds(new ComSpecialFolderStore(store, session, storeEntryId));
 
         /// <summary>
-        /// STA-side: the count from a folder that is open, itself included when <paramref name="ownEntryId"/> names it and
-        /// left out when it is the top of a store. Internal so T1 can hand it folders of its own.
+        /// STA-side: the count from a folder that is open. That folder is included when <paramref name="ownEntryId"/>
+        /// names it, and left out when it is the top of a store. Internal so T1 can hand it folders of its own.
         /// </summary>
         internal static ComFolderCounts CountFrom(
             object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs,
@@ -351,8 +354,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: one count of folders under way. It ends at the first mail when only that is asked, when its time is used
-        /// up, and at the walk's own bounds.
+        /// STA-side: one count of folders under way. It ends at the first mail when only that is asked, when its time
+        /// is used up, and at the walk's own bounds.
         /// </summary>
         private sealed class FolderCounting
         {
@@ -421,8 +424,8 @@ namespace OutlookAI.Core.Com
             }
 
             /// <summary>
-            /// Whether this folder holds a mail. Its table is read up to the first one, because a count does not tell a mail
-            /// from the deleted contact in the Deleted Items of a file that holds only contacts.
+            /// Whether this folder holds a mail. Its table is read up to the first one, because a count does not tell a
+            /// mail from a deleted contact in the Deleted Items of a file that holds only contacts.
             /// </summary>
             private bool HoldsMail(object folder, FolderFacts facts)
             {
@@ -456,9 +459,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// STA-side: <see cref="FolderFactProperties"/> of one folder. A property the folder does not have comes back as
-        /// an error number in its place: no count is then an unknown count, and an unknown "has folders" is a yes, so
-        /// that nothing below it is missed. A folder without the hidden flag is not hidden.
+        /// STA-side: <see cref="FolderFactProperties"/> of one folder. A property the folder does not have comes back
+        /// as an error number in its place. Without a count the count is unknown. Without an answer on folders below
+        /// it, it counts as having them, so that none is missed. Without the hidden flag it is not hidden.
         /// </summary>
         internal static FolderFacts ReadFolderFacts(object folder)
         {
@@ -555,9 +558,9 @@ namespace OutlookAI.Core.Com
         private readonly FolderTable _folderTable = new FolderTable();
 
         /// <summary>
-        /// STA-side: the table of one folder, read in pages of about a second each (<see cref="FolderReading{T}"/>). It stays open
-        /// where a page stopped, for the call that goes on there, until its last row was read, a page failed, or another folder is asked
-        /// for.
+        /// STA-side: the table of one folder, read in pages of about a second each (<see cref="FolderReading{T}"/>).
+        /// Where a page stopped it stays open for the call that goes on there, until its last row was read, a page
+        /// failed, or another folder is asked for.
         /// </summary>
         internal sealed class FolderTable
         {
@@ -567,8 +570,8 @@ namespace OutlookAI.Core.Com
             private object? _table;
 
             /// <summary>
-            /// One page, from row <paramref name="skipRows"/> on. It ends with the folder, after its second, or where the answer
-            /// comes near the largest one the Outlook helper may send. Throws when no folder has the id.
+            /// One page, from row <paramref name="skipRows"/> on. It ends with the folder, after its second, or where
+            /// the answer comes near the largest one the Outlook helper may send. Throws when no folder has the id.
             /// </summary>
             /// <param name="rowsOf">A block of the table, rows by columns, as rows; it may leave rows out.</param>
             /// <param name="bytesOf">The most bytes a row takes in the answer.</param>
@@ -626,14 +629,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// A row's names, numbers, dates and quotes in an answer of the Outlook helper take 170 bytes; T1 holds the longest
-        /// row that can be to <see cref="EncodedRowByteCeiling"/>.
+        /// A row's names, numbers, dates and quotes take 170 bytes in an answer of the Outlook helper. T1 holds the
+        /// longest row there can be to <see cref="EncodedRowByteCeiling(ComFolderRow)"/>.
         /// </summary>
         private const int RowBytesBesideTheTexts = 200;
 
         /// <summary>
-        /// The most bytes a row takes in an answer of the Outlook helper. A page of rows ends at the latest once these reach half of
-        /// what one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep). Pure.
+        /// The most bytes a row takes in an answer of the Outlook helper. A page ends at the latest once these reach
+        /// half of what one answer may be (<see cref="SweepBodyBytesBudget"/>, as for a sweep). Pure.
         /// </summary>
         internal static long EncodedRowByteCeiling(ComFolderRow row)
         {
@@ -641,8 +644,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The columns of <see cref="ReadFolderRows"/>, in the order <see cref="FolderRowsOf"/> reads them. The two dates go
-        /// by their MAPI tags, because a table hands those over in UTC and a date by its short name in local time (Q11).
+        /// The columns of <see cref="ReadFolderRows"/>, in the order <see cref="FolderRowsOf"/> reads them. The two
+        /// dates go by their MAPI tags, because a table hands those over in UTC, and a date by its short name in local
+        /// time.
         /// </summary>
         private static readonly string[] FolderRowColumns =
         {
