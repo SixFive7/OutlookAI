@@ -1946,7 +1946,7 @@ public static partial class LiveOutlookTestMailer
         return subject.Contains(LiveRunMarker.Current, StringComparison.Ordinal) ? LiveRunMarker.Current : null;
     }
 
-    /// <summary>How many ledger entries one STA call takes, so that a hunt's thousands of drafts stay inside its budget.</summary>
+    /// <summary>How many ledger entries one STA call takes, so that a long run's drafts stay inside its budget.</summary>
     internal const int LedgerChunk = 400;
 
     /// <summary>
