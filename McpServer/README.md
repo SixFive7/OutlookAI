@@ -1760,7 +1760,7 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
 One call that says what works and what does not (`MailService.Health`). It never starts Outlook, and it asks Outlook
 something only when it runs and has settled (next section). Every question has a limit: 5 s for Outlook, 4 s for a
 statement to the index, 8 s for all rows per store and 8 s for the search check. One that fails costs its own block,
-not the answer. The classes behind `HealthOutcome` (`Services/MailModels.cs`) explain each field; a field without a
+not the answer. The classes behind `HealthOutcome` (`Services/MailModels.Health.cs`) explain each field; a field without a
 value is left out, as in the answer of every tool.
 
 | Block | What it says, and what is easily misread |
