@@ -13,15 +13,27 @@ namespace OutlookAI.TaskPane
     public partial class SettingsDialog
     {
         // On the AI apps tab, below the switches of every app (SettingsDialog.AiApps.cs).
-        private readonly GroupBox grpClaude;
+        private GroupBox grpClaude;
 
-        private readonly Button btnAddProject;
-        private readonly Button btnCopyCommand;
+        private Button btnAddProject;
+        private Button btnCopyCommand;
 
         /// <summary>
         /// The installed mail server's full path, or "" where there is none; refreshed by <see cref="RefreshFromState"/>.
         /// </summary>
         private string _resolvedServerPath = "";
+
+        private void BuildProjectControls()
+        {
+            btnAddProject = NewButton("Add to a specific project…", "btnAddProject");
+            btnCopyCommand = NewButton("Copy CLI command", "btnCopyCommand");
+            grpClaude = NewGroup("grpClaude", "Mail server in one Claude Code project",
+                                 lblProjectHelp,
+                                 NewButtonRow("claudeButtons", btnAddProject, btnCopyCommand));
+
+            btnAddProject.Click += OnAddProject;
+            btnCopyCommand.Click += OnCopyCommand;
+        }
 
         // Puts the mail server in the .mcp.json of a folder the person chooses.
         private void OnAddProject(object sender, EventArgs e)

@@ -11,11 +11,11 @@ namespace OutlookAI.TaskPane
     /// <summary>The Updates tab: the version, and what became of the last look for a newer one.</summary>
     public partial class SettingsDialog
     {
-        private readonly GroupBox grpVersion;
-        private readonly Label lblVersion;
-        private readonly Label lblUpdateError;
-        private readonly Label lblOpenChats;
-        private readonly Button btnCheckUpdates;
+        private GroupBox grpVersion;
+        private Label lblVersion;
+        private Label lblUpdateError;
+        private Label lblOpenChats;
+        private Button btnCheckUpdates;
 
         /// <summary>
         /// Only for the time in "checked 4m ago": everything else comes on <see cref="UpdateService.StateChanged"/>.
@@ -30,6 +30,24 @@ namespace OutlookAI.TaskPane
         /// while another tab is in front.
         /// </summary>
         private bool _showUpdateError;
+
+        private void BuildUpdatesControls()
+        {
+            // The text is UpdateService's, as the pane's is, so the two agree.
+            lblVersion = NewLabel("", LabelRole.Secondary, wrap: true);
+            lblVersion.Name = "lblVersion";
+            lblUpdateError = NewLabel("", LabelRole.Warning, wrap: true);
+            lblUpdateError.Name = "lblUpdateError";
+            lblUpdateError.Visible = false;
+            lblOpenChats = NewLabel(UpdateService.OpenChats, LabelRole.Secondary, wrap: true);
+            lblOpenChats.Name = "lblOpenChats";
+            btnCheckUpdates = NewButton("Check for updates", "btnCheckUpdates");
+            grpVersion = NewGroup("grpVersion", "Version and updates",
+                                  lblVersion, lblUpdateError, lblOpenChats,
+                                  NewButtonRow("updateButtons", btnCheckUpdates));
+
+            btnCheckUpdates.Click += OnCheckForUpdates;
+        }
 
         /// <summary>
         /// Shows the version line and the update's error, and returns whether either now takes another room, so that the window

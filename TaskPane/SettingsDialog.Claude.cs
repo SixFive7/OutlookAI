@@ -11,21 +11,103 @@ namespace OutlookAI.TaskPane
     /// <summary>The Claude Code tab: the model, and what the pane gives Claude and lets it choose.</summary>
     public partial class SettingsDialog
     {
-        private readonly GroupBox grpModel;
-        private readonly Label lblModelHelp;
-        private readonly ComboBox cmbModel;
-        private readonly Label lblModelIdCaption;
-        private readonly TextBox txtModel;
-        private readonly Label lblModelNote;
-        private readonly Label lblModelState;
+        private GroupBox grpModel;
+        private Label lblModelHelp;
+        private ComboBox cmbModel;
+        private Label lblModelIdCaption;
+        private TextBox txtModel;
+        private Label lblModelNote;
+        private Label lblModelState;
 
-        private readonly GroupBox grpDraftFiles;
-        private readonly CheckBox chkDraftFiles;
-        private readonly Label lblDraftFilesHelp;
+        private GroupBox grpDraftFiles;
+        private CheckBox chkDraftFiles;
+        private Label lblDraftFilesHelp;
 
-        private readonly GroupBox grpSignature;
-        private readonly CheckBox chkAutoSignature;
-        private readonly Label lblAutoSignatureHelp;
+        private GroupBox grpSignature;
+        private CheckBox chkAutoSignature;
+        private Label lblAutoSignatureHelp;
+
+        private void BuildClaudeControls()
+        {
+            // --- The model ---
+            lblModelHelp = NewLabel(
+                "Which model OutlookAI asks for, always with the highest effort. The default is "
+                + "the newest Opus, also one released later, without an OutlookAI update. You can "
+                + "also let Claude Code decide, or pick another model.",
+                LabelRole.Secondary, wrap: true);
+            lblModelHelp.Name = "lblModelHelp";
+
+            cmbModel = new ComboBox
+            {
+                Name = "cmbModel",
+                AccessibleName = "Model",
+                // A list only: the id of a model has a box of its own below.
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Anchor = AnchorStyles.Left | AnchorStyles.Top,
+                // Its entries are names and no model ids, so the list does not go out of date (ModelCatalog).
+                FormattingEnabled = false,
+            };
+            foreach (ModelChoice choice in ModelCatalog.BuildChoices())
+                cmbModel.Items.Add(choice);
+
+            lblModelIdCaption = NewLabel("Model id", LabelRole.Body, wrap: false);
+            lblModelIdCaption.Name = "lblModelIdCaption";
+
+            txtModel = new TextBox
+            {
+                Name = "txtModel",
+                AccessibleName = "Model id",
+                Anchor = AnchorStyles.Left | AnchorStyles.Top,
+            };
+            // There for the Custom entry only: an id typed anywhere else would not be what is sent.
+            ShowModelBox(false);
+
+            // Hidden until RefreshModelLines has something to say.
+            lblModelNote = NewLabel("", LabelRole.Warning, wrap: true);
+            lblModelNote.Name = "lblModelNote";
+            lblModelNote.Visible = false;
+
+            // What Claude Code is asked for, by the name it gets.
+            lblModelState = NewLabel("", LabelRole.Secondary, wrap: true);
+            lblModelState.Name = "lblModelState";
+
+            grpModel = NewGroup("grpModel", "Model",
+                                lblModelHelp, cmbModel, lblModelIdCaption, txtModel,
+                                lblModelNote, lblModelState);
+
+            // --- The pictures and attachments of a draft ---
+            chkDraftFiles = NewCheck("chkDraftFiles", "Give Claude the pictures and attachments of your draft");
+            lblDraftFilesHelp = NewLabel(
+                "When you ask the AI Assistant sidebar to change a draft, Claude also gets the pictures in it "
+                + "and in the mail you are answering, and the files you attached. They leave this PC then, as "
+                + "your text does, and go to Anthropic. From a picture only the part that shows goes along, "
+                + "without the place and the camera a photo file names. The sidebar says what goes along. "
+                + "\"Draft new email\" and the choice of a signature never send any. Untick this and only the text "
+                + "of your mail is sent.",
+                LabelRole.Secondary, wrap: true);
+            lblDraftFilesHelp.Name = "lblDraftFilesHelp";
+            grpDraftFiles = NewGroup("grpDraftFiles", "Pictures and attachments", chkDraftFiles, lblDraftFilesHelp);
+
+            // --- The signature ---
+            chkAutoSignature = NewCheck("chkAutoSignature", "Allow the AI to automatically choose the correct signature");
+            lblAutoSignatureHelp = NewLabel(
+                "When the AI writes or rewrites a mail in the AI Assistant sidebar, it also puts in "
+                + "the signature that suits the mail - its language, for one - from the signatures the "
+                + "sending account can use, also where the mail had none. Nothing happens to a signature "
+                + "when you open, start or edit a mail yourself, and the AI leaves a signature you "
+                + "changed after it put one in or while it was writing.",
+                LabelRole.Secondary, wrap: true);
+            lblAutoSignatureHelp.Name = "lblAutoSignatureHelp";
+            grpSignature = NewGroup("grpSignature", "Signature", chkAutoSignature, lblAutoSignatureHelp);
+
+            chkAutoSignature.CheckedChanged += OnAutoSignatureChanged;
+            chkDraftFiles.CheckedChanged += OnDraftFilesChanged;
+            cmbModel.SelectedIndexChanged += OnModelChoiceChanged;
+            // An id is stored when the box is left, with Enter, by Apply now and on closing, never while it is typed.
+            txtModel.Leave += (s, e) => CommitCustomModel();
+            txtModel.KeyDown += OnModelIdKeyDown;
+            txtModel.TextChanged += OnModelIdEdited;
+        }
 
         // The next draft follows it.
         private void OnAutoSignatureChanged(object sender, EventArgs e)
