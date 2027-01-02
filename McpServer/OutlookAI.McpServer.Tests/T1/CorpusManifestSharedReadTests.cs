@@ -12,7 +12,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// At the end of a build the tool reads the manifest back for its census, the one check that every item is where the
 /// plan puts it. <see cref="File.ReadLines(string)"/> cannot open a file that is open for writing, also not when the
-/// same program holds it, so with such a read the build would end in an error instead of a census.
+/// same program holds it. <see cref="CorpusManifest.ReadFile"/> can, so the census does not depend on the build having
+/// closed the manifest first.
 /// </para>
 /// <para>
 /// <see cref="FileReadLines_CannotReadAFileHeldOpenForWrite"/> is the control: it shows that the first test depends
