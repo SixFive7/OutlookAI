@@ -121,7 +121,10 @@ public sealed class StandInWindow : NativeWindows.IOleWindow
 /// <summary>The NameSpace of a <see cref="StandInOutlook"/>: its accounts, and its items and folders by their ids.</summary>
 public sealed class StandInProfile
 {
-    /// <summary>Counted over every stand-in: the tests share one audit log, in which a mail of one test is not to be that of another.</summary>
+    /// <summary>
+    /// Counted over every stand-in, that for contacts too: the tests share one audit log and one folder of contact journals, in
+    /// which a mail or a contact of one test is not to be that of another.
+    /// </summary>
     private static int _lastId;
 
     internal List<StandInMailbox> Mailboxes { get; } = new();
@@ -161,7 +164,10 @@ public sealed class StandInProfile
     public object GetFolderFromID(string id, string? storeId) => Find(storeId, mailbox => mailbox.Folders.FirstOrDefault(f => f.Id == id));
 
     /// <summary>An id of 24 bytes, in hex.</summary>
-    internal string NextId() => Interlocked.Increment(ref _lastId).ToString("X48", System.Globalization.CultureInfo.InvariantCulture);
+    internal string NextId() => NextNumber().ToString("X48", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A number that no stand-in gave yet, for an id.</summary>
+    internal static int NextNumber() => Interlocked.Increment(ref _lastId);
 
     private object Find(string? storeId, Func<StandInMailbox, object?> look)
     {

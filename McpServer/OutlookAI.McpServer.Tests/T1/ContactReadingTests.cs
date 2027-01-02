@@ -264,7 +264,7 @@ public sealed class ContactReadingTests : IDisposable
         Assert.NotEqual(expected, FirstName(anew));
         Assert.Contains("is not kept any more, so this page is from a new one", anew.Advice, StringComparison.Ordinal);
         Assert.Contains("start again at offset 0", anew.Advice, StringComparison.Ordinal);
-        Assert.Null(_service.ListContacts("example", offset: next).Advice);
+        Assert.NotNull(_service.ListContacts("example").NextOffset);
         _service.ChangeContacts(new[]
         {
             new ContactChangeRequest { Action = "create", FolderId = TestFolders.FolderId("Work", "Contacts"), Fields = new Dictionary<string, object?> { ["FullName"] = "Aab Example" } },

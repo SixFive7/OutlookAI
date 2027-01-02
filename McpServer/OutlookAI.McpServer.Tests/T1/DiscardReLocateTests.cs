@@ -36,7 +36,7 @@ public sealed class DiscardReLocateTests
         string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryKeptEntryIdInFolder(", "        ", "OutlookComSession");
 
         Assert.Contains("GetItemFromID(entryId)", body, StringComparison.Ordinal);
-        Assert.Contains("string.Equals(parentId, folderEntryId, StringComparison.OrdinalIgnoreCase)", body, StringComparison.Ordinal);
+        Assert.Contains("SameId(parentId, folderEntryId)", body, StringComparison.Ordinal);
     }
 
     [Fact]

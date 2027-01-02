@@ -19,7 +19,6 @@ internal sealed class FakeContacts
     private readonly Dictionary<string, Contact> _copies = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _calls = new(StringComparer.Ordinal);
     private DateTime _now = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-    private int _nextId;
 
     /// <summary>The contacts there are, wherever they are.</summary>
     internal List<Contact> All { get; } = new();
@@ -304,7 +303,7 @@ internal sealed class FakeContacts
 
     private string NewEntryId(string store)
     {
-        return "00000000" + Convert.ToHexString(TestFolders.Uid(store)) + (++_nextId).ToString("X8", CultureInfo.InvariantCulture);
+        return "00000000" + Convert.ToHexString(TestFolders.Uid(store)) + StandInProfile.NextNumber().ToString("X8", CultureInfo.InvariantCulture);
     }
 
     private DateTime Tick() => _now = _now.AddSeconds(1);

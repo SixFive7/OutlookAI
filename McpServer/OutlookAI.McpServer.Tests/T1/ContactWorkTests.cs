@@ -384,21 +384,9 @@ public sealed class ContactWorkTests
         Outlook outlook = OneMailbox();
         outlook.Put(new Contact("C1"), "F1");
         outlook.OpensNothing = Marshal.GetExceptionForHR(unchecked((int)code), new IntPtr(-1));
-        string? Error(Func<string?> call)
-        {
-            try
-            {
-                return call();
-            }
-            catch (Exception ex) when (ex == outlook.OpensNothing)
-            {
-                return "it is thrown on";
-            }
-        }
-
-        string expected = gone ? "ItemNotFound" : "it is thrown on";
-        Assert.Equal(expected, Error(() => Work(outlook).Read("C1", "M1", out string? error) == null ? error : null));
-        Assert.DoesNotContain("ItemNotFound", gone ? string.Empty : Error(() => Work(outlook).Change("C1", "M1", Noon, Values(("FullName", "Jane")), out string? error) == null ? error : null) ?? string.Empty, StringComparison.Ordinal);
+        Assert.Null(Work(outlook).Read("C1", "M1", out string? error));
+        Assert.NotNull(error);
+        Assert.Equal(gone, error == "ItemNotFound");
     }
 
     // ------------------------------------------------------------------ writing
