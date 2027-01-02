@@ -1477,8 +1477,9 @@ cut. `T3/DescriptionBudgetCiTests` watches the sizes.
 ## Failure payloads: `outcome`, and what a failure may claim
 
 A failure is `{"error": {type, reason, outcome, message, advice, ...}}` with `isError: true`
-(`OutlookTools.GuardAsync`, `Error`). `outcome` answers the one question a caller has after it: **did what I asked for
-happen?**
+(`OutlookTools.GuardAsync`, `Error`). Every kind of failure of OutlookAI's own says itself what goes in there
+(`IKnownFailure`), and `T1/FailureAnswersTests` holds each of those answers letter by letter: a new kind needs its
+answer there. `outcome` answers the one question a caller has after it: **did what I asked for happen?**
 
 | Value | Means | Example |
 |---|---|---|
@@ -1486,11 +1487,11 @@ happen?**
 | `applied` | It DID happen, and the failure came after it | a move whose audit line could not be written, a draft that reads back differently |
 | `unknown` | Nobody can say | a failure in the middle of a sequence, a change during which the COM host was ended |
 
-A failure without the field does not say, which is not the same as `unchanged`. `InvalidArgument` is the commonest of
-those: it is decided before anything is changed and does not say so. In a batch of moves every item has its own
-(`MoveItemView`), so the mails that moved before a failure keep their new ids. A failure that no arm of `GuardAsync`
-names goes by the last thing the call asked of Outlook that can change something
-(`ComHostRequestContext.LastOperationName`).
+A failure without the field does not say, which is not the same as `unchanged`. In a batch of moves every item has its
+own (`MoveItemView`), so the mails that moved before a failure keep their new ids. A failure that does not say it
+itself, such as one of COM or of .NET, goes by the last thing the call asked of Outlook that can change something
+(`ComHostRequestContext.LastOperationName`), and has no outcome when it asked nothing. `InvalidArgument` is then
+`unchanged`, because arguments are looked at first.
 
 **When you write a failure message**, let it say that nothing happened only where it is made before the first COM call
 that can change something. A message in a catch-all is nearly always made after it. Where it is not plain, call
@@ -1754,8 +1755,9 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
       gives the names. `scope.folderFoundVia` says which it was, `index` or `outlook`.
     - **Two folders of one name can stand side by side**, with one path in the index for both. `find_folder` lists
       each with its own ID, and a search of either says `scope.pathShared`.
-    - **An argument that is retired has to be refused** (`Tools/OutlookTools.Folders.cs`, `RetiredArguments`). The SDK
-      ignores a name it does not know, and a `search` with the old `store` would cover every mailbox.
+    - **An argument a tool does not have is refused** (`Tools/ToolArguments.cs`), with the name that is meant or the
+      names there are. The SDK ignores a name it does not know, and a `search` with the old `store` would cover every
+      mailbox.
 19. **A contact does not behave like a mail.**
     - `Move` to Deleted Items, a folder of mail, also makes a mail with the contact attached, and returns that mail.
       So a contact is deleted with `Delete()`, which returns nothing, and `ContactWork.Delete` finds it by what

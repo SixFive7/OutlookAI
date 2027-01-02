@@ -188,7 +188,7 @@ one class in Core, `ComOperationBudgets`, where each value is measured or derive
 | `OleDbIndexClient.DefaultCommandTimeoutSeconds` >= `MailService.SearchIndexTimeoutSeconds` | T1 `BudgetCompositionTests` | A search asks for more time than its client gives |
 | `MailService.MinRawEntryIdHexChars` (48) == 2 x `EntryIdCodec.MessageEntryIdLength` | derived; T1 `BudgetCompositionTests` | It only has to keep a hit id like `h7` from being taken for an EntryID; whether an id opens is for Outlook to say |
 | `MailService.StoreDetailsCacheTtl` == `FolderPathCacheTtl` | one constant; T1 `BudgetCompositionTests` | One answer holds a store list and a folder list of different age |
-| the exception types the COM layer raises == the `case nameof(...)` list in `ComHostErrorMapper` | #10: every `throw new` in `OutlookAI.Core/Com`, `OutlookAI.Core/Text` and `OutlookAI.ComHost/Host` | A type without a case arrives as `ComHostRemoteException`, and what branches on the type stops recognising it: the advice of `OutlookTools.GuardAsync`, the new connection of `ComGateway` |
+| the exception types the COM layer raises == the `case nameof(...)` list in `ComHostErrorMapper` | #10: every exception made in `OutlookAI.ComHost/Host`, `OutlookAI.Core/Com` and the folders it calls, but for those the check names as always caught before | A type without a case arrives as `ComHostRemoteException`: its own advice for the agent is lost, and so is the new connection of `ComGateway` |
 | every `IOutlookSession` operation hands its failure across the process boundary whole, thrown or as `out string? error` | T1 `ComHostErrorFidelityTests` | An agent reads "Exception has been thrown by the target of an invocation" and not the reason |
 | the MCP version the T3 client sends == the one the server answers with: `2025-06-18` | `McpStdioClient.ProtocolVersion`, which compares them and names both | A server that answers with another version passes every test, and a real app disconnects. An app in use speaks this one; it is not the newest the server knows |
 | what a live test may require (`LiveTierInventoryTests.AllCapabilities`), and the live tests' `Writes` trait, == what `Docs/live-tier-on-the-vm.md` documents | #11, #11b; T1 `LiveTierInventoryTests`, `ReadOnlyLiveTestTests` | Somebody builds a test machine without knowing what the tests need, or a filter for tests that write nothing selects another set than the runbook says |
@@ -356,7 +356,7 @@ An agent acts on a sentence like "nothing was changed", so such a sentence is he
   work was done and must not be repeated: keep them two sentences. What to do next differs per tool
   and stays with the tool.
 - `MailService.ComFailureRefusal` is the one refusal of a draft after which nobody may say that the
-  draft was left alone; `OutlookTools.DraftRefusalAdvice` reads it. T1 `AtomicityClaimsTests` holds
+  draft was left alone; `DraftRefusedException.Answer` reads it. T1 `AtomicityClaimsTests` holds
   the message and the advice.
 - A new "nothing was changed" is allowed only where it is written before the first call that changes
   something.

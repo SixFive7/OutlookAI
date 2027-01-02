@@ -345,14 +345,17 @@ cancel by the server has another token, so it would fall through to the SDK's ow
 only "An error occurred invoking 'search'.". `GuardAsync` therefore catches `OperationCanceledException` itself and
 tells the client's cancel from any other.
 
-**One case stays outside this contract.** The SDK reads the arguments before `GuardAsync` runs. A call that leaves out
-a required argument, gives it as null or gives it the wrong type gets that same bare sentence, without the
-machine-readable body.
+**Arguments are looked at before the SDK reads them** (`Tools/ToolArguments.cs`), because that comes before
+`GuardAsync` and would end in the same bare sentence. A name the tool does not have, a required argument that is not
+there and a value of the wrong type are each refused as `InvalidArgument`, by the name of the argument.
 
 ### Crossing the boundary without losing the error
 
 An exception cannot cross a process. The child renders it as four fields - type name, message, HRESULT and the reason
 of a refusal - and the parent rebuilds the closest type from the switch in `ComHostErrorMapper`.
+
+The rebuilt exception says itself what the agent is told (`IKnownFailure`), and the reason is there for one whose answer
+goes by it, such as an Outlook that setup keeps closed (`OutlookUnavailableException`).
 
 A call passes two hops by reflection (`ComHostServer.Invoke`, then `GatewayRoutingProxy.Invoke`), and .NET can wrap what
 the target throws in a `TargetInvocationException`. A wrapper that gets through is silent: every deliberate message
@@ -363,15 +366,15 @@ travels, because most of the contract does not throw: it returns null and sets `
 succeeded, and the service layer decides by that token.
 
 **A new exception type in the COM layer needs its `case` in `ComHostErrorMapper`.** No compiler relates the two, so
-`check-pinned-constants.ps1`, check 10, compares the switch with every `throw new` under `Core/Com`, `Core/Text` and
-`ComHost/Host`. A type the switch does not name arrives as `ComHostRemoteException`, whose `RemoteType` still gives
-the agent the child's own word for it.
+`check-pinned-constants.ps1`, check 10, compares the switch with every exception that `ComHost/Host`, `Core/Com` and the
+folders it calls make; one that is always caught before stands in its list, with what catches it. A type the switch
+does not name arrives as `ComHostRemoteException`, whose `RemoteType` still gives the agent the child's own word for it.
 
 **A message too large to frame is refused, not fatal.** `EncodeFrame` refuses a payload over `MaxFrameBytes` (64 MB).
 The child answers that with a `ComHostResponseTooLargeException` that names the operation, the size and the limit, and
-goes on serving. `OutlookTools.GuardAsync` turns it into a `ResponseTooLarge` error: ask a read for less, and after a
-change, which did run, look before repeating it. A request that large is refused in the server, and says that nothing
-was sent and nothing changed.
+goes on serving. The agent gets a `ResponseTooLarge` error: ask a read for less, and after a change, which did run,
+look before repeating it. A request that large is refused in the server, and says that nothing was sent and nothing
+changed.
 
 `ComHostFrameMeter` keeps the largest payload seen in both directions, per SERVER process, so it survives a new child;
 `outlook_health` reports it beside the limit. The largest measured is 10,734,599 bytes, from one store of 20,000 mails
