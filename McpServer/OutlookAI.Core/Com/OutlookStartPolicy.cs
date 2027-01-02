@@ -44,66 +44,41 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class OutlookStartFacts
     {
-        /// <summary>Creates the facts.</summary>
-        /// <param name="liveness">Windows' view of Outlook (<see cref="OutlookLiveness"/>).</param>
-        /// <param name="ageMilliseconds">How long ago OUTLOOK.EXE started; null when not running or unreadable.</param>
-        /// <param name="addInStamped">
-        /// Whether the OutlookAI add-in has finished starting inside this Outlook; null when no add-in is set to load, so
-        /// no stamp is coming.
-        /// </param>
-        /// <param name="mainThreadIdle">
+        /// <summary>Windows' view of Outlook (<see cref="OutlookLiveness"/>).</summary>
+        public required OutlookLivenessState Liveness { get; init; }
+
+        /// <summary>How long ago OUTLOOK.EXE started; null when it does not run or that could not be read.</summary>
+        public long? AgeMilliseconds { get; init; }
+
+        /// <summary>
+        /// Whether the OutlookAI add-in has finished starting inside this Outlook; null when no add-in is set to load, so no
+        /// stamp is coming.
+        /// </summary>
+        public bool? AddInStamped { get; init; }
+
+        /// <summary>
         /// Whether Outlook's main thread was idle when measured; null when not measured. Measuring takes half a second, so
         /// the gate in front of every request leaves it to the connection, which measures before it opens a mailbox.
-        /// </param>
-        /// <param name="connectLockHeldElsewhere">
-        /// Whether another connection holds the start lock (<see cref="OutlookStartLock"/>).
-        /// </param>
-        /// <param name="connectStepMilliseconds">
+        /// </summary>
+        public bool? MainThreadIdle { get; init; }
+
+        /// <summary>Whether another connection holds the start lock (<see cref="OutlookStartLock"/>).</summary>
+        public bool ConnectLockHeldElsewhere { get; init; }
+
+        /// <summary>
         /// How long that connection has been in its current start-up step, from the start record; null when no connection
         /// holds the lock or the record does not say.
-        /// </param>
-        /// <param name="finishedStartingBefore">
+        /// </summary>
+        public long? ConnectStepMilliseconds { get; init; }
+
+        /// <summary>
         /// Whether this Outlook got through its start already: its add-in stamped it, a window of it was seen, or a
         /// connection got past the settle wait in it. One with no windows then is closing, not stuck starting.
-        /// </param>
-        /// <param name="closingMilliseconds">
-        /// For how long it has been seen closing; null when it is not, or nobody counted.
-        /// </param>
-        public OutlookStartFacts(
-            OutlookLivenessState liveness,
-            long? ageMilliseconds,
-            bool? addInStamped,
-            bool? mainThreadIdle,
-            bool connectLockHeldElsewhere,
-            long? connectStepMilliseconds,
-            bool finishedStartingBefore = false,
-            long? closingMilliseconds = null)
-        {
-            Liveness = liveness;
-            AgeMilliseconds = ageMilliseconds;
-            AddInStamped = addInStamped;
-            MainThreadIdle = mainThreadIdle;
-            ConnectLockHeldElsewhere = connectLockHeldElsewhere;
-            ConnectStepMilliseconds = connectStepMilliseconds;
-            FinishedStartingBefore = finishedStartingBefore;
-            ClosingMilliseconds = closingMilliseconds;
-        }
+        /// </summary>
+        public bool FinishedStartingBefore { get; init; }
 
-        public OutlookLivenessState Liveness { get; }
-
-        public long? AgeMilliseconds { get; }
-
-        public bool? AddInStamped { get; }
-
-        public bool? MainThreadIdle { get; }
-
-        public bool ConnectLockHeldElsewhere { get; }
-
-        public long? ConnectStepMilliseconds { get; }
-
-        public bool FinishedStartingBefore { get; }
-
-        public long? ClosingMilliseconds { get; }
+        /// <summary>For how long it has been seen closing; null when it is not, or nobody counted.</summary>
+        public long? ClosingMilliseconds { get; init; }
     }
 
     /// <summary>One start decision: the state, why, and when a caller should come back.</summary>

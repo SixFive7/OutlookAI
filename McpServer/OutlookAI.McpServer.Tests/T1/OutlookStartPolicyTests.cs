@@ -29,7 +29,23 @@ public sealed class OutlookStartPolicyTests
         bool finishedBefore = false,
         long? closing = null)
     {
-        return OutlookStartPolicy.Decide(new OutlookStartFacts(liveness, age, stamped, idle, lockElsewhere, stepMs, finishedBefore, closing));
+        return OutlookStartPolicy.Decide(Facts(liveness, age, stamped, idle, lockElsewhere, stepMs, finishedBefore, closing));
+    }
+
+    private static OutlookStartFacts Facts(
+        OutlookLivenessState liveness, long? age, bool? stamped, bool? idle, bool lockElsewhere, long? stepMs, bool finishedBefore, long? closing)
+    {
+        return new OutlookStartFacts
+        {
+            Liveness = liveness,
+            AgeMilliseconds = age,
+            AddInStamped = stamped,
+            MainThreadIdle = idle,
+            ConnectLockHeldElsewhere = lockElsewhere,
+            ConnectStepMilliseconds = stepMs,
+            FinishedStartingBefore = finishedBefore,
+            ClosingMilliseconds = closing,
+        };
     }
 
     // ------------------------------------------------------------------ the numbers
@@ -424,7 +440,7 @@ public sealed class OutlookStartPolicyTests
             from step in new long?[] { null, 0, Old }
             from finishedBefore in new[] { false, true }
             from closing in new long?[] { null, 0, Old }
-            select new OutlookStartFacts(liveness, age, stamped, idle, lockElsewhere, step, finishedBefore, closing);
+            select Facts(liveness, age, stamped, idle, lockElsewhere, step, finishedBefore, closing);
 
         int decided = 0;
         foreach (OutlookStartFacts facts in everyCombination)

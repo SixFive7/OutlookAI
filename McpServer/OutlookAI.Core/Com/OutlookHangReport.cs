@@ -48,69 +48,41 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class OutlookHangFacts
     {
-        public OutlookHangFacts(
-            OutlookStuckKind kind,
-            string reason,
-            int? processId,
-            DateTime? processStartUtc,
-            bool hasWindow,
-            bool everShowedWindow,
-            int? startedByServerProcessId,
-            DateTime? notRespondingSinceUtc,
-            OutlookConnectRecord? connect,
-            bool connectInProgress,
-            DateTime nowUtc,
-            string logPath)
-        {
-            Kind = kind;
-            Reason = reason ?? string.Empty;
-            ProcessId = processId;
-            ProcessStartUtc = processStartUtc;
-            HasWindow = hasWindow;
-            EverShowedWindow = everShowedWindow;
-            StartedByServerProcessId = startedByServerProcessId;
-            NotRespondingSinceUtc = notRespondingSinceUtc;
-            Connect = connect;
-            ConnectInProgress = connectInProgress;
-            NowUtc = nowUtc;
-            LogPath = logPath ?? string.Empty;
-        }
-
         /// <summary>What kind of stuck.</summary>
-        public OutlookStuckKind Kind { get; }
+        public required OutlookStuckKind Kind { get; init; }
 
         /// <summary>The start decision's reason.</summary>
-        public string Reason { get; }
+        public required string Reason { get; init; }
 
         /// <summary>The OUTLOOK.EXE.</summary>
-        public int? ProcessId { get; }
+        public required int? ProcessId { get; init; }
 
         /// <summary>When it started (UTC).</summary>
-        public DateTime? ProcessStartUtc { get; }
+        public required DateTime? ProcessStartUtc { get; init; }
 
         /// <summary>Whether a window of it is on screen now.</summary>
-        public bool HasWindow { get; }
+        public required bool HasWindow { get; init; }
 
         /// <summary>Whether it was ever seen with a window, now or by an OutlookAI process before.</summary>
-        public bool EverShowedWindow { get; }
+        public required bool EverShowedWindow { get; init; }
 
         /// <summary>The OutlookAI server that started it, when one did.</summary>
-        public int? StartedByServerProcessId { get; }
+        public required int? StartedByServerProcessId { get; init; }
 
         /// <summary>When it was first seen not responding (UTC), when it was.</summary>
-        public DateTime? NotRespondingSinceUtc { get; }
+        public required DateTime? NotRespondingSinceUtc { get; init; }
 
         /// <summary>The OutlookAI connection that started or attached to it, when the record names this Outlook.</summary>
-        public OutlookConnectRecord? Connect { get; }
+        public required OutlookConnectRecord? Connect { get; init; }
 
         /// <summary>Whether that connection is still in its step (it holds the start lock), rather than gone.</summary>
-        public bool ConnectInProgress { get; }
+        public required bool ConnectInProgress { get; init; }
 
         /// <summary>Now (UTC).</summary>
-        public DateTime NowUtc { get; }
+        public required DateTime NowUtc { get; init; }
 
         /// <summary>The start log a report should carry.</summary>
-        public string LogPath { get; }
+        public required string LogPath { get; init; }
     }
 
     /// <summary>
@@ -288,19 +260,21 @@ namespace OutlookAI.Core.Com
             bool connectAboutThis = connect != null
                 && (connect.OutlookProcessId == null || connect.OutlookProcessId == pid);
 
-            return new OutlookHangFacts(
-                verdict.Stuck,
-                verdict.Reason,
-                pid,
-                start,
-                observation.Windows.HasVisibleWindow,
-                observation.Windows.HasVisibleWindow || aboutThis(windowSeenNote),
-                OutlookStartRecord.StarterOf(startedNote, pid, start)?.ServerProcessId,
-                aboutThis(notRespondingNote) ? notRespondingNote!.AtUtc : (DateTime?)null,
-                connectAboutThis ? connect : null,
-                observation.StepInProgress != null,
-                observation.ObservedUtc,
-                logPath);
+            return new OutlookHangFacts
+            {
+                Kind = verdict.Stuck,
+                Reason = verdict.Reason,
+                ProcessId = pid,
+                ProcessStartUtc = start,
+                HasWindow = observation.Windows.HasVisibleWindow,
+                EverShowedWindow = observation.Windows.HasVisibleWindow || aboutThis(windowSeenNote),
+                StartedByServerProcessId = OutlookStartRecord.StarterOf(startedNote, pid, start)?.ServerProcessId,
+                NotRespondingSinceUtc = aboutThis(notRespondingNote) ? notRespondingNote!.AtUtc : null,
+                Connect = connectAboutThis ? connect : null,
+                ConnectInProgress = observation.StepInProgress != null,
+                NowUtc = observation.ObservedUtc,
+                LogPath = logPath,
+            };
         }
 
         /// <summary>A UTC time a person reads, for example <c>2026-03-15 15:27:39 UTC</c>.</summary>

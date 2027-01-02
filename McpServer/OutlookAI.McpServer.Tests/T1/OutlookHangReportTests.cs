@@ -35,9 +35,21 @@ public sealed class OutlookHangReportTests
         bool connectInProgress = false,
         string reason = "Windows reports every Outlook window as not responding")
     {
-        return new OutlookHangFacts(
-            kind, reason, 76888, Started, hasWindow, everShowedWindow, startedBy, notRespondingSince, connect, connectInProgress, Now,
-            @"C:\Users\<user>\AppData\Local\OutlookAI\outlook-start.log");
+        return new OutlookHangFacts
+        {
+            Kind = kind,
+            Reason = reason,
+            ProcessId = 76888,
+            ProcessStartUtc = Started,
+            HasWindow = hasWindow,
+            EverShowedWindow = everShowedWindow,
+            StartedByServerProcessId = startedBy,
+            NotRespondingSinceUtc = notRespondingSince,
+            Connect = connect,
+            ConnectInProgress = connectInProgress,
+            NowUtc = Now,
+            LogPath = @"C:\Users\<user>\AppData\Local\OutlookAI\outlook-start.log",
+        };
     }
 
     // ------------------------------------------------------------------ an Outlook with no window
@@ -157,10 +169,21 @@ public sealed class OutlookHangReportTests
     {
         // It waits for Windows to start an Outlook that never appeared: there is no process to end, and the server ends the
         // connection at its own time limit.
-        OutlookHangFacts facts = new(
-            OutlookStuckKind.ConnectStuck,
-            "an OutlookAI connection has been trying to start Outlook for 130 s and no OUTLOOK.EXE is running",
-            null, null, false, false, null, null, null, true, Now, "log");
+        OutlookHangFacts facts = new()
+        {
+            Kind = OutlookStuckKind.ConnectStuck,
+            Reason = "an OutlookAI connection has been trying to start Outlook for 130 s and no OUTLOOK.EXE is running",
+            ProcessId = null,
+            ProcessStartUtc = null,
+            HasWindow = false,
+            EverShowedWindow = false,
+            StartedByServerProcessId = null,
+            NotRespondingSinceUtc = null,
+            Connect = null,
+            ConnectInProgress = true,
+            NowUtc = Now,
+            LogPath = "log",
+        };
 
         string report = OutlookHangReport.Describe(facts);
 

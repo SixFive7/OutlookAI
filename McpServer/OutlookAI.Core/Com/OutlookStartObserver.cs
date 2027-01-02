@@ -235,7 +235,7 @@ namespace OutlookAI.Core.Com
                 OutlookConnectRecord? record = Connect;
                 return record != null
                     && record.OutlookProcessId == pid
-                    && new OutlookProcessNote(pid.Value, record.OutlookStartUtc, record.StepSinceUtc, null).IsAbout(pid, ProcessStartUtc)
+                    && record.OutlookStartUtc == ProcessStartUtc
                     && OutlookStartSteps.IsPastSettle(record.Step);
             }
         }
@@ -258,9 +258,17 @@ namespace OutlookAI.Core.Com
         /// <summary>The decision's facts, with the main thread measured or not.</summary>
         public OutlookStartFacts ToFacts(bool? mainThreadIdle = null)
         {
-            return new OutlookStartFacts(
-                Windows.State, AgeMilliseconds, AddIn.AsFact, mainThreadIdle, ConnectLockHeldElsewhere, ConnectStepMilliseconds,
-                FinishedStartingBefore, Seen.ClosingMilliseconds);
+            return new OutlookStartFacts
+            {
+                Liveness = Windows.State,
+                AgeMilliseconds = AgeMilliseconds,
+                AddInStamped = AddIn.AsFact,
+                MainThreadIdle = mainThreadIdle,
+                ConnectLockHeldElsewhere = ConnectLockHeldElsewhere,
+                ConnectStepMilliseconds = ConnectStepMilliseconds,
+                FinishedStartingBefore = FinishedStartingBefore,
+                ClosingMilliseconds = Seen.ClosingMilliseconds,
+            };
         }
 
         /// <summary>A few words on what was seen, for health and the supervisor's last-failure line.</summary>

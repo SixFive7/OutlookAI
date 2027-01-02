@@ -10,62 +10,30 @@ namespace OutlookAI.Core.Com
 {
     /// <summary>
     /// The connection that holds the start lock, or held it last: which Outlook it started or attached to, which server it
-    /// works for, and which start-up step it is in, since when.
+    /// works for, and which start-up step it is in, since when. All times are UTC.
     /// </summary>
-    public sealed class OutlookConnectRecord
+    /// <param name="OutlookProcessId">The OUTLOOK.EXE this connection started or attached to; null before it knows.</param>
+    /// <param name="OutlookStartUtc">When that OUTLOOK.EXE started; null before it knows.</param>
+    /// <param name="StartedOutlook">Whether this connection started Outlook; false when it attached to one that ran.</param>
+    /// <param name="ServerProcessId">The OutlookAI MCP server the connection works for.</param>
+    /// <param name="HostProcessId">
+    /// The process making the calls into Outlook: the server's COM host, or the server itself in-process.
+    /// </param>
+    /// <param name="Step">The start-up step (<see cref="OutlookStartSteps"/>).</param>
+    /// <param name="StepSinceUtc">Since when the connection has been in <paramref name="Step"/>.</param>
+    /// <param name="BeganUtc">When the connection began.</param>
+    public sealed record OutlookConnectRecord(
+        int? OutlookProcessId,
+        DateTime? OutlookStartUtc,
+        bool StartedOutlook,
+        int ServerProcessId,
+        int HostProcessId,
+        string Step,
+        DateTime StepSinceUtc,
+        DateTime BeganUtc)
     {
-        public OutlookConnectRecord(
-            int? outlookProcessId,
-            DateTime? outlookStartUtc,
-            bool startedOutlook,
-            int serverProcessId,
-            int hostProcessId,
-            string step,
-            DateTime stepSinceUtc,
-            DateTime beganUtc)
-        {
-            OutlookProcessId = outlookProcessId;
-            OutlookStartUtc = outlookStartUtc;
-            StartedOutlook = startedOutlook;
-            ServerProcessId = serverProcessId;
-            HostProcessId = hostProcessId;
-            Step = step ?? string.Empty;
-            StepSinceUtc = stepSinceUtc;
-            BeganUtc = beganUtc;
-        }
-
-        /// <summary>The OUTLOOK.EXE this connection started or attached to; null before it knows.</summary>
-        public int? OutlookProcessId { get; }
-
-        /// <summary>When that OUTLOOK.EXE started (UTC); null before it knows.</summary>
-        public DateTime? OutlookStartUtc { get; }
-
-        /// <summary>Whether this connection started Outlook; false when it attached to one that ran.</summary>
-        public bool StartedOutlook { get; }
-
-        /// <summary>The OutlookAI MCP server the connection works for.</summary>
-        public int ServerProcessId { get; }
-
-        /// <summary>The process making the calls into Outlook: the server's COM host, or the server itself in-process.</summary>
-        public int HostProcessId { get; }
-
-        /// <summary>The start-up step (<see cref="OutlookStartSteps"/>).</summary>
-        public string Step { get; }
-
-        /// <summary>Since when the connection has been in <see cref="Step"/> (UTC).</summary>
-        public DateTime StepSinceUtc { get; }
-
-        /// <summary>When the connection began (UTC).</summary>
-        public DateTime BeganUtc { get; }
-
         /// <summary>True while the connection is in a step, as opposed to finished or failed.</summary>
         public bool InProgress => !OutlookStartSteps.IsFinal(Step);
-
-        /// <summary>The same record in a later step.</summary>
-        public OutlookConnectRecord WithStep(string step, DateTime nowUtc, int? outlookProcessId, DateTime? outlookStartUtc, bool startedOutlook)
-        {
-            return new OutlookConnectRecord(outlookProcessId, outlookStartUtc, startedOutlook, ServerProcessId, HostProcessId, step, nowUtc, BeganUtc);
-        }
 
         /// <summary>The record as one registry value, so that a reader never sees half of a write.</summary>
         public string Format()
@@ -98,14 +66,14 @@ namespace OutlookAI.Core.Com
             }
 
             return new OutlookConnectRecord(
-                OutlookStartRecordFields.ReadInt(fields, "outlookPid"),
-                OutlookStartRecordFields.ReadTime(fields, "outlookStartUtc"),
-                fields.TryGetValue("started", out string? started) && started == "1",
-                server.Value,
-                host.Value,
-                step,
-                stepSince.Value,
-                began.Value);
+                OutlookProcessId: OutlookStartRecordFields.ReadInt(fields, "outlookPid"),
+                OutlookStartUtc: OutlookStartRecordFields.ReadTime(fields, "outlookStartUtc"),
+                StartedOutlook: fields.TryGetValue("started", out string? started) && started == "1",
+                ServerProcessId: server.Value,
+                HostProcessId: host.Value,
+                Step: step,
+                StepSinceUtc: stepSince.Value,
+                BeganUtc: began.Value);
         }
 
         private static KeyValuePair<string, string?> Field(string key, string? value)
@@ -119,52 +87,25 @@ namespace OutlookAI.Core.Com
     /// Windows reported it not responding, or that a window of it was on screen. Keyed by the process id and its start
     /// time, so a note about an Outlook that has gone never describes the next one, even under the same id.
     /// </summary>
-    public sealed class OutlookProcessNote
+    /// <param name="ProcessId">The OUTLOOK.EXE the note is about.</param>
+    /// <param name="ProcessStartUtc">When that process started (UTC), when known.</param>
+    /// <param name="AtUtc">When the fact was first seen (UTC).</param>
+    /// <param name="ServerProcessId">The OutlookAI server that saw it, when that matters (who started Outlook).</param>
+    /// <param name="HostProcessId">
+    /// The process whose connection saw it, when that matters: the server's COM host, or the server itself when it
+    /// attaches in its own process. By it outlook_health finds the session that started Outlook.
+    /// </param>
+    public sealed record OutlookProcessNote(
+        int ProcessId, DateTime? ProcessStartUtc, DateTime AtUtc, int? ServerProcessId, int? HostProcessId = null)
     {
-        public OutlookProcessNote(int processId, DateTime? processStartUtc, DateTime atUtc, int? serverProcessId, int? hostProcessId = null)
-        {
-            ProcessId = processId;
-            ProcessStartUtc = processStartUtc;
-            AtUtc = atUtc;
-            ServerProcessId = serverProcessId;
-            HostProcessId = hostProcessId;
-        }
-
-        /// <summary>The OUTLOOK.EXE the note is about.</summary>
-        public int ProcessId { get; }
-
-        /// <summary>When that process started (UTC), when known.</summary>
-        public DateTime? ProcessStartUtc { get; }
-
-        /// <summary>When the fact was first seen (UTC).</summary>
-        public DateTime AtUtc { get; }
-
-        /// <summary>The OutlookAI server that saw it, when that matters (who started Outlook).</summary>
-        public int? ServerProcessId { get; }
-
-        /// <summary>
-        /// The process whose connection saw it, when that matters: the server's COM host, or the server itself when it
-        /// attaches in its own process. By it outlook_health finds the session that started Outlook.
-        /// </summary>
-        public int? HostProcessId { get; }
-
         /// <summary>
         /// Whether the note is about the Outlook with <paramref name="processId"/> that started at
-        /// <paramref name="processStartUtc"/>. Start times are compared to the second.
+        /// <paramref name="processStartUtc"/>. Every start time here is the one Windows keeps for the process, and it is
+        /// written whole, so the same Outlook has the same one to the tick.
         /// </summary>
         public bool IsAbout(int? processId, DateTime? processStartUtc)
         {
-            if (processId != ProcessId)
-            {
-                return false;
-            }
-
-            if (ProcessStartUtc is DateTime mine && processStartUtc is DateTime theirs)
-            {
-                return Math.Abs((mine - theirs).TotalSeconds) < 1;
-            }
-
-            return ProcessStartUtc == null && processStartUtc == null;
+            return processId == ProcessId && processStartUtc == ProcessStartUtc;
         }
 
         /// <summary>The note as one registry value.</summary>
@@ -192,11 +133,11 @@ namespace OutlookAI.Core.Com
             }
 
             return new OutlookProcessNote(
-                pid.Value,
-                OutlookStartRecordFields.ReadTime(fields, "outlookStartUtc"),
-                at.Value,
-                OutlookStartRecordFields.ReadInt(fields, "server"),
-                OutlookStartRecordFields.ReadInt(fields, "host"));
+                ProcessId: pid.Value,
+                ProcessStartUtc: OutlookStartRecordFields.ReadTime(fields, "outlookStartUtc"),
+                AtUtc: at.Value,
+                ServerProcessId: OutlookStartRecordFields.ReadInt(fields, "server"),
+                HostProcessId: OutlookStartRecordFields.ReadInt(fields, "host"));
         }
     }
 

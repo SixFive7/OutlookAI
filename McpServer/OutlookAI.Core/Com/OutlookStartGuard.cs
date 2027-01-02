@@ -13,49 +13,29 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class OutlookConnectTrace
     {
-        internal OutlookConnectTrace(
-            bool startedOutlook,
-            int? outlookProcessId,
-            long lockWaitMilliseconds,
-            long settleWaitMilliseconds,
-            string settleOutcome,
-            long? ageAtSettleMilliseconds,
-            string? addInStampSource,
-            long totalMilliseconds)
-        {
-            StartedOutlook = startedOutlook;
-            OutlookProcessId = outlookProcessId;
-            LockWaitMilliseconds = lockWaitMilliseconds;
-            SettleWaitMilliseconds = settleWaitMilliseconds;
-            SettleOutcome = settleOutcome;
-            AgeAtSettleMilliseconds = ageAtSettleMilliseconds;
-            AddInStampSource = addInStampSource;
-            TotalMilliseconds = totalMilliseconds;
-        }
-
         /// <summary>Whether this connection started Outlook; false when it attached to one that ran.</summary>
-        public bool StartedOutlook { get; }
+        public required bool StartedOutlook { get; init; }
 
         /// <summary>The OUTLOOK.EXE it connected to.</summary>
-        public int? OutlookProcessId { get; }
+        public required int? OutlookProcessId { get; init; }
 
         /// <summary>How long it waited for another connection to finish.</summary>
-        public long LockWaitMilliseconds { get; }
+        public required long LockWaitMilliseconds { get; init; }
 
         /// <summary>How long it waited for Outlook to settle before opening a mailbox.</summary>
-        public long SettleWaitMilliseconds { get; }
+        public required long SettleWaitMilliseconds { get; init; }
 
         /// <summary>Why the settle wait ended: <c>settled</c>, <c>settled-by-age</c>, or a code naming what was still unmet at the limit.</summary>
-        public string SettleOutcome { get; }
+        public required string SettleOutcome { get; init; }
 
         /// <summary>How old Outlook was when the wait ended.</summary>
-        public long? AgeAtSettleMilliseconds { get; }
+        public required long? AgeAtSettleMilliseconds { get; init; }
 
         /// <summary>Which add-in stamp said the add-in had started, when one did.</summary>
-        public string? AddInStampSource { get; }
+        public required string? AddInStampSource { get; init; }
 
         /// <summary>The whole connection, lock wait to connected.</summary>
-        public long TotalMilliseconds { get; }
+        public required long TotalMilliseconds { get; init; }
 
         public string Describe()
         {
@@ -106,9 +86,6 @@ namespace OutlookAI.Core.Com
         private readonly Stopwatch _clock;
         private readonly long _lockWaitMilliseconds;
         private OutlookConnectRecord _record;
-        private int? _outlookProcessId;
-        private DateTime? _outlookStartUtc;
-        private bool _startedOutlook;
         private long _settleWaitMilliseconds;
         private string _settleOutcome = "not-waited";
         private long? _ageAtSettle;
@@ -122,8 +99,14 @@ namespace OutlookAI.Core.Com
             _lockWaitMilliseconds = lockWaitMilliseconds;
             DateTime now = DateTime.UtcNow;
             _record = new OutlookConnectRecord(
-                null, null, false, ComHostIdentity.ServerProcessId, ComHostIdentity.HostProcessId,
-                OutlookStartSteps.CreateApplication, now, now);
+                OutlookProcessId: null,
+                OutlookStartUtc: null,
+                StartedOutlook: false,
+                ComHostIdentity.ServerProcessId,
+                ComHostIdentity.HostProcessId,
+                OutlookStartSteps.CreateApplication,
+                StepSinceUtc: now,
+                BeganUtc: now);
 
             // At once, so that nobody takes the step of the connection before it for this one's.
             Save();
@@ -193,19 +176,19 @@ namespace OutlookAI.Core.Com
 
         internal void BeginStep(string step)
         {
-            _record = _record.WithStep(step, DateTime.UtcNow, _outlookProcessId, _outlookStartUtc, _startedOutlook);
+            _record = _record with { Step = step, StepSinceUtc = DateTime.UtcNow };
             Save();
             OutlookStartLog.Write(
                 "connect.step",
                 OutlookStartLog.Field("step", step),
-                OutlookStartLog.Field("outlook", _outlookProcessId),
+                OutlookStartLog.Field("outlook", _record.OutlookProcessId),
                 OutlookStartLog.Field("elapsedMs", _clock.ElapsedMilliseconds));
         }
 
         /// <summary>Records whether this connection is starting Outlook or attaching to it.</summary>
         internal void SetStartingOutlook(bool starting)
         {
-            _startedOutlook = starting;
+            _record = _record with { StartedOutlook = starting };
         }
 
         /// <summary>
@@ -293,15 +276,14 @@ namespace OutlookAI.Core.Com
                         return;
                     }
 
-                    OutlookStartVerdict expired = OutlookStartPolicy.Decide(new OutlookStartFacts(
-                        observation.Windows.State,
-                        OutlookStartPolicy.StartingLimitMilliseconds,
-                        observation.AddIn.AsFact,
-                        null,
-                        connectLockHeldElsewhere: false,
-                        connectStepMilliseconds: null,
-                        observation.FinishedStartingBefore,
-                        observation.IsClosing ? OutlookStartPolicy.StartingLimitMilliseconds : (long?)null));
+                    OutlookStartVerdict expired = OutlookStartPolicy.Decide(new OutlookStartFacts
+                    {
+                        Liveness = observation.Windows.State,
+                        AgeMilliseconds = OutlookStartPolicy.StartingLimitMilliseconds,
+                        AddInStamped = observation.AddIn.AsFact,
+                        FinishedStartingBefore = observation.FinishedStartingBefore,
+                        ClosingMilliseconds = observation.IsClosing ? OutlookStartPolicy.StartingLimitMilliseconds : null,
+                    });
                     throw NotResponding("settle.end", expired, observation, waited);
                 }
 
@@ -312,22 +294,24 @@ namespace OutlookAI.Core.Com
         /// <summary>Records the connection as connected. The lock is released by <see cref="Dispose"/>.</summary>
         internal void Connected()
         {
-            _record = _record.WithStep(OutlookStartSteps.Connected, DateTime.UtcNow, _outlookProcessId, _outlookStartUtc, _startedOutlook);
+            _record = _record with { Step = OutlookStartSteps.Connected, StepSinceUtc = DateTime.UtcNow };
             Save();
-            Trace = new OutlookConnectTrace(
-                _startedOutlook,
-                _outlookProcessId,
-                _lockWaitMilliseconds,
-                _settleWaitMilliseconds,
-                _settleOutcome,
-                _ageAtSettle,
-                _stampSource,
-                _clock.ElapsedMilliseconds);
+            Trace = new OutlookConnectTrace
+            {
+                StartedOutlook = _record.StartedOutlook,
+                OutlookProcessId = _record.OutlookProcessId,
+                LockWaitMilliseconds = _lockWaitMilliseconds,
+                SettleWaitMilliseconds = _settleWaitMilliseconds,
+                SettleOutcome = _settleOutcome,
+                AgeAtSettleMilliseconds = _ageAtSettle,
+                AddInStampSource = _stampSource,
+                TotalMilliseconds = _clock.ElapsedMilliseconds,
+            };
             OutlookStartLog.Write(
                 "connect.end",
                 OutlookStartLog.Field("outcome", "connected"),
-                OutlookStartLog.Field("outlook", _outlookProcessId),
-                OutlookStartLog.Field("started", _startedOutlook),
+                OutlookStartLog.Field("outlook", _record.OutlookProcessId),
+                OutlookStartLog.Field("started", _record.StartedOutlook),
                 OutlookStartLog.Field("lockWaitMs", _lockWaitMilliseconds),
                 OutlookStartLog.Field("settleWaitMs", _settleWaitMilliseconds),
                 OutlookStartLog.Field("settle", _settleOutcome),
@@ -348,7 +332,7 @@ namespace OutlookAI.Core.Com
 
             _finished = true;
             string failedIn = _record.Step;
-            _record = _record.WithStep(OutlookStartSteps.Failed, DateTime.UtcNow, _outlookProcessId, _outlookStartUtc, _startedOutlook);
+            _record = _record with { Step = OutlookStartSteps.Failed, StepSinceUtc = DateTime.UtcNow };
             Save();
             OutlookStartLog.Write(
                 "connect.end",
@@ -356,7 +340,7 @@ namespace OutlookAI.Core.Com
                 OutlookStartLog.Field("failedIn", failedIn),
                 OutlookStartLog.Field("error", failure?.GetType().Name ?? "unfinished"),
                 OutlookStartLog.Field("hresult", failure == null ? null : "0x" + failure.HResult.ToString("X8", CultureInfo.InvariantCulture)),
-                OutlookStartLog.Field("outlook", _outlookProcessId),
+                OutlookStartLog.Field("outlook", _record.OutlookProcessId),
                 OutlookStartLog.Field("totalMs", _clock.ElapsedMilliseconds));
         }
 
@@ -388,11 +372,10 @@ namespace OutlookAI.Core.Com
 
         private void AdoptOutlook(OutlookStartObservation observation)
         {
-            if (observation.Windows.ProcessId is int pid && (_outlookProcessId != pid || _outlookStartUtc != observation.ProcessStartUtc))
+            if (observation.Windows.ProcessId is int pid
+                && (_record.OutlookProcessId != pid || _record.OutlookStartUtc != observation.ProcessStartUtc))
             {
-                _outlookProcessId = pid;
-                _outlookStartUtc = observation.ProcessStartUtc;
-                _record = _record.WithStep(_record.Step, _record.StepSinceUtc, pid, observation.ProcessStartUtc, _startedOutlook);
+                _record = _record with { OutlookProcessId = pid, OutlookStartUtc = observation.ProcessStartUtc };
                 Save();
             }
         }

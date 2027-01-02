@@ -24,7 +24,7 @@ public sealed class OutlookStartRecordTests
     [Fact]
     public void AConnectionRecord_ReadsBackAsWritten()
     {
-        OutlookConnectRecord written = new(76888, Started, startedOutlook: true, serverProcessId: 68964, hostProcessId: 1234,
+        OutlookConnectRecord written = new(76888, Started, StartedOutlook: true, ServerProcessId: 68964, HostProcessId: 1234,
             OutlookStartSteps.Logon, Started.AddSeconds(21), Started.AddSeconds(-1));
 
         OutlookConnectRecord? read = OutlookConnectRecord.Parse(written.Format());
@@ -122,12 +122,14 @@ public sealed class OutlookStartRecordTests
         OutlookProcessNote note = new(76888, Started, Started.AddSeconds(5), null);
 
         Assert.True(note.IsAbout(76888, Started));
-        Assert.True(note.IsAbout(76888, Started.AddMilliseconds(400)));
+        Assert.True(OutlookProcessNote.Parse(note.Format())!.IsAbout(76888, Started));
+        Assert.True(new OutlookProcessNote(76888, null, Started, null).IsAbout(76888, null));
 
         // Another Outlook, and the same id used again by a later process: a note about the Outlook that hung must never describe
         // the next one.
         Assert.False(note.IsAbout(60368, Started));
         Assert.False(note.IsAbout(76888, Started.AddMinutes(35)));
+        Assert.False(note.IsAbout(76888, null));
         Assert.False(note.IsAbout(null, null));
     }
 
