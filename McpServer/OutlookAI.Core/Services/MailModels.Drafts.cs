@@ -57,6 +57,11 @@ namespace OutlookAI.Core.Services
         public int? RecipientsTotal { get; set; }
 
         /// <summary>
+        /// What is likely wrong with who gets it: a reply that goes to nobody but its own sender. Null otherwise.
+        /// </summary>
+        public string? RecipientsAdvice { get; set; }
+
+        /// <summary>
         /// The addresses that Outlook could not find; null for none. They stay on the draft, where the user can correct
         /// them. At most <see cref="MailService.UnresolvedRecipientsCap"/>.
         /// </summary>
@@ -201,6 +206,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>What that means for the other fields.</summary>
         public string? ResumedAdvice { get; set; }
+
+        /// <summary>What to do when a window of Outlook did not say whether the user has the draft open there; null otherwise.</summary>
+        public string? WindowAdvice { get; set; }
 
         /// <summary>The parts that were changed (body, subject, to, cc, bcc, ...).</summary>
         public IReadOnlyList<string>? Changed { get; set; }

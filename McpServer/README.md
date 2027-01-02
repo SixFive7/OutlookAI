@@ -407,7 +407,10 @@ list of resolved ones says it with `recipientsTruncated`, also when Outlook did 
 The reply and forward tools and `update_draft` put the old index back after it, and then the topic;
 `conversationTopicPreserved` says whether both took. Outside Exchange the `conversationId` still changes: Outlook
 derives it from the topic there, and `PR_CONVERSATION_ID` refuses a write (measured on Office LTSC 2024, a POP3 data
-file). `T2/LiveDraftOptionsTests` holds each kind of store to its own promise.
+file). `T2/LiveDraftOptionsTests` holds each kind of store to its own promise. The topic is the title the thread began
+with, so a reply or forward with another subject still carries the old one, where no mail program shows it.
+
+A reply goes to who sent the mail. Of a mail the user sent that is the user, and then `recipientsAdvice` says so.
 
 `importance` and `request_read_receipt` are checked before any COM work, and the result reads them from the saved
 mail.

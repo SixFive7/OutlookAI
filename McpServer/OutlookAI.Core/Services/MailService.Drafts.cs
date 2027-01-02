@@ -691,6 +691,7 @@ namespace OutlookAI.Core.Services
                 Recipients = recipients,
                 RecipientsTruncated = truncated || !created.Draft.RecipientsComplete ? true : (bool?)null,
                 RecipientsTotal = truncated ? total : (int?)null,
+                RecipientsAdvice = kind == "reply" && GoesOnlyToItsSender(created.Draft) ? ReplyToOneselfAdvice : null,
                 UnresolvedRecipients = unresolved,
                 UnresolvedRecipientsTruncated = unresolvedTruncated ? true : (bool?)null,
                 UnresolvedRecipientsTotal = unresolvedTruncated ? unresolvedTotal : (int?)null,
@@ -706,6 +707,20 @@ namespace OutlookAI.Core.Services
                 HtmlAdjustments = htmlAdjustments.Count > 0 ? htmlAdjustments : null,
             };
         }
+
+        private static bool GoesOnlyToItsSender(ComDraftInfo draft) =>
+            draft.SendUsingAccountSmtp is string own
+            && draft.Recipients.Count > 0
+            && draft.Recipients.All(r => string.Equals(r.Address, own, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// What is told of a reply that nobody but its own sender gets. That is how Outlook makes one to a mail the user sent,
+        /// because it answers the sender.
+        /// </summary>
+        internal const string ReplyToOneselfAdvice =
+            "This reply goes to nobody but the account it is sent from. Outlook addresses a reply to the sender of the mail, and for a "
+            + "mail the user sent that is the user. If the people that mail went to are meant, discard_draft this one and use "
+            + "replyall_draft, or give them in to with update_draft.";
 
         /// <summary>
         /// Why the draft has the signature it has. When the signature that was asked for could not be put in, it says
@@ -1420,6 +1435,7 @@ namespace OutlookAI.Core.Services
                 Subject = updated.Draft.Subject,
                 Changed = updated.ChangedFields.Count > 0 ? updated.ChangedFields : null,
                 Displayed = updated.Displayed,
+                WindowAdvice = updated.WindowsNotRead ? WindowsNotReadAdvice : null,
                 ConversationId = updated.Draft.ConversationId,
                 Recipients = recipients,
                 RecipientsTruncated = truncated || !updated.Draft.RecipientsComplete ? true : (bool?)null,
@@ -1491,6 +1507,15 @@ namespace OutlookAI.Core.Services
 
             return string.Join(" ", advice);
         }
+
+        /// <summary>
+        /// What is told when a window of Outlook did not say which mail it shows. Where it is this draft, the window still has
+        /// the text from before.
+        /// </summary>
+        internal const string WindowsNotReadAdvice =
+            "A window of Outlook did not say which mail it shows. If the user has this draft open there, that window still shows it as "
+            + "it was, and saving it puts that back: ask them to close the draft without saving, and then open it again with "
+            + "open_in_outlook.";
 
         /// <summary>
         /// What is told when this call finished an earlier one. Then "changed" lists how the draft is now, and not only
