@@ -50,7 +50,10 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public interface ISendHistory
     {
-        /// <summary>The newest <c>send</c>, <c>send_started</c> or <c>send_outcome_unknown</c> record for this draft EntryID, or null.</summary>
+        /// <summary>
+        /// What is recorded of the sends of this draft EntryID: that it went out, or else the newest attempt of which the outcome is
+        /// not known. Null when there is neither.
+        /// </summary>
         SendHistoryEntry? Latest(string draftEntryId);
 
         /// <summary>

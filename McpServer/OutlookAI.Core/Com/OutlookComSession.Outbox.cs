@@ -36,7 +36,10 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private const int WaitingRowsPerCall = 100;
 
-        /// <summary>Whether a sweep reads a folder of this kind from its first item to its last, whenever each was written.</summary>
+        /// <summary>
+        /// Whether a sweep reads a folder of this kind whenever its mails were written, and not only the newest ones, up to
+        /// <see cref="WholeFolderCap"/> and the time it has.
+        /// </summary>
         public static bool IsReadWhole(string? folderKind)
         {
             return folderKind == WholeSweptFolderKind || folderKind == DraftsFolderKind;
