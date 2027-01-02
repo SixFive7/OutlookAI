@@ -149,6 +149,17 @@ function Get-SuiteHalves {
     )
 }
 
+# A self-test passed when it ended with exit code 0 and the last count it printed has assertions and no failure. The exit
+# code alone is not enough: "exit (Invoke-SelfTest)" ends with 0 when the function gives more than one value, so any
+# output that slips out of a self-test would hide its failures.
+function Test-SelfTestPassed([object] $ExitCode, [bool] $TimedOut, [string] $Log) {
+    if ($TimedOut -or $ExitCode -ne 0) { return $false }
+    $counts = [regex]::Matches($Log, '(?m)^(\d+) assertion\(s\), (\d+) failure\(s\)')
+    if ($counts.Count -eq 0) { return $false }
+    $last = $counts[$counts.Count - 1]
+    return ([int]$last.Groups[1].Value -gt 0 -and [int]$last.Groups[2].Value -eq 0)
+}
+
 # Without a TRX file a half is broken, whatever its exit code says: dotnet test also exits 0 when no test matched,
 # and neither half is ever empty.
 function Get-SuiteHalfState {
@@ -390,6 +401,11 @@ function Invoke-SelfTest {
     $one = @(Get-SuiteHalves 'FullyQualifiedName~T3.Foo')
     Assert-SelfTestEqual 'a request''s filter keeps the suite in one piece, into suite.trx' '1|Category!=Live&(FullyQualifiedName~T3.Foo)|suite.trx' ('{0}|{1}|{2}' -f $one.Count, $one[0].Filter, $one[0].Trx)
     Assert-SelfTestEqual 'a half that ran green passed, one with a failing test failed' 'passed|failed' ('{0}|{1}' -f (Get-SuiteHalfState $false $true 0), (Get-SuiteHalfState $false $true 1))
+    $counted = { param($line, $code = 0, $late = $false) Test-SelfTestPassed $code $late "  OK   one`r`n`r`n$line`r`n" }
+    Assert-SelfTestEqual 'a self-test passes on exit code 0 and a count without a failure' 'True|True' "$(& $counted '12 assertion(s), 0 failure(s).')|$(& $counted '12 assertion(s), 0 failure(s); a note.')"
+    Assert-SelfTestEqual 'never on exit code 0 alone: a failure in the count, no count, or a count of nothing fails it' 'False|False|False' "$(& $counted '12 assertion(s), 1 failure(s).')|$(& $counted '')|$(& $counted '0 assertion(s), 0 failure(s).')"
+    Assert-SelfTestEqual 'nor on a clean count with another exit code, or past its time' 'False|False' "$(& $counted '12 assertion(s), 0 failure(s).' 1)|$(& $counted '12 assertion(s), 0 failure(s).' 0 $true)"
+    Assert-SelfTestEqual 'of two counts the last one is its own' 'True|False' "$(& $counted "1 assertion(s), 1 failure(s).`r`n12 assertion(s), 0 failure(s).")|$(& $counted "1 assertion(s), 0 failure(s).`r`n12 assertion(s), 2 failure(s).")"
     Assert-SelfTestEqual 'one that timed out, or left no TRX file - even with exit 0, as when no test matched - is broken' 'broken|broken|broken' ('{0}|{1}|{2}' -f (Get-SuiteHalfState $true $true $null), (Get-SuiteHalfState $false $false 1), (Get-SuiteHalfState $false $false 0))
     Assert-SelfTestEqual 'the suite passed only when every half did' 'passed|failed|failed|broken|broken|broken' ('{0}|{1}|{2}|{3}|{4}|{5}' -f (Get-SuiteState @('passed', 'passed')), (Get-SuiteState @('passed', 'failed')), (Get-SuiteState @('failed', 'passed')), (Get-SuiteState @('failed', 'broken')), (Get-SuiteState @('broken', 'passed')), (Get-SuiteState @()))
     Assert-SelfTestEqual 'the self-test that fills the processors waits for the suite to end, and another does not' 'True|' ('{0}|{1}' -f [bool](Get-AloneReason 'Testbed/host/Set-TestbedPause.ps1'), (Get-AloneReason 'Testbed/host/Restart-Guest.ps1'))
@@ -980,10 +996,10 @@ function Invoke-SelfTestScripts([object[]] $Scripts, [bool] $BesideTheSuite) {
         $logName = 'selftests\' + ($c.Relative -replace '[\\/:]', '_')
         $step = Start-LoggedStep -FilePath (Join-Path $PSHOME 'powershell.exe') -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $c.Full, '-SelfTest') -LogName $logName -TimeoutSeconds $request['selfTestTimeoutSeconds'] -WorkingDirectory $SelfTestRoot -BelowNormal $BesideTheSuite
         $r = Wait-LoggedStep $step
-        $ok = ($r.ExitCode -eq 0 -and -not $r.TimedOut)
-        if (-not $ok) { $script:selfTestsFailed++ }
         $lastLine = ''
         $text = Get-LogText $r
+        $ok = Test-SelfTestPassed $r.ExitCode $r.TimedOut $text
+        if (-not $ok) { $script:selfTestsFailed++ }
         $tail = @($text -split "`r?`n" | Where-Object { $_.Trim() })
         if ($tail.Count -gt 0) { $lastLine = $tail[$tail.Count - 1].Trim() }
         $record['selfTests'] += [ordered]@{

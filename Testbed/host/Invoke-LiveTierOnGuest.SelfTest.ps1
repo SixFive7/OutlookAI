@@ -994,7 +994,7 @@ STACK      the faulting thread
         New-Item -ItemType Directory -Path $taskScratch | Out-Null
         $job = Write-InteractiveTaskJob -JobDir $taskScratch -RunLevel 'Highest' -Script 'exit 7'
         # ps51-native-stderr-ok: a script of this repository, not a program
-        & $job.Cmd
+        & $job.Cmd | Out-Null
         Assert-SelfTestEqual 'a job''s exit code is there whole or not at all: written beside its place, and moved there' '7||True' "$(Read-TaskExit $job.Exit)|$(@(Get-ChildItem -LiteralPath $taskScratch -Filter '*.new').Name)|$((Get-Content -LiteralPath $job.Cmd -Raw).Contains("Move-Item -LiteralPath '$($job.Exit).new' -Destination '$($job.Exit)'"))"
         foreach ($text in '', 'x') {
             [System.IO.File]::WriteAllText($job.Exit, $text)

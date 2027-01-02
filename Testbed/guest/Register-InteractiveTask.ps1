@@ -206,7 +206,7 @@ function Enter-TaskTurn([string] $Name, [int] $Seconds) {
 
 # The exit code exit.txt holds. Anything else in it is no answer, and a call without an answer is never taken for a 0.
 function Read-TaskExit([string] $Path) {
-    $text = ([string](Get-Content -LiteralPath $Path -Raw)).Trim()
+    $text = "$(Get-Content -LiteralPath $Path -Raw)".Trim()
     if ($text -notmatch '^-?\d+$') { throw "$Path holds no exit code: '$text'" }
     return [int]$text
 }
