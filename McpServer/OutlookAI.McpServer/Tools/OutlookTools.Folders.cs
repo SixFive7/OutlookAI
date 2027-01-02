@@ -8,14 +8,13 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// Folders and stores addressed by ID: find_folder and create_folder, and what the tools for mail and folders say about
-/// an ID in a folder_id or store_id argument. The tools for contacts and for the repairs name their own sources.
+/// Folders and stores addressed by ID: find_folder and create_folder, and the sentence on IDs of the tools for mail and
+/// folders. Those for contacts and repairs say themselves where their IDs come from.
 /// </summary>
 public static partial class OutlookTools
 {
     /// <summary>
-    /// What their folder_id (and parent_id) arguments say about IDs, written once, so that the arguments do not drift
-    /// apart. An agent reads here what an ID is, where it comes from, and that a name or a path is refused.
+    /// What their folder_id (and parent_id) arguments say about IDs, written once, so that they do not drift apart. An agent reads here what an ID is, where it comes from, and that a name or a path is refused.
     /// </summary>
     internal const string FolderIdRule = "A folderId, copied exactly, from find_folder, list_folders, a read or a "
         + "move; a name or a path is refused.";

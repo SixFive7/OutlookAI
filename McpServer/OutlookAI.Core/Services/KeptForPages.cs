@@ -6,11 +6,10 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// The lists that first pages were cut from, kept for the pages after them: those ask Outlook nothing, and go on where the page
-    /// before ended, also when something was added or removed since. A first page is always read anew. A later page whose list is
-    /// not kept any more is cut from a new one, and then the answer says so (<see cref="MailService.ReadAnewAdvice"/>).
+    /// The list that the first page of an answer was cut from, kept for the pages after it: for five minutes they ask Outlook nothing,
+    /// and they go on where the page before ended, also when something was added since. The first page is always read anew.
     /// </summary>
-    /// <typeparam name="TAsked">What was asked. Each question has a list of its own.</typeparam>
+    /// <typeparam name="TAsked">What was asked. Another question has another list.</typeparam>
     /// <typeparam name="TList">The list.</typeparam>
     internal sealed class KeptForPages<TAsked, TList>
         where TAsked : notnull

@@ -13,15 +13,13 @@ namespace OutlookAI.McpServer;
 /// <b>They watched the project folder.</b> <c>Host.CreateApplicationBuilder(args)</c> reads <c>appsettings.json</c>
 /// from the current directory and watches that directory, with all below it, for changes to the file. Every Claude Code
 /// session starts this server in the session's project folder, so every file created, changed or deleted anywhere in a
-/// project cost each server a check, and every renamed directory a walk of the whole renamed tree. Measured with it on
-/// a PC in use: up to 0.9 of a core per server, and 2.39 cores across all of them in two minutes.
+/// project cost each server a check, and every renamed directory a walk of the whole renamed tree: up to 0.9 of a core
+/// per server on a PC in use.
 /// </para>
 /// <para>
 /// <b>They made the first start slower.</b> They are program files more, which the server loads one after the other,
-/// and after an update or a restart of Windows the virus scanner reads each one while the server waits. Measured on a
-/// test machine (<c>Docs/live-tier-on-the-vm.md</c> 4.19): without them the first start after an update took 5.0 to 5.3
-/// s instead of 6.0 to 12.0, the first one after a restart of Windows with every processor busy twice over 8.8 to 14.4
-/// s instead of 19.2 to 26.4, and any later one 0.5 s instead of 0.7 to 1.1.
+/// and after an update or a restart of Windows the virus scanner reads each one while the server waits. Without them the
+/// first start after an update takes about 5 s instead of 6 to 12 (<c>Docs/live-tier-on-the-vm.md</c> 4.19).
 /// </para>
 /// <para>
 /// Without them the content root is the server's own folder, whatever directory it is started in.

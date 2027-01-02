@@ -62,8 +62,7 @@ internal static class ServerRuntime
     /// <para>
     /// What an orderly exit buys: this session can close the pin when it is the last one out, and an Explorer left in
     /// Outlook's collection keeps Outlook running after an Application.Quit; and it takes back its event sink. Outlook
-    /// stays usable without it: Windows lets the references of a program that was killed go, and a client that came
-    /// right after one had Outlook after 0.37 s.
+    /// stays usable without it, because Windows lets the references of a program that was killed go.
     /// </para>
     /// <para>
     /// The first caller wins and a later one returns at once. It does not touch <c>.Value</c> of a <c>Lazy</c> that was
@@ -238,7 +237,7 @@ public static partial class OutlookTools
 
     [McpServerTool(Name = "thread")]
     [Description("Fetch the whole conversation of a mail, from every mailbox and folder Outlook has open. Pass BOTH keys "
-        + "when you have them. conversation_id, on every hit, is the fast way through the index. id lets Outlook read the "
+        + "when you have them. conversation_id is the fast way through the index. id lets Outlook read the "
         + "conversation itself - it cannot look up a conversation without a mail to start from - so thread also answers "
         + "while Windows Search is still taking in mail of that mailbox.\n\n"
         + "ANSWER OR REFUSAL: an answer misses no mail of the conversation, except what is not on this PC: notOnThisPc or "
@@ -253,8 +252,8 @@ public static partial class OutlookTools
         [Description("Hit id (e.g. h12) or EntryID of any mail in the conversation. Without it thread is refused more "
             + "often, because only the index can answer then.")]
         string? id = null,
-        [Description("Ask the index about this mailbox only: mails in others are then not looked for, and scopeStore says "
-            + "so. Leave it out for the whole conversation. It is the way on when another mailbox makes thread refuse. "
+        [Description("Ask the index about this mailbox only; scopeStore says so. Leave it out for the whole "
+            + "conversation. It is the way on when another mailbox makes thread refuse. "
             + StoreIdRule)]
         string? store_id = null,
         [Description("Max mails (default 50, max 200); the newest are kept.")] int top = 50,
@@ -598,7 +597,7 @@ public static partial class OutlookTools
     // what a draft answers with that was made and is not as asked (DraftNotAsAsked), so it does not say that only the
     // answer was lost. The read-only tools do not carry it: they can only answer "unchanged".
     private const string OutcomeHint = "\n\nIf it fails, the error says in outcome: \"unchanged\" (nothing happened), "
-        + "\"applied\" (it did happen; the message says what is wrong) or \"unknown\" (look before you call again).";
+        + "\"applied\" (it did happen; the message says what is wrong) or \"unknown\" or none (look before you call again).";
 
     /// <summary>
     /// The argument <see cref="HeldBackException.CodeArgument"/> of the four tools that hold a valid call back once: search, thread,
@@ -757,13 +756,13 @@ public static partial class OutlookTools
             id, body, to, display, signature, cc, bcc, subject, importance, request_read_receipt, body_html, attachments));
 
     [McpServerTool(Name = "update_draft")]
-    [Description("REVISE a saved, UNSENT draft in place, the user's own included: it keeps its id, and only what you pass "
-        + "changes. Use it instead of making a second draft. NOTHING IS SENT.\n\n"
+    [Description("REVISE a saved, UNSENT draft in place, the user's own included: only what you pass changes. "
+        + "Use it instead of making a second draft. NOTHING IS SENT.\n\n"
         + "YOUR TEXT IS REPLACED, NOT APPENDED: body or body_html takes the place of the text; the signature and the quoted "
         + "original stay below it.\nRECIPIENTS ARE REPLACED, unlike in the tools that make a draft: to, cc and bcc each "
         + "replace that whole list, so pass the full new list.\nATTACHMENTS ARE ADDED; remove_attachments takes files out.\n"
         + "PICTURES, TABLES, CHARTS AND OFFICE OBJECTS somebody put in the draft STAY, whatever body you pass: the text "
-        + "goes above the first one. A table you put in with an earlier body_html goes with that body. objectsKept lists "
+        + "goes above the first one. A table you put in with body_html earlier in this session goes with that body. objectsKept lists "
         + "what stayed, each as a marker such as [[picture:1 320x200]] or [[table:2 holding: Item | Cost]]. Put a marker in "
         + "body (not in body_html) to say which text goes above it and which below. remove_objects takes one out.\n"
         + "SIGNATURE IMAGES survive a revision, except one that is linked to a file on disk, as in a draft of an older "
@@ -841,7 +840,7 @@ public static partial class OutlookTools
     [Description("SENDS a saved, unsent draft: the mail leaves and cannot be taken back. The only tool that sends. NEVER SEND A MAIL ON "
         + "YOUR OWN INITIATIVE. What the user has told you decides which of two ways you take:\n\n"
         + "1. The user has NOT told you to send without asking. That is the normal case, also when they asked you to send somebody a "
-        + "mail: they have not seen it yet. Call send with only id. Nothing is sent; you get a preview of the mail and a confirm_token. "
+        + "mail: they have not seen it yet. Call send without confirm_token. Nothing is sent; you get a preview of the mail and a confirm_token. "
         + "Show the user everything that goes out: the account it goes from, every recipient, the subject, the text, each attachment by "
         + "name, and what else the preview names, such as another address for answers. Ask, and wait for the answer. After their yes call "
         + "send again with confirm_token. It has no time limit, fits this draft as it is now, and works once.\n\n"
@@ -951,8 +950,9 @@ public static partial class OutlookTools
     /// Runs a tool's work with its time budget and makes a structured result of every failure, so that none becomes a
     /// hang or a bare protocol fault.
     /// <para>
-    /// The service is synchronous, so its work runs on a pool thread while this method stays async. Blocking that
-    /// thread is safe: all it waits for goes through the COM host, which the supervisor ends when the time is up.
+    /// The service is synchronous, so its work runs on a pool thread while this method stays async. What it asks of
+    /// Outlook cannot hold that thread for good: it goes through the COM host, which the supervisor ends when the time
+    /// is up. Files and the registry are read and written in this process.
     /// </para>
     /// <para>
     /// Internal, so that T1 can run a failure of the service through what the server itself runs. A refusal that goes

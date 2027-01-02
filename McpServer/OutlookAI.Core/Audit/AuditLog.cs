@@ -61,7 +61,7 @@ namespace OutlookAI.Core.Audit
 
         /// <summary>
         /// How long an append waits for another writer of the same log before it appends anyway. An append
-        /// holds the lock for about a millisecond, so only a writer that is stuck makes another wait this
+        /// holds the lock for about ten milliseconds, so only a writer that is stuck makes another wait this
         /// long, and it must not hold up every other session's drafts and sends. Without the lock only the
         /// order of the lines is not certain, and the line says so: <see cref="LockTimeout"/>.
         /// </summary>

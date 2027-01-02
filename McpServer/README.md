@@ -749,7 +749,7 @@ waiting for another call count too; the mails left are answered as not attempted
 on to its own deadline of 300 seconds, so one that hangs can take the batch past the 240. That mail is answered with
 `outcome: unknown`.
 
-**The target is checked once, before anything moves**, and `create_folder` checks its parent the same way
+**The target is checked before anything moves**, and again with each mail. `create_folder` checks its parent the same way
 (`SpecialFolderGuards`). Refused are the top of a mailbox, a folder that is not for mail, the Outbox, and Deleted
 Items with all below it, because moving there is deleting. Where Outlook does not say which folders those are, or does
 not give every folder above the target, the move is refused too (`TargetGuardUnreadable`, `TargetPathUnreadable`).
