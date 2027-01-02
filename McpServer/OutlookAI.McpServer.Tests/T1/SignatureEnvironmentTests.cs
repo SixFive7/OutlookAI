@@ -252,23 +252,15 @@ public sealed class SignatureEnvironmentTests
     [Fact]
     public void Roaming_TheEnvironmentWeighsItsOwnFolder_AgainstItsProfilesExchangeAccounts()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "OutlookAI-RoamEvidence-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        try
-        {
-            File.WriteAllText(Path.Combine(folder, "Work (jan@example.com).htm"), "<p>x</p>");
-            FakeProfileAccountRegistry accounts = new FakeProfileAccountRegistry()
-                .Add("Outlook", 1, FakeProfileAccountRegistry.Exchange("jan@example.com"));
+        using var folder = new TempFolder();
+        File.WriteAllText(Path.Combine(folder, "Work (jan@example.com).htm"), "<p>x</p>");
+        FakeProfileAccountRegistry accounts = new FakeProfileAccountRegistry()
+            .Add("Outlook", 1, FakeProfileAccountRegistry.Exchange("jan@example.com"));
 
-            SignatureEnvironment environment = SignatureEnvironment.Read(accounts.With(new FakeSignatureSettings().Ltsc2024()), AppData, folder);
+        SignatureEnvironment environment = SignatureEnvironment.Read(accounts.With(new FakeSignatureSettings().Ltsc2024()), AppData, folder);
 
-            Assert.Equal(SignatureRoamingState.Evident, environment.Roaming.State);
-            Assert.True(environment.IsManagedInMailbox(Assert.Single(environment.Signatures)));
-        }
-        finally
-        {
-            Directory.Delete(folder, recursive: true);
-        }
+        Assert.Equal(SignatureRoamingState.Evident, environment.Roaming.State);
+        Assert.True(environment.IsManagedInMailbox(Assert.Single(environment.Signatures)));
     }
 
     [Theory]

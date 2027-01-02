@@ -217,22 +217,13 @@ public sealed class HealthReportingTests
             Assert.NotNull(headless);
         }
 
-        string probeDir = Path.Combine(Path.GetTempPath(), "outlookai-health-probe-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            bool writable = OutlookAI.Core.Audit.AuditLog.TryProbeWritable(probeDir, out string? error);
-            Assert.True(writable);
-            Assert.Null(error);
+        using var temp = new TempFolder();
+        string probeDir = Path.Combine(temp, "made-by-the-probe");
+        bool writable = OutlookAI.Core.Audit.AuditLog.TryProbeWritable(probeDir, out string? error);
+        Assert.True(writable);
+        Assert.Null(error);
 
-            // The probe only opens the file and writes nothing.
-            Assert.Equal(0, new FileInfo(Path.Combine(probeDir, "audit.log")).Length);
-        }
-        finally
-        {
-            if (Directory.Exists(probeDir))
-            {
-                Directory.Delete(probeDir, recursive: true);
-            }
-        }
+        // The probe only opens the file and writes nothing.
+        Assert.Equal(0, new FileInfo(Path.Combine(probeDir, "audit.log")).Length);
     }
 }

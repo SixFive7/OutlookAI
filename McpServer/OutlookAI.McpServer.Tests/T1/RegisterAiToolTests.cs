@@ -55,32 +55,24 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     [Fact]
     public void ARunPastItsWaitIsAbandoned_NeverEnded_AndGoesOnToItsOwnEnd()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "outlookai-abandoned-" + Guid.NewGuid().ToString("N"));
+        using var folder = new TempFolder();
         string goOn = Path.Combine(folder, "go-on.txt");
         string marker = Path.Combine(folder, "marker.txt");
-        Directory.CreateDirectory(folder);
-        try
-        {
-            // The stand-in goes on once this test says so, which is after Run is back: a Run that waited for its end would not be.
-            string script = "$since = [Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path -LiteralPath '" + goOn + "')) { if ($since.Elapsed.TotalSeconds -gt 60) { exit 1 }; "
-                + "Start-Sleep -Milliseconds 50 }; Set-Content -LiteralPath '" + marker + "' -Value 'ran to its end'";
+        // The stand-in goes on once this test says so, which is after Run is back: a Run that waited for its end would not be.
+        string script = "$since = [Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path -LiteralPath '" + goOn + "')) { if ($since.Elapsed.TotalSeconds -gt 60) { exit 1 }; "
+            + "Start-Sleep -Milliseconds 50 }; Set-Content -LiteralPath '" + marker + "' -Value 'ran to its end'";
 
-            RegisterAiRun run = new RegisterAiTool(_standIn).Run(Script(script), TimeSpan.FromMilliseconds(300));
+        RegisterAiRun run = new RegisterAiTool(_standIn).Run(Script(script), TimeSpan.FromMilliseconds(300));
 
-            Assert.True(run.TimedOut);
-            Assert.Null(run.ExitCode);
-            Assert.Null(run.Failure);
-            Assert.False(RegisterAiDocument.TryRead(run, out _, out RegisterAiProblem? problem));
-            Assert.Contains("left to finish on its own", problem!.Text, StringComparison.Ordinal);
+        Assert.True(run.TimedOut);
+        Assert.Null(run.ExitCode);
+        Assert.Null(run.Failure);
+        Assert.False(RegisterAiDocument.TryRead(run, out _, out RegisterAiProblem? problem));
+        Assert.Contains("left to finish on its own", problem!.Text, StringComparison.Ordinal);
 
-            // Ended, it would never write the marker; left alone, it does.
-            File.WriteAllText(goOn, string.Empty);
-            Assert.True(SpinWait.SpinUntil(() => File.Exists(marker), TimeSpan.FromSeconds(30)), "the abandoned run did not get to its end: it was ended");
-        }
-        finally
-        {
-            ScratchFiles.TryDeleteTree(folder);
-        }
+        // Ended, it would never write the marker; left alone, it does.
+        File.WriteAllText(goOn, string.Empty);
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(marker), TimeSpan.FromSeconds(30)), "the abandoned run did not get to its end: it was ended");
     }
 
     /// <summary>

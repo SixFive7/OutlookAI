@@ -29,11 +29,9 @@ public sealed class McpProjectConfigTests : IDisposable
 
     private static readonly string OthersText = Others.Replace("\\u00e9", "\u00e9", StringComparison.Ordinal);
 
-    private readonly string _folder = Path.Combine(Path.GetTempPath(), "OutlookAI-McpProjectConfigTests-" + Guid.NewGuid().ToString("N"));
+    private readonly TempFolder _folder = new();
 
-    public McpProjectConfigTests() => Directory.CreateDirectory(_folder);
-
-    public void Dispose() => ScratchFiles.TryDeleteTree(_folder);
+    public void Dispose() => _folder.Dispose();
 
     private string Config => Path.Combine(_folder, ".mcp.json");
 

@@ -36,13 +36,12 @@ public sealed class AuditLogStressTests : IDisposable
     private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(240);
 
     private readonly ITestOutputHelper _output;
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogStress-" + Guid.NewGuid().ToString("N"));
+    private readonly TempFolder _dir = new();
     private readonly List<Process> _processes = new();
 
     public AuditLogStressTests(ITestOutputHelper output)
     {
         _output = output;
-        Directory.CreateDirectory(_dir);
     }
 
     private string LogPath => Path.Combine(_dir, AuditLog.LogFileName);
@@ -66,13 +65,7 @@ public sealed class AuditLogStressTests : IDisposable
             process.Dispose();
         }
 
-        try
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-        {
-        }
+        _dir.Dispose();
     }
 
     /// <summary>

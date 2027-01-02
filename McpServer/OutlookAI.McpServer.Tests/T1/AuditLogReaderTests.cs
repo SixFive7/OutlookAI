@@ -18,22 +18,11 @@ public sealed class AuditLogReaderTests : IDisposable
 {
     private static readonly DateTime Ts = new(2026, 7, 23, 10, 11, 12, 345, DateTimeKind.Utc);
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogReaderTests-" + Guid.NewGuid().ToString("N"));
-
-    public AuditLogReaderTests()
-    {
-        Directory.CreateDirectory(_dir);
-    }
+    private readonly TempFolder _dir = new();
 
     private string LogPath => Path.Combine(_dir, AuditLog.LogFileName);
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_dir))
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
-    }
+    public void Dispose() => _dir.Dispose();
 
     // ================================================================== the parser
 

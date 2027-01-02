@@ -14,24 +14,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class DraftAttachmentsTests : IDisposable
 {
-    private readonly string _directory;
+    private readonly TempFolder _directory = new();
 
-    public DraftAttachmentsTests()
-    {
-        _directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-t1attach-" + Guid.NewGuid().ToString("N")[..12]);
-        Directory.CreateDirectory(_directory);
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(_directory, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
-    }
+    public void Dispose() => _directory.Dispose();
 
     private string WriteFile(string name, string content = "attachment payload")
     {
@@ -156,7 +141,7 @@ public sealed class DraftAttachmentsTests : IDisposable
     [Fact]
     public void Directory_IsRejectedWithADirectorySpecificReason()
     {
-        ArgumentException ex = Assert.Throws<ArgumentException>(() => DraftAttachments.Validate(new[] { _directory }));
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => DraftAttachments.Validate(new string[] { _directory }));
 
         Assert.Contains("is a directory", ex.Message, StringComparison.Ordinal);
         Assert.Contains("name the individual files", ex.Message, StringComparison.Ordinal);

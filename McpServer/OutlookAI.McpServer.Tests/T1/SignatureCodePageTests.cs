@@ -27,22 +27,14 @@ public sealed class SignatureCodePageTests
     [InlineData("rtf", @"{\rtf1\ansi\ansicpg1252 Jan Modaal, Caf\'e9 \'80}")]
     public void ACreateThatIsTheFirstThingItsProcessDoes_WritesTheSignature(string format, string body)
     {
-        string dir = Path.Combine(Path.GetTempPath(), "OutlookAI-FreshSignature-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            (int exitCode, string said) = StressProgram.Run(
-                StressProgram.Net11, TimeSpan.FromMinutes(1), "signature", StressProgram.Quote(dir), format, StressProgram.Quote(body));
+        using var dir = new TempFolder();
+        (int exitCode, string said) = StressProgram.Run(
+            StressProgram.Net11, TimeSpan.FromMinutes(1), "signature", StressProgram.Quote(dir), format, StressProgram.Quote(body));
 
-            Assert.True(exitCode == 0, "a create from " + format + " in a fresh process: " + said);
-            Assert.Contains(@"Caf\'e9 \'80", File.ReadAllText(Path.Combine(dir, "Fresh.rtf")), StringComparison.Ordinal);
-            Assert.Contains("Café €", File.ReadAllText(Path.Combine(dir, "Fresh.txt")), StringComparison.Ordinal);
-            Assert.True(File.Exists(Path.Combine(dir, "Fresh.htm")), "the HTML version is missing");
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
+        Assert.True(exitCode == 0, "a create from " + format + " in a fresh process: " + said);
+        Assert.Contains(@"Caf\'e9 \'80", File.ReadAllText(Path.Combine(dir, "Fresh.rtf")), StringComparison.Ordinal);
+        Assert.Contains("Café €", File.ReadAllText(Path.Combine(dir, "Fresh.txt")), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(dir, "Fresh.htm")), "the HTML version is missing");
     }
 
     [Fact]

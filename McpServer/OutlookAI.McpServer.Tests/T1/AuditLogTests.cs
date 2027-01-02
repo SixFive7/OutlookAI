@@ -79,44 +79,27 @@ public sealed class AuditLogTests
     [Fact]
     public void AppendTo_CreatesDirectoryAndAppendsLines()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogTests-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            AuditLog.AppendTo(dir, "first_op", new (string, string?)[] { ("k", "v1") });
-            AuditLog.AppendTo(dir, "second_op", new (string, string?)[] { ("k", "v2") });
+        using var temp = new TempFolder();
+        string dir = Path.Combine(temp, "made-by-the-first-line");
+        AuditLog.AppendTo(dir, "first_op", new (string, string?)[] { ("k", "v1") });
+        AuditLog.AppendTo(dir, "second_op", new (string, string?)[] { ("k", "v2") });
 
-            string[] lines = File.ReadAllLines(Path.Combine(dir, "audit.log"));
-            Assert.Equal(2, lines.Length);
-            Assert.Contains("op=first_op", lines[0], StringComparison.Ordinal);
-            Assert.Contains("k=\"v1\"", lines[0], StringComparison.Ordinal);
-            Assert.Contains("op=second_op", lines[1], StringComparison.Ordinal);
-        }
-        finally
-        {
-            if (Directory.Exists(dir))
-            {
-                Directory.Delete(dir, recursive: true);
-            }
-        }
+        string[] lines = File.ReadAllLines(Path.Combine(dir, "audit.log"));
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("op=first_op", lines[0], StringComparison.Ordinal);
+        Assert.Contains("k=\"v1\"", lines[0], StringComparison.Ordinal);
+        Assert.Contains("op=second_op", lines[1], StringComparison.Ordinal);
     }
 
     [Fact]
     public void AppendTo_FailureThrows_InsteadOfSwallowing()
     {
         // A file where the directory should be. The caller has to hear that the line was not written.
-        string parent = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogTests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(parent);
+        using var parent = new TempFolder();
         string fileAsDir = Path.Combine(parent, "not-a-directory");
         File.WriteAllText(fileAsDir, "x");
-        try
-        {
-            Assert.Throws<InvalidOperationException>(() =>
-                AuditLog.AppendTo(fileAsDir, "op", Array.Empty<(string, string?)>()));
-        }
-        finally
-        {
-            Directory.Delete(parent, recursive: true);
-        }
+        Assert.Throws<InvalidOperationException>(() =>
+            AuditLog.AppendTo(fileAsDir, "op", Array.Empty<(string, string?)>()));
     }
 
     [Fact]
@@ -156,29 +139,21 @@ public sealed class AuditLogTests
     [Fact]
     public void TheProbe_TriesAgain_WhileAnotherProgramHoldsTheLog_AsAnAppendDoes()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogTests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        using var dir = new TempFolder();
+        FileStream held = new(Path.Combine(dir, AuditLog.LogFileName), FileMode.Create, FileAccess.Write, FileShare.None);
         try
         {
-            FileStream held = new(Path.Combine(dir, AuditLog.LogFileName), FileMode.Create, FileAccess.Write, FileShare.None);
-            try
-            {
-                int pauses = 0;
-                Assert.False(AuditLog.TryProbeWritable(dir, () => pauses++, out string? error));
-                Assert.Equal(nameof(IOException), error);
-                Assert.Equal(2, pauses);
+            int pauses = 0;
+            Assert.False(AuditLog.TryProbeWritable(dir, () => pauses++, out string? error));
+            Assert.Equal(nameof(IOException), error);
+            Assert.Equal(2, pauses);
 
-                Assert.True(AuditLog.TryProbeWritable(dir, held.Dispose, out error));
-                Assert.Null(error);
-            }
-            finally
-            {
-                held.Dispose();
-            }
+            Assert.True(AuditLog.TryProbeWritable(dir, held.Dispose, out error));
+            Assert.Null(error);
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            held.Dispose();
         }
     }
 

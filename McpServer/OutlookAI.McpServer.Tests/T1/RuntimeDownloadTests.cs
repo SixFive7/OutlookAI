@@ -25,11 +25,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class RuntimeDownloadTests : IDisposable
 {
-    private readonly string _scratch = Path.Combine(Path.GetTempPath(), "OutlookAI-RuntimeDownloadTests-" + Guid.NewGuid().ToString("N"));
+    private readonly TempFolder _scratch = new();
 
-    public RuntimeDownloadTests() => Directory.CreateDirectory(_scratch);
-
-    public void Dispose() => ScratchFiles.TryDeleteTree(_scratch);
+    public void Dispose() => _scratch.Dispose();
 
     private static readonly TimeSpan Ample = TimeSpan.FromMinutes(1);
 

@@ -35,24 +35,9 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     /// <summary>A part of the change stands in the window the user has open, and goes with the next save there.</summary>
     private const string StillInTheWindow = "COMException 0x80004005; the draft's open window still shows the change, or a part of it";
 
-    private readonly string _directory;
+    private readonly TempFolder _directory = new();
 
-    public DraftUpdateReentrancyTests()
-    {
-        _directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-t1reentry-" + Guid.NewGuid().ToString("N")[..12]);
-        _ = Directory.CreateDirectory(_directory);
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(_directory, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
-    }
+    public void Dispose() => _directory.Dispose();
 
     // ---------------------------------------------------------------- what a repeat still has to do
 

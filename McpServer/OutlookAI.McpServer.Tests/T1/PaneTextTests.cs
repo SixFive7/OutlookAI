@@ -25,17 +25,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class PaneTextTests : IDisposable
 {
-    private readonly string _folder = Path.Combine(Path.GetTempPath(), "OutlookAI-PaneText-" + Guid.NewGuid().ToString("N"));
+    private readonly TempFolder _folder = new();
 
-    public PaneTextTests()
-    {
-        Directory.CreateDirectory(_folder);
-    }
-
-    public void Dispose()
-    {
-        Directory.Delete(_folder, recursive: true);
-    }
+    public void Dispose() => _folder.Dispose();
 
     private const string LongAnswer =
         "Your organization has disabled this model for your account. Ask an administrator to turn it on under Settings, or choose another "

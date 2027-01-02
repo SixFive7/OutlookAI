@@ -20,11 +20,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class PrivateRuntimeTests : IDisposable
 {
-    private readonly string _scratch = Path.Combine(Path.GetTempPath(), "OutlookAI-PrivateRuntimeTests-" + Guid.NewGuid().ToString("N"));
+    private readonly TempFolder _scratch = new();
 
-    public PrivateRuntimeTests() => Directory.CreateDirectory(_scratch);
-
-    public void Dispose() => ScratchFiles.TryDeleteTree(_scratch);
+    public void Dispose() => _scratch.Dispose();
 
     private string Root => Path.Combine(_scratch, "OutlookAI", ServerDotnetRuntime.FolderName);
 

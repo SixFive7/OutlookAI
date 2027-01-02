@@ -25,20 +25,9 @@ public sealed class InstallerSignatureTests : IDisposable
 
     private const string WrongSigner = "Installer was not signed by the expected OutlookAI certificate.";
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "OutlookAI-InstallerSignatureTests-" + Guid.NewGuid().ToString("N"));
+    private readonly TempFolder _dir = new();
 
-    public InstallerSignatureTests()
-    {
-        Directory.CreateDirectory(_dir);
-    }
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_dir))
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
-    }
+    public void Dispose() => _dir.Dispose();
 
     // ================================================================== the rule
 

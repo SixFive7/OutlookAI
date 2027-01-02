@@ -18,22 +18,11 @@ public sealed class AuditLogIntegrityTests : IDisposable
 {
     private static readonly DateTime Ts = new(2026, 10, 3, 10, 11, 12, 345, DateTimeKind.Utc);
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogIntegrityTests-" + Guid.NewGuid().ToString("N"));
-
-    public AuditLogIntegrityTests()
-    {
-        Directory.CreateDirectory(_dir);
-    }
+    private readonly TempFolder _dir = new();
 
     private string LogPath => Path.Combine(_dir, AuditLog.LogFileName);
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_dir))
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
-    }
+    public void Dispose() => _dir.Dispose();
 
     // ================================================================== the checksum
 

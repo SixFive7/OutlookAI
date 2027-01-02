@@ -16,23 +16,12 @@ public sealed class AuditLogPagingTests : IDisposable
 {
     private static readonly DateTime Ts = new(2026, 10, 3, 9, 0, 0, 0, DateTimeKind.Utc);
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogPagingTests-" + Guid.NewGuid().ToString("N"));
+    private readonly TempFolder _dir = new();
     private long _seq;
-
-    public AuditLogPagingTests()
-    {
-        Directory.CreateDirectory(_dir);
-    }
 
     private string LogPath => Path.Combine(_dir, AuditLog.LogFileName);
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_dir))
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
-    }
+    public void Dispose() => _dir.Dispose();
 
     [Fact]
     public void PagesWalkBackThroughLinesThatShareAMillisecond_SkippingNoneAndRepeatingNone()
