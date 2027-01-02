@@ -36,7 +36,6 @@ namespace OutlookAI.Core.Com
                 List<(string Name, int Index)> storeOrder = new List<(string, int)>();
                 List<ComStoreRoot> walkedStores = new List<ComStoreRoot>();
                 List<ComStoreRoot> unopenedStores = new List<ComStoreRoot>();
-                HashSet<int> unnamedIndexes = new HashSet<int>();
                 int unnamed = 0;
                 try
                 {
@@ -78,7 +77,6 @@ namespace OutlookAI.Core.Com
                         {
                             // Its folders are listed under a label, and the answer says that the label is no name.
                             unnamed++;
-                            unnamedIndexes.Add(k);
                         }
 
                         storeOrder.Add((entry.DisplayName, k));
@@ -100,10 +98,10 @@ namespace OutlookAI.Core.Com
                         object? root = null;
                         try
                         {
-                            string walkedStoreId = held.Entries[index].StoreId;
+                            ComStoreDetail walked = held.Entries[index];
                             root = ((dynamic)store).GetRootFolder();
                             walkedStores.Add(new ComStoreRoot(
-                                name, walkedStoreId.Length == 0 ? null : walkedStoreId, TryReadFolderEntryId(root!), unnamedIndexes.Contains(index)));
+                                name, walked.StoreId.Length == 0 ? null : walked.StoreId, TryReadFolderEntryId(root!), walked.NameUnreadable));
                             capReached |= ListFrom(root!, name, absoluteWalkCap, result, notRead);
                         }
                         catch (Exception ex) when (IsRefusal(ex))

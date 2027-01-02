@@ -877,24 +877,19 @@ namespace OutlookAI.Core.Services
         /// </summary>
         internal static string? StoreIdForWalkedFolder(ComFolderInfo folder, ComFolderTree tree, IReadOnlyList<ComStoreDetail>? stores)
         {
-            string? uid = OutlookIds.ProviderUidHexOf(folder.EntryId);
-            ComStoreRoot? root = tree.Stores.FirstOrDefault(r =>
-                    uid != null && string.Equals(OutlookIds.ProviderUidHexOf(r.RootFolderEntryId), uid, StringComparison.OrdinalIgnoreCase))
-                ?? tree.Stores.FirstOrDefault(r => string.Equals(r.DisplayName, folder.StoreDisplayName, StringComparison.OrdinalIgnoreCase));
-            return StoreIdForRoot(root, stores) ?? OutlookIds.StoreIdOfEntryId(folder.EntryId);
+            return StoreIdForRoot(StoreOfWalkedFolder(folder, tree), stores) ?? OutlookIds.StoreIdOfEntryId(folder.EntryId);
         }
 
         /// <summary>
-        /// The ID of the root folder of the store a walked folder belongs to: the parent_id for a folder at the top of
-        /// that store.
+        /// The store of a folder from a walk: the one whose ids have the same origin, else the one of that name; null when the
+        /// walk does not name its stores.
         /// </summary>
-        internal static string? RootFolderIdForWalkedStore(ComFolderInfo folder, ComFolderTree tree)
+        internal static ComStoreRoot? StoreOfWalkedFolder(ComFolderInfo folder, ComFolderTree tree)
         {
             string? uid = OutlookIds.ProviderUidHexOf(folder.EntryId);
-            ComStoreRoot? root = tree.Stores.FirstOrDefault(r =>
+            return tree.Stores.FirstOrDefault(r =>
                     uid != null && string.Equals(OutlookIds.ProviderUidHexOf(r.RootFolderEntryId), uid, StringComparison.OrdinalIgnoreCase))
                 ?? tree.Stores.FirstOrDefault(r => string.Equals(r.DisplayName, folder.StoreDisplayName, StringComparison.OrdinalIgnoreCase));
-            return OutlookIds.FolderIdFromEntryId(root?.RootFolderEntryId);
         }
 
         /// <summary>

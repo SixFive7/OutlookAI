@@ -51,13 +51,5 @@ namespace OutlookAI.Core.Com
 
             return UnopenedStorePrefix + profilePosition.ToString(CultureInfo.InvariantCulture) + ", would not open)";
         }
-
-        /// <summary>Whether this is the label of a store without a name, and not a name.</summary>
-        public static bool IsUnnamedStoreLabel(string? storeName)
-        {
-            return storeName != null
-                && storeName.StartsWith(UnnamedStorePrefix, StringComparison.Ordinal)
-                && storeName.EndsWith(")", StringComparison.Ordinal);
-        }
     }
 }

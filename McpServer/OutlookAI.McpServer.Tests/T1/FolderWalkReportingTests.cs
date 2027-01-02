@@ -93,13 +93,10 @@ public sealed class FolderWalkReportingTests
     }
 
     [Fact]
-    public void TheLabel_IsStablePerProfilePosition_AndRecognisable()
+    public void TheLabel_IsStablePerProfilePosition()
     {
         Assert.Equal("(unnamed store 1)", StoreNaming.LabelForUnnamedStore(1));
         Assert.Equal("(unnamed store 17)", StoreNaming.LabelForUnnamedStore(17));
-        Assert.True(StoreNaming.IsUnnamedStoreLabel(StoreNaming.LabelForUnnamedStore(3)));
-        Assert.False(StoreNaming.IsUnnamedStoreLabel("Outlook Data File"));
-        Assert.False(StoreNaming.IsUnnamedStoreLabel(null));
 
         // Counted from 1, because Namespace.Stores is. Otherwise two code paths could give two stores the same label.
         Assert.Throws<ArgumentOutOfRangeException>(() => StoreNaming.LabelForUnnamedStore(0));
@@ -321,7 +318,9 @@ public sealed class FolderWalkReportingTests
         bool walkCapReached = false,
         int storesUnnamed = 0)
     {
-        return new ComFolderTree(folders, walkCapReached, storesUnnamed);
+        return new ComFolderTree(
+            folders, walkCapReached, storesUnnamed,
+            folders.Select(f => f.StoreDisplayName).Distinct().Select(name => new ComStoreRoot(name, null, null, nameUnreadable: name == Unnamed)).ToList());
     }
 
     private static readonly ComStoreDetail[] Stores =

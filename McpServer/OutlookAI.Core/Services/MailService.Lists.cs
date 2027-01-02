@@ -283,15 +283,18 @@ namespace OutlookAI.Core.Services
             // One block for each mailbox, by its id: two can have one name.
             List<StoreFoldersView> byStore = page
                 .GroupBy(f => (Name: f.StoreDisplayName, Id: StoreIdForWalkedFolder(f, tree, stores)))
+                .Select(g => (g.Key, Store: StoreOfWalkedFolder(g.First(), tree), Folders: g))
                 .Select(g => new StoreFoldersView
                 {
                     StoreId = g.Key.Id,
-                    RootFolderId = RootFolderIdForWalkedStore(g.First(), tree),
+
+                    // The parent_id for a folder at the top of this store.
+                    RootFolderId = OutlookIds.FolderIdFromEntryId(g.Store?.RootFolderEntryId),
                     Store = g.Key.Name,
 
                     // The name here is only a label, and an app would read it as the name of the mailbox.
-                    NameUnreadable = StoreNaming.IsUnnamedStoreLabel(g.Key.Name) ? true : (bool?)null,
-                    Folders = g.Select(f => new FolderView
+                    NameUnreadable = g.Store?.NameUnreadable == true ? true : (bool?)null,
+                    Folders = g.Folders.Select(f => new FolderView
                     {
                         FolderId = OutlookIds.FolderIdFromEntryId(f.EntryId),
                         Path = f.Path,
