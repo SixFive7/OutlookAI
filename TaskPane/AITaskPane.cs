@@ -357,11 +357,7 @@ namespace OutlookAI.TaskPane
                 if (_disposed) return null;
                 return _owningExplorer == null ? _owningInspector?.CurrentItem : ((dynamic)_owningExplorer).ActiveInlineResponse;
             }
-            catch (COMException)
-            {
-                return null;
-            }
-            catch (InvalidCastException)
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
                 return null;
             }
@@ -470,11 +466,7 @@ namespace OutlookAI.TaskPane
                 if (_disposed) return null;
                 return _owningExplorer == null ? _owningInspector?.WordEditor : ((dynamic)_owningExplorer).ActiveInlineResponseWordEditor;
             }
-            catch (COMException)
-            {
-                return null;
-            }
-            catch (InvalidCastException)
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
                 return null;
             }

@@ -34,7 +34,6 @@ namespace OutlookAI.TaskPane
         {
             lblExistingAccounts = NewLabel("", LabelRole.Body, wrap: true);
             lblExistingAccounts.Name = "lblExistingAccounts";
-            lblExistingAccounts.UseMnemonic = false;
             btnExistingAccounts = NewButton("Use the settings above for these accounts too", "btnExistingAccounts");
             btnExistingAccounts.Click += OnExistingAccountsFollow;
             TableLayoutPanel box = NewStack("existingAccounts", lblExistingAccounts, NewButtonRow("existingAccountsButtons", btnExistingAccounts));

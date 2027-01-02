@@ -87,7 +87,6 @@ namespace OutlookAI.TaskPane
             lblLeftOutProblem = NewLabel("", LabelRole.Warning, wrap: true);
             lblLeftOutProblem.Name = "lblLeftOutProblem";
             lblLeftOutProblem.Visible = false;
-            lblLeftOutProblem.UseMnemonic = false;
 
             _leftOutBox = NewStack("leftOutBox", lblLeftOut, lblLeftOutHelp, _leftOutScroller, lblLeftOutProblem);
             _leftOutBox.Dock = DockStyle.Fill;
@@ -167,8 +166,6 @@ namespace OutlookAI.TaskPane
                         Line = NewLabel(lines[i], LabelRole.Body, wrap: true),
                         Again = NewButton("Search again", "btnSearchAgain" + i.ToString(CultureInfo.InvariantCulture)),
                     };
-                    // A mailbox may have an ampersand in its name.
-                    row.Line.UseMnemonic = false;
                     row.Again.AccessibleName = "Search again in " + row.Name;
                     row.Again.Click += (s, e) => SearchAgain(row);
                     row.Cell = NewStack("leftOutCell" + i.ToString(CultureInfo.InvariantCulture), row.Line);

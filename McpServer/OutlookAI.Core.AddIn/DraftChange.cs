@@ -42,12 +42,13 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What changed from one version of a draft to the next: the title, and whole lines at a time, first to last.</summary>
         public static IReadOnlyList<DraftChange> Between(DraftVersion before, DraftVersion now)
         {
-            return new[] { new DraftChange((before.Title?.Now ?? "").Trim(), (now.Title?.Now ?? "").Trim(), inQuotedMail: false, inTitle: true) }
-                .Where(_ => !before.HasTheTitleOf(now))
-                .Concat(Lines(before.Text, now.Text).Select(c => new DraftChange(c.Was, c.Now, inQuotedMail: false)))
-                .Concat(Lines(before.Thread, now.Thread).Select(c => new DraftChange(c.Was, c.Now, inQuotedMail: true)))
-                .Where(c => c.Was.Length > 0 || c.Now.Length > 0)
-                .ToList();
+            var changes = new List<DraftChange>();
+            if (!before.HasTheTitleOf(now))
+                changes.Add(new DraftChange((before.Title?.Now ?? "").Trim(), (now.Title?.Now ?? "").Trim(), inQuotedMail: false, inTitle: true));
+            changes.AddRange(Lines(before.Text, now.Text).Select(c => new DraftChange(c.Was, c.Now, inQuotedMail: false)));
+            changes.AddRange(Lines(before.Thread, now.Thread).Select(c => new DraftChange(c.Was, c.Now, inQuotedMail: true)));
+            changes.RemoveAll(c => c.Was.Length == 0 && c.Now.Length == 0);
+            return changes;
         }
 
         /// <summary>
