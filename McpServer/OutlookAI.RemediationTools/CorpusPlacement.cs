@@ -284,7 +284,7 @@ public static class CorpusPlacement
     /// </para>
     /// </summary>
     public static (bool Proceed, string Message) Decide(
-        CorpusPlacementMethod chosen, bool allowDraftsPlacement, int itemCount,
+        CorpusPlacementMethod chosen, int itemCount,
         IReadOnlyCollection<CorpusPlacementProbe>? probes = null, bool targetIsDefaultStore = true)
     {
         // Checked first, because it is about where the probe itself wrote. A rung that put its FIRST
@@ -320,9 +320,8 @@ public static class CorpusPlacement
                 + "only with the rung measured to keep its first save in the store it is aimed at - "
                 + string.Join(" and ", NonDefaultStoreLadder.Select(m => m.ToString()))
                 + " - because every other rung files its item in the DEFAULT store's Drafts first, and it did not leave an "
-                + "item in the target folder of the target store and in that folder's table. --allow-drafts-placement "
-                + "cannot help here: a draft of this store is filed in ANOTHER store. Build this store in a profile where "
-                + "it IS the default (decided 2026-09-27, Q88 (a)). Refusing to build.");
+                + "item in the target folder of the target store and in that folder's table. Build this store in a "
+                + "profile where it IS the default (decided 2026-09-27, Q88 (a)). Refusing to build.");
         }
 
         if (chosen != CorpusPlacementMethod.None)
@@ -348,15 +347,11 @@ public static class CorpusPlacement
                 + "made. Re-run corpus-probe and read the inFolderTable column.");
         }
 
-        string what = "Placement: NOT ACHIEVABLE on this store. No method left an item in the folder it was meant "
+        return (false, "Placement: NOT ACHIEVABLE on this store. No method left an item in the folder it was meant "
             + $"for and visible in that folder's table; every item would be filed as a draft instead. A freshness "
             + $"sweep covers Inbox, Sent Items, Deleted Items and Junk Email and NOT Drafts, so it would select "
-            + $"0 of {itemCount.ToString("N0", CultureInfo.InvariantCulture)} items.";
-
-        return allowDraftsPlacement
-            ? (true, what + " Proceeding because --allow-drafts-placement was given. This corpus can still be used "
-                + "for out-of-band per-item and per-folder timing (measurement plan step 2); it CANNOT be used to measure the freshness sweep at all.")
-            : (false, what + " Refusing to build. The sweep measurement is what this corpus exists for, and a corpus "
-                + "the sweep cannot see would look exactly like a good one from the outside.");
+            + $"0 of {itemCount.ToString("N0", CultureInfo.InvariantCulture)} items. Refusing to build. The sweep "
+            + "measurement is what this corpus exists for, and a corpus the sweep cannot see would look exactly like a "
+            + "good one from the outside.");
     }
 }

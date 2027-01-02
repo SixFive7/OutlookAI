@@ -28,8 +28,7 @@ using OutlookAI.RemediationTools;
 ///       order matters, because a date probed against an item filed in another folder cannot
 ///       distinguish a date that does not select from an item that is not there.
 ///
-///   corpus-build    ... --count N --manifest &lt;path&gt; [--allow-undated]
-///                       [--allow-drafts-placement] [--execute]
+///   corpus-build    ... --count N --manifest &lt;path&gt; [--execute]
 ///       Creates the corpus. Resumable and idempotent - it builds the ordinals the manifest
 ///       does not already record.
 ///
@@ -169,7 +168,6 @@ internal static class Program
         Console.WriteLine("Indexed:  corpus-indexed --population ... [--manifest <path>] [--wait-seconds <n>]   (read-only, no Outlook)");
         Console.WriteLine("Verify:   --count <n> --manifest <path> [--window <days> (repeatable)]   (pure - no Outlook)");
         Console.WriteLine("Stale:    rebuild - corpus-teardown --execute (or delete the .pst), then corpus-build");
-        Console.WriteLine("Override: [--allow-undated] [--allow-drafts-placement]  (each says what it costs)");
         Console.WriteLine($"Tags:     corpus items carry {CorpusPlan.SubjectTag}, NOT the live tier's artifact tag");
         Console.WriteLine($"Bounds:   cold start {ComStaBudget.Format(ComStaBudget.DefaultStartup)} "
             + $"({ComStaBudget.StartupVariable}), work silence per command ({ComStaBudget.WorkVariable});"

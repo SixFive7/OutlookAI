@@ -51,16 +51,6 @@ public sealed class CorpusOptions
     /// </summary>
     public List<int> Windows { get; } = new();
 
-    /// <summary>Build even when no date-write method verified.</summary>
-    public bool AllowUndated { get; private set; }
-
-    /// <summary>
-    /// Build even when no placement method put items in the folders the plan names, so every
-    /// item is filed as a draft. There is no equivalent override for the store or profile
-    /// guards, and deliberately so: this one costs a measurement, those cost real mail.
-    /// </summary>
-    public bool AllowDraftsPlacement { get; private set; }
-
     /// <summary>Actually write; without it every command dry-runs, as the rest of this console does.</summary>
     public bool Execute { get; private set; }
 
@@ -177,14 +167,8 @@ public sealed class CorpusOptions
     {
         switch (name.ToLowerInvariant())
         {
-            case "allow-undated":
-                AllowUndated = true;
-                break;
             case "all-kinds":
                 AllKinds = true;
-                break;
-            case "allow-drafts-placement":
-                AllowDraftsPlacement = true;
                 break;
             case "execute":
                 Execute = true;
@@ -484,7 +468,7 @@ public static class CorpusCommands
             CorpusPlacementSurvey survey = ComCorpusMailbox.ProbePlacement(options.Store!, planOptions.CorpusId);
             CorpusPlacementMethod placement = ReportPlacementProbes(survey, output);
             (bool placementOk, string placementMessage) = CorpusPlacement.Decide(
-                placement, options.AllowDraftsPlacement, Math.Max(options.Count, 1), survey.Probes, survey.TargetIsDefaultStore);
+                placement, Math.Max(options.Count, 1), survey.Probes, survey.TargetIsDefaultStore);
             output.WriteLine(placementMessage);
 
             DateTime probeInstant = planOptions.AnchorUtc.AddDays(-30);
@@ -492,7 +476,7 @@ public static class CorpusCommands
                 ComCorpusMailbox.ProbeDateFidelity(options.Store!, planOptions.CorpusId, probeInstant, placement);
             CorpusDateWriteMethod chosen = ReportProbes(probes, output);
             (bool dateOk, string message) =
-                CorpusDateFidelity.Decide(chosen, options.AllowUndated, Math.Max(options.Count, 1));
+                CorpusDateFidelity.Decide(chosen, Math.Max(options.Count, 1));
             output.WriteLine(message);
 
             // A population's own writes, on one more throwaway item, placed with the rung that verified.
@@ -587,7 +571,7 @@ public static class CorpusCommands
         CorpusPlacementSurvey survey = ComCorpusMailbox.ProbePlacement(options.Store!, planOptions.CorpusId);
         placement = ReportPlacementProbes(survey, output);
         (bool placementOk, string placementMessage) = CorpusPlacement.Decide(
-            placement, options.AllowDraftsPlacement, count, survey.Probes, survey.TargetIsDefaultStore);
+            placement, count, survey.Probes, survey.TargetIsDefaultStore);
         output.WriteLine(placementMessage);
         if (!placementOk)
         {
@@ -597,7 +581,7 @@ public static class CorpusCommands
         DateTime probeInstant = planOptions.AnchorUtc.AddDays(-30);
         probes = ComCorpusMailbox.ProbeDateFidelity(options.Store!, planOptions.CorpusId, probeInstant, placement);
         chosen = ReportProbes(probes, output);
-        (bool proceed, string message) = CorpusDateFidelity.Decide(chosen, options.AllowUndated, count);
+        (bool proceed, string message) = CorpusDateFidelity.Decide(chosen, count);
         output.WriteLine(message);
         if (!proceed)
         {

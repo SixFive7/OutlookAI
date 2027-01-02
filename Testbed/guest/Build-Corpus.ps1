@@ -864,8 +864,6 @@ The probe did not verify a rung (exit $probe). STOP HERE.
     'If placement fails', is the fallback route.
   * dates NOT ACHIEVABLE -> every step that mentions a window is void. See 'If the dates do not
     stick' in the same document.
-Do not pass --allow-drafts-placement or --allow-undated to get past this without reading what
-each one costs; the tool prints it.
 "@
     }
 }

@@ -188,11 +188,9 @@ public static class CorpusDateFidelity
         CorpusProbeLadder.FirstVerified(Ladder, probes, p => p.Method, IsUsable, CorpusDateWriteMethod.None);
 
     /// <summary>
-    /// Whether the build may proceed, and what to print either way. An undated corpus is
-    /// allowed only when the caller asked for it in so many words, and even then the message
-    /// says plainly what such a corpus can and cannot be used to measure.
+    /// Whether the build may proceed, and what to print either way.
     /// </summary>
-    public static (bool Proceed, string Message) Decide(CorpusDateWriteMethod chosen, bool allowUndated, int itemCount)
+    public static (bool Proceed, string Message) Decide(CorpusDateWriteMethod chosen, int itemCount)
     {
         if (chosen != CorpusDateWriteMethod.None)
         {
@@ -212,20 +210,13 @@ public static class CorpusDateFidelity
         // (datereceived >= X) OR (date >= X), so such items are invisible to it - not
         // recent, not old, absent. The consequence is now stated as a count, because a
         // number cannot be reasoned around the way a description can.
-        string what = "Date fidelity: NOT ACHIEVABLE on this store. No write method placed an item in the past "
+        return (false, "Date fidelity: NOT ACHIEVABLE on this store. No write method placed an item in the past "
             + "and had a DASL date restriction select it. The freshness sweep selects with "
             + "(datereceived >= X) OR (date >= X), so items whose delivery time the folder table does not carry "
             + "are not selected by ANY window - they are invisible to the sweep, not merely mis-dated. This is "
             + "NOT 'an all-recent corpus', which would at least be the sweep's worst case: a sweep would select "
             + $"0 of {itemCount.ToString("N0", CultureInfo.InvariantCulture)} items, and both a 7-day and a "
-            + "60-day window would return nothing.";
-
-        return allowUndated
-            ? (true, what + " Proceeding because --allow-undated was given. This corpus can still be used for "
-                + "out-of-band per-item and per-folder timing (measurement plan step 2), body-cap behaviour and "
-                + "frame size at a known item count and known body sizes; it CANNOT be used to measure the "
-                + "freshness sweep or any date window.")
-            : (false, what + " Refusing to build.");
+            + "60-day window would return nothing. Refusing to build.");
     }
 
     private static TimeSpan Abs(TimeSpan value) => value < TimeSpan.Zero ? -value : value;

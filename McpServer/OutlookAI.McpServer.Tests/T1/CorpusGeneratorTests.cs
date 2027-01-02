@@ -687,7 +687,7 @@ public class CorpusGeneratorTests
     public void Placement_RefusalStatesTheConsequenceAsACount()
     {
         (bool proceed, string message) =
-            CorpusPlacement.Decide(CorpusPlacementMethod.None, allowDraftsPlacement: false, itemCount: 40_000);
+            CorpusPlacement.Decide(CorpusPlacementMethod.None, itemCount: 40_000);
         Assert.False(proceed);
         Assert.Contains("0 of 40,000 items", message, StringComparison.Ordinal);
         Assert.Contains("NOT Drafts", message, StringComparison.Ordinal);
@@ -695,24 +695,14 @@ public class CorpusGeneratorTests
     }
 
     [Fact]
-    public void Placement_OverrideIsAllowedButSaysWhatIsLost()
-    {
-        (bool proceed, string message) =
-            CorpusPlacement.Decide(CorpusPlacementMethod.None, allowDraftsPlacement: true, itemCount: 40_000);
-        Assert.True(proceed);
-        Assert.Contains("CANNOT be used to measure the freshness sweep at all", message, StringComparison.Ordinal);
-        Assert.Contains("step 2", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Placement_VerifiedMessageWarnsWhenTheChosenRungMoves()
     {
         (_, string moved) = CorpusPlacement.Decide(
-            CorpusPlacementMethod.DraftsThenMoveWithSentFlag, allowDraftsPlacement: false, itemCount: 10);
+            CorpusPlacementMethod.DraftsThenMoveWithSentFlag, itemCount: 10);
         Assert.Contains("POST-move EntryID", moved, StringComparison.Ordinal);
 
         (_, string inPlace) = CorpusPlacement.Decide(
-            CorpusPlacementMethod.InPlaceWithSentFlag, allowDraftsPlacement: false, itemCount: 10);
+            CorpusPlacementMethod.InPlaceWithSentFlag, itemCount: 10);
         Assert.DoesNotContain("POST-move", inPlace, StringComparison.Ordinal);
     }
 
@@ -792,7 +782,7 @@ public class CorpusGeneratorTests
         Assert.False(CorpusPlacement.IsUsable(hidden));
 
         (bool proceed, string message) = CorpusPlacement.Decide(
-            CorpusPlacement.Choose(new[] { hidden }), allowDraftsPlacement: true, itemCount: 300, probes: new[] { hidden });
+            CorpusPlacement.Choose(new[] { hidden }), itemCount: 300, probes: new[] { hidden });
         Assert.False(proceed);
         Assert.Contains("VISIBLE tree", message, StringComparison.Ordinal);
         Assert.Contains("Refusing to build", message, StringComparison.Ordinal);
@@ -805,36 +795,28 @@ public class CorpusGeneratorTests
         CorpusPlacementProbe post = PlacementProbe(CorpusPlacementMethod.PostAsNote);
 
         (bool proceed, string message) = CorpusPlacement.Decide(
-            CorpusPlacementMethod.PostAsNote, false, 56, new[] { outside, post }, targetIsDefaultStore: false);
+            CorpusPlacementMethod.PostAsNote, 56, new[] { outside, post }, targetIsDefaultStore: false);
         Assert.True(proceed, message);
         Assert.Contains("InPlaceReceived", message, StringComparison.Ordinal);
         Assert.Contains("OUTSIDE the target store", message, StringComparison.Ordinal);
         Assert.Contains("VERIFIED via PostAsNote", message, StringComparison.Ordinal);
 
         (bool none, string refused) = CorpusPlacement.Decide(
-            CorpusPlacementMethod.None, true, 56, new[] { outside, outside with { Method = CorpusPlacementMethod.PostAsNote } }, targetIsDefaultStore: false);
+            CorpusPlacementMethod.None, 56, new[] { outside, outside with { Method = CorpusPlacementMethod.PostAsNote } }, targetIsDefaultStore: false);
         Assert.False(none);
         Assert.Contains("No rung that stays in the target store verified", refused, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Placement_OnANonDefaultStore_TheDraftsOverrideCannotRescueABuild()
+    public void Placement_OnANonDefaultStore_TheRefusalNamesTheWayOut()
     {
-        // --allow-drafts-placement builds a corpus that lives in Drafts. On a store that is not the
-        // default, "Drafts" is ANOTHER STORE's Drafts - so the override is refused, and the refusal names
-        // the route the maintainer decided for that case (Q88 (a), 2026-09-27).
         CorpusPlacementProbe failed = PlacementProbe(CorpusPlacementMethod.PostAsNote, parentMatches: false, inTable: false);
         (bool proceed, string message) = CorpusPlacement.Decide(
-            CorpusPlacementMethod.None, allowDraftsPlacement: true, itemCount: 56,
+            CorpusPlacementMethod.None, itemCount: 56,
             probes: new[] { failed }, targetIsDefaultStore: false);
         Assert.False(proceed);
-        Assert.Contains("--allow-drafts-placement cannot help here", message, StringComparison.Ordinal);
         Assert.Contains("- PostAsNote -", message, StringComparison.Ordinal);
         Assert.Contains("a profile where it IS the default", message, StringComparison.Ordinal);
-
-        // The default store's override is unchanged.
-        Assert.True(CorpusPlacement.Decide(CorpusPlacementMethod.None, allowDraftsPlacement: true, itemCount: 56,
-            probes: new[] { failed with { Method = CorpusPlacementMethod.InPlaceOnly } }, targetIsDefaultStore: true).Proceed);
     }
 
     [Fact]
@@ -851,23 +833,9 @@ public class CorpusGeneratorTests
         Assert.Equal(CorpusPlacementMethod.PostAsNote, CorpusPlacement.Choose(new[] { inPlace, post }));
 
         (bool proceed, string message) = CorpusPlacement.Decide(
-            CorpusPlacementMethod.PostAsNote, false, 68, new[] { inPlace, post }, targetIsDefaultStore: false);
+            CorpusPlacementMethod.PostAsNote, 68, new[] { inPlace, post }, targetIsDefaultStore: false);
         Assert.True(proceed, message);
         Assert.Contains("VERIFIED via PostAsNote", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Options_CarryTheDraftsPlacementOverrideSeparatelyFromTheDateOne()
-    {
-        CorpusOptions both = CorpusOptions.Parse(new[] { "--allow-undated", "--allow-drafts-placement" });
-        Assert.True(both.AllowUndated);
-        Assert.True(both.AllowDraftsPlacement);
-
-        // The coupling that caused the incident, pinned apart: --allow-undated must not
-        // imply anything about placement.
-        CorpusOptions dateOnly = CorpusOptions.Parse(new[] { "--allow-undated" });
-        Assert.True(dateOnly.AllowUndated);
-        Assert.False(dateOnly.AllowDraftsPlacement);
     }
 
     // ------------------------------------------------------ teardown selection rule
@@ -929,8 +897,8 @@ public class CorpusGeneratorTests
                      "Corpus",
                      "A",
                      "invoice renewal",
-                     "OutlookAI-Corpus:vm1#0000001",           // the tag text without its brackets
-                     "[OutlookAI-Corpus vm1#0000001]",          // no colon
+                     "OutlookAI-Corpus:vm1#0000001", // the tag text without its brackets
+                     "[OutlookAI-Corpus vm1#0000001]", // no colon
                      "[OutlookAI-McpTest] plain test artifact", // safety tag but no corpus tag
                  })
         {
@@ -1203,17 +1171,12 @@ public class CorpusGeneratorTests
     }
 
     [Fact]
-    public void Decide_RefusesAnUndatedCorpusUnlessItWasAskedFor()
+    public void Decide_RefusesACorpusWhoseDatesDoNotSelect()
     {
         (bool proceed, string message) =
-            CorpusDateFidelity.Decide(CorpusDateWriteMethod.None, allowUndated: false, itemCount: 40_000);
+            CorpusDateFidelity.Decide(CorpusDateWriteMethod.None, itemCount: 40_000);
         Assert.False(proceed);
         Assert.Contains("Refusing to build", message, StringComparison.Ordinal);
-
-        (bool proceedAnyway, string allowedMessage) =
-            CorpusDateFidelity.Decide(CorpusDateWriteMethod.None, allowUndated: true, itemCount: 40_000);
-        Assert.True(proceedAnyway);
-        Assert.Contains("CANNOT be used to measure the freshness sweep", allowedMessage, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1223,7 +1186,7 @@ public class CorpusGeneratorTests
         // and it is the opposite: an item whose delivery time the folder's table does not carry is in no period at
         // all.
         (_, string message) =
-            CorpusDateFidelity.Decide(CorpusDateWriteMethod.None, allowUndated: false, itemCount: 40_000);
+            CorpusDateFidelity.Decide(CorpusDateWriteMethod.None, itemCount: 40_000);
         Assert.Contains("0 of 40,000 items", message, StringComparison.Ordinal);
         Assert.Contains("invisible to the sweep, not merely mis-dated", message, StringComparison.Ordinal);
         Assert.Contains("NOT 'an all-recent corpus'", message, StringComparison.Ordinal);
@@ -1234,12 +1197,12 @@ public class CorpusGeneratorTests
     public void Decide_SaysWhatTheWeakestRungCannotCarry()
     {
         (bool proceed, string message) =
-            CorpusDateFidelity.Decide(CorpusDateWriteMethod.ObjectModel, allowUndated: false, itemCount: 10);
+            CorpusDateFidelity.Decide(CorpusDateWriteMethod.ObjectModel, itemCount: 10);
         Assert.True(proceed);
         Assert.Contains("PR_CLIENT_SUBMIT_TIME", message, StringComparison.Ordinal);
 
         (_, string strong) =
-            CorpusDateFidelity.Decide(CorpusDateWriteMethod.PropertyAccessorDates, allowUndated: false, itemCount: 10);
+            CorpusDateFidelity.Decide(CorpusDateWriteMethod.PropertyAccessorDates, itemCount: 10);
         Assert.DoesNotContain("PR_CLIENT_SUBMIT_TIME", strong, StringComparison.Ordinal);
     }
 

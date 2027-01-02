@@ -368,7 +368,7 @@ public class CorpusFreshnessTests
 
         Assert.False(CorpusPlacement.IsUsable(inconclusive));
         (bool proceed, string message) = CorpusPlacement.Decide(
-            CorpusPlacementMethod.None, allowDraftsPlacement: false, itemCount: 40_000, probes: new[] { inconclusive });
+            CorpusPlacementMethod.None, itemCount: 40_000, probes: new[] { inconclusive });
 
         Assert.False(proceed);
         Assert.Contains("UNPROVEN", message, StringComparison.Ordinal);
@@ -384,7 +384,7 @@ public class CorpusFreshnessTests
             LandedInFolderName: "Drafts", Error: null, TableCheckConclusive: true);
 
         (bool proceed, string message) = CorpusPlacement.Decide(
-            CorpusPlacementMethod.None, allowDraftsPlacement: false, itemCount: 40_000, probes: new[] { absent });
+            CorpusPlacementMethod.None, itemCount: 40_000, probes: new[] { absent });
         Assert.False(proceed);
         Assert.Contains("NOT ACHIEVABLE", message, StringComparison.Ordinal);
     }
