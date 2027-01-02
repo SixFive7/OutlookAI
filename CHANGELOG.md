@@ -63,7 +63,8 @@ The update installs itself after you close Outlook, takes about half a minute an
 settings. When an AI chat is open at that moment, Claude Code in VS Code goes on by itself. With
 Claude Code in a terminal, type `/mcp reconnect outlookai`; in Codex, start a new chat. Behind a
 company's proxy, and on a PC that is always shut down with Outlook open, 3.1.0.325 cannot update
-itself: there you install this version by hand once.
+itself: there you install this version by hand once. To go back to 3.1.0.325, uninstall this version
+first; the README says why, under Updates.
 
 This release also changes OutlookAI's licence. It is now source-available, under a Functional Source
 License that becomes the MIT License five years after each release. Releases up to v3.1.0.325 stay
@@ -126,10 +127,11 @@ under the MIT License.
 
 - ✨ **You choose which Claude model writes, and the newest Opus does it when you choose none.**
   3.1.0.325 always asked for Opus 4.6, and would have stopped working once that model retired. The
-  pane now asks for the newest Opus, at the highest effort. On the Claude Code tab of OutlookAI
-  Settings you can pick the newest Fable, Sonnet or Haiku, type a model ID, or let Claude Code
-  decide. Fable costs extra on some Claude plans, and the list says so. When Claude Code answers
-  with another model than the one you chose, OutlookAI tells you.
+  pane now asks for the newest Opus, at the highest effort, so an answer takes longer and uses more
+  of your Claude plan. On the Claude Code tab of OutlookAI Settings you can pick the newest Fable,
+  Sonnet or Haiku, type a model ID, or let Claude Code decide. Fable costs extra on some Claude
+  plans, and the list says so. When Claude Code answers with another model than the one you chose,
+  OutlookAI tells you.
 
 - ✨ **Claude picks the signature that suits the mail it wrote, and you can switch that off.**
   It chooses after it wrote or rewrote the mail in the pane, from the signatures the sending account
