@@ -27,7 +27,6 @@ written as underscores; the add-in's libraries are there a second time, with
 
   Microsoft.Office.Tools.Common.v4.0.Utilities.dll                                                Visual Studio                                                   Microsoft's, from Visual Studio
   Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll                                               Visual Studio                                                   Microsoft's, from Visual Studio
-  setup.exe                                                                                       Visual Studio                                                   Microsoft's, from Visual Studio
   Application Files\OutlookAI_<version>\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy   Visual Studio                                                   Microsoft's, from Visual Studio
   Application Files\OutlookAI_<version>\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy  Visual Studio                                                   Microsoft's, from Visual Studio
   McpServer\Microsoft.Extensions.AI.Abstractions.dll                                              Microsoft.Extensions.AI.Abstractions 10.8.3                     MIT

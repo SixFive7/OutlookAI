@@ -238,8 +238,6 @@ function Get-MSBuildArgumentList {
         (Format-MSBuildProperty 'Configuration' 'Release'),
         (Format-MSBuildProperty 'ApplicationVersion' $ApplicationVersion),
         (Format-MSBuildProperty 'PublishDir' 'publish\'),
-        (Format-MSBuildProperty 'BootstrapperEnabled' 'true'),
-        (Format-MSBuildProperty 'IsWebBootstrapper' 'false'),
         (Format-MSBuildProperty 'DefineConstants' 'VSTO40;TRACE'),
         # The throwaway key - or, for a release, the release key (-ReleaseSigningThumbprint).
         (Format-MSBuildProperty 'ManifestCertificateThumbprint' $Thumbprint),

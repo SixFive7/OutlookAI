@@ -41,26 +41,12 @@
     <PublishUrl>publish\</PublishUrl>
     <ApplicationVersion>1.0.0.0</ApplicationVersion>
     <AutoIncrementApplicationRevision>false</AutoIncrementApplicationRevision>
-    <BootstrapperEnabled>true</BootstrapperEnabled>
-    <IsWebBootstrapper>false</IsWebBootstrapper>
     <ProductName>OutlookAI</ProductName>
     <FriendlyName>OutlookAI</FriendlyName>
     <OfficeApplicationDescription />
     <LoadBehavior>3</LoadBehavior>
     <UpdateEnabled>false</UpdateEnabled>
   </PropertyGroup>
-  <ItemGroup>
-    <BootstrapperPackage Include=".NETFramework,Version=v4.8">
-      <Visible>False</Visible>
-      <ProductName>Microsoft .NET Framework 4.8 %28x86 and x64%29</ProductName>
-      <Install>true</Install>
-    </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.VSTORuntime.4.0">
-      <Visible>False</Visible>
-      <ProductName>Microsoft Visual Studio 2010 Tools for Office Runtime %28x86 and x64%29</ProductName>
-      <Install>true</Install>
-    </BootstrapperPackage>
-  </ItemGroup>
   <PropertyGroup>
     <!--
       OfficeApplication
@@ -166,11 +152,6 @@
       <EmbedInteropTypes>true</EmbedInteropTypes>
     </Reference>
   </ItemGroup>
-  <ItemGroup>
-    <Reference Include="stdole, Version=7.0.3300.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
-      <Private>False</Private>
-    </Reference>
-  </ItemGroup>
   <!--
     This section defines the user source files that are part of the project.
      
@@ -272,9 +253,6 @@
   <!-- Include the build rules for a C# project. -->
   <PropertyGroup>
     <SignManifests>true</SignManifests>
-  </PropertyGroup>
-  <PropertyGroup>
-    <ManifestKeyFile>OutlookAI.pfx</ManifestKeyFile>
   </PropertyGroup>
   <PropertyGroup>
     <!-- THE SAME 40 HEX CHARACTERS ARE IN Services\UpdateService.cs AS ExpectedCertThumbprint,
