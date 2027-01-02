@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Windows.Forms.Automation;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Services;
 
@@ -95,7 +96,7 @@ namespace OutlookAI.TaskPane
             grpApproval = NewGroup("grpApproval", "Asking before OutlookAI's tools", chkToolsWithoutAsking, lblToolsWithoutAskingNote);
 
             lblProjectHelp = NewLabel(
-                "Registered above, Claude Code has the mail server in every project. This writes it into one project's own .mcp.json instead.",
+                "Registered above, Claude Code has the mail server in every project. To have it in one project only, switch Claude Code off above and add it to that project here.",
                 LabelRole.Secondary, wrap: true);
             lblProjectHelp.Name = "lblProjectHelp";
 
@@ -441,8 +442,15 @@ namespace OutlookAI.TaskPane
         private void SetAppsState(string text, bool problem)
         {
             _appsProblem = problem;
+            lblAppsState.LiveSetting = AutomationLiveSetting.Off;
             lblAppsState.Text = text;
             PaintAppLines();
+            if (problem && lblAppsState.Visible && lblAppsState.IsHandleCreated)
+            {
+                // A screen reader passes over a text that changes, unless it is told.
+                lblAppsState.LiveSetting = AutomationLiveSetting.Polite;
+                lblAppsState.AccessibilityObject.RaiseLiveRegionChanged();
+            }
         }
 
         /// <summary>The colours that say something, which a change of the look would paint over.</summary>

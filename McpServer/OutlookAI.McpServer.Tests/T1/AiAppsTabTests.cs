@@ -72,6 +72,18 @@ public sealed class AiAppsTabTests
     }
 
     /// <summary>
+    /// The keyboard stays on the switch or the button that was used, so a screen reader reads no other line by itself: what went
+    /// wrong is announced, or comes in a window of its own.
+    /// </summary>
+    [Fact]
+    public void WhatWentWrongIsAnnounced()
+    {
+        Assert.Matches(@"(?s)LiveSetting = AutomationLiveSetting\.Off;\s*lblAppsState\.Text = text;.*if \(problem && .*LiveSetting = AutomationLiveSetting\.Polite;\s*lblAppsState\.AccessibilityObject\.RaiseLiveRegionChanged\(\);",
+            Member("private void SetAppsState("));
+        Assert.Matches(@"(?s)catch \(Exception ex\)\s*\{.*MessageBox\.Show\(this, ""Not copied: ", Member("private void OnCopyCommand("));
+    }
+
+    /// <summary>
     /// What stands under a switch reaches a screen reader through the switch, a problem is said in words beside its colour,
     /// and an &amp; in a path is shown: a label takes it for a shortcut key unless it is told not to.
     /// </summary>

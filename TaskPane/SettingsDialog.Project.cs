@@ -80,7 +80,7 @@ namespace OutlookAI.TaskPane
                 if (McpConfigEditor.IsPortable(command))
                 {
                     sb.Append("Because the entry points at ${LOCALAPPDATA} rather than a fixed path, it is "
-                              + "portable: teammates who have OutlookAI installed get a working mail server, "
+                              + "portable: teammates who have OutlookAI in its usual folder get a working mail server, "
                               + "and teammates who do not simply see a failed-connection warning for this one "
                               + "server - nothing else breaks.");
                 }
@@ -128,7 +128,7 @@ namespace OutlookAI.TaskPane
             catch (Exception ex)
             {
                 Debug.WriteLine("Copy command: " + ex.Message);
-                SetStatus("Not copied: another program is using the clipboard. Try again.", StatusKind.Failed);
+                MessageBox.Show(this, "Not copied: another program is using the clipboard. Try again.", "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
     }
