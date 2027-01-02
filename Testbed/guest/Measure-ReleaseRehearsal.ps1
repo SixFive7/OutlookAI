@@ -1411,7 +1411,8 @@ try {
     }
 
     if ($Phase -eq 'AbortedSetup') {
-        # A file that only this folder has, so that the version that was there can be told from a new one.
+        # A file that only this folder has, in a folder that every version has: as a person's own, and so that the version that was
+        # there can be told from a new one.
         [System.IO.File]::WriteAllText((Join-Path $SetupDir 'McpServer\the-version-before.txt'), 'before')
         $before = @(Get-ProgramLines)
         $s = Start-SetupUntilItWrites
@@ -1442,12 +1443,13 @@ try {
         Add-Check 'the installer, run again by hand, ends by itself' $ran.Ok $ran.Text
         $now = Get-InstalledState
         $files = @(Get-SetupFiles 'after-force')
-        $missing = @($before | ForEach-Object { ($_ -split '\|')[0] } | Where-Object { $_ -notin $files -and $_ -ne 'McpServer\the-version-before.txt' })
-        Add-Check 'and OutlookAI is whole, with nothing left beside it' ($now.version -eq $config.candidateVersion -and $now.loadBehavior -eq 3 -and $missing.Count -eq 0 -and @(Get-WhatIsBeside).Count -eq 0 -and $files -notcontains 'McpServer\the-version-before.txt') "$($files.Count) files, missing: $($missing -join ', '); LoadBehavior $($now.loadBehavior); beside them: $(@(Get-WhatIsBeside) -join ', ')"
+        $missing = @($before | ForEach-Object { ($_ -split '\|')[0] } | Where-Object { $_ -notin $files })
+        Add-Check 'and OutlookAI is whole, a file of the person''s own in it too, with nothing left beside it' ($now.version -eq $config.candidateVersion -and $now.loadBehavior -eq 3 -and $missing.Count -eq 0 -and @(Get-WhatIsBeside).Count -eq 0) "$($files.Count) files, missing: $($missing -join ', '); LoadBehavior $($now.loadBehavior); beside them: $(@(Get-WhatIsBeside) -join ', ')"
         $o = Start-OutlookAsAPerson
         Add-Check 'Outlook opens with it and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
         $h = Get-ServerHealth 'after-force'
         Add-Check 'and its mail server answers an agent' $h.Ok $h.Text
+        Remove-Item -LiteralPath (Join-Path $SetupDir 'McpServer\the-version-before.txt')
         Add-CloseCheck 'Outlook ends'
     }
 

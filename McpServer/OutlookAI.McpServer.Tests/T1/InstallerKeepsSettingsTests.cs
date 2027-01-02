@@ -41,15 +41,17 @@ public sealed class InstallerKeepsSettingsTests
         Assert.Contains("PutSettingsBack;", InstallerScript.Routine(iss, "procedure", "DeinitializeUninstall"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Inno Setup calls PrepareToInstall before its first change, and stops when it gives a text back. Settings that stay aside would
+    /// make of this PC one where nobody ever switched an app off, and OutlookAI would go back into all of them.
+    /// </summary>
     [Fact]
-    public void SetupPutsBackWhatABrokenOffUninstallHadSetAside_BeforeItDoesAnythingElse()
+    public void SetupPutsBackWhatABrokenOffUninstallHadSetAside_OrInstallsNothing()
     {
-        string steps = InstallerScript.Routine(InstallerScript.Text(), "procedure", "CurStepChanged");
+        string iss = InstallerScript.Text();
 
-        Assert.Equal(new[] { "PutSettingsBack", "StopRunningMcpServers" }, InstallerScript.StepsAt(steps, "ssInstall"));
-        Assert.True(
-            steps.IndexOf("PutSettingsBack;", StringComparison.Ordinal) < steps.IndexOf("ssPostInstall", StringComparison.Ordinal),
-            "the settings come back after a step of setup's that uses them");
+        Assert.Matches(@"(?s)PutSettingsBack;\s+Result := '';\s+if RegKeyExists\(HKCU, KeptSettingsKey\) then\s+Result := '[^']", InstallerScript.Routine(iss, "function", "PrepareToInstall"));
+        Assert.DoesNotContain("PutSettingsBack", InstallerScript.Routine(iss, "procedure", "CurStepChanged"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -64,7 +66,7 @@ public sealed class InstallerKeepsSettingsTests
         Assert.Equal(Constant(iss, "SettingsName"), settings[(settings.LastIndexOf('\\') + 1)..]);
         Assert.Equal(Constant(iss, "KeptSettingsName"), kept[(kept.LastIndexOf('\\') + 1)..]);
         Assert.Equal(settings[..settings.LastIndexOf('\\')], kept[..kept.LastIndexOf('\\')]);
-        Assert.NotEqual(settings, kept);
+        Assert.Equal(AddInServerContract.KeptSettingsKeyPath, kept);
     }
 
     /// <summary>

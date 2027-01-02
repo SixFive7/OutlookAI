@@ -56,7 +56,7 @@ public sealed class InstallerKeepsThePreviousVersionTests
         string asks = InstallerScript.Routine(Iss, "function", "RetryIsWanted");
 
         Assert.Contains("external 'MessageBoxTimeoutW@{#UserDll} stdcall setuponly delayload';", Iss, StringComparison.Ordinal);
-        Assert.Matches(@"(?s)if not WizardSilent then\s+Result := MsgBox\(.*?MB_RETRYCANCEL\) = IDRETRY\s+else\s+Result := \(Pos\('/SUPPRESSMSGBOXES', Uppercase\(GetCmdTail\)\) = 0\) and\s+\(MessageBoxTimeout\(", asks);
+        Assert.Matches(@"(?s)if not WizardSilent then\s+Result := MsgBox\(.*?MB_RETRYCANCEL\) = IDRETRY\s+else\s+Result := IsTheUpdaters and\s+\(MessageBoxTimeout\(", asks);
         // Any answer but Retry, the end of the time too.
         Assert.Matches(@"(?s)ends by itself after five minutes\.',.*, 5 \* 60 \* 1000\) = IDRETRY\);", asks);
     }
@@ -72,6 +72,11 @@ public sealed class InstallerKeepsThePreviousVersionTests
 
         Assert.Contains("GetSpaceOnDisk64(ExpandConstant('{localappdata}'), Free, Total)) or (Free div (1024 * 1024) >= MegabytesNeeded)", InstallerScript.Routine(Iss, "function", "RoomIsThere"), StringComparison.Ordinal);
         Assert.Matches(@"(?s)if RoomIsThere then\s+Text := InUseText\s+else\s+Text := 'Drive '.*' MB free\.'.*Please make room there, then click Retry\.", asks);
+        // The mail servers of the open chats are stopped once there is room, and not before.
+        Assert.Contains("while (not RoomIsThere) or (not SetAside(App)) do", NewAppFolder, StringComparison.Ordinal);
+        Assert.Matches(@"begin\s+StopRunningMcpServers;", InstallerScript.Routine(Iss, "function", "SetAside"));
+        foreach (string early in new[] { InstallerScript.Routine(Iss, "function", "PrepareToInstall"), InstallerScript.Routine(Iss, "procedure", "CurStepChanged") })
+            Assert.DoesNotContain("StopRunningMcpServers", early, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -112,11 +117,9 @@ public sealed class InstallerKeepsThePreviousVersionTests
     [Fact]
     public void WhatTakesLongWaitsUntilTheNewVersionIsComplete()
     {
-        IReadOnlyList<string> before = InstallerScript.StepsAt(InstallerScript.Routine(Iss, "procedure", "CurStepChanged"), "ssInstall");
         string after = InstallerScript.Routine(Iss, "procedure", "CurStepChanged");
         after = after[after.IndexOf("ssPostInstall", StringComparison.Ordinal)..];
 
-        Assert.Equal(new[] { "PutSettingsBack", "StopRunningMcpServers" }, before);
         foreach (string slow in new[] { "InstallVstoRuntime;", "SetUpServerRuntime;", "ReconcileClients;" })
             Assert.InRange(after.IndexOf(slow, StringComparison.Ordinal), after.IndexOf("DropPreviousVersion;", StringComparison.Ordinal), after.Length);
     }
@@ -147,7 +150,7 @@ public sealed class InstallerKeepsThePreviousVersionTests
 
         Assert.StartsWith(@"Source: ""publish\McpServer\OutlookAI.McpServer.exe""; DestDir: ""{app}\McpServer"";", last, StringComparison.Ordinal);
         Assert.Contains("Result := FileExists(App + '\\McpServer\\OutlookAI.McpServer.exe');", InstallerScript.Routine(Iss, "function", "IsWhole"), StringComparison.Ordinal);
-        Assert.Matches(@"else if IsWhole\(App\) then\s+begin\s+MoveAcross\(PreviousFolder, App\);\s+Result := MoveFolder\(PreviousFolder, UnwantedPlace\) and MoveFolder\(App, PreviousFolder\);\s+end\s+else\s+begin\s+Log\(.*\);\s+Result := MoveFolder\(App, UnwantedPlace\);", EmptyAppFolder);
+        Assert.Matches(@"else if IsWhole\(App\) then\s+begin\s+MoveAcross\(PreviousFolder, App, False\);\s+Result := MoveFolder\(PreviousFolder, UnwantedPlace\) and MoveFolder\(App, PreviousFolder\);\s+end\s+else\s+begin\s+Log\(.*\);\s+Result := MoveFolder\(App, UnwantedPlace\);", EmptyAppFolder);
         Assert.Contains("PreviousIsAside := DirExists(PreviousFolder);", NewAppFolder, StringComparison.Ordinal);
     }
 
@@ -182,18 +185,22 @@ public sealed class InstallerKeepsThePreviousVersionTests
     }
 
     /// <summary>
-    /// Setup deletes no file of the person's from its folder, nor one that only an earlier version had there. After a setup that
-    /// was ended by force they stand in the folder it had set aside, and an uninstall puts them back first.
+    /// Setup deletes no file of the person's from its folder, in whatever folder below it. After a setup that was ended by force they
+    /// stand in the folder it had set aside, and an uninstall puts them back first. What an earlier version had in such a folder does
+    /// not go along, or every update would leave one more version there.
     /// </summary>
     [Fact]
     public void WhatTheNewVersionDoesNotHaveStaysInTheFolder()
     {
         string back = InstallerScript.Routine(Iss, "procedure", "TakeBackPreviousVersion");
 
-        Assert.Contains("RenameFile(Source + '\\' + Found.Name, Target + '\\' + Found.Name)", InstallerScript.Routine(Iss, "procedure", "MoveAcross"), StringComparison.Ordinal);
-        Assert.Matches(@"DelTree\(Old \+ '\\is-\*\.tmp', False, True, False\);\s+MoveAcross\(Old, ExpandConstant\('\{app\}'\)\);\s+DeleteUnwanted;", InstallerScript.Routine(Iss, "procedure", "DropPreviousVersion"));
+        // Windows moves no folder onto one that is there, so a folder that both versions have is gone through.
+        Assert.Matches(
+            @"and not \(BothHaveIt and IsProgram\(Found\.Name\)\) then\s+if RenameFile\(Source \+ '\\' \+ Found\.Name, Target \+ '\\' \+ Found\.Name\) then\s+Log\([^;]*\)\s+else if \(Found\.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0\) and DirExists\(Target \+ '\\' \+ Found\.Name\) and \(Found\.Name <> 'Application Files'\) then\s+MoveAcross\(Source \+ '\\' \+ Found\.Name, Target \+ '\\' \+ Found\.Name, True\);",
+            InstallerScript.Routine(Iss, "procedure", "MoveAcross"));
+        Assert.Matches(@"DelTree\(Old \+ '\\is-\*\.tmp', False, True, False\);\s+MoveAcross\(Old, ExpandConstant\('\{app\}'\), False\);\s+DeleteUnwanted;", InstallerScript.Routine(Iss, "procedure", "DropPreviousVersion"));
         // The uninstaller is there from the first moment. Inno Setup replaces one that is there only at its very end.
         Assert.Contains("CreateDir(App) and FindFirst(PreviousFolder + '\\unins0*', Found) then", NewAppFolder, StringComparison.Ordinal);
-        Assert.Matches(@"if not DirExists\(PreviousFolder\) then\s+exit;\s+if not IsWhole\(App\) then\s+MoveAcross\(App, UnwantedPlace\);\s+MoveAcross\(PreviousFolder, App\);", back);
+        Assert.Matches(@"if not DirExists\(PreviousFolder\) then\s+exit;\s+if not IsWhole\(App\) then\s+MoveAcross\(App, UnwantedPlace, False\);\s+MoveAcross\(PreviousFolder, App, False\);", back);
     }
 }

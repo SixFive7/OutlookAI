@@ -101,6 +101,19 @@ public sealed class InstallerServerRuntimeTests
     }
 
     /// <summary>
+    /// A version without a text, as a removal of Office's runtime for add-ins that went wrong leaves it, is no runtime. Setup would
+    /// install none and say nothing, and the pane would stay away.
+    /// </summary>
+    [Fact]
+    public void AVersionWithoutATextIsNoRuntimeForAddIns()
+    {
+        string there = InstallerScript.Routine(InstallerScript.Text(), "function", "IsVstoInstalled");
+
+        Assert.Equal(2, Regex.Matches(there, @"\(RegQueryStringValue\(HKLM, '[^']+\\v4R?', 'Version', version\) and \(version <> ''\)\)").Count);
+        Assert.Equal(2, Regex.Matches(there, "RegQueryStringValue").Count);
+    }
+
+    /// <summary>
     /// Windows looks for a bare name beside the program that asks and in the current folder first, and an installer stands in Downloads.
     /// </summary>
     [Fact]

@@ -91,7 +91,8 @@ public sealed class InstallerClientRegistrationTests
 
     /// <summary>
     /// After an uninstall there is no OutlookAI Settings to say that an app kept its entry, which names a program that is gone.
-    /// So the uninstaller says it. The words are the ones the helper writes.
+    /// So the uninstaller says it. An app can also keep only the approval of OutlookAI's tools, which is another sentence. The words are
+    /// the ones the helper writes.
     /// </summary>
     [Fact]
     public void AnUninstallThatLeavesAnEntryBehindSaysInWhichApp()
@@ -105,11 +106,30 @@ public sealed class InstallerClientRegistrationTests
         Assert.Contains("Result := (ResultCode = " + (int)McpClientsStep.ExitCode.Done + ") or (ResultCode = " + (int)McpClientsStep.ExitCode.SettingsNotSet + ");", run, StringComparison.Ordinal);
         foreach (McpClientOutcome outcome in Enum.GetValues<McpClientOutcome>())
         {
-            bool keeps = McpClientsStep.ToExitCode(outcome) is not (McpClientsStep.ExitCode.Done or McpClientsStep.ExitCode.SettingsNotSet);
-            Assert.Equal(keeps, note.Contains("(Pos('" + McpClientPassReport.Word(outcome) + ": ', Word) = 1)", StringComparison.Ordinal));
+            string? list = McpClientsStep.ToExitCode(outcome) switch
+            {
+                McpClientsStep.ExitCode.Done => null,
+                McpClientsStep.ExitCode.SettingsNotSet => "AppsThatKeepTheApproval",
+                _ => "AppsThatKeepTheEntry",
+            };
+            Match listed = Regex.Match(note, @"\(Pos\('" + McpClientPassReport.Word(outcome) + @": ', Word\) = 1\)[^;]*?then\s+AddApp\((?<list>\w+), Copy\(S, 1, P - 1\)\)");
+            Assert.Equal(list, listed.Success ? listed.Groups["list"].Value : null);
         }
 
+        Assert.Matches(@"(?s)if \(AppsThatKeepTheApproval <> ''\) and \(not UninstallSilent\) then\s+MsgBox\(.*AppsThatKeepTheApproval", unregister);
         Assert.Contains("UninstallProgressForm.StatusLabel.Caption := '", unregister, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Without the helper nothing takes the entries out, and each goes on naming a program that is gone. Only an OutlookAI without a mail
+    /// server has none to take out, and no helper either.
+    /// </summary>
+    [Fact]
+    public void AMissingHelperIsAFailure_WhereThereIsAMailServer()
+    {
+        Assert.Matches(
+            @"(?s)if not FileExists\(Helper\) then\s+begin.*Result := not FileExists\(ExpandConstant\('\{app\}\\McpServer\\OutlookAI\.McpServer\.exe'\)\);.*\bexit;\s+end;",
+            InstallerScript.Routine(InstallerScript.Text(), "function", "RunClientsPass"));
     }
 
     /// <summary>Read before setup writes anything: InstallDir is there exactly when an OutlookAI is, because the uninstaller deletes it.</summary>

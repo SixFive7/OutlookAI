@@ -47,8 +47,8 @@ PrivilegesRequired=lowest
 ; hidden launcher, which then starts no setup; and the mail server, which then starts no Outlook.
 ; Tools/Checks/check-pinned-constants.ps1 holds the name there to the one here.
 SetupMutex=OutlookAISetup
-; Setup stops OutlookAI's own servers itself, and nothing else has its files open. Inno Setup would ask first, on a page that
-; names OutlookAI.McpServer and OutlookAI.ComHost.
+; Setup stops OutlookAI's own servers itself, and says so when another program is in the way (NewAppFolder). Inno Setup would ask
+; first, on a page that names OutlookAI.McpServer and OutlookAI.ComHost.
 CloseApplications=no
 CreateAppDir=yes
 ; Every Log line below, and what Inno Setup itself says, into a file in %TEMP%: "Setup Log <date> #<n>.txt" and
@@ -60,7 +60,7 @@ UninstallLogging=yes
 [Messages]
 ; The one page an install by hand shows, before anything is written. DisableReadyPage does not hide it there, because
 ; every other page is off and Inno Setup shows one.
-ReadyLabel2b=OutlookAI registers its mail server in the AI apps on this PC and lets them use its tools, sending mail included, without asking each time. You change both in OutlookAI Settings, under AI apps.%n%nWhen Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%nClick Install to continue with the installation.
+ReadyLabel2b=OutlookAI registers its mail server in the AI apps on this PC and lets them use its tools, sending mail included, without asking each time. You change both in OutlookAI Settings, under AI apps, and what you chose there stays.%n%nWhen Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%nClick Install to continue with the installation.
 ; What the uninstaller says at its end.
 UninstalledAll=%1 was successfully removed from your computer.%n%nAn Outlook that is open keeps it until you close that Outlook.
 ; The same when something was in use, which ClearUpAfterUninstall leaves to Windows.
@@ -173,14 +173,15 @@ Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore TrustedPublisher Ou
 
 // Setup is a 32-bit process, so Windows turns these HKLM reads to SOFTWARE\Wow6432Node, which is where the VSTO runtime registers
 // on 64-bit Windows and where Microsoft says to look. The 64-bit view has no such key, also on a PC where 64-bit Outlook runs on
-// that runtime, so a look there as well could find nothing that is not found here.
+// that runtime, so a look there as well could find nothing that is not found here. A version without a text is what a removal that
+// went wrong leaves, and no runtime.
 function IsVstoInstalled: Boolean;
 var
   version: string;
 begin
   Result :=
-    RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4R', 'Version', version) or
-    RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4', 'Version', version);
+    (RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4R', 'Version', version) and (version <> '')) or
+    (RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4', 'Version', version) and (version <> ''));
 end;
 
 function IsNetFramework48Installed: Boolean;
@@ -224,13 +225,6 @@ begin
   Log('RegisterAI is still running.');
 end;
 
-// Before setup changes anything.
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-begin
-  WaitForRegisterAi;
-  Result := '';
-end;
-
 // A text between the quotes of a PowerShell command. A user folder's name can hold an apostrophe, which PowerShell reads as
 // the end of the text; two of them are one. It takes the four typographic ones, U+2018 to U+201B, for the same character.
 function ForPowerShell(Text: String): String;
@@ -245,8 +239,9 @@ end;
 
 // Every AI chat has a mail server of its own, which runs from {app}\McpServer, and each server can have a COM host beside it. While
 // one of them runs, {app} cannot be renamed, so all of them are stopped. They are found by their path under {app}, never by name
-// alone: a developer's build elsewhere is left alone. No state is lost with a server, for it keeps none. README.md says how
-// an open chat gets its mail tools back. Where this fails, NewAppFolder finds the files in use and changes nothing.
+// alone: a developer's build elsewhere is left alone. An open chat loses what its server had in memory: the ids of what it found,
+// and which drafts are its own to throw away. README.md says how it gets its mail tools back. Where this fails, NewAppFolder finds
+// the files in use and changes nothing.
 //
 // The third name is the helper that sets up the server's .NET runtime. The add-in starts it too when setup could not, and it can
 // still be downloading after Outlook has closed. Stopped half-way it leaves a work folder, which setup's own run of it removes
@@ -257,9 +252,7 @@ var
   CmdLine: string;
   AppDir: string;
 begin
-  AppDir := ExpandConstant('{app}');
-  if AppDir = '' then
-    exit;
+  AppDir := AddBackslash(ExpandConstant('{app}'));
 
   // The COM host goes first: stopped after its server, it would run on for a moment without one and hold its file.
   //
@@ -590,6 +583,25 @@ end;
 var
   WasInstalled: Boolean;
   AppsThatKeepTheEntry: String;
+  AppsThatKeepTheApproval: String;
+
+// The updater of v3.1.0.325 waits for Outlook to close, and then only looks whether OutlookAI is there. A person can have installed a
+// later version by hand meanwhile.
+function ALaterVersionIsThere: Boolean;
+var
+  Installed: String;
+  There, This: Int64;
+begin
+  Result := RegQueryStringValue(HKCU, ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1'), 'DisplayVersion', Installed) and
+    StrToVersion(Installed, There) and StrToVersion('{#MyAppVersion}', This) and (ComparePackedVersion(There, This) > 0);
+end;
+
+// The updater starts setup silently, and so can a script of somebody who knows what it installs. Only the script passes
+// /SUPPRESSMSGBOXES.
+function IsTheUpdaters: Boolean;
+begin
+  Result := WizardSilent and (Pos('/SUPPRESSMSGBOXES', Uppercase(GetCmdTail)) = 0);
+end;
 
 function InitializeSetup: Boolean;
 begin
@@ -606,12 +618,27 @@ begin
       Result := MsgBox('OutlookAI is being installed, updated or uninstalled already.' + #13#10 + #13#10 +
         'Please wait until that has finished, or close its window, then click Retry.', mbInformation, MB_RETRYCANCEL) = IDRETRY;
 
+  // By hand a person can go back to an earlier version, and so can a script.
+  if Result and IsTheUpdaters and ALaterVersionIsThere then
+  begin
+    Log('A later version of OutlookAI is installed, so this setup does not start.');
+    Result := False;
+  end;
+
   // Read before anything is written: setup's own InstallDir value is there exactly when OutlookAI is,
   // because the uninstaller deletes it.
   WasInstalled := RegValueExists(HKCU, 'Software\OutlookAI', 'InstallDir');
 end;
 
-// One line of the helper's, "<app>: <word>: <what happened>", into the log. The app goes on the list when it keeps its entry.
+procedure AddApp(var Apps: String; const App: String);
+begin
+  if Apps <> '' then
+    Apps := Apps + ', ';
+  Apps := Apps + App;
+end;
+
+// One line of the helper's, "<app>: <word>: <what happened>", into the log. The app goes on a list when it keeps its entry, or only
+// the approval of OutlookAI's tools.
 procedure NoteClientLine(const S: String; const Error, FirstLine: Boolean);
 var
   P: Integer;
@@ -621,11 +648,9 @@ begin
   P := Pos(': ', S);
   Word := Copy(S, P + 2, Length(S));
   if (P > 0) and ((Pos('failed: ', Word) = 1) or (Pos('refused: ', Word) = 1) or (Pos('not_attempted: ', Word) = 1)) then
-  begin
-    if AppsThatKeepTheEntry <> '' then
-      AppsThatKeepTheEntry := AppsThatKeepTheEntry + ', ';
-    AppsThatKeepTheEntry := AppsThatKeepTheEntry + Copy(S, 1, P - 1);
-  end;
+    AddApp(AppsThatKeepTheEntry, Copy(S, 1, P - 1))
+  else if (P > 0) and (Pos('settings_not_set: ', Word) = 1) then
+    AddApp(AppsThatKeepTheApproval, Copy(S, 1, P - 1));
 end;
 
 // Runs the helper with its lines in the log, says there what its exit code means, and returns whether every entry is as asked.
@@ -634,11 +659,15 @@ var
   Helper: string;
   ResultCode: Integer;
 begin
-  Result := True;
   Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
   if not FileExists(Helper) then
   begin
-    Log('No ' + Helper + ': this OutlookAI has no mail server, so there is nothing to ' + What + ' in the AI apps.');
+    // The testbed's installer can be built without the mail server, and then without the helper.
+    Result := not FileExists(ExpandConstant('{app}\McpServer\OutlookAI.McpServer.exe'));
+    if Result then
+      Log('No ' + Helper + ': this OutlookAI has no mail server, so there is nothing to ' + What + ' in the AI apps.')
+    else
+      Log('AI apps, ' + What + ': failed - ' + Helper + ' is missing.');
     exit;
   end;
 
@@ -668,8 +697,9 @@ begin
   WizardForm.ProgressGauge.Style := npbstNormal;
 end;
 
-// An entry that stays names a program that is gone, and the app goes on trying to start it. InstallDir goes first: an
-// Outlook start's pass that waits for this one then finds no OutlookAI to register, where it would have put the entry back.
+// An entry that stays names a program that is gone, and the app goes on trying to start it. An approval that stays counts again for
+// the next mail server of that name. InstallDir goes first: an Outlook start's pass that waits for this one then finds no OutlookAI to
+// register, where it would have put the entry back.
 procedure UnregisterFromClients;
 begin
   UninstallProgressForm.StatusLabel.Caption := 'Taking OutlookAI''s mail server out of the AI apps on this PC...';
@@ -681,6 +711,9 @@ begin
     MsgBox('OutlookAI could not take its mail server out of ' + AppsThatKeepTheEntry + '.' + #13#10 + #13#10 +
       'The entry there is called outlookai, and the program it names is being removed. Please remove the entry yourself.', mbInformation, MB_OK);
   end;
+  if (AppsThatKeepTheApproval <> '') and (not UninstallSilent) then
+    MsgBox('OutlookAI took its mail server out of ' + AppsThatKeepTheApproval + ', but not the permission to use its tools without asking.' + #13#10 + #13#10 +
+      'It stands there under the name outlookai and does nothing while OutlookAI is not installed. Please remove it yourself.', mbInformation, MB_OK);
   WaitForRegisterAi;
 end;
 
@@ -754,6 +787,18 @@ begin
   end;
 
   RenameSettingsKey(KeptSettingsKey, SettingsName);
+end;
+
+// Before setup changes anything. With settings still set aside it would go on as on a PC where nobody ever chose anything, and put
+// OutlookAI back into the AI apps that a person switched off. A text given back here stops setup, which shows it.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  WaitForRegisterAi;
+  PutSettingsBack;
+  Result := '';
+  if RegKeyExists(HKCU, KeptSettingsKey) then
+    Result := 'An uninstall that did not finish had set your OutlookAI settings aside, and setup could not put them back. So it stopped before it installed anything.' + #13#10 + #13#10 +
+      'Please restart Windows and run the installer again. Your settings are in the registry, under HKEY_CURRENT_USER\' + KeptSettingsKey + '.';
 end;
 
 // Without the rename the list would delete the settings, so the uninstall stops there unless the person
@@ -902,7 +947,7 @@ begin
   if not WizardSilent then
     Result := MsgBox(Text + 'Cancel ends this update, and OutlookAI stays as it was.', mbInformation, MB_RETRYCANCEL) = IDRETRY
   else
-    Result := (Pos('/SUPPRESSMSGBOXES', Uppercase(GetCmdTail)) = 0) and
+    Result := IsTheUpdaters and
       (MessageBoxTimeout(WizardForm.Handle, Text + 'Cancel ends this update, and OutlookAI stays as it was. Without an answer it ends by itself after five minutes.',
         WizardForm.Caption, {#MB_ICONINFORMATION} or MB_RETRYCANCEL or {#MB_SETFOREGROUND}, 0, 5 * 60 * 1000) = IDRETRY);
 end;
@@ -928,8 +973,15 @@ begin
   Log(Source + ' cannot be renamed: a program runs from it, has a file in it open, or works in a folder in it.');
 end;
 
-// What Target has no namesake of goes there. The uninstaller's own files stay where they are: it may be running.
-procedure MoveAcross(const Source, Target: String);
+function IsProgram(const FileName: String): Boolean;
+begin
+  Result := (CompareText(ExtractFileExt(FileName), '.dll') = 0) or (CompareText(ExtractFileExt(FileName), '.exe') = 0);
+end;
+
+// What Target has no namesake of goes there, also out of a folder that both have: it can be the person's own. Out of such a folder the
+// programs of an earlier version do not go along, nor anything of Application Files, which has a folder for every version. The
+// uninstaller's own files stay where they are: it may be running.
+procedure MoveAcross(const Source, Target: String; const BothHaveIt: Boolean);
 var
   Found: TFindRec;
 begin
@@ -937,8 +989,11 @@ begin
   if FindFirst(Source + '\*', Found) then
   try
     repeat
-      if (Found.Name <> '.') and (Found.Name <> '..') and (Pos('unins0', Found.Name) <> 1) and RenameFile(Source + '\' + Found.Name, Target + '\' + Found.Name) then
-        Log('Moved from ' + Source + ' to ' + Target + ': ' + Found.Name);
+      if (Found.Name <> '.') and (Found.Name <> '..') and (Pos('unins0', Found.Name) <> 1) and not (BothHaveIt and IsProgram(Found.Name)) then
+        if RenameFile(Source + '\' + Found.Name, Target + '\' + Found.Name) then
+          Log('Moved from ' + Source + ' to ' + Target + ': ' + Found.Name)
+        else if (Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and DirExists(Target + '\' + Found.Name) and (Found.Name <> 'Application Files') then
+          MoveAcross(Source + '\' + Found.Name, Target + '\' + Found.Name, True);
     until not FindNext(Found);
   finally
     FindClose(Found);
@@ -958,7 +1013,7 @@ begin
     Result := MoveFolder(App, PreviousFolder)
   else if IsWhole(App) then
   begin
-    MoveAcross(PreviousFolder, App);
+    MoveAcross(PreviousFolder, App, False);
     Result := MoveFolder(PreviousFolder, UnwantedPlace) and MoveFolder(App, PreviousFolder);
   end
   else
@@ -970,13 +1025,16 @@ end;
 
 // With the add-in on, an Outlook that is opened before the new files are there shows Office's error window, and switches the
 // add-in off for good when that is closed. So it is off until they are, and such an Outlook starts without it. One that was
-// about to load it has three seconds to copy its files. On a test machine an Outlook took 1.3 s from there until OutlookAI had
-// started, and 7.6 s at the first start of a new version, which only a second setup right behind the first could meet.
+// about to load it has three seconds to copy its files: enough on the test machines, but for the first start of a new version, which
+// only a second setup right behind the first could meet.
+//
+// The servers are stopped here, and not before setup knows that there is room: with too little, everything goes on as it was.
 function SetAside(const App: String): Boolean;
 var
   Before: Cardinal;
   WasOn: Boolean;
 begin
+  StopRunningMcpServers;
   WasOn := RegQueryDWordValue(HKCU, AddInKey, 'LoadBehavior', Before) and (Before = AddInIsOn);
   if WasOn then
   begin
@@ -1055,7 +1113,7 @@ begin
     exit;
   // What a first install that was ended by force was writing at that moment.
   DelTree(Old + '\is-*.tmp', False, True, False);
-  MoveAcross(Old, ExpandConstant('{app}'));
+  MoveAcross(Old, ExpandConstant('{app}'), False);
   DeleteUnwanted;
 end;
 
@@ -1064,11 +1122,6 @@ end;
 function AddInGoesOn: Boolean;
 begin
   Result := (LoadBehaviorBefore = AddInIsOn) or not WizardSilent;
-end;
-
-function IsProgram(const FileName: String): Boolean;
-begin
-  Result := (CompareText(ExtractFileExt(FileName), '.dll') = 0) or (CompareText(ExtractFileExt(FileName), '.exe') = 0);
 end;
 
 // Windows does not delete a file that a program has loaded or runs from, and it does let the file be moved. So what is still
@@ -1133,13 +1186,6 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssInstall then
-  begin
-    // First of all: what an uninstall that was broken off had set aside.
-    PutSettingsBack;
-    StopRunningMcpServers;
-  end;
-
   if CurStep = ssPostInstall then
   begin
     // Every file is there, and the registration in Outlook.
@@ -1148,13 +1194,12 @@ begin
     // Not in a silent update: nobody is there to read a message, or to allow the VSTO runtime's setup its administrator rights.
     if not WizardSilent then
     begin
-      // Every Windows that OutlookAI supports, Windows 10 1903 and later and every Windows 11, comes with .NET Framework 4.8.
-      // Without it the add-in does not load and nothing says why, so setup says it. Installing it is Windows Update's work.
+      // Of the Windows versions that OutlookAI supports, Server 2019 and an older Windows 10 come without .NET Framework 4.8. Without
+      // it the add-in does not load and nothing says why, so setup says it. Installing it is Windows Update's work.
       if not IsNetFramework48Installed then
         MsgBox('OutlookAI needs .NET Framework 4.8, which is not installed on this computer.' + #13#10 + #13#10 +
-          'It is part of Windows 10 version 1903 and later, and of every Windows 11, so this ' +
-          'normally means Windows is older than OutlookAI supports.' + #13#10 + #13#10 +
-          'Install .NET Framework 4.8 from Windows Update or from' + #13#10 +
+          'Windows 11, Windows 10 since version 1903 and Windows Server 2022 and later come with it. On an older one, ' +
+          'install it from Windows Update or from' + #13#10 +
           'https://dotnet.microsoft.com/download/dotnet-framework/net48,' + #13#10 +
           'then run the OutlookAI installer again.', mbError, MB_OK);
 
@@ -1222,8 +1267,8 @@ begin
   if not DirExists(PreviousFolder) then
     exit;
   if not IsWhole(App) then
-    MoveAcross(App, UnwantedPlace);
-  MoveAcross(PreviousFolder, App);
+    MoveAcross(App, UnwantedPlace, False);
+  MoveAcross(PreviousFolder, App, False);
 end;
 
 // What was in use when its turn came: by a mail server that Windows does not let this uninstaller stop, because the app that

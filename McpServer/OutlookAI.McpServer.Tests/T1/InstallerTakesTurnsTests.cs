@@ -39,6 +39,26 @@ public sealed class InstallerTakesTurnsTests
     }
 
     /// <summary>
+    /// v3.1.0.325's updater waits for Outlook to close and then only looks whether OutlookAI is there, so its setup can come after a
+    /// later one that a person ran by hand. By hand anybody can go back, and a script that says so with /SUPPRESSMSGBOXES.
+    /// </summary>
+    [Fact]
+    public void AnUpdateByItselfNeverReplacesALaterVersion()
+    {
+        string iss = InstallerScript.Text();
+        string later = InstallerScript.Routine(iss, "function", "ALaterVersionIsThere");
+
+        Assert.Matches(@"(?s)MB_RETRYCANCEL\) = IDRETRY;.*if Result and IsTheUpdaters and ALaterVersionIsThere then\s+begin\s+Log\([^)]*\);\s+Result := False;\s+end;", InstallerScript.Routine(iss, "function", "InitializeSetup"));
+        Assert.Contains("Result := WizardSilent and (Pos('/SUPPRESSMSGBOXES', Uppercase(GetCmdTail)) = 0);", InstallerScript.Routine(iss, "function", "IsTheUpdaters"), StringComparison.Ordinal);
+        Assert.DoesNotContain("SUPPRESSMSGBOXES", SourceText.Lines(SourceText.OfType("McpServer/OutlookAI.Core.AddIn/UpdateInstaller")).Single(l => l.Contains("string Arguments =", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Match key = Regex.Match(later, @"RegQueryStringValue\(HKCU, ExpandConstant\('(?<before>[^']*)\{#SetupSetting\(""AppId""\)\}(?<after>[^']*)'\), 'DisplayVersion', Installed\)");
+        // Inno Setup writes an opening brace as two.
+        string id = InstallerScript.Section(iss, "Setup").Single(l => l.StartsWith("AppId=", StringComparison.Ordinal))["AppId={".Length..];
+        Assert.Equal(UpdateInstaller.UninstallKey, key.Groups["before"].Value + id + key.Groups["after"].Value);
+        Assert.Contains("StrToVersion(Installed, There) and StrToVersion('{#MyAppVersion}', This) and (ComparePackedVersion(There, This) > 0);", later, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// With an AI chat open, Inno Setup would stop an install by hand at a page that names OutlookAI.McpServer and
     /// OutlookAI.ComHost and asks whether to close them. Setup ends those two by itself, and no other program has its files open.
     /// </summary>
@@ -129,7 +149,10 @@ public sealed class InstallerTakesTurnsTests
         Assert.Matches(
             @"StringChangeEx\(Text, #39, #39#39, True\);\s+for Quote := \$2018 to \$201B do\s+StringChangeEx\(Text, Chr\(Quote\), Chr\(Quote\) \+ Chr\(Quote\), True\);\s+Result := #39 \+ Text \+ #39;",
             InstallerScript.Routine(iss, "function", "ForPowerShell"));
-        Assert.Contains(".StartsWith(' + ForPowerShell(AppDir) + ', '", InstallerScript.Routine(iss, "procedure", "StopRunningMcpServers"), StringComparison.Ordinal);
+        string stop = InstallerScript.Routine(iss, "procedure", "StopRunningMcpServers");
+        Assert.Contains(".StartsWith(' + ForPowerShell(AppDir) + ', '", stop, StringComparison.Ordinal);
+        // Up to the end of the folder's name: a server in a folder beside it, such as Setup-dev, runs on.
+        Assert.Contains("AppDir := AddBackslash(ExpandConstant('{app}'));", stop, StringComparison.Ordinal);
         // The only PowerShell command that setup makes.
         Assert.Single(Regex.Matches(iss, @"Exec\(ExpandConstant\('\{sys\}\\WindowsPowerShell\\v1\.0\\powershell\.exe'\)"));
     }
@@ -175,7 +198,7 @@ public sealed class InstallerTakesTurnsTests
     {
         Assert.Contains(InstallerScript.Section(InstallerScript.Text(), "Messages"), label => label.StartsWith(
             "ReadyLabel2b=OutlookAI registers its mail server in the AI apps on this PC and lets them use its tools, sending mail included, without asking each time. "
-            + "You change both in OutlookAI Settings, under AI apps.%n%n"
+            + "You change both in OutlookAI Settings, under AI apps, and what you chose there stays.%n%n"
             + "When Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%n",
             StringComparison.Ordinal));
     }
