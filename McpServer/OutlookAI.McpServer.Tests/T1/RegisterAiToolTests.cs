@@ -205,7 +205,7 @@ public sealed class RegisterAiStandIn : IDisposable
     /// <summary>The folder it is in.</summary>
     public string Folder { get; }
 
-    /// <summary>The stand-in, <c>&lt;temp&gt;\q246-registerai-standin-&lt;id&gt;\RegisterAI.exe</c>.</summary>
+    /// <summary>The stand-in, under the name that <see cref="RegisterAiTool"/> starts.</summary>
     public string Executable { get; }
 
     public void Dispose()
