@@ -8,12 +8,10 @@ namespace OutlookAI.Core.AddIn
     /// The quoted mail in a compose document Outlook marked none in.
     /// <para>
     /// In an HTML reply or forward Outlook puts the hidden bookmark <c>_MailOriginal</c> over the quoted mail, and
-    /// <see cref="ComposeDocument"/> keeps everything from there on. A reply to a PLAIN-TEXT mail has no such bookmark, and
-    /// plain text could not store one, so the whole document counted as the draft: the new text took the place of the
-    /// quoted mail wherever no signature stood between the two. This finds where the quote begins and
-    /// puts the bookmark there, in the open document; every member of <see cref="ComposeDocument"/> then treats that draft
-    /// as it treats an HTML one. Plain text stores none of it. In a saved draft only for plain text and rich text: in an HTML
-    /// one Outlook marks the quote itself, and a mark of ours would be stored with the mail.
+    /// <see cref="ComposeDocument"/> keeps everything from there on. A reply to a plain-text mail has no such bookmark, and
+    /// then the whole document would count as the draft, which a new text replaces. This finds where the quote begins and puts
+    /// the bookmark there, in the open document. Plain text stores none of it. In a saved draft only for plain text and rich
+    /// text: in an HTML one Outlook marks the quote itself, and a mark of ours would be stored with the mail.
     /// </para>
     /// <para>
     /// The quoted mail may have been written in Outlook too, and Outlook sends both of its hidden marks along with an HTML
@@ -107,7 +105,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// The end of the signature Outlook put in above the quote and marked, else 0. A signature's mark with text above it
         /// came along with the quoted mail and is its sender's: that mark goes and its text stays, so that nothing written
-        /// above "the signature" takes the place of what the sender wrote above his.
+        /// above "the signature" takes the place of what the sender wrote above it.
         /// </summary>
         private static int BelowOutlooksSignature(object document, object bookmarks)
         {
@@ -223,8 +221,6 @@ namespace OutlookAI.Core.AddIn
             {
                 bookmarks = doc.Bookmarks;
                 dynamic bm = (dynamic)bookmarks!;
-
-                // Outlook's marks are hidden bookmarks, invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
                 int marked = (bool)bm.Exists(ComposeDocument.OriginalBookmark)
                     ? ComposeDocument.BookmarkSpan(bookmarks!, ComposeDocument.OriginalBookmark).Start

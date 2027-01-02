@@ -8,10 +8,9 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The signature in a saved draft that has no marker for it, as plain text cannot store one (question 223,
-    /// 2026-12-28): it is told by its words, which are those of a signature in the person's signature folder, standing right
-    /// above the quoted mail or at the end. Without it such a draft's signature counted as the draft's own text, so a new
-    /// text took its place and a new signature came in beside it.
+    /// The signature in a saved draft that has no marker for it, as plain text cannot store one. It is told by its words, which
+    /// are those of a signature in the person's signature folder, standing right above the quoted mail or at the end. Otherwise
+    /// it would count as the draft's own text: a new text would take its place, and a new signature would come in beside it.
     /// </summary>
     internal static class UnmarkedSignature
     {
@@ -49,7 +48,7 @@ namespace OutlookAI.Core.AddIn
         /// Where a signature stands in <paramref name="text"/> right above <paramref name="end"/>: from the start of its
         /// first line to the end of its last one, line end not included. Null when there is none of
         /// <paramref name="signatures"/>. Of two that fit, the longer one. A single word, somebody's first name, is as likely
-        /// what the person typed to end his mail as his signature, and stays part of the text. Pure.
+        /// what the person typed to end their mail as their signature, and stays part of the text.
         /// </summary>
         internal static (int Start, int End)? Find(string? text, int end, IReadOnlyCollection<string> signatures)
         {
@@ -94,8 +93,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Puts Outlook's signature bookmark over the signature of an open document that has none, above its quoted mail
-        /// (<see cref="UnmarkedQuote"/> first) or at its end. Every member of <see cref="ComposeDocument"/> then treats it as
-        /// an HTML draft's.
+        /// (<see cref="UnmarkedQuote"/> first) or at its end.
         /// </summary>
         internal static bool Mark(object document, Func<IReadOnlyCollection<string>> readSignatures)
         {

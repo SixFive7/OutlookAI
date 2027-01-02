@@ -31,7 +31,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The characters from the first marker on.</summary>
         internal string After { get; }
 
-        /// <summary>True when the body has a marker.</summary>
         internal bool Marked { get; }
 
         /// <summary>
@@ -52,7 +51,6 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         internal bool Blockquote { get; }
 
-        /// <summary>Every character.</summary>
         internal string All => Before + After;
 
         /// <summary>

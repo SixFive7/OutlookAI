@@ -12,9 +12,8 @@ namespace OutlookAI.Core.AddIn
     public enum DraftTextLayout
     {
         /// <summary>
-        /// Every line break a soft line break (vertical tab) inside one paragraph, and an empty
-        /// paragraph between the body and a signature or quote below it: what the MCP server's draft
-        /// tools write, matching the &lt;br&gt; of their HTML fallback.
+        /// Every line break is a soft one (a vertical tab) inside one paragraph, with an empty paragraph between the body and a
+        /// signature or quote below it: what the MCP server's draft tools write, as the &lt;br&gt; of their HTML fallback.
         /// </summary>
         LineBreaks,
 
@@ -26,17 +25,14 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The regions of an Outlook compose document and the writes into them, on an already-acquired
-    /// Word document: the draft the user or the agent writes, the signature region Outlook marks with
-    /// the hidden bookmark <c>_MailAutoSig</c>, and the quoted original it marks with
-    /// <c>_MailOriginal</c>. The one copy the add-in's task pane and the MCP server both use (the
-    /// code-sharing refactor's stage S4, survey groups A02 to A04); until then the server kept a port
-    /// of the pane's technique to late-bound COM, which had since gained fixes the pane lacked.
+    /// The regions of an Outlook compose document and the writes into them: the draft itself, the signature, which Outlook
+    /// marks with the hidden bookmark <c>_MailAutoSig</c>, and the quoted mail, marked with <c>_MailOriginal</c>. The
+    /// add-in's task pane and the MCP server both use it.
     /// <para>
-    /// Every member takes the document as an object and works late-bound, and nothing here finds a
-    /// document, an inspector or Outlook itself: the caller hands over a document it holds, on the
-    /// thread that holds it. The HTML write puts a temporary .htm file under the user's
-    /// <c>%LOCALAPPDATA%\OutlookAI\tmp</c> for Word's converter and deletes it at once.
+    /// The caller hands over a Word document it holds, on the thread that holds it; nothing here looks for a document, a
+    /// window or Outlook itself. <c>Exists()</c> sees a hidden bookmark only while <c>ShowHidden</c> is on, so that goes on
+    /// before any is asked for. And Word takes what is put at a bookmark's start into the bookmark: that is why the marks are
+    /// taken off or put right around a write.
     /// </para>
     /// </summary>
     public static class ComposeDocument
@@ -67,8 +63,6 @@ namespace OutlookAI.Core.AddIn
             {
                 bookmarks = doc.Bookmarks;
                 dynamic bm = (dynamic)bookmarks!;
-
-                // Both markers are HIDDEN bookmarks - invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
                 if (HasItsOwnSignature(bookmarks!))
                 {
@@ -91,8 +85,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Whether the draft has a signature of its own. A signature's mark that starts below the start of the quoted mail came
         /// along with that mail and is its sender's, who wrote in Outlook too: it never ends the draft region, and is never
-        /// replaced, removed or read as the draft's. One that starts exactly where the quoted mail does is the draft's: OutlookAI
-        /// put it there until version 3.1.0.325, and a sender's never stands there, because his From lines come first.
+        /// replaced, removed or read as the draft's. One that starts exactly where the quoted mail does is the draft's, as an
+        /// older OutlookAI put it there: a sender's never stands there, because the From lines come first.
         /// Asked with the bookmarks' <c>ShowHidden</c> on.
         /// </summary>
         internal static bool HasItsOwnSignature(object bookmarks)
@@ -292,11 +286,9 @@ namespace OutlookAI.Core.AddIn
         // ------------------------------------------------------------------ the signature region
 
         /// <summary>
-        /// The bookmark dance itself: replace the <c>_MailAutoSig</c> region (or insert above
-        /// <c>_MailOriginal</c>, or at the end of the document when neither exists) with the
-        /// signature file's content, and recreate the <c>_MailAutoSig</c> bookmark over it, so that
-        /// Outlook and the draft/signature/thread split keep working on this draft. The draft region and
-        /// the quoted thread are never modified. A missing file inserts nothing.
+        /// Puts the signature file's content in the place of the draft's signature; when it has none, above the quoted mail, or at
+        /// the end of a mail that quotes nothing. The <c>_MailAutoSig</c> bookmark goes over it, so that Outlook and the methods
+        /// here know it as the signature. The draft region and the quoted mail are not changed. A missing file inserts nothing.
         /// </summary>
         public static (bool Applied, string? Error) ApplySignature(object document, string signatureFilePath)
         {
@@ -311,9 +303,6 @@ namespace OutlookAI.Core.AddIn
             {
                 bookmarks = doc.Bookmarks;
                 dynamic bm = (dynamic)bookmarks!;
-
-                // _MailAutoSig/_MailOriginal are HIDDEN bookmarks - invisible to
-                // Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
 
                 int insertAt;
@@ -324,11 +313,9 @@ namespace OutlookAI.Core.AddIn
                 }
                 else if ((bool)bm.Exists(OriginalBookmark))
                 {
-                    // No signature yet - a reply or forward made without an inspector never has one: it goes into
-                    // the empty paragraph directly above the quoted message's header block, NOT at _MailOriginal's
-                    // start, which sits inside that block's bordered first paragraph. There it took the block's top
-                    // border and, with the body written above it, put the agent's whole text under the separator line
-                    // (Q149, 12 of 12 measured replies and forwards; Q209 (a), decided 2026-11-18).
+                    // A reply or forward made without a window has no signature. It goes into the empty paragraph above the quoted
+                    // mail's header block: at the start of _MailOriginal it would take the block's top border, and everything
+                    // written above it would stand under that line.
                     int quoteStart = BookmarkSpan(bookmarks!, OriginalBookmark).Start;
                     belowTheQuotesStart = GetDocumentEnd(document) - quoteStart;
                     insertAt = PrepareSlotAboveQuote(document, quoteStart);
@@ -353,16 +340,13 @@ namespace OutlookAI.Core.AddIn
                 int endAfter = GetDocumentEnd(document);
                 int newEnd = insertAt + Math.Max(0, endAfter - endBefore);
 
-                // Recreate the marker over the inserted content so Outlook (and the
-                // draft/signature/quote split) keep working on this draft.
                 object? newRange = null;
                 object? newMark = null;
                 try
                 {
                     newRange = doc.Range(insertAt, newEnd);
 
-                    // Bookmarks.Add hands back the Bookmark it made: released here, while the
-                    // document is still open, never by the garbage collector after it closed.
+                    // Released here, while the document is still open.
                     newMark = bm.Add(SignatureBookmark, newRange);
                 }
                 finally
@@ -417,7 +401,7 @@ namespace OutlookAI.Core.AddIn
                         return error ?? "SignatureInsertFailed";
                     }
 
-                    // The rest of the draft is as the person left it, his own linked pictures too.
+                    // The rest of the draft is as the person left it, their own linked pictures too.
                     (int start, int end) = BookmarkSpan(bookmarks!, SignatureBookmark);
                     _ = EmbedLinkedPictures(document, start, end);
                     return null;
@@ -474,8 +458,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Removes the signature region - the <c>_MailAutoSig</c> bookmark and its content. Ok with
-        /// nothing removed when the draft has no such region.
+        /// Removes the draft's signature and its mark. Ok with nothing removed when it has none.
         /// </summary>
         public static (bool Ok, bool Removed, string? Error) RemoveSignature(object document)
         {
@@ -485,8 +468,6 @@ namespace OutlookAI.Core.AddIn
             {
                 bookmarks = doc.Bookmarks;
                 dynamic bm = (dynamic)bookmarks!;
-
-                // _MailAutoSig is a HIDDEN bookmark - invisible to Exists() unless ShowHidden is on.
                 bm.ShowHidden = true;
                 if (!HasItsOwnSignature(bookmarks!))
                 {
@@ -507,29 +488,14 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Turns every LINKED picture above the quoted mail into an EMBEDDED one, and
-        /// returns how many it converted. Never one in the quoted mail: that is another
-        /// person's, it keeps the address it came with, and what a mail links to on the web
-        /// is not fetched for it. Best-effort by design: a failure here must never
-        /// fail a composition, so every COM problem is swallowed and simply not counted.
+        /// Stores every linked picture above the quoted mail in the mail itself and returns how many it did. Best effort: a
+        /// picture that Word refuses stays linked, and no draft fails over it. Never one in the quoted mail: that is another
+        /// person's, and what it links to on the web is not fetched for it.
         /// <para>
-        /// ⚠ THE MECHANISM THIS EXISTS FOR (live-measured, D47). Word's
-        /// <c>Range.InsertFile</c> of a signature .htm does NOT embed the signature's
-        /// images: it inserts each one as a LINKED <c>InlineShape</c> pointing at the file
-        /// on disk, and Outlook stores that link verbatim, so the saved draft carries
-        /// <c>&lt;img src="file:///…\Signatures\&lt;name&gt;_files\logo.png"&gt;</c> and
-        /// ZERO attachments. The link only renders because the file happens to sit on this
-        /// machine. Re-rendering such a document - which is exactly what
-        /// <c>update_draft</c> does when the held inspector re-materializes the saved HTML
-        /// - makes Word re-serialize the unresolved linked picture as its VML placeholder
-        /// AutoShape (<c>&lt;v:rect … alt="logo"&gt;</c>), and the <c>&lt;img&gt;</c>
-        /// disappears. Embedding the picture at composition time removes the link, so
-        /// Outlook writes real image bytes as an inline <c>cid:</c> attachment that
-        /// survives any number of re-renders - and reaches the recipient, which a
-        /// <c>file:///</c> link never could.
+        /// Word's <c>Range.InsertFile</c> puts a signature's pictures in as links to the files on this PC. Outlook saves such a
+        /// link as it is, so the recipient would get no picture, and when the saved draft is opened and changed again Word writes
+        /// an empty frame in the picture's place. A picture that is stored goes along as an attachment.
         /// </para>
-        /// <c>SavePictureWithDocument</c> must be set BEFORE <c>BreakLink</c>: breaking a
-        /// link whose picture is not stored with the document leaves nothing behind.
         /// </summary>
         public static int EmbedLinkedPictures(object document)
         {
@@ -572,14 +538,14 @@ namespace OutlookAI.Core.AddIn
                     {
                         shape = collection[i];
 
-                        // An already-embedded picture has no LinkFormat: late-bound COM
-                        // answers either null or a binding failure, and both mean skip.
+                        // For a stored picture Word gives null or refuses: there is nothing to do.
                         link = ((dynamic)shape!).LinkFormat;
                         if (link == null)
                         {
                             continue;
                         }
 
+                        // First, or breaking the link leaves no picture behind.
                         ((dynamic)link!).SavePictureWithDocument = true;
                         ((dynamic)link!).BreakLink();
                         embedded++;
@@ -609,24 +575,11 @@ namespace OutlookAI.Core.AddIn
         // ------------------------------------------------------------------ the draft region
 
         /// <summary>
-        /// Writes a plain-text body into the DRAFT region, laid out as <paramref name="layout"/> says.
+        /// Writes a plain-text body into the draft region, laid out as <paramref name="layout"/> says. The region ends where the
+        /// signature begins, or, without one, where the quoted mail does; neither is changed.
         /// <para>
-        /// The draft region ends where the signature (<c>_MailAutoSig</c>) or, absent that, the quoted
-        /// original (<c>_MailOriginal</c>) begins. The boundary marker is DELETED before the write and
-        /// RECREATED over the (shifted, byte-identical) region afterwards. That dance is load-bearing,
-        /// not cosmetic: Word absorbs text inserted at a bookmark's start INTO that bookmark, so writing
-        /// straight to Range(0,0) while <c>_MailAutoSig</c> starts at 0 made the agent body part of the
-        /// signature region (the A1 defect - live-proven on an account without a default signature).
-        /// Recreating the marker keeps Outlook's signature handling and the draft/signature/thread split
-        /// working on the draft. The signature and quote regions themselves are never modified.
-        /// </para>
-        /// <para>
-        /// ⚠ WITH NO BOUNDARY MARKER the draft region has no upper bound, and callers need OPPOSITE
-        /// things (live-caught by the batch-C reply test): on a CREATE the document holds only empty
-        /// boilerplate, so writing at 0 is correct and safe; on an UPDATE - and in the task pane, which
-        /// rewrites what the user wrote - the document holds the PREVIOUS body, so writing at 0 would
-        /// PREPEND. <paramref name="replaceToEndWhenNoBoundary"/> makes the draft region run to the end
-        /// of the document then (minus Word's final paragraph mark, which cannot be deleted).
+        /// With neither of them, <paramref name="replaceToEndWhenNoBoundary"/> has the text take the place of the whole document,
+        /// but for Word's last paragraph mark, which cannot be deleted. Without it the text goes above what is there.
         /// </para>
         /// </summary>
         public static (bool Inserted, string? Error) WriteDraftText(
@@ -648,14 +601,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Writes an already-normalized HTML body into the DRAFT region: the region is CLEARED and the
-        /// markup is inserted with <c>Range.InsertFile</c> from a temporary .htm file - the same verb
-        /// <see cref="ApplySignature"/> uses, and the only rich-content mechanism proven in this
-        /// codebase. Word's own HTML converter does the rendering, so headings, lists and tables arrive
-        /// as real Word structures inside the message's WordSection1, and the boundary marker is
-        /// re-anchored by the SAME <c>Content.End</c> delta arithmetic - a collapsed insert range does
-        /// not span what was inserted, so the length must be measured, not read off the range.
-        /// Otherwise as <see cref="WriteDraftText"/>.
+        /// Writes an already-normalized HTML body into the draft region, which is cleared first. It goes in with
+        /// <c>Range.InsertFile</c> from a temporary .htm file, so that Word's own converter makes headings, lists and tables of it.
+        /// Otherwise as <see cref="WriteDraftText(object, string, DraftTextLayout, bool)"/>.
         /// </summary>
         public static (bool Inserted, string? Error) WriteDraftHtml(
             object document, string html, bool replaceToEndWhenNoBoundary)
@@ -745,9 +693,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// One write into the draft region - of <paramref name="text"/>, of <paramref name="html"/>, or of neither, when
-        /// something is only taken out - in three parts. First the draft is looked into, and a write that cannot go
-        /// ahead ends there, before anything is touched. Then the text goes in as one undo step
-        /// (<see cref="OneUndoStep"/>). And a write that fails, or that took out what should have stayed, is taken back.
+        /// something is only taken out. First the draft is looked into, and a write that cannot go ahead ends there, before
+        /// anything is touched. Then the text goes in as one undo step (<see cref="OneUndoStep"/>), which is taken back when it
+        /// fails or took out what should have stayed.
         /// </summary>
         private static (bool Inserted, string? Error) WriteDraftRegion(
             object document, string? text, string? html, DraftTextLayout layout, bool replaceToEndWhenNoBoundary,
@@ -807,8 +755,8 @@ namespace OutlookAI.Core.AddIn
             {
                 if (failing != null)
                 {
-                    // The marker went before the write, and the undo brings it back; where it did not, it goes over what it
-                    // marked, so that a failed write cannot silently strip the signature/quote anchor.
+                    // The marker went before the write, and the undo brings it back. Where it did not, it goes over what it
+                    // marked: a failed write must not leave the signature without its mark.
                     TryRestoreBookmark(document, bookmarks, failing, movedAlong: true);
                 }
 
@@ -837,9 +785,8 @@ namespace OutlookAI.Core.AddIn
             public int DocumentEnd;
 
             /// <summary>
-            /// A reply or forward with no signature (Q209 (a)): the text goes into the empty paragraphs above the quoted
-            /// message's header block. _MailOriginal itself is never touched: nothing is written at its start, so Word has
-            /// nothing to absorb into it.
+            /// A reply or forward with no signature: the text goes into the empty paragraphs above the quoted mail's header
+            /// block, and the quoted mail's mark stays on through the write.
             /// </summary>
             public bool AboveQuote;
 
@@ -850,9 +797,6 @@ namespace OutlookAI.Core.AddIn
         private static DraftBoundary FindBoundary(object document, object bookmarks, bool replaceToEndWhenNoBoundary)
         {
             dynamic bm = (dynamic)bookmarks;
-
-            // _MailAutoSig/_MailOriginal are HIDDEN bookmarks - invisible to
-            // Exists() unless ShowHidden is on.
             bm.ShowHidden = true;
             DraftBoundary found = new DraftBoundary { DocumentEnd = GetDocumentEnd(document) };
             if (HasItsOwnSignature(bookmarks))
@@ -892,7 +836,7 @@ namespace OutlookAI.Core.AddIn
                 object? marker = null;
                 try
                 {
-                    // Marker only - the signature/quote CONTENT stays untouched.
+                    // The marker only; the signature's text stays.
                     marker = bm.Item(boundary.Marker);
                     ((dynamic)marker!).Delete();
                 }
@@ -903,8 +847,8 @@ namespace OutlookAI.Core.AddIn
             }
 
             // What a person put in the draft and text cannot hold - pictures, Office objects, charts, tables - stays: only
-            // the text around it is written (DraftWritePlan). A draft without any takes the way it always took.
-            // First of all, because it is a paragraph that is looked for above the quoted mail, and a table can stand there.
+            // the text around it is written (DraftWritePlan). Before the room above the quoted mail is made, because that
+            // looks for a paragraph there, and a table can stand in its place.
             bool writes = (text ?? html) != null;
             bool byLine = text != null && layout == DraftTextLayout.Paragraphs;
             bool clears = byLine && options.StartsOver && going.Count == objects.Count;
@@ -912,14 +856,11 @@ namespace OutlookAI.Core.AddIn
             List<DraftObject> staying = TakeOut(
                 document, objects, going, 0, boundary.RegionEnd, selected: false, links: byLine, out int insertAt, out int shapesRemoved);
 
-            // The DRAFT region [0, boundary) is REPLACED, so the body starts at the top instead of
-            // below a template's blank paragraphs.
             int beforeTheSlot = GetDocumentEnd(document);
             if (boundary.AboveQuote && writes)
             {
-                // The draft region runs to the empty paragraph kept above the header block, which stays as the
-                // blank line between the text and the quote - so the text ends in one paragraph mark, not two,
-                // and an HTML body needs no blank paragraph of its own after it.
+                // The empty paragraph above the header block stays as the blank line between the text and the quote, so the
+                // text ends in one paragraph mark, not two, and an HTML body needs no blank paragraph of its own after it.
                 insertAt = byLine && !clears
                     ? EndOfDraftAboveQuote(document, insertAt)
                     : PrepareSlotAboveQuote(document, insertAt);
@@ -998,17 +939,15 @@ namespace OutlookAI.Core.AddIn
 
             if (hasBoundary)
             {
-                // The region moved by (new draft length - old draft length).
+                // The region moved by what the draft above it grew or shrank.
                 int shifted = boundary.End + (writtenEnd - boundary.RegionEnd);
                 if (shifted < writtenEnd)
                 {
                     shifted = writtenEnd;
                 }
 
-                // Word's HTML converter may merge the last inserted paragraph with the
-                // signature's first, leaving the document a character or two shorter
-                // than the arithmetic predicts. An out-of-range Range() would throw and
-                // silently demote the whole composition to the HTML fallback, so clamp.
+                // Word's HTML converter may merge the last inserted paragraph with the signature's first, which leaves the
+                // document a character or two shorter than the sum says, and a range past its end is refused.
                 int documentEnd = GetDocumentEnd(document);
                 if (shifted > documentEnd)
                 {
@@ -1043,8 +982,7 @@ namespace OutlookAI.Core.AddIn
                 : staying;
             if (text != null && layout == DraftTextLayout.LineBreaks && boundary.Marker == SignatureBookmark)
             {
-                // Q222 (a): text written above a signature took the signature's first paragraph's format. Only once
-                // the marker is back over the signature, and never failing the write it follows.
+                // Once the marker is back over the signature.
                 GiveTheWrittenTextTheNormalStyle(document, writtenEnd, objectsNow);
             }
 
@@ -1081,8 +1019,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Has the quoted mail's mark start at the quoted mail, at <paramref name="start"/>. Word takes what is put at a
-        /// bookmark's start into it, and where nothing stood above the quoted mail that is where the text went: it would be
-        /// read as a part of that mail from then on, and the draft as empty.
+        /// bookmark's start into it, and where nothing stands above the quoted mail the text goes exactly there: it would be read
+        /// as a part of that mail, and the draft as empty.
         /// </summary>
         private static void KeepTheQuotesMark(object document, object bookmarks, int start)
         {
@@ -1163,20 +1101,13 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Q222 (a), decided on the maintainer's behalf on 2026-11-30: text written above a signature takes the document's
-        /// Normal style, as text a person types into Outlook's compose window does - Word's Normal, no space before or after
-        /// (Q211 (b), measured 2026-11-18: 6 of 6 typed trials). Written into the region before the signature, the new
-        /// paragraphs took the format of the signature's first paragraph, "Normal (Web)" with 5 pt before and after, and
-        /// so did the blank line under them (6 of 6 of the product's drafts with a signature).
+        /// Gives the text written at the top of the mail the document's Normal style without direct paragraph formatting, as text
+        /// typed in Outlook's compose window has it. Otherwise it keeps the format of the paragraph it was written in front of or
+        /// into: above a signature that is the signature's first, "Normal (Web)" as a rule, with 5 pt of space before and after.
         /// <para>
-        /// Every paragraph that ends at or before <paramref name="writtenEnd"/> - the text and the blank line, never the
-        /// signature, which starts there - gets the Normal style and loses the direct paragraph formatting it took along.
-        /// Nothing here sets a font: measured 2026-12-15 above a signature whose first line is Courier New 9 pt red, the
-        /// text came out in the Normal style's Aptos 12 pt, automatic colour, and the signature kept its own (1 of 1;
-        /// whether Word never gave the text the signature's font or the style took it away again is not known). A failure
-        /// leaves the text as written, in the spacing it had: the write itself has already succeeded, and a draft must not
-        /// drop to the HTML fallback over its spacing. A paragraph that holds one of <paramref name="objects"/> is not
-        /// text written here, and keeps its format.
+        /// It takes every paragraph that ends at or before <paramref name="writtenEnd"/>, but those that hold one of
+        /// <paramref name="objects"/>, which were not written here. Best effort: the text is in the draft, and the write does not
+        /// fail over its spacing.
         /// </para>
         /// </summary>
         private static void GiveTheWrittenTextTheNormalStyle(object document, int writtenEnd, IReadOnlyList<DraftObject> objects)
@@ -1227,7 +1158,6 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
-                // Best effort, as the summary says: the text is in the draft.
             }
             finally
             {
@@ -1357,8 +1287,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Gives one stretch between objects its new text. A paragraph mark it had at either end and is to have again is
-        /// left alone: the last one belongs to what follows, and a table or a signature below must not lose it.
+        /// Gives one stretch between objects its new text. A paragraph mark it has at either end and is to have again is left
+        /// alone: the last one belongs to what follows, and a table or a signature below must not lose it.
         /// </summary>
         internal static void WriteGap(object document, DraftGap gap)
         {
@@ -1387,7 +1317,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Puts <paramref name="text"/> in the place of <c>[start, end)</c>, to be seen. Two tables that touch in a mail's HTML
-        /// Word keeps apart with a paragraph that is hidden, and what is put in that is hidden with it (measured 2026-12-29).
+        /// Word keeps apart with a hidden paragraph, and what is put in that is hidden with it.
         /// </summary>
         internal static void PutText(object document, int start, int end, string text)
         {
@@ -1436,19 +1366,9 @@ namespace OutlookAI.Core.AddIn
                 && (shown == "\r" || (shown.Length == 0 && DraftRegion.TextWithCodes(document, position, position + 1) == "\r"));
 
         /// <summary>
-        /// Places an already-normalized HTML fragment into the draft region and returns the document
-        /// length of what came in: with <paramref name="insertAt"/> 0, the offset just PAST it, which is where the
-        /// signature/quote region now begins.
-        /// <para>
-        /// Mechanism: clear the compose boilerplate <c>[0, draftEnd)</c>, then
-        /// <c>Range.InsertFile</c> a temporary .htm file at a COLLAPSED range at 0 - the
-        /// same call <see cref="ApplySignature"/> makes for signatures, i.e. the
-        /// one HTML-into-Word route this codebase has proven. Word's HTML converter turns
-        /// the markup into real Word structures inside the message body, so the result
-        /// inherits the message style instead of sitting outside WordSection1 (the batch-A
-        /// A1(ii) defect). The inserted LENGTH must be measured as a <c>Content.End</c>
-        /// delta: a collapsed insert range does not grow to span what was inserted.
-        /// </para>
+        /// Places an already-normalized HTML fragment at <paramref name="insertAt"/>, after taking out <c>[0, draftEnd)</c>, and
+        /// returns how much longer the document became by it. That is measured on the document: a collapsed range does not
+        /// grow over what is inserted in it.
         /// </summary>
         private static int InsertHtmlIntoDraftRegion(object document, string html, int draftEnd, int insertAt, bool hasBoundary)
         {
@@ -1458,8 +1378,6 @@ namespace OutlookAI.Core.AddIn
             {
                 if (draftEnd > 0)
                 {
-                    // The draft region's old content - replaced, not appended to,
-                    // exactly like the plain-text path's Range(0, draftEnd).Text write.
                     object? clearRange = null;
                     try
                     {
@@ -1503,11 +1421,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Where a signature goes in a mail that has none and quotes nothing: in an empty paragraph at the end, below the
-        /// text or below another empty paragraph. An empty mail is one paragraph, and a signature put into that one had
-        /// its region start where a person types next. Word takes text typed at a bookmark's start into the bookmark, so
-        /// the whole mail became part of the signature, and the next signature put in deleted it. Text that ends the mail
-        /// without a line under it gets one, so that the signature does not go on in its last line.
+        /// Where a signature goes in a mail that has none and quotes nothing: in an empty paragraph at the end, below the text or
+        /// below another empty paragraph. In the only paragraph of an empty mail the signature would start where a person types
+        /// next, Word would take the whole mail into the signature's mark, and the next signature would replace it. Text that ends
+        /// the mail without a line under it gets one, so that the signature does not go on in its last line.
         /// </summary>
         private static int PrepareSlotAtTheEnd(object document)
         {
@@ -1523,22 +1440,17 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Q209 (a), decided 2026-11-18: the start of the empty paragraph directly above a reply's or forward's quoted
-        /// header block - where the text and signature go, and the paragraph that then stays as the blank line
-        /// between them and the quote. <c>Reply()</c> and <c>Forward()</c> leave two empty paragraphs above the header
-        /// block for exactly this (Q149 cell C4, 6 of 6); the header block's first paragraph, where
-        /// <c>_MailOriginal</c> starts, carries the separator line as its top border, and text written at its start
-        /// took that border (12 of 12 measured replies and forwards).
+        /// The start of the empty paragraph directly above the quoted mail's header block: where the text and signature go, and
+        /// which then stays as the blank line between them and the quote. <c>Reply()</c> and <c>Forward()</c> leave two empty
+        /// paragraphs there. The block's first paragraph, where <c>_MailOriginal</c> starts, has the separator line as its top
+        /// border, and text written in it would stand under that line.
         /// <para>
-        /// When the paragraph above the header block is not empty - a draft someone typed into right above the quote -
-        /// an empty one is split off its end, with its formatting; when the header block is the document's first
-        /// paragraph, or a table ends right above it, an empty one is put before it and stripped of the formatting it copied
-        /// from the block (<see cref="QuoteSlotRules"/>). Either way nothing is written into the bordered paragraph.
+        /// When the paragraph above the block is not empty, because someone typed right above the quote, an empty one is split off
+        /// its end, with its formatting. When the block is the document's first paragraph, or a table ends right above it, an empty
+        /// one is put before it and loses the formatting it copied from the block (<see cref="QuoteSlotRules"/>).
         /// </para>
-        /// <para>
-        /// What is put in at <c>_MailOriginal</c>'s start Word takes into it: the caller puts the marker right
+        /// Word takes what is put in at <c>_MailOriginal</c>'s start into it: the caller puts the mark right
         /// (<see cref="KeepTheQuotesMark"/>).
-        /// </para>
         /// </summary>
         private static int PrepareSlotAboveQuote(object document, int originalStart)
         {
@@ -1552,8 +1464,7 @@ namespace OutlookAI.Core.AddIn
                     return lastStart;
 
                 case QuoteSlotAction.SplitLastParagraph:
-                    // A paragraph mark just before the last paragraph's own: its text keeps its paragraph, and an empty
-                    // paragraph with the same formatting - outside the header block - is left above the block.
+                    // Before the paragraph's own mark: its text keeps its paragraph, and an empty one is left above the block.
                     InsertParagraphMark(document, headerStart - 1);
                     return headerStart;
 
@@ -1565,8 +1476,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Text a person has in the header block's own paragraph, having taken out the line between the two, becomes a
-        /// paragraph of its own above the block: it was not seen as the draft's, and an edit wrote its text above it once
+        /// Text a person has in the header block's own paragraph, having taken out the line between the two, becomes a paragraph
+        /// of its own above the block. Otherwise it would not count as the draft's, and an edit would write its text above it once
         /// more. Returns where the quoted mail starts then.
         /// </summary>
         private static int GiveTheQuoteItsOwnParagraph(object document, int originalStart)
@@ -1603,7 +1514,6 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
-                // As it says.
             }
             finally
             {
@@ -1671,11 +1581,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Writes the fragment as a self-contained utf-8 .htm file for Word's converter.
-        /// It lives under the shared state root, never in a mailbox
-        /// path, and is deleted immediately after the insert; a trailing empty paragraph
-        /// is added when a signature/quote region follows, so Word cannot merge the last
-        /// body paragraph into it.
+        /// Writes the fragment as a whole utf-8 .htm file for Word's converter, to be deleted after the insert. When a signature or
+        /// another region follows, an empty paragraph goes behind it, so that Word cannot merge the last body paragraph into that.
         /// </summary>
         private static string WriteTemporaryHtmlFile(string html, bool hasBoundary)
         {

@@ -16,23 +16,22 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// Runs one change of a Word document as one undo step, so that one Ctrl+Z takes the whole change back, and takes it
-    /// back itself when it fails halfway. Late-bound, like <see cref="ComposeDocument"/>.
+    /// back itself when it fails halfway.
     /// <para>
-    /// Measured in Outlook's compose window on 2026-12-26 (<c>LiveDraftObjectProbeTests</c>): a rewrite of a draft with a
-    /// picture and a table is 11 undo steps by itself, and one inside a custom undo record, after which that one step
-    /// brings back the text, the picture, the table and the signature's marker.
+    /// By itself a rewrite of a draft with a picture and a table is some ten undo steps in Outlook's compose window; inside a
+    /// custom undo record it is one.
     /// </para>
     /// <para>
-    /// A person types on while the mail server changes his open draft, a call at a time, and his keys are steps too. So the
+    /// A person types on while the mail server changes their open draft, a call at a time, and their keys are steps too. So the
     /// change sets a mark of its own, a hidden bookmark, which goes when the change is undone, and never is a step undone
-    /// below it: that is his, or a change made before this one. What he typed while the change was made goes with it.
+    /// below it: that is theirs, or a change made before this one. What they typed while the change was made goes with it.
     /// </para>
     /// </summary>
     internal static class OneUndoStep
     {
         /// <summary>
-        /// The most undo steps a failed change is followed back; past it the change is left standing and said. A person's keys
-        /// are far fewer in the moment that takes, and without a record a rewrite is some ten steps.
+        /// The most undo steps a failed change is followed back; past it the change is left standing and said. A person's keys in
+        /// that moment and the steps of a rewrite without a record are far fewer.
         /// </summary>
         internal const int MostSteps = 100;
 
@@ -51,7 +50,6 @@ namespace OutlookAI.Core.AddIn
                 PartlyChanged = partlyChanged;
             }
 
-            /// <summary>Why it failed; null when it did not.</summary>
             public string? Error { get; }
 
             /// <summary>It failed, and what it had done by then could not all be taken back.</summary>
@@ -162,8 +160,8 @@ namespace OutlookAI.Core.AddIn
             int undone = 0;
             try
             {
-                // Two calls a step and no more, on one list of the marks: with more of them each step undid the one key that a
-                // person who types fast had put on top meanwhile, and the change below it was never reached (15 ms a key).
+                // Two calls a step and no more, on one list of the marks: a person who types fast puts a key on top every 15 ms,
+                // and a slower loop undoes those keys only and never reaches the change below them.
                 bool gone = OnBookmarks(document, bookmarks =>
                 {
                     bool seen = false;
@@ -207,7 +205,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
-                // The change is reported as one that may stand in part, which is all that is left to say.
+                // The change is reported as one that may stand in part.
             }
 
             return false;
@@ -267,7 +265,7 @@ namespace OutlookAI.Core.AddIn
             {
                 bookmarks = ((dynamic)document).Bookmarks;
 
-                // A hidden bookmark is there for Exists() only while they are shown.
+                // Exists() sees a hidden bookmark only while they are shown.
                 ((dynamic)bookmarks!).ShowHidden = true;
                 return ask(bookmarks!);
             }

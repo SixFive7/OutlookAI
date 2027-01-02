@@ -19,17 +19,15 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// Q209 (a), decided 2026-11-18: a reply's or forward's own text and signature go into the empty paragraphs
-    /// <c>Reply()</c> and <c>Forward()</c> leave above the quoted message's header block, never into the block itself,
-    /// whose first paragraph carries the separator line as a top border. These are the pure parts of that rule, so T1
-    /// pins them without Word; <c>ComposeDocument</c> applies them to the document.
+    /// Where the text and signature of a reply or forward go: in the empty paragraphs that <c>Reply()</c> and <c>Forward()</c>
+    /// leave above the quoted mail's header block, never in the block itself, whose first paragraph has the separator line as
+    /// its top border. <see cref="ComposeDocument"/> applies these rules to the document.
     /// </summary>
     public static class QuoteSlotRules
     {
         /// <summary>
-        /// True when a paragraph's text - as Word's <c>Range.Text</c> gives it, its paragraph mark included - holds
-        /// nothing a person wrote: only whitespace, non-breaking spaces and paragraph or line marks. Outlook's own empty
-        /// paragraph (<c>&lt;o:p&gt;&amp;nbsp;&lt;/o:p&gt;</c>) is one.
+        /// Whether a paragraph's text, its mark included, holds nothing a person wrote: only white space, no-break spaces and
+        /// marks. Outlook's own empty paragraph (<c>&lt;o:p&gt;&amp;nbsp;&lt;/o:p&gt;</c>) is one.
         /// </summary>
         public static bool IsBlankParagraphText(string? text)
         {
