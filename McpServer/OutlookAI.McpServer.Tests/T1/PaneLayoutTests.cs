@@ -201,20 +201,6 @@ public sealed class PaneLayoutTests
         Assert.Equal(new[] { 264, 247, 247 }, given);
     }
 
-    [Theory]
-    [InlineData("", "")]
-    [InlineData("Short.", "Short.")]
-    [InlineData("One line.\nAnother.\r\n\r\nA third.", "One line.\nAnother.\r\n\r\nA third.")]
-    [InlineData(
-        "Rewrite this email so that it says the same in fewer words, and keep the greeting, the names and every date as they are.\nWrite nothing else.",
-        "Rewrite this email so that it says the same in fewer words, and keep the\ngreeting, the names and every date as they are.\nWrite nothing else.")]
-    public void ATooltip_IsBrokenIntoLinesAPersonCanRead(string text, string lines)
-    {
-        Assert.Equal(lines, PaneLayout.TipLines(text));
-        string word = new string('x', 200);
-        Assert.Equal(word, PaneLayout.TipLines(word));
-    }
-
     /// <summary>
     /// The pane follows the layout and nothing else: every layout of the pane is looked at, whoever caused it, the widths come
     /// from the pane's own width, and no control in a frame keeps a distance to the frame's right edge by itself.

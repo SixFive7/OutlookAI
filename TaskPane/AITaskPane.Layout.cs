@@ -80,7 +80,7 @@ namespace OutlookAI.TaskPane
                     btn.Click += QuickAction_Click;
                     pnlQuickButtons.Controls.Add(btn);
                     if (_toolTip != null)
-                        _toolTip.SetToolTip(btn, PaneLayout.TipLines(button.Prompt));
+                        _toolTip.SetToolTip(btn, TextCut.TipLines(button.Prompt));
                 }
             }
             finally
@@ -143,7 +143,7 @@ namespace OutlookAI.TaskPane
         private bool StandsAsPlaced()
         {
             return _placedWidth == ClientSize.Width
-                && _placedScale.Equals(UiScale)
+                && _placedScale.Equals(LayoutScale)
                 && grpQuickActions.Width == _placed.Width
                 && grpInstruction.Width == _placed.Width
                 && lblStatus.Width == _placed.Width
@@ -157,11 +157,11 @@ namespace OutlookAI.TaskPane
                 buttons.Add(ctrl);
 
             PaneLayout layout = PaneLayout.For(
-                width, UiScale, buttons.Count, (index, available) => MeasureCaption(buttons[index], available), StatusTextHeight,
+                width, LayoutScale, buttons.Count, (index, available) => MeasureCaption(buttons[index], available), StatusTextHeight,
                 new PaneHeights(btnSelectSignature.Height, grpInstruction.Height, btnStop.Height));
             _placed = layout;
             _placedWidth = width;
-            _placedScale = UiScale;
+            _placedScale = LayoutScale;
 
             // The group's top is never set. A pane that is scrolled shows everything higher by as much as that top is.
             int scrolled = grpQuickActions.Top - layout.QuickActions.Top;
@@ -212,7 +212,7 @@ namespace OutlookAI.TaskPane
         /// instruction's group, which LayoutPane leaves as it is. What is worked out here has to be scaled by hand. Windows Forms
         /// does not say it afterwards: its AutoScaleDimensions are then those it scaled to. Never below 1.
         /// </summary>
-        private float UiScale
+        private float LayoutScale
         {
             get
             {
@@ -223,7 +223,7 @@ namespace OutlookAI.TaskPane
         /// <summary>How wide Outlook's task pane has to be for this control, at the scale in force.</summary>
         internal int PreferredHostWidth
         {
-            get { return PaneLayout.Scaled(PaneLayout.DesignWidth + TaskPaneChromeWidth, UiScale); }
+            get { return PaneLayout.Scaled(PaneLayout.DesignWidth + TaskPaneChromeWidth, LayoutScale); }
         }
 
         private void AITaskPane_FontChanged(object sender, EventArgs e)

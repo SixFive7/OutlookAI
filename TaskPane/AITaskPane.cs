@@ -541,7 +541,7 @@ namespace OutlookAI.TaskPane
             lblStatus.Visible = true;
             // The line is as high as its text, and what stands below it moves along. Looked at first: a running request says
             // its time here every second, in a line that stays as high as it is.
-            if (_placed != null && lblStatus.Height != Math.Max(PaneLayout.Scaled(PaneLayout.StatusHeight, UiScale), StatusTextHeight(_placed.Width)))
+            if (_placed != null && lblStatus.Height != Math.Max(PaneLayout.Scaled(PaneLayout.StatusHeight, LayoutScale), StatusTextHeight(_placed.Width)))
                 LayoutPane();
             if (spoken && lblStatus.IsHandleCreated)
             {

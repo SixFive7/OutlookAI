@@ -94,4 +94,18 @@ public sealed class TextCutTests
         using var folder = new TempSignatureFolder();
         return SignatureCatalog.TryReadExcerpt(folder.Write("Emoji.txt", text, Encoding.UTF8), null)!;
     }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("Short.", "Short.")]
+    [InlineData("One line.\nAnother.\r\n\r\nA third.", "One line.\nAnother.\r\n\r\nA third.")]
+    [InlineData(
+        "Rewrite this email so that it says the same in fewer words, and keep the greeting, the names and every date as they are.\nWrite nothing else.",
+        "Rewrite this email so that it says the same in fewer words, and keep the\ngreeting, the names and every date as they are.\nWrite nothing else.")]
+    public void ATooltip_IsBrokenIntoLinesAPersonCanRead(string text, string lines)
+    {
+        Assert.Equal(lines, TextCut.TipLines(text));
+        string word = new string('x', 200);
+        Assert.Equal(word, TextCut.TipLines(word));
+    }
 }

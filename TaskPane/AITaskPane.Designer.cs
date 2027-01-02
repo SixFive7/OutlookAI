@@ -93,7 +93,7 @@ namespace OutlookAI.TaskPane
             // seventh button clipped and a taller group overlapped this one.
             this.grpInstruction.Location = new System.Drawing.Point(PaneLayout.Margin, 0);
             this.grpInstruction.Name = "grpInstruction";
-            // Named, not a literal: UiScale reads the height back to recover the factor
+            // Named, not a literal: LayoutScale reads the height back to recover the factor
             // AutoScaleMode.Font applied, so the two have to be the same number.
             this.grpInstruction.Size = new System.Drawing.Size(240, PaneLayout.InstructionHeight);
             this.grpInstruction.TabIndex = 1;

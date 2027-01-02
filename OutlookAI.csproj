@@ -222,6 +222,7 @@
     <Compile Include="TaskPane\ThemedTabControl.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Include="TaskPane\UiScale.cs" />
     <Compile Include="AddInAutomation.cs" />
     <Compile Include="Ribbon.cs" />
     <Compile Include="ThisAddIn.cs">
