@@ -19,8 +19,8 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     internal static class NetworkPaths
     {
-        /// <summary>The Linux systems of this PC: the one with a dot in its name would be taken for a computer on the internet.</summary>
-        private static readonly string[] OnThisPc = { "wsl.localhost", "wsl$" };
+        /// <summary>This PC itself and its Linux systems. Not every Windows counts the first among the own network, and none a name with a dot.</summary>
+        private static readonly string[] OnThisPc = { "localhost", "wsl.localhost", "wsl$" };
 
         /// <summary><c>URLZONE_LOCAL_MACHINE</c>, <c>URLZONE_INTRANET</c> and <c>URLZONE_TRUSTED</c>.</summary>
         private static readonly int[] OwnZones = { 0, 1, 2 };
