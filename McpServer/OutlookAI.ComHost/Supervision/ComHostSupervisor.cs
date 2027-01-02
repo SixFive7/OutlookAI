@@ -496,7 +496,7 @@ namespace OutlookAI.ComHost.Supervision
                     throw new InvalidOperationException("Duplicate request id.");
                 }
 
-                ArmDeadline(id, pending);
+                ArmDeadline(pending);
 
                 try
                 {
@@ -515,22 +515,18 @@ namespace OutlookAI.ComHost.Supervision
                         "The request could not be sent to the helper process that drives Outlook.", MutationOutcome.ForInterrupted(operation), ex);
                 }
 
-                try
-                {
-                    response = await pending.Completion.Task
-                        .WaitAsync(
-                            patience < deadline ? TimeSpan.FromMilliseconds(patience) : Timeout.InfiniteTimeSpan,
-                            stopsTheWait)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception ex) when (!pending.Completion.Task.IsCompleted && (ex is OperationCanceledException || ex is TimeoutException))
+                Task<ComHostResponse> answer = pending.Completion.Task;
+                await ((Task)answer)
+                    .WaitAsync(patience < deadline ? TimeSpan.FromMilliseconds(patience) : Timeout.InfiniteTimeSpan, stopsTheWait)
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (!answer.IsCompleted)
                 {
                     // The caller stopped waiting, but the call may hang inside Outlook. So the request stays registered
                     // with its deadline armed. An answer, the deadline or a lost host ends it, and only then does the next
                     // request get its turn.
                     pending.MarkCallerCancelled();
                     leftToWatchdog = true;
-                    _ = pending.Completion.Task.ContinueWith(
+                    _ = answer.ContinueWith(
                         completed =>
                         {
                             _ = _pending.TryRemove(id, out PendingRequest? _);
@@ -540,21 +536,13 @@ namespace OutlookAI.ComHost.Supervision
                         CancellationToken.None,
                         TaskContinuationOptions.ExecuteSynchronously,
                         TaskScheduler.Default);
-                    if (ex is TimeoutException)
-                    {
-                        throw new OutlookBusyException(operation, busyWith, deadline);
-                    }
+                    stopsTheWait.ThrowIfCancellationRequested();
+                    throw new OutlookBusyException(operation, busyWith, deadline);
+                }
 
-                    throw;
-                }
-                finally
-                {
-                    if (!leftToWatchdog)
-                    {
-                        _ = _pending.TryRemove(id, out _);
-                        pending.Dispose();
-                    }
-                }
+                _ = _pending.TryRemove(id, out _);
+                pending.Dispose();
+                response = await answer.ConfigureAwait(false);
 
                 if (!response.Ok)
                 {
@@ -653,29 +641,21 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>Starts the clock of a request's deadline, which the caller's cancel does not stop.</summary>
-        private void ArmDeadline(long id, PendingRequest pending)
+        private void ArmDeadline(PendingRequest pending)
         {
             _ = Task.Delay(TimeSpan.FromMilliseconds(pending.DeadlineMilliseconds), pending.DeadlineCts.Token)
                 .ContinueWith(
-                    _ =>
-                    {
-                        if (!_pending.ContainsKey(id))
-                        {
-                            return;
-                        }
-
-                        DeadlinePassed(pending);
-                    },
+                    _ => DeadlinePassed(pending),
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
         }
 
-        /// <summary>Ends a request whose deadline has passed, and the child with it.</summary>
+        /// <summary>Ends a request whose deadline has passed, and the child with it, unless the request has ended.</summary>
         internal void DeadlinePassed(PendingRequest pending)
         {
-            // A child that is gone has ended its request already.
-            if (!IsChildAlive(pending.Generation))
+            // The end of a child that is gone ends its request, and says so.
+            if (!IsChildAlive(pending.Generation) || !pending.TryEnd())
             {
                 return;
             }
@@ -704,11 +684,11 @@ namespace OutlookAI.ComHost.Supervision
                 CountTimeout(Stopwatch.GetTimestamp());
             }
 
-            BeginReplacement(pending.CountsTowardUnresponsive
+            BeginReplacement(pending.Generation, pending.CountsTowardUnresponsive
                 ? $"'{pending.Operation}' exceeded its {pending.DeadlineMilliseconds} ms budget; the helper process was restarted."
                 : $"'{pending.Operation}' ran past the {pending.DeadlineMilliseconds} ms budget its caller set for it, so the "
                   + "helper process was restarted. That alone does not mean that Outlook is not responding.");
-            pending.Completion.TrySetException(
+            pending.Completion.SetException(
                 new ComHostTimeoutException(pending.Operation, pending.DeadlineMilliseconds));
             KillChild(pending.Generation);
         }
@@ -973,16 +953,16 @@ namespace OutlookAI.ComHost.Supervision
 
             if (endedByItself != null)
             {
-                cause = NoteEndedByItself(endedByItself, how);
+                cause = NoteEndedByItself(endedByItself, generation, how);
             }
 
             // What was with this child fails now, and with the cause: otherwise its caller would wait for good. Only what
             // was with this child, because the request after it may be with the next one.
             foreach (KeyValuePair<long, PendingRequest> entry in _pending.ToArray())
             {
-                if (entry.Value.Generation == generation && _pending.TryRemove(entry.Key, out PendingRequest? pending))
+                if (entry.Value.Generation == generation && _pending.TryRemove(entry.Key, out PendingRequest? pending) && pending.TryEnd())
                 {
-                    _ = pending.Completion.TrySetException(
+                    pending.Completion.SetException(
                         new ComHostUnavailableException(
                             DescribeInterruption(pending.Operation, cause),
                             MutationOutcome.ForInterrupted(pending.Operation)));
@@ -996,7 +976,7 @@ namespace OutlookAI.ComHost.Supervision
         /// Counts and logs a child that ended without being told to, before the request that was with it fails. Returns
         /// what happened, in a sentence.
         /// </summary>
-        private string NoteEndedByItself(Process child, string how)
+        private string NoteEndedByItself(Process child, int generation, string how)
         {
             string? operation = _runningOperation;
             int? pid = null;
@@ -1015,7 +995,7 @@ namespace OutlookAI.ComHost.Supervision
             string cause = "It " + (exitCode == null ? how : "ended by itself")
                 + (operation == null ? " between two calls" : $" while '{operation}' ran")
                 + (exitCode == null ? "." : $", with exit code {code}.");
-            BeginReplacement(cause);
+            BeginReplacement(generation, cause);
             OutlookStartLog.Write(
                 "host.ended",
                 OutlookStartLog.Field("operation", operation),
@@ -1297,15 +1277,18 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
-        /// Marks the child as not usable and counts the replacement, before a waiting caller is let go: its next request
-        /// must not be sent on a pipe that is being closed.
+        /// Marks that child as not usable and counts the replacement, before a waiting caller is let go: its next request
+        /// must not be sent on a pipe that is being closed. The child after it, which may be there already, stays as it is.
         /// </summary>
-        internal void BeginReplacement(string message)
+        internal void BeginReplacement(int generation, string message)
         {
             lock (_stateLock)
             {
                 _lastFailureMessage = message;
-                _state = ComHostState.Faulted;
+                if (_generation == generation)
+                {
+                    _state = ComHostState.Faulted;
+                }
             }
 
             _ = Interlocked.Increment(ref _restartCount);

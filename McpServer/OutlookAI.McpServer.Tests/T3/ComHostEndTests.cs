@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Pipes;
 using OutlookAI.ComHost.Client;
 using OutlookAI.ComHost.Host;
+using OutlookAI.ComHost.Protocol;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
 using Xunit;
@@ -182,5 +186,40 @@ public sealed class ComHostEndTests
         Assert.Equal(0, said);
         _ = await Assert.ThrowsAsync<ComHostUnavailableException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts)));
         await Until(() => Volatile.Read(ref said) == 1);
+    }
+
+    /// <summary>
+    /// The deadline fires and the answer was there first, so the request is over. Ending the helper then would end the next
+    /// request, which has its turn by now.
+    /// </summary>
+    [Fact]
+    public async Task AnAnswerAtTheLastMoment_Counts_AndTheHelperLivesOn()
+    {
+        using ComHostSupervisor supervisor = Supervisor(Answers);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName));
+        int? helper = supervisor.ChildProcessId;
+        using PendingRequest answered = new(nameof(IOutlookSession.GetAccounts), 1_000, supervisor.CurrentGeneration(), countsTowardUnresponsive: true);
+        answered.Answer(new ComHostResponse { Ok = true });
+
+        supervisor.DeadlinePassed(answered);
+
+        Assert.Equal((helper, 0, 0), (supervisor.ChildProcessId, supervisor.RestartCount, supervisor.ConsecutiveTimeouts));
+    }
+
+    /// <summary>
+    /// What a helper that ended leaves to be counted is counted a moment later, and by then the next one may be starting. That
+    /// one is not taken for broken.
+    /// </summary>
+    [Fact]
+    public async Task TheEndOfAnEarlierHelper_LeavesTheNextOneReady()
+    {
+        using ComHostSupervisor supervisor = Supervisor(Answers);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName));
+
+        supervisor.BeginReplacement(supervisor.CurrentGeneration() - 1, "the one before it ended");
+        Assert.Equal((ComHostState.Ready, 1, "the one before it ended"), (supervisor.State, supervisor.RestartCount, supervisor.LastFailureMessage));
+
+        supervisor.BeginReplacement(supervisor.CurrentGeneration(), "it ended");
+        Assert.Equal((ComHostState.Faulted, 2), (supervisor.State, supervisor.RestartCount));
     }
 }

@@ -4,10 +4,15 @@ using OutlookAI.ComHost.Protocol;
 
 namespace OutlookAI.ComHost.Supervision
 {
-    /// <summary>A request that was sent to the child and has no answer yet.</summary>
+    /// <summary>
+    /// A request that was sent to the child. Its answer, its deadline and the end of the child's connection each end it, and
+    /// only the first of them does. So an answer that was given on is never followed by a deadline that ends the child,
+    /// which has the next request by then.
+    /// </summary>
     internal sealed class PendingRequest : IDisposable
     {
         private int _callerCancelled;
+        private int _ended;
 
         internal PendingRequest(string operation, long deadlineMilliseconds, int generation, bool countsTowardUnresponsive)
         {
@@ -43,13 +48,23 @@ namespace OutlookAI.ComHost.Supervision
         internal TaskCompletionSource<ComHostResponse> Completion { get; } =
             new TaskCompletionSource<ComHostResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>Whether the caller is the one that ends it, and then completes it.</summary>
+        internal bool TryEnd()
+        {
+            return Interlocked.Exchange(ref _ended, 1) == 0;
+        }
+
         internal void Answer(ComHostResponse response)
         {
-            _ = Completion.TrySetResult(response);
+            if (TryEnd())
+            {
+                Completion.SetResult(response);
+            }
         }
 
         public void Dispose()
         {
+            _ = TryEnd();
             try
             {
                 DeadlineCts.Cancel();
