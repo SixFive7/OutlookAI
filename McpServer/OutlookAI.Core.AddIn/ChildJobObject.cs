@@ -43,7 +43,7 @@ namespace OutlookAI.Core.AddIn
 
                 if (!SetLimit(handle, NativeMethods.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE))
                 {
-                    _ = NativeMethods.CloseHandle(handle);
+                    _ = Kernel32.CloseHandle(handle);
                     return new ChildJobObject(IntPtr.Zero);
                 }
 
@@ -128,7 +128,7 @@ namespace OutlookAI.Core.AddIn
             IntPtr handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
             if (handle != IntPtr.Zero)
             {
-                _ = NativeMethods.CloseHandle(handle);
+                _ = Kernel32.CloseHandle(handle);
             }
         }
 
@@ -188,10 +188,6 @@ namespace OutlookAI.Core.AddIn
             [DllImport("kernel32.dll", SetLastError = true)]
             [return: MarshalAs(UnmanagedType.Bool)]
             internal static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);
-
-            [DllImport("kernel32.dll", SetLastError = true)]
-            [return: MarshalAs(UnmanagedType.Bool)]
-            internal static extern bool CloseHandle(IntPtr hObject);
         }
     }
 }

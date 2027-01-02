@@ -357,9 +357,8 @@ namespace OutlookAI.Core.AddIn
                 about.Add("the same");
             // What stands in the text says it in its name.
             if (!file.InText)
-                about.Add("attachment");
-            if (!file.InText)
             {
+                about.Add("attachment");
                 about.Add(file.What);
                 about.Add(ByteSize.Text(file.Size));
             }

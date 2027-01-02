@@ -99,7 +99,6 @@ namespace OutlookAI.Core.AddIn
         {
             dynamic doc = document;
             object? bookmarks = null;
-            object? content = null;
             object? range = null;
             object? mark = null;
             try
@@ -118,8 +117,7 @@ namespace OutlookAI.Core.AddIn
                     return false;
                 }
 
-                content = doc.Content;
-                string text = (string?)((dynamic)content!).Text ?? string.Empty;
+                string text = ComposeDocument.ReadWholeText(document);
                 int quote = UnmarkedQuote.FindHeader(text);
                 (int Start, int End)? found = Find(text, quote < 0 ? text.Length : quote, signatures);
                 if (found == null)
@@ -138,7 +136,6 @@ namespace OutlookAI.Core.AddIn
             {
                 ComObjects.Release(mark);
                 ComObjects.Release(range);
-                ComObjects.Release(content);
                 ComObjects.Release(bookmarks);
             }
         }

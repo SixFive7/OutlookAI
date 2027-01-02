@@ -99,10 +99,8 @@ public sealed class SignatureEnvironmentTests
 
         Assert.Equal("GPO New", policy.NewMessage);
         Assert.Equal(SignaturePolicySource.GroupPolicy, policy.NewMessageSource);
-        Assert.True(policy.NewMessageForced);
         Assert.Equal("Cloud Reply", policy.ReplyForward);
         Assert.Equal(SignaturePolicySource.CloudPolicy, policy.ReplyForwardSource);
-        Assert.True(policy.ReplyForwardForced);
     }
 
     [Theory]
@@ -189,14 +187,13 @@ public sealed class SignatureEnvironmentTests
     }
 
     [Fact]
-    public void Policy_APreferenceDefault_IsADefaultForEveryAccount_ButNotForced()
+    public void Policy_APreferenceDefault_IsADefaultForEveryAccount()
     {
         SignaturePolicy policy = SignaturePolicy.Read(
             new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, newMessage: "Deployed"));
 
         Assert.Equal("Deployed", policy.NewMessage);
         Assert.Equal(SignaturePolicySource.Preference, policy.NewMessageSource);
-        Assert.False(policy.NewMessageForced);
         Assert.True(policy.AnyDefaultSet);
         Assert.Equal("preference", SignaturePolicy.Token(policy.NewMessageSource));
     }
@@ -220,7 +217,6 @@ public sealed class SignatureEnvironmentTests
         SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings());
 
         Assert.Equal(SignatureRoamingState.Off, roaming.State);
-        Assert.False(roaming.MayRoam);
         Assert.Contains("predates Version 2303", roaming.Reason, StringComparison.Ordinal);
     }
 
@@ -230,7 +226,6 @@ public sealed class SignatureEnvironmentTests
         SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings().Microsoft365());
 
         Assert.Equal(SignatureRoamingState.Possible, roaming.State);
-        Assert.True(roaming.MayRoam);
     }
 
     [Fact]

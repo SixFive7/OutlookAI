@@ -43,7 +43,6 @@ public sealed class DraftWritePlanTests
         Assert.Equal(expected, Assemble(plan, OnePicture));
         Assert.Empty(plan.UnknownTokens);
         Assert.Empty(plan.OutOfOrder);
-        Assert.Equal(text.Contains("[[", StringComparison.Ordinal) ? 0 : 1, plan.NotNamed.Count);
     }
 
     [Fact]
@@ -67,7 +66,6 @@ public sealed class DraftWritePlanTests
         DraftWritePlan plan = DraftWritePlan.Create(objects, 0, 70, "x [[object:3]] y", '\r', "\r");
 
         Assert.Equal(new[] { (0, 3), (4, 10), (40, 45), (60, 70) }, plan.Gaps.Select(g => (g.Start, g.End)));
-        Assert.Equal(new[] { 1, 2 }, plan.NotNamed);
     }
 
     [Fact]
@@ -130,7 +128,6 @@ public sealed class DraftWritePlanTests
         DraftWritePlan plan = DraftWritePlan.Create(objects, 0, 12, "a[[picture:3]]b[[picture:1]]c[[chart:2]]d", '\r', "\r");
 
         Assert.Equal(new[] { 3 }, plan.OutOfOrder);
-        Assert.Empty(plan.NotNamed);
         Assert.Equal("ab<1>c<2>d$<3>$", Assemble(plan, objects));
     }
 

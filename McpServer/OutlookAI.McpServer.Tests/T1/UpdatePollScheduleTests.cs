@@ -50,7 +50,6 @@ public sealed class UpdatePollScheduleTests
     {
         Assert.Equal(TimeSpan.FromMinutes(10), UpdatePollSchedule.BaseInterval);
         Assert.Equal(UpdatePollSchedule.BaseInterval, UpdatePollSchedule.DelayAfter(0));
-        Assert.False(UpdatePollSchedule.IsBackingOff(0));
     }
 
     /// <summary>
@@ -62,7 +61,6 @@ public sealed class UpdatePollScheduleTests
     public void FailuresBelowTheThresholdDoNotSlowThePollDown(int failures)
     {
         Assert.Equal(UpdatePollSchedule.BaseInterval, UpdatePollSchedule.DelayAfter(failures));
-        Assert.False(UpdatePollSchedule.IsBackingOff(failures));
     }
 
     /// <summary>
@@ -80,7 +78,6 @@ public sealed class UpdatePollScheduleTests
     public void BackoffDoublesThenStopsAtTheCeiling(int failures, int expectedMinutes)
     {
         Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), UpdatePollSchedule.DelayAfter(failures));
-        Assert.True(UpdatePollSchedule.IsBackingOff(failures));
     }
 
     /// <summary>The third failure in a row, asked from both sides.</summary>

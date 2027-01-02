@@ -59,11 +59,5 @@ namespace OutlookAI.Core.AddIn
             double minutes = BaseInterval.TotalMinutes * Math.Pow(2, doublings);
             return minutes >= MaxInterval.TotalMinutes ? MaxInterval : TimeSpan.FromMinutes(minutes);
         }
-
-        /// <summary>Whether the time between two checks is longer than <see cref="BaseInterval"/> after this many failures.</summary>
-        public static bool IsBackingOff(int consecutiveFailures)
-        {
-            return consecutiveFailures >= FailuresBeforeBackoff;
-        }
     }
 }

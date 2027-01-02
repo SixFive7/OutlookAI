@@ -194,14 +194,6 @@ namespace OutlookAI.Core.AddIn
         public static bool TryBuildProjectConfig(
             string raw, bool fileExists, string command, out string updated, out string error)
         {
-            return TryBuildConfigWithServer(raw, fileExists, command, out updated, out error);
-        }
-
-        /// <summary>The work of <see cref="TryBuildProjectConfig"/>.</summary>
-        private static bool TryBuildConfigWithServer(
-            string raw, bool fileExists, string command,
-            out string updated, out string error)
-        {
             updated = "";
             error = "";
 

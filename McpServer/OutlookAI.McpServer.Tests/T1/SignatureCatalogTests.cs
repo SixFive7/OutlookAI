@@ -121,18 +121,7 @@ public sealed class SignatureCatalogTests : IDisposable
         Assert.Equal(SignatureCatalog.ExcerptMaxChars, excerpt.Length);
     }
 
-    [Fact]
-    public void TryResolve_IsCaseInsensitive_AndNullForUnknown()
-    {
-        File.WriteAllText(Path.Combine(_dir, "My Sig.htm"), "<html><body>x</body></html>");
-
-        Assert.NotNull(SignatureCatalog.TryResolve("my sig", _dir));
-        Assert.NotNull(SignatureCatalog.TryResolve("  My Sig  ", _dir));
-        Assert.Null(SignatureCatalog.TryResolve("Other", _dir));
-        Assert.Null(SignatureCatalog.TryResolve("   ", _dir));
-    }
-
-    // ------------------------------------------------------------------ formats, pictures, whose copy it is
+    // ------------------------------------------------------------------ renditions, pictures, scope (Q147, Q159)
 
     [Fact]
     public void Signatures_CarryTheirFormats_PictureCount_AndTheAccountOfARoamingCopy()

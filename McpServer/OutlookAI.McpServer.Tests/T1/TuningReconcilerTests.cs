@@ -294,7 +294,6 @@ public sealed class TuningReconcilerTests
 
         TuningSnapshot snap = TuningReconciler.ReadSnapshot(store, Catalog());
 
-        Assert.Empty(snap.PolicyConflicts); // the last reconcile's list
         Assert.Equal(new[] { "DownloadSharedFolders" }, snap.Values.Where(v => v.SetByPolicy).Select(v => v.Entry.ValueName));
     }
 

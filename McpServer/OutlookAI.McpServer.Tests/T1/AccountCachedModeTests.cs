@@ -37,7 +37,7 @@ public sealed class AccountCachedModeTests
         return (profile, hub, other);
     }
 
-    private static OfflinePeriod Period(string label) => CachedModeSettings.AllPeriods.Single(p => p.Label == label);
+    private static OfflinePeriod Period(string label) => Enumerable.Range(0, OfflinePeriods.Count).Select(OfflinePeriods.At).Single(p => p.Label == label);
 
     // ===== The period =====
 

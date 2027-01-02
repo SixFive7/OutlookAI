@@ -185,18 +185,6 @@ namespace OutlookAI.Core.AddIn
             return result;
         }
 
-        /// <summary>By its name, in any case; null when there is none of that name.</summary>
-        public static SignatureInfo? TryResolve(string name, string? directory = null)
-        {
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                return null;
-            }
-
-            return ListSignatures(directory)
-                .FirstOrDefault(s => string.Equals(s.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
-        }
-
         /// <summary>
         /// The first two lines with text of the .txt, else of the HTML, else of the RTF, no longer than
         /// <see cref="ExcerptMaxChars"/>. Null when none can be read.

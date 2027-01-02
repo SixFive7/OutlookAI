@@ -556,8 +556,8 @@ public sealed class LiveSignatureSettingsTests
     [Trait("Requires", "LocalSignatures")]
     public void G3_ARelocatedSignatureFolder_IsWhereSignaturesAreListedWrittenAndInserted()
     {
-        string key = SignatureFolder.RegistryKeyPath;
-        RawRegistryValues original = RawRegistryValues.Capture(key, SignatureFolder.RegistryValueName);
+        string key = SignatureFolderLocation.GeneralKeyPath;
+        RawRegistryValues original = RawRegistryValues.Capture(key, SignatureFolderLocation.ValueName);
         bool wasRecorded = SignatureFolder.Current().FromRegistry;
         string defaultFolder = SignatureCatalog.DefaultSignatureDirectory;
         string relocatedName = SignatureCatalog.TestSignaturePrefix + "Folder" + Marker;
@@ -567,7 +567,7 @@ public sealed class LiveSignatureSettingsTests
         string? draftId = null;
         try
         {
-            RawRegistryValues.Write(key, SignatureFolder.RegistryValueName, relocatedName, RegistryValueKind.String);
+            RawRegistryValues.Write(key, SignatureFolderLocation.ValueName, relocatedName, RegistryValueKind.String);
 
             SignaturesOutcome listing = Service.ListSignatures();
             Assert.Equal("registry", listing.Folder.Source);

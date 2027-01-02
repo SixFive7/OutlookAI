@@ -68,7 +68,7 @@ namespace OutlookAI.Core.AddIn
         // deadlock when mailboxes are opened while its add-ins are still starting.
 
         /// <summary>The add-in's own start-up key, under HKEY_CURRENT_USER.</summary>
-        public const string AddInKeyPath = @"Software\OutlookAI\AddIn";
+        public const string AddInKeyPath = AppKeyPath + @"\AddIn";
 
         /// <summary>DWORD: the process id of the OUTLOOK.EXE whose add-in finished starting last.</summary>
         public const string AddInStartupProcessIdValueName = "StartupProcessId";
@@ -179,10 +179,10 @@ namespace OutlookAI.Core.AddIn
         /// <summary>String on a client's subkey: the app's name as RegisterAI gives it, for a person.</summary>
         public const string McpClientNameValueName = "Name";
 
-        /// <summary>String: which pass wrote the record, one of <c>McpClientPassReport.PassWords</c>.</summary>
+        /// <summary>String: which pass wrote the record, a word of <c>McpClientPassReport</c>.</summary>
         public const string McpClientLastPassValueName = "LastPass";
 
-        /// <summary>String: what it came to, one of <c>McpClientPassReport.OutcomeWords</c>.</summary>
+        /// <summary>String: what it came to, a word of <c>McpClientPassReport</c>.</summary>
         public const string McpClientLastOutcomeValueName = "LastOutcome";
 
         /// <summary>String: RegisterAI's own word for what it did, or empty when it was not run or gave no answer.</summary>

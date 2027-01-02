@@ -1323,15 +1323,14 @@ public sealed class SignatureManagerTests : IDisposable
     public void ListedAfterCreate_GoneAfterDelete_ViaTheCatalog()
     {
         Manage(new ManageSignatureRequest { Action = "create", Name = "RoundTrip", BodyText = "Hello / World" });
-        SignatureInfo? listed = SignatureCatalog.TryResolve("RoundTrip", Dir);
-        Assert.NotNull(listed);
-        Assert.NotNull(listed!.HtmlPath);
+        SignatureInfo listed = Assert.Single(SignatureCatalog.ListSignatures(Dir), s => s.Name == "RoundTrip");
+        Assert.NotNull(listed.HtmlPath);
         Assert.NotNull(listed.TextPath);
         Assert.NotNull(listed.RtfPath);
         Assert.Contains("Hello", listed.Excerpt, StringComparison.Ordinal);
 
         Manage(new ManageSignatureRequest { Action = "delete", Name = "RoundTrip" });
-        Assert.Null(SignatureCatalog.TryResolve("RoundTrip", Dir));
+        Assert.DoesNotContain(SignatureCatalog.ListSignatures(Dir), s => s.Name == "RoundTrip");
     }
 
     // ------------------------------------------------------------------ helpers

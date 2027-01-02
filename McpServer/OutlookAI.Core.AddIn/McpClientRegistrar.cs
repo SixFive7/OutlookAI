@@ -170,18 +170,6 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Every pass word, in the enum's order.</summary>
-        public static IReadOnlyList<string> PassWords
-        {
-            get { return Enum.GetValues(typeof(McpClientPass)).Cast<McpClientPass>().Select(Word).ToList(); }
-        }
-
-        /// <summary>Every outcome word, in the enum's order.</summary>
-        public static IReadOnlyList<string> OutcomeWords
-        {
-            get { return Enum.GetValues(typeof(McpClientOutcome)).Cast<McpClientOutcome>().Select(Word).ToList(); }
-        }
-
         /// <summary>The pass a word names, or null.</summary>
         public static McpClientPass? ParsePass(string? word)
         {

@@ -369,6 +369,10 @@ public sealed class McpClientRegistrarTests
 
     // ===== The record's words =====
 
+    private static IEnumerable<string> PassWords => Enum.GetValues<McpClientPass>().Select(McpClientPassReport.Word);
+
+    private static IEnumerable<string> OutcomeWords => Enum.GetValues<McpClientOutcome>().Select(McpClientPassReport.Word);
+
     [Fact]
     public void EveryWordReadsBackAsWhatWroteIt()
     {
@@ -377,8 +381,8 @@ public sealed class McpClientRegistrarTests
         foreach (McpClientOutcome outcome in Enum.GetValues<McpClientOutcome>())
             Assert.Equal(outcome, McpClientPassReport.ParseOutcome(McpClientPassReport.Word(outcome)));
 
-        Assert.Equal(Enum.GetValues<McpClientPass>().Length, McpClientPassReport.PassWords.Distinct().Count());
-        Assert.Equal(Enum.GetValues<McpClientOutcome>().Length, McpClientPassReport.OutcomeWords.Distinct().Count());
+        Assert.Equal(Enum.GetValues<McpClientPass>().Length, PassWords.Distinct().Count());
+        Assert.Equal(Enum.GetValues<McpClientOutcome>().Length, OutcomeWords.Distinct().Count());
         Assert.Null(McpClientPassReport.ParseOutcome("bogus"));
         Assert.Null(McpClientPassReport.ParsePass("settings_register"));
     }
@@ -392,8 +396,8 @@ public sealed class McpClientRegistrarTests
     {
         string readme = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "McpServer", "README.md"));
 
-        Assert.Equal(McpClientPassReport.OutcomeWords.OrderBy(w => w, StringComparer.Ordinal), ListAfter(readme, "Outcomes:"));
-        Assert.Equal(McpClientPassReport.PassWords.OrderBy(w => w, StringComparer.Ordinal), ListAfter(readme, "Passes:"));
+        Assert.Equal(OutcomeWords.OrderBy(w => w, StringComparer.Ordinal), ListAfter(readme, "Outcomes:"));
+        Assert.Equal(PassWords.OrderBy(w => w, StringComparer.Ordinal), ListAfter(readme, "Passes:"));
 
         static IEnumerable<string> ListAfter(string text, string label)
         {

@@ -71,11 +71,6 @@ namespace OutlookAI.Core.AddIn
     /// <summary>The signature folder by the value Outlook records (<see cref="SignatureFolderLocation"/>), read on every call.</summary>
     public static class SignatureFolder
     {
-        /// <summary>The key under HKCU whose <c>Signatures</c> value names the folder.</summary>
-        public static string RegistryKeyPath => SignatureFolderLocation.GeneralKeyPath;
-
-        public const string RegistryValueName = SignatureFolderLocation.ValueName;
-
         public static string CurrentPath => Current().Path;
 
         public static SignatureFolderInfo Current()
@@ -173,20 +168,12 @@ namespace OutlookAI.Core.AddIn
 
         public SignaturePolicySource? ReplyForwardSource { get; }
 
-        /// <summary>Whether a policy, and not the preference, names the default for new mail.</summary>
-        public bool NewMessageForced => NewMessage != null && IsPolicy(NewMessageSource);
-
-        /// <summary>The same for replies and forwards.</summary>
-        public bool ReplyForwardForced => ReplyForward != null && IsPolicy(ReplyForwardSource);
-
         /// <summary>Whether a policy or the preference names a default, for new mail, for replies and forwards, or for both.</summary>
         public bool AnyDefaultSet => NewMessage != null || ReplyForward != null;
 
         public string? DefaultFor(bool replyOrForward) => replyOrForward ? ReplyForward : NewMessage;
 
         public SignaturePolicySource? SourceFor(bool replyOrForward) => replyOrForward ? ReplyForwardSource : NewMessageSource;
-
-        public bool ForcedFor(bool replyOrForward) => replyOrForward ? ReplyForwardForced : NewMessageForced;
 
         /// <summary>
         /// The default a draft of an account gets, given the account's own (null for none): the account's own, whatever an
@@ -312,11 +299,6 @@ namespace OutlookAI.Core.AddIn
             }
 
             return new SignaturePolicy(disabled, disabledBy, newMessage, newSource, reply, replySource);
-        }
-
-        private static bool IsPolicy(SignaturePolicySource? source)
-        {
-            return source == SignaturePolicySource.CloudPolicy || source == SignaturePolicySource.GroupPolicy;
         }
 
         private static bool IsOn(object? value)
@@ -467,8 +449,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The Exchange accounts with local copies of roaming signatures on this computer.</summary>
         public IReadOnlyList<string> EvidentAccounts { get; }
-
-        public bool MayRoam => State != SignatureRoamingState.Off;
 
         /// <summary>The word for it in the tools' answers.</summary>
         public string Token => State == SignatureRoamingState.Off ? "off" : State == SignatureRoamingState.Possible ? "possible" : "evident";

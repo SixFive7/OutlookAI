@@ -57,8 +57,7 @@ public sealed class PromptStoreTests
         IList<PromptButton> buttons = store.GetButtons();
 
         Assert.Equal(PaneOrder, buttons.Select(b => b.Name).ToArray());
-        Assert.All(buttons, b => Assert.False(b.IsCustomized));
-        Assert.All(buttons, b => Assert.True(b.IsDefaultName));
+        Assert.Equal(Defaults().Select(b => b.Prompt), buttons.Select(b => b.Prompt));
         Assert.Equal(0, registry.TotalWrites);
     }
 
@@ -91,7 +90,6 @@ public sealed class PromptStoreTests
 
         Assert.Contains(expected, store.GetSection(section));
         Assert.Equal(PromptDefaults.GetSection(section), store.GetSection(section));
-        Assert.False(store.IsSectionCustomized(section));
     }
 
     [Fact]
@@ -162,10 +160,7 @@ public sealed class PromptStoreTests
         PromptButton formal = store.GetButtons().Single(b => b.Name == "Formal");
 
         Assert.Equal("Formal: rewrite it in Dutch.", formal.Prompt);
-        Assert.True(formal.IsCustomized);
-        Assert.True(formal.IsDefaultName);
-        Assert.True(store.IsButtonCustomized("Formal"));
-        Assert.False(store.IsButtonCustomized("Friendly"));
+        Assert.Equal(PromptDefaults.FriendlyPrompt, store.GetButtons().Single(b => b.Name == "Friendly").Prompt);
     }
 
     [Fact]
@@ -175,8 +170,7 @@ public sealed class PromptStoreTests
         registry.Seed(Sections, "SignatureRule", "Write like a pirate.");
 
         Assert.Equal("Write like a pirate.", store.GetSection(PromptSection.SignatureRule));
-        Assert.True(store.IsSectionCustomized(PromptSection.SignatureRule));
-        Assert.False(store.IsSectionCustomized(PromptSection.Preamble));
+        Assert.Equal(PromptDefaults.Preamble, store.GetSection(PromptSection.Preamble));
     }
 
     [Fact]
@@ -187,18 +181,6 @@ public sealed class PromptStoreTests
         Assert.True(store.SetSection(PromptSection.ReplyRules, string.Empty));
 
         Assert.Equal(string.Empty, store.GetSection(PromptSection.ReplyRules));
-        Assert.True(store.IsSectionCustomized(PromptSection.ReplyRules));
-    }
-
-    [Fact]
-    public void OverrideEqualToTheShippedText_IsNotReportedAsCustomized()
-    {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
-        registry.Seed(Sections, "Preamble", PromptDefaults.Preamble);
-        registry.Seed(Prompts, "Revise", PromptDefaults.RevisePrompt);
-
-        Assert.False(store.IsSectionCustomized(PromptSection.Preamble));
-        Assert.False(store.IsButtonCustomized("Revise"));
     }
 
     [Fact]
@@ -236,7 +218,6 @@ public sealed class PromptStoreTests
 
         Assert.False(registry.Has(Sections, "ReplyRules"));
         Assert.Equal(PromptDefaults.ReplyRules, store.GetSection(PromptSection.ReplyRules));
-        Assert.False(store.IsSectionCustomized(PromptSection.ReplyRules));
     }
 
     [Fact]
@@ -250,7 +231,6 @@ public sealed class PromptStoreTests
         Assert.True(store.SetSection(PromptSection.Preamble, reflowed));
 
         Assert.False(registry.Has(Sections, "Preamble"));
-        Assert.False(store.IsSectionCustomized(PromptSection.Preamble));
     }
 
     [Fact]
@@ -332,7 +312,6 @@ public sealed class PromptStoreTests
         Assert.True(store.SaveButtons(Defaults()).Succeeded);
 
         Assert.False(registry.Has(Prompts, "Proofread"));
-        Assert.False(store.IsButtonCustomized("Proofread"));
     }
 
     [Fact]
@@ -386,9 +365,6 @@ public sealed class PromptStoreTests
 
         PromptButton bullets = store.GetButtons().Single(b => b.Name == "Bullets");
         Assert.Equal("Turn the draft into short bullet points.", bullets.Prompt);
-        Assert.False(bullets.IsDefaultName);
-        Assert.True(bullets.IsCustomized);
-        Assert.True(store.IsButtonCustomized("Bullets"));
     }
 
     [Fact]
@@ -406,9 +382,7 @@ public sealed class PromptStoreTests
         Assert.False(registry.Has(Prompts, "Formal"));
         Assert.True(registry.Has(Prompts, "Formeel"));
         Assert.DoesNotContain(store.GetButtons(), b => b.Name == "Formal");
-        PromptButton renamed = store.GetButtons().Single(b => b.Name == "Formeel");
-        Assert.False(renamed.IsDefaultName);
-        Assert.True(renamed.IsCustomized);
+        Assert.Equal("Formal: rewrite it in Dutch.", store.GetButtons().Single(b => b.Name == "Formeel").Prompt);
     }
 
     [Fact]
@@ -423,7 +397,6 @@ public sealed class PromptStoreTests
         // The same text under a name OutlookAI does not ship: it has to be stored, or the button would have no prompt.
         PromptButton renamed = store.GetButtons().Single(b => b.Name == "Vriendelijk");
         Assert.Equal(PromptDefaults.FriendlyPrompt, renamed.Prompt);
-        Assert.True(renamed.IsCustomized);
     }
 
     [Fact]
@@ -435,22 +408,6 @@ public sealed class PromptStoreTests
         Assert.True(store.SaveButtons(Defaults()).Succeeded);
 
         Assert.False(registry.Has(Prompts, "GoneAges"));
-    }
-
-    [Fact]
-    public void ResetButtonPrompt_DropsTheOverride_AndTheShippedTextComesBack()
-    {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
-        List<PromptButton> buttons = Defaults();
-        buttons[3] = new PromptButton("Lengthen", "Lengthen: add three paragraphs.");
-        store.SaveButtons(buttons);
-
-        Assert.True(store.ResetButtonPrompt("Lengthen"));
-
-        Assert.False(registry.Has(Prompts, "Lengthen"));
-        Assert.Equal(PromptDefaults.LengthenPrompt, store.GetButtons().Single(b => b.Name == "Lengthen").Prompt);
-        // The order is untouched: resetting a prompt is not deleting a button.
-        Assert.Equal(6, store.GetButtons().Count);
     }
 
     [Fact]
@@ -625,10 +582,9 @@ public sealed class PromptStoreTests
         store.SaveButtons(Defaults());
         store.SetSection(PromptSection.Preamble, "You are terse.");
         store.ResetSection(PromptSection.Preamble);
-        store.ResetButtonPrompt("Formal");
         store.RestoreDefaultButtons();
 
-        Assert.Equal(5, raised);
+        Assert.Equal(4, raised);
     }
 
     [Fact]
@@ -669,7 +625,6 @@ public sealed class PromptStoreTests
         Assert.Contains("could not be saved", saved.Message);
         Assert.False(store.SetSection(PromptSection.Preamble, "You are terse."));
         Assert.False(store.ResetSection(PromptSection.Preamble));
-        Assert.False(store.ResetButtonPrompt("Formal"));
         Assert.False(store.RestoreDefaultButtons());
         Assert.Equal(0, raised);
     }
@@ -683,8 +638,6 @@ public sealed class PromptStoreTests
 
         Assert.Equal(PaneOrder, store.GetButtons().Select(b => b.Name).ToArray());
         Assert.Equal(PromptDefaults.Preamble, store.GetSection(PromptSection.Preamble));
-        Assert.False(store.IsSectionCustomized(PromptSection.Preamble));
-        Assert.False(store.IsButtonCustomized("Formal"));
     }
 
     [Fact]
@@ -713,25 +666,13 @@ public sealed class PromptStoreTests
     }
 
     [Fact]
-    public void IsButtonCustomized_IsCaseInsensitive_LikeRegistryValueNames()
+    public void AStoredPrompt_IsFoundInAnyCase_LikeRegistryValueNames()
     {
         (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Prompts, "formal", "Formal: rewrite it in Dutch.");
 
-        Assert.True(store.IsButtonCustomized("Formal"));
-        Assert.True(new PromptButton("FORMAL", PromptDefaults.FormalPrompt).IsDefaultName);
-        Assert.False(new PromptButton("FORMAL", PromptDefaults.FormalPrompt).IsCustomized);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void IsButtonCustomized_OfANameThatIsNotAName_IsFalse(string name)
-    {
-        (PromptStoreCore store, _) = NewStore();
-
-        Assert.False(store.IsButtonCustomized(name));
-        Assert.False(store.ResetButtonPrompt(string.Empty));
+        Assert.Equal("Formal: rewrite it in Dutch.", store.GetButtons().Single(b => b.Name == "Formal").Prompt);
+        Assert.True(PromptDefaults.IsDefaultButtonName("FORMAL"));
     }
 
     [Fact]
@@ -758,11 +699,6 @@ public sealed class PromptStoreTests
         foreach (PromptSection section in Enum.GetValues<PromptSection>())
         {
             Assert.NotNull(PromptStore.GetSection(section));
-            PromptStore.IsSectionCustomized(section);
-        }
-        foreach (string name in PromptDefaults.ButtonNames)
-        {
-            PromptStore.IsButtonCustomized(name);
         }
     }
 

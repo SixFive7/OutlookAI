@@ -116,7 +116,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             (int start, int end) = ComposeDocument.BookmarkSpan(bookmarks, ComposeDocument.SignatureBookmark);
-            if (start == 0 || QuoteSlotRules.IsBlankParagraphText(TextBetween(document, 0, start)))
+            if (start == 0 || QuoteSlotRules.IsBlankParagraphText(ComposeDocument.RangeText(document, 0, start)))
             {
                 return end;
             }
@@ -153,7 +153,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     (int start, int end) = ParagraphSpan(paragraphs, i);
                     start = Math.Max(start, from);
-                    if (start < end && !QuoteSlotRules.IsBlankParagraphText(TextBetween(document, start, end)))
+                    if (start < end && !QuoteSlotRules.IsBlankParagraphText(ComposeDocument.RangeText(document, start, end)))
                     {
                         return (start, end);
                     }
@@ -182,21 +182,6 @@ namespace OutlookAI.Core.AddIn
             {
                 ComObjects.Release(range);
                 ComObjects.Release(paragraph);
-            }
-        }
-
-        private static string TextBetween(object document, int start, int end)
-        {
-            dynamic doc = document;
-            object? range = null;
-            try
-            {
-                range = doc.Range(start, end);
-                return (string?)((dynamic)range!).Text ?? string.Empty;
-            }
-            finally
-            {
-                ComObjects.Release(range);
             }
         }
 

@@ -2208,7 +2208,7 @@ namespace OutlookAI.Core.Services
         /// <summary><c>install</c>, <c>update</c>, <c>launch</c>, <c>settings</c> or <c>uninstall</c>.</summary>
         public string Pass { get; set; } = "";
 
-        /// <summary>One of McpClientPassReport.OutcomeWords, listed in McpServer/README.md.</summary>
+        /// <summary>A word of McpClientPassReport, listed in McpServer/README.md.</summary>
         public string Outcome { get; set; } = "";
 
         /// <summary>RegisterAI's own word for what it did, or null when it did not run or gave no answer.</summary>

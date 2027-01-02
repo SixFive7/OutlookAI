@@ -253,20 +253,6 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Deletes one button's stored prompt, so that the shipped one counts again. A button of the person's own has
-        /// none to fall back on, and is not shown until it is saved again.
-        /// </summary>
-        public bool ResetButtonPrompt(string name)
-        {
-            if (string.IsNullOrEmpty(name))
-                return false;
-            return Write(delegate
-            {
-                _registry.DeleteValue(PromptStore.ButtonPromptsSubKey, name);
-            }, "button prompt");
-        }
-
-        /// <summary>
         /// Back to the six shipped buttons: the list and every stored prompt go, and with them the person's own
         /// buttons. The sections stay.
         /// </summary>
@@ -280,33 +266,6 @@ namespace OutlookAI.Core.AddIn
                     _registry.DeleteValue(PromptStore.ButtonPromptsSubKey, existing);
                 _registry.DeleteValue(string.Empty, PromptStore.ButtonsValueName);
             }, "buttons");
-        }
-
-        /// <summary>
-        /// Whether this button, as it is stored, is not what OutlookAI ships: it has another name, or another prompt.
-        /// </summary>
-        public bool IsButtonCustomized(string name)
-        {
-            if (string.IsNullOrEmpty(name) || name.Trim().Length == 0)
-                return false;
-            if (!PromptDefaults.IsDefaultButtonName(name))
-                return true;
-
-            try
-            {
-                string stored;
-                if (!TryReadButtonOverride(name, out stored))
-                    return false;
-
-                string shipped;
-                PromptDefaults.TryGetButtonPrompt(name, out shipped);
-                return !PromptDefaults.SameText(stored, shipped);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("PromptStore.IsButtonCustomized: " + ex.Message);
-                return false;
-            }
         }
 
         // ===== Sections =====
@@ -349,22 +308,6 @@ namespace OutlookAI.Core.AddIn
             {
                 _registry.DeleteValue(PromptStore.SectionsSubKey, SectionValueName(section));
             }, "prompt section");
-        }
-
-        public bool IsSectionCustomized(PromptSection section)
-        {
-            try
-            {
-                string stored;
-                if (!_registry.TryReadString(PromptStore.SectionsSubKey, SectionValueName(section), out stored))
-                    return false;
-                return !PromptDefaults.SameText(stored, PromptDefaults.GetSection(section));
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("PromptStore.IsSectionCustomized: " + ex.Message);
-                return false;
-            }
         }
 
         // ===== Internals =====
@@ -675,19 +618,9 @@ namespace OutlookAI.Core.AddIn
             return _core.SaveButtons(buttons);
         }
 
-        public static bool ResetButtonPrompt(string name)
-        {
-            return _core.ResetButtonPrompt(name);
-        }
-
         public static bool RestoreDefaultButtons()
         {
             return _core.RestoreDefaultButtons();
-        }
-
-        public static bool IsButtonCustomized(string name)
-        {
-            return _core.IsButtonCustomized(name);
         }
 
         public static string GetSection(PromptSection section)
@@ -703,11 +636,6 @@ namespace OutlookAI.Core.AddIn
         public static bool ResetSection(PromptSection section)
         {
             return _core.ResetSection(section);
-        }
-
-        public static bool IsSectionCustomized(PromptSection section)
-        {
-            return _core.IsSectionCustomized(section);
         }
 
         private static PromptStoreCore CreateCore()

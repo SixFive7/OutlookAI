@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System;
-
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>A picture drawn anew for Claude.</summary>

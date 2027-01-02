@@ -70,19 +70,21 @@ public sealed class CachedModeSettingsTests
 
     // ===== The offline period =====
 
+    private static IEnumerable<OfflinePeriod> AllPeriods => Enumerable.Range(0, OfflinePeriods.Count).Select(OfflinePeriods.At);
+
     [Fact]
     public void TheOfflinePeriods_AreExactlyTheElevenMicrosoftDocuments_InTheSlidersOrder()
     {
-        Assert.Equal(Eleven, CachedModeSettings.AllPeriods.Select(p => (p.Label, p.Months, p.Days)).ToArray());
+        Assert.Equal(Eleven, AllPeriods.Select(p => (p.Label, p.Months, p.Days)).ToArray());
         Assert.Equal(Eleven.Select(e => e.Label), CachedModeSettings.ChoiceLabels(CachedModeSettings.Setting(CachedModeSettings.OfflinePeriodKey)));
-        Assert.Same(OfflinePeriods.All, CachedModeSettings.AllPeriods.Last());
+        Assert.Same(OfflinePeriods.All, AllPeriods.Last());
     }
 
     [Theory]
     [MemberData(nameof(TheEleven))]
     public void EachOfTheEleven_IsOffered_AndNamedByOutlooksOwnWords(string label, int months, int days)
     {
-        Assert.True(CachedModeSettings.IsOfferedPeriod(months, days));
+        Assert.True(OfflinePeriods.IsOffered(months, days));
         Assert.Equal(label, CachedModeSettings.DescribePeriod(months, days));
     }
 
@@ -94,7 +96,7 @@ public sealed class CachedModeSettingsTests
         {
             for (int days = -1; days <= 31; days++)
             {
-                if (CachedModeSettings.IsOfferedPeriod(months, days))
+                if (OfflinePeriods.IsOffered(months, days))
                     offered.Add((months, days));
             }
         }
@@ -113,8 +115,8 @@ public sealed class CachedModeSettingsTests
     [InlineData(int.MaxValue, 0)]
     public void AnyOtherPair_IsRefused(int months, int days)
     {
-        Assert.False(CachedModeSettings.IsOfferedPeriod(months, days));
-        Assert.Equal(-1, CachedModeSettings.IndexOfPeriod(months, days));
+        Assert.False(OfflinePeriods.IsOffered(months, days));
+        Assert.Equal(-1, OfflinePeriods.IndexOf(months, days));
     }
 
     [Fact]
@@ -123,7 +125,7 @@ public sealed class CachedModeSettingsTests
         CachedModeSetting period = CachedModeSettings.Setting(CachedModeSettings.OfflinePeriodKey);
         for (int i = 0; i < 11; i++)
         {
-            OfflinePeriod p = CachedModeSettings.AllPeriods[i];
+            OfflinePeriod p = OfflinePeriods.At(i);
             Assert.Equal(
                 new[]
                 {

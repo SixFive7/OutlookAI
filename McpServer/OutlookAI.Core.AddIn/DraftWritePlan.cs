@@ -44,13 +44,12 @@ namespace OutlookAI.Core.AddIn
     public sealed class DraftWritePlan
     {
         private DraftWritePlan(
-            IReadOnlyList<DraftGap> gaps, int textGap, bool lacksRoomAbove, IReadOnlyList<int> notNamed,
+            IReadOnlyList<DraftGap> gaps, int textGap, bool lacksRoomAbove,
             IReadOnlyList<int> outOfOrder, IReadOnlyList<string> unknownTokens)
         {
             Gaps = gaps;
             TextGap = textGap;
             LacksRoomAbove = lacksRoomAbove;
-            NotNamed = notNamed;
             OutOfOrder = outOfOrder;
             UnknownTokens = unknownTokens;
         }
@@ -66,9 +65,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The region starts with a table, and the text for the place above it is in the stretch below it.</summary>
         public bool LacksRoomAbove { get; }
-
-        /// <summary>The numbers of the objects the text did not name. They stay.</summary>
-        public IReadOnlyList<int> NotNamed { get; }
 
         /// <summary>
         /// The numbers of the objects that do not stand in the text where it has them: those it named out of the draft's order,
@@ -178,7 +174,6 @@ namespace OutlookAI.Core.AddIn
                 gaps,
                 textGap,
                 lacksRoomAbove,
-                Enumerable.Range(0, objects.Count).Where(i => !named.Contains(i)).Select(i => objects[i].Number).ToList(),
                 Enumerable.Range(0, objects.Count)
                     .Where(i => (i == 0 && lacksRoomAbove) || (named.Contains(i) && !anchors.Contains(i))).Select(i => objects[i].Number).ToList(),
                 unknown);

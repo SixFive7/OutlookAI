@@ -53,29 +53,6 @@ namespace OutlookAI.Core.AddIn
 
         public string Prompt { get; private set; }
 
-        /// <summary>
-        /// Whether this is the name of one of the six shipped buttons. Case does not count, as in the registry.
-        /// </summary>
-        public bool IsDefaultName
-        {
-            get { return PromptDefaults.IsDefaultButtonName(Name); }
-        }
-
-        /// <summary>
-        /// Whether this button is not as it was shipped: it has another name or another prompt. Line endings and space
-        /// around the prompt do not count.
-        /// </summary>
-        public bool IsCustomized
-        {
-            get
-            {
-                string shipped;
-                if (!PromptDefaults.TryGetButtonPrompt(Name, out shipped))
-                    return true;
-                return !PromptDefaults.SameText(Prompt, shipped);
-            }
-        }
-
         public override string ToString()
         {
             return Name;

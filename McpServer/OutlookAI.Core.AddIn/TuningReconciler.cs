@@ -103,9 +103,6 @@ namespace OutlookAI.Core.AddIn
 
         public List<TuningValueState> Values { get; } = new List<TuningValueState>();
 
-        /// <summary>The entries the last reconcile left alone because a policy sets them.</summary>
-        public List<string> PolicyConflicts { get; } = new List<string>();
-
         /// <summary>The entries whose write Windows refused the last reconcile, for lack of rights.</summary>
         public List<string> NeedsAdministrator { get; } = new List<string>();
     }
@@ -307,11 +304,10 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>What is desired and what is there for every value, with the switches and the last reconcile's lists.</summary>
+        /// <summary>What is desired and what is there for every value, with the switches and what the last reconcile could not write.</summary>
         public static TuningSnapshot ReadSnapshot(ITuningStore store, IReadOnlyList<TuningEntry> catalog)
         {
             EnsureInitialized(store, catalog);
-            List<string> conflicts = ParseIdList(store.ReadString(TuningKeyPath, AddInServerContract.TuningPolicyConflictsValueName));
             List<string> needsAdministrator = ParseIdList(store.ReadString(TuningKeyPath, AddInServerContract.TuningNeedsAdministratorValueName));
 
             var snapshot = new TuningSnapshot
@@ -322,7 +318,6 @@ namespace OutlookAI.Core.AddIn
                 OstEnabled = IsToggleOn(store, AddInServerContract.TuningOstEnabledValueName),
                 RestartNeeded = store.ReadDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1,
             };
-            snapshot.PolicyConflicts.AddRange(conflicts);
             snapshot.NeedsAdministrator.AddRange(needsAdministrator);
 
             foreach (TuningEntry entry in catalog)

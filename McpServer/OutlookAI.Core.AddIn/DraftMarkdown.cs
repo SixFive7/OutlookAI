@@ -115,9 +115,6 @@ namespace OutlookAI.Core.AddIn
                 HidesItalic = !italic && Runs.Any(r => r.Italic),
             };
 
-        /// <summary>The same place in a list; an item's number is Word's to give.</summary>
-        public bool IsInTheListOf(DraftLine other) => List == other.List && Level == other.Level;
-
         /// <summary>
         /// One run per format, no empty one, and a space or an object in the format both its neighbours have: a bold word with
         /// a bold space behind it reads the same without, and Markdown cannot say it.

@@ -24,7 +24,7 @@ namespace OutlookAI.Core.AddIn
         private const long MostUnpacked = 200L * 1024 * 1024;
         private const long LongestStep = 4L * 1024 * 1024;
         private const int MostSteps = 5000000;
-        private const int Deepest = 500;
+        internal const int Deepest = 500;
         private const int MostNameCharacters = 1024 * 1024;
         private const int MostParts = 20000;
 
@@ -233,8 +233,6 @@ namespace OutlookAI.Core.AddIn
                 return name;
             }
         }
-
-        internal const int DeepestElement = Deepest;
     }
 
     /// <summary>A file holds more than Claude would take, or was made to look like that.</summary>
@@ -281,7 +279,7 @@ namespace OutlookAI.Core.AddIn
             _part.Step();
             if (!_reader.Read())
                 return false;
-            if (_reader.Depth > OfficePackage.DeepestElement)
+            if (_reader.Depth > OfficePackage.Deepest)
                 throw new TooMuchTextException();
             return true;
         }

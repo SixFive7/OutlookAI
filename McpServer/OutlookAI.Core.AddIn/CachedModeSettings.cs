@@ -125,36 +125,6 @@ namespace OutlookAI.Core.AddIn
             get { return Array.AsReadOnly(Settings); }
         }
 
-        /// <summary>The eleven periods, shortest first, All last.</summary>
-        public static IReadOnlyList<OfflinePeriod> AllPeriods
-        {
-            get
-            {
-                var periods = new List<OfflinePeriod>(OfflinePeriods.Count);
-                for (int i = 0; i < OfflinePeriods.Count; i++)
-                    periods.Add(OfflinePeriods.At(i));
-                return periods;
-            }
-        }
-
-        /// <summary>On, then Off.</summary>
-        public static IReadOnlyList<SwitchChoice> SwitchChoices
-        {
-            get { return Array.AsReadOnly(OnOff); }
-        }
-
-        /// <summary>The position of this pair among the eleven periods, or -1 when it is not one of them.</summary>
-        public static int IndexOfPeriod(int months, int days)
-        {
-            return OfflinePeriods.IndexOf(months, days);
-        }
-
-        /// <summary>Whether this pair is one of the eleven periods.</summary>
-        public static bool IsOfferedPeriod(int months, int days)
-        {
-            return OfflinePeriods.IsOffered(months, days);
-        }
-
         /// <summary>Whether this is a value of a switch: 1 or 0.</summary>
         public static bool IsOfferedSwitch(int value)
         {
@@ -243,8 +213,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether the two desired halves of the period are one of the eleven together.</summary>
         public static bool IsDesiredPeriodOffered(ITuningStore store)
         {
-            return IsOfferedPeriod(DesiredOf(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months),
-                                   DesiredOf(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days));
+            return OfflinePeriods.IsOffered(DesiredOf(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months),
+                                            DesiredOf(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days));
         }
 
         // The same rule as TuningReconciler.ReadDesired.
@@ -303,7 +273,7 @@ namespace OutlookAI.Core.AddIn
                 inEffect = DescribePeriod(readings[0].Effective, readings[1].Effective);
                 int months = DesiredOf(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months);
                 int days = DesiredOf(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days);
-                desiredIndex = IndexOfPeriod(months, days);
+                desiredIndex = OfflinePeriods.IndexOf(months, days);
                 userMatchesDesired = readings[0].User == months && readings[1].User == days;
                 refused = refusedIds.Contains(EntryIdPrefix + SyncWindowSetting) || refusedIds.Contains(EntryIdPrefix + SyncWindowSettingDays);
             }
@@ -389,7 +359,7 @@ namespace OutlookAI.Core.AddIn
                 return "(not set)";
             if (months.HasValue)
             {
-                int i = IndexOfPeriod(months.Value, days.HasValue ? days.Value : 0);
+                int i = OfflinePeriods.IndexOf(months.Value, days.HasValue ? days.Value : 0);
                 if (i >= 0)
                     return OfflinePeriods.At(i).Label;
             }
