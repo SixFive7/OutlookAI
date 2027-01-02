@@ -981,13 +981,13 @@ public sealed class McpClientReconcilerTests
         string? SetUp(string helper)
         {
             ran.Add(helper);
-            return "The last try could not download it.";
+            return "The runtime could not be downloaded.";
         }
 
         string? lastTry = McpClientReconciler.SetUpMissingRuntime(pass, install.Dir, () => available, SetUp);
 
         Assert.Equal(setsUp ? new[] { Path.Combine(install.Dir, "RuntimeSetup", "OutlookAI.RuntimeSetup.exe") } : Array.Empty<string>(), ran);
-        Assert.Equal(setsUp ? "The last try could not download it." : null, lastTry);
+        Assert.Equal(setsUp ? "The runtime could not be downloaded." : null, lastTry);
         Assert.Null(McpClientReconciler.SetUpMissingRuntime(pass, null, () => false, SetUp));
     }
 
@@ -998,10 +998,10 @@ public sealed class McpClientReconcilerTests
         var store = new MemoryStore();
 
         McpClientReconcileResult failed = McpClientReconciler.Reconcile(McpClientPass.Launch, () => install.Dir, _ => new SimulatedRegisterAi(),
-            () => ServerDotnetRuntime.MissingText("The last try could not download it."), store, _ => store.Claim(), () => Now);
+            () => ServerDotnetRuntime.MissingText("The runtime could not be downloaded."), store, _ => store.Claim(), () => Now);
 
         Assert.Equal(".NET 11 runtime", failed.Problem!.Detail.Substring(4, 15));
-        Assert.Contains("no AI app can start the server. The last try could not download it. OutlookAI fetches it, about 40 MB, at every Outlook start", failed.Problem.Detail, StringComparison.Ordinal);
+        Assert.Contains("no AI app can start the server. The runtime could not be downloaded. OutlookAI fetches it, about 40 MB, at every Outlook start", failed.Problem.Detail, StringComparison.Ordinal);
         Assert.Contains(@"%LOCALAPPDATA%\OutlookAI\dotnet-setup.log", failed.Problem.Detail, StringComparison.Ordinal);
         Assert.Same(failed, Assert.Single(store.Recorded));
 

@@ -1381,7 +1381,7 @@ try {
         $first = Invoke-Answer $SetupProgram 'Retry' 'Retry' 'update-names-the-administrator' 120
         $second = Invoke-Answer $SetupProgram 'Retry' 'Cancel' 'update-asks-again' 120
         [void](Wait-Until 30 { @(Get-SetupProcesses).Count -eq 0 })
-        Add-Check 'the second update that is refused says why: a mail server that runs as administrator' ([bool]$server -and $c.Closed -and $first -match 'An AI app that runs as administrator uses its mail server\. Please close that app, then click Retry' -and $second -eq $first) "the server: $($server.Id), $script:adminTask; it asked: $first; and after Retry: $second"
+        Add-Check 'the second update that is refused says why: a mail server that runs as administrator' ([bool]$server -and $c.Closed -and $first -match 'An AI app still uses its mail server\. Please close that app, then click Retry' -and $second -eq $first) "the server: $($server.Id), $script:adminTask; it asked: $first; and after Retry: $second"
         $still = @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue).Count
         Stop-AdminServer
         Add-UntouchedCheck 'and Cancel leaves the version that was there as it was, and the installer beside it' $before $config.releasedVersion -Refused

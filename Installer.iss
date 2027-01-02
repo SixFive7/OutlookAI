@@ -8,8 +8,8 @@
 ; The mail server runs on a private copy of Microsoft's .NET 11 runtime in {localappdata}\OutlookAI\dotnet: Microsoft.NETCore.App
 ; alone, without the Desktop runtime. Its programs look there first, and then for a machine-wide .NET 11
 ; (McpServer\Directory.Build.props). SetUpServerRuntime fills that folder on every install and every silent update, for this user
-; and without administrator rights. The runtime is not inside this installer: Microsoft's package is nearly 40 MB, and the updater
-; refuses a download over 50 MB.
+; and without administrator rights. The runtime is not inside this installer: Microsoft's package is nearly 40 MB, and the updater of
+; version 3.1.0.325 refuses a download over 50 MB.
 ; This is the page to install it from by hand. Tools/Checks/check-pinned-constants.ps1 holds it to the page of the server's .NET.
 #define ServerRuntimeManualUrl "https://dotnet.microsoft.com/download/dotnet/11.0"
 ; The compromised signing certificate: it signed v1.0.0.1 to v2.3.1.111, and its private key became public. On every install,
@@ -164,9 +164,13 @@ Type: files; Name: "{app}.update.exe"
 
 [UninstallRun]
 ; OutlookAI's own certificate. CurUninstallStepChanged removes the compromised one, and the VSTO trust entries for its key.
-Filename: "certutil"; Parameters: "-user -delstore TrustedPublisher OutlookAI"; Flags: runhidden
+; Every update adds its uninstall list to the one that is there, and a line without a RunOnceId runs once for each.
+Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore TrustedPublisher OutlookAI"; Flags: runhidden; RunOnceId: "OutlookAICertificate"
 
 [Code]
+// Windows' own programs are started by their full path: Windows looks for a bare name beside the program that asks, and in the
+// current folder, before it looks in its own.
+
 // Setup is a 32-bit process, so Windows turns these HKLM reads to SOFTWARE\Wow6432Node, which is where the VSTO runtime registers
 // on 64-bit Windows and where Microsoft says to look. The 64-bit view has no such key, also on a PC where 64-bit Outlook runs on
 // that runtime, so a look there as well could find nothing that is not found here.
@@ -268,7 +272,7 @@ begin
     + '| Sort-Object { if ($_.Name -eq ''OutlookAI.ComHost.exe'') { 0 } else { 1 } } '
     + '| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }';
 
-  Exec('powershell.exe',
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -ExecutionPolicy Bypass -Command "' + CmdLine + '"',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
@@ -287,6 +291,14 @@ begin
     if (not FileExists(Server)) or DeleteFile(Server) then
       exit;
   end;
+end;
+
+procedure SayVstoRuntimeIsMissing(const Why: String);
+begin
+  MsgBox(Why + #13#10 + #13#10 +
+    'Please install it manually from:' + #13#10 +
+    '{#VstoRuntimeManualUrl}' + #13#10 + #13#10 +
+    'Then restart the OutlookAI installer.', mbError, MB_OK);
 end;
 
 // From the copy inside this installer, without a download.
@@ -314,11 +326,7 @@ begin
   if not Extracted then
   begin
     WizardForm.ProgressGauge.Style := npbstNormal;
-    MsgBox('Could not unpack the VSTO Runtime installer:' + #13#10 +
-      ErrorDetail + #13#10 + #13#10 +
-      'Please install it manually from:' + #13#10 +
-      '{#VstoRuntimeManualUrl}' + #13#10 + #13#10 +
-      'Then restart the OutlookAI installer.', mbError, MB_OK);
+    SayVstoRuntimeIsMissing('Could not unpack the VSTO Runtime installer:' + #13#10 + ErrorDetail);
     exit;
   end;
 
@@ -327,22 +335,14 @@ begin
   if not ShellExec('runas', TempPath, '/q /norestart', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode) then
   begin
     WizardForm.ProgressGauge.Style := npbstNormal;
-    MsgBox('OutlookAI needs Microsoft''s VSTO Runtime, which lets Outlook load it, and it could not be installed (error ' + IntToStr(ErrorCode) + ').' + #13#10 + #13#10 +
-      'Please install it manually from:' + #13#10 +
-      '{#VstoRuntimeManualUrl}' + #13#10 + #13#10 +
-      'Then restart the OutlookAI installer.', mbError, MB_OK);
+    SayVstoRuntimeIsMissing('OutlookAI needs Microsoft''s VSTO Runtime, which lets Outlook load it, and it could not be installed (error ' + IntToStr(ErrorCode) + ').');
     exit;
   end;
 
   WizardForm.ProgressGauge.Style := npbstNormal;
 
   if not IsVstoInstalled then
-  begin
-    MsgBox('OutlookAI needs Microsoft''s VSTO Runtime, which lets Outlook load it, and its installation did not finish.' + #13#10 + #13#10 +
-      'Please install it manually from:' + #13#10 +
-      '{#VstoRuntimeManualUrl}' + #13#10 + #13#10 +
-      'Then restart the OutlookAI installer.', mbError, MB_OK);
-  end;
+    SayVstoRuntimeIsMissing('OutlookAI needs Microsoft''s VSTO Runtime, which lets Outlook load it, and its installation did not finish.');
 end;
 
 // TrustedPublisher only: the store in which Office looks to decide whether an add-in may install without asking.
@@ -356,7 +356,7 @@ procedure InstallCertificate;
 var
   ResultCode: Integer;
 begin
-  if Exec('certutil', ExpandConstant('-f -user -addstore TrustedPublisher "{app}\OutlookAI.cer"'), '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+  if Exec(ExpandConstant('{sys}\certutil.exe'), ExpandConstant('-f -user -addstore TrustedPublisher "{app}\OutlookAI.cer"'), '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
     exit;
   Log('The signing certificate could not be installed, certutil: ' + IntToStr(ResultCode));
   if not WizardSilent then
@@ -407,7 +407,7 @@ begin
     exit;
   end;
   MsgBox('Windows now asks whether to delete an old OutlookAI certificate (thumbprint ' + Copy('{#CompromisedCertThumbprint}', 1, 8) + '...) from your trusted root certificates. Please answer Yes: its private key has leaked. The window that asks is titled Root Certificate Store.', mbInformation, MB_OK);
-  if Exec('certutil', '-user -delstore Root {#CompromisedCertThumbprint}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  if Exec(ExpandConstant('{sys}\certutil.exe'), '-user -delstore Root {#CompromisedCertThumbprint}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     Log('certutil -user -delstore Root exited ' + IntToStr(ResultCode) + ': 0 removed, -2147023673 (ERROR_CANCELLED) kept.');
 end;
 
@@ -425,40 +425,25 @@ begin
   if (Store = 'Root') or (Store = 'AuthRoot') then
   begin
     // certutil -store exits 0 when it lists the certificate, and non-zero when it is not there.
-    if not Exec('certutil', Scope + '-store ' + Store + ' {#CompromisedCertThumbprint}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    if not Exec(ExpandConstant('{sys}\certutil.exe'), Scope + '-store ' + Store + ' {#CompromisedCertThumbprint}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       exit;
     if ResultCode <> 0 then
       exit;
     Wait := ewNoWait;
   end;
-  if not Exec('certutil', Scope + '-delstore ' + Store + ' {#CompromisedCertThumbprint}', '', SW_HIDE, Wait, ResultCode) then
+  if not Exec(ExpandConstant('{sys}\certutil.exe'), Scope + '-delstore ' + Store + ' {#CompromisedCertThumbprint}', '', SW_HIDE, Wait, ResultCode) then
     exit;
 end;
 
 // Each store in a space-separated list, in order.
 procedure DeleteCompromisedCertificateFromStores(const Scope, Stores: String);
 var
-  Rest: String;
-  Store: String;
-  P: Integer;
+  Names: TArrayOfString;
+  I: Integer;
 begin
-  Rest := Stores;
-  while Rest <> '' do
-  begin
-    P := Pos(' ', Rest);
-    if P = 0 then
-    begin
-      Store := Rest;
-      Rest := '';
-    end
-    else
-    begin
-      Store := Copy(Rest, 1, P - 1);
-      Rest := Copy(Rest, P + 1, Length(Rest));
-    end;
-    if Store <> '' then
-      DeleteCompromisedCertificate(Scope, Store);
-  end;
+  Names := StringSplit(Stores, [' '], stExcludeEmpty);
+  for I := 0 to GetArrayLength(Names) - 1 do
+    DeleteCompromisedCertificate(Scope, Names[I]);
 end;
 
 procedure RemoveCompromisedCertificate;
@@ -510,11 +495,16 @@ begin
           Log('Removed the VSTO trust entry ' + Names[I] + ', which trusted the compromised key.');
 end;
 
-// What the helper prints is for the person who waits: how much of the runtime is in, or that the download stands still. Each line
-// takes the place of the text above the bar, in a silent update too, which shows the same window.
+var
+  HelpersLastLine: String;
+
+// What the helper prints is for the person who waits: how much of the runtime is in, that the download stands still, and at the
+// end why there is no runtime. Each line takes the place of the text above the bar, in a silent update too, which shows the same
+// window.
 procedure ShowHelperLine(const S: String; const Error, FirstLine: Boolean);
 begin
   WizardForm.StatusLabel.Caption := S;
+  HelpersLastLine := S;
 end;
 
 // The helper, hidden, with every line it prints given to OnLine, or to the log for nil. -1 when it did not run.
@@ -532,8 +522,9 @@ end;
 // The mail server's private .NET runtime, on every install and every silent update: the helper needs no administrator rights.
 // It does nothing when the runtime is in place. Otherwise it takes Microsoft's package from beside this installer, when it is there
 // under Microsoft's own name, or downloads it, holds it to the pinned length and SHA-512, and unpacks it into
-// {localappdata}\OutlookAI\dotnet (McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs). Its exit code says how it went, and its
-// log, {localappdata}\OutlookAI\dotnet-setup.log, why. The add-in works without the mail server, so a failure stops nothing: an
+// {localappdata}\OutlookAI\dotnet (McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs). It exits with 0 when the mail server has a
+// runtime; otherwise its last line is the sentence on what went wrong (RuntimeSetupTool.Sentence), and its log,
+// {localappdata}\OutlookAI\dotnet-setup.log, has the details. The add-in works without the mail server, so a failure stops nothing: an
 // install by hand says it, a silent one logs it, OutlookAI Settings says what is missing, and the add-in runs the helper again at
 // every Outlook start until the runtime is there (McpServer\OutlookAI.Core.AddIn\RuntimeSetupTool.cs).
 // The folder goes in as '<src>\.' so that no backslash stands before the closing quote, where the command line would read it as an
@@ -543,6 +534,7 @@ var
   Helper: string;
   ResultCode: Integer;
   Reason: string;
+  LogFile: string;
 begin
   Helper := ExpandConstant('{app}\RuntimeSetup\OutlookAI.RuntimeSetup.exe');
   if not FileExists(Helper) then
@@ -562,17 +554,14 @@ begin
     exit;
   end;
 
-  case ResultCode of
-    10: Reason := 'It could not be downloaded.';
-    11: Reason := 'The download was not the file Microsoft publishes, so it was not used.';
-    12: Reason := 'It could not be unpacked.';
-    13: Reason := 'It could not be put in place.';
-    15: Reason := 'There is no room for it on your disk.';
+  // 10 to 15 are the helper's own failures (PrivateRuntime.ExitCode). One that did not start, or that somebody ended, has no last
+  // word.
+  if (ResultCode >= 10) and (ResultCode <= 15) and (HelpersLastLine <> '') then
+    Reason := HelpersLastLine
   else
     Reason := 'Setting it up failed (code ' + IntToStr(ResultCode) + ').';
-  end;
-  Log('The mail server''s .NET runtime is not in place: ' + Reason + ' The helper''s log: '
-    + ExpandConstant('{localappdata}\OutlookAI\dotnet-setup.log'));
+  LogFile := ExpandConstant('{localappdata}\OutlookAI\dotnet-setup.log');
+  Log('The mail server''s .NET runtime is not in place: ' + Reason + ' The helper''s log: ' + LogFile);
 
   if not WizardSilent then
     MsgBox('The .NET runtime the mail server needs could not be set up. ' + Reason + #13#10 + #13#10 +
@@ -580,7 +569,8 @@ begin
       'search and read your mail needs it, and will not start without it.' + #13#10 + #13#10 +
       'OutlookAI tries again at every Outlook start. You can also run the ' +
       'installer again, or install the .NET 11 runtime from:' + #13#10 +
-      '{#ServerRuntimeManualUrl}', mbError, MB_OK);
+      '{#ServerRuntimeManualUrl}' + #13#10 + #13#10 +
+      'The log is ' + LogFile, mbError, MB_OK);
 end;
 
 // The mail server in the AI apps. The helper that set up the server's runtime registers it through RegisterAI
@@ -875,11 +865,12 @@ begin
   Result := ExpandConstant('{app}.update.exe');
 end;
 
-// Setup stopped every mail server it may stop, so one that is left was started by an app that runs as administrator.
+// Setup has stopped the mail servers by now. One is left when the app that started it runs as administrator, or where PowerShell or
+// WMI did not do its work (StopRunningMcpServers).
 function InUseText: String;
 begin
   if IsHeld(ExpandConstant('{app}\McpServer\OutlookAI.McpServer.exe')) or IsHeld(ExpandConstant('{app}\McpServer\OutlookAI.ComHost.exe')) then
-    Result := 'An AI app that runs as administrator uses its mail server.' + #13#10 + #13#10 +
+    Result := 'An AI app still uses its mail server.' + #13#10 + #13#10 +
       'Please close that app, then click Retry.'
   else
     Result := 'A program uses its folder, ' + ExpandConstant('{app}') + ': a window that shows a folder in it, for example, or a program that has a file from it open.' + #13#10 + #13#10 +

@@ -411,7 +411,7 @@ Then try again in the pane. Outlook needs no restart.
 Open [OutlookAI Settings](#outlookai-settings) and read the line of your app on the **AI apps** tab. It names what is wrong:
 
 - **The switch is off:** switch it on.
-- **The .NET 11 runtime is missing:** setup could not download it. OutlookAI tries again at every Outlook start, so restart Outlook with internet and wait a few minutes. Where a download is not possible, for lack of internet or behind a proxy that asks for a login, put Microsoft's `dotnet-runtime-11.0.1-win-x64.zip` beside the installer and run that again, or install the .NET 11 runtime from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/11.0) and restart Outlook. `%LOCALAPPDATA%\OutlookAI\dotnet-setup.log` says how the last try went.
+- **The .NET 11 runtime is missing:** setup could not download it. OutlookAI tries again at every Outlook start, so restart Outlook with internet and wait a few minutes. Where a download is not possible, because there is no internet or a proxy does not let you through, put Microsoft's `dotnet-runtime-11.0.1-win-x64.zip` beside the installer and run that again, or install the .NET 11 runtime from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/11.0) and restart Outlook. `%LOCALAPPDATA%\OutlookAI\dotnet-setup.log` says how the last try went.
 - **The app is not on this PC:** install it and restart Outlook.
 - **The app's configuration cannot be read:** OutlookAI does not touch such a file. Repair it and press **Apply now**.
 

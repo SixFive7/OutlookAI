@@ -77,21 +77,20 @@ public sealed class RuntimeSetupToolTests : IClassFixture<RuntimeSetupToolTests.
     }
 
     [Theory]
-    [InlineData(PrivateRuntime.ExitCode.DownloadFailed, "could not download it")]
-    [InlineData(PrivateRuntime.ExitCode.PackageRejected, "another file than the one Microsoft publishes")]
-    [InlineData(PrivateRuntime.ExitCode.UnpackFailed, "could not unpack it")]
-    [InlineData(PrivateRuntime.ExitCode.SwapFailed, "could not put it in place")]
-    [InlineData(PrivateRuntime.ExitCode.NoRoom, "no room for it on the disk")]
-    [InlineData(PrivateRuntime.ExitCode.Failed, "(code 14)")]
-    [InlineData(PrivateRuntime.ExitCode.BadArguments, "(code 2)")]
+    [InlineData(PrivateRuntime.ExitCode.DownloadFailed, "The runtime could not be downloaded.")]
+    [InlineData(PrivateRuntime.ExitCode.PackageRejected, "The download was not the file Microsoft publishes, so it was not used.")]
+    [InlineData(PrivateRuntime.ExitCode.UnpackFailed, "The runtime could not be unpacked.")]
+    [InlineData(PrivateRuntime.ExitCode.SwapFailed, "The runtime could not be put in place.")]
+    [InlineData(PrivateRuntime.ExitCode.NoRoom, "There is no room for the runtime on the disk.")]
+    [InlineData(PrivateRuntime.ExitCode.Failed, "Setting up the runtime failed, and the log says why.")]
+    [InlineData(PrivateRuntime.ExitCode.BadArguments, "Setting it up failed (code 2).")]
     public void EachFailureOfTheHelpersIsOneSentence(PrivateRuntime.ExitCode code, string said)
     {
         _standIn.Order((int)code);
 
         string? sentence = RuntimeSetupTool.Run(_standIn.Executable, TimeSpan.FromMinutes(1));
 
-        Assert.Contains(said, sentence, StringComparison.Ordinal);
-        Assert.EndsWith(".", sentence, StringComparison.Ordinal);
+        Assert.Equal(said, sentence);
         Assert.Contains(sentence + " OutlookAI fetches it", ServerDotnetRuntime.MissingText(sentence), StringComparison.Ordinal);
     }
 

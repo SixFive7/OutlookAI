@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.RuntimeSetup
 {
@@ -9,8 +10,8 @@ namespace OutlookAI.RuntimeSetup
     /// Setup's helper, which setup runs hidden after it has copied its files, at every install and every silent update. It puts the mail
     /// server's .NET runtime in place and exits with <see cref="PrivateRuntime.ExitCode"/>: 0 when the server has a runtime to start on,
     /// and the log says why where not. With <c>--from &lt;folder&gt;</c> it first looks there for Microsoft's package
-    /// (<see cref="PrivateRuntime.PackageFileName"/>); setup gives the folder it was started from. It prints how far the download is, for
-    /// setup to show.
+    /// (<see cref="PrivateRuntime.PackageFileName"/>); setup gives the folder it was started from. It prints how far the download is and,
+    /// as its last line, why the server has no runtime (<see cref="RuntimeSetupTool.Sentence"/>), for setup to show.
     /// <para>
     /// With <c>--reconcile-clients install|update</c>, or <c>--unregister-clients</c> from the uninstaller, it does
     /// <see cref="McpClientsStep"/>: the mail server's entries in the AI apps.
@@ -29,7 +30,10 @@ namespace OutlookAI.RuntimeSetup
             else if (args.Length != 0)
                 return (int)PrivateRuntime.ExitCode.BadArguments;
 
-            return (int)PrivateRuntime.Run(from, Print);
+            int exitCode = (int)PrivateRuntime.Run(from, Print);
+            if (RuntimeSetupTool.Sentence(exitCode) is string sentence)
+                Print(sentence);
+            return exitCode;
         }
 
         private static void Print(string line)

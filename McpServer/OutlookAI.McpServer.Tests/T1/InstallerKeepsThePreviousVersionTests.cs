@@ -77,8 +77,8 @@ public sealed class InstallerKeepsThePreviousVersionTests
     }
 
     /// <summary>
-    /// Setup may stop every mail server but one that an app started which runs as administrator: the person is told to close
-    /// that app, not a program they have never heard of. Outlook is never in the way: it runs the add-in from copies that
+    /// A mail server is left when its app runs as administrator, and also where PowerShell or WMI did not do its work. So the person is
+    /// told to close the app, without a reason that can be wrong, and not a program they have never heard of. Outlook is never in the way: it runs the add-in from copies that
     /// Office's runtime makes elsewhere.
     /// </summary>
     [Fact]
@@ -87,7 +87,7 @@ public sealed class InstallerKeepsThePreviousVersionTests
         string text = InstallerScript.Routine(Iss, "function", "InUseText");
 
         Assert.Matches(
-            @"(?s)if IsHeld\(ExpandConstant\('\{app\}\\McpServer\\OutlookAI\.McpServer\.exe'\)\) or IsHeld\(ExpandConstant\('\{app\}\\McpServer\\OutlookAI\.ComHost\.exe'\)\) then\s+Result := 'An AI app that runs as administrator uses its mail server\.'.*Please close that app, then click Retry\.'\s+else\s+Result := 'A program uses its folder, ' \+ ExpandConstant\('\{app\}'\) \+ ",
+            @"(?s)if IsHeld\(ExpandConstant\('\{app\}\\McpServer\\OutlookAI\.McpServer\.exe'\)\) or IsHeld\(ExpandConstant\('\{app\}\\McpServer\\OutlookAI\.ComHost\.exe'\)\) then\s+Result := 'An AI app still uses its mail server\.'.*Please close that app, then click Retry\.'\s+else\s+Result := 'A program uses its folder, ' \+ ExpandConstant\('\{app\}'\) \+ ",
             text);
         Assert.DoesNotContain("close Outlook", Iss, StringComparison.OrdinalIgnoreCase);
     }

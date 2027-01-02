@@ -83,7 +83,7 @@ public sealed class InstallerCompromisedCertificateTests
 
         // Then the reason, then Windows' question, waited for.
         int explain = userRoot.IndexOf("MsgBox(", StringComparison.Ordinal);
-        int ask = userRoot.IndexOf("Exec('certutil', '-user -delstore Root {#CompromisedCertThumbprint}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)", StringComparison.Ordinal);
+        int ask = userRoot.IndexOf("Exec(ExpandConstant('{sys}\\certutil.exe'), '-user -delstore Root {#CompromisedCertThumbprint}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)", StringComparison.Ordinal);
         Assert.True(explain > silent.Index && ask > explain, "the explanation does not come between the silent branch and the question");
         Match message = Regex.Match(userRoot, @"MsgBox\('(?<text>(?:[^']|'')*)' \+ Copy\('\{#CompromisedCertThumbprint\}', 1, 8\) \+ '(?<rest>(?:[^']|'')*)', mbInformation, MB_OK\);");
         Assert.True(message.Success, "the explanation is not a MsgBox naming the thumbprint's first eight digits");

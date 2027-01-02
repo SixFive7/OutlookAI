@@ -131,7 +131,7 @@ public sealed class InstallerTakesTurnsTests
             InstallerScript.Routine(iss, "function", "ForPowerShell"));
         Assert.Contains(".StartsWith(' + ForPowerShell(AppDir) + ', '", InstallerScript.Routine(iss, "procedure", "StopRunningMcpServers"), StringComparison.Ordinal);
         // The only PowerShell command that setup makes.
-        Assert.Single(Regex.Matches(iss, @"Exec\('powershell\.exe'"));
+        Assert.Single(Regex.Matches(iss, @"Exec\(ExpandConstant\('\{sys\}\\WindowsPowerShell\\v1\.0\\powershell\.exe'\)"));
     }
 
     /// <summary>
@@ -201,7 +201,7 @@ public sealed class InstallerTakesTurnsTests
     {
         string install = InstallerScript.Routine(InstallerScript.Text(), "procedure", "InstallCertificate");
 
-        Assert.Matches(@"Exec\('certutil', .*, ResultCode\) and \(ResultCode = 0\) then\s+exit;", install);
+        Assert.Matches(@"Exec\(ExpandConstant\('\{sys\}\\certutil\.exe'\), .*, ResultCode\) and \(ResultCode = 0\) then\s+exit;", install);
         Assert.Matches(@"(?s)if not WizardSilent then\s+MsgBox\('Setup could not add OutlookAI''s certificate.*OutlookAI works without it\. .*it asks whether to install it, as it always does\. Choose Install\.', mbInformation, MB_OK\);", install);
     }
 }

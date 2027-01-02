@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 using OutlookAI.Core.AddIn;
@@ -79,15 +80,52 @@ public sealed class InstallerServerRuntimeTests
         Assert.Contains("$_.Name -in ''OutlookAI.ComHost.exe'', ''OutlookAI.McpServer.exe'', ''" + RuntimeSetupTool.FileName + "''", routine, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Setup shows the helper's own sentence, which is its last line when it says why there is no runtime. A helper that somebody ended
+    /// has "Downloading ..." there.
+    /// </summary>
     [Fact]
-    public void SetupReadsTheHelpersExitCodesAsTheHelperWritesThem()
+    public void SetupSaysWhatTheHelperSaid_WhenTheExitCodeIsOneOfItsFailures()
     {
         string routine = InstallerScript.Routine(InstallerScript.Text(), "procedure", "SetUpServerRuntime");
 
         Assert.Contains("if ResultCode = 0 then", routine, StringComparison.Ordinal);
         Assert.Equal(0, (int)PrivateRuntime.ExitCode.Ready);
-        foreach (PrivateRuntime.ExitCode code in new[] { PrivateRuntime.ExitCode.DownloadFailed, PrivateRuntime.ExitCode.PackageRejected, PrivateRuntime.ExitCode.UnpackFailed, PrivateRuntime.ExitCode.SwapFailed, PrivateRuntime.ExitCode.NoRoom })
-            Assert.Matches(@"(?m)^    " + (int)code + @": Reason := '", routine);
+        Match codes = Regex.Match(routine, @"if \(ResultCode >= (\d+)\) and \(ResultCode <= (\d+)\) and \(HelpersLastLine <> ''\) then\s+Reason := HelpersLastLine\s+else\s+Reason := 'Setting it up failed \(code ' \+ IntToStr\(ResultCode\) \+ '\)\.';");
+        Assert.True(codes.Success, "the helper's last line is not what setup says");
+        Assert.Equal(
+            Enum.GetValues<PrivateRuntime.ExitCode>().Select(c => (int)c).Except([(int)PrivateRuntime.ExitCode.Ready, (int)PrivateRuntime.ExitCode.BadArguments]).Order(),
+            Enumerable.Range(int.Parse(codes.Groups[1].Value, CultureInfo.InvariantCulture), 6).TakeWhile(c => c <= int.Parse(codes.Groups[2].Value, CultureInfo.InvariantCulture)));
+        Assert.Contains("HelpersLastLine := S;", InstallerScript.Routine(InstallerScript.Text(), "procedure", "ShowHelperLine"), StringComparison.Ordinal);
+        Assert.Contains("'The log is ' + LogFile", routine, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Windows looks for a bare name beside the program that asks and in the current folder first, and an installer stands in Downloads.
+    /// </summary>
+    [Fact]
+    public void EveryProgramIsStartedByItsFullPath()
+    {
+        string iss = InstallerScript.Text();
+        string code = Regex.Replace(iss[iss.IndexOf("\n[Code]", StringComparison.Ordinal)..], @"(?m)//.*$", "");
+
+        string[] started = Regex.Matches(code, @"\b(?:Exec|ExecAndLogOutput|ShellExec)\(\s*(?:'runas',\s*)?(?<program>ExpandConstant\('[^']*'\)|[^,]*),").Select(m => m.Groups["program"].Value).ToArray();
+        Assert.True(started.Length >= 8, string.Join(" | ", started));
+        foreach (string program in started)
+            Assert.Matches(@"^(?:ExpandConstant\('\{\w+\}\\[^']+\.exe'\)|TempPath|Helper)$", program);
+        foreach (string line in InstallerScript.Section(iss, "UninstallRun"))
+            Assert.Matches(@"^Filename: ""\{sys\}\\[^""]+\.exe"";", line);
+    }
+
+    /// <summary>
+    /// Every update adds its uninstall list to the one that is there. Without an id the line stands there once for each, and an uninstall
+    /// after forty updates starts the same program forty times.
+    /// </summary>
+    [Fact]
+    public void WhatTheUninstallerRunsItRunsOnce()
+    {
+        foreach (string line in InstallerScript.Section(InstallerScript.Text(), "UninstallRun"))
+            Assert.Matches(@"; RunOnceId: ""\w+""", line);
     }
 
     [Fact]

@@ -59,7 +59,7 @@ namespace OutlookAI.Core.AddIn
                 using (Process? process = Process.Start(start))
                 {
                     if (process == null)
-                        return "The last try did not start.";
+                        return "The program that fetches it did not start.";
                     if (!process.WaitForExit((int)wait.TotalMilliseconds))
                         return "The last try was not done within " + wait.TotalMinutes.ToString("0", CultureInfo.InvariantCulture) + " minutes.";
                     return Sentence(process.ExitCode);
@@ -67,25 +67,26 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException || ex is IOException || ex is UnauthorizedAccessException)
             {
-                return "The last try did not start: " + ex.Message.TrimEnd('.') + ".";
+                return "The program that fetches it did not start: " + ex.Message.TrimEnd('.') + ".";
             }
         }
 
         /// <summary>
-        /// What the helper's exit code says to a person; null for 0. The codes are <c>PrivateRuntime.ExitCode</c>'s, which setup reads
-        /// too.
+        /// What the helper's exit code says to a person; null for 0. The codes are <c>PrivateRuntime.ExitCode</c>'s. The helper prints
+        /// this sentence as its last line, which setup shows in its message.
         /// </summary>
         public static string? Sentence(int exitCode)
         {
             switch (exitCode)
             {
                 case 0: return null;
-                case 10: return "The last try could not download it.";
-                case 11: return "The last try was given another file than the one Microsoft publishes, and did not use it.";
-                case 12: return "The last try could not unpack it.";
-                case 13: return "The last try could not put it in place.";
-                case 15: return "The last try found no room for it on the disk.";
-                default: return "The last try failed (code " + exitCode.ToString(CultureInfo.InvariantCulture) + ").";
+                case 10: return "The runtime could not be downloaded.";
+                case 11: return "The download was not the file Microsoft publishes, so it was not used.";
+                case 12: return "The runtime could not be unpacked.";
+                case 13: return "The runtime could not be put in place.";
+                case 14: return "Setting up the runtime failed, and the log says why.";
+                case 15: return "There is no room for the runtime on the disk.";
+                default: return "Setting it up failed (code " + exitCode.ToString(CultureInfo.InvariantCulture) + ").";
             }
         }
     }
