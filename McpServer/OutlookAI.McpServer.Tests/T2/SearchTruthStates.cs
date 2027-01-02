@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using OutlookAI.Core.AddIn;
-using OutlookAI.Core.Com;
 using OutlookAI.Testbed.SearchScope;
 
 namespace OutlookAI.McpServer.Tests.T2;

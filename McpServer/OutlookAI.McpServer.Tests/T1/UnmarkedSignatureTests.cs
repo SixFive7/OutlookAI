@@ -2,7 +2,6 @@
 
 using System.Text;
 using OutlookAI.Core.AddIn;
-using OutlookAI.Core.Com;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;

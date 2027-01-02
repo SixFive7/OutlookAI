@@ -5,7 +5,6 @@ using System.Reflection;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
-using OutlookAI.McpServer.Tools;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;

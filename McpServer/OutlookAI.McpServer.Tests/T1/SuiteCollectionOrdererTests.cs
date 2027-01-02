@@ -3,7 +3,6 @@
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 using Xunit.Abstractions;
-using Xunit.Sdk;
 
 namespace OutlookAI.McpServer.Tests.T1;
 

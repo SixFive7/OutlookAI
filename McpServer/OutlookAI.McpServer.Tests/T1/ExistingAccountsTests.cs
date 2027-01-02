@@ -2,7 +2,6 @@
 
 using OutlookAI.Core.AddIn;
 using Xunit;
-using static OutlookAI.McpServer.Tests.FakeProfile;
 
 namespace OutlookAI.McpServer.Tests.T1;
 

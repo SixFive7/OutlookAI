@@ -9,7 +9,6 @@ using System.Text.Json.Serialization.Metadata;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OutlookAI.ComHost.Client;
-using OutlookAI.ComHost.Protocol;
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;

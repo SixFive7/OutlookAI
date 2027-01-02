@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Security.Cryptography;
 using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;

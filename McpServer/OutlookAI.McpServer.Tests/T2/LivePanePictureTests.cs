@@ -4,7 +4,6 @@ using System.Drawing;
 using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
-using OutlookAI.McpServer.Tests.T3;
 using Xunit;
 using Xunit.Abstractions;
 

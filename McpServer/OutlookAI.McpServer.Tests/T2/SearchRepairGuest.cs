@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using OutlookAI.Core.AddIn;
-using OutlookAI.Core.Com;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;

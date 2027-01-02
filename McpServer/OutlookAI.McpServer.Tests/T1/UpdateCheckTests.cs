@@ -7,7 +7,6 @@ using System.Text.Json;
 using Microsoft.Win32;
 
 using OutlookAI.Core.AddIn;
-using OutlookAI.McpServer.Tests.T2;
 
 using Xunit;
 

@@ -2,7 +2,6 @@
 
 using System.Globalization;
 using OutlookAI.Core.Com;
-using OutlookAI.McpServer.Tests.T2;
 using OutlookAI.RemediationTools;
 using Xunit;
 

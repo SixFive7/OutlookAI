@@ -4,8 +4,6 @@ using OutlookAI.Core.AddIn;
 
 using Xunit;
 
-using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
-
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>

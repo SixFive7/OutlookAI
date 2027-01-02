@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.Services;
 
 namespace OutlookAI.McpServer.Tests.T2;
 

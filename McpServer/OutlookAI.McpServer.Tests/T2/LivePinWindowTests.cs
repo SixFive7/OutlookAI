@@ -2,7 +2,6 @@
 
 using System.Globalization;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
 

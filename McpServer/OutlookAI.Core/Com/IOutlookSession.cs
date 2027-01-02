@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using OutlookAI.Core.IndexSearch;
 
 namespace OutlookAI.Core.Com
 {

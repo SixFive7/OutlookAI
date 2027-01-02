@@ -3,9 +3,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.Services;
 
 namespace OutlookAI.McpServer.Tests.T2;
 

@@ -3,7 +3,6 @@
 using System.Text.RegularExpressions;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.Services;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T2;

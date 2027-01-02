@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.IO.Pipes;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OutlookAI.Core.AddIn;

@@ -2,7 +2,6 @@
 
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.Services;
 
 using Xunit;
 

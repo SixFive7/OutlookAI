@@ -3,7 +3,6 @@
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
-using OutlookAI.McpServer.Tools;
 using Xunit;
 using static OutlookAI.McpServer.Tests.T1.StoredBodyTests;
 

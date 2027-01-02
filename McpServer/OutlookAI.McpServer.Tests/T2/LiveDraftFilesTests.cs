@@ -3,7 +3,6 @@
 using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Globalization;
-using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tests.T1;

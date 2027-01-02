@@ -4,8 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-using OutlookAI.Core.AddIn;
-
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>

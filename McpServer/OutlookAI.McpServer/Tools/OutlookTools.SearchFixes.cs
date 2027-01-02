@@ -3,7 +3,6 @@
 using System.ComponentModel;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using OutlookAI.Core.Com;
 using OutlookAI.Core.Services.SearchFixes;
 
 namespace OutlookAI.McpServer.Tools;

@@ -8,7 +8,7 @@
 //
 // WHY IT EXISTS. The crawl scope lives under
 // HKLM\SOFTWARE\Microsoft\Windows Search\CrawlScopeManager\Windows\SystemIndex, and on Windows 11
-// 25H2 an elevated administrator holds ReadKey only there (measured 2026-09-24): the writer is the
+// 25H2 an elevated administrator holds ReadKey only there, as measured: the writer is the
 // WSearch service, reached through ISearchManager -> ISearchCatalogManager ->
 // ISearchCrawlScopeManager. These interfaces derive from IUnknown and ship no type library, so
 // nothing can late-bind to them - not PowerShell, not VBScript - and they have to be declared by
@@ -35,7 +35,7 @@
 // CONSTRAINTS. C# 5 ONLY: Windows PowerShell 5.1's Add-Type compiles this with the .NET Framework's
 // own csc, which knows nothing newer - no string interpolation, no nameof, no expression bodies,
 // no ?. , no out var. The loader strips the '#nullable' line above before compiling, because that
-// compiler rejects the directive even inside an inactive #if (measured 2026-09-24); the test
+// compiler rejects the directive even inside an inactive #if; the test
 // project compiles the file as it stands, where the directive keeps it out of nullable analysis.
 // Every method is [PreserveSig] and returns the raw HRESULT, so S_FALSE is visible (enumerators end
 // with it) and a failure is reported with the method's own name rather than as a bare COMException.
@@ -218,7 +218,7 @@ namespace OutlookAI.Testbed.SearchScope
 
     /// <summary>One crawl-scope rule as the service reports it. No follow flags: Microsoft documents
     /// ISearchScopeRule::get_FollowFlags as "Not supported", and on Windows 11 25H2 it returns
-    /// E_NOTIMPL (measured 2026-09-24) - so it is declared, for the slot order, and never called.</summary>
+    /// E_NOTIMPL - so it is declared, for the slot order, and never called.</summary>
     public sealed class ScopeRuleInfo
     {
         public string Url;
@@ -404,10 +404,9 @@ namespace OutlookAI.Testbed.SearchScope
         }
 
         /// <summary>Adds a search root for the URL (when it has none) and a USER scope rule, then
-        /// SaveAll. The shape a non-elevated Outlook leaves when it registers itself (measured on
-        /// OAI-INDEXED, 2026-09-24): a root reporting ProvidesNotifications and IsHierarchical, and a
-        /// user rule (IsDefault false) - the same registry values the maintainer's workstation holds
-        /// for mapi16://{SID}/. include = false writes an EXCLUDE rule instead and adds no root.</summary>
+        /// SaveAll. That is what a non-elevated Outlook leaves when it registers itself for
+        /// mapi16://{SID}/: a root reporting ProvidesNotifications and IsHierarchical, and a user rule
+        /// (IsDefault false). include = false writes an EXCLUDE rule instead and adds no root.</summary>
         public static void SetUserRule(string url, bool include, bool addRootIfMissing, uint followFlags)
         {
             ISearchManager manager = null;

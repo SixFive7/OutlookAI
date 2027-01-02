@@ -8,8 +8,6 @@ using OutlookAI.RuntimeSetup;
 
 using Xunit;
 
-using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
-
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>

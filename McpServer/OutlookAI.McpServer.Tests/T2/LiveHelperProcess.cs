@@ -2,7 +2,6 @@
 
 using System.Diagnostics;
 using OutlookAI.ComHost.Client;
-using OutlookAI.Core.Com;
 using Xunit;
 using Xunit.Abstractions;
 

@@ -4,7 +4,6 @@ using System.Diagnostics;
 using OutlookAI.ComHost.Client;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
-using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;

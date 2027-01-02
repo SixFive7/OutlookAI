@@ -7,7 +7,6 @@ using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
-using OutlookAI.Core.AddIn;
 
 using Xunit;
 

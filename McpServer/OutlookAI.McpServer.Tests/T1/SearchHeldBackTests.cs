@@ -7,7 +7,6 @@ using ModelContextProtocol.Protocol;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
-using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tools;

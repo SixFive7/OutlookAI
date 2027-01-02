@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 

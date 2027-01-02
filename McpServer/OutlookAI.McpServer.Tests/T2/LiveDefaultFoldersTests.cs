@@ -3,7 +3,6 @@
 using System.Diagnostics;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
-using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
 

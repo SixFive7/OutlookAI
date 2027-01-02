@@ -2,7 +2,6 @@
 
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
-using OutlookAI.Core.Mapi;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
