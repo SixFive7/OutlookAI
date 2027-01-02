@@ -213,8 +213,9 @@ namespace OutlookAI.Core.AddIn
         private static int Pictures(string? text) => (text ?? string.Empty).Count(c => c is '/' or '\u0001' or '\uFFFC');
 
         /// <summary>
-        /// The letters and digits in order, since Word lays out spacing and punctuation its own way, with the accents and vowel
-        /// signs that are characters of their own, and an emoji, which is two characters that are neither.
+        /// What a person reads in a text, in order: letters with the marks on them, digits, emoji, and the signs that stand
+        /// against one of those, as in <c>+31</c>, <c>10.00</c> and <c>a.b@example.com</c>. Word lays out spacing its own way, and a
+        /// sign alone may be the mark of a list, which a file spells out and Word does not.
         /// </summary>
         private static string Words(string? text)
         {
