@@ -11,12 +11,10 @@ namespace OutlookAI.Core.AddIn
     public enum SignatureAutoChoiceOutcome
     {
         /// <summary>
-        /// The AI's choice goes in, from <see cref="SignatureAutoChoicePlan.Candidates"/>: replacing the draft's signature, or
+        /// The AI's choice goes in, from <see cref="SignatureCandidates.Usable"/>: replacing the draft's signature, or
         /// added where it has none. One candidate is the choice without asking the AI.
         /// </summary>
         Choose,
-
-        SettingOff,
 
         SignaturesDisabled,
 
@@ -31,21 +29,6 @@ namespace OutlookAI.Core.AddIn
         /// between, and nothing to add.
         /// </summary>
         NothingToChooseBetween,
-    }
-
-    /// <summary>What the add-in does about one draft's signature: choose, among which signatures, or leave it, and why.</summary>
-    public sealed class SignatureAutoChoicePlan
-    {
-        public SignatureAutoChoicePlan(SignatureAutoChoiceOutcome outcome, IReadOnlyList<SignatureInfo> candidates)
-        {
-            Outcome = outcome;
-            Candidates = candidates ?? Array.Empty<SignatureInfo>();
-        }
-
-        public SignatureAutoChoiceOutcome Outcome { get; }
-
-        /// <summary>Empty unless <see cref="Outcome"/> is Choose.</summary>
-        public IReadOnlyList<SignatureInfo> Candidates { get; }
     }
 
     /// <summary>
@@ -131,37 +114,28 @@ namespace OutlookAI.Core.AddIn
                 && string.Equals(readAs[0].Name, chosen.Name, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>Whether to put the AI's choice in, and from which signatures; asked after the pane wrote the body.</summary>
-        public static SignatureAutoChoicePlan Plan(
-            bool settingOn, SignatureCandidates candidates, bool draftHasSignature, bool changedByPerson)
+        /// <summary>Whether to put the AI's choice in; asked after the pane wrote the body, and only with the tick box on.</summary>
+        public static SignatureAutoChoiceOutcome Plan(SignatureCandidates candidates, bool draftHasSignature, bool changedByPerson)
         {
             if (candidates == null)
             {
                 throw new ArgumentNullException(nameof(candidates));
             }
 
-            if (!settingOn)
-            {
-                return Leave(SignatureAutoChoiceOutcome.SettingOff);
-            }
-
             if (candidates.SignaturesDisabled)
             {
-                return Leave(SignatureAutoChoiceOutcome.SignaturesDisabled);
+                return SignatureAutoChoiceOutcome.SignaturesDisabled;
             }
 
             if (changedByPerson)
             {
-                return Leave(SignatureAutoChoiceOutcome.ChangedByPerson);
+                return SignatureAutoChoiceOutcome.ChangedByPerson;
             }
 
             int usable = candidates.Usable.Count;
-            if (usable == 0 || (usable == 1 && draftHasSignature))
-            {
-                return Leave(SignatureAutoChoiceOutcome.NothingToChooseBetween);
-            }
-
-            return new SignatureAutoChoicePlan(SignatureAutoChoiceOutcome.Choose, candidates.Usable);
+            return usable == 0 || (usable == 1 && draftHasSignature)
+                ? SignatureAutoChoiceOutcome.NothingToChooseBetween
+                : SignatureAutoChoiceOutcome.Choose;
         }
 
         /// <summary>
@@ -184,9 +158,6 @@ namespace OutlookAI.Core.AddIn
         }
 
         private static string Bare(string name) => name.Trim().Trim('"', '\'', '.');
-
-        private static SignatureAutoChoicePlan Leave(SignatureAutoChoiceOutcome outcome) =>
-            new SignatureAutoChoicePlan(outcome, Array.Empty<SignatureInfo>());
 
         private static string Normalize(string? regionText) => (regionText ?? string.Empty).Trim();
 

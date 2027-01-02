@@ -86,59 +86,42 @@ public sealed class SignatureAutoChoiceTests
     [Fact]
     public void WithEverythingInPlace_TheAIChoosesAmongTheAccountsSignatures()
     {
-        SignatureCandidates candidates = Candidates(usable: 3);
-
-        SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(true, candidates, draftHasSignature: true, changedByPerson: false);
-
-        Assert.Equal(SignatureAutoChoiceOutcome.Choose, plan.Outcome);
-        Assert.Same(candidates.Usable, plan.Candidates);
+        Assert.Equal(SignatureAutoChoiceOutcome.Choose, SignatureAutoChoice.Plan(Candidates(usable: 3), draftHasSignature: true, changedByPerson: false));
     }
 
     [Fact]
-    public void TheTickBoxOff_LeavesItAlone() =>
-        AssertLeft(SignatureAutoChoiceOutcome.SettingOff, SignatureAutoChoice.Plan(false, Candidates(), true, false));
-
-    [Fact]
     public void PolicyDisablingSignatures_LeavesItAlone() =>
-        AssertLeft(SignatureAutoChoiceOutcome.SignaturesDisabled, SignatureAutoChoice.Plan(true, Candidates(disabled: true), true, false));
+        Assert.Equal(SignatureAutoChoiceOutcome.SignaturesDisabled, SignatureAutoChoice.Plan(Candidates(disabled: true), true, false));
 
     [Fact]
     public void ASignatureAPersonChanged_IsNeverReplaced() =>
-        AssertLeft(SignatureAutoChoiceOutcome.ChangedByPerson, SignatureAutoChoice.Plan(true, Candidates(), true, changedByPerson: true));
+        Assert.Equal(SignatureAutoChoiceOutcome.ChangedByPerson, SignatureAutoChoice.Plan(Candidates(), true, changedByPerson: true));
 
     [Fact]
     public void ADraftWithoutASignature_GetsTheAIsChoiceAdded()
     {
-        SignatureCandidates candidates = Candidates(usable: 2);
-
-        SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(true, candidates, draftHasSignature: false, changedByPerson: false);
-
-        Assert.Equal(SignatureAutoChoiceOutcome.Choose, plan.Outcome);
-        Assert.Same(candidates.Usable, plan.Candidates);
+        Assert.Equal(SignatureAutoChoiceOutcome.Choose, SignatureAutoChoice.Plan(Candidates(usable: 2), draftHasSignature: false, changedByPerson: false));
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void NoSignatureToUse_IsNothingToChooseBetween(bool draftHasSignature) =>
-        AssertLeft(SignatureAutoChoiceOutcome.NothingToChooseBetween, SignatureAutoChoice.Plan(true, Candidates(0), draftHasSignature, false));
+        Assert.Equal(SignatureAutoChoiceOutcome.NothingToChooseBetween, SignatureAutoChoice.Plan(Candidates(0), draftHasSignature, false));
 
     [Fact]
     public void OneSignature_GoesInWhereThereIsNone_AndIsLeftWhereThereIsOne()
     {
-        SignatureAutoChoicePlan added = SignatureAutoChoice.Plan(true, Candidates(1), draftHasSignature: false, changedByPerson: false);
-        Assert.Equal(SignatureAutoChoiceOutcome.Choose, added.Outcome);
-        Assert.Equal("Sig0", Assert.Single(added.Candidates).Name);
-
-        AssertLeft(SignatureAutoChoiceOutcome.NothingToChooseBetween, SignatureAutoChoice.Plan(true, Candidates(1), true, false));
+        Assert.Equal(SignatureAutoChoiceOutcome.Choose, SignatureAutoChoice.Plan(Candidates(1), draftHasSignature: false, changedByPerson: false));
+        Assert.Equal(SignatureAutoChoiceOutcome.NothingToChooseBetween, SignatureAutoChoice.Plan(Candidates(1), true, false));
     }
 
     [Fact]
     public void ThePolicyRules_ComeBeforeAPersonsChoice()
     {
         // Disabled by policy: nothing may be inserted, whoever chose what.
-        AssertLeft(SignatureAutoChoiceOutcome.SignaturesDisabled,
-            SignatureAutoChoice.Plan(true, Candidates(disabled: true), false, true));
+        Assert.Equal(SignatureAutoChoiceOutcome.SignaturesDisabled,
+            SignatureAutoChoice.Plan(Candidates(disabled: true), false, true));
     }
 
     // ===== An administrator's setting, read through the rule the server's drafts use =====
@@ -155,16 +138,15 @@ public sealed class SignatureAutoChoiceTests
 
         foreach (bool draftHasSignature in new[] { true, false })
         {
-            SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(true, candidates, draftHasSignature, false);
-            Assert.Equal(SignatureAutoChoiceOutcome.Choose, plan.Outcome);
-            Assert.Equal(new[] { "Kind regards", "Vriendelijke groeten" }, plan.Candidates.Select(s => s.Name).OrderBy(n => n, StringComparer.Ordinal));
+            Assert.Equal(SignatureAutoChoiceOutcome.Choose, SignatureAutoChoice.Plan(candidates, draftHasSignature, false));
+            Assert.Equal(new[] { "Kind regards", "Vriendelijke groeten" }, candidates.Usable.Select(s => s.Name).OrderBy(n => n, StringComparer.Ordinal));
         }
     }
 
     [Fact]
     public void WithNoSetting_TheSameSignaturesAreAChoice() =>
         Assert.Equal(SignatureAutoChoiceOutcome.Choose,
-            SignatureAutoChoice.Plan(true, CandidatesRead(new FakeSignatureSettings()), true, false).Outcome);
+            SignatureAutoChoice.Plan(CandidatesRead(new FakeSignatureSettings()), true, false));
 
     /// <summary>Two signatures on disk and one POP3 account, read by <see cref="SignatureSelector.Candidates"/>.</summary>
     private static SignatureCandidates CandidatesRead(FakeSignatureSettings settings)
@@ -180,12 +162,6 @@ public sealed class SignatureAutoChoiceTests
             .Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(address, newSignature: "Kind regards"));
         SignatureEnvironment environment = SignatureEnvironment.Read(accounts.With(settings), folder.Root, folder.Directory);
         return SignatureSelector.Candidates(environment, new SignatureSendingAccount(address, null));
-    }
-
-    private static void AssertLeft(SignatureAutoChoiceOutcome expected, SignatureAutoChoicePlan plan)
-    {
-        Assert.Equal(expected, plan.Outcome);
-        Assert.Empty(plan.Candidates);
     }
 
     // ===== Whether the AI's choice goes in, once it has answered =====

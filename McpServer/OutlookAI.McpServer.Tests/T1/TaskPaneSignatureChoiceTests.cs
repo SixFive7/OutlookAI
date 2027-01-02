@@ -120,6 +120,7 @@ public sealed class TaskPaneSignatureChoiceTests
 
         // The same question is asked before the AI is, so that a signature that has to stay costs no request.
         Assert.Contains("!SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Installed))", choice, StringComparison.Ordinal);
+        Assert.Matches(@"if \(outcome != SignatureAutoChoiceOutcome\.Choose\)\s*return;\s*candidates = available\.Usable;", choice);
         Assert.Single(IndexesOf(choice, "_signatureNamePut"));
         Assert.Single(IndexesOf(puts, "_signatureNamePut"));
         Assert.Contains("ComposeDocument.ReadSignatureText(doc)", MethodText(source, "ReadDocumentAndSignature"), StringComparison.Ordinal);

@@ -238,12 +238,12 @@ namespace OutlookAI.TaskPane
                     SignatureCandidates available = ReadSignatureCandidates();
                     if (available == null)
                         return;
-                    SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(
-                        true, available, region.Length > 0, !SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Installed));
-                    DebugLog("Automatic signature: " + plan.Outcome);
-                    if (plan.Outcome != SignatureAutoChoiceOutcome.Choose)
+                    SignatureAutoChoiceOutcome outcome = SignatureAutoChoice.Plan(
+                        available, region.Length > 0, !SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Installed));
+                    DebugLog("Automatic signature: " + outcome);
+                    if (outcome != SignatureAutoChoiceOutcome.Choose)
                         return;
-                    candidates = plan.Candidates;
+                    candidates = available.Usable;
                     draftText = ComposeDocument.ReadDraftText(doc);
                     threadText = ComposeDocument.ReadThreadText(doc);
                 }
