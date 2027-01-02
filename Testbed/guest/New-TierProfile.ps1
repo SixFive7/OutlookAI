@@ -338,13 +338,16 @@ function Select-SinkAccounts {
 function Invoke-SelfTest {
     Start-SelfTest
 
-    Write-Host 'New-TierProfile self-test. Nothing is written and nothing is started; the only thing read is the two committed templates beside this script.'
+    Write-Host 'New-TierProfile self-test. Nothing is written and nothing is started; the only thing read is the committed template beside this script.'
     Write-Host ''
     Write-Host '== which profile a .prf names =='
     Assert-SelfTestEqual 'the [General] ProfileName is read' 'OutlookAI-Tier' (Get-PrfProfileName -Text "; c`r`n[General]`r`nCustom=1`r`nProfileName=OutlookAI-Tier`r`nDefaultProfile=Yes`r`n")
     Assert-SelfTestEqual 'a template token is returned as written, never guessed at' '{{PROFILE_NAME}}' (Get-PrfProfileName -Text "[General]`r`nProfileName={{PROFILE_NAME}}`r`n")
     Assert-SelfTestEqual 'outside [General] it does not count' $null (Get-PrfProfileName -Text "[Account1]`r`nProfileName=x`r`n")
     Assert-SelfTestEqual 'nothing in, nothing out, no throw' $null (Get-PrfProfileName -Text $null)
+    Assert-SelfTestEqual 'a commented-out one does not count' 'Real' (Get-PrfProfileName -Text "[General]`r`n;ProfileName=Old`r`nProfileName=Real`r`n")
+    Assert-SelfTestEqual 'an empty ProfileName= names nothing' $null (Get-PrfProfileName -Text "[General]`r`nProfileName=`r`n")
+    Assert-SelfTestEqual 'LF-only line endings are read too' 'LfProfile' (Get-PrfProfileName -Text "[General]`nCustom=1`nProfileName=LfProfile`n")
 
     Write-Host ''
     Write-Host '== what -Verify does about ImportPRF =='
@@ -354,6 +357,8 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'ours, Outlook NOT started since -Execute: KeepPending, even with the profile there (-Force rebuild)' 'KeepPending' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'OutlookAI-Tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $false).Decision
     Assert-SelfTestEqual 'ours, Outlook ran, no profile: KeepFailed' 'KeepFailed' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'OutlookAI-Tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $false -FirstRunPresent $true).Decision
     Assert-SelfTestEqual "the corpus profile's .prf is never the tier script's to cancel" 'KeepOther' (Resolve-ImportPrfClearance -ImportPrfValue 'C:\OutlookAI-Profiles\CorpusProfile.prf' -PrfProfileName 'CorpusProfile' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
+    Assert-SelfTestEqual 'the name matches whatever its case, as registry key names do' 'Clear' (Resolve-ImportPrfClearance -ImportPrfValue $prf -PrfProfileName 'outlookai-tier' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
+    Assert-SelfTestEqual 'and another profile''s is left with the command that takes it out' $true (Resolve-ImportPrfClearance -ImportPrfValue 'C:\x.prf' -PrfProfileName 'Other' -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Message.Contains('-ClearImportPrf -Execute')
     Assert-SelfTestEqual 'nor is a file whose profile cannot be read' 'KeepOther' (Resolve-ImportPrfClearance -ImportPrfValue 'C:\gone.prf' -PrfProfileName $null -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
 
     Write-Host ''
@@ -370,19 +375,18 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'DefaultStore is refused: the account would get no delivery store' 1 (Test-TierTemplateShape -Text $withDefaultStore).Count
     $withPst = $good.Replace('Service1=Outlook Address Book', "Service1=Unicode Personal Folders`r`nService2=Outlook Address Book")
     Assert-SelfTestEqual 'a named PST service is refused' 1 (Test-TierTemplateShape -Text $withPst).Count
+    Assert-SelfTestEqual 'both together are two reasons' 2 (Test-TierTemplateShape -Text ($withPst.Replace("ProfileName=x`r`n", "ProfileName=x`r`nDefaultStore=Service1`r`n"))).Count
     Assert-SelfTestEqual 'the ANSI PST service is refused too' 1 (Test-TierTemplateShape -Text ($good.Replace('Service1=Outlook Address Book', 'Service1=Personal Folders'))).Count
     Assert-SelfTestEqual 'a commented-out DefaultStore does not count' 0 (Test-TierTemplateShape -Text ($good.Replace("ProfileName=x`r`n", "ProfileName=x`r`n;DefaultStore=Service1`r`n"))).Count
     Assert-SelfTestEqual 'no internet account is not a tier template' 1 (Test-TierTemplateShape -Text ($good.Replace('Account1=I_Mail', ''))).Count
     Assert-SelfTestEqual 'an empty template is refused, and does not throw' 1 (Test-TierTemplateShape -Text '').Count
-    # The two COMMITTED templates, read from beside this script - the only files -SelfTest opens,
-    # and only to read. This is what pins the default to the working route.
-    foreach ($pair in @(@('tier-profile-forcepst.prf', 0), @('tier-profile.prf', 2))) {
-        $path = Join-Path $PSScriptRoot $pair[0]
-        if (Test-Path -LiteralPath $path) {
-            Assert-SelfTestEqual ("committed {0}: {1} problem(s)" -f $pair[0], $pair[1]) $pair[1] (Test-TierTemplateShape -Text ([System.IO.File]::ReadAllText($path))).Count
-        }
-        else { Write-Host ("  --   committed {0} is not beside this script; not checked" -f $pair[0]) }
+    # The COMMITTED template, read from beside this script - the only file -SelfTest opens, and only
+    # to read. This is what pins the default to the working route.
+    $path = Join-Path $PSScriptRoot 'tier-profile-forcepst.prf'
+    if (Test-Path -LiteralPath $path) {
+        Assert-SelfTestEqual 'committed tier-profile-forcepst.prf: no problem' 0 (Test-TierTemplateShape -Text ([System.IO.File]::ReadAllText($path))).Count
     }
+    else { Write-Host '  --   committed tier-profile-forcepst.prf is not beside this script; not checked' }
 
     Write-Host ''
     Write-Host '== what -Execute does about ForcePSTPath =='
@@ -894,7 +898,7 @@ function Get-RenderedPrf {
     if ($shapeProblems.Count -gt 0) {
         throw ("REFUSING the template $TemplatePath - it is not the shape that produces a bound POP3 account:`n  - " +
             ($shapeProblems -join "`n  - ") +
-            "`nUse the default, tier-profile-forcepst.prf. (tier-profile.prf beside it is the RETIRED shape, kept as evidence.)")
+            "`nUse the default, tier-profile-forcepst.prf.")
     }
 
     $map = @{

@@ -138,9 +138,9 @@ try {
 No account with the address '$Account' on this profile.
 
 The signature binding is written onto an ACCOUNT's registry subkey, so the account has to exist
-first. There is no free programmatic route to creating one - Testbed/guest/New-PopAccountPrf.ps1's
-header sets out why, three independent ways - so add it in Outlook's Account Settings wizard,
-point its delivery store at the right PST, take a checkpoint, and run this again.
+first. Testbed/guest/New-TierProfile.ps1 makes the tier profile with its account and
+Testbed/guest/Add-IdentityAccount.ps1 the identity account: run the one that is missing, as
+Testbed/README.md section 1 orders them, and then this again.
 
 Accounts this profile does have: $($addresses -join ', ')
 "@
