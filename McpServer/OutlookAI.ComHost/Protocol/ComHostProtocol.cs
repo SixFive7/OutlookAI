@@ -120,17 +120,23 @@ namespace OutlookAI.ComHost.Protocol
             return "OutlookAI.ComHost." + Guid.NewGuid().ToString("N");
         }
 
+        /// <summary>
+        /// Both ends are for the user they run as: what goes over the pipe is mail. Without it Windows lets every program on
+        /// this PC connect to read, and the child would serve whoever had taken the name first.
+        /// </summary>
+        private const PipeOptions Options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+
         /// <summary>The parent's end of the pipe.</summary>
         internal static NamedPipeServerStream ListenOn(string pipeName)
         {
             return new NamedPipeServerStream(
-                pipeName, PipeDirection.InOut, maxNumberOfServerInstances: 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                pipeName, PipeDirection.InOut, maxNumberOfServerInstances: 1, PipeTransmissionMode.Byte, Options);
         }
 
         /// <summary>The child's end of the pipe.</summary>
         internal static NamedPipeClientStream ConnectTo(string pipeName)
         {
-            return new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            return new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, Options);
         }
     }
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using OutlookAI.ComHost.Host;
@@ -50,6 +52,23 @@ public sealed class ComHostProtocolTests
         Assert.Equal(
             windows["Archive Old.pst"],
             OutlookComSession.WindowFor(normalized, "ARCHIVE OLD.PST", DateTime.MaxValue));
+    }
+
+    [Fact]
+    public async Task ThePipe_IsForThisUserAlone()
+    {
+        // A pipe without rules of its own can be read by everyone on the PC, and somebody else could take its one place.
+        string name = ComHostProtocol.NewPipeName();
+        using NamedPipeServerStream server = ComHostProtocol.ListenOn(name);
+        using NamedPipeClientStream client = ComHostProtocol.ConnectTo(name);
+        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(10_000));
+
+        using WindowsIdentity me = WindowsIdentity.GetCurrent();
+        PipeAccessRule[] rules = server.GetAccessControl()
+            .GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier))
+            .Cast<PipeAccessRule>()
+            .ToArray();
+        Assert.Equal(new IdentityReference?[] { me.Owner }, rules.Select(rule => rule.IdentityReference).ToArray());
     }
 
     [Fact]
