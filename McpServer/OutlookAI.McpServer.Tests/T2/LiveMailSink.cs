@@ -8,13 +8,13 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Coordinates of the local mail sink a test machine uses to make sends REAL, when it has
-/// one. Absent means the profile has genuine transport - which is the maintainer's own
-/// machine - and every check here is then a no-op.
+/// Where the local mail sink of a test machine is: the mail server on the guest itself that takes what a test sends and
+/// hands it back. A machine whose settings have none sends through a real mail server, and every check here then does
+/// nothing.
 /// </summary>
 public sealed class MailSinkSettings
 {
-    /// <summary>Host the sink accepts submissions on. Loopback, always.</summary>
+    /// <summary>Host the sink accepts submissions on: the machine itself.</summary>
     public string SubmitHost { get; set; } = "127.0.0.1";
 
     /// <summary>Port the sink accepts submissions on.</summary>
@@ -27,73 +27,39 @@ public sealed class MailSinkSettings
     public int RetrievePort { get; set; } = 110;
 
     /// <summary>
-    /// How long a reachability probe waits for each listener. Short: the sink is on
-    /// loopback, so a connect that is not instant is a connect that is not going to happen,
-    /// and a long timeout here would just delay a failure the operator has to fix anyway.
+    /// How long a check waits for each listener. Short: the sink is on the machine itself, so a connect that is not
+    /// instant will not come.
     /// </summary>
     public int ConnectTimeoutMs { get; set; } = 2000;
 
-    /// <summary>Whether both ports are named.</summary>
     public bool IsComplete
         => !string.IsNullOrWhiteSpace(SubmitHost) && SubmitPort > 0
             && !string.IsNullOrWhiteSpace(RetrieveHost) && RetrievePort > 0;
 }
 
 /// <summary>
-/// Proves the local mail sink is there before the live tier sends anything into it.
+/// Checks that the local mail sink is there before a live test sends anything into it.
 /// <para>
-/// <b>Why a sink at all, and why it must deliver BACK.</b> The test VM's dummy account
-/// pointed at an unroutable server. A send therefore QUEUES and never leaves - and the
-/// Outbox is in the mandatory zero-artifact sweep, so every run that sent anything would
-/// fail its own teardown, forever, on an artifact nothing could remove.
+/// A test guest is offline. Without a sink that hands the mail back, a mail sent there stays in the Outbox, and the
+/// sweep at the end of every run looks there too: each run that sends would fail on an item that nothing can remove.
+/// The sweep keeps the Outbox, because that is where a mail that should not have been sent shows first.
 /// </para>
 /// <para>
-/// <b>"Six live methods additionally need the mail to actually arrive" was wrong - it is 13,
-/// corrected 2026-09-15.</b> Six FILES hold an arrival wait (see <c>LiveInboxArrival</c>'s own
-/// header, which counts the copies it consolidated); that file count was read as a method count,
-/// and three more waits were never in the consolidation at all. Of 127 live methods, however,
-/// exactly ONE needs the wire in a way nothing can substitute:
-/// <c>T3/Phase5LiveMcpToolShapeTests.SendTool_TwoStepFlow_RoundTrip_OverRealStdio_WithAuditLines</c>,
-/// the only test that calls the product's own <c>send</c> tool and lets Outlook submit. The other
-/// twelve need an item to appear in the Inbox with a known subject, which direct PST creation
-/// produces - as <see cref="LiveOutlookTestMailer"/>'s own attachment helper already does,
-/// deliberately, because drafts are indexed exactly like received mail.
-/// Weakening the sweep was rejected outright:
-/// that guard exists because real mail was once destroyed, and the Outbox is the folder that
-/// most reliably catches a genuine send-path leak.
+/// The sink is Inbucket 3.1.1 (MIT) and no code of this repository. A POP3 server of our own would go wrong now and
+/// then against Outlook: a body line that starts with a period, message ids that change, sizes that do not add up.
+/// Inbucket accepts a login without a password and shows each login only its own mailbox. <c>Testbed/MEDIA.md</c>
+/// records it; <c>Testbed/guest/Install-MailSink.ps1</c> installs it and sends a mail through it and back.
 /// </para>
 /// <para>
-/// <b>The sink is NOT in this repository, and that is a decision rather than an omission.</b>
-/// A loopback SMTP-plus-POP3 server is a few hundred lines of RFC 1939, and its failure
-/// modes - dot-stuffing a body line that starts with a period, UIDL identities that move when
-/// the store is recreated, STAT octet counts - all produce INTERMITTENT wrong answers against
-/// Outlook, which is the fussiest POP3 client there is. This suite's whole design is the
-/// elimination of intermittent artifacts; writing a new source of them to serve it would be
-/// a bad trade. On the test guests the sink is <b>Inbucket 3.1.1</b> (MIT), chosen 2026-09-24
-/// because its POP3 accepts a login with no password and shows each login only its own
-/// mailbox. It is media, not a dependency of the product or of the build:
-/// <c>Testbed/MEDIA.md</c> records it and <c>Testbed/guest/Install-MailSink.ps1</c> installs it
-/// and proves a full SMTP-to-POP3 round trip. See <c>Docs/live-tier-on-the-vm.md</c> section 2.7.
+/// Checked are three things. Both ports accept a connection: a sink that does not run looks like a fault in the code
+/// once the mail is in the Outbox. Each port greets in its own protocol, SMTP with <c>220</c> and POP3 with <c>+OK</c>:
+/// another program on the port, or the two ports swapped, would show later as a wait of minutes that names nothing. And
+/// the Outbox is empty: mail left there by an earlier run would be blamed on this one.
 /// </para>
 /// <para>
-/// <b>What is checked here.</b> Three things, all cheap and all decisive. The listeners
-/// answer a TCP connect - a sink that is not running is the single likeliest cause of a
-/// send-path failure, and it is indistinguishable from a code fault once the mail is in the
-/// Outbox. Each listener then GREETS in the protocol its port is declared for - an SMTP
-/// <c>220</c> on submission, a POP3 <c>+OK</c> on retrieval - because anything that binds a
-/// port passes a connect, including some other program, or the two halves configured the wrong
-/// way round, and both of those fail later as a two-minute arrival timeout that names nothing.
-/// And the Outbox is EMPTY before anything runs - because if delivery is not really happening,
-/// that is where the evidence accumulates, and starting a run on top of it means the teardown
-/// sweep will blame this run for the last one's residue.
-/// </para>
-/// <para>
-/// <b>What is deliberately NOT checked here: a round trip.</b> Proving that the sink hands back
-/// what it was given means submitting a message, and this suite cannot see which sink it is
-/// talking to or how its mailboxes are arranged - on a sink that shows every login every
-/// message, a probe would be downloaded into the hub store by the next send/receive. So the
-/// suite asks only questions with no side effects, and the round trip is proved where the sink's
-/// arrangement is known: by the installer's <c>-Verify</c>, into mailboxes no account reads.
+/// Not checked is a mail there and back. This code cannot tell how the sink divides its mailboxes, and a sink that
+/// shows every login every mail would hand the trial mail to the test mailbox. The installer's <c>-Verify</c> does that
+/// check, with mailboxes that no account reads.
 /// </para>
 /// </summary>
 public static class LiveMailSink
@@ -103,20 +69,14 @@ public static class LiveMailSink
     private static volatile bool _nudgeWhileWaiting;
 
     /// <summary>
-    /// Whether an arrival wait should keep asking Outlook to deliver. True only on a machine
-    /// whose settings declare a sink - a profile with real transport needs no prompting and
-    /// should not be prodded on a timer by a test suite.
-    /// <para>
-    /// Process-wide rather than per test because it is a fact about the MACHINE, learned once
-    /// from the settings file, and the wait helper is reached from six call sites that have
-    /// no settings of their own.
-    /// </para>
+    /// Whether a wait for mail keeps asking Outlook to deliver. Only on a machine with a sink: with a real mail server
+    /// Outlook needs no prompting. One value for the whole process, because the helpers that wait have no settings.
     /// </summary>
     internal static bool NudgeWhileWaiting => _nudgeWhileWaiting;
 
     /// <summary>
-    /// Proves the sink is reachable, or throws naming the repair. A no-op on a machine whose
-    /// settings declare no sink, and computed once per process.
+    /// Checks that the sink answers, or throws an error that names the repair. Does nothing when the settings have no
+    /// sink. Once it has passed it is not done again in this process.
     /// </summary>
     public static void EnsureReachable(LiveTestSettings settings)
     {
@@ -156,14 +116,12 @@ public static class LiveMailSink
     }
 
     /// <summary>
-    /// Reads each listener's greeting and checks it is the protocol that port is declared for:
-    /// an SMTP <c>220</c> on submission, a POP3 <c>+OK</c> on retrieval. Nothing is submitted
-    /// and nothing is logged in to - each side is sent <c>QUIT</c> straight after its greeting -
-    /// so this has no side effect on any sink, whatever its mailboxes look like.
+    /// Reads what each port says first and checks that it is the protocol the settings give that port: <c>220</c> for
+    /// SMTP, <c>+OK</c> for POP3. It sends no mail and logs in nowhere, and says <c>QUIT</c> after the greeting, so
+    /// nothing in the sink changes.
     /// <para>
-    /// Separate from <see cref="Probe"/>, which only connects: a connect is what anything that
-    /// binds the port passes, including another program or the two halves swapped. BOTH halves
-    /// are read even when the first is wrong, for the reason <see cref="Probe"/> gives.
+    /// <see cref="Probe"/> only connects, and another program on the port or the two ports swapped would pass that.
+    /// Both ports are read also when the first is wrong, so that the message names every fault.
     /// </para>
     /// </summary>
     internal static (bool Ready, string Message) ProbeGreetings(MailSinkSettings sink)
@@ -193,7 +151,8 @@ public static class LiveMailSink
             + "Docs/live-tier-on-the-vm.md.");
     }
 
-    /// <summary>An SMTP greeting is a 220 reply; a multi-line one ends on its <c>220 </c> line.</summary>
+    /// <summary>An SMTP greeting is a 220 reply. One of more lines ends on the line with <c>220</c> and a
+    /// space.</summary>
     internal static bool IsSmtpGreeting(IReadOnlyList<string> lines)
     {
         ArgumentNullException.ThrowIfNull(lines);
@@ -210,9 +169,8 @@ public static class LiveMailSink
     }
 
     /// <summary>
-    /// Connects, reads the greeting - following an SMTP continuation (<c>220-</c>) to its last
-    /// line - says <c>QUIT</c>, and returns null when the greeting is the expected one, or a
-    /// sentence naming what arrived instead. Never throws: the caller reports both halves.
+    /// Connects, reads the greeting (an SMTP one to its last line) and says <c>QUIT</c>. Returns null when the greeting
+    /// is the expected one, or else a sentence that says what came. Never throws: the caller reports both ports.
     /// </summary>
     private static string? ProbeGreeting(
         string host, int port, int timeoutMs, string half, string expected, Func<IReadOnlyList<string>, bool> accept)
@@ -251,8 +209,7 @@ public static class LiveMailSink
 
             if (accept(lines))
             {
-                // Polite, so the sink's own log records a clean close rather than a dropped
-                // client. Best-effort: the verdict is already made.
+                // So that the sink's own log shows a clean close. The answer does not matter any more.
                 try
                 {
                     writer.WriteLine("QUIT");
@@ -287,7 +244,7 @@ public static class LiveMailSink
         }
     }
 
-    /// <summary>At most 80 characters, control characters shown as '?', for a message a human reads.</summary>
+    /// <summary>At most 80 characters, with '?' for a control character, for a message somebody reads.</summary>
     private static string Printable(string line)
     {
         var chars = new StringBuilder();
@@ -300,14 +257,9 @@ public static class LiveMailSink
     }
 
     /// <summary>
-    /// Connects to both listeners and says what it found. Separate from
-    /// <see cref="EnsureReachable"/>, which latches once per process, so the decision itself
-    /// can be exercised repeatedly against listeners a test starts and stops.
-    /// <para>
-    /// BOTH halves are probed even when the first fails. A sink that accepts submissions and
-    /// cannot hand them back is the failure this whole design exists to avoid, and reporting
-    /// only the first fault would send an operator to fix the half that was already working.
-    /// </para>
+    /// Connects to both ports and says what it found. Apart from <see cref="EnsureReachable"/>, which passes once per
+    /// process, so that a test can ask it again and again. Both ports are tried also when the first fails, so that the
+    /// message names every fault.
     /// </summary>
     internal static (bool Reachable, string Message) Probe(MailSinkSettings sink)
     {
@@ -335,12 +287,10 @@ public static class LiveMailSink
     }
 
     /// <summary>
-    /// Fails the run when the Outbox already holds mail. Separate from
-    /// <see cref="EnsureReachable"/> because it needs a COM session and that one deliberately
-    /// does not - reachability has to be answerable before Outlook is started.
+    /// Fails the run when the Outbox already holds mail. Apart from <see cref="EnsureReachable"/>, because this needs a
+    /// COM session and that one has to work before Outlook is started.
     /// <para>
-    /// It reports a COUNT and never a subject: the Outbox of a production profile is the
-    /// user's own unsent mail.
+    /// It reports a count and never a subject: what is in an Outbox can be somebody's own unsent mail.
     /// </para>
     /// </summary>
     public static void EnsureOutboxDrained(OutlookComSession session, LiveTestSettings settings)
@@ -352,10 +302,8 @@ public static class LiveMailSink
             return;
         }
 
-        // Profile-wide, and -1 means the walk itself failed. Unknown is treated as unsafe,
-        // which is the rule the quit-when-safe check beside it already keeps: the whole
-        // point of the number is to decide whether it is safe to proceed, and a number
-        // nobody could read decides nothing.
+        // Of all stores of the profile; -1 means that they could not be counted. Not knowing counts as unsafe, as it
+        // does before Outlook is quit.
         int queued = session.CountOutboxItems();
         if (queued < 0)
         {
@@ -378,16 +326,12 @@ public static class LiveMailSink
     }
 
     /// <summary>
-    /// Asks Outlook to flush the Outbox and fetch what the sink has for it. Best-effort by
-    /// design: a profile may refuse, and the arrival wait remains the authority either way.
-    /// A no-op unless this machine declares a sink.
+    /// Asks Outlook to send what is in the Outbox and to fetch what the sink has for it. It may refuse; the wait for
+    /// the mail decides. Does nothing when this machine has no sink.
     /// <para>
-    /// It has to be re-issued WHILE waiting rather than fired once after <c>Send()</c>.
-    /// Microsoft documents <c>SendAndReceive</c> as asynchronous with no completion signal,
-    /// so a single call can perfectly well finish its fetch BEFORE the submission it
-    /// triggered reaches the sink - after which nothing asks again until Outlook's own
-    /// schedule comes round, which defaults to thirty minutes and is far outside any
-    /// deadline this suite keeps.
+    /// It has to be asked again during a wait. <c>SendAndReceive</c> does not say when it is done, and it can fetch
+    /// before the mail that it sends has reached the sink. After that nothing would ask until Outlook's own schedule,
+    /// which is every thirty minutes unless somebody set it otherwise, and no wait here is that long.
     /// </para>
     /// </summary>
     internal static void NudgeDelivery()
@@ -401,9 +345,8 @@ public static class LiveMailSink
     }
 
     /// <summary>
-    /// Connects and disconnects. Returns null when the listener answered, or a sentence
-    /// naming what did not - never an exception, because the caller wants to report BOTH
-    /// halves rather than the first one to fail.
+    /// Connects and disconnects. Returns null when the port answered, or else a sentence that says what did not. Never
+    /// throws, because the caller reports both ports.
     /// </summary>
     private static string? ProbeListener(string host, int port, int timeoutMs)
     {

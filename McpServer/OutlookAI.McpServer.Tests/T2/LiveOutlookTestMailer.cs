@@ -11,36 +11,32 @@ using OutlookAI.RemediationTools;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// TEST-ONLY Outlook COM helper for the D20 round-trip grant: sends a tagged mail from
-/// the designated test hub TO ITSELF, and deletes ONLY artifacts that carry both the
-/// [OutlookAI-McpTest] tag and this run's unique marker (S3 double-match rule).
-/// Deliberately lives in the test project - the shipped Phase-2 server has zero
-/// send/delete surface (S1). Each call runs on its own short-lived STA thread.
+/// The live tests' own hands in Outlook: it sends a tagged mail from the test mailbox to itself, and changes and
+/// deletes only what carries both the tag and the run's marker. It is in the test project, so the server has nothing of
+/// it. Each call runs on a short-lived STA thread of its own.
 /// </summary>
 public static partial class LiveOutlookTestMailer
 {
     /// <summary>
-    /// The live tier's tag without its brackets, and its one spelling (Q154): <see cref="SubjectTag"/> and
-    /// <see cref="TestFolderNamePrefix"/> are made of it. It is also what a DASL <c>LIKE</c> prefilter matches, since
-    /// a <c>[</c> inside a LIKE pattern opens a character class - the mechanism that destroyed real mail in the
-    /// 2026-07-25 incident. <c>T1/CorpusTagSeparationTests</c> keeps the corpus tag apart from it.
+    /// The tag without its brackets, in its one spelling: <see cref="SubjectTag"/> and
+    /// <see cref="TestFolderNamePrefix"/> are made of it. Outlook's DASL <c>LIKE</c> filters look for this text and
+    /// never for the brackets: in a pattern <c>[</c> begins a set of characters, and then nearly every subject matches,
+    /// real mail included. <c>T1/CorpusTagSeparationTests</c> keeps the tag of the generated mailboxes apart from it.
     /// </summary>
     public const string TagText = "OutlookAI-McpTest";
 
-    /// <summary>The S3 subject tag every test artifact must carry.</summary>
+    /// <summary>The tag that the subject of every test item must carry.</summary>
     public const string SubjectTag = "[" + TagText + "]";
 
     /// <summary>
-    /// Name prefix every TEST FOLDER must carry (D39 move tests). Folder cleanup
-    /// matches this with ordinal Contains via the tested helpers only - never shell
-    /// patterns (the 7d standing rule).
+    /// What the name of every test folder must contain. The cleanup compares it exactly, and only in this class.
     /// </summary>
     public const string TestFolderNamePrefix = TagText + "-Folder";
 
     /// <summary>
-    /// Whether <paramref name="subject"/> carries <see cref="SubjectTag"/>, matched ORDINALLY: the tag test behind
-    /// every delete, move and refusal of this class and of every sweep (S3; AGENTS.md mailbox-safety rule 2 -
-    /// never a pattern, never a culture). A missing subject carries nothing.
+    /// Whether <paramref name="subject"/> carries <see cref="SubjectTag"/>, compared letter for letter. Every delete,
+    /// move and refusal of this class and every sweep goes by this. It must never become a pattern or a comparison by
+    /// language: that can match real mail. Without a subject there is no tag.
     /// </summary>
     public static bool CarriesSubjectTag([NotNullWhen(true)] string? subject)
     {
@@ -48,9 +44,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Whether <paramref name="subject"/> mentions <see cref="SubjectTag"/> in any letter case: the test of the
-    /// READING filters, which leave test artifacts out of what a search, a census or a ground truth counts. Never a
-    /// delete's test - that is <see cref="CarriesSubjectTag"/>, which is ordinal.
+    /// Whether <paramref name="subject"/> has <see cref="SubjectTag"/> in any letter case. Only for filters that read,
+    /// and leave test items out of what a search or a count gives. A delete goes by <see cref="CarriesSubjectTag"/>.
     /// </summary>
     public static bool MentionsSubjectTag([NotNullWhen(true)] string? subject)
     {
@@ -64,97 +59,60 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Default-folder ids swept for tagged artifacts: Drafts, Inbox, Sent Items, the
-    /// OUTBOX, JUNK EMAIL, the SYNC ISSUES subtree, in the hub also Contacts and then the Calendar
-    /// (<see cref="FoldersToSweep"/>), then Deleted Items LAST so the final pass
-    /// purges what Delete() moved there.
+    /// The default folders that are swept for test items: Drafts (16), Inbox (6), Sent Items (5), the Outbox (4), Junk
+    /// Email (23), the four Sync Issues folders (19 to 22), in the test mailbox also Contacts and the Calendar
+    /// (<see cref="FoldersToSweep"/>), and last Deleted Items (3), where Delete() puts what the others held.
     /// <para>
-    /// The Sync Issues subtree (20 Sync Issues, 19 Conflicts, 21 Local Failures,
-    /// 22 Server Failures) was added after a tagged test item was found stranded in
-    /// the hub's Local Failures folder: a cached-Exchange store can file a copy of a
-    /// test artifact there on its own, and nothing swept it. Those folders hold
-    /// hundreds of items, not the ~100k an archive holds, so counting them is cheap.
+    /// A test mail can get into some of these by itself. Outlook files copies in the Sync Issues folders of a cached
+    /// Exchange mailbox, an Outlook without a window can leave a mail in the Outbox, and Outlook or Exchange can file
+    /// one in Junk Email.
     /// </para>
     /// <para>
-    /// The Outbox (4) joined them for the same reason: when Outlook is running HEADLESS
-    /// it may not dispatch a queued self-send, so the test mail sits in the Outbox, the
-    /// arrival wait times out, and the artifact outlives its own cleanup - observed on a
-    /// full-suite run whose Outlook had been started by the tests themselves. Deleting
-    /// there is S3-legal (tag AND marker must both match) and cannot touch real mail.
-    /// </para>
-    /// <para>
-    /// Junk Email (23) is where Outlook or Exchange may file a test mail by itself; until 2026-12-29 it was swept on the
-    /// Exchange VM alone. Counting it is cheap: a test guest's mail file mostly has none, and on the Exchange VM the count
-    /// guard reads the 46 folders of both mailboxes, Junk Email among them, in 1.2 s.
-    /// </para>
-    /// <para>
-    /// ⚠ Deliberately WITHOUT the Archive folder: business-store archives hold ~100k
-    /// items and a LIKE count over them takes minutes - adding 39 here made the
-    /// cross-account sweeps time out (live-bitten 2026-07-26). Hub-scoped D39
-    /// cleanups pass <see cref="HubSweepFolderIdsWithArchive"/> explicitly instead.
+    /// The Archive folder is left out: somebody's archive can hold 100,000 mails, and a count over them takes minutes.
+    /// A cleanup of the test mailbox passes <see cref="HubSweepFolderIdsWithArchive"/>.
     /// </para>
     /// </summary>
     private static readonly int[] SweepFolderIds = { 16, 6, 5, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
-    /// Sweep set for the TINY test hub only (D39): includes the designated Archive
-    /// folder (39) so archive_mail artifacts are counted and purged. Never use
-    /// against business stores (their archives are huge - see SweepFolderIds).
+    /// The same folders with the Archive folder (39), where archive_mail puts test mails. For the small test mailbox
+    /// only: see <see cref="SweepFolderIds"/>.
     /// </summary>
     public static readonly int[] HubSweepFolderIdsWithArchive = { 16, 6, 5, 39, 4, 23, 20, 19, 21, 22, 10, 9, 3 };
 
     /// <summary>
-    /// The Sync Issues subtree ids, exposed so a targeted purge can name them
-    /// (olFolderSyncIssues 20, olFolderConflicts 19, olFolderLocalFailures 21,
-    /// olFolderServerFailures 22).
+    /// Sync Issues (20), Conflicts (19), Local Failures (21) and Server Failures (22), for a sweep of these alone.
     /// </summary>
     public static readonly int[] SyncIssuesFolderIds = { 20, 19, 21, 22 };
 
     /// <summary>
-    /// Rows the tripwire census asks a folder table for in one <c>Table.GetArray</c> call.
-    /// <para>
-    /// This is the number that turned the census from unaffordable into cheap, so it is
-    /// worth saying what it trades. Upwards it saves round trips: at 200 the whole
-    /// 25,000-item per-store budget (QUESTIONS.md Q9 (b); 3,000 until 2026-12-21) costs about
-    /// 125 calls, where the old item-by-item walk spent 15,000 on 3,000 items. Downwards it
-    /// bounds what one call materialises in this process - up to 200 rows of EntryIDs and
-    /// SUBJECTS at a time, which is the only moment another mailbox's subjects exist here at
-    /// all (they are projected to one boolean each and dropped; S3/S4). 200 keeps that
-    /// transient small while leaving the round-trip saving essentially complete.
-    /// </para>
+    /// How many rows the count of every store asks of a folder's table in one call. With 200 a store's whole budget of
+    /// 25,000 items takes about 125 calls. A larger block would hold more of somebody's subjects in this process at one
+    /// time: each row brings its subject along, which becomes one yes or no and is dropped.
     /// </summary>
     public const int CensusTableRowBatch = 200;
 
     /// <summary>
-    /// How long any ordinary mailer STA operation may run before the join gives up and calls
-    /// it a timeout. Unchanged at three minutes: it is a HANG detector for a wedged Outlook,
-    /// not a work allowance, and every operation it covers is a handful of COM calls.
+    /// How long an ordinary operation may take before the wait gives up. Each of them is a handful of COM calls, so
+    /// three minutes say that Outlook hangs.
     /// </summary>
     internal static readonly TimeSpan DefaultStaBudget = TimeSpan.FromMinutes(3);
 
     /// <summary>
-    /// The census's own STA join, and the rung directly above
-    /// <see cref="CensusIdentityPlan.DefaultIdentityTimeBudgetMs"/>.
-    /// <para>
-    /// DERIVED rather than chosen, and the derivation is the point. The identity walk now
-    /// stops itself after its own budget and lets the store be counted; that can only happen
-    /// if the join outlives the budget by enough to finish the counting underneath it. Set
-    /// them equal - or leave the census on the ordinary 3-minute join, which is what it had
-    /// before - and the outer timer fires first, killing a census that was working perfectly
-    /// well inside its own budget and refusing the whole live tier. This repository has
-    /// already shipped that failure once (the inner sweep budget equal to the outer deadline,
-    /// 2026-08-18), which is why the ordering is pinned in T1 rather than left to reading.
-    /// </para>
+    /// How long the count of every store may take. It has to outlive
+    /// <see cref="CensusIdentityPlan.DefaultIdentityTimeBudgetMs"/>, after which the reading of single items stops and
+    /// the rest is only counted. With the two equal this wait would end a count that was working, and every live test
+    /// would be refused. T1 holds the order.
     /// </summary>
     internal static readonly TimeSpan CensusStaBudget =
         TimeSpan.FromMilliseconds(CensusIdentityPlan.DefaultIdentityTimeBudgetMs) + DefaultStaBudget;
 
     /// <summary>
-    /// Sends a mail from <paramref name="smtpAddress"/> to itself (refuses to run when
-    /// that account is not in the profile - the D20 grant is hub-to-hub
-    /// only). Returns the UTC send timestamp. With <paramref name="plainText"/> the mail is a plain-text one; without it
-    /// Outlook makes it in the format it writes new mail in, HTML on every test guest. With <paramref name="heldFor"/> Outlook
-    /// is told to deliver it no sooner than that from now, so it waits in the Outbox and the caller takes it back from there.
+    /// Sends a mail from <paramref name="smtpAddress"/> to itself, and refuses when that account is not in the profile:
+    /// the tests may send from the test mailbox to the test mailbox and nowhere else. Returns when it was sent, in UTC.
+    /// With <paramref name="plainText"/> it is a plain-text mail; without it Outlook makes it in the format it writes
+    /// new mail in, HTML on every test machine. With <paramref name="heldFor"/> Outlook is told to deliver it no sooner
+    /// than that from now, so it waits in the Outbox and the caller takes it out of there.
     /// </summary>
     public static DateTime SendSelfMail(
         string smtpAddress, string subject, string body, string? attachmentPath, bool plainText = false, TimeSpan? heldFor = null)
@@ -164,8 +122,7 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// As above with SEVERAL attachments - the attachment-recall proof needs a mail
-    /// carrying more than one attachment type at once (soak fix 16).
+    /// The same with several attachments.
     /// </summary>
     /// <param name="bodyFormat">
     /// Outlook's <c>BodyFormat</c> for the mail - 1 plain text, 3 rich text - or null for what this Outlook writes by itself.
@@ -181,8 +138,8 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException($"Test mail subject must carry the {SubjectTag} tag (S3).", nameof(subject));
         }
 
-        // Where mail reaches the internet (the Exchange VM's test account), the one address this sends to
-        // must be the hub's, and the subject must carry the run's marker as well as the tag (2026-10-08).
+        // Where mail reaches the internet, the one address this sends to has to be the test mailbox's, and the subject
+        // needs the run's marker beside the tag.
         LiveRecipientGuard.Assert(new[] { smtpAddress }, nameof(SendSelfMail));
         RefuseUnmarkedSubject(subject, nameof(SendSelfMail));
 
@@ -235,8 +192,8 @@ public static partial class LiveOutlookTestMailer
                         {
                             foreach (string attachmentPath in attachmentPaths)
                             {
-                                // Attachments.Add hands back the Attachment it made: released
-                                // here, never by the garbage collector after the mail was sent.
+                                // Attachments.Add gives back the attachment it made. Released here, and not by the
+                                // garbage collector after the mail was sent.
                                 object? added = attachments.Add(attachmentPath);
                                 Release(added);
                             }
@@ -247,13 +204,9 @@ public static partial class LiveOutlookTestMailer
                         }
                     }
 
-                    // SendUsingAccount takes the Account OBJECT and
-                    // must be set BEFORE Send. ⚠ Phase-4 live finding: it is a
-                    // PROPERTYPUTREF property - a plain dynamic assignment SILENTLY
-                    // NO-OPS (the Phase-2/3 seeds actually went out from the DEFAULT
-                    // account because of this). Invoke the putref accessor explicitly,
-                    // then HARD-VERIFY the identity before sending: a mismatch aborts
-                    // the send instead of violating the hub-only grant.
+                    // Has to be set before Send. A plain assignment through dynamic does nothing and gives no error,
+                    // and the mail then goes out from the default account. So the property is set by its own accessor,
+                    // and the account is read back before the mail is sent: another one stops it.
                     ((object)mail).GetType().InvokeMember(
                         "SendUsingAccount",
                         System.Reflection.BindingFlags.PutRefDispProperty
@@ -283,14 +236,9 @@ public static partial class LiveOutlookTestMailer
 
                     mail.Send();
 
-                    // Send() only QUEUES the mail. A user-driven Outlook flushes the
-                    // Outbox on its own schedule, but an Outlook the tests started
-                    // themselves (D17, headless) may sit on it indefinitely - the seed
-                    // then never arrives, the arrival wait times out, and the artifact
-                    // outlives its cleanup in the Outbox (observed on a full-suite run
-                    // whose Outlook had exited beforehand). Ask for delivery explicitly;
-                    // best-effort, because a profile can refuse it and the wait loop
-                    // remains the authority either way.
+                    // Send() only puts the mail in the Outbox. An Outlook that the tests started themselves, without a
+                    // window, can leave it there, and the mail then never arrives. So ask for delivery. A profile can
+                    // refuse that; the wait for the mail decides.
                     try
                     {
                         session!.SendAndReceive(false);
@@ -307,10 +255,8 @@ public static partial class LiveOutlookTestMailer
                     Release(sendingAccount);
                 }
 
-                // Wall clock ON PURPOSE: every caller turns this into a sweep window base
-                // compared against the DateReceived that Outlook stamps on the arriving
-                // copy, so it has to be real calendar time rather than a monotonic reading.
-                // The durations the live tier MEASURES are on LiveWaitBudget instead.
+                // The clock on the wall and not a stopwatch: a caller compares this with the time that Outlook puts on
+                // the mail when it arrives. How long a test waits is measured by LiveWaitBudget.
                 return DateTime.UtcNow;
             }
             finally
@@ -324,9 +270,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Where <see cref="LiveRunItemCheck.Current"/> is armed - the Exchange VM's test account - refuses a
-    /// subject that does not carry this run's marker beside the tag: an item without it is one no sweep of
-    /// this run, and no later run's leftover sweep, may take back. Elsewhere it returns.
+    /// On the Exchange VM's test account (<see cref="LiveRunItemCheck.Current"/>): refuses a subject without this run's
+    /// marker beside the tag, because no sweep, of this run or a later one, could take such an item back. Anywhere else
+    /// it does nothing.
     /// </summary>
     private static void RefuseUnmarkedSubject(string subject, string operation)
     {
@@ -338,12 +284,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Deletes every item in the store's default sweep folders (Drafts, Inbox, Sent
-    /// Items, Deleted Items - hub archive coverage via
-    /// <see cref="HubSweepFolderIdsWithArchive"/>) whose subject contains BOTH the tag
-    /// and <paramref name="uniqueMarker"/> (S3: only artifacts this run created). Two
-    /// passes: Delete() moves to Deleted Items, the final pass on folder 3 removes
-    /// them for good. Returns the total deleted.
+    /// Deletes every item in the store's swept folders (<see cref="SweepFolderIds"/>, or <paramref name="folderIds"/>)
+    /// whose subject contains both the tag and <paramref name="uniqueMarker"/>, so only what this run made. Delete()
+    /// moves an item to Deleted Items, and that folder comes last, so there it is deleted for good. Returns how many
+    /// were deleted.
     /// </summary>
     public static int DeleteTaggedArtifacts(string storeDisplayName, string uniqueMarker, int[]? folderIds = null)
     {
@@ -381,12 +325,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Cleanup for artifacts of a SELF-SEND round trip (D20): the Inbox and Sent
-    /// copies of a just-sent mail materialize asynchronously and can arrive AFTER a
-    /// one-shot cleanup pass (live-observed: an Inbox copy appeared after delete +
-    /// count both reported zero). Loops delete+count until the count stays zero for
-    /// <paramref name="stableFor"/>, throwing when <paramref name="window"/> expires.
-    /// Returns the total number of artifacts deleted.
+    /// The cleanup after a mail that was sent: its copies in the Inbox and in Sent Items can show up after a sweep
+    /// found nothing. So it deletes and counts until the count has stayed zero for <paramref name="stableFor"/>, and
+    /// throws when <paramref name="window"/> is over. Returns how many were deleted.
     /// </summary>
     public static int DeleteTaggedArtifactsUntilStableZero(
         string storeDisplayName,
@@ -397,9 +338,8 @@ public static partial class LiveOutlookTestMailer
     {
         TimeSpan totalWindow = window ?? TimeSpan.FromSeconds(120);
         TimeSpan requiredStable = stableFor ?? TimeSpan.FromSeconds(10);
-        // Monotonic on both counters: this loop decides when a mailbox is CLEAN, and a
-        // forwards clock jump would end it with tagged items still in a real mailbox while
-        // a backwards one would keep deleting for as long as the jump lasted.
+        // By a stopwatch, because this decides when a mailbox is clean: a clock that jumps forward would end it with
+        // test mails still in a real mailbox.
         LiveWaitBudget wait = LiveWaitBudget.Of(totalWindow);
         TimeSpan? zeroSince = null;
         int totalDeleted = 0;
@@ -427,16 +367,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Final post-test zero check for suites that SELF-SEND. <see
-    /// cref="DeleteTaggedArtifactsUntilStableZero"/> returns once the count has held at
-    /// zero for its stability window, but a Sent-Items or Inbox copy can still surface
-    /// LATER than that under load (Phase-4 fact 6 / soak fix 15 - live-observed twice
-    /// again during soak-fix batch A, where two suites of the same collection each found
-    /// exactly one straggler seconds after a stable zero). A straggler is therefore
-    /// PURGED once more - S3-legal, it matches tag AND this run's marker - and only what
-    /// survives that second purge is reported. Returns the final count (assert it is 0)
-    /// and sets <paramref name="stragglersPurged"/> for the test's log line, so a genuine
-    /// leak still fails loudly while the documented lag does not.
+    /// The last count after a test that sends. A copy can show up even after
+    /// <see cref="DeleteTaggedArtifactsUntilStableZero"/> found nothing for its whole time. So what is found here is
+    /// deleted once more, by tag and marker, and only what is left after that is returned: assert that it is 0.
+    /// <paramref name="stragglersPurged"/> is for the test's output.
     /// </summary>
     public static int CountTaggedArtifactsAfterPurgingStragglers(
         string storeDisplayName,
@@ -457,12 +391,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Deletes ONE item by EntryID from the given store, refusing unless its subject -
-    /// or for a contact another of its texts (<see cref="TagTexts"/>) -
-    /// carries BOTH the tag and <paramref name="uniqueMarker"/> (the S3 double-match:
-    /// created-this-run id AND tag). Delete() moves it to the store's Deleted Items;
-    /// call <see cref="DeleteTaggedArtifacts"/> (or rely on the caller's final cleanup)
-    /// for the purge pass. Returns true when the item was found and deleted.
+    /// Deletes one item by its EntryID, and refuses unless its subject, or for a contact another of its texts
+    /// (<see cref="TagTexts"/>), carries both the tag and <paramref name="uniqueMarker"/>. It goes to the store's
+    /// Deleted Items; <see cref="DeleteTaggedArtifacts"/> deletes it for good. Returns true when the item was there.
     /// </summary>
     public static bool DeleteItemByEntryId(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -477,8 +408,8 @@ public static partial class LiveOutlookTestMailer
             throw new ArgumentException("Marker too weak for a safe delete filter (S3).", nameof(uniqueMarker));
         }
 
-        // In the ledger before the delete (question 9 (a)): if Outlook crashes before the delete lands, the sweep at the run's
-        // end still looks the item up by this EntryID.
+        // Written down before the delete: when Outlook crashes before it is done, the sweep at the end of the run still
+        // finds the item by this EntryID.
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(DeleteItemByEntryId));
         return WithStore(storeDisplayName, "the delete by EntryID", (ns, store) =>
         {
@@ -514,37 +445,22 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// THE ONE WRITE A BYSTANDER EVER GETS (Q138, Q219): purges the leftover the maintainer confirmed by its EntryID from
-    /// <paramref name="store"/>'s Deleted Items - the Exchange VM's bystander - and nothing else. It does not ask
-    /// <see cref="LiveStoreWriteGuard"/>, which refuses every bystander and must go on doing so; its gate is
-    /// <see cref="ConfirmedLeftover.RefusalFor"/> - the Exchange VM's test-account profile, the one declared
-    /// bystander, never the hub - and its selection is the item's EntryID AND its subject, both exactly
-    /// (<see cref="ConfirmedLeftover.IsTheItem"/>). The purge itself is <see cref="PurgeFromDeletedItems"/>, the one
-    /// the test account's trial runs too (<see cref="PurgeTaggedItemFromDeletedItems"/>). Only once the item reads back
-    /// gone is the removal recorded (<see cref="ConfirmedRemovals"/>), under the id the census knows it by.
+    /// The one write that a mailbox other than the test mailbox ever gets: deletes one leftover test mail, which the
+    /// mailbox's owner confirmed by its EntryID, out of the Deleted Items of the Exchange VM's real mailbox, and
+    /// nothing else. <see cref="LiveStoreWriteGuard"/> refuses that mailbox and must go on doing so, so this does not
+    /// ask it. Its own gate is <see cref="ConfirmedLeftover.RefusalFor"/>: that machine's profile, the one declared
+    /// bystander and never the test mailbox. It goes by the item's EntryID and its subject together, both exactly
+    /// (<see cref="ConfirmedLeftover.IsTheItem"/>).
     /// <para>
-    /// <b>Why a purge from Deleted Items, measured 2026-11-18.</b> Run 10 moved the item there from Sent Items, where
-    /// it was confirmed, and called Delete() on the copy the move handed back: that returned without error and did not
-    /// purge it - Deleted Items still held a row with its subject. The sweep of a run's own items purges from Deleted
-    /// Items every day, with items it takes from the folder itself; the purge does the same, opening the item afresh
-    /// from the folder's table.
+    /// Only when the item reads back as gone is the removal recorded (<see cref="ConfirmedRemovals"/>), so that the
+    /// count of every store does not take it for a lost mail. That count knows an item by the EntryID of the folder's
+    /// table, so that one is recorded. In a cached Exchange mailbox it is a short one of 24 bytes that holds for this
+    /// Outlook session; the confirmed one is the long one of 70 bytes that the item itself gives.
     /// </para>
     /// <para>
-    /// <b>Two EntryIDs, measured 2026-11-18.</b> For a cached Exchange store a folder table's EntryID column hands
-    /// out a 24-byte SHORT-TERM id, valid for the running Outlook's session, while the item itself answers with its
-    /// 70-byte long-term one - the form the maintainer confirmed. So the pin is checked against the long-term id the
-    /// opened item gives, and the removal is recorded under the table's id, the one the count tripwire's census knows
-    /// the item by.
-    /// </para>
-    /// <para>
-    /// Run it again and it reads, finds nothing and writes nothing. Content-free: nothing of any other item is printed
-    /// or returned - counts only.
+    /// A second run finds nothing and writes nothing. It gives counts only, and nothing of any other item.
     /// </para>
     /// </summary>
-    /// <param name="settings">This run's settings: the profile, the bystander and the hub.</param>
-    /// <param name="store">The store to purge it from - the one declared bystander.</param>
-    /// <param name="leftover">The confirmed item: <see cref="ConfirmedLeftover.Q138"/>.</param>
-    /// <returns>What was done and what was read back.</returns>
     public static DeletedItemsPurge RemoveConfirmedLeftover(LiveTestSettings settings, string store, ConfirmedLeftover leftover)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -570,7 +486,8 @@ public static partial class LiveOutlookTestMailer
                 (DeletedItemsPurge purge, string? tableEntryId) = PurgeFromDeletedItems((object)ns, storeId, deletedItems!, leftover);
                 if (purge.Purged && purge.Gone && tableEntryId != null)
                 {
-                    // Under the id the census knows it by: the table's, in this Outlook session.
+                    // Under the EntryID by which the count of every store knows it: the table's, in this Outlook
+                    // session.
                     ConfirmedRemovals.Record(new ConfirmedRemoval(store, tableEntryId));
                 }
 
@@ -584,19 +501,17 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// THE PURGE (Q219 (a)): the item <paramref name="pin"/> names - its long-term EntryID AND its exact subject - taken
-    /// out of <paramref name="deletedItems"/> for good, and nothing else. It has no gate of its own: each of its two callers
-    /// has its own, the confirmed leftover's (<see cref="RemoveConfirmedLeftover"/>) and the write guard's for the test
-    /// account (<see cref="PurgeTaggedItemFromDeletedItems"/>).
+    /// Deletes the item that <paramref name="pin"/> names, by its long EntryID and its exact subject, out of
+    /// <paramref name="deletedItems"/> for good, and nothing else. It has no gate of its own; both callers have one
+    /// (<see cref="RemoveConfirmedLeftover"/>, <see cref="PurgeTaggedItemFromDeletedItems"/>).
     /// <para>
-    /// In order: the folder's tagged rows are read (the tag restriction narrows them), each row's item opened for its
-    /// long-term EntryID, and each judged by it and its subject; exactly one must be the item, or nothing is written.
-    /// The folder's items are counted. The item is opened AFRESH from its row - never a copy a move handed back, whose
-    /// Delete() did not purge it in run 10 - judged again, its parent proven to be this folder, and deleted. Then the
-    /// rows and the count are read again (<see cref="DeletedItemsPurge.ReadsGone"/>).
+    /// Exactly one of the folder's tagged rows must be the item, or nothing is written. The item is opened anew from
+    /// its row, checked again, and must be in this folder. It must not be the copy that a move gave back: Delete() on
+    /// that one can return without an error and leave the item where it is. At the end rows and count are read again
+    /// (<see cref="DeletedItemsPurge.ReadsGone"/>).
     /// </para>
     /// </summary>
-    /// <returns>What it did, and the table's id for the item, or null when it purged nothing.</returns>
+    /// <returns>What it did, and the table's EntryID of the item, or null when it deleted nothing.</returns>
     private static (DeletedItemsPurge Purge, string? TableEntryId) PurgeFromDeletedItems(object session, string storeId, object deletedItems, ConfirmedLeftover pin)
     {
         dynamic? item = null;
@@ -658,12 +573,11 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// THE PURGE TRIAL, its first half (Q219 (a)): moves one item of this run to its store's Deleted Items, as run 10
-    /// moved the bystander's leftover there, and reads back the moved copy's EntryID and the long-term EntryIDs of the
-    /// rows of Deleted Items that carry its subject. With <paramref name="deleteReturnedCopy"/> it first calls Delete() on
-    /// the copy the move handed back, as run 10 did - which did not purge the leftover - so that the trial says whether
-    /// the test account does the same. Refuses unless the store is granted moves and deletes (the hub) and the item
-    /// carries the tag and <paramref name="uniqueMarker"/> (S3).
+    /// The trial of that delete, first half: moves one item of this run to its store's Deleted Items, and reads back
+    /// the copy's EntryID and the long EntryIDs of the rows there with its subject. With
+    /// <paramref name="deleteReturnedCopy"/> it first calls Delete() on the copy that the move gave back, so that the
+    /// trial shows whether that deletes it. Refuses unless the store may be moved and deleted in, and the item carries
+    /// the tag and <paramref name="uniqueMarker"/>.
     /// </summary>
     public static DeletedItemsMove MoveTaggedItemToDeletedItems(string storeDisplayName, string entryIdHex, string uniqueMarker, bool deleteReturnedCopy)
     {
@@ -726,10 +640,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// THE PURGE TRIAL, its second half (Q219 (a)): the purge the confirmed leftover takes
-    /// (<see cref="PurgeFromDeletedItems"/>), on an item of this run in the store's Deleted Items, pinned as the leftover
-    /// is - its long-term EntryID AND its exact subject. Refuses unless the store is granted deletes (the hub) and the
-    /// pin's subject carries the tag and <paramref name="uniqueMarker"/> (S3). Records no removal: the store is the hub.
+    /// The trial of that delete, second half: <see cref="PurgeFromDeletedItems"/> on an item of this run in the store's
+    /// Deleted Items, named by its long EntryID and its exact subject. Refuses unless the store may be deleted in and
+    /// the pin's subject carries the tag and <paramref name="uniqueMarker"/>. It records no removal, because the count
+    /// of every store does not go by the test mailbox.
     /// </summary>
     public static DeletedItemsPurge PurgeTaggedItemFromDeletedItems(string storeDisplayName, string uniqueMarker, ConfirmedLeftover pin)
     {
@@ -767,9 +681,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A folder's rows whose subject carries the live-tier tag, as EntryID and subject - read through a table,
-    /// so that no item is opened. The server-side restriction only narrows the rows; every caller judges each
-    /// row itself, ordinally. Throws when the table cannot be read: "could not look" is never "empty".
+    /// The rows of a folder whose subject has the tag's text, as EntryID and subject. Read from a table, so no item is
+    /// opened. Outlook's own filter only makes the list shorter: every caller compares each row itself, letter for
+    /// letter. Throws when the table cannot be read, so that such a folder never looks empty.
     /// </summary>
     private static List<(string? EntryId, string? Subject)> ReadTaggedRows(object folder)
     {
@@ -837,9 +751,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A folder's tagged rows, each with the long-term EntryID its item answers with - the table's own id is a
-    /// short-term one on a cached Exchange store. Each item is opened only to read that id, and released.
-    /// Read-only. A row whose item cannot be opened keeps a null long-term id, which matches no pin.
+    /// The same rows, each with the long EntryID that its item gives: in a cached Exchange mailbox the table gives a
+    /// short one. Each item is opened only to read that, and released. A row whose item does not open has none, and
+    /// then matches no pin.
     /// </summary>
     private static List<TaggedRow> ReadTaggedRowsWithLongTermIds(object session, string storeId, object folder)
     {
@@ -871,10 +785,9 @@ public static partial class LiveOutlookTestMailer
         return rows;
     }
 
-    /// <summary>One tagged row: the table's id, the item's long-term id, and the subject.</summary>
+    /// <summary>One such row: the table's EntryID, the item's long one, and the subject.</summary>
     private sealed record TaggedRow(string? TableEntryId, string? LongTermEntryId, string? Subject);
 
-    /// <summary>How many items a folder holds, all of them. Read-only.</summary>
     private static int CountItems(object folder)
     {
         dynamic? items = null;
@@ -889,7 +802,7 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>Two EntryIDs read from Outlook, compared as the hex they are.</summary>
+    /// <summary>Whether two EntryIDs are the same; the letter case of the hex does not count.</summary>
     private static bool SameEntryId(string? left, string? right)
     {
         return !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right)
@@ -897,11 +810,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Appends text to the BODY of one draft this run created (Phase-5 negative test:
-    /// a modified draft must no longer fit its send confirm code). Refuses unless the
-    /// item's subject carries BOTH the tag and <paramref name="uniqueMarker"/> (S3
-    /// double-match - only artifacts of this run are ever touched) and the item is
-    /// still unsent. Saves the draft after the change.
+    /// Appends text to the body of one draft of this run and saves it, so that the draft no longer fits the confirm
+    /// code it was given. Refuses unless the subject carries both the tag and <paramref name="uniqueMarker"/> and the
+    /// item is still unsent.
     /// </summary>
     public static void AppendToDraftBody(string storeDisplayName, string entryIdHex, string uniqueMarker, string textToAppend)
     {
@@ -927,12 +838,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Replaces the raw <c>HTMLBody</c> of one draft this run created. Exists for exactly
-    /// one purpose (D47): seeding a draft in the LEGACY shape - a signature image left as
-    /// a <c>file:///</c> LINK rather than an embedded <c>cid:</c> resource - so the
-    /// update path's rescue of such a draft can be proven rather than assumed. Same S3
-    /// double-match guard as <see cref="AppendToDraftBody"/>: tag AND this run's marker,
-    /// and the item must still be unsent.
+    /// Replaces the <c>HTMLBody</c> of one draft of this run. It makes a draft whose signature picture is a link to a
+    /// file (<c>file:///</c>) and not a picture in the mail (<c>cid:</c>), so that a test can show that an update puts
+    /// the picture in. The same checks as <see cref="AppendToDraftBody"/>.
     /// </summary>
     public static void SetDraftHtmlBody(string storeDisplayName, string entryIdHex, string uniqueMarker, string html)
     {
@@ -958,9 +866,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Gives one mail this run received what a self-mail does not have and a search looks in: a category, a flag with a title
-    /// of its own, and in From another name than its sender's, as a mail sent on somebody's behalf has. The same S3
-    /// double-match guard as <see cref="AppendToDraftBody"/>. Returns whether Outlook took the name; the rest has to succeed.
+    /// Gives one received mail of this run what a mail to oneself lacks and a search looks in: a category, a flag with
+    /// a title of its own, and in From another name than its sender's, as in a mail sent on somebody's behalf. The same
+    /// check of tag and marker as <see cref="AppendToDraftBody"/>. Returns whether Outlook took the name; the rest has
+    /// to succeed.
     /// </summary>
     public static bool LabelTaggedMail(
         string storeDisplayName, string entryIdHex, string uniqueMarker, string category, string toDoTitle, string fromName)
@@ -1008,8 +917,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Gives one mail this run received another time at which it came in, so that two can be whole hours apart. The same S3 double-match
-    /// guard as <see cref="AppendToDraftBody"/>. Fails when Outlook does not keep the time.
+    /// Gives one received mail of this run another time of arrival, so that two can be whole hours apart. The same
+    /// check of tag and marker as <see cref="AppendToDraftBody"/>. Throws when Outlook does not keep the time.
     /// </summary>
     public static void SetTimeReceived(string storeDisplayName, string entryIdHex, string uniqueMarker, DateTime receivedUtc)
     {
@@ -1058,9 +967,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Opens one item by its EntryID and hands it to <paramref name="change"/>, but only when its subject carries BOTH the tag
-    /// and <paramref name="uniqueMarker"/> (S3 double-match: only artifacts of this run are ever touched). The caller asserts the
-    /// write guard, checks the marker and records the item before it comes here.
+    /// Opens one item by its EntryID and hands it to <paramref name="change"/>, but only when its subject carries both
+    /// the tag and <paramref name="uniqueMarker"/>, so that only what this run made is ever changed. The caller asks
+    /// the write guard, checks the marker and records the item before it comes here.
     /// </summary>
     private static T ChangeTaggedItem<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<dynamic, T> change)
     {
@@ -1097,10 +1006,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY and content-free: every store entry of the profile with the mailbox it is, and every account
-    /// with the store entry it delivers to (<see cref="LiveMailboxIdentity"/>). The mailbox is the store's
-    /// <c>PR_STORE_RECORD_KEY</c>; no item, folder or address is read - <c>Account.DisplayName</c>, not
-    /// <c>SmtpAddress</c>, so the Object Model Guard has nothing to ask about.
+    /// Every store entry of the profile with the mailbox it is, and every account with the store entry it delivers to
+    /// (<see cref="LiveMailboxIdentity"/>). The mailbox is the store's <c>PR_STORE_RECORD_KEY</c>. Read-only, and no
+    /// item, folder or address is read: an account gives its <c>DisplayName</c> and not its <c>SmtpAddress</c>, for
+    /// which Outlook's Object Model Guard can ask the person.
     /// </summary>
     public static MailboxIdentityReading ReadMailboxIdentities()
     {
@@ -1117,9 +1026,8 @@ public static partial class LiveOutlookTestMailer
                 ns = app.GetNamespace("MAPI");
                 stores = ns.Stores;
 
-                // Through the store walker every walk shares (question 243). A store that will not open still
-                // fails this reading, as its unguarded fetch did: it is the identity proof's input, and a store
-                // it cannot see is not one it may vouch for.
+                // A store that does not open fails the whole reading: nothing may be said about a mailbox that was not
+                // seen.
                 foreach (StoreSlot slot in StoreWalker.Walk((object)stores))
                 {
                     if (!slot.Opened)
@@ -1226,12 +1134,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Counts items whose subject contains <paramref name="subjectFragment"/> across
-    /// the store's default folders (default set: Drafts, Inbox, Sent Items, Deleted
-    /// Items; hub archive coverage via <see cref="HubSweepFolderIdsWithArchive"/>) -
-    /// the post-suite artifact sweep (S3). Read-only; output is a count
-    /// (content-free, S4). Uses Folder.GetTable with a DASL LIKE restriction, falling
-    /// back to Items.Restrict; throws when a folder cannot be counted at all.
+    /// Counts the items in the store's swept folders (<see cref="SweepFolderIds"/>, or <paramref name="folderIds"/>)
+    /// whose subject contains <paramref name="subjectFragment"/>. This is the count that proves a run left nothing
+    /// behind. Read-only, and it gives a number only. It reads a table with a DASL LIKE filter, or
+    /// <c>Items.Restrict</c> where there is no table, and throws when a folder cannot be counted.
     /// </summary>
     public static int CountTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
@@ -1259,13 +1165,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// One default folder's share of the zero-artifact proof. The folder is looked up WITHOUT
-    /// creating it (Q84, <see cref="ResolveWithoutCreating"/>): a folder the store does not have
-    /// holds no artifact, so it counts 0. A folder that could not be looked in THROWS instead - this
-    /// count is what proves a run left nothing behind, and reading "could not look" as "empty" would
-    /// let it prove that falsely. An Exchange store is asked for such a folder once more: there
-    /// "not found" is the answer for a folder the mailbox does not have, and any other failure is one
-    /// to throw. Until 2026-12-28 an Exchange folder that would not open counted 0.
+    /// One default folder's share of that count. The folder is looked up without making it
+    /// (<see cref="ResolveWithoutCreating"/>). A folder the store does not have counts 0. One that could not be looked
+    /// in throws: taken for empty, it would prove a clean mailbox that nobody saw. An Exchange store is asked once more
+    /// for such a folder. Only "not found" says there that the mailbox has none; any other failure throws.
     /// </summary>
     internal static int CountMatchingInFolder(object session, dynamic store, int folderId, string subjectFragment)
     {
@@ -1335,7 +1238,7 @@ public static partial class LiveOutlookTestMailer
             }
             catch (Exception ex) when (OutlookAI.Core.Com.OutlookComSession.IsComCallFailure(ex))
             {
-                // Fall back to Items.Restrict below.
+                // Counted with Items.Restrict below.
             }
 
             items = folder.Items;
@@ -1351,21 +1254,19 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>PR_CREATION_TIME by its tag: a Table gives a date it is asked for this way in UTC, never in the machine's zone.</summary>
+    /// <summary>PR_CREATION_TIME by its tag. A table gives a date that it is asked for by tag in UTC, not in the
+    /// machine's zone.</summary>
     private const string CreationTimeUtcColumn = "http://schemas.microsoft.com/mapi/proptag/0x30070040";
 
     /// <summary>PR_LAST_MODIFICATION_TIME by its tag, in UTC the same way.</summary>
     private const string LastModificationTimeUtcColumn = "http://schemas.microsoft.com/mapi/proptag/0x30080040";
 
     /// <summary>
-    /// THE CENSUS BEFORE THE SWEEP (stream K2; the coordinator's design of 2026-12-16, point 6): for each sweep folder
-    /// of <paramref name="storeDisplayName"/>, how many items it holds, how many of them carry
-    /// <paramref name="subjectFragment"/> by an ordinal look at every subject, how many the sweep's own LIKE restriction
-    /// finds (<see cref="CountMatchingInFolder"/>), and when the oldest and newest tagged item were made and the newest
-    /// last changed, in UTC. Two hunts that crashed Outlook on 2026-12-15 left the sweep fewer tagged items than their
-    /// legs had made: a restriction finding fewer than the ordinal look would be a sweep that misses saved items, and
-    /// the times say which of a leg's drafts the store still held. Read-only, one line a folder with the larger of its two
-    /// tagged counts, counts and times only: no subject is kept past its look or written (S4).
+    /// For each swept folder of <paramref name="storeDisplayName"/>: how many items it holds, how many carry
+    /// <paramref name="subjectFragment"/> when each subject is compared, how many the LIKE filter of
+    /// <see cref="CountMatchingInFolder"/> finds, and when the tagged ones were made and last changed, in UTC. A filter
+    /// that finds fewer than the comparison would be a cleanup that misses items. Read-only, one line for a folder with
+    /// the larger of its two tagged counts. No subject is kept or written.
     /// </summary>
     public static IReadOnlyList<(string Text, int Tagged)> CensusTaggedArtifacts(string storeDisplayName, string subjectFragment, int[]? folderIds = null)
     {
@@ -1383,7 +1284,8 @@ public static partial class LiveOutlookTestMailer
         });
     }
 
-    /// <summary>One folder's census line (<see cref="CensusTaggedArtifacts"/>): looked up without creating it, as the sweep does.</summary>
+    /// <summary>One folder's line of <see cref="CensusTaggedArtifacts"/>. The folder is looked up without making
+    /// it.</summary>
     private static (string Text, int Tagged) CensusOfFolder(object session, dynamic store, int folderId, string subjectFragment)
     {
         string name = "folder " + folderId.ToString(CultureInfo.InvariantCulture);
@@ -1409,7 +1311,7 @@ public static partial class LiveOutlookTestMailer
             columns.RemoveAll();
             foreach (string column in new[] { "Subject", CreationTimeUtcColumn, LastModificationTimeUtcColumn })
             {
-                // Each Column Add returns is a COM object of its own, released at once.
+                // Add returns a Column, a COM object of its own, released at once.
                 object? added = null;
                 try
                 {
@@ -1477,9 +1379,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// What the one mail in a store's Outbox with exactly <paramref name="subject"/>, a mail of this suite, gives itself: its
-    /// conversation's ID and its whole text; null where the mail is not there. Read-only, but it opens the mail, so only for one
-    /// the test takes back.
+    /// The conversation ID and the whole text of the one mail in a store's Outbox with exactly
+    /// <paramref name="subject"/>, or null when it is not there. Read-only, but it opens the mail, which can stop it from
+    /// being sent: only for a mail that the test takes back.
     /// </summary>
     public static (string? ConversationId, string? Text)? OpenInTheOutbox(string storeDisplayName, string subject)
     {
@@ -1509,8 +1411,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// What Outlook answers a list of the store's Outbox with each of <paramref name="columns"/> by itself, and with all of them
-    /// together: what is wrong with it, or null where it gives the row of the one mail with exactly <paramref name="subject"/>.
+    /// What is wrong with a list of the store's Outbox with each of <paramref name="columns"/> alone, and with all of
+    /// them together, or null where Outlook gives the row of the one mail with exactly <paramref name="subject"/>.
     /// Opens no mail. A column that Outlook refuses takes the whole list with it.
     /// </summary>
     public static IReadOnlyList<(string Columns, string? Wrong)> TheListOfTheOutbox(string storeDisplayName, string subject, IReadOnlyList<string> columns)
@@ -1527,8 +1429,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The row of the one mail with exactly this subject in a list of the folder with <paramref name="columns"/>: the failure where
-    /// Outlook refuses such a list or its rows, and the mail's id, null where it is not in it.
+    /// The EntryID of the one mail with exactly this subject, from a list of the folder with
+    /// <paramref name="columns"/>, or null when it is not in the list; or the failure, when Outlook refuses the list or
+    /// its rows.
     /// </summary>
     private static (string? Refused, string? EntryId) RowInTheOutbox(object folder, string subject, params string[] columns)
     {
@@ -1575,7 +1478,8 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>Hands the session, the store and its Outbox, never made by asking for it, to <paramref name="read"/>.</summary>
+    /// <summary>Hands the session, the store and its Outbox to <paramref name="read"/>. The Outbox is looked up without
+    /// making it.</summary>
     private static T InTheOutboxOf<T>(string storeDisplayName, Func<dynamic, dynamic, object, T> read)
     {
         const int Outbox = 4; // olFolderOutbox
@@ -1599,8 +1503,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY: the ids and names of a mailbox's default folders as Outlook gives them, by Outlook's numbers. One the mailbox does not
-    /// have is not there, and none is made.
+    /// The IDs and names of a mailbox's default folders, by Outlook's numbers. Read-only: a folder that the mailbox
+    /// does not have is left out and not made.
     /// </summary>
     public static IReadOnlyDictionary<int, (string Id, string Name)> DefaultFoldersOf(string storeEntryId, IReadOnlyList<int> folderIds)
     {
@@ -1635,8 +1539,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The one check a sweep's or a census's subject fragment passes: long enough to mean something, and free of the
-    /// quote and the wildcard a DASL LIKE restriction would read as its own.
+    /// Refuses a fragment that is too short to mean something, and one with a quote or a <c>%</c>, which a DASL LIKE
+    /// filter takes for its own.
     /// </summary>
     private static void RequireTagFragment(string subjectFragment, string purpose)
     {
@@ -1651,18 +1555,14 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>The default folders the whole-store census and an item's whereabouts name by number: the sweep's own and Junk Email.</summary>
+    /// <summary>The default folders that a count of the whole store and the place of an item name by number.</summary>
     private static readonly int[] NamedDefaultFolderIds = { 16, 6, 5, 4, 20, 19, 21, 22, 10, 9, 3, 23 };
 
     /// <summary>
-    /// THE WHOLE STORE, LOOKED AT (stream K2, question 7 (a), point 6): every folder of
-    /// <paramref name="storeDisplayName"/> from its root, sweep folder or not, and how many of its items carry
-    /// <paramref name="subjectFragment"/> by an ordinal look at every subject. Three crashes on one guest on 2026-12-16
-    /// left the census of the sweep folders without the run's source just after the teardown had deleted it by its
-    /// EntryID; a tagged item in a folder the sweep does not cover is one the sweep misses. A line names each folder that
-    /// holds a tagged item - a default folder by its number, any other by its depth and default item type - and the last
-    /// line counts the store: folders, items, tagged items and those outside <see cref="SweepFolderIds"/>. Read-only,
-    /// counts only: no subject is kept past its look or written (S4).
+    /// How many items carry <paramref name="subjectFragment"/> in every folder of <paramref name="storeDisplayName"/>,
+    /// swept or not: a tagged item in a folder that is not swept is one that the cleanup misses. There is a line for
+    /// each folder that holds one, by its number or by its depth and item type, and a last line for the whole store.
+    /// Read-only, counts only: no subject is kept or written.
     /// </summary>
     public static (IReadOnlyList<string> Lines, int Tagged, int TaggedOutsideTheSweep) CensusTaggedArtifactsInWholeStore(string storeDisplayName, string subjectFragment)
     {
@@ -1705,7 +1605,7 @@ public static partial class LiveOutlookTestMailer
         public int Unreadable { get; set; }
     }
 
-    /// <summary>One folder of the whole-store census, and every folder beneath it to a depth of 32.</summary>
+    /// <summary>One folder of that count, and every folder below it to a depth of 32.</summary>
     private static void CensusOfSubtree(dynamic folder, int depth, Dictionary<string, int> named, bool sweptAbove, string subjectFragment, WholeStoreTally tally, List<string> lines)
     {
         if (depth > 32)
@@ -1824,8 +1724,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The EntryIDs of <paramref name="store"/>'s default folders that <see cref="NamedDefaultFolderIds"/> lists, each to
-    /// its number - resolved without creating any (Q84).
+    /// The EntryIDs of <paramref name="store"/>'s default folders in <see cref="NamedDefaultFolderIds"/>, each with its
+    /// number. Looked up without making any.
     /// </summary>
     private static Dictionary<string, int> DefaultFolderNumbers(object session, dynamic store)
     {
@@ -1852,21 +1752,17 @@ public static partial class LiveOutlookTestMailer
         return named;
     }
 
-    /// <summary>
-    /// READ-ONLY, for the teardown after a crash (stream K2, question 7 (a), point 6): where the item with
-    /// <paramref name="entryIdHex"/> is in <paramref name="storeDisplayName"/> (<see cref="WhereAreItems"/>).
-    /// </summary>
+    /// <summary><see cref="WhereAreItems"/> for one item.</summary>
     public static string WhereIsItem(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
         return WhereAreItems(storeDisplayName, new[] { entryIdHex }, uniqueMarker)[0];
     }
 
     /// <summary>
-    /// READ-ONLY, for the teardown after a crash (stream K2, question 7 (a), point 6): where each item with an EntryID
-    /// in <paramref name="entryIdsHex"/> is in <paramref name="storeDisplayName"/> - not found, in one of its default
-    /// folders by number, or in another folder - and whether its subject carries <paramref name="uniqueMarker"/>, in the
-    /// order given, through one session. An item is opened by its EntryID, so it is found wherever the store holds it,
-    /// whether or not its folder's table lists it - which the census and the sweep both read. No subject is written (S4).
+    /// Where each item in <paramref name="entryIdsHex"/> is in <paramref name="storeDisplayName"/>, and whether its
+    /// subject carries <paramref name="uniqueMarker"/>, for the cleanup after a crash of Outlook. An item is opened by
+    /// its EntryID, so it is found also where no folder's table lists it, and the counts and the cleanup go by those
+    /// tables. Read-only, and no subject is written.
     /// </summary>
     public static IReadOnlyList<string> WhereAreItems(string storeDisplayName, IReadOnlyList<string> entryIdsHex, string uniqueMarker)
     {
@@ -1885,7 +1781,7 @@ public static partial class LiveOutlookTestMailer
         });
     }
 
-    /// <summary><see cref="WhereAreItems"/> for one item: opened by its EntryID, its folder named by number, the item released.</summary>
+    /// <summary><see cref="WhereAreItems"/> for one item, in an open session.</summary>
     private static string WhereIs(object session, string storeId, Dictionary<string, int> named, string entryIdHex, string uniqueMarker)
     {
         dynamic ns = session;
@@ -1938,42 +1834,44 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The marker a draft saved without one is recorded in the ledger with: this run's, when its subject carries it - every
-    /// fixture's marker ends in it (<see cref="LiveRunMarker.ForFixture"/>) - else none, and the ledger does not take it.
+    /// The marker that a draft saved without one is recorded with in the ledger: this run's, when its subject carries
+    /// it, because every fixture's marker ends in it (<see cref="LiveRunMarker.ForFixture"/>). Otherwise null, and the
+    /// ledger does not take the draft.
     /// </summary>
     private static string? LedgerMarkerOf(string subject)
     {
         return subject.Contains(LiveRunMarker.Current, StringComparison.Ordinal) ? LiveRunMarker.Current : null;
     }
 
-    /// <summary>How many ledger entries one STA call takes, so that a long run's drafts stay inside its budget.</summary>
+    /// <summary>How many ledger entries one call on an STA thread takes, so that thousands of drafts stay inside its
+    /// time.</summary>
     internal const int LedgerChunk = 400;
 
     /// <summary>
-    /// THE LEDGER PURGE (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): looks each of
-    /// <paramref name="entries"/> up by its EntryID in <paramref name="storeDisplayName"/> and, where
-    /// <paramref name="mayDelete"/>, removes each one that opens and whose subject carries the tag and a marker it was
-    /// recorded with (<see cref="LedgerPurgePlan"/>): one in Deleted Items is deleted there, for good; one anywhere else is
-    /// moved to Deleted Items, opened again by the EntryID the move gave - a fresh object, never the copy the move handed
-    /// back, whose Delete() purged nothing on the Exchange VM on 2026-11-18 - judged again and deleted. Then each is looked
-    /// up again, by both ids. It reaches an item no folder's table lists, which is what it is for: after a crash on
-    /// 2026-12-16 the store kept the run's source by its EntryID while no table showed it (runbook 4.15). Counts only, no
-    /// EntryID and no subject (S4); a purge that fails is counted and the item left where it is.
+    /// Looks each of <paramref name="entries"/> up by its EntryID, and where <paramref name="mayDelete"/> deletes each
+    /// one that carries the tag and a marker it was recorded with (<see cref="LedgerPurgePlan"/>,
+    /// <see cref="PurgeLedgerItem"/>). Then each is looked up once more, by its old and its new EntryID.
+    /// <para>
+    /// It reaches an item that no folder's table lists. After a crash of Outlook a store can hold one: it opens by its
+    /// EntryID, and no table shows it (runbook 4.15).
+    /// </para>
+    /// <para>
+    /// It gives counts only, no EntryID and no subject. A delete that fails is counted, and the item stays where it is.
+    /// </para>
     /// </summary>
     public static LedgerSweepTally SweepLedgerEntries(string storeDisplayName, IReadOnlyList<LedgerEntry> entries, bool mayDelete, string stage)
     {
         ArgumentNullException.ThrowIfNull(entries);
         if (entries.Count == 0)
         {
-            // Nothing recorded in the store: nothing is looked up, nothing written, so no write is asked of the guard. A
-            // store granted drafts and deletes alone - the identity tests' - refused the move asked here before this,
-            // and failed every run's proof with nothing recorded in it (2026-12-16, 80883534).
+            // Nothing is looked up and nothing written, so the guard is not asked: a store where only drafts and
+            // deletes are allowed would refuse the move, and fail the run over nothing.
             return new LedgerSweepTally(storeDisplayName, mayDelete, stage);
         }
 
-        // A move is asked of the guard only where the allowlist grants one: the identity tests' store is granted none of mail,
-        // and a mail found outside its Deleted Items is left there and counted (LedgerAction.LeaveForWantOfAMove). A contact is
-        // moved under the grant for contacts (LedgerPurgePlan.MayMove).
+        // A move is asked of the guard only where the store allows one. The identity tests' store allows none of mail,
+        // so a mail found outside its Deleted Items is left there and counted (LedgerAction.LeaveForWantOfAMove). A
+        // contact is moved under the permission for contacts (LedgerPurgePlan.MayMove).
         bool mayMove = mayDelete && LiveStoreWriteGuard.Allowlist.IsAllowed(storeDisplayName, StoreWriteKind.Move);
         if (mayDelete)
         {
@@ -2045,7 +1943,7 @@ public static partial class LiveOutlookTestMailer
                 {
                     if (deletedItems == null)
                     {
-                        // Deleted Items could not be had without asking Outlook to make it: nothing is purged.
+                        // Deleted Items does not open without Outlook making it, so nothing is deleted.
                         tally.Errors++;
                     }
                     else
@@ -2119,11 +2017,12 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// One ledger item purged: opened afresh by its EntryID and judged again - what the decision read is not what is
-    /// deleted - then deleted where it is in Deleted Items, or moved there, opened afresh by the EntryID the move gave,
-    /// judged again and deleted. <paramref name="movedEntryId"/> is set as soon as the move gave one, so that the look-up
-    /// after it covers the moved copy even when a later step failed. Throws when the item no longer carries the tag and a
-    /// recorded marker; nothing is deleted then.
+    /// Deletes one item of the ledger for good. It opens the item anew and checks it again, because it may have changed
+    /// since it was judged. An item outside Deleted Items is moved there, opened by the EntryID that the move gave,
+    /// checked again and deleted. It must not be the copy that the move returned: Delete() on that one can return
+    /// without an error and leave the item there. <paramref name="movedEntryId"/> is set as soon as there is one, so
+    /// that the look afterwards finds the moved copy also when a later step failed. Throws, with nothing deleted, when
+    /// the item does not carry the tag and a recorded marker.
     /// </summary>
     private static void PurgeLedgerItem(object session, string storeId, LedgerEntry entry, LedgerAction action, object deletedItems, ref string? movedEntryId)
     {
@@ -2194,19 +2093,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Read-only: counts folders anywhere in the store whose Name contains
-    /// <see cref="TestFolderNamePrefix"/> (ordinal) - the D39 post-suite
-    /// zero-test-folders assert.
-    /// </summary>
-    /// <summary>
-    /// Saves a tagged DRAFT carrying <paramref name="attachmentPaths"/> into the given
-    /// store's Drafts folder and returns its EntryID.
-    /// <para>
-    /// Deliberately a draft rather than a self-send: the attachment-recall proof only
-    /// needs an indexed item that HOLDS the attachments, and transport adds a dependency
-    /// on Outlook actually flushing the Outbox (which a headless instance may not do -
-    /// soak fix 15). Drafts are indexed exactly like received mail.
-    /// </para>
+    /// Saves a tagged draft with the files at <paramref name="attachmentPaths"/> in the store's Drafts folder and
+    /// returns its EntryID. A draft is indexed as a received mail is, and it does not depend on whether an Outlook
+    /// without a window sends what is in its Outbox.
     /// </summary>
     public static string SaveTaggedDraftWithAttachments(
         string storeDisplayName, string subject, string body, IReadOnlyList<string> attachmentPaths)
@@ -2226,8 +2115,8 @@ public static partial class LiveOutlookTestMailer
             dynamic? mail = null;
             try
             {
-                // Per-account filing (Phase-4 footgun): a plain CreateItem draft lands in
-                // the DEFAULT store's Drafts.
+                // From the store's own Drafts folder: a draft made with CreateItem goes to the Drafts of the default
+                // mailbox.
                 drafts = store.GetDefaultFolder(16);
                 items = drafts.Items;
                 mail = items.Add(0); // olMailItem
@@ -2269,23 +2158,15 @@ public static partial class LiveOutlookTestMailer
     private const int OlEmbeddedItem = 5;
 
     /// <summary>
-    /// As <see cref="SaveTaggedDraftWithAttachments"/>, with each attachment's NAME chosen by the caller, for
-    /// the attachment-name encoding proof (<c>T2/LiveAttachmentNameEncodingTests</c>, carried over from the
-    /// Q99 follow-up). Three routes, because Outlook leaves only these open: the FILE's own name (which may
-    /// hold <c>%</c> but none of <c>/ \ * ?</c> - no file on disk can), a <c>DisplayName</c> set on the
-    /// attachment (anything at all), and an embedded ITEM, which Outlook names after the item's subject.
-    /// Writing PR_ATTACH_LONG_FILENAME through the PropertyAccessor is not one of them: measured
-    /// 2026-10-03, Outlook refuses it with "does not support this operation" (runbook section 8 item 29).
-    /// Every attachment is read back after the one save, so what Outlook KEPT is the record, and a route
-    /// Outlook refuses is reported per attachment rather than thrown - that is a measurement too.
+    /// The same, with the name of each attachment chosen by the caller, for <c>T2/LiveAttachmentNameEncodingTests</c>.
+    /// Outlook leaves three ways open: the file's own name, which can hold <c>%</c> and none of <c>/ \ * ?</c>; a
+    /// <c>DisplayName</c>, which can hold anything; and a mail as the attachment, which Outlook names after its
+    /// subject. It refuses to write PR_ATTACH_LONG_FILENAME through the PropertyAccessor. Each attachment is read back
+    /// after the save, and one that Outlook refuses is reported and not thrown.
     /// <para>
-    /// Same rules as its sibling, each refused before Outlook is asked anything
-    /// (<see cref="RefuseNamedAttachmentDraft"/>): a draft, in the store's own Drafts, asserted as a
-    /// <see cref="StoreWriteKind.Draft"/> write, its subject carrying <see cref="SubjectTag"/> and, where the
-    /// run records its items, this run's marker. An embedded item must be this run's own item in the same
-    /// store - its subject carrying both <see cref="SubjectTag"/> and <paramref name="uniqueMarker"/>, the S3
-    /// double match - or nothing is saved; the copy rides inside the draft and goes with it, and the item
-    /// itself stays where it was, for the caller's cleanup and the tagged sweep.
+    /// <see cref="RefuseNamedAttachmentDraft"/> refuses before Outlook is asked anything. A mail as the attachment has
+    /// to be one of this run in the same store, with both the tag and <paramref name="uniqueMarker"/> in its subject,
+    /// or nothing is saved. The draft holds a copy; the mail itself stays where it was, for the caller's cleanup.
     /// </para>
     /// </summary>
     public static NamedAttachmentDraft SaveTaggedDraftWithNamedAttachments(
@@ -2315,7 +2196,8 @@ public static partial class LiveOutlookTestMailer
             {
                 string storeId = (string)store.StoreID;
 
-                // The store's own Drafts: a plain CreateItem draft lands in the DEFAULT store's (Phase-4 footgun).
+                // From the store's own Drafts folder: a draft made with CreateItem goes to the Drafts of the default
+                // mailbox.
                 drafts = store.GetDefaultFolder(16);
                 items = drafts.Items;
                 mail = items.Add(0); // olMailItem
@@ -2367,7 +2249,7 @@ public static partial class LiveOutlookTestMailer
                 string entryId = (string)mail.EntryID;
                 LiveArtifactLedger.Record(storeDisplayName, entryId, uniqueMarker ?? LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithNamedAttachments));
 
-                // Read back what Outlook kept, in attachment order.
+                // What Outlook kept, in the order of the attachments.
                 List<NamedAttachmentReading> readings = new();
                 int count = (int)collection.Count;
                 for (int i = 0; i < attachments.Count; i++)
@@ -2409,11 +2291,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Why <see cref="SaveTaggedDraftWithNamedAttachments"/> refuses a request, or null when it may run. Pure,
-    /// so T1 drives every branch (<c>T1/AttachmentNameEncodingTests</c>): the subject must carry
-    /// <see cref="SubjectTag"/>; every attachment is a file or an embedded item, exactly one of the two, and only
-    /// a file takes a display name; and embedding an item needs this run's marker, strong enough for the S3
-    /// match, to prove the item is this run's own.
+    /// Why <see cref="SaveTaggedDraftWithNamedAttachments"/> refuses a request, or null when it may run. It asks
+    /// Outlook nothing, so T1 tries each case (<c>T1/AttachmentNameEncodingTests</c>).
     /// </summary>
     internal static string? RefuseNamedAttachmentDraft(string? subject, IReadOnlyList<NamedAttachment>? attachments, string? uniqueMarker)
     {
@@ -2449,26 +2328,18 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Creates ONE test folder with an EXACT name - one the product's own <c>move_mail</c> cannot
-    /// make - and moves one tagged item of this run into it. For the folder-name encoding proof
-    /// (<c>T2/LiveFolderNameEncodingTests</c>): a name holding <c>/</c>, which every product
-    /// folder path splits on, so <c>move_mail</c> with <c>create_folder</c> makes two nested
-    /// folders instead of one with that name.
+    /// Makes one test folder with exactly the name given and moves one tagged item of this run into it, for
+    /// <c>T2/LiveFolderNameEncodingTests</c>. The product cannot make a folder with a <c>/</c> in its name: it splits a
+    /// folder's path there.
     /// <para>
-    /// What it may touch, each refused before Outlook is asked anything
-    /// (<see cref="RefuseTestFolderFiling"/>): the folder's name must carry
-    /// <see cref="TestFolderNamePrefix"/>, so <see cref="DeleteTestFolders"/> removes it; it is
-    /// made only INSIDE an existing test folder - every segment of <paramref name="parentPath"/>
-    /// carries the prefix, and the parent is looked up without creating anything - so no real
-    /// folder ever gains a child; and the item must carry <see cref="SubjectTag"/> and
-    /// <paramref name="uniqueMarker"/>, the S3 double match, so the tagged sweep removes it. The
-    /// store must be granted folder AND move writes (the hub).
+    /// Refused before Outlook is asked anything (<see cref="RefuseTestFolderFiling"/>): a name that
+    /// <see cref="DeleteTestFolders"/> would not remove, and a parent that is not a test folder, so that a real folder
+    /// never gets a child. The item must carry both <see cref="SubjectTag"/> and <paramref name="uniqueMarker"/>.
     /// </para>
     /// <para>
-    /// Whether Outlook ACCEPTS the name is the measurement, so a refusal is an answer, not a
-    /// failure: <see cref="TestFolderFiling.FolderCreated"/> false with Outlook's own message, and
-    /// the item left where it was. The name Outlook gave the folder is read back, because it is
-    /// the name the index will spell.
+    /// That Outlook refuses the name is an answer and not a failure: <see cref="TestFolderFiling.FolderCreated"/> is
+    /// false, with Outlook's own message, and the item stays where it was. The folder's name is read back, because the
+    /// index spells that one.
     /// </para>
     /// </summary>
     public static TestFolderFiling FileTaggedItemInNewTestFolder(
@@ -2501,7 +2372,7 @@ public static partial class LiveOutlookTestMailer
             {
                 string storeId = (string)store.StoreID;
 
-                // The item first: refuse before anything is created if it is not this run's.
+                // The item first, so that nothing is made when it is not this run's.
                 item = ns.GetItemFromID(itemEntryId, storeId);
                 string? subject = (string?)item.Subject;
                 if (!CarriesSubjectTag(subject)
@@ -2511,7 +2382,7 @@ public static partial class LiveOutlookTestMailer
                         "Refusing to file: the item's subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                // The parent, looked up and never created.
+                // The parent, looked up and never made.
                 current = store.GetRootFolder();
                 foreach (string segment in parentPath)
                 {
@@ -2570,11 +2441,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Why <see cref="FileTaggedItemInNewTestFolder"/> refuses a request, or null when it may
-    /// run. Pure, so T1 can drive every branch (<c>T1/FolderNameEncodingTests</c>):
-    /// the new folder's name and every segment of its parent's path must carry
-    /// <see cref="TestFolderNamePrefix"/> - the parent being a test folder is what keeps the new
-    /// one out of every real folder - and the marker must be strong enough for the S3 match.
+    /// Why <see cref="FileTaggedItemInNewTestFolder"/> refuses a request, or null when it may run. It asks Outlook
+    /// nothing, so T1 tries each case (<c>T1/FolderNameEncodingTests</c>).
     /// </summary>
     internal static string? RefuseTestFolderFiling(string? folderName, IReadOnlyList<string>? parentPath, string? uniqueMarker)
     {
@@ -2605,12 +2473,11 @@ public static partial class LiveOutlookTestMailer
         return null;
     }
 
-    // ------------------------------------------------------------------ folder identity (Q114)
+    // ------------------------------------------------------------------ the ids of folders
 
     /// <summary>
-    /// The identity candidates read off a FOLDER (Q114, 2026-10-03): every property the MAPI
-    /// documentation offers as a folder's id, as the proptag URL <c>PropertyAccessor</c> takes. A
-    /// property the store does not keep is recorded as absent, never guessed.
+    /// Every property that MAPI documents as an ID of a folder, as the address that <c>PropertyAccessor</c> takes. One
+    /// that a store does not keep is recorded as missing.
     /// </summary>
     internal static readonly IReadOnlyList<(string Name, string Tag)> FolderIdentityProperties = new[]
     {
@@ -2624,7 +2491,7 @@ public static partial class LiveOutlookTestMailer
         ("PR_STORE_ENTRYID", "http://schemas.microsoft.com/mapi/proptag/0x0FFB0102"),
     };
 
-    /// <summary>The same for a STORE: what its folders' ids are built from, and what names it.</summary>
+    /// <summary>The same for a store.</summary>
     internal static readonly IReadOnlyList<(string Name, string Tag)> StoreIdentityProperties = new[]
     {
         ("PR_ENTRYID", "http://schemas.microsoft.com/mapi/proptag/0x0FFF0102"),
@@ -2636,8 +2503,8 @@ public static partial class LiveOutlookTestMailer
     };
 
     /// <summary>
-    /// READ-ONLY. What a store is called and what its folders' ids are built from (Q114): its
-    /// <c>StoreID</c>, type, file, root folder id and <see cref="StoreIdentityProperties"/>.
+    /// What a store is called and what the IDs of its folders are made of: its <c>StoreID</c>, type, file, root
+    /// folder's ID and <see cref="StoreIdentityProperties"/>. Read-only.
     /// </summary>
     public static StoreIdentity ReadStoreIdentity(string storeDisplayName)
     {
@@ -2668,10 +2535,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY. A folder's identity, opened by its id (Q114): its <c>EntryID</c>, <c>StoreID</c>,
-    /// name, <c>FolderPath</c>, its parent's id, <see cref="FolderIdentityProperties"/>, and whether
-    /// <c>GetFolderFromID</c> also opens it WITHOUT the store id and from the id spelled in lower case
-    /// - the two shortcuts a folder-id parameter could lean on. Throws when the id does not open.
+    /// A folder's IDs, opened by its own: <c>EntryID</c>, <c>StoreID</c>, name, <c>FolderPath</c>, its parent's ID,
+    /// <see cref="FolderIdentityProperties"/>, and whether <c>GetFolderFromID</c> also opens it without the store's ID
+    /// and from the ID in lower case. Throws when the ID does not open. Read-only.
     /// </summary>
     public static FolderIdentity ReadFolderIdentity(string storeDisplayName, string folderEntryId)
     {
@@ -2754,9 +2620,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY. Whether <paramref name="folderEntryId"/> still opens, and if so where it opens
-    /// now: its name and <c>FolderPath</c>, or Outlook's refusal. For an id kept after its folder
-    /// was deleted or recreated, where a throwing read would hide the answer.
+    /// Whether <paramref name="folderEntryId"/> still opens, and then the folder's name and <c>FolderPath</c>;
+    /// otherwise Outlook's refusal. For an ID kept after its folder was deleted or made again. Read-only.
     /// </summary>
     public static (bool Opens, string? Name, string? FolderPath, string? Error) TryOpenFolder(string storeDisplayName, string folderEntryId)
     {
@@ -2783,8 +2648,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY. The id of the child of <paramref name="parentEntryId"/> named exactly
-    /// <paramref name="childName"/> (ordinal), or null when there is none. Nothing is created.
+    /// The ID of the child of <paramref name="parentEntryId"/> with exactly the name <paramref name="childName"/>, or
+    /// null. Read-only.
     /// </summary>
     public static string? FindChildFolderEntryId(string storeDisplayName, string parentEntryId, string childName)
     {
@@ -2803,9 +2668,7 @@ public static partial class LiveOutlookTestMailer
         });
     }
 
-    /// <summary>
-    /// READ-ONLY. The id of the store's Deleted Items folder - where a soft-deleted folder goes.
-    /// </summary>
+    /// <summary>The ID of the store's Deleted Items folder, where a deleted folder goes. Read-only.</summary>
     public static string ReadDeletedItemsEntryId(string storeDisplayName)
     {
         return WithStore(storeDisplayName, "the Deleted Items read", (_, store) =>
@@ -2824,8 +2687,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY. Whether an item's id still opens, and the id of the folder it opens in - for an
-    /// item whose FOLDER was renamed or moved, to show whether the item's own id moved with it.
+    /// Whether an item's ID still opens, and the ID of the folder it is in. For an item whose folder was renamed or
+    /// moved. Read-only.
     /// </summary>
     public static (bool Opens, string? ParentEntryId, string? Error) ReadItemParent(string storeDisplayName, string itemEntryId)
     {
@@ -2855,9 +2718,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY. Up to <paramref name="maxFolders"/> folders of a store, depth first from its root,
-    /// each with its id, name, <c>FolderPath</c>, depth, item count and the id of its first item -
-    /// for comparing a folder's id with what the search index keeps about the same folder (Q114/Q115).
+    /// Up to <paramref name="maxFolders"/> folders of a store, from its root down, each with its ID, name,
+    /// <c>FolderPath</c>, depth, number of items and the ID of its first item, to compare with what the search index
+    /// keeps about the same folder. Read-only.
     /// </summary>
     public static IReadOnlyList<FolderListing> ListFolderIdentities(string storeDisplayName, int maxFolders, int maxDepth)
     {
@@ -2879,11 +2742,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// RENAMES one test folder (Q114: does a folder's id survive a rename?). Refused before Outlook
-    /// is asked anything unless the new name carries <see cref="TestFolderNamePrefix"/>, and refused
-    /// before anything changes unless the folder the id opens carries it too
-    /// (<see cref="RefuseTestFolderChange"/>). The store must be granted folder writes (the hub).
-    /// Returns the folder's id as read back after the rename, and the name Outlook kept.
+    /// Renames one test folder. Both the folder's name as Outlook has it and the new name must carry
+    /// <see cref="TestFolderNamePrefix"/> (<see cref="RefuseTestFolderChange"/>), and the store must allow folder
+    /// writes. Returns the folder's ID as read back afterwards and the name that Outlook kept.
     /// </summary>
     public static TestFolderChange RenameTestFolder(string storeDisplayName, string folderEntryId, string newName)
     {
@@ -2922,12 +2783,11 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// MOVES one test folder under another test folder in the same store (Q114: does a folder's
-    /// id survive a move within its store?). Both must carry <see cref="TestFolderNamePrefix"/>, as
-    /// Outlook names them at the moment of the move (<see cref="RefuseTestFolderChange"/>), so no
-    /// real folder gains or loses a child. Returns the id read off the same object after
-    /// <c>MoveTo</c> and the id of the folder found by name under the new parent afterwards - the
-    /// second is the one that counts, since <c>MoveTo</c> returns nothing.
+    /// Moves one test folder into another test folder of the same store. Both must carry
+    /// <see cref="TestFolderNamePrefix"/> as Outlook names them at that moment (<see cref="RefuseTestFolderChange"/>),
+    /// so that no real folder gets or loses a child. Returns the ID that the same object gives after <c>MoveTo</c>, and
+    /// the ID of the folder found by its name in the new parent: <c>MoveTo</c> returns nothing, so the second is the
+    /// one that counts.
     /// </summary>
     public static TestFolderChange MoveTestFolder(string storeDisplayName, string folderEntryId, string newParentEntryId)
     {
@@ -2952,9 +2812,8 @@ public static partial class LiveOutlookTestMailer
                 string? sameObject = TryRead(() => (string?)folder.EntryID);
                 string? underNewParent = FindChildEntryId((object)newParent, name);
 
-                // The parent object read before the move can list its children as they were: measured on
-                // OutlookAI-Indexed2 (2026-11-17), the moved folder was not among them at once. Read-only:
-                // the parent is opened again by its id and looked in again, for at most five seconds.
+                // The parent was read before the move and can still list its children as they were. So it is opened
+                // anew by its ID and looked in again, for at most five seconds.
                 for (int attempt = 0; underNewParent == null && attempt < 10; attempt++)
                 {
                     Thread.Sleep(500);
@@ -2975,13 +2834,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// SOFT-DELETES one test folder - <c>Folder.Delete</c>, which moves it into the store's Deleted
-    /// Items, exactly what pressing Delete on a folder in Outlook does - and returns the id of the
-    /// folder found by name under Deleted Items afterwards (Q114: what does a deleted folder's id
-    /// open, and is it still the same id?). Refused unless the folder carries
-    /// <see cref="TestFolderNamePrefix"/> and holds only tagged items, the S3 rule
-    /// <see cref="DeleteTestFolders"/> applies; <see cref="DeleteTestFolders"/> removes it from
-    /// Deleted Items afterwards.
+    /// Deletes one test folder as the Delete key in Outlook does: <c>Folder.Delete</c> moves it to the store's Deleted
+    /// Items. Returns the ID of the folder found there by its name. Refuses unless the folder carries
+    /// <see cref="TestFolderNamePrefix"/> and holds only tagged items. <see cref="DeleteTestFolders"/> removes it from
+    /// Deleted Items.
     /// </summary>
     public static TestFolderChange SoftDeleteTestFolder(string storeDisplayName, string folderEntryId)
     {
@@ -3014,11 +2870,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Why a test-folder rename, move or delete is refused, or null when it may run. Pure, so T1
-    /// drives every branch (<c>T1/FolderIdentityLayoutTests</c>): the folder being changed must be a
-    /// test folder by its name as Outlook has it, a new name must keep the prefix so
-    /// <see cref="DeleteTestFolders"/> still finds it, and a new parent must be a test folder, so a
-    /// real folder never gains a child.
+    /// Why a test folder is not renamed, moved or deleted, or null when it may be. It asks Outlook nothing, so T1 tries
+    /// each case (<c>T1/FolderIdentityLayoutTests</c>). A new name keeps the prefix, so that
+    /// <see cref="DeleteTestFolders"/> still finds the folder.
     /// </summary>
     internal static string? RefuseTestFolderChange(string? currentName, string? newName, string? newParentName)
     {
@@ -3170,27 +3024,20 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY census for the per-store tripwire: store-relative path -&gt; what was in
-    /// every MAIL folder of <paramref name="storeDisplayName"/> (mail-typed folders plus
-    /// Deleted Items, Outbox and the Sync Issues subtree, which are all mail-typed), every
-    /// contacts folder and every calendar. Tasks, notes and the journal are left out: no test
-    /// and no tool writes there.
+    /// What is in every mail folder, every contacts folder and every calendar of <paramref name="storeDisplayName"/>,
+    /// by the folder's path, for the count of every store before and after a run. Deleted Items, the Outbox and the
+    /// Sync Issues folders are mail folders. Tasks, notes and the journal are left out: no test and no tool writes
+    /// there. Read-only.
     /// <para>
-    /// Contacts folders and calendars are listed whole (<see cref="CaptureContactsOrCalendar"/>).
-    /// Every mail folder is COUNTED. Folders within <paramref name="plan"/>'s budget are also
-    /// WALKED, so the tripwire can say which items left rather than only how many: a count
-    /// cannot tell a deletion from a filing, and cannot see an item removed while another
-    /// arrives. The walk is a bulk <c>Folder.GetTable</c> read of four columns - EntryID,
-    /// ReceivedTime, Size and Subject - and the subject is projected to a boolean saying
-    /// whether it carried <see cref="SubjectTag"/> and then dropped, so no other mailbox's
-    /// content is stored or logged (S3/S4).
+    /// Contacts folders and calendars are listed whole (<see cref="CaptureContactsOrCalendar"/>). Every mail folder is
+    /// counted, and one that <paramref name="plan"/> has room for is also read item by item. A count alone cannot tell
+    /// a deleted mail from one that was filed, and misses a mail that went while another came. A subject becomes one
+    /// yes or no, whether it carries <see cref="SubjectTag"/>, and is dropped, so nothing of another mailbox's mail is
+    /// kept or logged.
     /// </para>
     /// <para>
-    /// Throws if the store cannot be enumerated - the tripwire is fail-closed. A folder
-    /// whose WALK fails or comes back inconsistent degrades to a count, never to nothing, and
-    /// so does a folder the identity TIME budget can no longer afford: this call runs under
-    /// <see cref="CensusStaBudget"/> precisely so that budget can expire inside it and leave
-    /// the counting to finish, instead of the join killing the store's census outright.
+    /// Throws when the store cannot be read: without this count no live test may run. A folder whose items do not read
+    /// well is only counted, and so is one that the plan's time does not reach.
     /// </para>
     /// </summary>
     public static IReadOnlyDictionary<string, FolderCensus> CaptureMailFolderCensus(
@@ -3205,20 +3052,13 @@ public static partial class LiveOutlookTestMailer
             {
                 root = store.GetRootFolder();
 
-                // Folders the SYSTEM prunes on its own: Deleted Items ages out, JUNK MAIL
-                // expires on a server policy nobody here controls, and Outlook writes and
-                // removes sync-issue reports whenever it feels like it. A shrink there is
-                // not evidence of anything, so the census marks them and the tripwire notes
-                // rather than fails them. Junk (23) was missing from this list and cost a
-                // false alarm on 2026-08-18: 'Ongewenste e-mail' going 1 -> 0 during a run
-                // is junk expiry, not mail loss.
+                // Folders that get smaller by themselves: Deleted Items ages out, junk mail expires by a rule of the
+                // server, and Outlook removes its own sync reports. Fewer items there are noted and do not fail the
+                // run.
                 //
-                // Looked up WITHOUT creating them (Q84). This used to ask GetDefaultFolder,
-                // which on a PST lacking the folder MAKES it - measured for Junk Email - so
-                // the census that exists to prove no store changed added a folder to every
-                // bystander PST without one, before its own baseline was taken. A folder the
-                // store does not have, or one that cannot be proven to exist without that
-                // risk, is simply not marked volatile: a change there fails rather than notes.
+                // Looked up without making them: GetDefaultFolder makes a missing one in a data file, and this count
+                // must not change a mailbox. One that is not found this way is not marked, so a change there fails the
+                // run.
                 HashSet<string> volatileIds = new(StringComparer.OrdinalIgnoreCase);
                 foreach (int volatileFolderId in new[] { 3, 20, 19, 21, 22, 23 })
                 {
@@ -3343,11 +3183,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// One folder's entry: always the count, plus the item list when <paramref name="plan"/>
-    /// can afford it. A list that did not read is read once more: mail that arrived during the
-    /// read, or one failed call, is over by then. When that fails too the folder is a count - a
-    /// folder the tripwire can only count is still guarded, while a folder it cannot measure at
-    /// all would be a hole.
+    /// One folder's entry: its count, and its items when <paramref name="plan"/> has room for them. Items that did not
+    /// read well are read once more, because mail that came in meanwhile or one failed call is over by then. When that
+    /// fails too, the folder is only counted, and is still guarded.
     /// </summary>
     internal static FolderCensus CaptureFolder(dynamic folder, string key, bool isVolatile, CensusIdentityPlan plan)
     {
@@ -3360,9 +3198,7 @@ public static partial class LiveOutlookTestMailer
                 items = folder.Items;
                 int count = (int)items.Count;
 
-                // The REASON travels with the count. Without it the verdict over this folder invents
-                // one - "folder above the identity budget" - which is the wrong sentence in five of
-                // the six cases and points the reader at the wrong number.
+                // The reason goes with the count, so that the verdict on this folder names the right limit.
                 if (!plan.TryIdentify(key, isVolatile, count, out CensusCountReason refused))
                 {
                     return FolderCensus.CountOnly(count, refused);
@@ -3389,36 +3225,16 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Reads one folder in BULK from its <c>Table</c>, or returns null when the folder
-    /// moved under the read (mail arriving mid-census) or the table could not answer what
-    /// the census needs. Null means "count this folder instead", never "assume nothing
-    /// changed".
+    /// Reads a folder's items from its table, or returns null when the folder changed meanwhile or the table does not
+    /// give what is needed. Null means that the folder is only counted, and never that nothing changed.
     /// <para>
-    /// WHY A TABLE. Until 2026-08-20 this walked <c>Items[i]</c> and read four properties
-    /// off each item: five cross-process calls per item, up to the 3,000-item store budget,
-    /// so 15,000 round trips for one store of one census pass. That is affordable against a
-    /// local PST and it is not affordable against an Exchange mailbox, where a shared or
-    /// delegate store may not be cached at all and every one of those calls is a server
-    /// round trip - it needs only 12 ms per call to exceed the 3-minute STA budget, and on
-    /// 2026-08-20 one store did exactly that and refused the whole live tier.
-    /// <c>Table.GetArray</c> returns <see cref="CensusTableRowBatch"/> rows of exactly the
-    /// columns asked for in ONE call, so the same 3,000 items cost about fifteen.
+    /// Not from the items themselves: that is five calls for each, and in an Exchange mailbox that is not cached every
+    /// call goes to the server. And not with <c>Items.SetColumns</c>, which can leave an item's properties empty: one
+    /// without an EntryID would look like one that is gone. A table's row without one is seen here.
     /// </para>
     /// <para>
-    /// WHY THIS IS NOT THE <c>Items.SetColumns</c> TRAP THIS CODE USED TO AVOID.
-    /// <c>SetColumns</c> leaves the ITEM in place and documents that some of its properties
-    /// come back empty - so a blank EntryID would read as an item that had vanished, which
-    /// is the one wrong answer this guard must never give. A table row is not an item: its
-    /// EntryID is a column read straight out of the contents table, and a row that does not
-    /// produce one is DETECTED here and abandons the folder to a count. Every other shape
-    /// failure is treated the same way, because the alternative to a weaker reading is a
-    /// false one.
-    /// </para>
-    /// <para>
-    /// Three independent cross-checks have to agree before a walk is accepted: the table
-    /// must hand back exactly as many rows as <c>Items.Count</c> promised, no EntryID may
-    /// repeat, and the count must still be the same afterwards. Any disagreement means the
-    /// reading spans two moments and is discarded.
+    /// Three things have to agree: the table gives as many rows as the folder's count said, no EntryID comes twice, and
+    /// the count is the same afterwards. Otherwise the reading is of two moments and is dropped.
     /// </para>
     /// </summary>
     private static List<CensusItem>? WalkFolderItems(dynamic folder, dynamic items, int expectedCount)
@@ -3428,9 +3244,8 @@ public static partial class LiveOutlookTestMailer
             return null;
         }
 
-        // An empty folder needs no table at all, and there are a lot of them (Outbox, the
-        // sync-issue folders, unused subfolders). It still gets the confirmation read: an
-        // item arriving into it mid-census makes even "it was empty" a two-moment reading.
+        // An empty folder needs no table, and there are many. Its count is read again all the same: a mail can have
+        // come in meanwhile.
         if (expectedCount == 0)
         {
             return ConfirmUnchanged(items, 0) ? new List<CensusItem>() : null;
@@ -3455,10 +3270,8 @@ public static partial class LiveOutlookTestMailer
             CensusColumnMap columns = MapCensusColumns(t);
             if (!columns.IsUsable)
             {
-                // The table cannot say when an item arrived, how big it is, or whether it is
-                // the suite's own. Identity without those is identity that cannot prove a
-                // filing or name an actor, so this folder is recorded as a count instead -
-                // the same treatment a folder above the budget gets.
+                // Without the time, the size and the tag an item cannot be told from a filed one or from a test's, so
+                // the folder is only counted.
                 return null;
             }
 
@@ -3477,9 +3290,7 @@ public static partial class LiveOutlookTestMailer
                     return null;
                 }
 
-                // Shape is checked rather than assumed, and the check lives in the pure
-                // half so a CI test can reach it: no non-live test can execute a single
-                // line of this method.
+                // The shape of the rows is checked in CensusTableRow, where a test without Outlook reaches it.
                 if (!CensusTableRow.TryReadBlock(batch, wanted, columns.ColumnCount, out Array? rows)
                     || !CensusTableRow.ProjectRows(rows!, columns, walked, seen))
                 {
@@ -3487,8 +3298,7 @@ public static partial class LiveOutlookTestMailer
                 }
             }
 
-            // The folder promised expectedCount rows and delivered them; if the table still
-            // has more, the folder grew while it was being read.
+            // More rows than the count said: the folder grew while it was read.
             try
             {
                 if (!(bool)t.EndOfTable)
@@ -3510,8 +3320,7 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Re-reads the folder's count and says whether it is still what the walk was based on.
-    /// A count that moved means the item list is a mix of two moments.
+    /// Whether the folder still holds as many items as when the reading began. Otherwise the list is of two moments.
     /// </summary>
     private static bool ConfirmUnchanged(dynamic items, int expectedCount)
     {
@@ -3526,10 +3335,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Adds one census column to a table, trying each accepted spelling in turn. Silent on
-    /// failure by design: whether the column actually landed is decided afterwards by
-    /// <see cref="MapCensusColumns"/> reading the table back, which is the only answer that
-    /// cannot disagree with what the rows contain.
+    /// Adds one column to a table, by the first of its spellings that the table takes. It says nothing when none is
+    /// taken: <see cref="MapCensusColumns"/> reads the columns back, and that decides.
     /// </summary>
     private static void AddCensusColumn(dynamic table, IReadOnlyList<string> spellings)
     {
@@ -3541,8 +3348,8 @@ public static partial class LiveOutlookTestMailer
             {
                 columns = table.Columns;
 
-                // Columns.Add hands back the Column it made: released here, with its table,
-                // never by the garbage collector after the census released the table.
+                // Add returns the Column it made. Released here, so that it does not wait for the garbage collector
+                // until after the table is gone.
                 column = columns!.Add(spelling);
                 return;
             }
@@ -3558,10 +3365,7 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Reads the table's column names ONCE and hands them to the pure mapper. One pass
-    /// rather than one lookup per column, because <c>Columns[i].Name</c> is a round trip
-    /// and this method is the reason a folder costs a fixed handful of them instead of a
-    /// handful per column per row.
+    /// Reads the names of the table's columns, once for a folder, because each name is a call to Outlook.
     /// </summary>
     private static CensusColumnMap MapCensusColumns(dynamic table)
     {
@@ -3589,7 +3393,7 @@ public static partial class LiveOutlookTestMailer
         }
         catch (Exception ex) when (OutlookAI.Core.Com.OutlookComSession.IsComCallFailure(ex))
         {
-            // An unusable map, which the caller turns into a count-only folder.
+            // A map that cannot be used: the caller then only counts the folder.
             return new CensusColumnMap(-1, -1, -1, -1, 0, null);
         }
         finally
@@ -3598,9 +3402,8 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>
-    /// The store's test folders, counted by what they ask for (<see cref="TestFolderReading"/>). Read-only.
-    /// </summary>
+    /// <summary>The store's test folders, counted by what they ask for (<see cref="TestFolderReading"/>).
+    /// Read-only.</summary>
     public static TestFolderReading ReadTestFolders(string storeDisplayName)
     {
         return WithStore(storeDisplayName, "the test-folder check", (ns, store) =>
@@ -3630,8 +3433,8 @@ public static partial class LiveOutlookTestMailer
                     {
                         folder = ns.GetFolderFromID(entryId);
 
-                        // Each collection is held and released here, never left inline in a chain
-                        // for the garbage collector to release after the folder is gone.
+                        // Each collection is held and released here, so that none waits for the garbage collector until
+                        // after the folder is gone.
                         folderItems = folder.Items;
                         subfolders = folder.Folders;
                         bool empty = (int)folderItems.Count == 0 && (int)subfolders.Count == 0;
@@ -3646,7 +3449,7 @@ public static partial class LiveOutlookTestMailer
                     }
                     catch (Exception ex) when (ex is COMException or RuntimeBinderException)
                     {
-                        live++; // Cannot prove it is harmless - treat it as live.
+                        live++; // may hold something, so it counts as one that stands
                     }
                     finally
                     {
@@ -3667,20 +3470,16 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Deletes every folder in the store whose Name contains
-    /// <see cref="TestFolderNamePrefix"/> (ordinal - the S3 discipline for folders;
-    /// items inside must all carry the subject tag, otherwise this REFUSES).
-    ///
-    /// ⚠ Sync-wedge footgun (live-probed 2026-07-26): deleting ITEMS while they sit
-    /// INSIDE a folder marks that folder "synchronizing local changes" on this
-    /// cached-Exchange store, and a folder in that state cannot be removed from
-    /// Deleted Items for the rest of the Outlook session (Folders.Remove throws the
-    /// synchronization error; only a restart clears it). Item deletions from
-    /// PERMANENT folders (Inbox, Deleted Items) never wedge anything. Therefore:
-    /// tagged contents are MOVED OUT to the Inbox first and deleted THERE, the then-
-    /// empty folder (move-history only - probe-proven removable) is soft-deleted,
-    /// and its Deleted Items copy is hard-removed via Folders.Remove. Passes repeat
-    /// until a fresh walk finds ZERO matches (verified); returns deletions performed.
+    /// Deletes every folder of the store whose name carries <see cref="TestFolderNamePrefix"/>, compared exactly, and
+    /// refuses one that holds an item without the tag. It repeats until a fresh look finds none, and returns how many
+    /// deletes were made.
+    /// <para>
+    /// In a cached Exchange mailbox an item must not be deleted while it is in the test folder. Outlook then marks that
+    /// folder as "synchronizing local changes", and until Outlook is started again <c>Folders.Remove</c> cannot take it
+    /// out of Deleted Items. A delete in a folder that stays, such as the Inbox, does no such harm. So the items are
+    /// first moved to the Inbox and deleted there. Then the empty folder is deleted, and removed from Deleted Items
+    /// with <c>Folders.Remove</c>.
+    /// </para>
     /// </summary>
     public static int DeleteTestFolders(string storeDisplayName)
     {
@@ -3699,15 +3498,12 @@ public static partial class LiveOutlookTestMailer
                     CollectTestFolders(root, matches, 0);
 
                     int actions = 0;
-                    // DEEPEST FIRST: a parent whose test child still exists cannot be
-                    // removed, and a parent-first pass would keep rediscovering both
-                    // until the retry window ran out (live-bitten by the first nested
-                    // test folder, soak fix 15).
+                    // The deepest first: a folder cannot be removed while a test folder in it still stands.
                     foreach ((string entryId, string name, int _) in matches.OrderByDescending(m => m.Depth))
                     {
                         if (!name.Contains(TestFolderNamePrefix, StringComparison.Ordinal))
                         {
-                            continue; // double-check the guard before any delete
+                            continue; // looked at again before any delete
                         }
 
                         dynamic? folder = null;
@@ -3716,7 +3512,7 @@ public static partial class LiveOutlookTestMailer
                         {
                             folder = ns.GetFolderFromID(entryId, storeId);
                             EnsureFolderContainsOnlyTaggedItems(folder!);
-                            EvictTaggedItemsViaInbox(store, folder!); // no in-place deletions (wedge)
+                            EvictTaggedItemsViaInbox(store, folder!); // nothing is deleted inside the test folder
                             remaining = folder!.Items;
                             if ((int)remaining.Count == 0)
                             {
@@ -3725,8 +3521,7 @@ public static partial class LiveOutlookTestMailer
                         }
                         catch (Exception ex) when (OutlookAI.Core.Com.OutlookComSession.IsComCallFailure(ex))
                         {
-                            // Already gone, or a transient sync refusal - the next
-                            // pass retries against fresh state.
+                            // Gone already, or refused while the mailbox synchronizes. The next pass looks again.
                         }
                         finally
                         {
@@ -3746,7 +3541,7 @@ public static partial class LiveOutlookTestMailer
             total += actionsThisPass;
             if (actionsThisPass == 0 && !ReadTestFolders(storeDisplayName).Any)
             {
-                return total; // verified clean
+                return total;
             }
 
             Thread.Sleep(1500); // let the store register moves before the next walk
@@ -3761,12 +3556,9 @@ public static partial class LiveOutlookTestMailer
 
         if (left.EmptyInDeletedItems > 0)
         {
-            // DOCUMENTED OUTLOOK LIMITATION (see this method's remarks): a folder created
-            // and removed inside ONE Outlook session can wedge in Deleted Items -
-            // Folders.Remove keeps failing with the synchronization error until Outlook
-            // restarts. What is left is EMPTY and sits in Deleted Items, so it holds no
-            // test artifact and no real mail; failing the suite over it would only teach
-            // everyone to ignore the cleanup guard. Reported, and swept at the next run's end.
+            // A folder that was made and deleted in one session of Outlook can stay in Deleted Items until Outlook is
+            // started again. It is empty, so it holds no test item and no real mail. It is reported and does not fail
+            // the run; the cleanup of a later run takes it.
             Console.WriteLine(
                 $"[cleanup] {left.EmptyInDeletedItems} empty test folder(s) wedged in Deleted Items until Outlook restarts "
                 + "(documented same-session limitation) - no items involved.");
@@ -3777,11 +3569,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Moves every item of a to-be-deleted test folder (already verified all-tagged)
-    /// to the Inbox - a contact to Contacts, an appointment to the Calendar - and deletes
-    /// it THERE - deletions recorded on a permanent folder
-    /// never wedge the test folder's own sync state (see DeleteTestFolders remarks).
-    /// Per-item tag re-check as the last line of defense.
+    /// Moves every item of a test folder to the Inbox, a contact to Contacts and an appointment to the Calendar, and
+    /// deletes it there (<see cref="DeleteTestFolders"/> says why). Each item's tag is checked once more before it is
+    /// moved.
     /// </summary>
     private static void EvictTaggedItemsViaInbox(dynamic store, dynamic folder)
     {
@@ -3802,7 +3592,7 @@ public static partial class LiveOutlookTestMailer
                     if (CarriesSubjectTag(TagCarrier((object)item)))
                     {
                         moved = item.Move(inbox);
-                        moved.Delete(); // recorded on the Inbox, purged by the folder-3 sweep pass
+                        moved.Delete(); // goes to Deleted Items, which is swept last
                     }
                 }
                 catch (COMException)
@@ -3823,9 +3613,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Removes one EMPTY test folder: under Deleted Items it is hard-removed via
-    /// Folders.Remove (index resolved by EntryID); anywhere else it is soft-deleted
-    /// (the next pass hard-removes the Deleted Items copy). Returns actions performed.
+    /// Removes one empty test folder: from Deleted Items for good, with <c>Folders.Remove</c>; from anywhere else to
+    /// Deleted Items, where the next pass finds it. Returns how many deletes were made.
     /// </summary>
     internal static int RemoveEmptyTestFolder(dynamic store, dynamic folder, string folderEntryId)
     {
@@ -3849,8 +3638,7 @@ public static partial class LiveOutlookTestMailer
 
             if (!underDeletedItems)
             {
-                // Soft: moves it under Deleted Items. On a PST it KEEPS its EntryID there (measured, Q114 -
-                // Docs/live-tier-on-the-vm.md section 8 item 31); the next pass finds it by walking anyway.
+                // To Deleted Items. In a data file it keeps its EntryID there.
                 folder.Delete();
                 return 1;
             }
@@ -3868,7 +3656,7 @@ public static partial class LiveOutlookTestMailer
                         candidate = siblings[i];
                         if (string.Equals((string)candidate.EntryID, folderEntryId, StringComparison.OrdinalIgnoreCase))
                         {
-                            siblings.Remove(i); // hard delete from Deleted Items
+                            siblings.Remove(i); // for good
                             return 1;
                         }
                     }
@@ -3946,9 +3734,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// S3 guard for folder deletion: every item inside a to-be-deleted test folder
-    /// must carry the subject tag (folders are only ever deleted with their own test
-    /// contents - anything else in there aborts the cleanup loudly).
+    /// Refuses a test folder that holds an item without the tag: a folder is deleted only with the tests' own items in
+    /// it.
     /// </summary>
     private static void EnsureFolderContainsOnlyTaggedItems(dynamic folder)
     {
@@ -3985,12 +3772,10 @@ public static partial class LiveOutlookTestMailer
         OutlookAutomation.FindStore((object)stores, storeDisplayName);
 
     /// <summary>
-    /// One default folder's share of a tagged-artifact purge. The folder is looked up WITHOUT
-    /// creating it (Q84, <see cref="ResolveWithoutCreating"/>) - a purge that made a Sync Issues
-    /// folder in a store it was cleaning would be a write nobody asked for. A folder the store
-    /// does not have, or one that could not be proven to exist, is skipped here; the count that
-    /// follows every purge (<see cref="CountMatchingInFolder"/>) is what refuses to call an
-    /// unprovable folder empty.
+    /// One default folder's share of a cleanup. The folder is looked up without making it
+    /// (<see cref="ResolveWithoutCreating"/>). One that the store does not have, or that could not be looked in, is
+    /// skipped here; the count after every cleanup (<see cref="CountMatchingInFolder"/>) refuses to call the second one
+    /// empty.
     /// </summary>
     private static int DeleteMatchingInFolder(object session, dynamic store, int folderId, string uniqueMarker)
     {
@@ -4005,14 +3790,10 @@ public static partial class LiveOutlookTestMailer
                 return 0;
             }
 
-            folder = resolved!; // set whenever the resolution is Resolved
+            folder = resolved!;
 
-            // Cheap pre-check before the full item walk: the item-by-item pass below is
-            // the TESTED delete path (double-match on tag AND marker, per S3) and must
-            // stay, but walking every item of a folder holding thousands - which the
-            // Sync Issues subtree does on a busy store - costs seconds for nothing when
-            // the folder holds no artifact at all. GetTable with a DASL restriction
-            // answers that in milliseconds.
+            // Asked first with a filter, which takes milliseconds: to open every item of a folder with thousands, as
+            // Sync Issues can have, takes seconds. What is deleted is decided below, item by item, by tag and marker.
             if (!FolderMayContain(folder, uniqueMarker))
             {
                 return 0;
@@ -4020,7 +3801,7 @@ public static partial class LiveOutlookTestMailer
 
             items = folder.Items;
             int count = items.Count;
-            // Iterate backwards: Delete() reindexes the collection.
+            // Backwards, because a delete moves the numbers of the items after it.
             for (int i = count; i >= 1; i--)
             {
                 dynamic? item = null;
@@ -4045,7 +3826,7 @@ public static partial class LiveOutlookTestMailer
                 }
                 catch (COMException)
                 {
-                    // Undeletable/transient row - leave it; the tag keeps it identifiable.
+                    // Left where it is; the count after the cleanup finds it.
                 }
                 finally
                 {
@@ -4063,15 +3844,14 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// True when the folder holds at least one item whose subject carries the marker.
-    /// Conservative: any COM failure returns true so the caller still does the full,
-    /// tested walk - a cheap optimization must never become a silent skip.
+    /// Whether the folder may hold an item whose subject contains the marker. True when Outlook does not answer, so
+    /// that a failure never skips the folder.
     /// </summary>
     private static bool FolderMayContain(dynamic folder, string uniqueMarker)
     {
         if (uniqueMarker.IndexOf('\'') >= 0 || uniqueMarker.IndexOf('%') >= 0)
         {
-            return true; // Not expressible as a DASL literal - walk everything.
+            return true; // a filter cannot hold these characters, so look at every item
         }
 
         dynamic? table = null;
@@ -4095,20 +3875,13 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A store's default folder, looked up the way the product's read-only paths look one up
-    /// (Q84): <see cref="SpecialFolders.Resolve"/>, which never creates it - and Contacts and the
-    /// Calendar of a data file, which that one does not find, the way the corpus tool looks them
-    /// up (<see cref="CorpusDefaultFolders.Resolve"/>, which hands everything else to it). This file used to ask
-    /// <c>Store.GetDefaultFolder</c>, which on a PST that lacks the folder MAKES it - measured on a
-    /// test guest for Junk Email (23) and Archive (39) - so the census and the artifact sweeps could
-    /// add a folder to a store they only meant to read, a bystander included. An Exchange store is
-    /// asked exactly as before; any other store only once the folder is proven to exist.
+    /// A store's default folder, looked up without making it, as the product does
+    /// (<see cref="SpecialFolders.Resolve"/>); Contacts and the Calendar of a data file, which that does not find,
+    /// through <see cref="CorpusDefaultFolders.Resolve"/>. <c>Store.GetDefaultFolder</c> makes a missing folder in a
+    /// data file, such as Junk Email (23) or Archive (39), and a count or a cleanup must not add a folder to a mailbox.
+    /// An Exchange store is asked directly; any other only when the folder is known to exist. The caller releases
+    /// <paramref name="folder"/>.
     /// </summary>
-    /// <param name="session">The <c>NameSpace</c> the store belongs to.</param>
-    /// <param name="store">The <c>Store</c>.</param>
-    /// <param name="olDefaultFolderId">The <c>OlDefaultFolders</c> value.</param>
-    /// <param name="folder">The folder when resolved (the caller releases it), else null.</param>
-    /// <param name="exchangeStore">True when the store is an Exchange store, whose answers are the old ones.</param>
     private static OutlookComSession.DefaultFolderResolution ResolveWithoutCreating(
         object session, object store, int olDefaultFolderId, out object? folder, out bool exchangeStore)
     {
@@ -4127,7 +3900,7 @@ public static partial class LiveOutlookTestMailer
         return CorpusDefaultFolders.Resolve(special, olDefaultFolderId, out folder);
     }
 
-    /// <summary>Content-free: names the folder id, never the store's content.</summary>
+    /// <summary>Names the folder by its number, and nothing of what the store holds.</summary>
     private static string DescribeUnprovenFolder(int olDefaultFolderId)
     {
         return "Default folder " + olDefaultFolderId.ToString(CultureInfo.InvariantCulture) + " of the swept store could "
@@ -4137,12 +3910,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY, for diagnostics: how many Explorers the RUNNING Outlook holds and the folder each
-    /// shows - for D49 on Office LTSC 2024, where <c>Explorers.Add</c> on the folder the lifetime pin
-    /// shows hands back the pin itself (the D49 probes, 2026-10-03). Never starts an Outlook: with none
-    /// running it says so and asks nothing - but it attaches through the class factory, so a caller must
-    /// not use it while the Outlook it watches may be exiting. Folder names only (S4); a failure is a
-    /// sentence, never an exception.
+    /// How many Explorers the running Outlook holds and the folder each shows, in one line for a test's output. It
+    /// starts no Outlook: when none runs it says so. But it attaches through the class factory, so it must not be used
+    /// while the Outlook it looks at may be closing. Read-only; a failure is a sentence and not an exception.
     /// </summary>
     public static string DescribeExplorers()
     {
@@ -4200,9 +3970,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY, for diagnostics: <c>Explorers.Count</c> of the RUNNING Outlook, or null when none is
-    /// running or it will not read. Never starts an Outlook, with the same caveat as
-    /// <see cref="DescribeExplorers"/>: not while the Outlook it watches may be exiting.
+    /// <c>Explorers.Count</c> of the running Outlook, or null when none runs or it does not answer. Read-only, and not
+    /// while that Outlook may be closing (<see cref="DescribeExplorers"/>).
     /// </summary>
     public static int? CountExplorers()
     {
@@ -4237,12 +4006,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// READ-ONLY, for the Q118 pins (<c>T2/LivePinWindowTests</c>): how many Explorers the RUNNING
-    /// Outlook holds, whether each one's window is visible (<c>IOleWindow.GetWindow</c>, then
-    /// <c>IsWindowVisible</c>), and what <c>ActiveExplorer()</c> returns. Never starts an Outlook: null
-    /// when none is running or it will not read - with the same caveat as <see cref="DescribeExplorers"/>:
-    /// it attaches through the class factory, so not while the Outlook it watches may be exiting.
-    /// Creates nothing and releases every reference it takes.
+    /// How many Explorers the running Outlook holds, whether each one's window is visible, and what
+    /// <c>ActiveExplorer()</c> returns, for <c>T2/LivePinWindowTests</c>. Null when no Outlook runs or it does not
+    /// answer. Read-only, and not while that Outlook may be closing (<see cref="DescribeExplorers"/>).
     /// </summary>
     public static ExplorerWindowReading? ReadExplorerWindows()
     {
@@ -4308,7 +4074,7 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>True or false when the Explorer's window could be read, null when it could not.</summary>
+    /// <summary>Whether the Explorer's window is visible, or null when that could not be read.</summary>
     private static bool? WindowVisibility(object explorer)
     {
         IntPtr window = NativeWindows.WindowOf(explorer);
@@ -4316,8 +4082,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The account of the profile whose SMTP address is <paramref name="smtpAddress"/>, or null. Every other account
-    /// the walk touched is released; the one returned is the caller's to release.
+    /// The account of the profile whose SMTP address is <paramref name="smtpAddress"/>, for the caller to release, or
+    /// null.
     /// </summary>
     private static object? FindAccountBySmtp(dynamic accounts, string smtpAddress)
     {
@@ -4348,19 +4114,10 @@ public static partial class LiveOutlookTestMailer
     internal static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
 
     /// <summary>
-    /// Asks Outlook to flush the Outbox and fetch waiting mail, and swallows every refusal.
-    /// <para>
-    /// Exists so an arrival wait can keep asking. <c>Send()</c> only QUEUES; the single
-    /// best-effort call this file already makes right after it is not enough, because
-    /// <c>SendAndReceive</c> is documented asynchronous and reports nothing, so it can
-    /// complete its fetch before the submission it triggered has been handed over. On a
-    /// machine whose transport is a local sink, missing that window means waiting for
-    /// Outlook's own send/receive schedule, which is half an hour by default.
-    /// </para>
-    /// <para>
-    /// It creates and releases its own short-lived session, which is what every other
-    /// operation in this file does, rather than holding one open across a wait.
-    /// </para>
+    /// Asks Outlook to send what is in the Outbox and to fetch waiting mail, and ignores a refusal. A wait for a mail
+    /// calls it again and again: <c>Send()</c> only puts a mail in the Outbox, and <c>SendAndReceive</c> returns before
+    /// it is done and says nothing, so one call can fetch before the mail was handed over. Without a further call the
+    /// mail waits for Outlook's own schedule, half an hour by default.
     /// </summary>
     internal static void RequestDelivery()
     {
@@ -4391,17 +4148,13 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// What Outlook's OWN signature engine reports while a draft of this run is open in its editor:
-    /// Word's <c>EmailOptions.EmailSignature</c> - the new-message and reply/forward signatures it
-    /// would use and the signatures it lists - read through the draft's WordEditor. The measuring
-    /// instrument of the signature settings tests (G1-G3, research 2026-10-11): what Outlook itself
-    /// makes of a relocated folder or a deployed default, beside what OutlookAI makes of it.
+    /// The signatures that Outlook itself would use and lists, read from Word's <c>EmailOptions.EmailSignature</c>
+    /// while a draft of this run is open in its editor. The signature settings tests compare it with what OutlookAI
+    /// reads.
     /// <para>
-    /// READ-ONLY. The draft must carry the test tag and this run's marker (S3); it is opened by
-    /// EntryID - an inspector on a RE-OPENED item, the shape that has never crashed Outlook (runbook
-    /// 4.6), never on an object a creator returned - and its inspector is closed DISCARDING, so nothing
-    /// is saved. Any failure comes back in <see cref="OutlookSignatureEngineView.Error"/>, never thrown:
-    /// it is a measurement, and "Outlook would not say" is one of its answers.
+    /// Read-only. The draft must carry the tag and this run's marker. It is opened by its EntryID, because an inspector
+    /// on an object that Outlook has just made can crash Outlook (runbook 4.6), and closed without saving. A failure is
+    /// in <see cref="OutlookSignatureEngineView.Error"/> and is not thrown.
     /// </para>
     /// </summary>
     public static OutlookSignatureEngineView ReadSignatureEngine(string storeDisplayName, string entryIdHex, string uniqueMarker)
@@ -4429,11 +4182,9 @@ public static partial class LiveOutlookTestMailer
                         "Refusing to open the item: its subject does not carry both the test tag and this run's marker (S3).");
                 }
 
-                // PROMOTED ON PURPOSE, kept so on 2026-11-20 when the layout readers stopped promoting (runbook 4.15): this
-                // reads what Outlook's own signature engine reports in a compose window, and it was measured through a
-                // promoted one (G1-G3); a never-activated inspector was not measured to report the same. Promoting a draft
-                // is the step the mso40uiwin32client.dll crash needs, so the promotions are the ones T1
-                // DraftReadPromotionTests lists.
+                // PROMOTED ON PURPOSE: what Outlook's signature engine reports is known only for a compose window that
+                // was activated. Reading a product's draft this way is a step that the crash in mso40uiwin32client.dll
+                // needs (runbook 4.15), so T1 DraftReadPromotionTests lists each place that does it.
                 inspector = item.GetInspector;
                 document = ComposeSurface.PromoteForWordEditor(inspector!, out string? promoteError);
                 if (document == null)
@@ -4468,8 +4219,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Word's <c>EmailOptions.EmailSignature</c> as an open compose document reports it: the new-message and
-    /// reply/forward signatures and every signature it lists. Never throws: a failure is in the view's Error.
+    /// The signatures for a new mail and for a reply, and every signature, as Word's <c>EmailOptions.EmailSignature</c>
+    /// gives them in an open compose document. Never throws: a failure is in the view's Error.
     /// </summary>
     private static OutlookSignatureEngineView ReadSignatureEngineOf(object document)
     {
@@ -4514,33 +4265,34 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The compose ribbon's Signature button: where a person picks another signature, or the Signatures dialog, for
-    /// the one message open (Office's control id, as Outlook's mail compose ribbon carries it).
+    /// Office's control id of the Signature button in the compose ribbon, where a person picks another signature for
+    /// the open mail or opens the Signatures dialog.
     /// </summary>
     public const string SignatureMenuControl = "SignatureInsertMenu";
 
     /// <summary>
-    /// How often the editor of a compose window is asked for, a second apart, before the reading gives up. The first
-    /// compose window of an Outlook session answered NoWordEditor (0x80004005) while Word was still loading, on the
-    /// first -SignatureSettings run (2026-11-18), where the second and third, moments later, answered at once.
+    /// How often the editor of a compose window is asked for, a second apart. The first compose window of an Outlook
+    /// session answers NoWordEditor (0x80004005) while Word still loads; later ones answer at once.
     /// </summary>
     internal const int EditorAttempts = 10;
 
     /// <summary>
-    /// What Outlook ITSELF puts in a new mail, a reply or a forward (Q200 (a), Q201): the compose item made the way
-    /// Outlook's own New Email, Reply and Forward make one - an item added to the store's Drafts with the account
-    /// <paramref name="accountSmtpAddress"/> sending, or <c>Reply()</c> / <c>Forward()</c> on a mail of this run - and an
-    /// inspector opened ON THAT OBJECT, which is where Outlook inserts the default signature its settings name. Read
-    /// from it: the <c>_MailAutoSig</c> region Outlook filled and the document's text, for the caller to tell which
-    /// signature went in; whether the compose ribbon's Signature button (<see cref="SignatureMenuControl"/>) is
-    /// enabled and visible; the account the item sends from and whom it is sent for; and Word's <c>EmailSignature</c> view.
-    /// With no <paramref name="accountSmtpAddress"/> a new mail keeps the account Outlook gives it.
+    /// What Outlook itself puts in a new mail, a reply or a forward. The item is made as Outlook's own commands make
+    /// it: added to the store's Drafts with the account <paramref name="accountSmtpAddress"/> as sender, or
+    /// <c>Reply()</c> or <c>Forward()</c> on a mail of this run. Its inspector is opened on that object, which is where
+    /// Outlook puts in the default signature of its settings. Read are the <c>_MailAutoSig</c> region and the text,
+    /// whether the Signature button (<see cref="SignatureMenuControl"/>) is enabled and visible, who sends the item and
+    /// for whom, and Word's view of the signatures. Without <paramref name="accountSmtpAddress"/> a new mail keeps the
+    /// account that Outlook gives it.
     /// <para>
-    /// NOTHING IS SAVED: the subject carries the test tag and this run's marker (S3), the item is never saved, and its
-    /// inspector is closed DISCARDING. But an inspector opened on a creator's object, and closed, is the shape that
-    /// crashed Outlook about once in forty on 2026-10-04 (<c>OLMAPI32.DLL+0x2E411</c>, runbook 4.6) - why the product
-    /// never opens one, and why the live runner arms full crash dumps on every run. A failure comes back in
-    /// <see cref="OutlookOwnSignatureReading.Error"/>, never thrown: it is a measurement. A refused source mail throws.
+    /// Nothing is saved: the item is never saved and its inspector is closed without saving. But an inspector that is
+    /// opened on an object Outlook has just made, and closed again, crashes Outlook about once in forty times
+    /// (<c>OLMAPI32.DLL+0x2E411</c>, runbook 4.6). The product never does it, and the live runner has crash dumps
+    /// switched on for every run.
+    /// </para>
+    /// <para>
+    /// A failure is in <see cref="OutlookOwnSignatureReading.Error"/> and is not thrown. A source mail without the tag
+    /// and this run's marker throws.
     /// </para>
     /// </summary>
     public static OutlookOwnSignatureReading ReadOutlookOwnSignature(
@@ -4612,12 +4364,10 @@ public static partial class LiveOutlookTestMailer
                 {
                 }
 
-                // HERE Outlook inserts the default signature its settings name: in the inspector of the object a
-                // creator returned, and only there (runbook 4.6, item 6).
-                // PROMOTED ON PURPOSE, kept so on 2026-11-20 when the layout readers stopped promoting (runbook 4.15):
-                // what this measures is what Outlook's own signature engine puts into that compose window, and it was
-                // measured with the window promoted; a never-activated inspector was not measured to show the same. T1
-                // DraftReadPromotionTests lists the promotions that stay.
+                // Outlook puts in the default signature here: in the inspector of an object that it has just made, and
+                // only there (runbook 4.6).
+                // PROMOTED ON PURPOSE: what Outlook puts in is known only for a compose window that was activated. T1
+                // DraftReadPromotionTests lists each place that activates one.
                 inspector = item.GetInspector;
                 string? promoteError = null;
                 int editorAttempts = 0;
@@ -4688,7 +4438,7 @@ public static partial class LiveOutlookTestMailer
         try
         {
             bookmarks = ((dynamic)document).Bookmarks;
-            ((dynamic)bookmarks!).ShowHidden = true; // _MailAutoSig is a HIDDEN bookmark
+            ((dynamic)bookmarks!).ShowHidden = true; // _MailAutoSig is a hidden bookmark
             bool found = (bool)((dynamic)bookmarks).Exists("_MailAutoSig");
             string? regionText = null;
             if (found)
@@ -4723,9 +4473,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// A mail of this run's message class, what it carries of a custom form (<see cref="FormProperties"/>) and its body format
-    /// (READ-ONLY, tag and marker checked first, S3). A draft of the product's may carry no form: Outlook sends one that does
-    /// as a <c>winmail.dat</c>.
+    /// The message class, the parts of a custom form (<see cref="FormProperties"/>) and the body format of a mail of
+    /// this run. A draft of the product may carry no form: Outlook sends such a mail with a <c>winmail.dat</c>.
+    /// Read-only, with tag and marker checked first.
     /// </summary>
     public static MailFormFacts ReadFormFacts(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -4760,20 +4510,19 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// How Word lays out a draft of this run, paragraph by paragraph (<see cref="Q149Editor.ReadLook"/>): text,
-    /// top border, style, font, spacing. The instrument of Q209 (a)'s check that a reply's or forward's own text sits
-    /// above the quoted header block (<see cref="QuotedDraftLayout"/>).
+    /// How Word lays out a draft of this run, paragraph by paragraph (<see cref="Q149Editor.ReadLook"/>). With it
+    /// <see cref="QuotedDraftLayout"/> checks that the own text of a reply or a forward is above the quoted header.
     /// <para>
-    /// READ-ONLY, the way <see cref="ReadSignatureEngine"/> is: the draft must carry the test tag and this run's
-    /// marker (S3), it is opened by EntryID - an inspector on a re-opened item - its editor READ DIRECTLY, the inspector
-    /// never activated, as the product's direct route reads one in a windowed Outlook, and its inspector closed
-    /// DISCARDING, so nothing is saved. Throws when the editor cannot be had - an Outlook with no window refuses it: a
-    /// layout check that read nothing must not pass.
+    /// Read-only. The draft must carry the tag and this run's marker. It is opened by its EntryID and closed without
+    /// saving. Throws when there is no editor, as in an Outlook without a window: a check that read nothing must not
+    /// pass.
     /// </para>
     /// <para>
-    /// Not promoted since 2026-11-20 (the coordinator's direction, runbook 4.15): re-opening the product's drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs, and
-    /// this reader did it between the product's replies and forwards. <see cref="ReadDraftLookPromoted"/> keeps the
-    /// promoted read for the one test of it. T1 <c>DraftReadPromotionTests</c> holds this reader to the direct read.
+    /// It must not promote the inspector. To open the product's drafts again and promote their inspectors is the step
+    /// that the crash in mso40uiwin32client.dll needs (runbook 4.15), and this runs between the product's replies and
+    /// forwards. The editor is read as the product reads it in an Outlook with a window. T1
+    /// <c>DraftReadPromotionTests</c> holds it to that; <see cref="ReadDraftLookPromoted"/> is for the one test of the
+    /// promoted read.
     /// </para>
     /// </summary>
     public static IReadOnlyList<WordParagraphLook> ReadDraftLook(string storeDisplayName, string entryIdHex, string uniqueMarker)
@@ -4782,9 +4531,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// <see cref="ReadDraftLook"/>, and the draft's own Normal style beside it (<see cref="Q149Editor.ReadNormalStyle"/>):
-    /// what Q222 (a)'s check holds the agent's text to (<see cref="QuotedDraftLayout.AssertTextInTheNormalStyle"/>).
-    /// READ-ONLY and read directly, as <see cref="ReadDraftLook"/> is; T1 <c>DraftReadPromotionTests</c> holds it to that.
+    /// <see cref="ReadDraftLook"/>, and the draft's own Normal style beside it
+    /// (<see cref="Q149Editor.ReadNormalStyle"/>), which the agent's text has to be in
+    /// (<see cref="QuotedDraftLayout.AssertTextInTheNormalStyle"/>). It reads the draft in the same way and must not
+    /// promote it either.
     /// </summary>
     public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -4795,8 +4545,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The layout readers' editor: read DIRECTLY, the inspector never activated, as the product's direct route reads one
-    /// in a windowed Outlook. Throws when it cannot be had - a layout check that read nothing must not pass.
+    /// The editor of an inspector that is not activated. Throws when there is none: a check that read nothing must not
+    /// pass.
     /// </summary>
     private static object DraftEditorReadDirectly(object inspector)
     {
@@ -4806,14 +4556,13 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// <see cref="ReadDraftLook"/> with the editor had through the product's promotion,
-    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/> - activated, and hidden again
-    /// (B0: 40 of 40 in a windowed Outlook, when the promotion still parked the window off screen first).
+    /// <see cref="ReadDraftLook"/> with an editor that the product's promotion gives
+    /// (<see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/>): the inspector is activated and hidden
+    /// again.
     /// <para>
-    /// PROMOTED ON PURPOSE, for <c>LiveDraftTests</c>' one test of the promoted read: the product promotes the first
-    /// draft of every Outlook that has no window, and this keeps that route exercised where the readers no longer take
-    /// it. re-opening the product's drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs (runbook 4.15), so a derived draft made after it in the same Outlook may meet
-    /// that crash.
+    /// PROMOTED ON PURPOSE, for the one test of it in <c>LiveDraftTests</c>: the product promotes the first draft of
+    /// every Outlook that has no window. A reply or a forward made after it in the same Outlook can meet the crash in
+    /// mso40uiwin32client.dll (runbook 4.15).
     /// </para>
     /// </summary>
     public static IReadOnlyList<WordParagraphLook> ReadDraftLookPromoted(string storeDisplayName, string entryIdHex, string uniqueMarker)
@@ -4824,8 +4573,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The two readers' one body: the S3 refusal, the item re-opened by EntryID, its inspector, the editor
-    /// <paramref name="editor"/> has from it, the layout, and the inspector closed discarding.
+    /// What the readers of a draft's layout share: the check of tag and marker, the item opened by its EntryID, the
+    /// editor that <paramref name="editor"/> gives, the layout, and the inspector closed without saving.
     /// </summary>
     private static IReadOnlyList<WordParagraphLook> ReadDraftLookThrough(
         string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object> editor, Action<object>? alsoRead = null)
@@ -4880,12 +4629,11 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// What a tagged draft's OPEN compose window holds now (Q168 (b), the task pane tests): the window's
-    /// handle, the draft and signature regions as <see cref="ComposeDocument"/> reads them - the code the
-    /// add-in and the server share - the paragraphs of the draft region, the pictures in the signature
-    /// region and how many of them are still links to a file (D47), and the paragraphs and pictures of the
-    /// whole mail, which tell a signature put in twice or a picture left behind. Null when no open window
-    /// shows it. Read only: nothing is saved, closed or changed.
+    /// What a tagged draft's open compose window holds now: the window's handle, the draft and the signature as
+    /// <see cref="ComposeDocument"/> reads them for the add-in and the server, the number of paragraphs in the draft,
+    /// the pictures in the signature and how many of them are links to a file, and the paragraphs and pictures of the
+    /// whole mail, which show a signature that was put in twice or a picture that was left behind. Null when no open
+    /// window shows the draft. Read-only.
     /// </summary>
     public static OpenDraftReading? ReadOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -4936,8 +4684,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Closes a tagged draft's open compose window WITHOUT saving (olDiscard): what is stored stays as it
-    /// was saved, and the window's unsaved changes go. False when no open window shows the draft.
+    /// Closes a tagged draft's open compose window without saving: what was saved stays, and the window's other changes
+    /// go. False when no open window shows the draft.
     /// </summary>
     public static bool CloseOpenDraftDiscarding(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -4951,10 +4699,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Changes a tagged draft in its OPEN compose window and saves nothing, as a person who is working in it does:
-    /// <paramref name="subjectAddition"/> behind its subject, the test mailbox itself as a Cc recipient, and
-    /// <paramref name="text"/> before its first line. False, with nothing changed, when no open window shows the draft or
-    /// its editor is not there yet.
+    /// Changes a tagged draft in its open compose window and saves nothing, as a person does who is working in it:
+    /// <paramref name="subjectAddition"/> behind the subject, the test mailbox itself as a Cc recipient, and
+    /// <paramref name="text"/> before the first line. False, with nothing changed, when no open window shows the draft
+    /// or its editor is not there yet.
     /// </summary>
     public static bool ChangeOpenDraftWithoutSaving(string storeDisplayName, string entryIdHex, string uniqueMarker, string subjectAddition, string text)
     {
@@ -4995,10 +4743,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> on the Word document of a tagged draft's OPEN compose window (the draft-object probe,
-    /// question 262): the write guard, and the same tag and marker check as <see cref="ReadOpenDraft"/>. Nothing it changes is
-    /// stored unless <paramref name="saveAndClose"/> closes the window with olSave, or Outlook saves the draft by itself. False
-    /// when no open window shows the draft.
+    /// Runs <paramref name="work"/> on the Word document of a tagged draft's open compose window, after the write guard
+    /// and the check of tag and marker. What it changes is stored only when <paramref name="saveAndClose"/> closes the
+    /// window with olSave, or when Outlook saves the draft by itself. False when no open window shows the draft.
     /// </summary>
     internal static bool WorkInOpenDraft(
         string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object> work, bool saveAndClose = false)
@@ -5019,9 +4766,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> on the mail item of a tagged draft's OPEN compose window, for what a person does there
-    /// outside the text: attach a file, take one off. The same checks as <see cref="WorkInOpenDraft"/>, and nothing is
-    /// saved. False when no open window shows the draft.
+    /// Runs <paramref name="work"/> on the mail item of a tagged draft's open compose window, for what a person does
+    /// there outside the text: attach a file, or take one off. The same checks as <see cref="WorkInOpenDraft"/>, and
+    /// nothing is saved. False when no open window shows the draft.
     /// </summary>
     internal static bool WorkOnOpenDraftItem(string storeDisplayName, string entryIdHex, string uniqueMarker, Action<object, object> work)
     {
@@ -5044,8 +4791,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Saves a tagged draft from its open compose window and leaves the window open, as Outlook does by itself every few
-    /// minutes (question 264). False when no open window shows the draft.
+    /// Saves a tagged draft from its open compose window and leaves the window open, as Outlook does by itself every
+    /// few minutes. False when no open window shows the draft.
     /// </summary>
     internal static bool SaveOpenDraft(string storeDisplayName, string entryIdHex, string uniqueMarker)
     {
@@ -5067,17 +4814,19 @@ public static partial class LiveOutlookTestMailer
         }) ?? false);
     }
 
-    /// <summary>What a test says that needs a reply in the reading pane, where Outlook opens it in a window; what was tried follows.</summary>
+    /// <summary>What a test says that needs a reply in the reading pane, where Outlook opens it in a window. What was
+    /// tried follows.</summary>
     internal const string NoReplyInReadingPane =
         "NOT RUN: this Outlook opens a reply in a window of its own and not in the reading pane, so a person has to try this "
         + "(Docs/release-manual-checks.md, check 3). ";
 
     /// <summary>
-    /// Begins a reply to a tagged mail in the reading pane, as a person does who clicks Reply there: a main window that is on the
-    /// screen shows the mail's folder with its reading pane, the mail is selected, and Outlook's own Reply is run
-    /// (<see cref="BeginInReadingPane"/>). Nothing is saved or sent; <see cref="LeaveReadingPane"/> takes the reply away again
-    /// and gives the window back what it showed. Null where Outlook opens a reply in a window of its own instead, with what was
-    /// tried in <paramref name="tried"/>: every test guest does, whatever its screen, its add-ins and its settings (runbook 4.22).
+    /// Begins a reply to a tagged mail in the reading pane, as a person does who clicks Reply there: a main window on
+    /// the screen shows the mail's folder with its reading pane, the mail is selected, and Outlook's own Reply is run
+    /// (<see cref="BeginInReadingPane"/>). Nothing is saved or sent; <see cref="LeaveReadingPane"/> takes the reply
+    /// away again and gives the window back what it showed. Null where Outlook opens the reply in a window of its own,
+    /// with what was tried in <paramref name="tried"/>: every test machine does that, whatever its screen, add-ins and
+    /// settings (runbook 4.22).
     /// </summary>
     internal static ReadingPaneReply? ReplyInReadingPane(string storeDisplayName, string entryIdHex, string uniqueMarker, out string tried)
     {
@@ -5159,9 +4908,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Runs Reply for the selected mail and says by which of a person's ways the reply came up in the reading pane: the ribbon's
-    /// button, or Ctrl+R in the window that has the keyboard. Empty when neither brings one, with what each left behind in
-    /// <paramref name="said"/>.
+    /// Runs Reply for the selected mail and says which of a person's ways brought the reply up in the reading pane: the
+    /// ribbon's button, or Ctrl+R in the window that has the keyboard. Empty when neither did, with what each left
+    /// behind in <paramref name="said"/>.
     /// </summary>
     private static string BeginInReadingPane(object app, object explorer, IntPtr window, out string said)
     {
@@ -5252,8 +5001,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> on the reply that stands in a main window's reading pane - its mail and its Word document -
-    /// after the same checks as <see cref="WorkInOpenDraft"/>. False when none stands there.
+    /// Runs <paramref name="work"/> on the reply in a main window's reading pane, its mail and its Word document, after
+    /// the same checks as <see cref="WorkInOpenDraft"/>. False when there is none.
     /// </summary>
     internal static bool WorkInReadingPane(string storeDisplayName, string uniqueMarker, Action<object, object> work)
     {
@@ -5310,8 +5059,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> on every compose window whose mail carries the test tag and this run's marker - the
-    /// inspector, its mail and its window - for a draft that is not known by its EntryID, because nobody saved it or because it
+    /// Runs <paramref name="work"/> on every compose window whose mail carries the tag and this run's marker: its
+    /// inspector, its mail and its window. For a draft without a known EntryID, because nobody saved it or because it
     /// came out of the reading pane. Returns how many there were.
     /// </summary>
     internal static int WorkInTaggedWindows(string storeDisplayName, string uniqueMarker, Action<object, object, IntPtr> work)
@@ -5361,8 +5110,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Ends what <see cref="ReplyInReadingPane"/> began: a reply that still stands in the reading pane is taken out of it, every
-    /// compose window with a mail of this run is closed without saving, and the main window shows again what it showed.
+    /// Ends what <see cref="ReplyInReadingPane"/> began: takes a reply out of the reading pane, closes every compose
+    /// window with a mail of this run without saving, and lets the main window show what it showed before.
     /// </summary>
     internal static void LeaveReadingPane(string storeDisplayName, string uniqueMarker, ReadingPaneReply begun)
     {
@@ -5448,7 +5197,7 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>Refuses a mail that lies in another store. One that was never saved lies nowhere yet, and may say so.</summary>
+    /// <summary>Refuses a mail that is in another store. One that was never saved is nowhere yet, and passes.</summary>
     private static void RequireInStore(object mail, string storeDisplayName)
     {
         object? folder = null;
@@ -5510,9 +5259,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> on the open compose window that shows the draft with entry id
-    /// <paramref name="entryIdHex"/> in <paramref name="storeDisplayName"/>, after checking the draft's subject
-    /// carries both the test tag and this run's marker (S3); default when no open window shows it.
+    /// Runs <paramref name="work"/> on the open compose window that shows the draft with <paramref name="entryIdHex"/>
+    /// in <paramref name="storeDisplayName"/>, after the check that its subject carries both the tag and this run's
+    /// marker. Default when no open window shows it.
     /// </summary>
     private static T? WithOpenDraft<T>(string storeDisplayName, string entryIdHex, string uniqueMarker, Func<object, object, T> work)
     {
@@ -5651,15 +5400,15 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The one way into a store: Outlook, its session and the store of that name, on a thread of their own for as long as
-    /// <paramref name="work"/> takes, and let go of after it. Which mail <paramref name="work"/> may touch is its helper's to
-    /// check: the marker and the tag each helper judges by stand in the helper.
+    /// The one way into a store: Outlook, its session and the store of that name, on a thread of its own for as long as
+    /// <paramref name="work"/> takes, and released after it. It does not check which mail <paramref name="work"/> may
+    /// touch; each helper checks tag and marker itself.
     /// </summary>
-    /// <param name="purpose">What the store is opened for, as the refusal of a store that is not there names it.</param>
+    /// <param name="purpose">What the store is opened for, as the message names it when the store is not there.</param>
     private static T WithStore<T>(string storeDisplayName, string purpose, Func<dynamic, dynamic, T> work, TimeSpan? budget = null) =>
         RunSta(() => WithOpenStore(storeDisplayName, purpose, (_, ns, store) => work((object)ns, (object)store)), budget);
 
-    /// <summary><see cref="WithStore"/> on the thread it is called on, with Outlook itself handed over as well.</summary>
+    /// <summary><see cref="WithStore"/> on the calling thread, which also hands over Outlook itself.</summary>
     private static T WithOpenStore<T>(string storeDisplayName, string purpose, Func<dynamic, dynamic, dynamic, T> work)
     {
         dynamic app = CreateOutlookApplication();
@@ -5684,17 +5433,17 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> on an STA thread of its own and waits for it. A caller that is an STA thread itself waits for
-    /// an event: under .NET 11 such a thread serves no calls to its own COM objects while it is in <see cref="Thread.Join(TimeSpan)"/>,
-    /// and under .NET 10 it did (measured 2026-12-29). When a garbage collection fell in the wait, the objects the caller had left
-    /// could not be let go of, no other thread could end, and the caller waited out its whole budget for work that was done.
+    /// Runs <paramref name="work"/> on an STA thread of its own and waits for it. A caller that is an STA thread itself
+    /// waits for an event and not with <see cref="Thread.Join(TimeSpan)"/>: in a Join under .NET 11 it serves no calls
+    /// to its own COM objects. A garbage collection during the wait then cannot release those objects, no other thread
+    /// can end, and the caller waits out its whole time for work that is done.
     /// </summary>
     internal static T RunSta<T>(Func<T> work, TimeSpan? budget = null)
     {
         TimeSpan join = budget ?? DefaultStaBudget;
         T result = default!;
         Exception? failure = null;
-        ManualResetEvent done = new(false); // not disposed: work that comes after its budget still sets it
+        ManualResetEvent done = new(false); // not disposed: work that ends after its time still sets it
         var thread = new Thread(() =>
         {
             try
@@ -5732,7 +5481,8 @@ public static partial class LiveOutlookTestMailer
     internal static void Release(object? comObject) => ComObjects.Release(comObject);
 }
 
-/// <summary>What Outlook's own signature engine reported (<see cref="LiveOutlookTestMailer.ReadSignatureEngine"/>).</summary>
+/// <summary>What Outlook's own signature engine gave
+/// (<see cref="LiveOutlookTestMailer.ReadSignatureEngine"/>).</summary>
 public sealed record OutlookSignatureEngineView(
     string? NewMessageSignature,
     string? ReplyMessageSignature,
@@ -5753,10 +5503,10 @@ public enum OutlookComposeKind
 }
 
 /// <summary>
-/// What Outlook itself put in a compose window it was given to fill (<see cref="LiveOutlookTestMailer.ReadOutlookOwnSignature"/>):
-/// its signature region and text, the account the item sends from, the Signature button's state - null where it could
-/// not be read, with <see cref="SignatureMenuError"/> saying why - and Word's signature engine; and whom the item is sent
-/// for (<c>SentOnBehalfOfName</c>).
+/// What Outlook itself put in a compose window (<see cref="LiveOutlookTestMailer.ReadOutlookOwnSignature"/>): the
+/// signature region and the text, the account that sends and for whom (<c>SentOnBehalfOfName</c>), the state of the
+/// Signature button, null with <see cref="SignatureMenuError"/> where it could not be read, and Word's view of the
+/// signatures.
 /// </summary>
 public sealed record OutlookOwnSignatureReading(
     OutlookComposeKind Kind,
@@ -5772,7 +5522,7 @@ public sealed record OutlookOwnSignatureReading(
     int EditorAttempts = 0,
     string? OnBehalfOf = null)
 {
-    /// <summary>A reading that could not be taken, and why.</summary>
+    /// <summary>A reading that failed, and why.</summary>
     public static OutlookOwnSignatureReading Failed(OutlookComposeKind kind, string? sendingAccount, string error)
     {
         return new OutlookOwnSignatureReading(
@@ -5782,22 +5532,20 @@ public sealed record OutlookOwnSignatureReading(
 }
 
 /// <summary>
-/// What <see cref="LiveOutlookTestMailer.FileTaggedItemInNewTestFolder"/> did: whether Outlook made
-/// the folder, the name it gave it, and the item's new EntryID - or Outlook's refusal, with the item
-/// left where it was.
+/// What <see cref="LiveOutlookTestMailer.FileTaggedItemInNewTestFolder"/> did: whether Outlook made the folder, its
+/// name and the item's new EntryID; or Outlook's refusal, with the item left where it was.
 /// </summary>
 public sealed record TestFolderFiling(
     bool FolderCreated, string? FolderName, string? FolderEntryId, string? NewItemEntryId, string? Error);
 
 /// <summary>
-/// One attachment for <see cref="LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments"/>: a FILE
-/// (<paramref name="Path"/>, whose name on disk becomes the attachment's file name), optionally shown under
-/// <paramref name="DisplayName"/>; or an embedded ITEM (<paramref name="EmbeddedEntryId"/>, this run's own
-/// tagged item in the same store), which Outlook names after its subject.
+/// One attachment for <see cref="LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments"/>: a file
+/// (<paramref name="Path"/>, whose name becomes the attachment's), with a <paramref name="DisplayName"/> if wanted; or
+/// a mail of this run in the same store (<paramref name="EmbeddedEntryId"/>), which Outlook names after its subject.
 /// </summary>
 public sealed record NamedAttachment(string? Path, string? DisplayName = null, string? EmbeddedEntryId = null)
 {
-    /// <summary>What was asked for, for the test's record.</summary>
+    /// <summary>What was asked for, for the test's output.</summary>
     public string Describe()
     {
         if (EmbeddedEntryId != null)
@@ -5810,16 +5558,16 @@ public sealed record NamedAttachment(string? Path, string? DisplayName = null, s
     }
 }
 
-/// <summary>What one named attachment holds after the draft's save, read back from Outlook.</summary>
+/// <summary>What one named attachment holds after the save.</summary>
 public sealed record NamedAttachmentReading(string Requested, string? StoredFileName, string? StoredDisplayName, string? Error);
 
 /// <summary>The draft <see cref="LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments"/> saved, and what each attachment holds.</summary>
 public sealed record NamedAttachmentDraft(string EntryId, IReadOnlyList<NamedAttachmentReading> Attachments);
 
 /// <summary>
-/// What <see cref="LiveOutlookTestMailer.ReadStoreIdentity"/> read off a store (Q114): its
-/// <c>StoreID</c>, file, Exchange type, root folder id and the binary identity properties as hex -
-/// null where the store does not keep one, with Outlook's hresult in <see cref="PropertyErrors"/>.
+/// What <see cref="LiveOutlookTestMailer.ReadStoreIdentity"/> read of a store: its <c>StoreID</c>, file, Exchange type,
+/// root folder's ID and the binary properties as hex. A property that the store does not keep is null, with Outlook's
+/// error in <see cref="PropertyErrors"/>.
 /// </summary>
 public sealed record StoreIdentity(
     string StoreId,
@@ -5831,9 +5579,9 @@ public sealed record StoreIdentity(
     IReadOnlyDictionary<string, string> PropertyErrors);
 
 /// <summary>
-/// What <see cref="LiveOutlookTestMailer.ReadFolderIdentity"/> read off a folder (Q114): its ids, its
-/// name and path as Outlook has them now, the binary identity properties as hex (null when absent),
-/// and whether <c>GetFolderFromID</c> opened it without a store id and from lower-case hex.
+/// What <see cref="LiveOutlookTestMailer.ReadFolderIdentity"/> read of a folder: its IDs, its name and path, the binary
+/// properties as hex (null when it has none), and whether <c>GetFolderFromID</c> also opened it without the store's ID
+/// and from the ID in lower case.
 /// </summary>
 public sealed record FolderIdentity(
     string EntryId,
@@ -5847,14 +5595,13 @@ public sealed record FolderIdentity(
     string? WithoutStoreIdError,
     bool? OpensFromLowercaseHex);
 
-/// <summary>One folder of <see cref="LiveOutlookTestMailer.ListFolderIdentities"/>: read only, never created.</summary>
+/// <summary>One folder of <see cref="LiveOutlookTestMailer.ListFolderIdentities"/>.</summary>
 public sealed record FolderListing(
     string EntryId, string Name, string FolderPath, int Depth, int ItemCount, string? FirstItemEntryId);
 
 /// <summary>
-/// What a test-folder rename, move or soft delete did to the folder's id (Q114): the id it was
-/// changed by, the id the same COM object reported afterwards, the id found or re-opened afterwards,
-/// and the name - or the refusal.
+/// What a change of a test folder did to its ID: the ID it was changed by, the one that the same object gave
+/// afterwards, the one found afterwards, and the name; or the refusal.
 /// </summary>
 public sealed record TestFolderChange(
     string EntryIdBefore, string? EntryIdOnSameObject, string? EntryIdAfter, string? Name, string? Error);
@@ -5865,7 +5612,8 @@ public sealed record TestFolderChange(
 /// <param name="BodyFormat">Outlook's <c>BodyFormat</c>: 1 plain text, 2 HTML, 3 rich text.</param>
 public sealed record MailFormFacts(string MessageClass, FormPropertyReading Form, int BodyFormat);
 
-/// <summary>What a tagged draft's open compose window holds: see <see cref="LiveOutlookTestMailer.ReadOpenDraft"/>.</summary>
+/// <summary>What a tagged draft's open compose window holds
+/// (<see cref="LiveOutlookTestMailer.ReadOpenDraft"/>).</summary>
 public sealed record OpenDraftReading(
     IntPtr Window,
     string DraftText,

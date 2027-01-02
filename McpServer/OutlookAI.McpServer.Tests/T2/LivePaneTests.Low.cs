@@ -8,8 +8,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The pane in a window too low for all of it, as Office LTSC 2021 opens a mail on a small screen: what is below its edge is
-/// reached with the wheel, wherever the pointer stands, and with the Tab key.
+/// The pane in a window that is too low for all of it, as Office LTSC 2021 opens a mail on a small screen. What is
+/// below the pane's edge is reached with the wheel, wherever the pointer is, and with the Tab key.
 /// </summary>
 public sealed partial class LivePaneTests
 {
@@ -39,7 +39,8 @@ public sealed partial class LivePaneTests
             string opened = PlaceIn(last, window);
             for (int i = 0; i < 5 && PaneControls.IsInItsPane(last); i++)
             {
-                // Lower by what puts the last button just below the edge. Outlook gives the pane its new height a moment later.
+                // Just so much lower that the last button is below the edge. Outlook gives the pane its new height a
+                // moment later.
                 NativeWindows.RECT at = PaneControls.RectOf(window);
                 int less = PaneControls.RectOf(PaneControls.PaneOf(last)).Bottom - PaneControls.RectOf(last).Top + 5;
                 Assert.True(NativeWindows.SetWindowPos(
@@ -83,7 +84,7 @@ public sealed partial class LivePaneTests
             Turn("the box with one line", box);
             PaneControls.SetText(box, string.Empty);
 
-            // The Tab key, from the box on: what gets the keyboard comes into view.
+            // The Tab key, from the box on: what gets the keyboard has to come into view.
             PaneControls.ScrollToTheTop(last);
             Thread.Sleep(300);
             PaneControls.PressTheMouse(box);

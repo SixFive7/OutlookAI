@@ -13,21 +13,23 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What the repair <c>keep_all_mail</c> leads to (question 260), on the Exchange test machine and its test account alone: after an
-/// account is set to keep all its mail and Outlook was restarted, does the older mail come, how long does that take, and what do
-/// Outlook's folder counts show meanwhile.
+/// What the repair <c>keep_all_mail</c> leads to, on the Exchange test machine and in its test account alone: once an
+/// account is set to keep all its mail and Outlook was restarted, does the older mail come, how long does that take,
+/// and what do Outlook's folder counts show meanwhile.
 /// <para>
-/// The test account keeps no mail, because every run removes what it made. So the test sends itself a few mails and dates them back;
-/// has Outlook throw them away by the shortest period, which Microsoft says is done on the PC alone; and then writes what the repair
-/// writes, by the product's own writer. The repair itself is only held back once here, and through the server this machine
-/// does not let it through at all (<see cref="T3.StdioHubOnlyGate"/>). How many of the mails are on the server is asked of the server (<see cref="MapiMailbox"/>). The
-/// test account's second entry in the profile does not say it, though Outlook calls it online: under the shortest period it listed none of twelve mails that
-/// were all still on the server (measured on 2026-12-29).
+/// The test account keeps no mail, because every run removes what it made. So the test sends itself a few mails and
+/// dates them back, and has Outlook drop them by the shortest period, which Microsoft says is done on the PC alone.
+/// Then it writes what the repair writes, with the product's own writer. The repair itself is only held back once here;
+/// through the server this machine does not let it through at all (<see cref="T3.StdioHubOnlyGate"/>). How many of the
+/// mails are on the server is asked of the server (<see cref="MapiMailbox"/>). The test account's second entry in the
+/// profile cannot say it, though Outlook calls it online: under the shortest period it listed none of twelve mails that
+/// were all still on the server.
 /// </para>
 /// <para>
-/// At its end the account keeps what it kept before, and after each step every other account's settings are what they were. Mails that
-/// are on the server alone by then go in the sweep that ends every run on this machine, which deletes there too (<see cref="ServerCopySweep"/>).
-/// A run that is cut off leaves them to the next one's, and can leave the shortest period: a run given -Checkpoint brings the profile back.
+/// At the end the account keeps what it kept before, and after each step the settings of every other account are
+/// checked to be what they were. Mails that are then on the server alone go in the sweep that ends every run on this
+/// machine, which deletes there too (<see cref="ServerCopySweep"/>). A run that is cut off leaves them to the sweep of
+/// the next one, and can leave the shortest period: a run with -Checkpoint brings the profile back.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.SearchRepairs)]
@@ -38,7 +40,7 @@ public sealed class LiveOlderMailTests
 
     private const string NothingShown = ", so this says nothing about the older mail";
 
-    /// <summary>The line the test writes when the gate of its collection holds it back.</summary>
+    /// <summary>The line the test writes when the run did not select it alone.</summary>
     internal const string NotRunLine =
         "NOT RUN: how older mail comes after a change is measured only in a run that selects this test alone - it changes the period of the test account and restarts Outlook - with "
         + "Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange -RunTimeoutMinutes 240 -FilterSuffix '&FullyQualifiedName~LiveOlderMailTests'.";
@@ -98,7 +100,7 @@ public sealed class LiveOlderMailTests
             Assert.True(
                 Until(TimeSpan.FromMinutes(10), () => server.Older() == Mails), "the server does not have the " + Mails + " older mails yet, but " + server.Older() + NothingShown);
 
-            // The shortest period: Outlook drops them here, and the search says that this mailbox is not whole.
+            // The shortest period: Outlook drops them on the PC, and a search says that this mailbox is not whole.
             Set(Shortest);
             Restart();
             Assert.True(Until(TimeSpan.FromMinutes(15), () => InboxOf(Hub) == 0), InboxOf(Hub) + " of the older mails are still on the PC under the shortest period" + NothingShown);
@@ -112,7 +114,7 @@ public sealed class LiveOlderMailTests
                 Say("fix_search, held back: " + RepairAsks.HeldBack(service, new SearchFixRequest { Fix = SearchFixNames.KeepAllMail, StoreId = LiveIds.StoreId(service, Hub) }));
             });
 
-            // What the repair writes, by what it writes it with, under the Outlook that runs. Outlook reads it at its next start.
+            // What the repair writes, while Outlook runs. Outlook reads it when it starts next.
             Set(OfflinePeriods.All);
             Using(service => Assert.Equal("outlookNotRestarted", Ask(service, a => a.Reason == "outlookNotRestarted").Reason));
             bool cameEarly = Until(TimeSpan.FromMinutes(2), () => InboxOf(Hub) > 0);
@@ -121,13 +123,14 @@ public sealed class LiveOlderMailTests
             Restart();
             Stopwatch since = Stopwatch.StartNew();
 
-            // Beside the count, because a search waits inside for what comes by itself.
+            // Beside the count, because a search itself waits for mail that is still coming.
             Task meanwhile = Task.Run(() => Using(NoSilentAnswerWhileMailIsMissing));
             int last = -1;
             bool came = false;
 
-            // By itself first: on 2026-12-29 it was all here after 155 s in one run, and none of it after 45 and after 15 minutes in the next two. Then what a
-            // refused search tells the user to do, showing the folder: that brought all of it in 11 s that day.
+            // First without doing anything: measured, all of it was here after 155 s in one run, and none of it after
+            // 45 and after 15 minutes in two others. Then what a refused search tells the user to do, which is to show
+            // the folder: that brought all of it in 11 s.
             foreach ((string way, Action take) in new (string, Action)[]
             {
                 ("by itself", () => { }),
@@ -161,13 +164,14 @@ public sealed class LiveOlderMailTests
                 return;
             }
 
-            // The server says how much it holds, so the answer has nothing more to say once all of it is here.
+            // The server says how much it holds, so the answer has nothing more to add once all of it is here.
             Using(service =>
             {
                 AskedSearch asked = Ask(service, a => a.Answer != null && !SaysMailIsMissing(a));
                 Assert.True(asked.Answer != null && !SaysMailIsMissing(asked), "a search still says that mail is missing once the older mail is here: " + asked.Describe());
 
-                // Beside them the marker finds each mail's copy among the sent mails, and the attachments, which are hits of their own.
+                // Beside them the marker finds each mail's copy among the sent mails, and the attachments, which are
+                // hits of their own.
                 Say("the hits: " + ByPlace(asked.Answer!));
                 Assert.Equal(Mails, asked.Answer!.Hits.Count(h => !h.IsAttachmentHit && h.ReceivedUtc < DateTime.UtcNow.AddDays(-5)));
             });
@@ -183,8 +187,9 @@ public sealed class LiveOlderMailTests
     }
 
     /// <summary>
-    /// While older mail is on the server alone, a search says so: it is held back once with the number of mails, and the same one again
-    /// answers beside that number. Asked until the mail is here; an answer without a word counts only when mail was missing after it too.
+    /// While older mail is on the server alone, a search says so: it is held back once with the number of mails, and
+    /// the same search again answers beside that number. Asked until the mail is here. An answer that says nothing of
+    /// it fails only when mail is still missing after it.
     /// </summary>
     private void NoSilentAnswerWhileMailIsMissing(MailService service)
     {
@@ -202,7 +207,8 @@ public sealed class LiveOlderMailTests
         Say(seen == 0 ? "NOT SHOWN: a search while older mail was still on the server alone. It was here before the first one." : seen + " search(es) while older mail was on the server alone");
     }
 
-    /// <summary>How many hits there are in each folder, by what they are and what found them, and which mails gave more than one; a mail here has one attachment at most.</summary>
+    /// <summary>How many hits each folder has, by what they are and what found them, and which mails gave more than
+    /// one; a mail here has one attachment at most.</summary>
     private static string ByPlace(SearchOutcome answer) => string.Join(", ", answer.Hits
         .GroupBy(h => (h.IsAttachmentHit ? "attachment" : h.ItemClass ?? "mail") + " in " + h.Folder + " from " + h.Source + (h.ReceivedUtc < DateTime.UtcNow.AddDays(-5) ? ", older" : string.Empty))
         .Select(g => g.Count() + " " + g.Key + string.Concat(g.GroupBy(h => h.Subject?[(h.Subject.LastIndexOf(' ') + 1)..]).Where(m => m.Count() > 1)
@@ -212,7 +218,7 @@ public sealed class LiveOlderMailTests
     private bool SaysMailIsMissing(AskedSearch asked) => asked.Refused != null || asked.Answer!.NotOnThisPc != null
         || asked.Answer.Advice?.Any(a => a.Contains(SearchRefusalTexts.OlderMailStillComing(Hub), StringComparison.Ordinal)) == true;
 
-    /// <summary>Writes the test account's period, as the repair does and by the same writer.</summary>
+    /// <summary>Writes the test account's period with the writer that the repair uses.</summary>
     private void Write(OfflinePeriod period)
     {
         LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Folder, Scenario);
@@ -231,15 +237,16 @@ public sealed class LiveOlderMailTests
     }
 
     /// <summary>
-    /// Mails of the run, dated back ten to three hundred days: older than the shortest period, which is three days, and within the
-    /// year this machine keeps. A third of them has 2 MB with it, so that the time says something about size too.
+    /// Mails of the run, dated back ten to three hundred days: older than the shortest period, which is three days, and
+    /// within the year that this machine keeps. A third of them has an attachment of 2 MB, so that the time says
+    /// something about size too.
     /// </summary>
     private void MakeOlderMails()
     {
         string attachment = Path.Combine(Path.GetTempPath(), _fixture.RunMarker + ".bin");
         try
         {
-            // Of chance, so that nothing on the way makes it smaller.
+            // Random bytes, so that nothing on the way makes it smaller.
             File.WriteAllBytes(attachment, RandomNumberGenerator.GetBytes(2 * 1024 * 1024));
             for (int n = 1; n <= Mails; n++)
             {
@@ -270,7 +277,7 @@ public sealed class LiveOlderMailTests
         Say(Mails + " mails of the run are dated back ten to three hundred days");
     }
 
-    /// <summary>How many days ago this entry says the mail was received, or null when it does not say it.</summary>
+    /// <summary>How many days ago this mail says it was received, or null when it does not say it.</summary>
     private static double? Age(string entry, string id) =>
         DateTime.TryParse(OutlookAsks.Property(entry, id, Received), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime received)
             ? (DateTime.UtcNow - received).TotalDays
@@ -285,10 +292,12 @@ public sealed class LiveOlderMailTests
         InboxOf(Hub) + " of the older mails here and " + server.Older() + " on the server; the folders' own counts add up to " + OutlookAsks.FolderCounts(Hub).Values.Sum()
             + " here and " + server.EverythingThere() + " items are on the server";
 
-    /// <summary>What the server holds of the test account, asked anew at each call: no copy on the PC, whichever entry of the profile shows it, answers this.</summary>
+    /// <summary>What the server holds of the test account, asked anew at each call: no copy on the PC answers this,
+    /// whichever entry of the profile shows it.</summary>
     private sealed record ServerMails((string Profile, byte[] StoreId) Mailbox, string Marker)
     {
-        /// <summary>The mails of the run that the test dated back: a copy among the sent mails is of today.</summary>
+        /// <summary>The mails of the run that the test dated back. Their copies among the sent mails are of
+        /// today.</summary>
         public int Older() => Items().Count(i => LiveOutlookTestMailer.CarriesSubjectTag(i.Subject) && i.Subject!.Contains(Marker, StringComparison.Ordinal)
             && i.Received < DateTime.UtcNow.AddDays(-5));
 
@@ -298,7 +307,8 @@ public sealed class LiveOlderMailTests
             MapiMailbox.Use(Mailbox.Profile, Mailbox.StoreId, onServer: true, forWriting: false, m => m.Read()).SelectMany(f => f.Items);
     }
 
-    /// <summary>With a mail service of its own, gone before Outlook is ended: one that lives on holds Outlook.</summary>
+    /// <summary>With a mail service of its own that is gone before Outlook is ended: one that lives on keeps Outlook
+    /// running.</summary>
     private static void Using(Action<MailService> work)
     {
         using MailService service = LiveMailServices.CreateDefault();

@@ -7,35 +7,38 @@ using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>One store entry of the profile and the mailbox it is - content-free.</summary>
+/// <summary>One store entry of the profile and the mailbox it is, without anything of its content.</summary>
 /// <param name="DisplayName">The profile's name for the entry (<c>Store.DisplayName</c>).</param>
 /// <param name="ExchangeStoreType">What kind of store it is, one of <see cref="StoreTypes"/>.</param>
 /// <param name="IsCachedExchange"><c>Store.IsCachedExchange</c>.</param>
-/// <param name="RecordKeyHex">The store's <c>PR_STORE_RECORD_KEY</c> in hex - the MAILBOX, however many entries the profile holds for it.</param>
+/// <param name="RecordKeyHex">The store's <c>PR_STORE_RECORD_KEY</c> in hex. It names the mailbox, however many entries
+/// the profile holds for it.</param>
 public sealed record MailboxStoreEntry(string DisplayName, int? ExchangeStoreType, bool? IsCachedExchange, string? RecordKeyHex);
 
 /// <summary>One account of the profile and the store entry its mail is delivered to.</summary>
-/// <param name="DisplayName"><c>Account.DisplayName</c> - an Exchange account's is its address.</param>
+/// <param name="DisplayName"><c>Account.DisplayName</c>; for an Exchange account that is its address.</param>
 /// <param name="DeliveryStoreDisplayName">Its <c>DeliveryStore.DisplayName</c>.</param>
 /// <param name="DeliveryStoreRecordKeyHex">Its delivery store's <c>PR_STORE_RECORD_KEY</c> in hex.</param>
 public sealed record MailboxAccountEntry(string DisplayName, string? DeliveryStoreDisplayName, string? DeliveryStoreRecordKeyHex);
 
-/// <summary>What one read of the profile found: every store entry and every account.</summary>
 public sealed record MailboxIdentityReading(IReadOnlyList<MailboxStoreEntry> Stores, IReadOnlyList<MailboxAccountEntry> Accounts);
 
-/// <summary>The verdict on a <see cref="MailboxIdentityReading"/>: the hub's mailbox, its aliases, or a refusal.</summary>
+/// <summary>What a <see cref="MailboxIdentityReading"/> comes to: the test mailbox and its other entries, or why the
+/// tests may not run.</summary>
 public sealed class MailboxIdentityReport
 {
-    /// <summary>Why the tier may not run, or null when the identities line up.</summary>
+    /// <summary>Why the live tests may not run, or null.</summary>
     public string? Refusal { get; init; }
 
-    /// <summary>A short, content-free name for the hub's mailbox: the first 8 hex digits of the SHA-256 of its record key.</summary>
+    /// <summary>A short name for the test mailbox that gives nothing away: the first 8 hex digits of the SHA-256 of its
+    /// record key.</summary>
     public string HubKeyShort { get; init; } = "-";
 
-    /// <summary>The hub entry's Exchange store type and cached state, for the report line.</summary>
+    /// <summary>The test mailbox's Exchange store type and whether it is cached, for the line in the log.</summary>
     public string HubEntry { get; init; } = "-";
 
-    /// <summary>Every OTHER entry of the profile that is the hub's mailbox - an automapped copy, say. Never censused, never written through.</summary>
+    /// <summary>Every other entry of the profile that is the same mailbox, such as one that Exchange added by itself.
+    /// It is never counted as a mailbox of its own and never written through.</summary>
     public IReadOnlyList<MailboxStoreEntry> HubAliases { get; init; } = Array.Empty<MailboxStoreEntry>();
 
     /// <summary>How many distinct mailboxes the watched stores are.</summary>
@@ -61,32 +64,32 @@ public sealed class MailboxIdentityReport
 }
 
 /// <summary>
-/// The Exchange VM's test mailbox by IDENTITY, not by name (2026-11-17). The profile there holds the test
-/// account's mailbox twice: its own cached store, named by its address (ExchangeStoreType 4), and an online
-/// entry Exchange automapped through the real mailbox's Full Access, named by the test account's display name
-/// (ExchangeStoreType 1). Both carry the same <c>PR_STORE_RECORD_KEY</c>, and the bystander's differs - measured
-/// on the VM that day. The coordinator's direction, the maintainer's question still open: the two entries are
-/// ONE test mailbox; writes are allowlisted by the test account's identity, never by a store's name; nothing is
-/// ever written through the online entry; and the tripwire never counts one mailbox as two stores.
+/// Makes sure on the Exchange VM that the name the tests write by is the test account's own mailbox and no other.
 /// <para>
-/// So before the baseline census, on the Exchange VM only, <see cref="Require"/> reads every entry's record key
-/// and every account's delivery store, and REFUSES the tier unless: the account named as the hub delivers to
-/// exactly the store entry the settings name as the hub, and that entry is the account's own (not a delegate
-/// entry); no store the tripwire watches or the settings declare a bystander is an alias of the hub's mailbox;
-/// and no two watched stores are one mailbox. The write allowlist keeps writing by the hub's NAME - the name is
-/// what every write call passes - and this check proves, before the first write, that the name is the test
-/// account's own store and nothing else.
+/// The profile there holds that mailbox twice: its own cached store, named by its address (ExchangeStoreType 4), and an
+/// online entry named by the account's display name (ExchangeStoreType 1), which Exchange adds because the real mailbox
+/// beside it has full access. Both have the same <c>PR_STORE_RECORD_KEY</c>; the real mailbox has another. Nothing is
+/// written through the online entry, and the count of every store never counts one mailbox as two.
+/// </para>
+/// <para>
+/// Before the first count, <see cref="Require"/> reads every entry's record key and every account's delivery store. It
+/// refuses the live tests unless all of this holds: the account named as the test mailbox delivers to the one store
+/// entry of that name; that entry is its own and not a delegate's; no store that is counted or declared a bystander is
+/// another entry of the same mailbox; and no two counted stores are one mailbox. The write allowlist goes by name,
+/// because a name is what every write passes, and this check shows before the first write that the name is the right
+/// mailbox.
 /// </para>
 /// </summary>
 public static class LiveMailboxIdentity
 {
-    /// <summary>The phrase every refusal carries.</summary>
+    /// <summary>What every refusal starts with.</summary>
     public const string Refused = "MAILBOX IDENTITY REFUSED";
 
     private static readonly object Gate = new();
     private static MailboxIdentityReport? _current;
 
-    /// <summary>The report <see cref="Require"/> made in this process, or null before it ran (or off the Exchange VM).</summary>
+    /// <summary>What <see cref="Require"/> found in this process, or null before it ran and on any other
+    /// machine.</summary>
     public static MailboxIdentityReport? Current
     {
         get
@@ -98,15 +101,15 @@ public static class LiveMailboxIdentity
         }
     }
 
-    /// <summary>True on the machine profiles this check is for - the Exchange VM's.</summary>
+    /// <summary>True on the two machine profiles of the Exchange VM.</summary>
     public static bool AppliesTo(LiveMachineProfile profile)
     {
         return profile is LiveMachineProfile.ExchangeTestAccount or LiveMachineProfile.ExchangeGuest;
     }
 
     /// <summary>
-    /// Reads the profile's identities (read-only) and refuses the tier unless they line up - on the Exchange VM;
-    /// every other machine returns at once.
+    /// Reads which mailbox each entry is and refuses the live tests when that is not as it should be. Read-only, and on
+    /// the Exchange VM only: anywhere else it returns at once.
     /// </summary>
     public static MailboxIdentityReport? Require(LiveTestSettings settings, IReadOnlyList<string> watched, Action<string> report)
     {
@@ -134,7 +137,7 @@ public static class LiveMailboxIdentity
         return verdict;
     }
 
-    /// <summary>Pure: the verdict on one reading. See the class for the rules.</summary>
+    /// <summary>What one reading comes to. The class says by which rules.</summary>
     public static MailboxIdentityReport Judge(
         MailboxIdentityReading reading,
         string hub,
@@ -261,7 +264,8 @@ public static class LiveMailboxIdentity
         return string.IsNullOrWhiteSpace(hex) ? null : hex.Trim().ToUpperInvariant();
     }
 
-    /// <summary>The first 8 hex digits of the SHA-256 of a record key: enough to tell mailboxes apart in a log, and nothing more.</summary>
+    /// <summary>The first 8 hex digits of the SHA-256 of a record key: enough to tell mailboxes apart in a
+    /// log.</summary>
     public static string Short(string recordKeyHex)
     {
         byte[] hash = SHA256.HashData(Encoding.ASCII.GetBytes(recordKeyHex.Trim().ToUpperInvariant()));

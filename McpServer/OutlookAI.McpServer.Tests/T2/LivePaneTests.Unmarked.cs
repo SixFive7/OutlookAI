@@ -9,14 +9,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The pane on a draft in which Outlook marks no quoted mail or no signature (<see cref="UnmarkedDraft"/>): one that was begun
-/// in another mail program, and one in plain text that was saved.
+/// The pane on a draft in which Outlook marks no quoted mail or no signature (<see cref="UnmarkedDraft"/>): one that
+/// was begun in another mail program, and a plain-text one that was saved.
 /// </summary>
 public sealed partial class LivePaneTests
 {
     /// <summary>
-    /// What three programs put around the mail a reply quotes: the Outlook apps, Gmail and Thunderbird. Word shows nothing of
-    /// it, so a new text or a signature would go over or below that mail: the pane says so before Claude is asked anything.
+    /// The marks that the Outlook apps, Gmail and Thunderbird put around the mail that a reply quotes. Word shows
+    /// nothing of them, so a new text would go over that mail and a signature below it. The pane says so before Claude
+    /// is asked anything.
     /// </summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]
@@ -33,7 +34,8 @@ public sealed partial class LivePaneTests
         }
     });
 
-    /// <summary>A plain-text draft keeps no mark of its signature once it is saved: the pane put a second one below it.</summary>
+    /// <summary>A plain-text draft has no mark of its signature once it is saved. The pane must replace the signature
+    /// all the same, and not put a second one below it.</summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]
     [Trait("Requires", "MailAccount")]
@@ -68,9 +70,9 @@ public sealed partial class LivePaneTests
             Assert.Empty(standIn.Prompts());
             Assert.Equal(before, Whole(id));
 
-            // Once Outlook has saved what a person changed in its window, the HTML is Word's: of the three marks it keeps the
-            // Outlook apps' alone (measured on LTSC 2021 and 2024, runbook 4.22). A reply of the other two is known by its
-            // blockquote then, where it has one, and by its title.
+            // Once Outlook has saved what a person changed in its window, the HTML is Word's, and of the three marks
+            // only that of the Outlook apps is left (Office LTSC 2021 and 2024, runbook 4.22). A reply with one of the
+            // other two is then known by its blockquote, where it has one, and by its title.
             LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Draft, nameof(DriveAReplyBegunElsewhere));
             Assert.True(
                 LiveOutlookTestMailer.WorkOnOpenDraftItem(Hub, id, Marker, (item, document) =>
@@ -136,7 +138,7 @@ public sealed partial class LivePaneTests
             if (asked)
             {
                 _output.WriteLine("the pane asked before it replaced the signature, whose text a plain-text draft has in another layout");
-                Thread.Sleep(1000); // Windows' double-click time is 0.5 s unless a person changed it, 0.9 s at most
+                Thread.Sleep(1000); // no double click any more: that time is 0.5 s unless a person changed it, 0.9 s at most
                 ClickOnceEnabled(sign);
                 _ = WaitFor<string>("the second signature in the reply", () => Whole(id), text => text.Contains(second.BodyMarker, StringComparison.Ordinal));
             }
@@ -145,7 +147,7 @@ public sealed partial class LivePaneTests
             string after = Whole(id);
             _output.WriteLine("before: " + before);
             _output.WriteLine("after:  " + after);
-            after = after[after.IndexOf("\" text \"", StringComparison.Ordinal)..]; // the signature's own text stands before it
+            after = after[after.IndexOf("\" text \"", StringComparison.Ordinal)..]; // without the signature's own text, which is before it
             Assert.DoesNotContain(first.BodyMarker, after, StringComparison.Ordinal);
             Assert.Equal(1, Regex.Count(after, Regex.Escape(second.BodyMarker)));
             int[] places = new[] { "My answer.", second.BodyMarker, quoted }.Select(part => after.IndexOf(part, StringComparison.Ordinal)).ToArray();

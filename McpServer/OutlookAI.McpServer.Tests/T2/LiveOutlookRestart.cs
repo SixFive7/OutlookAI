@@ -13,84 +13,73 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The one way a live test ends Outlook and starts it again (stream K2, 2026-11-18). It is the fold of two copies:
-/// the stop the Q149 measurement kept in <see cref="LiveComposeProbe"/> - with its <c>Application.Quit()</c> from a
-/// client that holds nothing else, which was private there - and the quit protocol
-/// <see cref="LiveDisconnectRecoveryTests"/> carries: the S7 counts first, a person's windows left alone, the pin
-/// released only on a session that is still alive, every wait bounded, nothing killed. Every test that bounces
-/// Outlook keeps AGENTS.md's mailbox-safety rule 7 through it.
+/// The one way for a live test to end Outlook and start it again.
 /// <para>
-/// <b>Rule 7, as kept here.</b> OUTLOOK.EXE is never killed, and a stop that does not end it fails instead of
-/// escalating. Before anything that can end it come the two S7 counts, whatever is on screen (Q101 3(a)): an open
-/// Inspector - an unsent compose would be thrown away - is a user-protection stop
-/// (<see cref="LivePopulationCoverage.StandAsideForAUser"/>), and an Outbox that is not provably empty fails on every
-/// profile (<see cref="OutboxRefusal"/>, Q76). Then each rung is tried only when the one before did not end Outlook,
-/// and every rung is one a user's own Outlook accepts:
+/// Outlook is never killed: a stop that does not end it fails. Before anything that can end it, two counts are made,
+/// whatever is on the screen. An open mail window stops it, because an unsent mail in it would be lost
+/// (<see cref="LivePopulationCoverage.StandAsideForAUser"/>), and so does an Outbox that is not known to be empty
+/// (<see cref="OutboxRefusal"/>). Then each of these steps is tried only when the one before did not end Outlook:
 /// </para>
 /// <list type="number">
-/// <item>WM_CLOSE to its visible windows - a user's close, and only once nobody has touched the keyboard or mouse
-/// for <see cref="IdleSecondsBeforeClosing"/> seconds;</item>
-/// <item>closing its Explorers once none is visible: a hidden Explorer is a pin, and a pin keeps an Outlook up
-/// after its last window closed (D49);</item>
-/// <item>for a window-less Outlook that a client still holds - a <c>MailService</c> of the suite, which has no
-/// way to let go - ONE Explorer on the hub, shown through the product's goto surface and closed like the first
-/// rung: closing the last window ends Outlook while clients hold it, where <c>Application.Quit()</c> parks it
-/// until they let go (both measured, <see cref="LiveDisconnectRecoveryTests"/>);</item>
-/// <item><c>Application.Quit()</c> from a client that holds nothing but the Application object, released at
+/// <item>Close its visible windows with WM_CLOSE, as a user does, and only when nobody has touched the keyboard or the
+/// mouse for <see cref="IdleSecondsBeforeClosing"/> seconds.</item>
+/// <item>Close its Explorers once none is visible. A hidden Explorer keeps Outlook running after its last window is
+/// closed.</item>
+/// <item>For an Outlook without a window that a client still holds, such as a <c>MailService</c> of a test: show one
+/// Explorer on the test mailbox and close it like the first. Closing the last window ends Outlook while clients hold
+/// it, and <c>Application.Quit()</c> waits until they let go (both seen with Office LTSC 2024).</item>
+/// <item><c>Application.Quit()</c> from a client that holds nothing but the Application object and lets go of it at
 /// once.</item>
 /// </list>
 /// <para>
-/// A start opens Outlook the way the guest runner does (<c>Testbed/guest/Start-OutlookUnelevated.ps1</c>):
-/// OUTLOOK.EXE on the default profile, with its window, unelevated as the test itself runs - and is done once the
-/// window is up and the object model answers.
+/// A start opens Outlook as <c>Testbed/guest/Start-OutlookUnelevated.ps1</c> does: on the default profile, with its
+/// window and without administrator rights. It is done when the window shows and Outlook answers.
 /// </para>
 /// </summary>
 public static class LiveOutlookRestart
 {
-    /// <summary>How long the last rung of a stop may take before the stop fails rather than escalating.</summary>
+    /// <summary>How long the last step of a stop may take before the stop fails.</summary>
     internal static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(120);
 
-    /// <summary>How long one rung's close may take to end Outlook before the next rung is tried.</summary>
+    /// <summary>How long one step may take to end Outlook before the next one is tried.</summary>
     internal static readonly TimeSpan RungBudget = TimeSpan.FromSeconds(30);
 
-    /// <summary>The pause after OUTLOOK.EXE has gone before the next start, so no start lands on an exiting instance.</summary>
+    /// <summary>The pause after Outlook has gone, so that no start meets one that is still ending.</summary>
     internal const int SettleAfterExitMs = 5000;
 
-    /// <summary>How long one COM step of a stop may block before it fails naming the step.</summary>
+    /// <summary>How long one COM step of a stop may take before it fails and names the step.</summary>
     internal static readonly TimeSpan StepBudget = TimeSpan.FromMinutes(3);
 
-    /// <summary>How long a start waits for Outlook's window unless the caller gives its own budget.</summary>
+    /// <summary>How long a start waits for Outlook's window unless the caller gives a time of its own.</summary>
     internal static readonly TimeSpan DefaultWindowBudget = TimeSpan.FromMinutes(3);
 
-    /// <summary>RPC_S_SERVER_UNAVAILABLE as an HRESULT: the COM server is gone or going.</summary>
+    /// <summary>RPC_S_SERVER_UNAVAILABLE as an HRESULT: Outlook is gone or going.</summary>
     private const int RpcServerUnavailable = unchecked((int)0x800706BA);
 
-    /// <summary>RPC_E_DISCONNECTED: the object invoked has disconnected from its clients.</summary>
+    /// <summary>RPC_E_DISCONNECTED: the object has lost its Outlook.</summary>
     private const int RpcDisconnected = unchecked((int)0x80010108);
 
     /// <summary>
-    /// Seconds without keyboard or mouse input before a window may be closed or shown: less means somebody may be at
-    /// the machine, and their Outlook is not this class's to close.
+    /// Seconds without keyboard or mouse input before a window may be closed or shown. With less, somebody may be at
+    /// the machine, and it is their Outlook.
     /// </summary>
     internal const double IdleSecondsBeforeClosing = 180;
 
-    /// <summary>What a stop for recent input means on a machine nobody uses during a run.</summary>
+    /// <summary>What it means on a test machine when a stop finds recent input.</summary>
     internal const string RecentInputOnAnUnattendedMachine =
         "The input that the suite sends itself is left out, so on a test guest recent keyboard or mouse input means a person, "
         + "or a console session left connected, was using the guest during the run - which the live tier assumes never "
         + "happens. Disconnect from the guest's console and re-run.";
 
-    /// <summary>What a stop for an open Inspector means on a machine nobody uses during a run.</summary>
+    /// <summary>What it means on a test machine when a stop finds an open mail window.</summary>
     internal const string OpenInspectorOnAnUnattendedMachine =
         "Nobody composes mail on a test guest, so an open Inspector is one an earlier test or step left open - and "
         + "making Outlook exit would throw away whatever it holds. Find what opened it before re-running.";
 
     /// <summary>
     /// Runs <paramref name="work"/> on its own thread and gives up after <paramref name="budget"/>, naming
-    /// <paramref name="what"/>. A step that fails throws its own failure, as a direct call would. Not
-    /// <c>Task.Wait</c>: it hands a failed step's failure on inside an <see cref="AggregateException"/>, which no
-    /// catch around a bounded step looks for - the stop's and the Q149 cells' own never matched (the Q149 smoke on
-    /// OutlookAI-Indexed, 2026-11-18). The disconnect test's bounded step waits the same way.
+    /// <paramref name="what"/>. A step that fails throws its own failure. <c>Task.Wait</c> would wrap it in an
+    /// <see cref="AggregateException"/>, and then no catch around a step would recognize it.
     /// </summary>
     internal static T Bounded<T>(string what, TimeSpan budget, Func<T> work)
     {
@@ -111,8 +100,8 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// The ids of the OUTLOOK.EXE processes now running in this Windows session - the product's own rule for which
-    /// Outlook is this user's (<see cref="OutlookProcesses"/>) - lowest first.
+    /// The ids of the OUTLOOK.EXE processes in this Windows session, lowest first: the product's own rule for which
+    /// Outlook is this user's (<see cref="OutlookProcesses"/>).
     /// </summary>
     internal static IReadOnlyList<int> OutlookProcessIds()
     {
@@ -128,7 +117,7 @@ public static class LiveOutlookRestart
         return ids;
     }
 
-    /// <summary>Waits until no OUTLOOK.EXE runs; true when that happened inside <paramref name="timeout"/>.</summary>
+    /// <summary>Waits until no OUTLOOK.EXE runs; true when that happened within <paramref name="timeout"/>.</summary>
     internal static bool WaitForNoOutlook(TimeSpan timeout)
     {
         LiveWaitBudget wait = LiveWaitBudget.Of(timeout);
@@ -146,10 +135,10 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// After a person closed windows of Outlook's: true when none shows any more and Outlook ended with the last of them -
-    /// as Office LTSC 2024 ends an Outlook that had no window of its own, though OutlookAI holds it - and then settled, so
-    /// that the next call starts Outlook again instead of meeting one that is going. False, at once, while a window of
-    /// Outlook's still shows.
+    /// After a window was closed as a person closes it: true when none shows any more and Outlook ended with the last
+    /// one. Office LTSC 2024 ends an Outlook that way though OutlookAI holds it. It then pauses, so that the next call
+    /// starts a new Outlook and does not meet the one that is going. False at once while a window of Outlook still
+    /// shows.
     /// </summary>
     internal static bool EndedWithItsLastWindow()
     {
@@ -163,25 +152,23 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// Ends Outlook the S7 way, or fails naming why it could not; a no-op when none runs. True once no OUTLOOK.EXE
-    /// runs. False only where it stood aside for a person at the keyboard - which
-    /// <see cref="LivePopulationCoverage.StandAsideForAUser"/> allows on a Production profile alone, every other
-    /// profile failing there instead - and then nothing was closed.
+    /// Ends Outlook in the steps of the class, or fails and says why it could not. True once no OUTLOOK.EXE runs. False
+    /// only when it stood aside for a person at the keyboard, and then nothing was closed; that happens on a Production
+    /// profile alone, and every other profile fails there (<see cref="LivePopulationCoverage.StandAsideForAUser"/>).
     /// </summary>
-    /// <param name="settings">The run's settings: the profile the user-protection stops read, and the hub the third rung shows.</param>
-    /// <param name="scenario">What ends Outlook, as a stop names what did not run: "the Q149 measurement, which ends and restarts Outlook".</param>
-    /// <param name="log">Where each rung is reported.</param>
+    /// <param name="settings">The run's settings: the machine's profile, and the test mailbox that the third step
+    /// shows.</param>
+    /// <param name="scenario">What ends Outlook, as a stop names what did not run.</param>
+    /// <param name="log">Where each step is reported.</param>
     internal static bool Stop(LiveTestSettings settings, string scenario, Action<string> log)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentException.ThrowIfNullOrWhiteSpace(scenario);
         ArgumentNullException.ThrowIfNull(log);
 
-        // An Outlook already on its way out is given a moment to finish, so nothing below attaches to - or, in a
-        // race, starts a new Outlook on top of - an instance that is ending by itself. One that does end is settled
-        // like any rung's, so the caller's next start does not land on its heels: in the Q149 smoke of 2026-11-18 a
-        // start less than a second after an exit was followed by a crash in mso40uiwin32client.dll - whether it
-        // caused it is not known.
+        // One that is ending by itself gets a moment, so that nothing below connects to it or starts a new Outlook on
+        // top of it. After it ended there is the same pause as after any step: a start less than a second after an exit
+        // was once followed by a crash of Outlook.
         bool wasRunning = OutlookProcessCount() > 0;
         if (WaitForNoOutlook(TimeSpan.FromSeconds(5)))
         {
@@ -194,11 +181,9 @@ public static class LiveOutlookRestart
             return true;
         }
 
-        // The S7 counts first, whatever is on screen: every rung below ends Outlook. An Outlook that ended by itself
-        // between the wait above and the count leaves nothing to protect: the count found none to attach to, or the
-        // one it attached to exited while the product's start guard waited for it to settle. The Q149 smoke met the
-        // second on OutlookAI-Indexed on 2026-11-18: the Outlook a cell's own client had started to read its draft,
-        // still ending when the next cell's stop counted.
+        // The two counts first, whatever is on the screen, because every step below ends Outlook. When Outlook ended by
+        // itself meanwhile, the count fails: it found none, or the one it found went while the connection waited for it
+        // to settle. Then there is nothing left to protect.
         int inspectors;
         int outbox;
         try
@@ -236,7 +221,7 @@ public static class LiveOutlookRestart
             throw new InvalidOperationException(outboxRefusal);
         }
 
-        // 1. A user's close of its visible windows.
+        // 1. Its visible windows, closed as a user closes them.
         IReadOnlyList<IntPtr> visible = WindowProbe.VisibleOutlookWindows();
         if (visible.Count > 0)
         {
@@ -259,7 +244,7 @@ public static class LiveOutlookRestart
 
         if (WindowProbe.VisibleOutlookWindows().Count == 0)
         {
-            // 2. Its hidden Explorers - a pin - closed once nothing is on screen.
+            // 2. Its hidden Explorers, once nothing is on the screen.
             log("stop: closing hidden Explorers");
             int closed = CloseHiddenExplorers(log);
             if (closed > 0 && Ended(RungBudget, "its " + closed.ToString(CultureInfo.InvariantCulture) + " hidden Explorer(s) were closed", log))
@@ -267,7 +252,7 @@ public static class LiveOutlookRestart
                 return true;
             }
 
-            // 3. A window-less Outlook a client still holds: one Explorer shown and closed like a user's.
+            // 3. No window, and a client still holds it: show one Explorer and close that.
             if (OutlookProcessCount() > 0)
             {
                 if (!NobodyAtTheKeyboard(settings, "Outlook is to show a window so that it can be closed", scenario, log))
@@ -287,7 +272,7 @@ public static class LiveOutlookRestart
             }
         }
 
-        // 4. Application.Quit() from a client that holds nothing else.
+        // 4. Quit from a client that holds nothing else.
         log("stop: Application.Quit() from a client holding nothing else");
         QuitFromAnEmptyClient();
         if (!Ended(StopBudget, "Application.Quit()", log))
@@ -302,14 +287,15 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// Starts Outlook the way a user does - OUTLOOK.EXE on the default profile, so with its main window - and waits until
-    /// that window is up and the object model answers. Refuses while an OUTLOOK.EXE still runs: a start on top of one
-    /// would only hand its window to the running instance.
+    /// Starts Outlook as a user does, on the default profile and with its main window, and waits until that window
+    /// shows and Outlook answers. Refuses while an OUTLOOK.EXE still runs: a second start would only hand its window to
+    /// that one.
     /// </summary>
     /// <param name="scenario">What starts Outlook, for the failure messages.</param>
     /// <param name="log">Where the start is reported.</param>
     /// <param name="windowBudget">How long the window may take; <see cref="DefaultWindowBudget"/> when null.</param>
-    /// <param name="coldStart">Told when OUTLOOK.EXE was started, its window showed and its object model first answered (Q180 (b)).</param>
+    /// <param name="coldStart">Told when OUTLOOK.EXE was started, when its window showed and when it first
+    /// answered.</param>
     internal static void StartWindowed(string scenario, Action<string> log, TimeSpan? windowBudget = null, Q180ColdStartWatch? coldStart = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scenario);
@@ -319,22 +305,17 @@ public static class LiveOutlookRestart
             throw new InvalidOperationException(scenario + ": OUTLOOK.EXE still runs, so it is not started again - stop it first (LiveOutlookRestart.Stop).");
         }
 
-        // THROUGH THE SHELL, as Start-Process starts it in Start-OutlookUnelevated.ps1. A child the test host creates
-        // itself, without the shell, inherits every inheritable handle the test host has, the suite's output pipe
-        // among them, and an Outlook left running then holds that pipe open after the suite has finished: the guest
-        // task never reads end-of-file and never writes exit.txt, and the run waits out its whole time limit. Measured
-        // on the Exchange VM on 2026-11-18: the suite done at 09:51:32 UTC, the run idle for 50 minutes after it.
-        // AND IN OUTLOOK'S OWN FOLDER. A start through the shell that names no folder runs in the test host's current
-        // one, which vstest makes the test assembly's folder - under the guest's src. The Exchange VM keeps the Outlook a
-        // run leaves running into its next run, and Windows renames no folder with a process's current folder in it: run
-        // 20261216-112226's swap could not rename src ("Access to the path 'C:\OutlookAI-Q5\src' is denied"), after a
-        // run whose one test had restarted Outlook twice through here.
+        // Through the shell. A child that the test host creates itself inherits its handles, the output pipe of the
+        // test run among them, and an Outlook that is left running then keeps that pipe open after the last test: the
+        // run never ends until its time limit. And in Outlook's own folder. A start that names no folder runs in the
+        // test host's current folder, which is under the guest's src, and Windows renames no folder that is some
+        // process's current one: the next run could not put its files in place.
         string exe = OutlookExePath(scenario);
         ProcessStartInfo start = new(exe) { UseShellExecute = true, WorkingDirectory = StartFolder(exe) };
         string? profile = DefaultProfileName();
         if (!string.IsNullOrWhiteSpace(profile))
         {
-            // As the guest runner starts it: the profile named, so no picker can appear.
+            // The profile is named, so that Outlook does not ask for one.
             start.Arguments = "/profile " + QuotedArgument(profile!);
         }
 
@@ -363,20 +344,20 @@ public static class LiveOutlookRestart
         coldStart?.Milestone("windowShown");
         log("start: Outlook's window is up after " + wait.Elapsed.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s");
 
-        // The window is up before the stores are; one store read through a short-lived client proves the object model answers.
+        // The window shows before the mailboxes are open. Reading the counts proves that Outlook answers.
         _ = ReadSafetyCounts();
         coldStart?.Ready();
 
-        // Stream K2, question 9 (a): the new OUTLOOK.EXE is watched from here on, so that a crash of it is seen - after the
-        // cold start's last milestone, so that the watch costs that measurement nothing.
+        // From here on a crash of this Outlook is noticed. After the last measured moment of the start, so that it
+        // costs that measurement nothing.
         LiveOutlookCrashWatch.Observe();
         Thread.Sleep(3000);
     }
 
     /// <summary>
-    /// Leaves Outlook running with its window: as it is when it already shows one, else ended (<see cref="Stop"/>) and
-    /// started with its window (<see cref="StartWindowed"/>), so the windowed state is a normally started Outlook and not
-    /// a promoted one. False where the stop stood aside for a person at the keyboard, and nothing was ended.
+    /// Leaves Outlook running with its window: as it is when it shows one, or else ended and started again, because an
+    /// Outlook that got a window later is not the same as one that was started with it. False when the stop stood aside
+    /// for a person at the keyboard; then nothing was ended.
     /// </summary>
     internal static bool EnsureWindowed(
         LiveTestSettings settings, string scenario, Action<string> log, TimeSpan? windowBudget = null, Q180ColdStartWatch? coldStart = null)
@@ -397,8 +378,8 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// Outlook running with no window, started by the product's own first call when none runs - after <see cref="Stop"/>, as
-    /// an agent's first question starts it. Fails when Outlook shows a window.
+    /// Outlook running without a window, started by the product's own first call when none runs, as an agent's first
+    /// question starts it. Call it after <see cref="Stop"/>. Fails when Outlook shows a window.
     /// </summary>
     internal static void StartWithNoWindow(MailService service, string step, Action<string> log)
     {
@@ -412,9 +393,8 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// Ends Outlook (<see cref="Stop"/>) and starts it again with its window (<see cref="StartWindowed"/>): a new
-    /// OUTLOOK.EXE, so a new Outlook session, which is what a person's restart is. Null where the stop stood aside for a
-    /// person at the keyboard, and nothing was ended.
+    /// Ends Outlook (<see cref="Stop"/>) and starts a new one with its window (<see cref="StartWindowed"/>), as a
+    /// person's restart does. Null when the stop stood aside for a person at the keyboard; then nothing was ended.
     /// </summary>
     internal static OutlookRestart? Restart(LiveTestSettings settings, string scenario, Action<string> log, TimeSpan? windowBudget = null)
     {
@@ -430,7 +410,8 @@ public static class LiveOutlookRestart
         return restart;
     }
 
-    /// <summary>The two S7 counts through a short-lived session that makes no pin: open Inspectors, items in every Outbox.</summary>
+    /// <summary>How many mail windows are open and how many items all Outboxes hold, read through a short session that
+    /// makes no hidden Explorer.</summary>
     internal static (int Inspectors, int Outbox) ReadSafetyCounts()
     {
         return Bounded("the S7 counts", StepBudget, () =>
@@ -441,26 +422,19 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// What a test says when the S7 Outbox count is not a clean zero, or null when it is and Outlook may be ended.
+    /// Why Outlook may not be ended when its Outboxes are not known to be empty, or null when they are.
     /// <para>
-    /// <b>A FAILURE on every machine profile - not a skip, and not a Portable announcement (Q76, 2026-09-27).</b>
-    /// <see cref="LiveDisconnectRecoveryTests"/> used to print <c>SKIP:</c> here and return GREEN, having proved nothing.
-    /// The usual answer to "this test could not prove anything here" is the Production/Portable split of
-    /// <see cref="LivePopulationCoverage"/>, and it is deliberately NOT used, because its premise does not hold for an
-    /// Outbox. Its Portable half announces instead of failing because a test machine legitimately LACKS some
-    /// population and names it under <c>Requires</c>; an empty Outbox is not something any machine lacks - every
-    /// machine can have one, and the suite demands it. On a test guest nothing but a test ever queues mail, so a count
-    /// above zero there is residue the zero-artifact rule forbids (a send the local sink never delivered, an earlier
-    /// run's leftovers, a corpus build's strays), and <see cref="LiveMailSink.EnsureOutboxDrained"/> already refuses a
-    /// whole run for it. Announcing it would turn a stuck Outbox into a permanent <c>PROVED NOTHING:</c>.
+    /// This fails on every machine profile; it is never a skip or a <c>PROVED NOTHING:</c>. A machine can lack mail of
+    /// some kind, but every machine can have an empty Outbox. On a test machine only a test puts mail there, so what
+    /// stands in it was left behind, and a skip would hide that in every run. A count that could not be read (-1)
+    /// counts as unsafe.
     /// </para>
     /// <para>
-    /// An unreadable count (-1) fails the same way: unknown is unsafe under S7. A count, never a subject (S4) - on a
-    /// working profile the Outbox is the user's own unsent mail.
+    /// It gives a count and never a subject: on a working profile the Outbox holds somebody's own unsent mail.
     /// </para>
     /// </summary>
-    /// <param name="outboxItems">Items in every Outbox of the profile; -1 when the count could not be read.</param>
-    /// <param name="provedNothingAbout">What the stop leaves unproved: "disconnect recovery".</param>
+    /// <param name="outboxItems">Items in every Outbox of the profile, or -1 when they could not be counted.</param>
+    /// <param name="provedNothingAbout">What was not tested because of it, such as "disconnect recovery".</param>
     internal static string? OutboxRefusal(int outboxItems, string provedNothingAbout)
     {
         if (outboxItems == 0)
@@ -480,8 +454,8 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// One command-line argument for the shell's start: in double quotes, so a name with a space stays one argument.
-    /// A name holding a double quote cannot be passed that way, and is refused rather than split. Pure.
+    /// One argument for the command line, in double quotes, so that a name with a space stays one argument. A name with
+    /// a double quote in it cannot be passed that way and is refused.
     /// </summary>
     internal static string QuotedArgument(string value)
     {
@@ -494,14 +468,15 @@ public static class LiveOutlookRestart
         return "\"" + value + "\"";
     }
 
-    /// <summary>The profile Outlook opens by default (DefaultProfile under HKCU Software\Microsoft\Office\16.0\Outlook), or null.</summary>
+    /// <summary>The profile that Outlook opens by default (DefaultProfile under HKCU
+    /// Software\Microsoft\Office\16.0\Outlook), or null.</summary>
     internal static string? DefaultProfileName()
     {
         using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Office\16.0\Outlook");
         return key?.GetValue("DefaultProfile") as string;
     }
 
-    /// <summary>OUTLOOK.EXE's path from App Paths, else Office's default location.</summary>
+    /// <summary>The path of OUTLOOK.EXE by App Paths, or else Office's usual place.</summary>
     internal static string OutlookExePath(string scenario)
     {
         foreach (RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
@@ -520,9 +495,9 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// The folder <see cref="StartWindowed"/> starts Outlook in: the one OUTLOOK.EXE is in. Never the test host's current
-    /// folder, which is the test assembly's and lies under the folder the next run's swap renames. A path that is not
-    /// fully qualified is refused, since it would be read against that very folder. Pure.
+    /// The folder that <see cref="StartWindowed"/> starts Outlook in: the one OUTLOOK.EXE is in. A path that is not
+    /// complete is refused, because it would be read from the test host's current folder, the one that Outlook must not
+    /// run in.
     /// </summary>
     internal static string StartFolder(string exe)
     {
@@ -537,8 +512,8 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// For a test that typed or clicked itself: waits until the desktop has had no input for as long as
-    /// <see cref="NobodyAtTheKeyboard"/> asks, so that the next test can close Outlook's windows.
+    /// For a test that typed or clicked itself: waits until nothing was typed or clicked for as long as
+    /// <see cref="NobodyAtTheKeyboard"/> asks.
     /// </summary>
     internal static void WaitUntilNobodyIsAtTheKeyboard()
     {
@@ -551,9 +526,9 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// Whether a window may be closed or shown now: true once nobody has touched the keyboard or mouse for
-    /// <see cref="IdleSecondsBeforeClosing"/> seconds. Otherwise the user-protection stop, which fails on every profile
-    /// but Production and there says so in one line and leaves Outlook alone (false).
+    /// Whether a window may be closed or shown now: true when no person has touched the keyboard or the mouse for
+    /// <see cref="IdleSecondsBeforeClosing"/> seconds. If not, every profile but Production fails here; on Production
+    /// it says so in one line, leaves Outlook alone and gives false.
     /// </summary>
     private static bool NobodyAtTheKeyboard(LiveTestSettings settings, string observed, string scenario, Action<string> log)
     {
@@ -572,7 +547,7 @@ public static class LiveOutlookRestart
         return false;
     }
 
-    /// <summary>Waits for OUTLOOK.EXE to end after a rung, and settles when it did.</summary>
+    /// <summary>Waits for Outlook to end after a step, and pauses when it did.</summary>
     private static bool Ended(TimeSpan budget, string after, Action<string> log)
     {
         if (!WaitForNoOutlook(budget))
@@ -586,10 +561,10 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// Closes every Explorer of an Outlook that shows none - the product's own <c>TryCloseInvisibleExplorers</c>, which
-    /// refuses while any window is visible - through a short-lived session that makes no pin of its own. A session that
-    /// dies under the call is Outlook already going: on the Exchange VM (run 8, 2026-11-18) a quit took the session with
-    /// it as an <c>ObjectDisposedException</c>, not as an RPC error.
+    /// Closes every Explorer of an Outlook that shows none, by the product's own <c>TryCloseInvisibleExplorers</c>,
+    /// which refuses while a window is visible. The session for it is short and makes no hidden Explorer itself. When
+    /// the session dies meanwhile, Outlook was going already; that can come as an <c>ObjectDisposedException</c> as
+    /// well as an RPC error.
     /// </summary>
     internal static int CloseHiddenExplorers(Action<string> log)
     {
@@ -609,9 +584,8 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// Shows ONE Explorer on the hub's root through the product's goto surface - the sanctioned window maker - from a
-    /// short-lived session that is released before the window is closed, and returns the window, or null when none
-    /// could be shown.
+    /// Shows one Explorer on the top of the test mailbox, as <c>goto_folder</c> does, from a short session that is gone
+    /// before the window is closed. Returns the window, or null when none could be shown.
     /// </summary>
     private static IntPtr? ShowOneExplorer(LiveTestSettings settings, string scenario, Action<string> log)
     {
@@ -662,10 +636,8 @@ public static class LiveOutlookRestart
     }
 
     /// <summary>
-    /// A call whose session's Outlook quit under it, in every shape <see cref="ComGateway"/> counts as that
-    /// disconnect: a COM disconnect (RPC_S_SERVER_UNAVAILABLE, RPC_E_DISCONNECTED), or a session the exit watcher
-    /// already disposed or separated - the <c>ObjectDisposedException</c> the disconnect test's pin release met on the
-    /// Exchange VM (runbook section 4.4a, run 8). The one copy: the stop's rungs and that test's pin release use it.
+    /// Whether a call failed because its session's Outlook went away, in every form that <see cref="ComGateway"/>
+    /// counts as that: a COM disconnect, or a session that was already disposed because Outlook ended.
     /// </summary>
     internal static bool IsSessionGone(Exception ex)
     {
@@ -674,13 +646,14 @@ public static class LiveOutlookRestart
             || (ex is COMException com && (com.HResult == RpcServerUnavailable || com.HResult == RpcDisconnected));
     }
 
-    /// <summary>A session-gone failure for the log: the HRESULT of a COM disconnect, else the exception's type.</summary>
+    /// <summary>Such a failure for the log: the HRESULT of a COM disconnect, or else the type of the
+    /// exception.</summary>
     internal static string DescribeGone(Exception ex)
     {
         return ex is COMException com ? "0x" + com.HResult.ToString("X8", CultureInfo.InvariantCulture) : ex.GetType().Name;
     }
 
-    /// <summary>A rung's call that failed because Outlook is going away under it - or is already gone.</summary>
+    /// <summary>A step that failed because Outlook is going or has gone.</summary>
     private static bool IsOutlookGoing(Exception ex)
     {
         return IsSessionGone(ex) || (ex is InvalidOperationException && OutlookProcessCount() == 0);
@@ -688,7 +661,8 @@ public static class LiveOutlookRestart
 
     private static void QuitFromAnEmptyClient()
     {
-        // Rule 7: the client calling Quit holds nothing but the Application object, and releases it at once.
+        // The client that calls Quit holds nothing but the Application object and lets go of it at once: Outlook stays
+        // until every client has let go.
         Bounded<object?>("Application.Quit", StepBudget, () =>
         {
             Thread sta = new Thread(() =>
@@ -726,17 +700,15 @@ public static class LiveOutlookRestart
 }
 
 /// <summary>
-/// What one <see cref="LiveOutlookRestart.Restart"/> did, by OUTLOOK.EXE process id: the ones running before the stop
-/// and the ones running once the start was done.
+/// What a <see cref="LiveOutlookRestart.Restart"/> did, by the ids of the OUTLOOK.EXE processes.
 /// </summary>
-/// <param name="ProcessIdsBefore">OUTLOOK.EXE ids before the stop.</param>
-/// <param name="ProcessIdsAfter">OUTLOOK.EXE ids after the start.</param>
+/// <param name="ProcessIdsBefore">The ids before the stop.</param>
+/// <param name="ProcessIdsAfter">The ids after the start.</param>
 internal sealed record OutlookRestart(IReadOnlyList<int> ProcessIdsBefore, IReadOnlyList<int> ProcessIdsAfter)
 {
-    /// <summary>True when an OUTLOOK.EXE runs and none of them ran before: the restart made a new Outlook. Pure.</summary>
+    /// <summary>True when an OUTLOOK.EXE runs and none of them ran before.</summary>
     public bool IsNewOutlook => ProcessIdsAfter.Count > 0 && !ProcessIdsAfter.Any(ProcessIdsBefore.Contains);
 
-    /// <summary>One line for the log.</summary>
     public string Describe()
     {
         return "OUTLOOK.EXE before " + Ids(ProcessIdsBefore) + ", after " + Ids(ProcessIdsAfter)
@@ -749,7 +721,8 @@ internal sealed record OutlookRestart(IReadOnlyList<int> ProcessIdsBefore, IRead
     }
 }
 
-/// <summary>Visible top-level Outlook windows (class rctrl_renwnd32), WM_CLOSE to one, and how long the user has been idle.</summary>
+/// <summary>Outlook's visible windows (class rctrl_renwnd32), a WM_CLOSE to one, and how long nobody has typed or
+/// clicked.</summary>
 internal static class WindowProbe
 {
     internal static IReadOnlyList<IntPtr> VisibleOutlookWindows()
@@ -793,16 +766,18 @@ internal static class WindowProbe
         _ = TestWin32.PostMessageW(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
     }
 
-    /// <summary>Seconds since the desktop's last keyboard or mouse input, whoever sent it: what Windows' foreground lock counts.</summary>
+    /// <summary>Seconds since the last keyboard or mouse input, whoever sent it. Windows goes by this too when it
+    /// decides who may take the foreground.</summary>
     internal static double UserIdleSeconds() => SecondsSince(LastInputTick());
 
-    /// <summary>Seconds since a person's last keyboard or mouse input: the run's own (<see cref="TestInput"/>) is left out.</summary>
+    /// <summary>Seconds since a person's last keyboard or mouse input: what the test run sent itself
+    /// (<see cref="TestInput"/>) is left out.</summary>
     internal static double PersonIdleSeconds() => SecondsSince(TestInput.Own.LastOfAPerson(LastInputTick()));
 
-    // Unknown counts as somebody who was active just now, the careful side.
+    // Not knowing counts as somebody who was active just now.
     private static double SecondsSince(int? tick) => tick is int at ? (TestWin32.GetTickCount() - at) / 1000.0 : 0;
 
-    /// <summary>The tick of the desktop's last input, or null when Windows does not say.</summary>
+    /// <summary>The time of the last input, in Windows' tick count, or null when Windows does not say.</summary>
     internal static int? LastInputTick()
     {
         NativeMethods.LASTINPUTINFO info = new()

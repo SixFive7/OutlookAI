@@ -10,13 +10,11 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// D39 T2 live acceptance - HUB ONLY writes (S2): seed mails, one tagged test folder,
-/// the full move chain (Inbox -> test folder -> back: EntryID change + fromFolder undo
-/// verified), archive into the hub's DESIGNATED Archive folder (resolution verified
-/// live), the live guard errors (missing folder, Deleted Items target, cross-store,
-/// already-archived), audit lines for every move, and read-only archive-folder
-/// resolution across ALL FIVE stores. Everything created is deleted via the tested
-/// allowlist helpers (items AND the test folder) with zero-remaining asserts.
+/// <c>move_mail</c> and <c>archive_mail</c> on a real mailbox. Everything is written in the test mailbox only: mails go
+/// to a test folder and back by what the answer gives for an undo, and into the Archive folder; the calls that have to
+/// be refused are refused and move nothing; each move has its audit line. In every other store the Archive folder is
+/// only looked up. What a test makes, the folder included, is deleted by the tested helpers, and the test asserts that
+/// nothing is left.
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
 [Trait("Category", "Live")]
@@ -44,8 +42,6 @@ public sealed class LiveMoveArchiveTests
         List<string> stores = _fixture.Settings.ExpectedStoreDisplayNames
             .Concat(_fixture.Settings.ExpectedDelegateStoreDisplayNames)
             .ToList();
-        // Two or more - what MultipleStores promises. It said three, the floor of the PST guests, until the
-        // Exchange VM's two mailboxes met it on 2026-10-08.
         Assert.True(stores.Count >= 2, "live settings must name the account stores");
         IReadOnlyList<ComStoreDetail> details = _fixture.VerifySession.GetStoreDetails();
 
@@ -56,12 +52,10 @@ public sealed class LiveMoveArchiveTests
             Assert.True(detail != null, $"store '{store}' is not in the profile");
             bool exchange = SpecialFolders.IsExchangeStore(detail!.ExchangeStoreType);
 
-            // Q84: READ-ONLY means it. On a PST the old lookup made an Archive folder (and the
-            // verification a Junk Email folder) in every store that lacked one, so a non-Exchange
-            // store's whole folder list - walked from the root, which creates nothing - must read
-            // the same after the lookup as before it. Exchange stores are not compared: a
-            // delegate store's hierarchy syncs lazily (D42), so two walks of an unchanged store
-            // can differ, and on Exchange the lookup is the unchanged GetDefaultFolder(39).
+            // The lookup must not make a folder. In a data file that lacks an Archive or a Junk Email folder, asking
+            // Outlook for it creates it, in somebody's own mailbox. So the folder list is read from the top, which
+            // makes nothing, before and after. Exchange stores are not compared: a delegate store's folders come in bit
+            // by bit, so two readings of an unchanged store can differ, and Exchange always has these folders.
             IReadOnlyList<string>? foldersBefore = exchange ? null : FolderPathsOf(store);
             ComArchiveFolderInfo? archive = _fixture.VerifySession.TryResolveArchiveFolder(store, out string? error);
             if (foldersBefore != null)
@@ -71,9 +65,8 @@ public sealed class LiveMoveArchiveTests
 
             if (archive == null)
             {
-                // Only a non-Exchange store may have no designated Archive folder (Exchange keeps
-                // one as a default folder), and only "none" is an answer: a designation that
-                // could not be READ is the resolver failing on this store type, not a result.
+                // Only a data file may have no Archive folder, and only "none" is an answer. One that could not be read
+                // is a failure of the lookup.
                 Assert.False(exchange, $"store '{store}': archive resolution failed ({error})");
                 Assert.True(
                     error == ArchiveFolderResolution.NoDesignatedArchiveFolder,
@@ -85,14 +78,14 @@ public sealed class LiveMoveArchiveTests
 
             if (exchange)
             {
-                // Exactly as before - Q84 leaves Exchange alone: Outlook's own GetDefaultFolder(39).
+                // On Exchange it is Outlook's own GetDefaultFolder(39).
                 Assert.Equal(ArchiveFolderResolution.ViaOutlookDefaultFolder, archive.Via);
             }
             else
             {
-                // Found from the store's own designation, never by asking Outlook for the folder. On a
-                // PST that is the Inbox's PR_ADDITIONAL_REN_ENTRYIDS_EX block 0x800F, where Outlook
-                // records the Archive folder it made (measured 2026-10-03).
+                // Found by what the store itself records, without asking Outlook for the folder. In a data file that is
+                // block 0x800F of the Inbox's PR_ADDITIONAL_REN_ENTRYIDS_EX, where Outlook writes down the Archive
+                // folder it made.
                 Assert.Contains(
                     archive.Via,
                     new[]
@@ -110,16 +103,16 @@ public sealed class LiveMoveArchiveTests
             Assert.True(archive.EntryId.Length >= 48, "folder EntryID expected");
             Assert.Equal(store, archive.StoreDisplayName);
 
-            // Folder names of well-known folders are not message content (S4-consistent
-            // with the store audits); they prove localization-proof resolution.
+            // The name of a well-known folder is no mail content. It shows that the folder is found in any language.
             _output.WriteLine($"store='{store}' archive='{archive.StoreRelativePath}' via={archive.Via}");
         }
     }
 
     /// <summary>
-    /// A folder of one of <paramref name="stores"/> that move_mail takes as a target - read through the test's own
-    /// read-only session (<see cref="OutlookComSession.TryDescribeFolder"/>): not a store's top, not refused by the
-    /// move guard (Deleted Items or under it, the Outbox, not a mail folder). Fails when none of them has one.
+    /// A folder in one of <paramref name="stores"/> to which move_mail could move a mail: not a store's top, and not
+    /// one that the move refuses (Deleted Items and what is in it, the Outbox, a folder for other things than mail). It
+    /// is only read, through the test's own session (<see cref="OutlookComSession.TryDescribeFolder"/>). Fails when no
+    /// store has one.
     /// </summary>
     private (string Store, string FolderId) AFolderAMoveCouldTarget(IEnumerable<string> stores)
     {
@@ -145,7 +138,7 @@ public sealed class LiveMoveArchiveTests
             "No store but the hub has a folder move_mail could target, so the cross-store refusal cannot be shown here.");
     }
 
-    /// <summary>A store's folder paths, walked from the root - a walk that creates nothing.</summary>
+    /// <summary>The paths of a store's folders, read from the top, which makes no folder.</summary>
     private IReadOnlyList<string> FolderPathsOf(string store)
     {
         ComFolderPathList paths = _fixture.VerifySession.ListFolderPaths(store, null, MailService.FolderWalkAbsoluteCap);
@@ -154,8 +147,8 @@ public sealed class LiveMoveArchiveTests
     }
 
     /// <summary>
-    /// Content-free on failure: counts, plus the names of folders that APPEARED - which can only
-    /// be folders a lookup made, never mail - and nothing about the rest of the store.
+    /// Fails with counts and the names of folders that appeared, and says nothing else about the store: a folder that
+    /// appeared is one that the lookup made, never mail.
     /// </summary>
     private static void AssertFolderListUnchanged(string store, IReadOnlyList<string> before, IReadOnlyList<string> after)
     {
@@ -172,8 +165,7 @@ public sealed class LiveMoveArchiveTests
     [Trait("Requires", "Transport")]
     public void MoveChain_TestFolderRoundTrip_Archive_Guards_Audit_Cleanup()
     {
-        // Pre-clean: a crashed earlier run may have left a test folder behind - the
-        // createdFolders assert below needs a clean slate (allowlist helper only).
+        // A run that broke off can have left a test folder, and the test needs to make it itself.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
 
         int auditLinesBefore = CountAuditLines();
@@ -181,19 +173,18 @@ public sealed class LiveMoveArchiveTests
         string? currentEntryId = null;
         try
         {
-            // --- seed: hub -> itself (D20), wait for the Inbox copy, take its REAL EntryID.
+            // A mail from the test mailbox to itself. The EntryID is that of the copy in the Inbox.
             DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(
                 Hub, seedSubject, "D39 move/archive seed body " + Marker, null);
             currentEntryId = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc).EntryId;
             _output.WriteLine("seed arrived in hub Inbox");
             string hubStoreId = LiveIds.StoreId(Service, Hub);
 
-            // --- the target is looked up by NAME first, the way an agent does it (Q136 (ii)): find_folder
-            // offers no such folder yet, and nothing was created by asking.
+            // An agent looks for the folder by its name first: find_folder offers none yet, and asking makes none.
             FindFolderOutcome before = Service.FindFolder(_fixture.TestFolderName, hubStoreId);
             Assert.DoesNotContain(before.Candidates, c => string.Equals(c.Name, _fixture.TestFolderName, StringComparison.OrdinalIgnoreCase));
 
-            // --- create_folder makes it, at the top of the hub, and gives its ID (Q134 (i)).
+            // create_folder makes it at the top of the mailbox and gives its ID.
             CreateFolderOutcome made = LiveIds.CreateTestFolder(
                 Service, Hub, LiveIds.RootFolderId(Service, Hub), _fixture.TestFolderName);
             Assert.True(made.Created);
@@ -209,7 +200,7 @@ public sealed class LiveMoveArchiveTests
             Assert.Contains(testFolderId, secondCreate.Message, StringComparison.Ordinal);
             _output.WriteLine("create_folder made the test folder, find_folder found it by name, a second create was refused naming it");
 
-            // --- move 1: Inbox -> test folder, by its ID.
+            // Inbox to test folder, by its ID.
             MoveMailOutcome move1 = Service.MoveMail(new[] { currentEntryId }, testFolderId);
             Assert.Equal(1, move1.Moved);
             MoveItemView item1 = Assert.Single(move1.Items);
@@ -222,23 +213,21 @@ public sealed class LiveMoveArchiveTests
             Assert.Equal(testFolderId, item1.ToFolderId);
             Assert.Equal(testFolderId, move1.TargetFolderId);
             Assert.Equal(currentEntryId, item1.OldEntryId, ignoreCase: true);
-            Assert.NotEqual(item1.OldEntryId, item1.NewEntryId, StringComparer.OrdinalIgnoreCase); // EntryIDs change on ANY move
+        Assert.NotEqual(item1.OldEntryId, item1.NewEntryId, StringComparer.OrdinalIgnoreCase); // Outlook gives every moved item a new EntryID
             Assert.NotNull(move1.Advice);
             Assert.Contains(MailService.MoveEntryIdAdvice, move1.Advice!);
 
-            // Independent verify: new id opens with the seed subject, OLD id is stale.
+            // The new ID opens the mail that was sent.
             ComOpenResult? reopened = _fixture.VerifySession.TryOpenItem(item1.NewEntryId!, _fixture.GetStoreId(Hub), out string? openError);
             Assert.True(reopened != null, $"moved item must open by newEntryId ({openError})");
             Assert.Equal(seedSubject, reopened!.Subject);
 
-            // The OLD EntryID is stale after a move. On cached Exchange the store MAY
-            // keep answering old-id lookups for a short window - both shapes are
-            // documented; what matters (and is asserted hard) is that the NEW id is
-            // the item's identity and the ids differ.
+            // The old ID may open it for a while still on a cached Exchange mailbox, so that is only printed. What
+            // counts is that the new ID is the mail's and that the two differ.
             ComOpenResult? staleOpen = _fixture.VerifySession.TryOpenItem(item1.OldEntryId!, _fixture.GetStoreId(Hub), out string? staleError);
             _output.WriteLine($"move 1 ok: Inbox -> test folder, EntryID changed; old id open -> {(staleOpen == null ? "stale (" + staleError + ")" : "still mapped")}");
 
-            // --- move 2 (UNDO): back to fromFolderId using ONLY the result's undo info.
+            // The undo: back to the Inbox by nothing but what the answer gave.
             MoveMailOutcome move2 = Service.MoveMail(new[] { item1.NewEntryId! }, item1.FromFolderId!);
             MoveItemView item2 = Assert.Single(move2.Items);
             Assert.True(item2.Ok, item2.Error);
@@ -249,11 +238,9 @@ public sealed class LiveMoveArchiveTests
             currentEntryId = item2.NewEntryId!;
             _output.WriteLine("move 2 ok: undo via fromFolderId landed back in Inbox");
 
-            // --- cross-store guard (READ-ONLY for the other store): a target folder in another store is
-            // refused per item, and the hub item stays untouched. The other store's folder is only read:
-            // any folder a move could otherwise go to - not its top, not Deleted Items, not the Outbox, a
-            // mail folder - since a refused target refuses the whole call before any item is looked at.
-            // A data file added to the profile need not have an Inbox (the guests' bystander has none).
+            // A target folder in another store is refused for each mail, and the mail stays where it is. The other
+            // store is only read. It has to be a folder that a move could go to, because a refused target refuses the
+            // whole call before any mail is looked at. A data file need not have an Inbox.
             (string otherStore, string otherFolderId) = AFolderAMoveCouldTarget(
                 _fixture.Settings.ExpectedStoreDisplayNames.Where(s => !string.Equals(s, Hub, StringComparison.OrdinalIgnoreCase)));
             _output.WriteLine("cross-store target: a folder of '" + otherStore + "'");
@@ -262,19 +249,17 @@ public sealed class LiveMoveArchiveTests
             Assert.Contains("only within its own store", cross.Items[0].Error, StringComparison.Ordinal);
             Assert.NotNull(_fixture.VerifySession.TryOpenItem(currentEntryId, _fixture.GetStoreId(Hub), out _));
 
-            // --- Deleted Items target refusal (S1 v2: moves must never become deletes): the folder is
-            // checked once, before any item, and the whole call is refused with nothing moved.
+            // Deleted Items is refused as a target, so that a move cannot become a delete. The folder is checked before
+            // any mail, and the whole call is refused with nothing moved.
             OperationOutcomeException trash = Assert.Throws<OperationOutcomeException>(
                 () => Service.MoveMail(new[] { currentEntryId }, LiveIds.FolderId(Service, Hub, "Deleted Items")));
             Assert.Equal(MutationOutcome.Unchanged, trash.Outcome);
             Assert.Contains("cannot delete mail", trash.Message, StringComparison.Ordinal);
             Assert.NotNull(_fixture.VerifySession.TryOpenItem(currentEntryId, _fixture.GetStoreId(Hub), out _));
 
-            // --- archive: lands in the hub's DESIGNATED Archive folder. Whether the hub HAS one
-            // yet decides what archive_mail must report (Q84): a PST hub - the test guests - has
-            // none until archive_mail creates it, and then createdFolders must say so; a hub that
-            // has one (Exchange, or any later run) reports nothing created. Asked read-only, which
-            // no longer creates it, so the question does not answer itself.
+            // Archive: the mail goes to the mailbox's own Archive folder. A data file has none until archive_mail makes
+            // it, and then the answer must name it under createdFolders; a mailbox that has one reports nothing made.
+            // This lookup makes none, so the question does not change its own answer.
             ComArchiveFolderInfo? archiveBefore = _fixture.VerifySession.TryResolveArchiveFolder(Hub, out string? beforeError);
             Assert.True(
                 archiveBefore != null || beforeError == ArchiveFolderResolution.NoDesignatedArchiveFolder,
@@ -284,7 +269,7 @@ public sealed class LiveMoveArchiveTests
             Assert.True(archivedItem.Ok, archivedItem.Error);
             Assert.Equal(1, archived.Archived);
 
-            // Resolved AFTER the move: the folder archive_mail used or made, read back independently.
+            // Looked up after the move, apart from the answer: the folder that archive_mail used or made.
             ComArchiveFolderInfo hubArchive = _fixture.VerifySession.TryResolveArchiveFolder(Hub, out string? resolveError)
                 ?? throw new InvalidOperationException("hub archive resolution failed after archiving: " + resolveError);
             if (archiveBefore == null)
@@ -308,10 +293,10 @@ public sealed class LiveMoveArchiveTests
             Assert.Equal(OutlookAI.Core.Mapi.OutlookIds.FolderIdFromEntryId(hubArchive.EntryId), hubView.FolderId);
             Assert.Equal(hubView.FolderId, archivedItem.ToFolderId);
 
-            // The MOVE path resolves exactly as archive_mail always did, on every store type.
+            // archive_mail itself finds the folder through Outlook, on every kind of store.
             Assert.Equal(ArchiveFolderResolution.ViaOutlookDefaultFolder, hubView.Via);
 
-            // Independent verify: the item's parent folder IS the designated archive folder.
+            // The mail is in that folder, read apart from the answer.
             ComDraftInfo? inArchive = _fixture.VerifySession.TryGetMailInfo(
                 archivedItem.NewEntryId!, _fixture.GetStoreId(Hub), out string? infoError);
             Assert.True(inArchive != null, $"archived item must open ({infoError})");
@@ -319,12 +304,12 @@ public sealed class LiveMoveArchiveTests
             currentEntryId = archivedItem.NewEntryId!;
             _output.WriteLine($"archive ok: landed in designated '{hubArchive.StoreRelativePath}' (via {hubArchive.Via})");
 
-            // --- archiving an already-archived item refuses.
+            // A mail that is in the Archive folder already is refused.
             ArchiveMailOutcome again = Service.ArchiveMail(new[] { currentEntryId });
             Assert.Equal(0, again.Archived);
             Assert.Contains("already in the target folder", again.Items[0].Error, StringComparison.Ordinal);
 
-            // --- audit: one line per completed move, from -> to, op split move/archive.
+            // One audit line for each move, with both folders.
             IReadOnlyList<string> auditLines = ReadAuditLinesAfter(auditLinesBefore);
             AssertMoveAuditLine(auditLines, "move_mail", item1.OldEntryId!, item1.NewEntryId!, "Inbox", _fixture.TestFolderName);
             AssertMoveAuditLine(auditLines, "move_mail", item2.OldEntryId!, item2.NewEntryId!, _fixture.TestFolderName, "Inbox");
@@ -335,9 +320,9 @@ public sealed class LiveMoveArchiveTests
         }
         finally
         {
-            // Folders FIRST (their tagged contents are purged into Deleted Items),
-            // then the stable-zero item sweep (which covers Deleted Items and the
-            // Archive folder). Allowlist helpers only - NEVER shell patterns (7d rule).
+            // Folders first: what is in them goes to Deleted Items, which the sweep covers with the Archive folder.
+            // Only through these helpers, which delete by EntryID, tag and marker, and never by a pattern on a subject:
+            // a pattern can match real mail.
             if (currentEntryId != null)
             {
                 try
@@ -346,7 +331,7 @@ public sealed class LiveMoveArchiveTests
                 }
                 catch (Exception)
                 {
-                    // The stable-zero sweep below is the authority.
+                    // The sweep below decides.
                 }
             }
 
@@ -356,13 +341,12 @@ public sealed class LiveMoveArchiveTests
             _output.WriteLine($"cleanup: foldersDeleted={foldersDeleted}");
         }
 
-        // Post-suite (S3): zero tagged artifacts anywhere in the hub sweep set - the
-        // hub Archive folder included - and zero test folders anywhere in the store.
+        // Nothing of the run is left in any folder of the sweep, the Archive folder included, and no test folder in the
+        // mailbox.
         _fixture.AssertNoTaggedArtifactOrLiveTestFolder(_output.WriteLine);
         _output.WriteLine("post-suite: 0 tagged artifacts (incl. Archive), 0 test folders");
 
-        // Belt-and-braces (D39): whole-store snapshot reconciliation - every hub
-        // folder's baseline-era count back at its pre-run value, zero marker strays.
+        // And every folder of the mailbox holds what it held before.
         _output.WriteLine(_fixture.VerifyHubReconciled());
     }
 
@@ -371,8 +355,8 @@ public sealed class LiveMoveArchiveTests
     [Trait("Requires", "Transport")]
     public void AReportThatWasMovedAway_IsNeverTakenForTheOneThatCameWholeHoursEarlier()
     {
-        // As many hours as this machine's clock is from UTC: until 2026-12-29 that earlier mail was moved, archived and read in the place of
-        // the one that had left the folder.
+        // As many hours as this machine's clock is from UTC. Without the check, the earlier mail would be moved,
+        // archived or read in place of the one that left the folder.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
         string subject = _fixture.TaggedSubject("d39 hourly report");
         var mails = new List<string?>();
@@ -393,7 +377,7 @@ public sealed class LiveMoveArchiveTests
             HitSummary ofLater = hits.Single(h => SameMail.AtOneTime(h.ReceivedUtc, later.ReceivedTime));
             HitSummary ofEarlier = hits.Single(h => SameMail.AtOneTime(h.ReceivedUtc, earlierUtc));
 
-            // The user files the later one, which the server that searched knows nothing of.
+            // The user files the later one. The server that searched does not know of it.
             CreateFolderOutcome filed = LiveIds.CreateTestFolder(Service, Hub, LiveIds.RootFolderId(Service, Hub), _fixture.TestFolderName);
             using (OutlookAI.Core.Services.MailService another = LiveMailServices.CreateDefault())
             {
@@ -509,8 +493,8 @@ public sealed class LiveMoveArchiveTests
         }
     }
 
-    // The log THIS process appends to. The service runs in-process here, so since Q86 its lines
-    // go to the test run's throwaway directory (AuditIsolation), never the machine's real log.
+    // This process's own log: the service runs in the test process, and AuditIsolation points its log at a folder of
+    // this test run, away from the machine's real one.
     private static int CountAuditLines() => AuditLines.Count(AuditLog.EffectiveLogPath);
 
     private static IReadOnlyList<string> ReadAuditLinesAfter(int skipCount) => AuditLines.After(AuditLog.EffectiveLogPath, skipCount);

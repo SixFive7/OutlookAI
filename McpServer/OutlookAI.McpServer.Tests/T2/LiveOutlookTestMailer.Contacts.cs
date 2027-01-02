@@ -8,9 +8,9 @@ using OutlookAI.RemediationTools;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The mailer's contacts and calendars: the count guard's lists, the sweep of tagged contacts, contact groups
-/// and appointments (a contact's birthday is one), and the look into every other store. All by table; an item is
-/// opened only to delete it.
+/// The mailer's part for contacts and calendars: their lists for the count of every store, the sweep of tagged
+/// contacts, contact groups and appointments (a contact's birthday is one), and the look into every other store. All of
+/// it reads tables; an item is opened only to delete it.
 /// </summary>
 public static partial class LiveOutlookTestMailer
 {
@@ -30,8 +30,9 @@ public static partial class LiveOutlookTestMailer
     private const string HiddenFolderTag = "http://schemas.microsoft.com/mapi/proptag/0x10F4000B";
 
     /// <summary>
-    /// The columns a tag is looked for in: EntryID, subject, message class, full name, company, notes. By the numbers MAPI
-    /// gives them, which a folder of mail has too, and else by Outlook's names. A table cuts a text at 255 characters.
+    /// The columns that the tag is looked for in: EntryID, subject, message class, full name, company and notes. By
+    /// their MAPI numbers, which a folder of mail has too, and else by Outlook's names. A table cuts a text off at 255
+    /// characters.
     /// </summary>
     private static readonly IReadOnlyList<string>[] TagColumns =
     {
@@ -46,9 +47,9 @@ public static partial class LiveOutlookTestMailer
     // ------------------------------------------------------------------ the text that carries the tag
 
     /// <summary>
-    /// The texts of an item a tag is looked for in, the subject first. Outlook builds a contact's subject from its
-    /// name, so a contact or a contact group without the tag there may carry it in its full name, its company or the
-    /// first line of its notes. Mail and appointments have the subject alone.
+    /// The texts of an item in which the tag is looked for, the subject first. Outlook makes a contact's subject from
+    /// its name, so a contact or a contact group can carry the tag in its full name, its company or the first line of
+    /// its notes instead. Mail and appointments carry it in the subject alone.
     /// </summary>
     internal static IEnumerable<string?> TagTexts(
         string? messageClass, string? subject, Func<string?> fullName, Func<string?> company, Func<string?> notes)
@@ -95,7 +96,8 @@ public static partial class LiveOutlookTestMailer
             () => TryRead<string>(() => (string?)opened.Body));
     }
 
-    /// <summary>The text of an opened item that carries the tag, or its subject when none does: what a delete judges.</summary>
+    /// <summary>The text of an opened item that carries the tag, or its subject when none does. A delete goes by
+    /// this.</summary>
     private static string? TagCarrier(object item)
     {
         string? subject = null;
@@ -117,8 +119,8 @@ public static partial class LiveOutlookTestMailer
     // ------------------------------------------------------------------ the count guard
 
     /// <summary>
-    /// What a folder holds, or null when it is neither mail, contacts nor appointments. A folder that does not say is
-    /// thrown over, not passed by: a change in its contacts would go unseen.
+    /// What a folder holds, or null when it is neither mail, contacts nor appointments. A folder that does not say
+    /// fails the count: when it is passed over, a change in its contacts would not be seen.
     /// </summary>
     private static CensusFolderKind? KindOfFolder(dynamic folder)
     {
@@ -132,8 +134,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Whether a contacts folder is one Exchange keeps for itself - the addresses lately written to, the company's own
-    /// list. They change by themselves, so the count guard notes a change there and does not fail on it.
+    /// Whether a contacts folder is one that Exchange keeps for itself, such as the addresses lately written to or the
+    /// company's own list. These change by themselves, so a change there is noted and fails nothing.
     /// </summary>
     private static bool IsExchangesOwnContactsFolder(dynamic folder)
     {
@@ -143,10 +145,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// One contacts folder or calendar for the count guard: every item by its EntryID, a contact with its last change
-    /// and size. A list that did not read is read once more. When that fails too the reading stops here, because a
-    /// folder nobody could read is not proven untouched. Only counted where a change fails nothing: the hub, and a
-    /// folder that changes by itself.
+    /// One contacts folder or calendar for the count of every store: each item by its EntryID, a contact with its last
+    /// change and size. A list that did not read is read once more; when that fails too the whole reading fails,
+    /// because nothing shows then that the folder was left alone. Where a change fails nothing, in the test mailbox and
+    /// in a folder that changes by itself, the items are only counted.
     /// </summary>
     internal static FolderCensus CaptureContactsOrCalendar(
         dynamic folder, string key, bool isVolatile, CensusFolderKind kind, CensusIdentityPlan plan)
@@ -207,9 +209,9 @@ public static partial class LiveOutlookTestMailer
     // ------------------------------------------------------------------ the sweep
 
     /// <summary>
-    /// The folders a sweep of one store takes: those asked for, or the default set. Contacts and the Calendar only where
-    /// a test may write contacts (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>); nothing is deleted in them
-    /// anywhere else.
+    /// The folders that a sweep of one store takes: those asked for, or the usual set. Contacts and the Calendar are
+    /// swept only where a test may write contacts (<see cref="StoreWriteAllowlist.HoldsTestContacts"/>); anywhere else
+    /// nothing in them is deleted.
     /// </summary>
     internal static IReadOnlyList<int> FoldersToSweep(int[]? asked, bool withContacts)
     {
@@ -217,9 +219,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// How many contacts, contact groups and appointments of one of a store's folders carry <paramref name="wanted"/>: in
-    /// Contacts and the Calendar and every folder beneath them; in Deleted Items only the contacts the count by subject
-    /// misses. A folder that is there and does not read throws; it is never counted as empty.
+    /// How many contacts, contact groups and appointments in one of a store's folders carry <paramref name="wanted"/>.
+    /// Of Contacts and the Calendar every folder beneath counts too; in Deleted Items only the contacts that a count by
+    /// subject misses. A folder that is there and does not read throws, and never counts as empty.
     /// </summary>
     internal static int CountTaggedContacts(object session, object store, int folderId, string wanted)
     {
@@ -229,9 +231,10 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Deletes what <see cref="CountTaggedContacts"/> finds, each opened by its EntryID and judged again: one of its
-    /// texts must carry the tag and <paramref name="uniqueMarker"/>. One in a folder beneath is moved to the main folder
-    /// first and deleted there, so that a test folder can be removed after it (see <see cref="DeleteTestFolders"/>).
+    /// Deletes what <see cref="CountTaggedContacts"/> finds. Each item is opened by its EntryID and looked at again:
+    /// one of its texts must carry the tag and <paramref name="uniqueMarker"/>. An item in a folder beneath is moved to
+    /// the main folder first and deleted there, so that a test folder can be removed afterwards (see
+    /// <see cref="DeleteTestFolders"/>).
     /// </summary>
     internal static int DeleteTaggedContacts(object session, object store, int folderId, string uniqueMarker)
     {
@@ -264,7 +267,7 @@ public static partial class LiveOutlookTestMailer
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
-                    // Left where it is: the count after every purge still finds it.
+                    // It stays where it is, and the count after every sweep still finds it.
                 }
                 finally
                 {
@@ -304,8 +307,8 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Hands <paramref name="found"/> the main folder, whether the folder looked in is it, and the EntryIDs of the
-    /// tagged items in it - the folders beneath before the main one.
+    /// Gives <paramref name="found"/> the main folder, whether the folder looked in is that one, and the EntryIDs of
+    /// the tagged items in it. The folders beneath come before the main one.
     /// </summary>
     private static void OnTaggedContacts(
         object session, object store, int folderId, string wanted, Action<object, bool, IReadOnlyList<string>> found)
@@ -343,7 +346,8 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
-    /// <summary>The EntryIDs of the items of one folder that carry <paramref name="wanted"/>, matched ordinally on every row.</summary>
+    /// <summary>The EntryIDs of the items of one folder that carry <paramref name="wanted"/>, compared exactly on every
+    /// row.</summary>
     internal static IReadOnlyList<string> FindTagged(object folder, string wanted, bool onlyWhereTheSubjectLacksIt = false)
     {
         List<string> ids = new();
@@ -401,10 +405,10 @@ public static partial class LiveOutlookTestMailer
     // ------------------------------------------------------------------ every other store
 
     /// <summary>
-    /// READ-ONLY: how many tagged contacts, contact groups and appointments stand in the contacts folders and calendars
-    /// of every store of the profile but the hub. Outlook may put a contact's birthday in another store's calendar than
-    /// the contact's own. The hub's mailbox under another entry is the hub, and public folders are passed over; both are
-    /// said. Counts only.
+    /// Read-only: how many tagged contacts, contact groups and appointments stand in the contacts folders and calendars
+    /// of every store of the profile but the test mailbox. Outlook can put a contact's birthday in the calendar of
+    /// another store than the contact's own. The test mailbox under another entry and public folders are passed over,
+    /// and the answer says so. Counts only.
     /// </summary>
     public static IReadOnlyList<ContactsElsewhere> ReadContactsOutsideTheHub(string hubStoreDisplayName)
     {
@@ -452,7 +456,7 @@ public static partial class LiveOutlookTestMailer
             CensusStaBudget);
     }
 
-    /// <summary>One store for <see cref="ReadContactsOutsideTheHub"/>; null for the hub itself.</summary>
+    /// <summary>One store for <see cref="ReadContactsOutsideTheHub"/>; null for the test mailbox itself.</summary>
     internal static ContactsElsewhere? ReadContactsOf(object store, string hubStoreDisplayName, string? hubRecordKey)
     {
         dynamic opened = store;
@@ -501,8 +505,9 @@ public static partial class LiveOutlookTestMailer
     // ------------------------------------------------------------------ reading a folder
 
     /// <summary>
-    /// Every row of a folder's table with the columns asked for, in that order, each given in its accepted spellings.
-    /// Throws when a column is not taken or a block has another shape: "could not look" is never "empty".
+    /// Every row of a folder's table with the columns asked for, in that order; each column is given in the spellings
+    /// it can have. Throws when a column is not taken or a block has another shape, so that a folder that could not be
+    /// read never looks empty.
     /// </summary>
     private static List<object?[]> ReadRows(object folder, params IReadOnlyList<string>[] wanted)
     {

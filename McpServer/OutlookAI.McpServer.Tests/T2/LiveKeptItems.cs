@@ -3,15 +3,14 @@
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The one exception to "a run ends with none of its items left": a run whose whole purpose is to put tagged mails in the
-/// Exchange VM's test account for the NEXT run to read - the shared-mailbox session (<see cref="LiveSharedMailboxTests"/>),
-/// where that next run opens the test account from another Outlook profile, as somebody else's mailbox no test writes in.
+/// The one exception to "a run ends with none of its items left": a run that puts tagged mails in the Exchange VM's
+/// test account for the next run to read (<see cref="LiveSharedMailboxTests"/>). That next run opens the test account
+/// from another Outlook profile, as somebody else's mailbox, in which no test writes.
 /// <para>
-/// The test that makes the mails asks for it, in its own process, and only on that machine and only when the host recorded
-/// this run's marker. The end of the run then leaves the items where they are and says so
-/// (<see cref="LiveArtifactSweep.AtCollectionEnd"/>); the host's ledger holds this run's marker,
-/// and the next run in the test account sweeps the items by it. After an unexpected end of Outlook nothing
-/// is kept: the run sweeps as always.
+/// The test that makes the mails asks for it, only on that machine and only when the host recorded this run's marker.
+/// The end of the run then leaves the items where they are and says so
+/// (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). The host's ledger holds the marker, and the next run in the test
+/// account sweeps the items by it. After an unexpected end of Outlook nothing is kept: the run sweeps as always.
 /// </para>
 /// </summary>
 public static class LiveKeptItems
@@ -38,14 +37,14 @@ public static class LiveKeptItems
         _why = why;
     }
 
-    /// <summary>The line the end of the run prints instead of a sweep. Pure.</summary>
+    /// <summary>The line the end of the run prints instead of a sweep.</summary>
     internal static string Line(string marker, string why)
     {
         return Kept + ": this run's items, marked " + marker + ", stay in the test account - " + why
             + ". The host's ledger holds that marker, and the next run there sweeps them by it.";
     }
 
-    /// <summary>Why items may not be kept here, or null. Pure.</summary>
+    /// <summary>Why items may not be kept here, or null.</summary>
     internal static string? RefusalFor(LiveMachineProfile profile, bool recorded)
     {
         if (profile != LiveMachineProfile.ExchangeTestAccount)

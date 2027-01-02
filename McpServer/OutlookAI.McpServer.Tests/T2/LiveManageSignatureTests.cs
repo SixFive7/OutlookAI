@@ -10,14 +10,11 @@ using OutlookAI.McpServer.Tests.T1;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Soak fix D38 (manage_signature) live acceptance. ABSOLUTE scope rule (user-ordered):
-/// live tests create/update/delete ONLY signatures named with the
-/// "OutlookAI-McpTest-" prefix; the fixture's directory snapshot proves the user's
-/// real signatures bit-identical afterwards. Coverage: the full create -> list ->
-/// update (backup) -> delete (backup) lifecycle against the REAL Signatures folder
-/// with audit lines per operation, and the default-assignment flow against the HUB
-/// account only - original registry values read first, restored exactly in finally,
-/// and the restoration asserted.
+/// <c>manage_signature</c> on the machine's real Signatures folder. These tests may create, change and delete only
+/// signatures whose name starts with "OutlookAI-McpTest-"; the fixture's snapshot of the folder shows afterwards that
+/// the person's own are the same byte for byte. They cover create, list, update and delete with their backups and audit
+/// lines, and the default signature of the test mailbox's account only: its registry values are read first and put back
+/// exactly.
 /// </summary>
 [Collection(LiveCollections.SignatureManage)]
 [Trait("Category", "Live")]
@@ -48,7 +45,7 @@ public sealed class LiveManageSignatureTests
 
         try
         {
-            // CREATE: no backup (nothing existed), three renditions written.
+            // Create: no backup, because nothing was there, and three files.
             ManageSignatureOutcome created = Service.ManageSignature(new ManageSignatureRequest
             {
                 Action = "create",
@@ -66,13 +63,13 @@ public sealed class LiveManageSignatureTests
             Assert.NotNull(listed.Excerpt);
             Assert.Contains("D38 lifecycle", listed.Excerpt, StringComparison.Ordinal);
 
-            // UPDATE: pre-update bytes must land byte-identical in the returned backup.
+            // Update: the backup holds the files as they were, byte for byte.
             byte[] htmBefore = File.ReadAllBytes(Path.Combine(directory, name + ".htm"));
             byte[] txtBefore = File.ReadAllBytes(Path.Combine(directory, name + ".txt"));
             byte[] rtfBefore = File.ReadAllBytes(Path.Combine(directory, name + ".rtf"));
 
-            // Q205 (d): an update that sends one rendition and leaves out the others the signature has is refused,
-            // naming them, and writes nothing.
+            // An update that sends one format and leaves out others that the signature has is refused, names them and
+            // writes nothing.
             ArgumentException partial = Assert.Throws<ArgumentException>(() => Service.ManageSignature(new ManageSignatureRequest
             {
                 Action = "update",
@@ -96,13 +93,13 @@ public sealed class LiveManageSignatureTests
             Assert.Equal(htmBefore, File.ReadAllBytes(Path.Combine(updated.BackupPath!, name + ".htm")));
             Assert.Equal(txtBefore, File.ReadAllBytes(Path.Combine(updated.BackupPath!, name + ".txt")));
             Assert.Equal(rtfBefore, File.ReadAllBytes(Path.Combine(updated.BackupPath!, name + ".rtf")));
-            // In place (Q159): each rendition is the one sent - nothing is rebuilt from another.
+            // Each format is the one that was sent: none is made from another.
             Assert.Equal(new[] { SignatureFormats.Html, SignatureFormats.Rtf, SignatureFormats.Text }, updated.FormatsWritten);
             Assert.Contains("Updated rendition", File.ReadAllText(Path.Combine(directory, name + ".htm")), StringComparison.Ordinal);
             Assert.Contains("Updated rendition", File.ReadAllText(Path.Combine(directory, name + ".rtf")), StringComparison.Ordinal);
             Assert.Null(updated.Advice);
 
-            // DELETE: second backup, file set gone, catalog no longer lists it.
+            // Delete: a backup of its own, the files gone, and the list without it.
             ManageSignatureOutcome deleted = Service.ManageSignature(new ManageSignatureRequest
             {
                 Action = "delete",
@@ -116,7 +113,7 @@ public sealed class LiveManageSignatureTests
             Assert.False(File.Exists(Path.Combine(directory, name + ".rtf")));
             Assert.DoesNotContain(Service.ListSignatures().Signatures, s => s.Name == name);
 
-            // Audit: one load-bearing line per operation.
+            // One audit line for each operation.
             IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
             Assert.True(IndexOfManageLine(lines, "create", name) >= 0, "create audit line missing");
             Assert.True(IndexOfManageLine(lines, "update", name) >= 0, "update audit line missing");
@@ -144,17 +141,16 @@ public sealed class LiveManageSignatureTests
         string directory = SignatureCatalog.DefaultSignatureDirectory;
         ProfileSignatureDefaultsStore store = new ProfileSignatureDefaultsStore();
 
-        // The profile Outlook runs - named, never guessed (Q155): the one list_signatures marks.
+        // The profile that Outlook runs, as list_signatures names it: a default set in another profile would change
+        // nothing in that Outlook.
         SignaturesOutcome listing = Service.ListSignatures();
         string? profile = listing.RunningProfile ?? listing.DefaultProfile;
         SignatureDefaultsRow? hubRow = store.ReadAccounts().FirstOrDefault(r =>
             ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, Hub));
         if (hubRow == null)
         {
-            // Same rule as the delegate probe: on a real profile the hub account IS in the
-            // signature registry, so its absence is a fault to report rather than a reason to
-            // pass. A machine with no mail accounts has no rows at all, which is why this test
-            // declares Requires=MailAccount.
+            // A real profile has the account in the signature registry, so there a missing row is a fault. A machine
+            // without mail accounts has no rows at all, which is why this test declares Requires=MailAccount.
             _fixture.Settings.RequireProductionPopulation(
                 "the hub account's row in the profile signature registry");
             _output.WriteLine(
@@ -163,8 +159,8 @@ public sealed class LiveManageSignatureTests
             return;
         }
 
-        // Read-first (restore-exact contract): remember the ORIGINAL values verbatim - raw, kind and
-        // data, because the signature registry snapshot holds the run to exactly that.
+        // The values as they are before anything is set, with their kind and raw data: the snapshot of the registry
+        // holds the run to exactly those.
         string? originalNew = hubRow.NewMessage;
         string? originalReply = hubRow.ReplyForward;
         RawRegistryValues originals = RawRegistryValues.Capture(
@@ -182,7 +178,7 @@ public sealed class LiveManageSignatureTests
             });
             Dictionary<string, byte[]> files = Directory.GetFiles(directory, name + ".*").ToDictionary(f => f, File.ReadAllBytes);
 
-            // set_default ON ITS OWN (the defect: a default could only be set by rewriting the signature).
+            // A default can be set without writing the signature.
             ManageSignatureOutcome set = Service.ManageSignature(new ManageSignatureRequest
             {
                 Action = "set_default",
@@ -202,7 +198,7 @@ public sealed class LiveManageSignatureTests
             Assert.Equal(name, afterSet.NewMessage);
             Assert.Equal(name, afterSet.ReplyForward);
 
-            // list_signatures reflects the assignment, in that profile, as own and as effective default.
+            // list_signatures shows it in that profile, as the account's own default and as the one in effect.
             SignatureAccountView hubView = Service.ListSignatures().Profiles
                 .Single(p => ProfileAccountEntries.ProfileEquals(p.Name, profile)).Accounts
                 .Single(a => ProfileAccountEntries.AddressEquals(a.Account, hubRow.Account));
@@ -221,7 +217,7 @@ public sealed class LiveManageSignatureTests
             Assert.Equal(name, Assert.Single(cleared.DefaultsChanged!).Previous);
             Assert.Null(RequireHubRow(store, hubRow.AccountKey).ReplyForward);
 
-            // DELETE clears the default still naming it, in whatever profile.
+            // A delete clears the default that still names the signature, in whatever profile.
             ManageSignatureOutcome deleted = Service.ManageSignature(new ManageSignatureRequest
             {
                 Action = "delete",
@@ -239,8 +235,7 @@ public sealed class LiveManageSignatureTests
         }
         finally
         {
-            // Restore-exact: write the original values back raw (or remove what we added
-            // when the original was absent) - THEN assert the restoration held.
+            // Put back the original values, or take out a value that was not there, and then assert that it held.
             originals.Restore();
             DeleteTestSignatureFiles(directory, name);
             foreach (string backup in backupsToCleanUp)
@@ -260,9 +255,9 @@ public sealed class LiveManageSignatureTests
     [Trait("Requires", "LocalSignatures")]
     public void Update_EditsInPlace_PicturesAndUntouchedRenditionsSurviveByteForByte()
     {
-        // Q159 on the real folder: a signature with a logo in its picture folder AND embedded in its
-        // RTF is tweaked - one phone number - and nothing else may move. The update used to delete the
-        // picture folder and rebuild the RTF from plain text.
+        // One telephone number is changed in a signature with a logo, both as a file in its picture folder and inside
+        // its RTF. Nothing else may change: a lost picture folder, or an RTF made again from plain text, would take the
+        // logo from every mail somebody sends.
         string name = _fixture.TestSignatureName("Fid");
         string directory = SignatureCatalog.DefaultSignatureDirectory;
         string logo = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-logo-" + _fixture.RunMarker + ".png");
@@ -336,7 +331,8 @@ public sealed class LiveManageSignatureTests
         };
     }
 
-    /// <summary>Exact-name deletion of the test signature's possible file set (no patterns beyond the pinned prefix name).</summary>
+    /// <summary>Deletes the files that the test signature can have, by their exact names and never by a pattern: the
+    /// person's own signatures are in the same folder.</summary>
     private static void DeleteTestSignatureFiles(string directory, string name)
     {
         foreach (string extension in new[] { ".htm", ".html", ".rtf", ".txt" })
@@ -351,8 +347,8 @@ public sealed class LiveManageSignatureTests
         ScratchFiles.TryDeleteTree(Path.Combine(directory, name + "_files"));
     }
 
-    // The log THIS process appends to. The service runs in-process here, so since Q86 its lines
-    // go to the test run's throwaway directory (AuditIsolation), never the machine's real log.
+    // This process's own log: the service runs in the test process, and AuditIsolation points its log at a folder of
+    // this test run, away from the machine's real one.
     private static int CountAuditLines() => AuditLines.Count(AuditLog.EffectiveLogPath);
 
     private static IReadOnlyList<string> ReadAuditLinesAfter(int skip) => AuditLines.After(AuditLog.EffectiveLogPath, skip);

@@ -7,23 +7,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Shared state for the D39 move_mail/archive_mail live tier: the MailService under
-/// test, an independent verify session, and one unique run marker (S3 double-match).
-/// ALL move/archive writes target the test hub only (S2); the other four stores are
-/// touched READ-ONLY (archive-folder resolution checks). Disposal purges this run's
-/// tagged artifacts (Drafts/Inbox/Sent/Archive/Deleted) AND any leftover test folders.
-///
-/// Belt-and-braces (D39, user-mandated after the 7d incident): the constructor takes a
-/// per-folder item-count SNAPSHOT of the ENTIRE hub store before any test write, and
-/// <see cref="VerifyHubReconciled"/> re-walks the store after cleanup (each test's
-/// post-cleanup assert AND fixture disposal) proving (a) zero items carrying this
-/// run's marker anywhere in the store and (b) every folder's baseline-era item count
-/// back at its pre-run value - so damage to REAL mail (which tag-based sweeps cannot
-/// see) fails the run loudly. Writes are expected ONLY inside the hard folder
-/// allowlist (Inbox, Sent Items, Drafts, Deleted Items as cleanup transit, the tagged
-/// test folder, and the hub's designated Archive folder); a count change anywhere
-/// else is reported as an allowlist escape. If the baseline snapshot cannot be taken,
-/// the constructor throws and the whole collection is refused (D38 guard precedent).
+/// What the live tests of <c>move_mail</c>, <c>archive_mail</c> and folders share: the service under test, a COM
+/// session of their own to check with, and one run marker. Everything is written in the test mailbox only; the other
+/// stores are only read. When the fixture is disposed, this run's items and every leftover test folder are deleted.
+/// <para>
+/// Damage to real mail cannot be seen by looking for test items. So before the first write the constructor counts the
+/// mails in every folder of the test mailbox, and <see cref="VerifyHubReconciled"/> reads the whole mailbox again after
+/// the cleanup of a test and at the end. No item with this run's marker may be left anywhere, and every folder must
+/// hold as many mails from before the run as it did. Tests write only in the Inbox, Sent Items, Drafts, Deleted Items,
+/// the test folder and the Archive folder; a changed count in any other folder is named as such. When the first count
+/// cannot be made, the constructor throws and none of these tests runs.
+/// </para>
 /// </summary>
 public sealed class LiveMoveArchiveFixture : IDisposable
 {
@@ -31,36 +25,31 @@ public sealed class LiveMoveArchiveFixture : IDisposable
     private readonly Dictionary<string, int> _baselineCounts;
     private readonly DateTime _baselineUtc;
 
-    /// <summary>First path segment of the hub's designated Archive folder; null while the hub has none.</summary>
+    /// <summary>The first part of the path of the test mailbox's Archive folder, or null while it has none.</summary>
     private string? _archiveFolderFirstSegment;
 
     public LiveMoveArchiveFixture()
     {
         Settings = LiveTestSettings.Load();
 
-        // Fail-closed per-store count tripwire: no census, no live tier. Cheap after
-        // the first fixture (one process-wide baseline).
+        // No count of every store, no live tests. Cheap after the first fixture: the process counts once.
         LiveStoreCountTripwire.EnsureBaseline(Settings);
         Service = LiveMailServices.CreateDefault();
         RunMarker = LiveRunMarker.ForFixture("d39");
         _outlook = new ComGateway();
 
-        // Pre-clean leftover test folders from a crashed earlier run BEFORE the
-        // baseline so their removal cannot skew the reconciliation (allowlist helper
-        // only - never shell patterns, the 7d standing rule).
+        // A run that broke off can have left test folders. They go before the count, so that removing them later does
+        // not change it. Only through this helper, which knows the test folders by their name.
         LiveOutlookTestMailer.DeleteTestFolders(Settings.TestHubStoreDisplayName);
 
-        // Baseline snapshot: per-folder mail-item counts across the WHOLE hub store.
-        // A failure here throws out of the ctor and refuses the collection.
+        // The mails in every folder of the test mailbox. When this fails, the constructor throws and no test of the
+        // collection runs.
         _baselineCounts = CountByFolder(VerifySession.WalkStoreMailItems(Settings.TestHubStoreDisplayName));
         _baselineUtc = DateTime.UtcNow;
 
-        // Resolved read-only, for allowlist classification in failure reports - and allowed to find
-        // NOTHING (Q84). A PST hub, which is what every test guest has, has no Archive folder until
-        // archive_mail makes one, and the read-only lookup no longer makes it; asking the old way
-        // did, before this collection's first test ran. So "no designated Archive folder" is an
-        // answer here, not a refusal, and the archiving tests decide what to expect from the
-        // hub's state at THEIR start. Anything else still refuses the collection.
+        // Only looked up, never made, so that a failure can say whether a folder was one the tests may write to. A data
+        // file has no Archive folder until archive_mail makes one, so "none" is an answer here; anything else refuses
+        // the collection.
         ComArchiveFolderInfo? hubArchive = VerifySession.TryResolveArchiveFolder(Settings.TestHubStoreDisplayName, out string? archiveError);
         if (hubArchive == null && archiveError != ArchiveFolderResolution.NoDesignatedArchiveFolder)
         {
@@ -74,32 +63,31 @@ public sealed class LiveMoveArchiveFixture : IDisposable
 
     public MailService Service { get; }
 
-    /// <summary>Per-run unique marker; every artifact subject carries tag + marker (S3).</summary>
+    /// <summary>This run's marker. Every test item has the tag and this marker in its subject.</summary>
     public string RunMarker { get; }
 
-    /// <summary>Independent COM session for verification (and read-only resolution checks); connected anew once Outlook went away.</summary>
+    /// <summary>A COM session of the tests' own to check with and to look things up; connected again when Outlook went
+    /// away.</summary>
     public OutlookComSession VerifySession => _outlook.GetOrConnect();
 
-    /// <summary>Builds a tagged subject: [OutlookAI-McpTest] + run marker + label.</summary>
+    /// <summary>A subject with the tag, this run's marker and a label.</summary>
     public string TaggedSubject(string label)
     {
         return LiveOutlookTestMailer.TaggedSubject(RunMarker, label);
     }
 
-    /// <summary>This run's test folder name (carries the folder name prefix, D39).</summary>
+    /// <summary>The test folder's name. It is the same in every run, so each test first deletes one that an earlier run
+    /// left.</summary>
     public string TestFolderName => LiveOutlookTestMailer.TestFolderNamePrefix;
 
-    /// <summary>StoreID of a store by display name (via the verify session).</summary>
+    /// <summary>The StoreID of a store, by its display name.</summary>
     public string GetStoreId(string storeDisplayName) => LiveIds.StoreIdOf(VerifySession, storeDisplayName);
 
     /// <summary>
-    /// Post-cleanup reconciliation belt (call AFTER a test's own stable-zero sweep):
-    /// re-walks the whole hub store and throws unless (a) zero items carry this run's
-    /// marker anywhere and (b) every folder's baseline-era item count equals the
-    /// pre-run snapshot. Late-materializing tagged copies (the documented sent-copy
-    /// lag) get ONE extra stable-zero sweep before failing. Items that ARRIVED after
-    /// the snapshot and carry no marker are reported as external arrivals, not
-    /// failures. Returns a one-line report for test output.
+    /// Reads the whole test mailbox again and throws unless no item with this run's marker is left and every folder
+    /// holds as many mails from before the run as it did. Call it after the test's own cleanup. Copies of a sent mail
+    /// can show up late, so when it finds any it sweeps once more before it fails. Mails that came in during the run
+    /// and have no marker are named in the returned line and are no failure.
     /// </summary>
     public string VerifyHubReconciled()
     {
@@ -109,8 +97,7 @@ public sealed class LiveMoveArchiveFixture : IDisposable
         List<ComWalkedItem> strays = FindMarkerStrays(walk);
         if (strays.Count > 0)
         {
-            // Benign race candidate: a tagged copy materialized after the test's
-            // stable-zero window - sweep once more via the allowlisted helper, re-walk.
+            // A copy that showed up after the test had swept: sweep once more and read again.
             LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(
                 hub, RunMarker, folderIds: LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
             walk = VerifySession.WalkStoreMailItems(hub);
@@ -133,8 +120,8 @@ public sealed class LiveMoveArchiveFixture : IDisposable
             return $"hub reconciled: {_baselineCounts.Count} baseline folders, all item counts back at pre-run values";
         }
 
-        // Counts moved - separate external arrivals (received after the snapshot,
-        // unmarked) from real damage by re-counting baseline-era items only.
+        // The counts changed. Count only the mails from before the run, so that a mail that came in meanwhile is not
+        // taken for damage.
         Dictionary<string, int> refined = CountByFolder(
             walk.Where(i => i.ReceivedTime == null || i.ReceivedTime <= _baselineUtc));
         if (CountsMatch(refined, out _))
@@ -156,10 +143,9 @@ public sealed class LiveMoveArchiveFixture : IDisposable
     }
 
     /// <summary>
-    /// A folder suite's clean-up in the hub (S3): each item it made, deleted by its EntryID - the mailer checks the
-    /// tag and this run's marker - then the test folders, then the hub's sweep set, its Archive folder included,
-    /// purged to a stable zero. A delete that fails is passed over: the sweep is the authority. The one copy of what
-    /// four folder suites each restated (Q154).
+    /// The cleanup after a folder test: each item it made, by its EntryID (the mailer checks the tag and this run's
+    /// marker), then the test folders, then every folder of the sweep with the Archive folder, until nothing is found
+    /// any more. A delete that fails is passed over, because the sweep after it decides.
     /// </summary>
     public void CleanUpHub(IEnumerable<string?> entryIds)
     {
@@ -177,7 +163,7 @@ public sealed class LiveMoveArchiveFixture : IDisposable
             }
             catch (Exception)
             {
-                // The stable-zero sweep below is the authority.
+                // The sweep below decides.
             }
         }
 
@@ -187,19 +173,14 @@ public sealed class LiveMoveArchiveFixture : IDisposable
     }
 
     /// <summary>
-    /// The hub's zero-artifact proof after a folder suite's test, its Sync Issues subtree included since soak fix 15 -
-    /// a tagged artifact was once found stranded in Local Failures, where nothing had ever swept. Straggler-tolerant
-    /// like the move/archive suites (batch A): the stable-zero sweep returns after its 10 s window, but under a
-    /// full-suite load a seeded item can still materialize after it, and one purge pass is not enough either (a
-    /// straggler can materialize between the purge and the count that follows it - measured), so it drives to a
-    /// STABLE zero first and only then applies the straggler-tolerant count (S3-legal: tag AND this run's marker).
+    /// Asserts after a folder test that none of this run's items is left in the test mailbox, the Sync Issues folders
+    /// included, that no test folder is left, and that the mailbox holds what it held before
+    /// (<see cref="VerifyHubReconciled"/>). It sweeps until nothing is found for a while and only then counts, because
+    /// a mail can still show up after a sweep and even between the sweep and the count.
     /// <para>
-    /// FOLDERS: what must be zero is LIVE test folders - anything still holding items, or still sitting outside
-    /// Deleted Items. A test folder created and removed inside ONE Outlook session can wedge EMPTY in Deleted Items
-    /// until Outlook restarts (Folders.Remove keeps failing with the synchronization error), which DeleteTestFolders
-    /// documents, reports and tolerates; asserting the raw count pinned that Outlook limitation, not the contract.
-    /// Then the store is re-walked against its baseline (<see cref="VerifyHubReconciled"/>). The one copy of what
-    /// three folder suites each restated (Q154).
+    /// A test folder counts as left when it holds something or stands outside Deleted Items. An empty one in Deleted
+    /// Items does not: Outlook can refuse to remove a folder that was made and removed in the same session until
+    /// Outlook is restarted.
     /// </para>
     /// </summary>
     public void AssertHubClean(Action<string> output)
@@ -211,10 +192,8 @@ public sealed class LiveMoveArchiveFixture : IDisposable
     }
 
     /// <summary>
-    /// <see cref="AssertHubClean"/> for a test that has swept the hub itself - deleting its test folders first,
-    /// then the stable-zero sweep - and reconciles the store on its own terms: the straggler-tolerant count of this
-    /// run's tagged artifacts and the count of live test folders, each of which must be zero. The move/archive
-    /// suite and its stdio counterpart each wrote it out until the code-sharing refactor's S5a (T15).
+    /// The part of <see cref="AssertHubClean"/> that counts: none of this run's items and no test folder is left. For a
+    /// test that has swept the test mailbox itself and compares the folders itself.
     /// </summary>
     public void AssertNoTaggedArtifactOrLiveTestFolder(Action<string> output)
     {
@@ -247,26 +226,24 @@ public sealed class LiveMoveArchiveFixture : IDisposable
         }
         finally
         {
-            // Outside the teardown on purpose, exactly like LiveLifecycleFixture's copy: a
-            // tripwire that can be swallowed is not one. Whether this is where the run gets
-            // verified depends on the FILTER, which LiveTierRunPlan knows and this fixture
-            // does not.
+            // Outside the cleanup, so that no catch can swallow it. Whether this is the last collection of the run
+            // depends on the filter: LiveTierRunPlan knows.
             LiveStoreCountTripwire.CollectionFinished(LiveCollections.MoveArchive);
         }
     }
 
-    /// <summary>This fixture's own teardown, separated so the tripwire signal cannot be skipped.</summary>
+    /// <summary>The cleanup itself, apart from <see cref="Dispose"/> so that the count of every store is made whatever
+    /// happens here.</summary>
     private void DisposeCore()
     {
         try
         {
-            // Folders first (their tagged contents purge into Deleted Items), then
-            // the item sweep - the same order the tests use.
+            // Folders first: what is in them goes to Deleted Items, which the sweep below covers.
             LiveOutlookTestMailer.DeleteTestFolders(Settings.TestHubStoreDisplayName);
         }
         catch (Exception)
         {
-            // Best-effort final belt for folders.
+            // The sweep below goes on without it.
         }
 
         try
@@ -276,18 +253,17 @@ public sealed class LiveMoveArchiveFixture : IDisposable
         }
         catch (Exception)
         {
-            // Best-effort - each test already cleaned up and asserted in finally.
+            // Each test has already cleaned up and asserted it.
         }
 
         try
         {
-            // Final belt: the snapshot reconciliation must hold at collection end;
-            // a violation throws and fails the run loudly (D39 task order).
+            // The last look: a difference throws and fails the run.
             VerifyHubReconciled();
         }
         finally
         {
-            // Releases COM references only - Outlook keeps running (S7: never kill/close).
+            // Releases COM references only. Outlook keeps running.
             _outlook.Dispose();
 
             Service.Dispose();
@@ -319,10 +295,9 @@ public sealed class LiveMoveArchiveFixture : IDisposable
     }
 
     /// <summary>
-    /// The hard write allowlist: hub Inbox, Sent Items, Drafts, Deleted Items
-    /// (cleanup transit), the tagged test folder (any nesting), and the designated
-    /// Archive folder. Used to CLASSIFY reconciliation failures - the count check
-    /// itself covers every folder in the store.
+    /// Whether the tests may write in this folder: the Inbox, Sent Items, Drafts, Deleted Items, the test folder and
+    /// what is in it, and the Archive folder. It only says in a failure what kind of folder it was; the counts are
+    /// compared for every folder.
     /// </summary>
     private bool IsAllowedWriteFolder(string folderPath)
     {
@@ -340,10 +315,8 @@ public sealed class LiveMoveArchiveFixture : IDisposable
     }
 
     /// <summary>
-    /// The hub's designated Archive folder's first segment, looked up again (read-only) while it
-    /// is still unknown: a hub that had none when the collection started has one as soon as an
-    /// archiving test ran archive_mail, and a failure report should classify writes into it as
-    /// allowed. Null while the hub still has none.
+    /// The first part of the Archive folder's path, looked up again while it is not known: a mailbox that had none when
+    /// the collection started has one as soon as a test ran archive_mail. Null while it has none.
     /// </summary>
     private string? ArchiveFolderFirstSegment()
     {

@@ -7,18 +7,17 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2: what the product knows of a mail waiting in the Outbox, from the list of the folder alone (question 260): the beginning
-/// of its text, for a search, and which conversation it belongs to, for <c>thread</c>. It opens no mail there, because that can
-/// stop it from being sent. Nothing but a run says whether Outlook gives a column and fills it.
+/// What the product knows of a mail waiting in the Outbox, from the list of that folder alone: the beginning of its
+/// text, for a search, and its conversation, for <c>thread</c>. It opens no mail there, because that can stop the mail
+/// from being sent. Only a run shows whether Outlook gives a column of that list and fills it.
 /// <para>
-/// The first runs did not find the mail in any folder the product read: Outlook took the column "Body" and then refused every
-/// row (2026-12-29). The product reads the folder without a refused column since, so a mail it shows proves no column: each of
-/// its list is asked for here by itself. And a mail that it does not show is looked for by the numbers of every folder of every
-/// mailbox, before and after.
+/// Outlook can accept a column and then refuse every row, and the product reads the folder without such a column. So a
+/// mail that the product shows proves no column, and each one is asked for here by itself. A mail that the product does
+/// not show is looked for by the number of mails in every folder of every mailbox, before and after.
 /// </para>
 /// <para>
-/// Writes: one self-mail on the hub that Outlook is told to hold back for two hours, taken back from the Outbox by the
-/// tested helpers. Logging is this test's own mail only (S4).
+/// It sends one mail to the test mailbox itself, which Outlook is told to hold back for two hours, and the tested
+/// helpers take it out of the Outbox again. The output is about that mail only.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
@@ -40,8 +39,8 @@ public sealed class LiveOutboxConversationTests
     private string Hub => _fixture.Settings.TestHubStoreDisplayName;
 
     /// <summary>
-    /// On the test guests alone, where the hub is a data file (decided 2026-12-28): a mail held back in a mailbox on a server is
-    /// not this test's to leave there when a run is broken off.
+    /// Only where the test mailbox is a data file: on a mail server, a run that is broken off would leave a mail that
+    /// goes out two hours later.
     /// </summary>
     [Fact]
     [Trait("Requires", "Transport")]
@@ -50,7 +49,8 @@ public sealed class LiveOutboxConversationTests
     {
         string subject = _fixture.TaggedSubject("outboxconversation lapwing");
 
-        // Longer than a list gives, with letters that take two and three bytes: a list that cut by bytes would give fewer of them.
+        // Longer than a list gives, with letters of two and three bytes: a list that cut by bytes would give fewer
+        // letters.
         string text = string.Join(" ", Enumerable.Range(1, 60).Select(i => "caf\u00E9 \u20AC" + i));
         string? entryId = null;
         IReadOnlyDictionary<string, int> before = CountsOfEveryMailbox();
@@ -71,7 +71,8 @@ public sealed class LiveOutboxConversationTests
             Assert.False(string.IsNullOrEmpty(itself.Value.ConversationId));
             Assert.Equal(itself.Value.ConversationId, waiting.ConversationId, ignoreCase: true);
 
-            // The beginning of the text, as long as the product takes a cut one to be. A shorter one it would take for the whole text.
+            // The beginning of the text, exactly as long as the product expects of a text that was cut. It would take a
+            // shorter one for the whole text.
             Assert.StartsWith(text, itself.Value.Text, StringComparison.Ordinal);
             Assert.Equal(text[..OutlookComSession.TableTextLimit], waiting.Body);
             Assert.True(waiting.BodyTruncated);
@@ -85,7 +86,8 @@ public sealed class LiveOutboxConversationTests
         _fixture.AssertHubClean(_output.WriteLine);
     }
 
-    /// <summary>The mail as the product's check of new mail reads it from the Outbox, once Outlook has put it there.</summary>
+    /// <summary>The mail as the product's check of new mail reads it from the Outbox, once Outlook has put it
+    /// there.</summary>
     private ComMailBrief WaitUntilItWaits(string subject, DateTime sentUtc, IReadOnlyDictionary<string, int> before)
     {
         OutlookComSession session = _fixture.VerifySession;
@@ -115,8 +117,8 @@ public sealed class LiveOutboxConversationTests
     }
 
     /// <summary>
-    /// Where the mail is that the product does not see in the Outbox. The mail itself is opened last, because that can take it out
-    /// of the state it waits in. Numbers, folder names and this mail's own values only.
+    /// Where the mail is that the product does not see in the Outbox. The mail itself is opened last, because that can
+    /// stop it from waiting there. It gives numbers, folder names and this mail's own values only.
     /// </summary>
     private string WhereItIs(string subject, IReadOnlyDictionary<string, int> before)
     {
@@ -133,7 +135,8 @@ public sealed class LiveOutboxConversationTests
                 + (changed.Count == 0 ? "none, in any mailbox" : string.Join("; ", changed));
     }
 
-    /// <summary>Which of the product's columns Outlook does not give this mail's row with, each by itself and all of them together.</summary>
+    /// <summary>Which of the product's columns make Outlook refuse this mail's row, each by itself and all of them
+    /// together.</summary>
     private static IReadOnlyList<string> ColumnsRefused(string hub, string subject) =>
         LiveOutlookTestMailer.TheListOfTheOutbox(hub, subject, OutlookComSession.WaitingMailColumns)
             .Where(list => list.Wrong != null).Select(list => list.Columns + ": " + list.Wrong).ToList();

@@ -9,13 +9,13 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <summary>What the add-in leaves of a mail's window once the mail is closed.</summary>
 public sealed partial class LivePaneTests
 {
-    /// <summary>How many replies are shown and closed. One window stayed for each until 2026-12-31.</summary>
+    /// <summary>How many replies are shown and closed. A window that stays behind stays for each of them.</summary>
     private const int RepliesClosed = 6;
 
     /// <summary>
-    /// A reply that was shown and closed leaves no window behind, hidden, when the mail server makes the next one: that has
-    /// Outlook throw away the window it keeps (<see cref="KeptComposeWindow"/>), and Outlook can only do so when nobody holds
-    /// it any more. The ribbon's callback held every window it was asked about (runbook section 4.15).
+    /// A reply that was shown and closed leaves no hidden window behind once the mail server makes the next one.
+    /// Outlook then throws away the window it keeps (<see cref="KeptComposeWindow"/>), and can do so only when nobody
+    /// holds it any more, not even the callback of the add-in's ribbon (runbook 4.15).
     /// </summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]
@@ -52,7 +52,7 @@ public sealed partial class LivePaneTests
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
 
-    /// <summary>A reply made and shown by the product, closed again once its pane is there.</summary>
+    /// <summary>A reply that the product makes and shows, closed again once its pane is there.</summary>
     private void ReplyShownAndClosed(string seed)
     {
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "reply_draft");

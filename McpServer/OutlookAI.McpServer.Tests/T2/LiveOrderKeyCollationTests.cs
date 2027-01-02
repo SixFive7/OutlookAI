@@ -12,21 +12,16 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live tier, READ-ONLY: measures the one thing <c>IndexOrderGuard</c> is built to be
-/// safe without, and proves its recovery query works against the real provider.
+/// Where Windows Search puts rows without a received date in a search that is ordered by it, and that such rows never
+/// push dated mail out of an answer.
 /// <para>
-/// Since gap B3 the search statement carries no Kind predicate, so rows with no
-/// <c>System.Message.DateReceived</c> (appointments, contacts, unsent items) are candidates
-/// for the same <c>ORDER BY System.Message.DateReceived DESC</c> cut as mail. Where the
-/// Windows Search provider sorts a NULL under DESC therefore decides whether they can fill
-/// the TOP and push real mail out of the answer entirely. Nothing in this repo has ever
-/// measured that, and the guard is written so it does not need to be known - but knowing it
-/// tells the maintainer whether the conditional refetch fires on every truncated search or
-/// on none of them, which is the difference between one index query per search and two.
+/// A search takes the first rows by <c>System.Message.DateReceived DESC</c>, and contacts and other items without that
+/// date are among the rows. If Windows sorts them first, they can fill those rows and the mail behind them is missing.
+/// <c>IndexOrderGuard</c> then asks a second time, for dated rows alone. Where Windows puts them decides whether a
+/// search costs one question or two.
 /// </para>
 /// <para>
-/// Nothing here writes: index statements only, no COM, no mailbox item is opened or touched.
-/// Logging is content-free (counts, positions, timings) per the S4 rule.
+/// Read-only: statements to the index, no COM and no item opened. The output shows counts, positions and times only.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase1)]
@@ -45,16 +40,15 @@ public sealed class LiveOrderKeyCollationTests
     }
 
     /// <summary>
-    /// The stores the index tier measures - the settings' INDEXED list, never the watched one, and
-    /// refused rather than empty (see <see cref="LiveTestSettings.RequireIndexedStores"/>).
+    /// The stores in the search index, as the settings list them; an empty list is refused
+    /// (<see cref="LiveTestSettings.RequireIndexedStores"/>).
     /// </summary>
     private List<string> Indexed => _fixture.Settings.RequireIndexedStores().ToList();
 
     /// <summary>
-    /// THE MEASUREMENT. Runs the shipped widened statement over each store and records where
-    /// the undated rows landed. Asserts nothing about the answer, because either answer is
-    /// legitimate provider behaviour: what it produces is the number that belongs in
-    /// Docs/magic-numbers.md beside the guard.
+    /// Prints for each store where the rows without a date came in the product's own statement. It asserts nothing
+    /// about the answer, because each place is allowed: <c>Docs/magic-numbers.md</c> holds what was measured, beside
+    /// the guard.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -113,11 +107,9 @@ public sealed class LiveOrderKeyCollationTests
             }
         }
 
-        // A sample with no undated row - or with nothing BUT undated rows - has no NULL collation to
-        // report, and "no-undated-rows-in-sample" is not a measurement. On the indexed guest the hub and
-        // the bystander carry undated CONTACTS since 2026-10-03 (Q98 (f), and with all three kinds since
-        // D62 (b)) - the one kind the index leaves without a received date - so this measures there;
-        // anywhere they are missing, saying so out loud keeps it from passing as a measurement.
+        // A store without undated rows, or with nothing else, shows nothing about their place, and the test has to say
+        // so. In the generated mailboxes the contacts are the undated rows: the one kind that the index leaves without
+        // a received date.
         LivePopulationCoverage.Require(
             _fixture.Settings,
             measured,
@@ -127,7 +119,7 @@ public sealed class LiveOrderKeyCollationTests
             _output.WriteLine);
     }
 
-    /// <summary>What every order-key test prints when there was nothing undated to measure.</summary>
+    /// <summary>What these tests print when there was no undated row to measure with.</summary>
     private const string UndatedRemedy =
         "On the INDEXED test guest the hub and bystander populations carry appointments, contacts and tasks - four and "
         + "fourteen of each - since 2026-10-03 (D62 (b), built with --all-kinds; before that, twelve and forty-two undated "
@@ -139,8 +131,8 @@ public sealed class LiveOrderKeyCollationTests
         + "before a widened search can be sized so they out-number its over-fetch (T2/OrderKeyContest).";
 
     /// <summary>
-    /// <paramref name="scope"/>'s widest sample - the shipped statement's own shape at <see cref="ProbeTop"/>,
-    /// mapped - and how many of its rows carry no received date: the order-key tests' population.
+    /// The first <see cref="ProbeTop"/> rows of <paramref name="scope"/> by the product's own statement, and how many
+    /// of them have no received date.
     /// </summary>
     private static (IReadOnlyList<IndexHit> Sample, int Undated) SampleUndatedRows(IIndexClient client, string scope)
     {
@@ -166,15 +158,13 @@ public sealed class LiveOrderKeyCollationTests
         return (sample, undated);
     }
 
-    /// <summary>How many rows of <paramref name="scope"/>'s widest sample carry no received date - the order-key tests' population.</summary>
+    /// <summary>How many of the first rows of <paramref name="scope"/> have no received date.</summary>
     private static int CountUndatedRows(IIndexClient client, string scope) => SampleUndatedRows(client, scope).Undated;
 
     /// <summary>
-    /// THE RECOVERY QUERY, which is the one statement shape the T1 suite can only assert the
-    /// TEXT of. If the provider rejects the 1601 literal, or treats the comparison as
-    /// anything other than "has a value", the guard degrades to a flagged short answer on
-    /// exactly the searches it exists to protect - so this must be run before the guarantee
-    /// is called measured rather than constructed.
+    /// The guard's second question, which asks for a received date later than the year 1601, is accepted by Windows
+    /// Search and gives only dated rows. If it were refused, a search would come back short in exactly the cases that
+    /// the guard is for. T1 can only hold the text of the statement.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -189,8 +179,8 @@ public sealed class LiveOrderKeyCollationTests
         {
             StoreScopeInfo scope = _fixture.GetScope(storeName);
 
-            // What the floor has to exclude: the undated rows the SAME statement returns without it.
-            // With none, "undated = 0" below is true of the store rather than of the predicate.
+            // The undated rows that the same statement gives without the date condition. With none of them, the zero
+            // below would say something about the store and nothing about the condition.
             int withoutFloor = CountUndatedRows(client, scope.StorePrefix);
             if (withoutFloor > 0)
             {
@@ -230,9 +220,10 @@ public sealed class LiveOrderKeyCollationTests
     }
 
     /// <summary>
-    /// The statements about one folder and the count per folder ask for what has no received date with IS NULL (<see cref="Arrivals"/>,
-    /// <see cref="WsSqlBuilder.BuildFolderCounts"/>). In every folder small enough to be read whole that gives exactly the entries whose date the
-    /// whole list leaves empty, alone and beside the dated ones of some period.
+    /// The statements about one folder (<see cref="Arrivals"/>) and the count per folder
+    /// (<see cref="WsSqlBuilder.BuildFolderCounts"/>) ask with IS NULL for what has no received date. In every folder
+    /// small enough to be read whole, that gives exactly the entries whose date the whole list leaves empty, alone and
+    /// beside the dated ones of a period.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -263,7 +254,7 @@ public sealed class LiveOrderKeyCollationTests
                 Arrivals beside = Arrivals.In(oneSecond, undated: true);
                 IEnumerable<string?> Urls(IEnumerable<IndexFolderRow> entries) => entries.Select(e => e.ItemUrl).OrderBy(url => url, StringComparer.Ordinal);
 
-                // Compared before they are given to Assert: it would print an address.
+                // Compared first and then asserted: Assert would print an item's address.
                 Assert.True(Urls(none).SequenceEqual(Urls(index.ReadFolderRows(scope, folder, arrived: alone))), "a folder's entries without a date differ");
                 Assert.True(
                     Urls(whole.Where(e => beside.Cover(e.ReceivedUtc))).SequenceEqual(Urls(index.ReadFolderRows(scope, folder, arrived: beside))),
@@ -291,17 +282,15 @@ public sealed class LiveOrderKeyCollationTests
     }
 
     /// <summary>
-    /// THE GUARANTEE, on real data: the widened shape (every item class, gap B3) must never hand back
-    /// fewer rows - or fewer DATED rows - than the narrow pre-B3 shape it replaced. This is the assertion
-    /// that would have failed on a NULLS-FIRST provider before the guard existed.
+    /// A search for every kind of item never gives fewer rows, or fewer dated rows, than the same search for mail
+    /// alone.
     /// <para>
-    /// <b>Sized, not margined - decided 2026-10-03 (D74, "ensure there is no luck involved").</b> A store
-    /// is CONTESTED when it holds enough undated rows for a search to be sized so they out-number its
-    /// over-fetch (<see cref="OrderKeyContest.Size"/>): there, if the provider sorts them ahead, the
-    /// statement alone cannot hold <c>Top</c> dated rows, and only the guard's refetch makes the answer
-    /// whole. The test runs that unguarded statement itself, requires what it held to be exactly what the
-    /// store's own ordering predicts, and says in so many words whether the guard was load-bearing. Every
-    /// other store is still compared, at <c>Top 25</c>, as the plain regression check it always was.
+    /// The test makes sure that the guard has something to do. In a store with enough undated rows
+    /// (<see cref="OrderKeyContest.Size"/>) the search is sized so that these outnumber the spare rows that the
+    /// statement fetches. If Windows sorts them first, the statement alone cannot hold <c>Top</c> dated rows, and only
+    /// the guard's second question makes the answer whole. The test runs that statement itself too, compares it with
+    /// what the store's own order predicts, and prints whether the guard was needed. Every other store is compared at
+    /// <c>Top 25</c>.
     /// </para>
     /// </summary>
     [Fact]
@@ -339,14 +328,11 @@ public sealed class LiveOrderKeyCollationTests
                 Top = top,
             });
 
-            // The statement the widened search starts from, run WITHOUT the guard: how many dated rows it
-            // could have answered with on its own. The prediction is the same count over the head of the
-            // wider sample above - the same statement, the same ordering, cut at the same row - so the two
-            // differ only if the provider placed the undated rows differently in two statements, and then
-            // whether the guard decided anything would be chance. That fails here, out loud. The one other
-            // way they can differ is the index moving between the two reads - the indexer still taking in
-            // an earlier test's writes - so a disagreement is read again, sample and statement together, up
-            // to twice more before it counts.
+            // The statement that the search starts with, run without the guard: how many dated rows it has of its own.
+            // The prediction counts the same rows at the head of the wider sample. They can differ when Windows places
+            // undated rows differently in two statements, and then it would be chance whether the guard decided the
+            // answer, so that fails. They can also differ because the index still takes in what an earlier test wrote,
+            // so both are read again up to two times first.
             IReadOnlyList<IndexHit> statement = Array.Empty<IndexHit>();
             int statementDated = 0;
             int predictedDated = 0;
@@ -380,8 +366,8 @@ public sealed class LiveOrderKeyCollationTests
                     ? "LOAD-BEARING (the statement alone held fewer dated rows than Top; the refetch made the answer whole)"
                     : "not needed (the undated rows sorted after the cut, or the store holds too few to reach it)"));
 
-            // The prediction holds only where the sample reaches as far as the statement does - a sample
-            // the provider did not cut off holds every row there is.
+            // The sample has to reach as far as the statement does. One that is shorter than what was asked holds every
+            // row there is.
             if (sample.Count < ProbeTop || sample.Count >= sqlTop)
             {
                 Assert.True(
@@ -404,10 +390,8 @@ public sealed class LiveOrderKeyCollationTests
                 widened.Hits.Count >= mailKindOnly.Hits.Count,
                 $"store {storeName}: widening COST rows ({widened.Hits.Count} < {mailKindOnly.Hits.Count})");
 
-            // The guarantee in the words IndexOrderGuard states it: an undated row can never reduce the
-            // number of DATED rows a search returns. The count above cannot see that - since gap B3 an
-            // appointment IS a hit, so a page of appointments counts the same as a page of mail - and
-            // this can. Added 2026-09-24, with the undated items that make it testable on a guest.
+            // The count above cannot see this, because an appointment is a hit too: a page of appointments counts as
+            // much as a page of mail.
             Assert.True(
                 widenedDated >= mailKindDated,
                 $"store {storeName}: widening COST DATED rows ({widenedDated} < {mailKindDated}) - rows with no "

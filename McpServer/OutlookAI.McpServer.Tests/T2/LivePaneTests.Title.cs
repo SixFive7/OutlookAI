@@ -8,8 +8,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The title of the mail in the pane's requests, and the one an answer gives it (question 285, decided by the maintainer
-/// 2026-12-28). Every title here carries the run's tag, Claude's too.
+/// The title of the mail in the pane's requests, and the title that an answer gives the mail. Every title here carries
+/// the run's tag, Claude's too, so that the cleanup finds the mail by any of them.
 /// </summary>
 public sealed partial class LivePaneTests
 {
@@ -17,9 +17,10 @@ public sealed partial class LivePaneTests
     private const ushort EndKey = 0x23;
 
     /// <summary>
-    /// An edit gives the mail the title the answer names, and the pane says what it was; the next request says whose it is. A
-    /// title typed while Claude works counts like typed text, also before Outlook has it, and stays. "Draft new email" gets
-    /// the person's title and never one of Claude's, whose place the title of before takes when the answer names none.
+    /// An edit gives the mail the title that the answer names, and the pane says what it was; the next request says
+    /// whose the title is. A title typed while Claude works counts as typed text, also before Outlook has it, and
+    /// stays. "Draft new email" is told the person's title and never one of Claude's. When its answer names no title,
+    /// the one from before Claude's comes back.
     /// </summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]
@@ -67,7 +68,7 @@ public sealed partial class LivePaneTests
             ClickOnceEnabled(edit);
             AssertHolds(WaitForCall(standIn, 2), "The title it has now, which you wrote earlier:", claudes, opening);
             TypeAtTheEndOfTheTitle(window, typed);
-            Assert.Equal(claudes, TitleOf(draft)); // what the mail says while it is being typed, which is why the pane reads the box
+            Assert.Equal(claudes, TitleOf(draft)); // Outlook does not have the typed title yet, so the pane has to read the box
             standIn.Release("Answer that comes too late");
             AssertHolds(WaitForCall(standIn, 3), "The title it has now, which the user typed:", claudes + typed);
             Assert.Equal(text, AssertDraft(draft, holds: new[] { "Answer one" }, not: new[] { "too late" }));
@@ -78,7 +79,8 @@ public sealed partial class LivePaneTests
             Assert.True(LiveOutlookTestMailer.SaveOpenDraft(Hub, draft.EntryId, Marker), "the draft's window must be open to be saved");
             Assert.Equal(claudes + typed, TitleOf(draft));
 
-            // 3. A new draft is given the person's title, and one the answer names all the same is told with the old one.
+            // 3. A new draft is told the person's title. An answer that names another all the same changes it, and the
+            // pane says the old one.
             PressDraftNewEmailTwice(standIn, window, fresh);
             string anew = WaitForCall(standIn, 4);
             AssertHolds(anew, "The title it has now, which the user typed:", claudes + typed, "The user chose it");
@@ -86,7 +88,8 @@ public sealed partial class LivePaneTests
             WaitForThePanesWord(window, standIn, "The AI changed the title; it was \"" + claudes + typed + "\".");
             Assert.Equal(next, TitleOf(draft));
 
-            // 4. The next one hears nothing of Claude's title, and without a title in the answer the mail has its first again.
+            // 4. The next one hears nothing of Claude's title. Without a title in its answer the mail gets its first
+            // one again.
             PressDraftNewEmailTwice(standIn, window, fresh);
             string again = WaitForCall(standIn, 5);
             AssertHolds(again, opening, "Keep it exactly as it is");
@@ -175,7 +178,7 @@ public sealed partial class LivePaneTests
         return thread;
     }
 
-    /// <summary>Words typed behind the title in its box, as a person does it; the keyboard stays there.</summary>
+    /// <summary>Types words behind the title in its box, as a person does. The keyboard stays there.</summary>
     private static void TypeAtTheEndOfTheTitle(IntPtr window, string words)
     {
         IntPtr box = WaitForWindow("the title's box", () =>

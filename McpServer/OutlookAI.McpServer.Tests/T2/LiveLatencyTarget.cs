@@ -8,33 +8,27 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>One indexed store and how many items it holds, as its own folders report them.</summary>
 /// <param name="Store">The store's display name, exactly as the indexed list names it.</param>
-/// <param name="Items">Total items across the store's folders (PR_CONTENT_COUNT), or null when they could not be counted.</param>
-/// <param name="Complete">False when the folder walk stopped short of the tree, so <paramref name="Items"/> is only a lower bound.</param>
+/// <param name="Items">Total items across the store's folders (PR_CONTENT_COUNT), or null when they could not be
+/// counted.</param>
+/// <param name="Complete">False when the folder walk did not read the whole tree: <paramref name="Items"/> is then only
+/// a lower bound.</param>
 public sealed record LiveStoreSize(string Store, long? Items, bool Complete = true);
 
 /// <summary>
-/// Which indexed store a LATENCY bound is timed against: the LARGEST one. Decided by the maintainer
-/// 2026-09-24 (Q70 follow-up, option (c)).
+/// Which indexed store a time limit on the search index is measured against: the largest one.
 /// <para>
-/// <b>Why.</b> The index tier holds every query to <c>MaxQueryMs = 2000</c>. Those bounds were set
-/// against the maintainer's profile - about 160,000 items over five stores - and several tests timed
-/// them against the FIRST indexed store, because that is the one whose content they read. On a test
-/// guest the first indexed store is the hub, a few dozen items, and a two-second bound on it is met by
-/// construction: the test passes and has measured nothing. The content half of those tests stays on
-/// the first store - that is where the attachments and senders are - and the LATENCY half is timed on
-/// the largest, where a slow shape would actually show.
+/// The limits are meant for a large mailbox. The first indexed store on a test guest is the test mailbox with a few
+/// dozen items, and there a query that is far too slow still keeps within two seconds. So these tests read content in
+/// the first store, where the senders and attachments are, and measure time in the largest.
 /// </para>
 /// <para>
-/// <b>Largest by what.</b> By the items the store's own folders report, summed - read once per run
-/// over COM. Not by the index's 2000-row discovery sample, which is unordered and can be dominated by
-/// whichever store the indexer crawled first; and not by draining every store's rows, which on a
-/// 160,000-item store is itself the slow query this exists to time. A store whose size could not be
-/// read, or whose folder walk stopped short, is REFUSED rather than guessed at: a latency bound timed
-/// on a store that only looked largest is the silent weakening this exists to prevent.
+/// Largest goes by the items that the store's own folders report, read once per test process over COM. The index's
+/// first 2000 rows cannot tell: they come in no order, and can all be of the store that was indexed first. Reading
+/// every row of a large store is itself the slow query that these tests measure. A store that could not be counted, or
+/// only in part, is refused, because a limit measured on a store that only looked largest proves nothing.
 /// </para>
 /// <para>
-/// Pure: sizes in, a store name out. T1 pins it (<c>T1/LatencyTargetTests</c>), and pins from the
-/// compiled IL that every latency-timing test reads its target from here.
+/// <c>T1/LatencyTargetTests</c> holds the choice, and that the tests that measure time take their store from here.
 /// </para>
 /// </summary>
 public static class LiveLatencyTarget
@@ -43,10 +37,9 @@ public static class LiveLatencyTarget
     private static (string Key, IReadOnlyList<LiveStoreSize> Sizes, string Largest)? _measured;
 
     /// <summary>
-    /// Every indexed store's size and the largest of them, measured ONCE per test process for the
-    /// indexed list <paramref name="settings"/> names: one COM session of its own, one folder walk per
-    /// indexed store, READ-ONLY. Every latency test calls this rather than a fixture, because the
-    /// tests that time the index live in three different collections.
+    /// Every indexed store's size and the largest of them, measured once per test process for the indexed list
+    /// <paramref name="settings"/> names. Read-only: one COM session of its own and one folder walk per indexed store.
+    /// It is static and no fixture, because the tests that measure the index are in several collections.
     /// </summary>
     public static (IReadOnlyList<LiveStoreSize> Sizes, string Largest) Measure(LiveTestSettings settings)
     {
@@ -73,9 +66,9 @@ public static class LiveLatencyTarget
     }
 
     /// <summary>
-    /// A store's size from its folder walk: the sum of every folder's item count. A walk that stopped
-    /// at the cap or came to a folder that did not open is marked incomplete, and <see cref="Largest"/> refuses it; a
-    /// store the walk returned no folder of has no size at all. Pure.
+    /// A store's size from its folder walk: the sum of every folder's item count. A walk that stopped at the cap, or
+    /// that met a folder that did not open, is marked incomplete, and <see cref="Largest"/> refuses it. A store of
+    /// which the walk returned no folder has no size at all.
     /// </summary>
     public static LiveStoreSize SizeOf(string store, ComFolderTree tree)
     {
@@ -88,9 +81,8 @@ public static class LiveLatencyTarget
     }
 
     /// <summary>
-    /// The store to time a latency bound on: the one holding the most items. Ties go to the store
-    /// the indexed list names FIRST, so the choice is deterministic and a reordering of the settings
-    /// cannot make it flap between two equal stores from run to run.
+    /// The store with the most items. Of two equal ones it is the one that the indexed list names first, so that the
+    /// choice is the same in every run.
     /// </summary>
     /// <param name="sizes">Every indexed store, in the indexed list's order.</param>
     public static string Largest(IReadOnlyList<LiveStoreSize> sizes)
@@ -127,7 +119,7 @@ public static class LiveLatencyTarget
         return largest.Store;
     }
 
-    /// <summary>The line a latency test prints so the log says what it was timed on and why.</summary>
+    /// <summary>The line that says in a test's output which store was measured, and why.</summary>
     public static string Describe(IReadOnlyList<LiveStoreSize> sizes, string chosen)
     {
         ArgumentNullException.ThrowIfNull(sizes);

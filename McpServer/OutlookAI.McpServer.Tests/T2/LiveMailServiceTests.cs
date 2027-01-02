@@ -10,11 +10,10 @@ using OutlookAI.McpServer.Tests.T1;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-2 T2 live acceptance: search-to-read round-trips on real
-/// hits across all three stores, truncation flags on a >100 KB mail, attachment save
-/// from an index document hit, exact list_accounts (3 accounts + delegates distinct +
-/// online-only flags), list_folders, thread on both paths, and outlook_health. Logging is
-/// content-free for business stores (S4): counts, ids, timings, booleans only.
+/// From search to read on the mailboxes of the machine: hits of every indexed store read back, truncation and paging of
+/// a long body, saving an attachment found by its name, and the answers of <c>list_accounts</c>, <c>list_folders</c>,
+/// <c>thread</c> and <c>outlook_health</c>. The output shows counts, ids, times and yes or no, never the content of a
+/// mail.
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
@@ -32,21 +31,17 @@ public sealed class LiveMailServiceTests
     private MailService Service => _fixture.Service;
 
     /// <summary>
-    /// The stores the index tier measures - the settings' INDEXED list, refused rather than empty
-    /// (see <see cref="LiveTestSettings.RequireIndexedStores"/>). Every test here that searches the
-    /// index store by store reads this; <c>ListAccounts_ExactAccountsDelegatesAndFlags</c> keeps the
-    /// WATCHED list, because what it pins is the profile's account and store set, not the index.
+    /// The stores in the search index, as the settings list them; an empty list is refused
+    /// (<see cref="LiveTestSettings.RequireIndexedStores"/>). <c>ListAccounts_ExactAccountsDelegatesAndFlags</c> goes
+    /// by the other list, of the accounts and stores of the profile.
     /// </summary>
     private List<string> Indexed => _fixture.Settings.RequireIndexedStores().ToList();
 
     /// <summary>
-    /// Q113 (a) on a real index: every indexed store of this profile - all of them data files on a
-    /// test guest, none Exchange - is tied to its index store by its OWN name AND its hash, and a
-    /// search scoped to it reaches that index store and comes back with its mail under its own
-    /// name. Read-only: health and index-only searches. A store the rule could not tie would read
-    /// <c>none</c> here and have its search refused - which is what a root-folder name
-    /// that differs from the index's spelling would do, the one input this rule adds that no
-    /// earlier guest run read.
+    /// Every indexed store of this profile, all of them data files, is matched to its store in the index by its own
+    /// name and its hash, and a search of that store alone finds its mail under that name. Without the match health
+    /// shows <c>none</c> and a search of the store is refused. That happens when the name of its root folder is not
+    /// what the index has. Read-only.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -146,10 +141,8 @@ public sealed class LiveMailServiceTests
         Assert.Equal(10, succeeded);
         _output.WriteLine($"read ms: avg={readMillis.Average():F0} max={readMillis.Max()}");
 
-        // Located EntryIDs are cached: a repeat read must skip the locate cost entirely. Timed on a
-        // hit from the LARGEST indexed store (decided 2026-09-24; T1/LatencyTargetTests holds it
-        // there) - it used to be hits[0], which comes from the FIRST indexed store, on a guest the
-        // few-dozen-item hub, where a two-second bound on anything is met by construction.
+        // The EntryID that was found is cached, so a second read skips finding the mail. Measured on a hit from the
+        // largest indexed store (see LiveLatencyTarget; T1/LatencyTargetTests holds that).
         (IReadOnlyList<LiveStoreSize> sizes, string largest) = LiveLatencyTarget.Measure(_fixture.Settings);
         _output.WriteLine(LiveLatencyTarget.Describe(sizes, largest));
         HitSummary? timedHit = hits.FirstOrDefault(h => string.Equals(h.Store, largest, StringComparison.OrdinalIgnoreCase));
@@ -168,7 +161,6 @@ public sealed class LiveMailServiceTests
     [Trait("Writes", "Nothing")]
     public void Read_BodyOffsetPaging_TilesTheBody_FromTheCachedExtraction()
     {
-        // A real mail with a body long enough to window (>= 120 chars).
         ReadOutcome? full = null;
         foreach (string store in Indexed)
         {
@@ -207,32 +199,31 @@ public sealed class LiveMailServiceTests
         Assert.True(full != null, "no mail with a >=120-char body found in the sampled hits");
         string reference = full!.Body.Substring(0, 100);
 
-        // read prints its folder as list_folders does (decided 2026-11-18): the names from the top of the store
-        // down, joined by '/', never Outlook's FolderPath with the store's name, backslashes and escapes.
+        // read names its folder as list_folders does: the names from the top of the store down, joined by '/'.
+        // Outlook's own FolderPath has the store's name, backslashes and escapes.
         FolderView? listed = LiveIds.Folders(Service, full.Store!)
             .FirstOrDefault(f => string.Equals(f.FolderId, full.FolderId, StringComparison.Ordinal));
         Assert.True(listed != null, "list_folders shows no folder with the read mail's folderId");
         Assert.Equal(listed!.Path, full.Folder);
         _output.WriteLine("read's folder is the path list_folders gives for its folderId (" + full.Folder!.Count(c => c == '/') + " separator(s))");
 
-        // Window 1 (offset 0): first 50 chars, more flagged, offset omitted.
+        // The first 50 characters: more follows, and no offset is reported.
         ReadOutcome window1 = Service.Read(full.EntryId, maxBodyChars: 50);
         Assert.Equal(reference.Substring(0, 50), window1.Body);
         Assert.Null(window1.BodyOffset);
         Assert.True(window1.BodyTruncated);
         Assert.Equal(full.BodyTotalChars, window1.BodyTotalChars);
 
-        // Window 2 (continuation): served from the cached extraction, tiles exactly.
+        // The next 50, from the text read before.
         ReadOutcome window2 = Service.Read(full.EntryId, maxBodyChars: 50, includeHeaders: false, maxHeaderChars: MailService.HeaderCharsDefault, bodyOffset: 50);
         Assert.Equal(50, window2.BodyOffset);
         Assert.Equal(reference.Substring(50, 50), window2.Body);
         Assert.Equal(full.BodyTotalChars, window2.BodyTotalChars);
         Assert.Equal(window2.BodyTruncated, full.BodyTotalChars > 100);
 
-        // The two windows tile the reference prefix with no seam.
         Assert.Equal(reference, window1.Body + window2.Body);
 
-        // Offset beyond the end: empty window, nothing more.
+        // An offset past the end: empty, and nothing follows.
         ReadOutcome beyond = Service.Read(full.EntryId, maxBodyChars: 50, includeHeaders: false, maxHeaderChars: MailService.HeaderCharsDefault, bodyOffset: (int)full.BodyTotalChars + 10);
         Assert.Equal(string.Empty, beyond.Body);
         Assert.False(beyond.BodyTruncated);
@@ -267,8 +258,8 @@ public sealed class LiveMailServiceTests
             }
             catch (Exception ex) when (ex is not Xunit.Sdk.XunitException)
             {
-                // ORDER BY System.Size unsupported would surface here - fall back to a
-                // date-ordered pull filtered by size.
+                // A provider that cannot order by size fails here. Then the newest mails are taken, and filtered by
+                // size.
                 _output.WriteLine($"size ordering failed ({ex.GetType().Name}); falling back to client-side size filter");
                 candidates = Service.SearchWhenReady(new SearchRequest
                 {
@@ -310,7 +301,8 @@ public sealed class LiveMailServiceTests
     [Trait("Requires", "GeneratedPopulation")]
     public void AttachmentHit_ReadParent_SaveToScratch()
     {
-        // As an agent comes to one: the latest mails with an attachment, and then a search for the name of a file in one of them.
+        // The way an agent comes to one: the latest mails with an attachment, and then a search for the name of a file
+        // in one of them.
         HitSummary? attachmentHit = null;
         foreach (string storeId in Indexed.Select(store => LiveIds.StoreId(Service, store)))
         {
@@ -329,7 +321,7 @@ public sealed class LiveMailServiceTests
         Assert.NotNull(attachmentHit);
         _output.WriteLine($"attachment hit: id={attachmentHit!.Id} hasFileName={attachmentHit.AttachmentFileName != null}");
 
-        // read resolves the PARENT mail of an attachment hit.
+        // The id of an attachment hit reads the mail that holds the attachment.
         ReadOutcome parent = Service.Read(attachmentHit.Id, maxBodyChars: 200);
         Assert.True(parent.Attachments.Count >= 1, "parent mail must list attachments");
 
@@ -371,7 +363,6 @@ public sealed class LiveMailServiceTests
     {
         AccountsOutcome outcome = Service.ListAccounts();
 
-        // Exactly the configured accounts.
         Assert.Equal(_fixture.Settings.ExpectedStoreDisplayNames.Count, outcome.Accounts.Count);
         HashSet<string> expectedAccounts = new(_fixture.Settings.ExpectedStoreDisplayNames, StringComparer.OrdinalIgnoreCase);
         foreach (AccountView account in outcome.Accounts)
@@ -380,7 +371,7 @@ public sealed class LiveMailServiceTests
             Assert.Contains(account.SmtpAddress!, expectedAccounts, StringComparer.OrdinalIgnoreCase);
         }
 
-        // Each account's own store present and not delegate-flagged.
+        // Each account's own store is there, and is not marked as a delegate's.
         foreach (string store in _fixture.Settings.ExpectedStoreDisplayNames)
         {
             StoreView view = Assert.Single(outcome.Stores, s =>
@@ -390,7 +381,7 @@ public sealed class LiveMailServiceTests
             Assert.True(view.InLocalIndex == true, "primary store must be visible in the local index");
         }
 
-        // Delegate stores listed DISTINCTLY and flagged.
+        // The delegate stores are listed apart and marked.
         Assert.NotEmpty(_fixture.Settings.ExpectedDelegateStoreDisplayNames);
         foreach (string delegateStore in _fixture.Settings.ExpectedDelegateStoreDisplayNames)
         {
@@ -400,8 +391,7 @@ public sealed class LiveMailServiceTests
             Assert.False(view.OnlineOnly);
         }
 
-        // No unexpected stores; on this machine no online-only stores exist, and every
-        // store must be flagged locally searchable (D22/D25 flag mechanism verified).
+        // No other store. This machine has no store that is online only, so each one is marked as locally searchable.
         int expectedTotal = _fixture.Settings.ExpectedStoreDisplayNames.Count
             + _fixture.Settings.ExpectedDelegateStoreDisplayNames.Count;
         Assert.Equal(expectedTotal, outcome.Stores.Count);
@@ -430,9 +420,8 @@ public sealed class LiveMailServiceTests
         Assert.Null(outcome.NextOffset);
         Assert.Null(outcome.Offset);
 
-        // Stable traversal: a repeat call returns the identical flattened order, and
-        // offset=1 returns exactly the same order minus the first folder (live paging
-        // proof without needing a >cap store).
+        // The same call again gives the same order, and offset=1 gives that order without the first folder. That shows
+        // paging without a mailbox that fills more than one page.
         FoldersOutcome repeat = Service.ListFolders(hubId);
         Assert.Equal(
             store.Folders.Select(f => f.Path),
@@ -455,9 +444,8 @@ public sealed class LiveMailServiceTests
     [Trait("Writes", "Nothing")]
     public void Thread_IndexPath_AndComFallback()
     {
-        // Recent hits with a conversation id from a busy store. SEVERAL of them, on purpose: any single one can be
-        // unwalkable right now (a stale index row whose item has moved or gone), and pinning the walk on one arbitrary
-        // item pins the corpus, not the contract - it failed exactly that way, twice.
+        // Several recent hits with a conversation id: any single one can be a stale row, whose mail has moved or gone,
+        // and Outlook cannot follow that one.
         List<HitSummary> candidates = new();
         foreach (string store in Indexed)
         {
@@ -476,8 +464,9 @@ public sealed class LiveMailServiceTests
 
         Assert.NotEmpty(candidates);
 
-        // The index and Outlook together, in the mailbox of the hit: another one that is not complete refuses the call. While
-        // Windows Search is at work on that mailbox, Outlook's own conversation answers alone, so the next one is asked a while later.
+        // The index and Outlook together, in the mailbox of the hit. A mailbox that is not complete in the index
+        // refuses the call. While Windows Search is at work on it, Outlook's own conversation answers alone, so the
+        // next hit is asked a while later.
         HitSummary? seed = null;
         ThreadOutcome? byHit = null;
         foreach (HitSummary candidate in candidates.Take(5))

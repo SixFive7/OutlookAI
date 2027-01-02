@@ -10,9 +10,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed partial class LivePaneTests
 {
     /// <summary>
-    /// Each of them has its pane before anybody comes to it. Outlook shows the next mail in the window of the last one, and
-    /// when that one closed behind another program as well, it does not call the window active, not even once a person
-    /// comes to it. Until 2026-12-31 the pane came with that word alone, and the next draft had none.
+    /// Each of them has its pane before anybody comes to it. Outlook shows the next mail in the window of the last one.
+    /// When that one was closed behind another program too, Outlook does not call the window active, not even when a
+    /// person comes to it, so a pane that waits for that word never comes.
     /// </summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]

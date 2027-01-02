@@ -9,9 +9,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Pins <see cref="LiveMailSink.ProbeGreetings"/>: a sink port must greet in the protocol it is
-/// declared for, not merely accept a connection. Pure loopback, no Outlook and no sink - each
-/// test stands up tiny listeners that say one scripted greeting.
+/// <see cref="LiveMailSink.ProbeGreetings"/>: a port of the mail sink has to greet in the protocol the settings give
+/// it, and not only accept a connection. Needs no Outlook and no sink: each test starts small listeners on this machine
+/// that say one greeting.
 /// </summary>
 public class LiveMailSinkGreetingTests
 {
@@ -49,8 +49,7 @@ public class LiveMailSinkGreetingTests
     [Fact]
     public void Greetings_NameBothHalvesWhenThePortsAreSwapped()
     {
-        // Both ports answer a connect, so Probe passes this configuration. Only the greeting
-        // shows that submission and retrieval point at each other's listener.
+        // Both ports accept a connection, so Probe passes this. Only the greeting shows that the two are swapped.
         using var smtp = new GreetingListener("220 smtp here\r\n");
         using var pop3 = new GreetingListener("+OK pop3 here\r\n");
 
@@ -130,8 +129,8 @@ public class LiveMailSinkGreetingTests
     }
 
     /// <summary>
-    /// A loopback listener that writes one scripted greeting to every connection, answers a
-    /// line from the client (the probe's QUIT) and hangs up.
+    /// A listener on this machine that gives every connection one greeting, answers one line (the <c>QUIT</c>) and
+    /// hangs up.
     /// </summary>
     private sealed class GreetingListener : IDisposable
     {

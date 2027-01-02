@@ -17,8 +17,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The pictures and attachments of a draft, as they reach the program the add-in runs as Claude Code: the exact message is
-/// read back (the maintainer's decisions of 2026-12-28).
+/// The pictures and attachments of a draft as they reach the program that the add-in runs as Claude Code: the exact
+/// message is read back.
 /// </summary>
 public sealed partial class LivePaneTests
 {
@@ -27,8 +27,8 @@ public sealed partial class LivePaneTests
     private const string Archive = "alles.zip";
 
     /// <summary>
-    /// Ten photos are read and drawn in some six seconds on a test machine that has its processors to itself (2026-12-29), and
-    /// such a machine rarely has.
+    /// Ten photos are read and drawn in about six seconds on a test machine that has its processors to itself, which it
+    /// rarely has.
     /// </summary>
     private static readonly TimeSpan FilesTimeout = TimeSpan.FromMinutes(6);
 
@@ -36,9 +36,9 @@ public sealed partial class LivePaneTests
     private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 
     /// <summary>
-    /// The first press brings every picture, as it looks in the mail, and every attachment; the next only what is new. A
-    /// file changed while Claude works keeps the answer out, like typed words. "Draft new email" and the switch bring none.
-    /// Reading them leaves the draft as it was.
+    /// The first press brings every picture, as it looks in the mail, and every attachment; the next brings only what
+    /// is new. A file that is changed while Claude works keeps the answer out, as typed words do. "Draft new email"
+    /// brings none, and neither does an edit with the switch off. Reading them leaves the draft as it was.
     /// </summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]
@@ -47,7 +47,8 @@ public sealed partial class LivePaneTests
     public void AnEditBringsThePicturesAndAttachments_AndALaterOneOnlyWhatIsNew() =>
         OnTheTestedAddIn(() => WithAFolderForFiles(DriveTheFilesOfADraft));
 
-    /// <summary>What came with a mail that is forwarded: the pictures in its text and its attachments, each once.</summary>
+    /// <summary>A forward brings what came with the mail: the pictures in its text and its attachments, each
+    /// once.</summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]
     [Trait("Requires", "MailAccount")]
@@ -56,7 +57,7 @@ public sealed partial class LivePaneTests
     public void AForwardBringsTheQuotedPictures_AndTheAttachmentsThatCameWithIt() =>
         OnTheTestedAddIn(() => WithAFolderForFiles(DriveTheFilesOfAForward));
 
-    /// <summary>Ten photos and a PDF of 10 MB: how long Outlook does not answer while they are read.</summary>
+    /// <summary>Ten photos and a PDF of 10 MB: Outlook answers again within ten seconds while they are read.</summary>
     [Fact]
     [Trait("Requires", "AddInRegistry")]
     [Trait("Requires", "MailAccount")]
@@ -107,7 +108,7 @@ public sealed partial class LivePaneTests
             });
             Assert.True(LiveOutlookTestMailer.SaveOpenDraft(Hub, draft.EntryId, Marker), "the draft's window must be open to be saved");
 
-            // 1. The first press: everything, and the draft as it was.
+            // 1. The first press brings everything, and leaves the draft as it was.
             standIn.Behave(StandInBehaviour.Holding);
             string before = State(draft);
             ClickOnceEnabled(edit);
@@ -133,7 +134,8 @@ public sealed partial class LivePaneTests
                 "\n" + Prices + " (attachment, XLSX file, its text without layout and pictures, ", "Widget | 12.5", "\n- " + Archive + " (attachment, ZIP file, ");
             StopTheRequest(opened.Window);
 
-            // What the reading left behind would be undone first; it is the photo's crop, the last thing done to the text.
+            // An undo takes back the last thing done. That has to be the crop of the photo, and nothing that the
+            // reading did.
             InTheDraft(draft, document =>
             {
                 float cropped = CropOfSecond(document);
@@ -143,7 +145,7 @@ public sealed partial class LivePaneTests
                 Assert.Equal(cropped, CropOfSecond(document));
             });
 
-            // 2. The next press: nothing again. And while Claude works another file comes by the same name.
+            // 2. The next press brings nothing again. While Claude works, another file with the same name comes.
             ClickOnceEnabled(edit);
             _ = WaitForCall(standIn, 2);
             _ = WaitForThePaneToSay(opened.Window, "2 pictures, " + Offer + " and " + Prices + " were already sent.");
@@ -159,7 +161,8 @@ public sealed partial class LivePaneTests
             });
             standIn.Release("An answer that comes too late " + Marker);
 
-            // 3. Asked again, with the new file alone; then a picture becomes another of the same size.
+            // 3. Asked again, with the new file alone. Then another picture of the same size takes the place of the
+            // first.
             _ = WaitForCall(standIn, 3);
             SentMessage third = Body(standIn, 3);
             _output.WriteLine("sent: " + Listed(third));
@@ -185,7 +188,7 @@ public sealed partial class LivePaneTests
             _ = AssertDraft(draft, holds: new[] { "The answer" }, not: new[] { "One", "too late" });
             AssertOnlyTheDraftsOwnRuns(standIn);
 
-            // 5. The switch off: a conversation without any of them, which has the earlier edit.
+            // 5. With the switch off: a conversation without any of them, which has the earlier edit.
             RawRegistryValues.Write(@"Software\OutlookAI", DraftSession.FilesSettingValueName, 0, RegistryValueKind.DWord);
             standIn.Behave(StandInBehaviour.Holding);
             ClickOnceEnabled(edit);
@@ -200,7 +203,7 @@ public sealed partial class LivePaneTests
             StopTheRequest(opened.Window);
             setting.Restore();
 
-            // 6. "Draft new email": a conversation without any of them again, and without what was there.
+            // 6. "Draft new email": again a conversation without any of them, and without what the draft held.
             PressDraftNewEmailTwice(
                 standIn, opened.Window, WaitForWindow("the pane's Draft new email button", () => PaneControls.Find(opened.Window, "WindowsForms10.BUTTON", "Draft new email")));
             _ = WaitForCall(standIn, 6);
@@ -380,7 +383,7 @@ public sealed partial class LivePaneTests
         throw new InvalidOperationException("The draft has no attachment named " + name + ".");
     }
 
-    /// <summary>The first picture of the draft taken out, and another put in its place at the same size.</summary>
+    /// <summary>Takes the first picture out of the draft and puts another in its place at the same size.</summary>
     private static void ReplaceFirstPicture(object document, string path)
     {
         object? shapes = null;
@@ -430,7 +433,8 @@ public sealed partial class LivePaneTests
     private static SentMessage Body(ClaudeCliStandIn standIn, int number) =>
         standIn.Messages().Where(m => !m.Sent.Words.Contains("## Available Signatures", StringComparison.Ordinal)).ElementAt(number - 1).Sent;
 
-    /// <summary>A message in one line for the test's output: the words around the files, and each file's kind and size.</summary>
+    /// <summary>A message in one line for the test's output: the words around the files, and the kind and size of each
+    /// file.</summary>
     private static string Listed(SentMessage message) => string.Join(" ", message.Blocks.SkipLast(1).Select(block =>
         block.Words == null ? "<" + block.MediaType + " of " + block.Bytes.Length + " bytes>" : Escaped(block.Words)));
 
@@ -459,7 +463,8 @@ public sealed partial class LivePaneTests
         return file.ToArray();
     }
 
-    /// <summary>Puts an instruction in the pane's box; without one the pane asks for it, and Claude is not asked at all.</summary>
+    /// <summary>Puts an instruction in the pane's box. Without one the pane asks for it, and Claude is not asked at
+    /// all.</summary>
     private static void AskInThePane(IntPtr window, string instruction) =>
         PaneControls.SetText(WaitForWindow("the pane's instruction box", () => PaneControls.Find(window, "WindowsForms10.EDIT", null)), instruction);
 
@@ -472,17 +477,18 @@ public sealed partial class LivePaneTests
 
     private static void StopTheRequest(IntPtr window)
     {
-        // Within a double click of the press that began it, the pane takes a press on Stop for that one's second click. A draft
-        // whose files went before is with Claude Code sooner than that (OutlookAI-Indexed, 2026-12-30: 0.5 s).
+        // Until a second has passed, the pane takes a press on Stop for the second click of a double click on the
+        // button. When the draft's files were sent before, the request is with Claude Code sooner than that (0.5 s
+        // measured).
         Thread.Sleep(1000);
         PaneControls.Click(WaitForWindow("the pane's Stop button", () => PaneControls.Find(window, "WindowsForms10.BUTTON", "Stop")));
         _ = WaitFor<string>("the pane's word that it stopped", () => PaneControls.ReadStatus(window), st => st.Contains(ClaudeProgressText.Stopped, StringComparison.Ordinal));
     }
 
     /// <summary>
-    /// Waits until call <paramref name="number"/> for the draft's text has reached Claude Code, longer than for a draft without
-    /// files, and says in the test's output what the pane showed meanwhile and when. Returns the longest time in which the
-    /// window did not answer a message that asks nothing.
+    /// Waits until call <paramref name="number"/> for the draft's text has reached Claude Code, longer than for a draft
+    /// without files, and writes what the pane showed meanwhile and when. Returns the longest time in which the window
+    /// did not answer an empty message.
     /// </summary>
     private TimeSpan WaitForTheFiles(ClaudeCliStandIn standIn, IntPtr window, int number)
     {
@@ -491,7 +497,7 @@ public sealed partial class LivePaneTests
         string shown = string.Empty;
         for (Stopwatch all = Stopwatch.StartNew(); BodyPrompts(standIn).Count < number;)
         {
-            // The running time in it changes every second, which is nothing new.
+            // Without the running time in it, which changes every second.
             string status = PaneControls.ReadStatus(window);
             string words = new(status.Where(c => !char.IsAsciiDigit(c)).ToArray());
             if (words != shown)

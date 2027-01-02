@@ -4,115 +4,79 @@ using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>What the preflight decides to do about one observed Outlook state.</summary>
+/// <summary>What to do about one observed state of Outlook.</summary>
 public enum LivePreflightVerdict
 {
-    /// <summary>Outlook is usable (or absent, which the tier is allowed to fix by starting it).</summary>
+    /// <summary>Outlook can be used, or does not run, and then the tests may start it.</summary>
     Proceed = 0,
 
-    /// <summary>Outlook is mid-start. Wait for it to settle and look again.</summary>
+    /// <summary>Outlook is starting. Wait and look again.</summary>
     Settle = 1,
 
-    /// <summary>Outlook is wedged. Refuse the tier before it touches COM.</summary>
+    /// <summary>Outlook does not respond. Refuse the live tests before they touch COM.</summary>
     Refuse = 2,
 }
 
 /// <summary>
-/// The live tier's health gate: asks Windows whether Outlook is actually responding
-/// BEFORE any fixture opens a COM session, and refuses the whole tier when it is not.
+/// Asks Windows whether Outlook responds, before any fixture opens a COM session, and refuses every live test when it
+/// does not.
 /// <para>
-/// This exists because of the 2026-08-18 incident. Outlook was completely wedged - it
-/// could not be started or killed and had to be ended from Task Manager - and the live
-/// tier discovered that by hanging: one test ran 22.5 minutes, then fixture setup sat for
-/// 10 and then 15 minutes with no output at all, never even spawning a COM host. The runs
-/// were aborted by hand, and an aborted run skips the teardown sweep, which is how 7
-/// tagged items were left sitting in a real mailbox. "Outlook is not responding, refusing
-/// the live tier" in milliseconds is an enormously better outcome than that.
+/// Without this, the tests would find out by hanging: a COM call to an Outlook that does not respond does not come back
+/// and cannot be cut short. Somebody then ends the run by hand, and a run that is ended so skips the sweep and leaves
+/// its test mails in a real mailbox.
 /// </para>
 /// <para>
-/// It costs nothing to ask. <see cref="OutlookLiveness"/> reads Windows' own judgement of
-/// whether Outlook's UI thread is servicing its message queue (<c>IsHungAppWindow</c>) in
-/// microseconds, touching no COM, so the probe can never join the problem it reports on.
-/// The shipped server already gates every request this way (<c>ComHostSupervisor</c>);
-/// this is the same question asked one layer up, for a tier that has no supervisor.
+/// <see cref="OutlookLiveness"/> asks Windows (<c>IsHungAppWindow</c>) and uses no COM, so it cannot hang itself. The
+/// server asks the same before each request (<c>ComHostSupervisor</c>).
 /// </para>
 /// <para>
-/// WHY IT FAILS RATHER THAN SKIPS. Four reasons, and the first is mechanical: on
-/// xunit 2.9.3 there is no dynamic skip, and a collection fixture constructor can only
-/// return or throw, so a throw is the only signal available at the one place that runs
-/// before every live collection. Beyond that, every other guard in this tier is
-/// fail-closed by policy (no census, no live tier; no signature snapshot, no suite; no
-/// settings file, no tier) and a health gate that skipped would be the single guard able
-/// to report green on a run that tested nothing. The tier is excluded from CI
-/// (<c>Category!=Live</c>) and only ever runs because a human asked for it on the dev
-/// machine, so a quiet skip has no audience it would help. And the whole value here is
-/// LOUDNESS: the failure names what is wrong, why the tier will not start, and what to do
-/// about it.
+/// It fails and does not skip. The constructor of an xunit 2.9.3 fixture can only return or throw, and a skip would
+/// report a run as good that tested nothing. Somebody asked for this run, and the message says what is wrong and what
+/// to do.
 /// </para>
 /// </summary>
 public static class LiveOutlookPreflight
 {
     /// <summary>
-    /// The same override the COM host supervision tests use to force an observed state
-    /// (<c>ComHostSupervisor.LivenessOverrideVariable</c>). Shared deliberately: it means
-    /// "what this process is to believe about Outlook", and having the tier and the
-    /// supervisor disagree about that would be worse than either answer.
+    /// Makes this process believe that Outlook is in a given state. It is the variable that the server reads too
+    /// (<c>ComHostSupervisor.LivenessOverrideVariable</c>), so that both always believe the same.
     /// <para>
-    /// Read on every call rather than once at type load, unlike the supervisor's copy,
-    /// because a test has to be able to set it AFTER the assembly is loaded in order to
-    /// drive the refusal path on a machine whose Outlook is perfectly healthy.
+    /// Read at every call, because a test sets it after the assembly was loaded to see the refusal on a machine whose
+    /// Outlook is healthy.
     /// </para>
     /// </summary>
     public const string LivenessOverrideVariable = "OUTLOOKAI_COMHOST_LIVENESS";
 
     /// <summary>
-    /// How long a still-starting Outlook is given to finish starting.
-    /// <para>
-    /// Generous on purpose. A cold start on a large profile takes a while, and refusing a
-    /// tier because it was asked for eight seconds too early would be a worse gate than no
-    /// gate at all. Only ever spent when Outlook is genuinely mid-start, and only once per
-    /// run: the eight collections after the first re-ask the free question and skip the
-    /// wait.
-    /// </para>
+    /// How long an Outlook that is starting is given. Long, because a cold start on a large profile takes a while and a
+    /// refusal a few seconds too early would be worse than none. It is spent once per run at most.
     /// </summary>
     internal const int SettleBudgetMilliseconds = 30_000;
 
-    /// <summary>Gap between settle polls. The probe is free, so this is only about not spinning.</summary>
+    /// <summary>The pause between two looks while Outlook starts.</summary>
     internal const int SettlePollMilliseconds = 500;
 
     /// <summary>
-    /// Pause before the second opinion on a hung reading.
-    /// <para>
-    /// Confirm before crying, the same discipline the count tripwire applies to a
-    /// suspected loss: <c>IsHungAppWindow</c> reports a window whose thread has not
-    /// serviced its queue recently, and a single long synchronous operation on the UI
-    /// thread can look exactly like that for a moment. A real wedge does not clear in two
-    /// seconds; a busy moment does.
-    /// </para>
+    /// The pause before the second look at an Outlook that seems hung. Windows calls a window hung when its thread has
+    /// not read its messages for a while, and one long operation looks the same for a moment. That passes within two
+    /// seconds; a hang does not.
     /// </summary>
     internal const int ConfirmationDelayMilliseconds = 2_000;
 
-    /// <summary>
-    /// What one observed state means for the tier. Pure and total, so the whole decision
-    /// is pinned in CI without an Outlook of any kind.
-    /// </summary>
+    /// <summary>What one observed state means for the live tests.</summary>
     public static LivePreflightVerdict Decide(OutlookLivenessState state)
     {
         switch (state)
         {
             case OutlookLivenessState.Hung:
-                // The only hard refusal. OutlookLiveness reports this only when EVERY
-                // candidate UI window is hung, which is conservative by design.
+                // The only refusal. OutlookLiveness says this only when every window it looks at is hung.
                 return LivePreflightVerdict.Refuse;
 
             case OutlookLivenessState.Starting:
                 return LivePreflightVerdict.Settle;
 
             case OutlookLivenessState.NotRunning:
-                // Not a fault: the fixtures connect with allowStartingOutlook, so a
-                // missing Outlook is a thing the tier is entitled to fix (S7/D17). The
-                // preflight must never start Outlook itself - a free probe that starts
-                // processes is no longer free.
+                // No fault: the fixtures start Outlook when they connect. This check never starts it itself.
                 return LivePreflightVerdict.Proceed;
 
             case OutlookLivenessState.Responsive:
@@ -121,7 +85,7 @@ public static class LiveOutlookPreflight
         }
     }
 
-    /// <summary>The refusal text. Names the observation, the consequence, the history and the fix.</summary>
+    /// <summary>The text of a refusal: what was seen, what would happen otherwise and what to do.</summary>
     public static string RefusalMessage(string detail)
     {
         return "REFUSING to run the live tier: Outlook is not responding (" + detail + ")."
@@ -142,16 +106,13 @@ public static class LiveOutlookPreflight
     }
 
     /// <summary>
-    /// Whether this process has already spent its settle window. The wedge check is asked
-    /// per collection because it is free; the WAITING is offered once per run, because a
-    /// gate that can cost eight settle windows is a gate that gets blamed for the delay it
-    /// was written to remove.
+    /// Whether this process has waited for a starting Outlook already. Every collection asks whether Outlook hangs,
+    /// because that costs nothing, but the wait is given once per run.
     /// </summary>
     private static int _settleSpent;
 
     /// <summary>
-    /// Gates the live tier. Returns quickly when Outlook is usable; throws with
-    /// <see cref="RefusalMessage"/> when it is wedged.
+    /// Returns at once when Outlook can be used, and throws <see cref="RefusalMessage"/> when it does not respond.
     /// </summary>
     public static void Require()
     {
@@ -160,9 +121,8 @@ public static class LiveOutlookPreflight
     }
 
     /// <summary>
-    /// The gate with its clock, its probe and its settle budget injected, so the refusal
-    /// path - including the settle window and the second opinion - is provable in CI
-    /// without an unresponsive Outlook and without waiting out any real time.
+    /// The same with its look, its wait and its time given by the caller, so that a test can hold the refusal, the wait
+    /// and the second look without an Outlook that hangs.
     /// </summary>
     internal static void Require(
         Func<(OutlookLivenessState State, string Detail)> probe,
@@ -184,8 +144,8 @@ public static class LiveOutlookPreflight
 
         if (Decide(state) != LivePreflightVerdict.Refuse)
         {
-            // Still Starting after the whole budget is reported, not refused: a slow cold
-            // start is not a wedge, and the fixtures' own connect will wait for it.
+            // Still starting after all that time is printed and not refused: a slow start is no hang, and the fixtures
+            // wait for it when they connect.
             Console.WriteLine(
                 "[preflight] Outlook " + OutlookLiveness.Describe(state) + " (" + detail + ")"
                 + (settled > 0 ? ", after " + settled + " ms settling" : string.Empty)
@@ -208,18 +168,17 @@ public static class LiveOutlookPreflight
     }
 
     /// <summary>
-    /// Parses the override value. Separate and pure so the parsing rules can be pinned
-    /// without depending on what the machine's own Outlook happens to be doing.
+    /// Reads the override's value. Apart from the rest, so that a test can hold it whatever the machine's own Outlook
+    /// does.
     /// </summary>
     internal static bool TryReadOverride(string? raw, out OutlookLivenessState state)
     {
-        // IsDefined as well as TryParse: TryParse happily accepts any integer, and a typo
-        // silently becoming an undefined state is exactly the kind of quiet misreading
-        // this gate exists to prevent. An unrecognised value means "no override".
+        // TryParse alone accepts any number. A typing mistake must mean "no override" and not a state that does not
+        // exist.
         return Enum.TryParse(raw, ignoreCase: true, out state) && Enum.IsDefined(state);
     }
 
-    /// <summary>The real probe, with the shared override applied.</summary>
+    /// <summary>The look at Outlook itself, or the state that the override gives.</summary>
     private static (OutlookLivenessState State, string Detail) ProbeOutlook()
     {
         OutlookLivenessState state = OutlookLiveness.Probe(out string detail);
