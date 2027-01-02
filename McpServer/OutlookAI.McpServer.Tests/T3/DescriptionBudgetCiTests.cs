@@ -154,14 +154,9 @@ public sealed class DescriptionBudgetCiTests
         {
             _output.WriteLine(row);
         }
-
-        PublishToCiJobSummary(rows);
     }
 
-    /// <summary>
-    /// The size table as text, header first. One renderer for both channels, so the CI
-    /// summary cannot drift from what the test log says.
-    /// </summary>
+    /// <summary>The size table as text, header first.</summary>
     private static IReadOnlyList<string> TableRows(IReadOnlyList<WireString> measured)
     {
         var rows = new List<string> { $"{"units",6}  {"bytes",6}  {"budget",6}  surface     name" };
@@ -175,51 +170,6 @@ public sealed class DescriptionBudgetCiTests
         }
 
         return rows;
-    }
-
-    /// <summary>
-    /// The size table only earns its keep if a PASSING run shows it, and `dotnet test` at its
-    /// default verbosity shows a passing test's output nowhere at all. On GitHub Actions the
-    /// job summary is the channel that does not need the whole suite switched to a verbose
-    /// logger, so the table is written there when CI provides it - collapsed, because it is a
-    /// record to consult and not a thing to act on. Purely additive and best-effort: no CI, or
-    /// an unwritable summary file, changes nothing.
-    /// </summary>
-    private static void PublishToCiJobSummary(IReadOnlyList<string> rows)
-    {
-        string? summaryPath = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
-        if (string.IsNullOrWhiteSpace(summaryPath))
-        {
-            return;
-        }
-
-        try
-        {
-            var summary = new StringBuilder();
-            summary.AppendLine("<details><summary>MCP description sizes (UTF-16 code units)</summary>");
-            summary.AppendLine();
-            summary.AppendLine(
-                $"Budget {ClientTruncationBudget} for the initialize instructions and each tool description "
-                + "(measured Claude Code 2.1.234 truncation, 2026-08-18). Parameter descriptions are not cut "
-                + "by the client at any length, so they are reported without a budget. The run fails only on "
-                + "a string that would actually be truncated.");
-            summary.AppendLine();
-            summary.AppendLine("```");
-            foreach (string row in rows)
-            {
-                summary.AppendLine(row);
-            }
-
-            summary.AppendLine("```");
-            summary.AppendLine();
-            summary.AppendLine("</details>");
-
-            File.AppendAllText(summaryPath, summary.ToString());
-        }
-        catch (Exception)
-        {
-            // A diagnostic channel must never be able to fail a test run.
-        }
     }
 
     private static string DescribeOverBudget(IReadOnlyList<WireString> overBudget)
