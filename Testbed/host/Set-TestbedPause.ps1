@@ -68,7 +68,7 @@ function Invoke-SelfTest {
     Write-Host "Set-TestbedPause.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). No Hyper-V; the gate's files on a scratch directory."
 
     Write-Host ''
-    Write-Host '== the decision''s numbers (Q195 (e)) =='
+    Write-Host '== the decision''s numbers =='
     Assert-SelfTestEqual 'a run starts only under 70 % busy at normal priority or above' 70 $TestbedLoadLimitPercent
     Assert-SelfTestEqual 'measured over the last 30 s' 30 $TestbedLoadWindowSeconds
     Assert-SelfTestEqual 'a VM taken counts at its full size for 120 s' 120 $TestbedStartSettleSeconds
@@ -79,7 +79,7 @@ function Invoke-SelfTest {
     $a = [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 1000L; Free = 4000L; Total = 2000L }
     $b = [pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 1100L; Free = 4500L; Total = 3000L }
     Assert-SelfTestEqual 'idle 100 of 1000 is 90 % busy in all' 90 (Get-BusyPercent $a $b)
-    Assert-SelfTestEqual 'idle or at low priority 500 of 1000 is 50 % busy at normal priority or above (question 268)' 50 (Get-BusyPercent $a $b -AtNormalPriority)
+    Assert-SelfTestEqual 'idle or at low priority 500 of 1000 is 50 % busy at normal priority or above' 50 (Get-BusyPercent $a $b -AtNormalPriority)
     Assert-SelfTestEqual 'no time passed is no answer' $true ($null -eq (Get-BusyPercent $a $a) -and $null -eq (Get-BusyPercent $a $a -AtNormalPriority))
     Assert-SelfTestEqual 'nor is a reading missing' $true ($null -eq (Get-BusyPercent $null $b))
     Assert-SelfTestEqual 'it never reads above 100, nor below 0' '100|0' ("{0}|{1}" -f (Get-BusyPercent $a ([pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 900L; Free = 4000L; Total = 3000L })), (Get-BusyPercent $a ([pscustomobject]@{ When = [DateTime]::UtcNow; Idle = 900L; Free = 5100L; Total = 3000L }) -AtNormalPriority))
@@ -111,7 +111,7 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== the decision =='
     Assert-SelfTestEqual 'under the limit, switch off: go' '' (Get-TestbedGateVerdict -Pause $null -NormalPercent 69.9 -BusyPercent 75 -WindowSeconds 30)
-    Assert-SelfTestEqual 'a PC filled at low priority holds no run back (question 268)' '' (Get-TestbedGateVerdict -Pause $null -NormalPercent 25 -BusyPercent 100 -WindowSeconds 30)
+    Assert-SelfTestEqual 'a PC filled at low priority holds no run back' '' (Get-TestbedGateVerdict -Pause $null -NormalPercent 25 -BusyPercent 100 -WindowSeconds 30)
     $why = Get-TestbedGateVerdict -Pause $null -NormalPercent 70 -BusyPercent 98.6 -WindowSeconds 30
     Assert-SelfTestEqual 'at the limit: wait, saying both shares, the window and the limit' "the host's processors were 98 % busy over the last 30 s, 70 % at normal priority or above and 28 % at low priority, which does not count: 70 % is not under the 70 % limit" $why
     Assert-SelfTestEqual 'a share just under the limit never prints as the limit' '69 %' (Format-Percent 69.96)
@@ -148,7 +148,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a run let through says what it went on' "open - the pause switch is off, and the host's processors were 97 % busy over the last 30 s, 41 % at normal priority or above and 56 % at low priority, which does not count, and 1 VM(s) other runs took in the last 120 s count 12 % more: 54 % is under the 70 % limit" $open
 
     Write-Host ''
-    Write-Host '== the processor budget (237 (a)) =='
+    Write-Host '== the processor budget =='
     Assert-SelfTestEqual 'the test VMs in use may hold half of the host''s logical processors: 16 of 32' 16 (Get-TestbedProcessorBudget 32)
     Assert-SelfTestEqual 'rounded down, and at least one' @('1', '1') @((Get-TestbedProcessorBudget 3), (Get-TestbedProcessorBudget 1))
     $three = @([pscustomobject]@{ Name = 'OutlookAI-Build'; Processors = 4 }, [pscustomobject]@{ Name = 'OutlookAI-Build2'; Processors = 4 }, [pscustomobject]@{ Name = 'OutlookAI-Indexed'; Processors = 6 })
@@ -182,7 +182,7 @@ function Invoke-SelfTest {
     }
 
     Write-Host ''
-    Write-Host '== the processor budget goes to the runs in the order they came (2026-12-28) =='
+    Write-Host '== the processor budget goes to the runs in the order they came =='
     $sizes = @{}
     foreach ($vm in @(Get-TestbedVmNames)) { $sizes[$vm] = [pscustomobject]@{ Processors = 6; HoldsBytes = 0L } }
     foreach ($vm in @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3', 'OutlookAI-Exchange')) { $sizes[$vm].Processors = 4 }
@@ -203,7 +203,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'nobody before it: nothing' '' (& $firstStarts @() @() 64GB)
 
     Write-Host ''
-    Write-Host '== a run passes one that waits only where that costs it nothing (2026-12-28) =='
+    Write-Host '== a run passes one that waits only where that costs it nothing =='
     # What a run is told that wants $vm, with those of $before in the queue before it.
     $told = {
         param($before, $inUse, $vm, $available)
@@ -213,7 +213,7 @@ function Invoke-SelfTest {
     }
     $big = & $ticket '01-1.json' 'big' $TestbedPools['unindexed']
     $bothIndexed = & $heldVms @('OutlookAI-Indexed', 'OutlookAI-Indexed3')
-    Assert-SelfTestEqual 'as at 17:25: two guests at work, a third waits for 6, and a build run passes it: 12 - 6 + 4 + 6 is 16' '' (& $told @($big) $bothIndexed 'OutlookAI-Build' 64GB)
+    Assert-SelfTestEqual 'two guests at work, a third waits for 6, and a build run passes it: 12 - 6 + 4 + 6 is 16' '' (& $told @($big) $bothIndexed 'OutlookAI-Build' 64GB)
     Assert-SelfTestEqual 'a second build run does not, for the 16 are in use' 'the test VMs in use hold 16 of the 16 logical processors they may have together, of this host''s 32 (OutlookAI-Indexed 6, OutlookAI-Indexed3 6, OutlookAI-Build 4), and OutlookAI-Build2 needs 4 more' (& $told @($big) (& $heldVms @('OutlookAI-Indexed', 'OutlookAI-Indexed3', 'OutlookAI-Build')) 'OutlookAI-Build2' 64GB)
     Assert-SelfTestEqual 'nor when a guest is free: that room is the waiting run''s, 6 + 4 + 6 + 4 is 20' 'OutlookAI-Unindexed goes to run big, queued before this one: with that, the test VMs would hold 16 of the 16 logical processors they may have together, of this host''s 32 (OutlookAI-Indexed 6, OutlookAI-Build 4, OutlookAI-Unindexed 6), and OutlookAI-Build2 needs 4 more' (& $told @($big) (& $heldVms @('OutlookAI-Indexed', 'OutlookAI-Build')) 'OutlookAI-Build2' 64GB)
     Assert-SelfTestEqual 'beside three build VMs none passes, though 4 are free: one of them gives back too little for both' 'run big, queued before this one, waits for OutlookAI-Unindexed, and with OutlookAI-Exchange taken it would not fit when the first of the test VMs in use is free: 12 - 4 + 4 + 6 is 18 of the 16 logical processors they may have together' (& $told @($big) (& $heldVms @('OutlookAI-Build', 'OutlookAI-Build2', 'OutlookAI-Build3')) 'OutlookAI-Exchange' 64GB)
@@ -304,7 +304,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the budget is decided in the start, under the gate''s claim, after the load and only for a VM the start names' $true ($startAt -gt 0 -and $loadCode.IndexOf('if (-not $why -and $VmName) {', $startAt) -gt $loadCode.IndexOf('$why = Get-TestbedGateVerdict -Pause (Get-TestbedPause)', $startAt))
 
     Write-Host ''
-    Write-Host '== the memory budget (236 (d)) =='
+    Write-Host '== the memory budget =='
     Assert-SelfTestEqual 'realistic sizes: a build VM 6 GB, an Outlook guest 6, the Exchange VM 8, a name no pool lists the largest' @('6', '6', '6', '6', '8', '8') @(@('OutlookAI-Build', 'OutlookAI-Build3', 'OutlookAI-Indexed', 'OutlookAI-Unindexed3', 'OutlookAI-Exchange', 'OutlookAI-Spare') | ForEach-Object { (Get-TestbedVmRealisticBytes $_) / 1GB })
     Assert-SelfTestEqual 'and 16 GB stay free for the maintainer' 16 ($TestbedHostReserveBytes / 1GB)
     $growing = @([pscustomobject]@{ Name = 'OutlookAI-Build'; RealisticBytes = 6GB; HoldsBytes = 6GB }, [pscustomobject]@{ Name = 'OutlookAI-Indexed'; RealisticBytes = 6GB; HoldsBytes = 2GB })

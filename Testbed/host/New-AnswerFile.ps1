@@ -234,7 +234,7 @@ function Invoke-SelfTest {
     Write-Host '== the volume: the answer file and the first-logon script beside it =='
     Assert-SelfTestEqual 'the committed pair has no problem' '' (@(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $firstLogon) -join ' | ')
     $noFlag = (@($firstLogon -split "`r?`n") | Where-Object { $_ -notmatch 'Set-LocalUser' }) -join "`n"
-    Assert-SelfTestEqual 'a first-logon script that does not set the password never to expire is refused (2026-11-17)' $true ((@(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $noFlag) -join ' ').Contains('never to expire'))
+    Assert-SelfTestEqual 'a first-logon script that does not set the password never to expire is refused' $true ((@(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $noFlag) -join ' ').Contains('never to expire'))
     $false_ = 'Set-LocalUser -Name $env:USERNAME -PasswordNeverExpires $false'
     Assert-SelfTestEqual 'so is one that sets it to $false' 1 @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText $false_).Count
     Assert-SelfTestEqual 'and one that only mentions it in a comment' 1 @(Get-AnswerVolumeProblems -FilledText $filled -FirstLogonText '# Set-LocalUser -Name x -PasswordNeverExpires $true').Count
@@ -328,9 +328,8 @@ Refusing to replace the answer ISO that is already at:
 
 A finished build leaves no answer ISO behind - Testbed/host/New-TestbedVm.ps1 -CompleteInstall
 deletes it - so this one belongs to a build that never finished, or to a guest whose checkpoints
-still reference it. Both guests built on 2026-09-15 are the second kind: their CP-01-WIN-CLEAN
-was taken with this disc attached. Replacing it deletes it first, and a build that then failed
-would leave those checkpoints pointing at nothing.
+still reference it. Replacing it deletes it first, and a build that then failed would leave those
+checkpoints pointing at nothing.
 
   * Once no VM and no checkpoint references it - the guest it belongs to has been deleted -
     run this again with -Replace.

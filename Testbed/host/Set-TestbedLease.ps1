@@ -230,7 +230,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'but its holder renews it, by its -Reason' $true $v.Take
     $old = [pscustomobject]@{ vmName = 'OutlookAI-Build'; takenUtc = '2026-11-18T19:30:00.0000000Z'; expiresUtc = '2026-11-18T20:30:00.0000000Z'; expiresUnix = $now + 1800; holderPid = 4242; holderHost = $me; reason = 'build-vm run old' }
     $v = Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease $old -Reason 'by hand' -NowUnix $now -ComputerName $me -IsAlive $alive
-    Assert-SelfTestEqual 'a lease from before 2026-11-20 whose process runs: refused' $false $v.Take
+    Assert-SelfTestEqual 'a lease that does not say whether it was taken by hand, and whose process runs: refused' $false $v.Take
     $v = Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease $old -Reason 'by hand' -NowUnix $now -ComputerName $me -IsAlive $ended
     Assert-SelfTestEqual 'and once its process has ended, taken over' $true $v.Take
     $v = Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease (New-Lease 'build-vm run A' $false -Computer 'OAI-ELSEWHERE') -Reason 'by hand' -NowUnix $now -ComputerName $me -IsAlive $ended
@@ -244,7 +244,7 @@ function Invoke-SelfTest {
     [void](Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease (New-Lease 'build-vm run A' $false) -Reason 'by hand' -NowUnix $now -ComputerName $me -IsAlive { param($r) $script:asked = $r; $true })
     Assert-SelfTestEqual 'a holder''s process is asked about as a queue ticket''s: its id and the second it started' @('4242', "$($now - 900)") @($script:asked.pid, $script:asked.processStartUnix)
     Assert-SelfTestEqual 'the judgment is the runners'' own: a lease whose process has ended is gone to them too' @('gone', 'theirs', 'theirs') @((Get-LeaseDecision -Lease (New-Lease 'build-vm run A' $false) -Reason 'r' -NowUnix $now -IsAlive $ended -ComputerName $me), (Get-LeaseDecision -Lease (New-Lease 'build-vm run A' $false) -Reason 'r' -NowUnix $now -IsAlive $alive -ComputerName $me), (Get-LeaseDecision -Lease (New-Lease 'maintenance' $true -Script '') -Reason 'r' -NowUnix $now -IsAlive $ended -ComputerName $me))
-    Assert-SelfTestEqual 'and a caller that gives no -IsAlive reads every holder as alive, as before 2026-11-20' 'theirs' (Get-LeaseDecision -Lease (New-Lease 'build-vm run A' $false) -Reason 'r' -NowUnix $now -ComputerName $me)
+    Assert-SelfTestEqual 'and a caller that gives no -IsAlive reads every holder as alive' 'theirs' (Get-LeaseDecision -Lease (New-Lease 'build-vm run A' $false) -Reason 'r' -NowUnix $now -ComputerName $me)
 
     Write-Host ''
     Write-Host '== a release, judged =='
@@ -283,7 +283,7 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'a process that runs, started at the second recorded, is alive' $true (Test-TestbedTicketAlive ([pscustomobject]@{ pid = $live.Id; processStartUnix = $liveStart }))
         Assert-SelfTestEqual 'one whose id now names a process started at another second is not' $false (Test-TestbedTicketAlive ([pscustomobject]@{ pid = $live.Id; processStartUnix = $liveStart - 3600 }))
         Assert-SelfTestEqual 'a process that has ended is not' $false (Test-TestbedTicketAlive ([pscustomobject]@{ pid = $gone.Id; processStartUnix = $goneStart }))
-        Assert-SelfTestEqual 'a record that does not say when its process started - a lease from before 2026-11-20 - lives while its id runs' $true (Test-TestbedTicketAlive ([pscustomobject]@{ pid = $live.Id }))
+        Assert-SelfTestEqual 'a record that does not say when its process started lives while its id runs' $true (Test-TestbedTicketAlive ([pscustomobject]@{ pid = $live.Id }))
 
         Write-Host ''
         Write-Host '== the script, on a scratch directory =='

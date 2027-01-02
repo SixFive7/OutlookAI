@@ -126,7 +126,7 @@ function Get-CloneRefusal {
     param([string] $Source, [string[]] $Names, [string[]] $ExistingNames)
     foreach ($n in @(@($Source) + @($Names))) {
         if ([string]::Equals([string]$n, $ExchangeVmName, [System.StringComparison]::OrdinalIgnoreCase)) {
-            return "$ExchangeVmName is never cloned: it holds a real Microsoft 365 sign-in and its device state (Q108, Q111), and a copy would be a second device signed in to the maintainer's tenant."
+            return "$ExchangeVmName is never cloned: it holds a real Microsoft 365 sign-in and its device state, and a copy would be a second device signed in to that tenant."
         }
     }
     $pool = Get-TestbedPoolOf $Source
@@ -195,7 +195,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'nor under its name' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Exchange') @()).Contains('never cloned'))
     Assert-SelfTestEqual 'a pool source and clones it lists may' '' (Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build2', 'OutlookAI-Build3') @('OutlookAI-Build', 'OutlookAI-Indexed'))
     Assert-SelfTestEqual 'and an Outlook guest''s clone' '' (Get-CloneRefusal 'OutlookAI-Indexed' @('OutlookAI-Indexed3') @())
-    Assert-SelfTestEqual 'the retired guest is no source' $true ((Get-CloneRefusal 'OutlookAI-TestVM' @('OutlookAI-TestVM2') @()).Contains('not the source of a pool'))
+    Assert-SelfTestEqual 'a VM in no pool is no source' $true ((Get-CloneRefusal 'OutlookAI-TestVM' @('OutlookAI-TestVM2') @()).Contains('not the source of a pool'))
     Assert-SelfTestEqual 'a clone is no source either' $true ((Get-CloneRefusal 'OutlookAI-Build2' @('OutlookAI-Build3') @()).Contains('not the source of a pool'))
     Assert-SelfTestEqual 'nor is a source spelled otherwise' $true ((Get-CloneRefusal 'outlookai-build' @('OutlookAI-Build2') @()).Contains('not the source of a pool'))
     Assert-SelfTestEqual 'the source itself is no clone' $true ((Get-CloneRefusal 'OutlookAI-Build' @('OutlookAI-Build') @()).Contains('the source itself'))

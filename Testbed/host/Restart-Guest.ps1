@@ -231,14 +231,14 @@ $script:DialogsCSharp = @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using OutlookAI.Core.AddIn;
 public static class OaiRestartDialogs {
     // EnumWindows, GetWindowThreadProcessId, GetClassNameW and IsWindowVisible are Core's (NativeWindows.cs,
-    // compiled after this source - Q171 (c)).
+    // compiled after this source).
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, NativeWindows.EnumWindowsProc cb, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-    // Visible dialogs of the process - classic ones (#32770) and Office's own NetUI dialogs (NUIDialog) -
-    // as their titles. The NetUI kind since 2026-10-08: Outlook's start-up "Check out our new look" theme
-    // dialog on the Exchange VM is one, it was missed, and Quit() parked behind it for half an hour. With
-    // cancelLogon, presses Cancel on each "Internet Email - " logon prompt and reports it as "CANCELLED: <title>".
+    // Visible dialogs of the process, as their titles: classic ones (#32770) and Office's own NetUI dialogs
+    // (NUIDialog), such as Outlook's start-up dialog "Check out our new look", behind which Quit() parks too.
+    // With cancelLogon, presses Cancel on each "Internet Email - " logon prompt and reports it as
+    // "CANCELLED: <title>".
     public static List<string> Dialogs(uint pid, bool cancelLogon) {
         List<string> found = new List<string>();
         NativeWindows.EnumWindows(delegate (IntPtr h, IntPtr l) {
@@ -288,18 +288,16 @@ function Release($o) { if ($null -ne $o) { try { [void]$Marshal::ReleaseComObjec
 
 if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0) { Out-Line 'OUTLOOK.EXE is not running - nothing to quit'; exit 15 }
 
-# A visible DIALOG is a modal wait nobody on an unattended guest will answer, and Quit() behind one
-# parks. So every visible dialog Outlook owns is named and refused - with one exception, and only
-# when the caller asked for it: the "Internet Email - <account>" logon prompt, which a POP3 account
-# of the tier profile raises at a start while it has no stored password (runbook 2.7: the sink is
-# there, but Outlook asks before it connects, until New-TierProfile.ps1 -StoreSinkPassword has run).
-# Cancelling it sends nothing and stores nothing. Security prompts are never answered from here.
+# A visible dialog is a modal wait that nobody on an unattended guest answers, and Quit() behind one
+# parks. So every visible dialog Outlook owns is named and refused, with one exception, and only when
+# the caller asked for it: the "Internet Email - <account>" logon prompt, which a POP3 account without a
+# stored password raises at a start, before Outlook connects. Cancelling it sends nothing and stores
+# nothing. Security prompts are never answered from here.
 if (-not ('OaiRestartDialogs' -as [type])) { Add-Type -TypeDefinition $DialogsSource }
 $outlookPid = [uint32](@(Get-Process -Name OUTLOOK)[0].Id)
 # One logon prompt per POP3 account, and Outlook raises the next only once the previous one is
-# answered - measured 2026-09-24: cancelling 'Internet Email - tier' was followed within three
-# seconds by 'Internet Email - identity'. So cancelling repeats, with a settle between rounds,
-# until a round finds no logon prompt; a bounded number of rounds, then whatever is left refuses.
+# answered, within some three seconds. So cancelling repeats, with a wait between rounds, until a round
+# finds no logon prompt; after eight rounds, whatever is left refuses.
 $dialogs = @([OaiRestartDialogs]::Dialogs($outlookPid, $false))
 for ($round = 1; [bool]$CancelLogonPrompt -and $round -le 8; $round++) {
     $dialogs = @([OaiRestartDialogs]::Dialogs($outlookPid, $true))
@@ -317,20 +315,19 @@ if ($dialogs.Count -gt 0) {
 }
 
 $m = $null
-# TryOpenExisting throws only when the mutex EXISTS and cannot be opened - which is held.
+# TryOpenExisting throws only when the mutex exists and cannot be opened, which counts as held.
 try { $held = [System.Threading.Mutex]::TryOpenExisting('OutlookAISetup', [ref] $m) } catch { $held = $true }
 if ($m) { $m.Dispose() }
-if ($held) { Out-Line "REFUSING: the add-in installer mutex 'OutlookAISetup' is held - an add-in update is running (v3 S7)"; exit 14 }
+if ($held) { Out-Line "REFUSING: the add-in installer mutex 'OutlookAISetup' is held - an add-in update is running"; exit 14 }
 
-# ATTACHING. The Running Object Table first - it cannot start anything. But Office registers its
-# Application object there only once its window has LOST focus (Microsoft KB 238610), and on an
-# unattended guest nothing may ever take focus from it - measured 2026-09-24: an Outlook started by
-# Start-OutlookUnelevated.ps1 answered GetActiveObject with MK_E_UNAVAILABLE for a full minute,
-# nine minutes after its window came up. So after 20 s the running instance is asked for through
-# COM's class object instead - Activator.CreateInstance on the ProgID, which is exactly how the
-# product's own server attaches (OutlookComSession.Connect). Outlook is a single-instance server: with
-# OUTLOOK.EXE running, that call binds to the instance that is running and cannot start a second one;
-# the process is checked immediately before it, and a vanished Outlook is "nothing to quit".
+# Attaching: the Running Object Table first, which cannot start anything. But Office registers its
+# Application object there only once its window has lost focus (Microsoft KB 238610), and on an
+# unattended guest nothing may ever take focus from it: GetActiveObject then answers MK_E_UNAVAILABLE for
+# as long as Outlook is up. So after 20 s the running instance is asked for through COM's class object,
+# Activator.CreateInstance on the ProgID, as the product's own server does (OutlookComSession.Connect).
+# Outlook is a single-instance server: with OUTLOOK.EXE running, that call binds to the instance that
+# runs and cannot start a second one. The process is checked right before it, and an Outlook that has
+# gone is "nothing to quit".
 $app = $null
 $attachUntil = (Get-Date).AddSeconds(20)
 while ($null -eq $app) {
@@ -343,8 +340,8 @@ while ($null -eq $app) {
 }
 if ($null -eq $app) {
     Out-Line 'not in the Running Object Table after 20 s (KB 238610) - attaching through the class object of the RUNNING instance'
-    # Only at Outlook's OWN integrity level: across levels COM would not reach the running
-    # instance's class object - it would launch a second OUTLOOK.EXE at this task's level.
+    # Only at Outlook's own integrity level: across levels COM does not reach the running instance's
+    # class object and would start a second OUTLOOK.EXE at this task's level.
     $mine = 0
     if ((New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $mine = 1 }
     $theirs = Get-ProcessElevation -ProcessId ([int]$outlookPid)
@@ -370,7 +367,7 @@ try {
 
     if ($code -eq 0) {
         $ns = $app.GetNamespace('MAPI')
-        # The DEFAULT store's Outbox must be readable: fail closed.
+        # The default store's Outbox must be readable, or this refuses.
         try {
             $outbox = $ns.GetDefaultFolder(4)
             $items = $outbox.Items
@@ -383,8 +380,8 @@ try {
     }
 
     if ($code -eq 0) {
-        # Every other store's Outbox, where it has one. A data file that is nobody's delivery store
-        # may have no Outbox at all; that is reported and is not a refusal.
+        # Every other store's Outbox, where it has one. A data file that no account delivers to may have
+        # no Outbox at all; that is reported and is not a refusal.
         $stores = $ns.Stores
         $storeCount = $stores.Count
         for ($i = 1; $i -le $storeCount; $i++) {
@@ -416,7 +413,7 @@ finally {
 
 if ($code -ne 0) { Release $app; $app = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers(); exit $code }
 
-# Every reference but the Application itself is released and finalised. Quit, then drop it.
+# Every reference but the Application itself is released. Quit, then drop that one too.
 Out-Line 'all references released except Application; calling Quit()'
 $app.Quit()
 Release $app; $app = $null
@@ -685,11 +682,11 @@ if ($timeSyncService.Count -lt 1) { Say "REFUSING: '$VMName' has no Time Synchro
 $timeSyncOn = [bool]$timeSyncService[0].Enabled
 $frozenDecision = Get-FrozenRestartDecision -TimeSyncEnabled $timeSyncOn -Refreeze ([bool]$Refreeze)
 if ($frozenDecision -eq 'REFUSE-FROZEN') {
-    Say "REFUSING: $VMName's clock is FROZEN - its Hyper-V time synchronisation is off (Q130 (a); Testbed/testbed.json frozenClocks)."
+    Say "REFUSING: $VMName's clock is FROZEN - its Hyper-V time synchronisation is off (Testbed/testbed.json frozenClocks)."
     Say '  A restart brings it back at the host''s time plus the offset it last wrote, not where its clock stood, and its'
-    Say '  test data is then as old as the real date makes it (Docs/live-tier-on-the-vm.md section 4.1f). A live run never'
-    Say '  restarts a frozen guest: restore its frozen checkpoint instead. Work outside a run that needs a restart before'
-    Say '  a new frozen checkpoint: -Refreeze, which carries the guest''s own time across. Nothing was changed.'
+    Say '  test data is then as old as the real date makes it. A live run never restarts a frozen guest: restore its frozen'
+    Say '  checkpoint instead. For work outside a run that needs a restart before a new frozen checkpoint, -Refreeze carries'
+    Say '  the guest''s own time across. Nothing was changed.'
     exit 2
 }
 if ($frozenDecision -eq 'REFUSE-NOT-FROZEN') { Say "REFUSING: -Refreeze, and $VMName's time synchronisation is ON - there is no frozen time to carry across. Nothing was changed."; exit 2 }

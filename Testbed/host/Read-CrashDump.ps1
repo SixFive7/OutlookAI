@@ -341,8 +341,8 @@ namespace OutlookAICrashDump
             return -1;
         }
 
-        // The start of the PRIMARY function holding this RVA - following chained unwind info, so a
-        // function split into pieces is named by its entry.
+        // The start of the primary function holding this RVA, found through chained unwind info, so that
+        // a function split into pieces is named by its entry.
         public uint FunctionStart(Module m, uint rva)
         {
             int i = FunctionIndex(m, rva);
@@ -373,8 +373,8 @@ namespace OutlookAICrashDump
             {
                 int lo = 0, hi = m.Exports.Count - 1, best = -1;
                 while (lo <= hi) { int mid = (lo + hi) / 2; if (m.Exports[mid].Key <= rva) { best = mid; lo = mid + 1; } else hi = mid - 1; }
-                // Only when the export IS the function this address is in - a nearest export
-                // elsewhere in the image would name the wrong code with confidence.
+                // Only when the export is the function this address is in: the nearest export
+                // elsewhere in the image would name the wrong code.
                 if (best >= 0 && (start == uint.MaxValue ? rva - m.Exports[best].Key < 0x40 : m.Exports[best].Key == start)) name = m.Exports[best].Value + "+0x" + (rva - m.Exports[best].Key).ToString("X");
             }
             if (name != null) return m.ShortName + "!" + name;

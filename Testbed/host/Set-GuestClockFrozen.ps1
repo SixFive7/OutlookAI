@@ -255,7 +255,7 @@ function Get-FrozenClockVerdict {
     }
     if ($elapsed.TotalSeconds -lt -$Tolerance) {
         if ($verdict -eq 'FROZEN') { $verdict = 'CLOCK-MOVED' }
-        $reasons += "the guest's clock is $(Format-Span $elapsed.Duration()) BEFORE the frozen instant $(Format-Utc $Record.FrozenUtc): the guest restarted or cold-booted after the restore (it comes back at the host's time plus whatever offset its clock last held - on OutlookAI-Unindexed that was 50 hours behind the host, runbook section 4.5), somebody set the clock by hand, or this is not the recorded checkpoint. Restore '$($Record.Checkpoint)' and stage again."
+        $reasons += "the guest's clock is $(Format-Span $elapsed.Duration()) BEFORE the frozen instant $(Format-Utc $Record.FrozenUtc): the guest restarted or cold-booted after the restore (it comes back at the host's time plus whatever offset its clock last held, which can be days behind), somebody set the clock by hand, or this is not the recorded checkpoint. Restore '$($Record.Checkpoint)' and stage again."
     }
     elseif ($elapsed.TotalMinutes -gt $Record.SuiteStartWithinMinutes) {
         if ($verdict -eq 'FROZEN') { $verdict = 'CLOCK-MOVED' }
@@ -331,7 +331,7 @@ function Invoke-SelfTest {
     try { [void](Get-FrozenClockRecord $noUnix 'OutlookAI-Indexed') } catch { $threw = $_.Exception.Message }
     Assert-SelfTestEqual 'the text instant alone is not read - the Unix count is required' $true $threw.Contains("no 'frozenUnix'")
 
-    Write-Host '== the reading of the guest''s clock (2026-12-28), the guest stood in for =='
+    Write-Host '== the reading of the guest''s clock, the guest stood in for =='
     & {
         # The session opens at the third try, 0.2 s each: none of that is in the time between the host's two readings.
         $TestbedConnectPauseSeconds = 0
@@ -369,7 +369,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'five minutes before the instant: CLOCK-MOVED' 'CLOCK-MOVED' $v.Verdict
     Assert-SelfTestEqual 'and it says BEFORE' $true ([string]$v.Reasons[0]).Contains('BEFORE the frozen instant')
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-X' -GuestUtc $f.AddHours(-50)
-    Assert-SelfTestEqual 'fifty hours before it - a restart, as measured on guest two: CLOCK-MOVED, naming the restart' $true (($v.Verdict -eq 'CLOCK-MOVED') -and ([string]$v.Reasons[0]).Contains('restarted or cold-booted'))
+    Assert-SelfTestEqual 'fifty hours before it - a restart: CLOCK-MOVED, naming the restart' $true (($v.Verdict -eq 'CLOCK-MOVED') -and ([string]$v.Reasons[0]).Contains('restarted or cold-booted'))
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $true -ParentCheckpointName 'CP-X' -GuestUtc $f
     Assert-SelfTestEqual 'time sync on: NOT-FROZEN, whatever the clock reads' 'NOT-FROZEN' $v.Verdict
     $v = Get-FrozenClockVerdict -Record $rec -TimeSyncEnabled $false -ParentCheckpointName 'CP-W' -GuestUtc $f

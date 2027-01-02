@@ -597,7 +597,7 @@ function New-RenderedDocument {
     $stamp = $RenderedAtUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $script:Invariant)
     $document = [ordered]@{}
     $document['_rendered'] = "Rendered for guest '$VMName' by Testbed/host/New-LiveTestSettings.ps1 from $TemplateShown and the liveTestSettings.$VMName section of $ValuesShown at $stamp, from $Provenance. Do not edit it where it lands: correct the values and render again, or the next render silently undoes the edit."
-    $document['_what'] = "The live tier's machine-local settings for this guest: the one store it may write to, the stores it must never touch, and what the count tripwire watches. Gitignored where it lands, like every live-test-settings.json. Every field is described in Docs/live-tier-on-the-vm.md section 2.10."
+    $document['_what'] = "The live tier's machine-local settings for this guest: the one store it may write to, the stores it must never touch, and what the count tripwire watches. Gitignored where it lands, like every live-test-settings.json. Testbed/live-test-settings.example.json describes every field."
     if ($Resolved.Omitted -contains 'subjectOnlyProbe') {
         $document['_subjectOnlyProbe'] = 'Absent: testbed.json declares no subject-only probe population for this guest - it has no search index, and every test reading one measures the index.'
     }
@@ -606,19 +606,19 @@ function New-RenderedDocument {
     }
     $testAccount = $ExchangeGuest -and ([string]$Resolved.ByPath['machineProfile']) -ceq 'ExchangeTestAccount'
     if ($testAccount) {
-        $document['_exchangeTestAccount'] = 'The Exchange test VM since 2026-10-08: two real Exchange mailboxes in one profile - the maintainer''s dedicated TEST ACCOUNT, the hub, where the suite may write (machineProfile ExchangeTestAccount, the Phase 2 write-safety design of Docs/live-tier-on-the-vm.md section 4.4), and the real mailbox, a read-only bystander the count tripwire watches. Mail goes to the hub alone (the recipient allowlist), every item carries the tag and the run marker the host records, and the sweep takes back only items of a recorded run. No sink, no corpus and no generated population, by decision.'
+        $document['_exchangeTestAccount'] = 'The Exchange test VM: two real Exchange mailboxes in one profile. The test account is the hub, the one mailbox the suite may write to (machineProfile ExchangeTestAccount). The real mailbox is a read-only bystander, which the count tripwire watches. Mail goes to the hub alone (the recipient allowlist), every item carries the tag and the run marker the host records, and the sweep deletes only items of a recorded run. No sink, no corpus and no generated population.'
     }
     elseif ($ExchangeGuest) {
-        $document['_exchangeGuest'] = 'The Exchange test VM (Q108 to Q111): one real Exchange mailbox, which is also the hub, and read-only - machineProfile ExchangeGuest refuses every write until the maintainer approves the Phase 2 write-safety design (Testbed/README.md section 4e). No sink, no corpus and no generated population, by decision.'
+        $document['_exchangeGuest'] = 'The Exchange test VM: one real Exchange mailbox, which is also the hub, and read-only: machineProfile ExchangeGuest refuses every write. No sink, no corpus and no generated population.'
     }
     if ($Resolved.Omitted -contains 'mailSink' -and $testAccount) {
-        $document['_mailSink'] = 'Absent: the Exchange VM has no mail sink, by decision (Q108). Its transport is Exchange itself; a test sends only to the test account (RecipientAllowlist, Q110).'
+        $document['_mailSink'] = 'Absent: the Exchange VM has no mail sink. Its transport is Exchange itself, and a test sends only to the test account (RecipientAllowlist).'
     }
     elseif ($Resolved.Omitted -contains 'mailSink' -and $ExchangeGuest) {
-        $document['_mailSink'] = 'Absent: the Exchange VM has no mail sink, by decision (Q108). Its transport is Exchange itself, and on this read-only machine no test sends.'
+        $document['_mailSink'] = 'Absent: the Exchange VM has no mail sink. Its transport is Exchange itself, and with this read-only profile no test sends.'
     }
     elseif ($Resolved.Omitted -contains 'mailSink') {
-        $document['_mailSink'] = "Absent: testbed.json declares no sink for this guest yet. The guests get one (Q71, Docs/live-tier-on-the-vm.md section 1.4), declared once Testbed/guest/Install-MailSink.ps1 -Verify has reported SINK-READY on the guest. The loader reads absent as 'this machine has real transport' - the ambiguity section 2.10 names. With no sink declared, a send would queue in the Outbox: do not send."
+        $document['_mailSink'] = "Absent: testbed.json declares no sink for this guest. Declare it there once Testbed/guest/Install-MailSink.ps1 -Verify has reported SINK-READY on the guest. The loader reads absent as 'this machine has real transport', and this guest has none: a message sent there stays in the Outbox. Do not send."
     }
     foreach ($field in $Fields) {
         if ($null -eq $field.Block) {
@@ -717,7 +717,7 @@ function Add-ExchangeGuestProblems {
         return
     }
     if (-not ($declared.Present -and $declared.Value -is [string] -and $declared.Value -ceq 'ExchangeGuest')) {
-        $Problems.Add("machineProfile: '$VMName' is the Exchange test VM (testbed.json's exchangeVm), and its profile is the string 'ExchangeGuest' - read-only until the maintainer approves its Phase 2 write-safety design (Testbed/README.md section 4e). 'Portable' would let the suite write in a real mailbox.")
+        $Problems.Add("machineProfile: '$VMName' is the Exchange test VM (testbed.json's exchangeVm), and its profile is the string 'ExchangeGuest', which is read-only; 'ExchangeTestAccount' is only for the Outlook profile that holds both accounts. 'Portable' would let the suite write in a real mailbox.")
     }
 
     $hub = $null
@@ -740,7 +740,7 @@ function Add-ExchangeGuestProblems {
     $bystanders = Get-StoreNameList -Settings $Settings -Field 'bystanderStoreDisplayNames' -AllowEmpty -Problems $Problems
     if ($null -ne $hub) {
         if ($expected.Count -ne 1 -or -not (Test-NameIn -Name $hub -List $expected)) {
-            $Problems.Add("expectedStoreDisplayNames: must name the hub '$hub' and nothing else - the Exchange VM holds that one mailbox and no other store (Q108).")
+            $Problems.Add("expectedStoreDisplayNames: must name the hub '$hub' and nothing else - the Exchange VM holds that one mailbox and no other store.")
         }
         if ($indexed.Count -ne 1 -or -not (Test-NameIn -Name $hub -List $indexed)) {
             $Problems.Add("indexedStoreDisplayNames: must name the hub '$hub' and nothing else - the Exchange VM indexes its one mailbox, and the cached-Exchange index tests read it there.")
@@ -748,7 +748,7 @@ function Add-ExchangeGuestProblems {
     }
     if ($SharedMailboxName) { Add-SharedMailboxProblems -Settings $Settings -Hub $hub -Delegates $delegates -Problems $Problems -ExchangeAccounts $ExchangeAccounts -SharedMailboxName $SharedMailboxName }
     elseif ($delegates.Count -gt 0) {
-        $Problems.Add('expectedDelegateStoreDisplayNames: must be empty in the profile that holds the test account - its mailbox is somebody else''s only in the second profile, which -SharedMailboxName renders (Q109).')
+        $Problems.Add('expectedDelegateStoreDisplayNames: must be empty in the profile that holds the test account - its mailbox is somebody else''s only in the second profile, which -SharedMailboxName renders.')
     }
     if ($bystanders.Count -gt 0) {
         $Problems.Add('bystanderStoreDisplayNames: must be empty - the Exchange VM has no other store, and on a read-only machine the count tripwire censuses the hub itself (LiveStoreCountTripwire.ExemptHub).')
@@ -756,10 +756,10 @@ function Add-ExchangeGuestProblems {
 
     $population = Get-FieldValue $Settings 'hubPopulationManifestPath'
     if (-not $population.Present) {
-        $Problems.Add('hubPopulationManifestPath: missing. On the Exchange VM it is null: no population is generated into a real mailbox before the maintainer approves Phase 2.')
+        $Problems.Add('hubPopulationManifestPath: missing. On the Exchange VM it is null: no population is generated into a real mailbox.')
     }
     elseif ($null -ne $population.Value) {
-        $Problems.Add('hubPopulationManifestPath: must be null on the Exchange VM - no population is generated into a real mailbox before the maintainer approves Phase 2.')
+        $Problems.Add('hubPopulationManifestPath: must be null on the Exchange VM - no population is generated into a real mailbox.')
     }
 
     $probe = Get-FieldValue $Settings 'probeTerm'
@@ -774,7 +774,7 @@ function Add-ExchangeGuestProblems {
         if (-not $value.Present) { continue }
         if ($null -ne $value.Value) {
             switch ($block) {
-                'mailSink' { $Problems.Add('mailSink: must be absent on the Exchange VM - it has no sink by decision (Q108). A send there goes out through Exchange, which is what Phase 2''s recipient allowlist is for.') }
+                'mailSink' { $Problems.Add('mailSink: must be absent on the Exchange VM - it has no sink. A send there goes out through Exchange, and the recipient allowlist is what keeps it in the test account.') }
                 'corpus' { $Problems.Add('corpus: must be absent on the Exchange VM - no corpus is generated into a real mailbox.') }
                 default { $Problems.Add('subjectOnlyProbe: must be absent on the Exchange VM - its population would have to be generated into a real mailbox, or read out of one.') }
             }
@@ -816,13 +816,13 @@ function New-OneAccountValues {
     return [pscustomobject]$values
 }
 
-$script:TestAccountAloneNote = 'An Outlook profile of the Exchange test VM that holds the TEST ACCOUNT alone (New-LiveTestSettings.ps1 -TestAccountAlone; Docs/live-tier-on-the-vm.md section 4.24). The real mailbox is not in it. machineProfile ExchangeGuest refuses every write.'
+$script:TestAccountAloneNote = 'An Outlook profile of the Exchange test VM that holds the test account alone (New-LiveTestSettings.ps1 -TestAccountAlone). The real mailbox is not in it. machineProfile ExchangeGuest refuses every write.'
 
 # What the second profile's file carries that the template has no field for: its note, and the nested folder.
 function Add-SharedMailboxFields {
     param([System.Collections.IDictionary] $Document, [string] $SharedMailboxName)
     $Document.Remove('_exchangeGuest')
-    $Document['_sharedMailbox'] = 'The SECOND Outlook profile of the Exchange test VM (New-LiveTestSettings.ps1 -SharedMailboxName; Docs/live-tier-on-the-vm.md section 4.21): the real mailbox''s account alone, and the test account''s mailbox opened as somebody else''s, through the Full Access the real mailbox has to it. machineProfile ExchangeGuest refuses every write, in both.'
+    $Document['_sharedMailbox'] = 'The second Outlook profile of the Exchange test VM (New-LiveTestSettings.ps1 -SharedMailboxName): the real mailbox''s account alone, and the test account''s mailbox opened as somebody else''s, through the Full Access the real mailbox has to it. machineProfile ExchangeGuest refuses every write, in both.'
     $Document['delegateNestedFolderProbe'] = [ordered]@{ storeDisplayName = $SharedMailboxName; folderName = $script:SharedNestedFolder; comParentPath = $script:SharedParentFolder }
 }
 
@@ -868,7 +868,7 @@ function Add-ExchangeTestAccountProblems {
         $Problems.Add("bystanderStoreDisplayNames: must name exactly the accounts testbed.json records as bystanders - $($recordedBystanders -join ', ') - so that no real mailbox falls into a tier any test may write to.")
     }
     if ($delegates.Count -gt 0) {
-        $Problems.Add('expectedDelegateStoreDisplayNames: must be empty in the profile that holds the test account - its mailbox is somebody else''s only in the second profile, which -SharedMailboxName renders (Q109).')
+        $Problems.Add('expectedDelegateStoreDisplayNames: must be empty in the profile that holds the test account - its mailbox is somebody else''s only in the second profile, which -SharedMailboxName renders.')
     }
 
     $machineAccounts = Get-FieldValue $Settings 'hubPopulationManifestPath'
@@ -941,7 +941,7 @@ function Add-SettingsProblems {    param(
     }
     elseif ($machineProfile.Value -is [string] -and $machineProfile.Value -ceq 'Portable') { }
     elseif ($machineProfile.Value -is [string] -and $machineProfile.Value -ceq 'Production') {
-        $Problems.Add("machineProfile: 'Production' is the maintainer's own machine, which is read-only for live tests (Q74) and whose missing populations REFUSE a run. A test guest is Portable - recorded as a decision in testbed.json's _decided - so a population it lacks is announced as PROVED NOTHING instead, and its probe values come from the generator rather than from real mail.")
+        $Problems.Add("machineProfile: 'Production' is a person's own machine, where no live test runs. A test guest is Portable: a population it lacks is announced as PROVED NOTHING and does not refuse the run, and its probe values come from the generator, not from real mail.")
     }
     else {
         $Problems.Add("machineProfile: must be the string 'Portable' (or 'Production', which this template cannot carry). Spell it exactly.")
@@ -957,7 +957,7 @@ function Add-SettingsProblems {    param(
         $problem = Test-StoreName -Name $hubValue.Value -Where 'testHubStoreDisplayName'
         if ($null -ne $problem) { $Problems.Add($problem) }
         elseif ($hubValue.Value -cnotmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
-            $Problems.Add("testHubStoreDisplayName: '$($hubValue.Value)' is not shaped like an SMTP address. It doubles as one - tests call NewDraft(Hub, Hub, ...) and FindAccountBySmtp(Hub) - so the hub store must be named exactly as its account's address (Docs/live-tier-on-the-vm.md section 2.6).")
+            $Problems.Add("testHubStoreDisplayName: '$($hubValue.Value)' is not shaped like an SMTP address. It doubles as one - tests call NewDraft(Hub, Hub, ...) and FindAccountBySmtp(Hub) - so the hub store must be named exactly as its account's address.")
         }
         else { $hub = $hubValue.Value }
     }
@@ -979,7 +979,7 @@ function Add-SettingsProblems {    param(
 
     $hubManifest = Get-FieldValue $Settings 'hubPopulationManifestPath'
     if (-not $hubManifest.Present) {
-        $Problems.Add("hubPopulationManifestPath: missing. On a test guest it names the hub population's manifest: Testbed/guest/Reset-HubPopulation.ps1 rebuilds the hub from it before every run, and LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier reads it to refuse a hub nobody rebuilt (Docs/live-tier-on-the-vm.md section 3b). Left out, that test cannot tell a stale hub from a fresh one.")
+        $Problems.Add("hubPopulationManifestPath: missing. On a test guest it names the hub population's manifest: Testbed/guest/Reset-HubPopulation.ps1 rebuilds the hub from it before every run, and LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier reads it to refuse a hub nobody rebuilt. Left out, that test cannot tell a stale hub from a fresh one.")
     }
     elseif (-not ($hubManifest.Value -is [string]) -or $hubManifest.Value -cnotmatch '^[A-Za-z]:\\') {
         $Problems.Add('hubPopulationManifestPath: must be an absolute path on the guest, like C:\OutlookAI-Q5\corpus-<the hub population''s id>.jsonl.')
@@ -1045,7 +1045,7 @@ function Add-SettingsProblems {    param(
             continue
         }
         if (-not (Test-NameIn $store $expected)) {
-            $Problems.Add("bystanderStoreDisplayNames: '$store' is not ALSO in expectedStoreDisplayNames. The tier would still census it - it adds declared bystanders back in, deliberately - but on a test guest every mounted store goes in the watched list, because outlook_health's reachability check and list_accounts exactness read that list and nothing else (Docs/live-tier-on-the-vm.md section 2.10). Name it in both.")
+            $Problems.Add("bystanderStoreDisplayNames: '$store' is not ALSO in expectedStoreDisplayNames. The tier would still census it, because it adds declared bystanders back in, but on a test guest every mounted store goes in the watched list: outlook_health's reachability check and list_accounts exactness read that list and nothing else. Name it in both.")
         }
     }
 
@@ -1132,7 +1132,7 @@ function Add-SettingsProblems {    param(
                     $Problems.Add("subjectOnlyProbe.storeDisplayName: '$storeName' is not the hub '$hub'. The generated population that holds the subject-only probe folder is the HUB's.")
                 }
                 if (-not (Test-NameIn $storeName $indexed)) {
-                    $Problems.Add("subjectOnlyProbe.storeDisplayName: '$storeName' is not in indexedStoreDisplayNames, and every SF-6 test reads it through the index.")
+                    $Problems.Add("subjectOnlyProbe.storeDisplayName: '$storeName' is not in indexedStoreDisplayNames, and every test of the subject-only probe reads it through the index.")
                 }
             }
             $folderPath = (Get-FieldValue $block 'folderPath').Value
@@ -1150,7 +1150,7 @@ function Add-SettingsProblems {    param(
         }
     }
     if ($guestIndexed -eq $true -and -not $subjectProbe.Present) {
-        $Problems.Add('subjectOnlyProbe: absent on the INDEXED guest. Five SF-6 tests read it, and the hub population holds exactly that population - corpus-plan --population hub prints the four values.')
+        $Problems.Add('subjectOnlyProbe: absent on the INDEXED guest. The tests of a search in the subject alone read it, and the hub population holds the mails it names - corpus-plan --population hub prints the four values.')
     }
     if ($guestIndexed -eq $false -and $subjectProbe.Present) {
         $Problems.Add('subjectOnlyProbe: present on a guest with no index. Every test that reads it measures the index; leave it out (null in testbed.json).')
@@ -1194,7 +1194,7 @@ function Add-SettingsProblems {    param(
             else {
                 $corpusStore = $storeName
                 if (-not (Test-NameIn $storeName $bystanders)) {
-                    $Problems.Add("corpus.storeDisplayName: '$storeName' is not declared in bystanderStoreDisplayNames. No test writes to a corpus; undeclared, it sits inside the identity-draft grant and the identity tests would draft into the measurement corpus (Testbed/README.md section 3b).")
+                    $Problems.Add("corpus.storeDisplayName: '$storeName' is not declared in bystanderStoreDisplayNames. No test writes to a corpus; undeclared, it sits inside the identity-draft grant and the identity tests would draft into the measurement corpus.")
                 }
                 if (-not (Test-NameIn $storeName $expected)) {
                     $Problems.Add("corpus.storeDisplayName: '$storeName' is not in expectedStoreDisplayNames.")
@@ -1215,7 +1215,7 @@ function Add-SettingsProblems {    param(
             elseif ($idUsable) {
                 $leaf = $manifest.Substring($manifest.LastIndexOf('\') + 1)
                 if (-not [string]::Equals($leaf, "corpus-$corpusId.jsonl", [System.StringComparison]::OrdinalIgnoreCase)) {
-                    $Problems.Add("corpus.manifestPath: the file must be named corpus-$corpusId.jsonl, not '$leaf'. Copy-FromGuest.ps1 collects corpus-*.jsonl and nothing else, and the manifest is the only thing that can tear the corpus down (Docs/live-tier-on-the-vm.md section 3).")
+                    $Problems.Add("corpus.manifestPath: the file must be named corpus-$corpusId.jsonl, not '$leaf'. Copy-FromGuest.ps1 collects corpus-*.jsonl and nothing else, and the manifest is the only thing that can tear the corpus down.")
                 }
             }
 
@@ -1233,7 +1233,7 @@ function Add-SettingsProblems {    param(
 
             $windows = (Get-FieldValue $corpus 'windowDays').Value
             if (-not ($windows -is [System.Array]) -or $windows.Count -eq 0) {
-                $Problems.Add('corpus.windowDays: must list the measurement windows this guest asks about, in days. Empty means every window, including the one-day one, which forces a corpus rebuild every day (Docs/live-tier-on-the-vm.md section 2.10).')
+                $Problems.Add('corpus.windowDays: must list the measurement windows this guest asks about, in days. Empty means every window, including the one-day one, which forces a corpus rebuild every day.')
             }
             else {
                 $seenWindows = @()
@@ -1254,7 +1254,7 @@ function Add-SettingsProblems {    param(
                     $Problems.Add("corpus.itemCount: $itemCount, below the $minimum corpusIdConvention requires for '$($entry.corpusId)'. The index tier's latency bounds are tests only against an index of production scale - see that entry's _minimumItemCount - so this guest's corpus is rebuilt at that size, not rendered at this one.")
                 }
                 if ($idUsable -and $entry.corpusId -cne $corpusId) {
-                    $Problems.Add("corpus.corpusId: '$corpusId' is not the id corpusIdConvention assigns to '$VMName', which is '$($entry.corpusId)'. Two guests sharing an id overwrite each other's manifest (Testbed/README.md section 3).")
+                    $Problems.Add("corpus.corpusId: '$corpusId' is not the id corpusIdConvention assigns to '$VMName', which is '$($entry.corpusId)'. Two guests sharing an id overwrite each other's manifest.")
                 }
                 if ($null -eq $entry.seed -or $null -eq $entry.anchor -or $null -eq $entry.itemCount) {
                     $Problems.Add("corpus: corpusIdConvention does not record the build parameters of corpus '$($entry.corpusId)' - its seed, anchor and itemCount are null there, which means not recorded (its status says whether it is built). If it is built, record them there first, from the manifest's header line, so the testbed record and this guest's settings describe one corpus. If it is not, set this guest's corpus to null.")
@@ -1293,7 +1293,7 @@ function Add-SettingsProblems {    param(
             foreach ($name in @('submitHost', 'retrieveHost')) {
                 $hostValue = (Get-FieldValue $sink $name).Value
                 if (-not ($hostValue -is [string]) -or $script:LoopbackHosts -notcontains $hostValue) {
-                    $Problems.Add("mailSink.${name}: must be loopback ($($script:LoopbackHosts -join ', ')). A sink reachable any other way is an open relay on a test VM (Docs/live-tier-on-the-vm.md section 2.7).")
+                    $Problems.Add("mailSink.${name}: must be loopback ($($script:LoopbackHosts -join ', ')). A sink reachable any other way is an open relay on a test VM.")
                 }
             }
             foreach ($name in @('submitPort', 'retrievePort')) {
@@ -1330,8 +1330,9 @@ function Add-SettingsProblems {    param(
 }
 
 <#
-    The stores a settings file lets the suite write to besides the hub - draft and delete only, for the
-    identity tests. Printed on every render, because the file itself never states them outright.
+    The stores a settings file lets the suite write to besides the hub, for the identity tests: drafts,
+    and on a guest whose mailboxes are data files also contacts and a contacts folder of a test's own
+    (StoreWriteAllowlist). Printed on every render, because the file itself never states them outright.
 #>
 function Get-IdentityGrant {
     param($Settings)
@@ -1632,7 +1633,7 @@ function Get-ExchangeAddressMap {
     foreach ($a in @($Accounts | Where-Object { $null -ne $_ })) {
         $role = [string]$a.role
         $file = [string]$a.credentialFile
-        if (-not $role -or -not $file) { throw "REFUSING: every account exchangeVm.accounts records needs a role and a credentialFile (Q189 (b)); one has role '$role' and credentialFile '$file'." }
+        if (-not $role -or -not $file) { throw "REFUSING: every account exchangeVm.accounts records needs a role and a credentialFile; one has role '$role' and credentialFile '$file'." }
         if ($map.ContainsKey($role)) { throw "REFUSING: exchangeVm.accounts records two accounts with the role '$role'." }
         $address = ([string](& $AddressOf $file)).Trim()
         if (-not $address) { throw "REFUSING: $file gives no address for the $role." }
@@ -2008,7 +2009,7 @@ function Invoke-SelfTest {
 
     # ---------------------------------------------------------------------------------------
     Write-Host ''
-    Write-Host '== the Exchange VM (testbed.json exchangeVm; Q108 to Q111) =='
+    Write-Host '== the Exchange VM (testbed.json exchangeVm), read-only =='
     $exchangeVm = 'OutlookAI-ExchangeSynthetic'
     $exchangeText = '{ "machineProfile": "ExchangeGuest", "testHubStoreDisplayName": "mailbox@example.test", "hubPopulationManifestPath": null, ' +
         '"expectedStoreDisplayNames": [ "mailbox@example.test" ], "indexedStoreDisplayNames": [ "mailbox@example.test" ], ' +
@@ -2029,11 +2030,11 @@ function Invoke-SelfTest {
     Test-HasProblem 'ExchangeGuest with no Exchange VM on record is refused' (Get-ExchangeProblems { param($s) } -RecordedVm '') 'is not it'
     Test-HasProblem 'a second store is refused' (Get-ExchangeProblems { param($s) $s.expectedStoreDisplayNames = @('mailbox@example.test', 'other@example.test') }) 'and nothing else - the Exchange VM holds that one mailbox'
     Test-HasProblem 'an indexed list without the hub is refused' (Get-ExchangeProblems { param($s) $s.indexedStoreDisplayNames = @() }) 'indexes its one mailbox'
-    Test-HasProblem 'a delegate is refused until the shared mailbox exists' (Get-ExchangeProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('Shared Mailbox') }) 'Q109'
+    Test-HasProblem 'a delegate is refused' (Get-ExchangeProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('Shared Mailbox') }) 'must be empty in the profile that holds the test account'
     Test-HasProblem 'a bystander is refused' (Get-ExchangeProblems { param($s) $s.bystanderStoreDisplayNames = @('other@example.test') }) 'bystanderStoreDisplayNames: must be empty'
     Test-HasProblem 'a generated population is refused' (Get-ExchangeProblems { param($s) $s.hubPopulationManifestPath = 'C:\OutlookAI-Q5\corpus-hub-x.jsonl' }) 'must be null on the Exchange VM'
     Test-HasProblem 'a probe term is refused' (Get-ExchangeProblems { param($s) $s.probeTerm = 'invoice' }) 'must be empty on the Exchange VM'
-    Test-HasProblem 'a sink is refused' (Get-ExchangeProblems { param($s) $s.mailSink = [pscustomobject]@{ submitHost = '127.0.0.1'; submitPort = 25; retrieveHost = '127.0.0.1'; retrievePort = 110; connectTimeoutMs = 2000 } }) 'no sink by decision'
+    Test-HasProblem 'a sink is refused' (Get-ExchangeProblems { param($s) $s.mailSink = [pscustomobject]@{ submitHost = '127.0.0.1'; submitPort = 25; retrieveHost = '127.0.0.1'; retrievePort = 110; connectTimeoutMs = 2000 } }) 'mailSink: must be absent on the Exchange VM'
     Test-HasProblem 'a corpus is refused' (Get-ExchangeProblems { param($s) $s.corpus = [pscustomobject]@{ storeDisplayName = 'x' } }) 'corpus: must be absent on the Exchange VM'
     Test-HasProblem 'a hub that is not an address is refused' (Get-ExchangeProblems { param($s) $s.testHubStoreDisplayName = 'Mailbox'; $s.expectedStoreDisplayNames = @('Mailbox'); $s.indexedStoreDisplayNames = @('Mailbox') }) 'not shaped like an SMTP address'
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest (ConvertFrom-JsonText -Text $exchangeText -What 'the synthetic Exchange VM') -Where 'the synthetic Exchange VM'
@@ -2043,14 +2044,14 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'it renders its profile' 'ExchangeGuest' $parsed.machineProfile
     Assert-SelfTestEqual 'its population path is null in the file' $true ($null -eq $parsed.hubPopulationManifestPath)
     Assert-SelfTestEqual 'its blocks are absent from the file' 'False|False|False' ('{0}|{1}|{2}' -f ($null -ne (Get-ExactProperty $parsed 'corpus')), ($null -ne (Get-ExactProperty $parsed 'mailSink')), ($null -ne (Get-ExactProperty $parsed 'subjectOnlyProbe')))
-    Assert-SelfTestEqual 'a note says why it has no sink' $true ([string]$parsed._mailSink).Contains('Q108')
+    Assert-SelfTestEqual 'a note says why it has no sink' $true ([string]$parsed._mailSink).Contains('the Exchange VM has no mail sink')
     Assert-SelfTestEqual 'and a note says it is read-only' $true ([string]$parsed._exchangeGuest).Contains('read-only')
     $found = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName $exchangeVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $exchangeVm
     Assert-SelfTestEqual 'and the rendered file breaks no rule' '' ($found -join ' | ')
 
     Write-Host ''
-    Write-Host '== the Exchange VM with its test account as the hub (2026-10-08) =='
+    Write-Host '== the Exchange VM with its test account as the hub =='
     $accounts = @([pscustomobject]@{ address = 'real@example.test'; role = 'bystander' }, [pscustomobject]@{ address = 'test-account@example.test'; role = 'hub' })
     $testAccountText = '{ "machineProfile": "ExchangeTestAccount", "testHubStoreDisplayName": "test-account@example.test", "hubPopulationManifestPath": null, ' +
         '"expectedStoreDisplayNames": [ "test-account@example.test", "real@example.test" ], "indexedStoreDisplayNames": [ "test-account@example.test", "real@example.test" ], ' +
@@ -2068,7 +2069,7 @@ function Invoke-SelfTest {
     Test-HasProblem 'a bystander left undeclared is refused' (Get-TestAccountProblems { param($s) $s.bystanderStoreDisplayNames = @() }) 'must name exactly the accounts testbed.json records as bystanders'
     Test-HasProblem 'a store the record does not name is refused' (Get-TestAccountProblems { param($s) $s.expectedStoreDisplayNames = @('test-account@example.test', 'real@example.test', 'Other') }) 'and nothing else'
     Test-HasProblem 'an indexed list that does not start with the hub is refused' (Get-TestAccountProblems { param($s) $s.indexedStoreDisplayNames = @('real@example.test', 'test-account@example.test') }) 'first'
-    Test-HasProblem 'a delegate is refused until the shared mailbox exists' (Get-TestAccountProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('Shared Mailbox') }) 'Q109'
+    Test-HasProblem 'a delegate is refused' (Get-TestAccountProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('Shared Mailbox') }) 'must be empty in the profile that holds the test account'
     Test-HasProblem 'a sink is refused' (Get-TestAccountProblems { param($s) $s.mailSink = [pscustomobject]@{ submitHost = '127.0.0.1'; submitPort = 25; retrieveHost = '127.0.0.1'; retrievePort = 110; connectTimeoutMs = 2000 } }) 'mailSink: must be absent'
     Test-HasProblem 'no hub on record is refused' (Get-TestAccountProblems { param($s) } -Accounts @([pscustomobject]@{ address = 'real@example.test'; role = 'bystander' })) "exactly one account whose role is 'hub'"
     Test-HasProblem 'the profile on another VM is refused' (Get-TestAccountProblems { param($s) } -ForVm $vm) "and '$vm' is not it"
@@ -2083,7 +2084,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and the rendered test-account file breaks no rule' '' ($found -join ' | ')
 
     Write-Host ''
-    Write-Host '== the Exchange VM''s second profile, the test account''s mailbox somebody else''s (2026-12-28) =='
+    Write-Host '== the Exchange VM''s second profile, the test account''s mailbox somebody else''s =='
     $sharedName = 'Test Mailbox'
     $sharedValues = New-OneAccountValues -Guest (ConvertFrom-JsonText -Text $testAccountText -What 'the synthetic test-account VM') -ExchangeAccounts $accounts -Role 'bystander' -Delegates $sharedName
     Assert-SelfTestEqual 'it is read-only, the real mailbox its one account and the test mailbox its one delegate' 'ExchangeGuest|real@example.test|real@example.test|real@example.test|Test Mailbox|0' (@($sharedValues.machineProfile, $sharedValues.testHubStoreDisplayName, ($sharedValues.expectedStoreDisplayNames -join '+'), ($sharedValues.indexedStoreDisplayNames -join '+'), ($sharedValues.expectedDelegateStoreDisplayNames -join '+'), @($sharedValues.bystanderStoreDisplayNames).Count) -join '|')
@@ -2116,7 +2117,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no bystander on record is refused' $true $threw.Contains("records 0 accounts whose role is 'bystander'")
 
     Write-Host ''
-    Write-Host '== an Outlook profile of the Exchange VM with the test account alone (question 293) =='
+    Write-Host '== an Outlook profile of the Exchange VM with the test account alone =='
     $aloneValues = New-OneAccountValues -Guest (ConvertFrom-JsonText -Text $testAccountText -What 'the synthetic test-account VM') -ExchangeAccounts $accounts -Role 'hub'
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest $aloneValues -Where 'the synthetic test account alone'
     $aloneText = (ConvertTo-JsonLiteral -Value (New-RenderedDocument -Fields $shape.Fields -Resolved $resolved -VMName $exchangeVm -Provenance 'a self-test' -RenderedAtUtc ([datetime]::UtcNow) -ExchangeGuest)) + "`n"
@@ -2126,7 +2127,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'it is read-only, names the real mailbox nowhere, and breaks no rule' 'ExchangeGuest|test-account@example.test|False|' (@($parsed.machineProfile, $parsed.testHubStoreDisplayName, $aloneText.Contains('real@example.test'), ($found -join ' + ')) -join '|')
 
     Write-Host ''
-    Write-Host '== the Exchange VM''s addresses, read at render time (Q189 (b)) =='
+    Write-Host '== the Exchange VM''s addresses, read at render time =='
     $fakeAddressOf = { param([string] $File) switch ($File) { 'exchange-credentials.json' { 'Real@example.test' } 'exchange-credentials-ai-test.json' { 'test-account@example.test' } default { throw "no $File" } } }
     $recorded = @(
         [pscustomobject]@{ address = 'bystander@exchange-vm.invalid'; credentialFile = 'exchange-credentials.json'; role = 'bystander' },
@@ -2343,7 +2344,7 @@ if ($placeholders.Count -gt 0) {
             [pscustomobject]@{ address = (Resolve-ExchangeAddressPlaceholders -Value ([string]$_.address) -Map $addressMap -Problems $placeholderProblems -Where 'exchangeVm.accounts'); role = $_.role; credentialFile = $_.credentialFile }
         })
     if ($placeholderProblems.Count -gt 0) { throw ("REFUSING: " + ($placeholderProblems -join ' ') + ' Nothing was written.') }
-    Write-Host "The Exchange VM's $($addressMap.Count) addresses: read from their credential files in $CredentialRoot (Q189 (b))."
+    Write-Host "The Exchange VM's $($addressMap.Count) addresses: read from their credential files in $CredentialRoot."
 }
 
 $guestValues = $guestProperty.Value
@@ -2415,29 +2416,29 @@ if ($isExchangeVm) {
     Write-Host ("  file        {0}" -f $outFull)
     Write-Host ("  sha256      {0}" -f $hash)
     if (([string]$parsed.machineProfile) -ceq 'ExchangeTestAccount') {
-        Write-Host ("  profile     {0}   - writes in the test account alone, mail to it alone (Phase 2 as built, Q137)" -f $parsed.machineProfile)
+        Write-Host ("  profile     {0}   - writes in the test account alone, mail to it alone" -f $parsed.machineProfile)
         Write-Host ("  hub         {0}   - the test account" -f $parsed.testHubStoreDisplayName)
         Write-Host ("  bystanders  {0}   - real mail, censused item by item, never written" -f (@($parsed.bystanderStoreDisplayNames) -join ', '))
         Write-Host ("  indexed     {0}" -f (@($parsed.indexedStoreDisplayNames) -join ', '))
-        Write-Host '  no delegate (Q109), no population, no probe term, no corpus, no sink'
+        Write-Host '  no delegate, no population, no probe term, no corpus, no sink'
     }
     else {
         Write-Host ("  profile     {0}   - READ-ONLY: every in-process write and every write-capable MCP tool is refused" -f $parsed.machineProfile)
         Write-Host ("  hub         {0}   - the one mailbox, censused item by item on this read-only machine" -f $parsed.testHubStoreDisplayName)
         Write-Host ("  indexed     {0}" -f (@($parsed.indexedStoreDisplayNames) -join ', '))
-        if ($SharedMailboxName) { Write-Host ("  delegate    {0}   - the test account's mailbox as somebody else's: the SECOND Outlook profile" -f $SharedMailboxName) }
-        else { Write-Host '  no delegate (Q109), no bystander, no population, no probe term, no corpus, no sink' }
+        if ($SharedMailboxName) { Write-Host ("  delegate    {0}   - the test account's mailbox as somebody else's: the second Outlook profile" -f $SharedMailboxName) }
+        else { Write-Host '  no delegate, no bystander, no population, no probe term, no corpus, no sink' }
     }
     Write-Host ''
     Write-Host 'NOT CHECKED HERE - only the guest can answer these, and a wrong answer refuses the tier:'
-    Write-Host '  * that the profile Outlook runs holds exactly this one store, under exactly this name'
-    Write-Host '  * that it is cached Exchange (the CachedExchange tests read Store.IsCachedExchange) and indexed'
-    Write-Host '  * that its sign-in is still valid - Testbed/host/Invoke-ExchangeSignIn.ps1 when it is not'
+    Write-Host '  * that the profile Outlook runs holds exactly the stores named above, under exactly these names'
+    Write-Host '  * that they are cached Exchange (the CachedExchange tests read Store.IsCachedExchange) and indexed'
+    Write-Host '  * that each sign-in is still valid - Testbed/host/Invoke-ExchangeSignIn.ps1 when it is not'
     Write-Host ''
     Write-Host 'Next - copy it into the guest (PowerShell Direct):'
     Write-Host ("  {0}" -f (Format-CopyToGuestLine -VMName $VMName -RenderedPath $outFull))
     Write-Host ''
-    Write-Host 'Then run the read-only filter of Testbed/README.md section 4e in session 1, through'
+    Write-Host 'Then run the filter Testbed/README.md section 4e gives for this profile in session 1, through'
     Write-Host 'Testbed/guest/Register-InteractiveTask.ps1 -RunLevel Limited.'
     exit 0
 }
@@ -2460,13 +2461,13 @@ else { Write-Host '  indexed     none - this guest has no index, and the index t
 Write-Host ("  bystanders  {0}   - denied every write, and censused" -f ($bystanderList -join ', '))
 if (([string]$parsed.probeTerm).Length -gt 0) { Write-Host ("  probeTerm   {0}" -f $parsed.probeTerm) }
 if ($null -ne (Get-ExactProperty $parsed 'subjectOnlyProbe')) {
-    Write-Host ("  SF-6 probe  '{0}' in {1}, term {2}, sender {3}" -f $parsed.subjectOnlyProbe.folderPath, $parsed.subjectOnlyProbe.storeDisplayName, $parsed.subjectOnlyProbe.subjectTerm, $parsed.subjectOnlyProbe.senderFragment)
+    Write-Host ("  subj. probe '{0}' in {1}, term {2}, sender {3}" -f $parsed.subjectOnlyProbe.folderPath, $parsed.subjectOnlyProbe.storeDisplayName, $parsed.subjectOnlyProbe.subjectTerm, $parsed.subjectOnlyProbe.senderFragment)
 }
 if ($grant.Count -gt 0) {
-    Write-Host ("  identity    {0}   - draft and delete only: the identity tests write here" -f ($grant -join ', '))
+    Write-Host ("  identity    {0}   - drafts and contacts of their own: the identity tests write here" -f ($grant -join ', '))
 }
 else {
-    Write-Host '  identity    none - the two identity tests will announce PROVED NOTHING (Docs/live-tier-on-the-vm.md section 2.8b)'
+    Write-Host '  identity    none - the identity tests will announce PROVED NOTHING'
 }
 if ($null -ne (Get-ExactProperty $parsed 'corpus')) {
     Write-Host ("  corpus      {0} in '{1}', manifest {2}, windows {3} day(s)" -f $parsed.corpus.corpusId, $parsed.corpus.storeDisplayName, $parsed.corpus.manifestPath, (@($parsed.corpus.windowDays) -join '/'))
@@ -2481,7 +2482,7 @@ Write-Host 'NOT CHECKED HERE - only the guest can answer these, and a wrong answ
 Write-Host '  * that the TIER profile mounts every store named above, under exactly these names'
 Write-Host '    (a declared store the running profile does not mount is censused, not found, and refused)'
 Write-Host '  * that the hub is an account''s delivery store, and that account''s SmtpAddress is the hub''s name'
-Write-Host '  * that the hub and bystander POPULATIONS are built and censused (Docs/live-tier-on-the-vm.md section 3b) -'
+Write-Host '  * that the hub and bystander POPULATIONS are built and censused -'
 Write-Host '    every hub test, and the probe values above, read them'
 Write-Host ("  * that {0} exists on the guest and the hub was rebuilt for THIS run -" -f $parsed.hubPopulationManifestPath)
 Write-Host '    Testbed/guest/Reset-HubPopulation.ps1 -Execute, first in every run; the frontier test fails on a stale hub'

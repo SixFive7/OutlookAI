@@ -626,7 +626,7 @@ function Invoke-SelfTest {
     }
 
     Write-Host ''
-    Write-Host '== D7 (c): the comparison itself, on synthetic targets - runs everywhere =='
+    Write-Host '== the comparison with the VSTO targets, on made-up ones - runs everywhere =='
     $synthetic = @'
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup><PrepareForRunDependsOn>CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild;RegisterOfficeAddin;</PrepareForRunDependsOn></PropertyGroup>
@@ -659,7 +659,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no compiler server' $true ($args1 -contains '/p:UseSharedCompilation=false')
     Assert-SelfTestEqual 'no reused nodes' $true ($args1 -contains '/nodeReuse:false')
     Assert-SelfTestEqual 'nothing registers by name' $false ($joined.Contains('RegisterOfficeAddin'))
-    Assert-SelfTestEqual 'the build restores OutlookAI.Core''s packages first (Q167)' $true ($args1 -contains '/restore')
+    Assert-SelfTestEqual 'the build restores OutlookAI.Core''s packages first' $true ($args1 -contains '/restore')
     Assert-SelfTestEqual 'a testbed build sets no Version property - Core keeps the developer version' 0 @($args1 | Where-Object { $_.StartsWith('/p:Version=') }).Count
     $argsRelease = Get-MSBuildArgumentList -ProjectPath 'C:\b\source\OutlookAI.csproj' -Thumbprint 'ABCDEF' -StandInTargets 'C:\b\NoHostWrite.targets' -ApplicationVersion '3.1.1.900' -FileLog 'C:\b\msbuild.log' -AssemblyVersion '3.1.1.900'
     Assert-SelfTestEqual 'a release build carries its version into Core''s build' $true ($argsRelease -contains '/p:Version=3.1.1.900')
@@ -735,7 +735,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'the throwaway thumbprint is found, any case' 1 $fp.Count
     $fp = Find-BuildFootprint -Lines @('HKCU\Software\Microsoft\VSTO\Security\Inclusion\{g}|PublicKey=String:<RSAKeyValue><Modulus>xPrBMfdqBmy/OOrjKDK+dHjJIpIm85CujHMgp6EKe9PSDSKL</Modulus>') -BuildDirectory '' -Thumbprint '' -ModulusBase64 'xPrBMfdqBmy/OOrjKDK+dHjJIpIm85CujHMgp6EKe9PSDSKLzZrFlPsG'
     Assert-SelfTestEqual 'the throwaway public key is found in a trust entry' 1 $fp.Count
-    Assert-SelfTestEqual 'the maintainer own entries are not a footprint' 0 (Find-BuildFootprint -Lines $before -BuildDirectory 'C:\w\.work\testbed-addin-payload' -Thumbprint 'FFFF' -ModulusBase64 'ZZZZ').Count
+    Assert-SelfTestEqual 'the entries the PC had before are not a footprint' 0 (Find-BuildFootprint -Lines $before -BuildDirectory 'C:\w\.work\testbed-addin-payload' -Thumbprint 'FFFF' -ModulusBase64 'ZZZZ').Count
 
     Write-Host ''
     Write-Host '== the payload manifest =='
@@ -798,7 +798,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'the pin is a SHA-256 and the source names its version' $true (($RegisterAiSha256 -match '^[0-9A-F]{64}$') -and $RegisterAiSource.Contains("/v$RegisterAiVersion/"))
 
     Write-Host ''
-    Write-Host '== the licence notices of the payload (Q218 (a)) =='
+    Write-Host '== the licence notices of the payload =='
     $noticesSample = "notices`n  McpServer\Lib.dll     Lib 1.0     MIT`n  setup.exe     Visual Studio`n"
     Assert-SelfTestEqual 'a bundled file the notices name on a line of its own passes' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('McpServer\Lib.dll', 'setup.exe') -NoticesText $noticesSample).Count
     Assert-SelfTestEqual 'one they do not name is reported by its place' 'McpServer\Other.dll' (@(Get-UnnoticedPayloadFiles -RelativePaths @('McpServer\Other.dll') -NoticesText $noticesSample) -join ',')
@@ -815,12 +815,12 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'the repository''s notices name the files every add-in payload carries' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('setup.exe', 'System.Reflection.DispatchProxy.dll', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll', 'Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll', 'Application Files\OutlookAI_3_1_1_900\System.Reflection.DispatchProxy.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Common.v4.0.Utilities.dll.deploy', 'Application Files\OutlookAI_3_1_1_900\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll.deploy') -NoticesText $realNotices).Count
     Assert-SelfTestEqual 'and RegisterAI at the release this script pins, in the list and in the text under it' 'True|True' ('{0}|{1}' -f [regex]::IsMatch($realNotices, ('(?m)^  RegisterAI\\RegisterAI\.exe +RegisterAI ' + [regex]::Escape($RegisterAiVersion) + ' ')), $realNotices.Contains("release $RegisterAiVersion of"))
     Assert-SelfTestEqual 'an installer that puts the notices in OutlookAI''s folder is held to them' $true (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"; Flags: ignoreversion`n")
-    Assert-SelfTestEqual 'one from before Q218 (a), which does not, is not' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"publish\*`"; DestDir: `"{app}`"`n")
+    Assert-SelfTestEqual 'one that does not put them there is not' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`nSource: `"publish\*`"; DestDir: `"{app}`"`n")
     Assert-SelfTestEqual 'nor is one whose line for them is commented out' $false (Test-InstallerCarriesNotices -InstallerText "[Files]`n; Source: `"THIRD-PARTY-NOTICES.txt`"; DestDir: `"{app}`"`n")
     Assert-SelfTestEqual 'the repository''s Installer.iss puts them there' $true (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Installer.iss'))))
 
     Write-Host ''
-    Write-Host '== the packages'' own notices, copied as they ship (Q218 (a)) =='
+    Write-Host '== the packages'' own notices, copied as they ship =='
     Assert-SelfTestEqual 'a package''s THIRD-PARTY-NOTICES.TXT is its notice file, in any case' 'True|True|True' ('{0}|{1}|{2}' -f (Test-PackageNoticeFileName 'THIRD-PARTY-NOTICES.TXT'), (Test-PackageNoticeFileName 'ThirdPartyNotices.txt'), (Test-PackageNoticeFileName 'third-party-notices.md'))
     Assert-SelfTestEqual 'its licence is not, nor a name that only starts so' 'False|False' ('{0}|{1}' -f (Test-PackageNoticeFileName 'LICENSE.TXT'), (Test-PackageNoticeFileName 'THIRD-PARTY-NOTICES.TXT.bak'))
     Assert-SelfTestEqual 'a package built from a GitHub tree is named after the tree and its commit' 'dotnet-dotnet-297acf9.txt' (Get-NoticeCopyName -PackageId 'Microsoft.Extensions.Hosting' -Version '11.0.0' -RepositoryUrl 'https://github.com/dotnet/dotnet' -Commit '297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f')
@@ -845,7 +845,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'a copied notice the list does not name is reported' 'package-notices\o-r-1234567.txt' (@(Get-UnnoticedPayloadFiles -RelativePaths @('package-notices\o-r-1234567.txt') -NoticesText $noticesSample) -join ',')
     Assert-SelfTestEqual 'one it names passes' 0 @(Get-UnnoticedPayloadFiles -RelativePaths @('package-notices\o-r-1234567.txt') -NoticesText "notices`n  package-notices\o-r-1234567.txt     A 1.0.0`n").Count
     Write-Host ''
-    Write-Host '== the notices name the version the installer carries (2026-12-28) =='
+    Write-Host '== the notices name the version the installer carries =='
     $versionNotices = "notices`n  McpServer\Lib.dll     Lib 1.0.0     MIT`n  McpServer\Lib.Core.dll     Lib.Core 1.0.0     MIT`n  setup.exe     Visual Studio     Microsoft's`n  Application Files\OutlookAI_<version>\Lib.dll.deploy     Lib 1.0.0     MIT`n`nLib and Lib.Core 1.0.0 - MIT`n"
     $carried = [ordered]@{ 'McpServer\Lib.dll' = @('Lib 1.0.0'); 'McpServer\Lib.Core.dll' = @('Lib.Core 1.0.0'); 'setup.exe' = @('Visual Studio'); 'Application Files\OutlookAI_3_1_1_900\Lib.dll.deploy' = @('Lib 1.0.0') }
     Assert-SelfTestEqual 'a list that names each file''s package and version passes' 0 @(Get-WrongNotices -Origins $carried -NoticesText $versionNotices).Count
@@ -948,8 +948,8 @@ function Get-RegisterAiMediaProblem {
         return @"
 NOT STAGED: $Path
 
-It is RegisterAI $RegisterAiVersion, the maintainer's own registrar, which setup, the add-in and OutlookAI
-Settings run to keep the mail server registered in the AI apps on the PC (Q246). No build downloads it:
+It is RegisterAI $RegisterAiVersion, which setup, the add-in and OutlookAI Settings run to keep the mail
+server registered in the AI apps on the PC. No build downloads it:
 Testbed/host/Get-TestbedMedia.ps1 -Id registerai -Execute gets it from
     $RegisterAiSource
 or pass -RegisterAiPath.
@@ -993,7 +993,7 @@ function Resolve-Dotnet {
     if ($onPath.Count -gt 0) { return $onPath[0].Source }
     $c = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
     if (Test-Path -LiteralPath $c) { return $c }
-    throw 'REFUSING TO BUILD THE RELEASE: dotnet.exe was not found (PATH, Program Files\dotnet). The release publishes the MCP server with the .NET 11 SDK.'
+    throw 'REFUSING TO BUILD: dotnet.exe was not found (PATH, Program Files\dotnet). The .NET 11 SDK publishes the MCP server this installer carries.'
 }
 
 # Called only when guard 3 has found the registration changed: puts back exactly what the snapshot
@@ -1129,7 +1129,7 @@ Say "  signed $($vstoSignature.Status) by $($vstoSignature.SignerCertificate.Sub
 
 if ($Release -or $WithServer) {
     Say ''
-    Say '== Media: RegisterAI (Q246) =='
+    Say '== Media: RegisterAI =='
     $registerAiExists = Test-Path -LiteralPath $RegisterAiPath -PathType Leaf
     $registerAiHash = ''
     $registerAiLength = 0
@@ -1238,7 +1238,7 @@ try {
     Say "  PrepareForRunDependsOn = $(($evaluated -replace '\s', ''))"
 
     Say ''
-    Say '== Build (the release''s "Build and Publish", with guards 1 and 2) =='
+    Say '== Build, with guards 1 and 2 =='
     Say "  msbuild $($msbuildArgs -join ' ')"
     $build = Invoke-Logged -FilePath $msbuild -ArgumentList $msbuildArgs -LogStem (Join-Path $OutDir 'msbuild-console') -TimeoutMinutes $BuildTimeoutMinutes -WorkingDirectory $sourceDir
     if ($build.TimedOut -or $build.ExitCode -ne 0) {
@@ -1320,7 +1320,7 @@ if ($hostFailures.Count -gt 0) {
 }
 if (-not $allDiff.Same) {
     Say '  WARN something else under the watched keys changed while the build ran. Nothing of this build is in'
-    Say '       it, so the likeliest writer is the maintainer''s own Outlook; read it anyway:'
+    Say '       it, so the likeliest writer is this PC''s own Outlook; read it anyway:'
     foreach ($l in $allDiff.Removed) { Say "         - $l" }
     foreach ($l in $allDiff.Added) { Say "         + $l" }
 }
@@ -1335,7 +1335,7 @@ if (-not $built) {
 # ---------------------------------------------------------------------------------------------
 if ($Release -or $WithServer) {
     Say ''
-    Say '== MCP server (the release''s "Publish MCP server", into the same tree) =='
+    Say '== MCP server, its runtime helper and RegisterAI, into the same tree =='
     $serverOut = Join-Path $sourceDir 'publish\McpServer'
     $serverProject = Join-Path $sourceDir 'McpServer\OutlookAI.McpServer\OutlookAI.McpServer.csproj'
     $publishArgs = Get-ServerPublishArgumentList -ProjectPath $serverProject -Version $Version -OutputDir $serverOut
@@ -1383,12 +1383,12 @@ if ($Release -or $WithServer) {
 
 # ---------------------------------------------------------------------------------------------
 Say ''
-Say '== Licence notices: every program file of another maker is named in THIRD-PARTY-NOTICES.txt (Q218 (a)) =='
+Say '== Licence notices: every program file of another maker is named in THIRD-PARTY-NOTICES.txt =='
 $noticesPath = Join-Path $sourceDir 'THIRD-PARTY-NOTICES.txt'
 $carriesNotices = (Test-InstallerCarriesNotices -InstallerText ([System.IO.File]::ReadAllText((Join-Path $sourceDir 'Installer.iss')))) -and (Test-Path -LiteralPath $noticesPath)
 if (-not $carriesNotices) {
-    if ($Release) { throw "REFUSING TO BUILD: the installer of $commit does not put THIRD-PARTY-NOTICES.txt in OutlookAI's folder, and a release carries it (Q218 (a))." }
-    Say "  SKIPPED: the installer of $commit does not carry THIRD-PARTY-NOTICES.txt - a commit from before Q218 (a)"
+    if ($Release) { throw "REFUSING TO BUILD: the installer of $commit does not put THIRD-PARTY-NOTICES.txt in OutlookAI's folder, and a release carries it." }
+    Say "  SKIPPED: the installer of $commit does not carry THIRD-PARTY-NOTICES.txt"
 }
 else {
     $publishRoot = Join-Path $sourceDir 'publish'
@@ -1400,7 +1400,7 @@ else {
     $programNames = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | Where-Object { Test-ForeignProgramFile -RelativePath $_.Name } |
         ForEach-Object { $_.Name -replace '\.deploy$', '' } | Sort-Object -Unique)
     $plan = Get-NoticeCopyPlan -Notices @(Get-PackageNotices -AssetsRecords $assetsRecords -FileNames $programNames)
-    if ($plan.Problems.Count -gt 0) { throw ('REFUSING TO BUILD: ' + ($plan.Problems -join '; ') + ' (Q218 (a)).') }
+    if ($plan.Problems.Count -gt 0) { throw ('REFUSING TO BUILD: ' + ($plan.Problems -join '; ') + '.') }
     $noticesOut = Join-Path $publishRoot $PackageNoticesFolder
     foreach ($c in $plan.Copies) {
         New-Item -ItemType Directory -Force -Path $noticesOut | Out-Null
@@ -1412,7 +1412,7 @@ else {
     $payloadFiles = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($publishRoot.Length + 1) })
     $unnoticed = @(Get-UnnoticedPayloadFiles -RelativePaths $payloadFiles -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
     if ($unnoticed.Count -gt 0) {
-        throw ("REFUSING TO BUILD: the installer would carry {0} file(s) of other makers that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder - a program file with its package's licence reproduced in full, a package's own notice with the packages that carry it (Q218 (a))." -f $unnoticed.Count, ($unnoticed -join ', '))
+        throw ("REFUSING TO BUILD: the installer would carry {0} file(s) of other makers that THIRD-PARTY-NOTICES.txt does not name: {1}. Add each by its place in OutlookAI's folder - a program file with its package's licence reproduced in full, a package's own notice with the packages that carry it." -f $unnoticed.Count, ($unnoticed -join ', '))
     }
     $foreign = @($payloadFiles | Where-Object { Test-ForeignProgramFile -RelativePath $_ })
     $origins = [ordered]@{}
@@ -1422,14 +1422,14 @@ else {
     if ($origins.Contains($registerAiPlace)) { $origins[$registerAiPlace] = @("RegisterAI $RegisterAiVersion") }
     $wrong = @(Get-WrongNotices -Origins $origins -NoticesText ([System.IO.File]::ReadAllText($noticesPath)))
     if ($wrong.Count -gt 0) {
-        throw ('REFUSING TO BUILD: THIRD-PARTY-NOTICES.txt names another version or source than the installer carries, in {0} place(s): {1}. Correct each, and look whether the licence reproduced there is still that version''s (Q218 (a)).' -f $wrong.Count, ($wrong -join '; '))
+        throw ('REFUSING TO BUILD: THIRD-PARTY-NOTICES.txt names another version or source than the installer carries, in {0} place(s): {1}. Correct each, and look whether the licence reproduced there is still that version''s.' -f $wrong.Count, ($wrong -join '; '))
     }
     Say "  OK  $($foreign.Count) program file(s) of other makers and $(@($plan.Copies).Count) package notice(s), every one named there, each file with the version it is"
 }
 
 # ---------------------------------------------------------------------------------------------
 Say ''
-Say '== Installer (the release''s "Create installer", from the same tree) =='
+Say '== Installer, from the same tree =='
 New-Item -ItemType Directory -Force -Path $installerDir | Out-Null
 $isccArgs = @("/DMyAppVersion=$Version", ('"/O' + $installerDir + '"'), ('"' + (Join-Path $sourceDir 'Installer.iss') + '"'))
 $compile = Invoke-Logged -FilePath $iscc -ArgumentList $isccArgs -LogStem (Join-Path $OutDir 'iscc') -TimeoutMinutes 10 -WorkingDirectory $sourceDir
@@ -1529,5 +1529,5 @@ Say "  Expand-Archive C:\OutlookAI-Q5\AddIn.zip -DestinationPath $GuestAddInRoot
 Say "  .\Register-InteractiveTask.ps1 -Script ""& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase Install -Execute"""
 Say "  .\Register-InteractiveTask.ps1 -RunLevel Limited -Script ""& 'C:\OutlookAI-Q5\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute"""
 Say ''
-Say 'BOTH GUESTS need it: Phase7LiveMcpToolShapeTests.Health_OverStdio_... declares only Requires=AddInRegistry,'
-Say 'so it runs - and fails without the add-in - on the unindexed guest as well as the indexed one.'
+Say 'The indexed and the unindexed guest both need it: a live test that declares only Requires=AddInRegistry runs'
+Say 'on both, and fails where the add-in has not run.'

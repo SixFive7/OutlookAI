@@ -309,7 +309,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an empty log is Absent' 'Absent' (Get-FirstLogonVerdict -Lines @()).State
     Assert-SelfTestEqual 'only the opening separator is Running, not a verdict' 'Running' (Get-FirstLogonVerdict -Lines @($rule)).State
     Assert-SelfTestEqual 'a header with no DONE line is Running' 'Running' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok)).State
-    Assert-SelfTestEqual 'the 2026-09-15 shape, ending DONE, is Done' 'Done' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok, '', $done)).State
+    Assert-SelfTestEqual 'a whole run, ending DONE, is Done' 'Done' (Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok, '', $done)).State
     $verdict = Get-FirstLogonVerdict -Lines @($rule, $header, $rule, $ok, $bad, '', $doneBad)
     Assert-SelfTestEqual 'a run that reported failures is Failed' 'Failed' $verdict.State
     Assert-SelfTestEqual 'and carries its FAILED line' 1 @($verdict.Failed).Count
@@ -364,7 +364,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no references at all is none, and does not throw' 0 @(Find-DiscReference -Path $answer -References $null).Count
 
     Write-Host ''
-    Write-Host '== where a new VM goes (2026-11-30) =='
+    Write-Host '== where a new VM goes =='
     $layout = Get-TestbedVmLayout -ProjectPath 'X:\VMs\OutlookAI' -Name 'OutlookAI-Spare'
     Assert-SelfTestEqual 'a folder of its own in the project folder, named after it' 'X:\VMs\OutlookAI\OutlookAI-Spare' $layout.Folder
     Assert-SelfTestEqual 'its disk in that folder''s "Virtual Hard Disks"' 'X:\VMs\OutlookAI\OutlookAI-Spare\Virtual Hard Disks\OutlookAI-Spare.vhdx' $layout.VhdPath
@@ -381,7 +381,7 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host ''
-    Write-Host 'NOT COVERED HERE. These need Hyper-V and a guest, and none of them has run:'
+    Write-Host 'NOT COVERED HERE, because it needs Hyper-V and a guest:'
     Write-Host '  * reading the first-logon log over PowerShell Direct, and the wait'
     Write-Host '  * Set-VMDvdDrive -Path $null emptying a drive, and the read-back'
     Write-Host '  * Checkpoint-VM, and Get-VMDvdDrive -VMSnapshot reading the new checkpoint back'
@@ -430,9 +430,8 @@ REFUSING: '$Name' already has a checkpoint '$FirstCheckpointName', and it holds 
     $(($checkpointDiscs | ForEach-Object { $_.Path }) -join "`r`n    ")
 
 It was taken before the discs came out, so it references those files, and a restore of it needs
-them. This guest was built before -CompleteInstall existed - both guests built on 2026-09-15 were.
-Nothing has been ejected, checkpointed or deleted. Keep the answer ISO until this guest is
-replaced; a fresh build runs -CompleteInstall BEFORE its first checkpoint, and never gets here.
+them. Nothing has been ejected, checkpointed or deleted. Keep the answer ISO until this guest is
+replaced. A new build runs -CompleteInstall before its first checkpoint, and never gets here.
 "@
         }
         $checkpointed = $true
@@ -557,7 +556,7 @@ replaced; a fresh build runs -CompleteInstall BEFORE its first checkpoint, and n
     Write-Host ''
     if (-not $answerIso -or -not (Test-Path -LiteralPath $answerIso)) {
         Write-Host "  no answer ISO for '$Name' to delete$(if ($answerIso) { " - $answerIso is already gone" } else { '' })."
-        if ($Execute) { Write-Host ''; Write-Host "Done. Next: Testbed/README.md section 1, step 4." }
+        if ($Execute) { Write-Host ''; Write-Host "Done. Next: Testbed/README.md section 1, the step after 3a." }
         return
     }
 
@@ -598,7 +597,7 @@ replaced; a fresh build runs -CompleteInstall BEFORE its first checkpoint, and n
     if ($left.Count -gt 0) { throw "Deleted, and still present: $($left -join ', ')" }
     Write-Host "  deleted the answer ISO $answerIso$(if ($companions.Count -gt 0) { ', and ' + ($companions -join ', ') } else { '' }) - the guest password is no longer on this host in it"
     Write-Host ''
-    Write-Host "Done. Next: Testbed/README.md section 1, step 4."
+    Write-Host "Done. Next: Testbed/README.md section 1, the step after 3a."
     return
 }
 
@@ -615,7 +614,7 @@ if (-not $SpecOut) { $SpecOut = $layout.Spec }
 $spec = [ordered]@{
     createdUtc         = (Get-Date).ToUniversalTime().ToString('o')
     createdBy          = 'Testbed/host/New-TestbedVm.ps1'
-    warning            = 'These values were CHOSEN when this VM was built. They are not a record of any earlier VM.'
+    warning            = 'These values were chosen when this VM was built.'
     name               = $Name
     generation         = $Generation
     secureBoot         = ($Generation -eq 2)
@@ -797,4 +796,4 @@ Write-Host ("    pwsh -File Testbed/host/New-TestbedVm.ps1 -Name {0} -CompleteIn
 Write-Host 'It waits for the first-logon log, ejects the Windows ISO and the answer volume, takes'
 Write-Host 'CP-01-WIN-CLEAN with no disc in it, and then deletes the answer ISO, which holds the guest'
 Write-Host 'password in clear text. A checkpoint taken with a disc attached references that file for as'
-Write-Host 'long as the checkpoint exists. See Docs/live-tier-on-the-vm.md section 2.1 for what follows.'
+Write-Host 'long as the checkpoint exists. Testbed/README.md section 1 has the steps that follow.'
