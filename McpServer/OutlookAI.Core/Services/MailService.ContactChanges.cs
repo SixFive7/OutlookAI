@@ -935,7 +935,7 @@ namespace OutlookAI.Core.Services
             ContactState? was = entry.Before;
             if (held == null)
             {
-                return (entry.Action == ContactActions.Move || entry.Action == ContactActions.Delete) && was != null ? MakeAgain(contacts, entry, was)
+                return (entry.Action == ContactActions.Move || entry.Action == ContactActions.Delete) && was?.InDeletedItems == false ? MakeAgain(contacts, entry, was)
                     : entry.Action == ContactActions.Undelete && entry.After == null && entry.WrittenEntryId == null ? (null, CutOffWhileItPutOneIn(entry.Target))
                     : (null, GoneAfterTheRun + ", so it was left as it is.");
             }

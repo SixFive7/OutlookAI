@@ -264,6 +264,13 @@ public sealed class ContactChangeTests : IDisposable
         Assert.Equal("Bo Example", _contacts.NamesIn(path: null));
         Undo(undone.Run!, 1);
         Assert.Equal("Bo Example", _contacts.NamesIn(path: "Contacts/Suppliers"));
+
+        // One that is gone for good is not made again in Deleted Items.
+        FakeContacts.Contact cem = Add("Cem Example");
+        Change(Entry("delete", cem));
+        string run = Change(Move(cem, "Contacts/Suppliers")).Run!;
+        _contacts.All.Remove(cem);
+        NotUndone(run, "It was moved or deleted after this run, so it was left as it is.");
     }
 
     [Fact]
