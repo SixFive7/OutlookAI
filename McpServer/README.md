@@ -416,8 +416,11 @@ fall back: the text would go in twice.
 
 **A list of recipients is never guessed** (`RecipientList`). A name can hold a comma, as in
 `Jansen, Piet <piet@example.com>`, and cut there its first half is a name that Outlook looks up in the address book,
-where it can be somebody else. So a name with a comma and its address is one recipient. A comma that can be part of a
-name or stand between two recipients is refused, with the words that say how to write it, before a draft is made.
+where it can be somebody else. So a name with a comma and its address is one recipient. A list with a comma that fits
+neither that nor one address after another is refused, with the words that say how to write it, before a draft is
+made. **One case cannot be told**: a group of the address book before a person, `Sales, Piet <piet@example.com>`, is
+written like a surname before a first name and is taken for that. `recipients` in the answer shows it, and a `;` keeps
+the two apart.
 
 The four tools that make a draft **add** `cc` and `bcc` to the recipients Outlook has put on it. An address that does
 not resolve stays on the draft and comes back in `unresolvedRecipients`, at most 20, with `unresolvedRecipientsTotal`

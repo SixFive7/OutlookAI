@@ -11,8 +11,12 @@ namespace OutlookAI.Core.Text
     /// <para>
     /// A comma stands inside names too, as in <c>Jansen, Piet &lt;piet@example.com&gt;</c>. Cut there, the first half is a name of its own,
     /// and Outlook looks that up in the address book, where it can be somebody else, who then gets the mail. So no recipient is
-    /// guessed: a name with a comma and its address behind it is one recipient, and a list that can be read in two ways is refused
-    /// with the words that say how to write it.
+    /// guessed: a name with a comma and its address behind it is one recipient, and a list with a comma that fits neither that nor
+    /// one address after another is refused with the words that say how to write it.
+    /// </para>
+    /// <para>
+    /// <c>Sales, Piet &lt;piet@example.com&gt;</c> is one recipient too, whatever the address book holds: a group called Sales before a
+    /// person is written just like a surname before a first name. A ';' keeps the two apart.
     /// </para>
     /// </summary>
     public static class RecipientList
