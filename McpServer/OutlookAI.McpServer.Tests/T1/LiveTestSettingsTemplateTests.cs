@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using OutlookAI.McpServer.Tests.T2;
 using OutlookAI.RemediationTools;
 using Xunit;
@@ -15,14 +16,15 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// <c>Testbed/host/New-LiveTestSettings.ps1</c> renders the template for one guest from that guest's section of
 /// <c>Testbed/testbed.json</c>, and <c>Tools/Checks/check-testbed-references.ps1</c> check 8 holds the template's
-/// fields to the documented example's. Neither can tell whether the result still loads: the script has the loader's
-/// rules a second time, in PowerShell. So this class renders the template by the script's own rule and hands the result
-/// to <see cref="LiveTestSettings.Parse"/>, and then to <see cref="TripwireWatchSoundness.Require"/>, the gate that
-/// <see cref="LiveStoreCountTripwire.EnsureBaseline"/> applies before its first call to Outlook.
+/// fields to the documented example's. Neither can tell whether the result still loads. So this class renders the template
+/// by the script's own rule and hands the result to <see cref="LiveTestSettings.Parse"/>, and then to
+/// <see cref="TripwireWatchSoundness.Require"/>, the gate that <see cref="LiveStoreCountTripwire.EnsureBaseline"/> applies
+/// before its first call to Outlook.
 /// </para>
 /// <para>
-/// A test that sees only good files passes whether or not anything is checked. So each refusal is driven here too, from
-/// the same render.
+/// The script refuses what the live tests would refuse, before anything goes to a guest, so the two have to know the same
+/// rules. <c>Testbed/live-test-settings.refused.json</c> has settings for each, and both sides are driven with it: the
+/// loader here, the script in its own self-test.
 /// </para>
 /// <para>
 /// Two mistakes in the lists of stores are not refused. A store in <c>expectedStoreDisplayNames</c> that is no
@@ -45,8 +47,6 @@ public sealed class LiveTestSettingsTemplateTests
 
     /// <summary>Every placeholder in testbed.json begins with this; the renderer refuses a section holding one.</summary>
     private const string PlaceholderMarker = "<FILL";
-
-    private const string NoFailableStore = "NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE";
 
     /// <summary>How many token fields the template has. The renderer's self-test and check 8 count the same.</summary>
     private const int TemplateFieldCount = 24;
@@ -128,6 +128,77 @@ public sealed class LiveTestSettingsTemplateTests
     private static LiveTestSettings Load(JsonObject values)
     {
         return LiveTestSettings.Parse(Render(TemplateText(), values));
+    }
+
+    /// <summary>What a live run does with its settings file before any call to Outlook: reads it, and refuses it or not.</summary>
+    private static void StartTheTier(string json)
+    {
+        LiveTestSettings settings = LiveTestSettings.Parse(json);
+        LiveTestSettings.RefuseTheWorkstation(settings);
+        Admit(settings);
+    }
+
+    /// <summary>A refusal in the source of the loader, and the words of it that do not depend on the settings.</summary>
+    private static readonly Regex Refusal = new(
+        @"throw new InvalidOperationException\(.*?\);", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+    private static readonly Regex Words = new(@"""(?<words>(?:[^""\\]|\\.)*)""", RegexOptions.CultureInvariant);
+
+    /// <summary>The committed list of settings that the live tests refuse. The renderer's self-test reads it too.</summary>
+    private static JsonObject RefusedList()
+    {
+        string path = Path.Combine(RepoPaths.RepoRoot(), "Testbed", "live-test-settings.refused.json");
+        Assert.True(File.Exists(path), "the list of refused settings is missing: " + path);
+        return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+    }
+
+    /// <summary>The two groups of the list, by what their changes are made to.</summary>
+    private static readonly string[] Groups = { "guest", "exchange" };
+
+    public static TheoryData<string> RefusedGroups() => new(Groups);
+
+    public static TheoryData<string> RefusedNames() => new(Refused().Select(r => r.What));
+
+    /// <summary>The good settings a group's changes are made to: the synthetic guest's, or the Exchange VM's in the list itself.</summary>
+    private static JsonObject StartOf(string group)
+    {
+        return group == "guest"
+            ? JsonNode.Parse(Render(TemplateText(), SyntheticValues()))!.AsObject()
+            : RefusedList()["exchangeSettings"]!.DeepClone().AsObject();
+    }
+
+    private static IReadOnlyList<(string What, JsonObject Settings, string Tier)> Refused()
+    {
+        List<(string, JsonObject, string)> refused = new();
+        foreach (string group in Groups)
+        {
+            foreach (JsonNode? entry in RefusedList()[group]!.AsArray())
+            {
+                JsonObject settings = StartOf(group);
+                foreach (KeyValuePair<string, JsonNode?> change in entry!["set"]?.AsObject() ?? new JsonObject())
+                {
+                    (JsonObject holder, string field) = At(settings, change.Key);
+                    holder[field] = change.Value?.DeepClone();
+                }
+
+                foreach (JsonNode? path in entry["remove"]?.AsArray() ?? new JsonArray())
+                {
+                    (JsonObject holder, string field) = At(settings, path!.GetValue<string>());
+                    Assert.True(holder.Remove(field), "nothing to remove at " + path);
+                }
+
+                refused.Add((group + ": " + entry["what"]!.GetValue<string>(), settings, entry["tier"]!.GetValue<string>()));
+            }
+        }
+
+        return refused;
+    }
+
+    /// <summary>The object that holds the field at a path of one or two names, and the field's own name.</summary>
+    private static (JsonObject Holder, string Field) At(JsonObject settings, string path)
+    {
+        string[] names = path.Split('.');
+        return names.Length == 1 ? (settings, path) : (settings[names[0]]!.AsObject(), names[1]);
     }
 
     /// <summary>The gate that EnsureBaseline applies before any call to Outlook, with the arguments it uses.</summary>
@@ -317,93 +388,47 @@ public sealed class LiveTestSettingsTemplateTests
         Assert.ThrowsAny<JsonException>(() => LiveTestSettings.Parse(TemplateText()));
     }
 
-    [Fact]
-    public void StoresDeclaredOnlyInTheCensusList_LeaveNothingPoliced_AndTheTierRefuses()
+    [Theory]
+    [MemberData(nameof(RefusedGroups))]
+    public void WithNothingChanged_TheSettingsThatTheListStartsFromAreTaken(string group)
     {
-        // A store that only the census list names is no bystander: the tests may write identity drafts there. With
-        // every other store like that the census has nothing it could fail on, and the run is refused. The file itself
-        // loads, which is asserted first, so this is the gate that refuses and not a malformed file.
-        JsonObject values = SyntheticValues();
-        values["bystanderStoreDisplayNames"] = new JsonArray();
+        // Otherwise a refusal below could be about something else than the change.
+        StartTheTier(StartOf(group).ToJsonString());
+    }
 
-        LiveTestSettings settings = Load(values);
-        Assert.Empty(settings.BystanderStoreDisplayNames);
-
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Admit(settings));
-        Assert.Contains("REFUSING to run the live tier", ex.Message, StringComparison.Ordinal);
-        Assert.Contains(NoFailableStore, ex.Message, StringComparison.Ordinal);
+    [Theory]
+    [MemberData(nameof(RefusedNames))]
+    public void SettingsOnTheListOfRefusedOnes_AreRefused_InTheWordsTheListGives(string what)
+    {
+        (_, JsonObject settings, string tier) = Refused().Single(r => r.What == what);
+        Exception refusal = Assert.ThrowsAny<Exception>(() => StartTheTier(settings.ToJsonString()));
+        Assert.Contains(tier, refusal.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TheHubDeclaredABystander_IsRefusedByTheTier()
+    public void EveryRefusalOfTheLoader_HasSettingsOnTheList()
     {
-        JsonObject values = SyntheticValues();
-        values["bystanderStoreDisplayNames"]!.AsArray().Add(Hub);
+        // The renderer's self-test takes the same list. So a rule that the loader gains fails here until it has a line, and
+        // that line fails there until the renderer knows the rule.
+        string[] said = Refused()
+            .Select(r => Record.Exception(() => StartTheTier(r.Settings.ToJsonString()))?.Message ?? string.Empty)
+            .ToArray();
+        string[][] refusals = SourceText.Members(SourceText.LiveSource("LiveTestSettings"))
+            .Where(m => m.Name.StartsWith("Validate", StringComparison.Ordinal))
+            .SelectMany(m => Refusal.Matches(m.Text))
+            .Select(r => Words.Matches(r.Value).Select(w => Regex.Unescape(w.Groups["words"].Value)).ToArray())
+            .ToArray();
 
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Admit(Load(values)));
-        Assert.Contains("designated test hub", ex.Message, StringComparison.Ordinal);
+        Assert.NotEmpty(refusals);
+        Assert.Empty(refusals
+            .Where(words => !said.Any(s => words.All(w => s.Contains(w, StringComparison.Ordinal))))
+            .Select(words => string.Concat(words)));
     }
 
     [Fact]
-    public void AnIndexedStoreTheCensusDoesNotWatch_IsRefusedByTheLoader()
+    public void NoManifestOfTheHubsMail_IsAMachineWhoseHubHasNoGeneratedMail()
     {
-        JsonObject values = SyntheticValues();
-        values["indexedStoreDisplayNames"]!.AsArray().Add("stranger@render.invalid");
-
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Load(values));
-        Assert.Contains("never censuses", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AnIndexedListWithoutTheHub_IsRefusedByTheLoader()
-    {
-        JsonObject values = SyntheticValues();
-        values["indexedStoreDisplayNames"] = new JsonArray(Bystander, CorpusStore);
-
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Load(values));
-        Assert.Contains("not the hub", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AHalfWrittenSubjectOnlyProbe_IsRefusedByTheLoader()
-    {
-        JsonObject values = SyntheticValues();
-        values["subjectOnlyProbe"]!["senderFragment"] = string.Empty;
-
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Load(values));
-        Assert.Contains("partially filled 'subjectOnlyProbe' block", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AHalfWrittenCorpusBlock_IsRefusedByTheLoader()
-    {
-        JsonObject values = SyntheticValues();
-        values["corpus"]!["manifestPath"] = string.Empty;
-
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Load(values));
-        Assert.Contains("partially filled 'corpus' block", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AHalfWrittenSinkBlock_IsRefusedByTheLoader()
-    {
-        JsonObject values = SyntheticValues();
-        values["mailSink"]!["retrievePort"] = 0;
-
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Load(values));
-        Assert.Contains("partially filled 'mailSink' block", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ABlankHubPopulationManifest_IsRefusedByTheLoader_AndAnAbsentOneIsTheMaintainersShape()
-    {
-        // A blank value is a mistake: the frontier test would look for a manifest that nobody named. No value is a
-        // machine whose hub has no generated mail; the frontier test then says what it could not prove.
-        JsonObject values = SyntheticValues();
-        values["hubPopulationManifestPath"] = " ";
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Load(values));
-        Assert.Contains("blank 'hubPopulationManifestPath'", ex.Message, StringComparison.Ordinal);
-
+        // The frontier test then says what it could not prove. A blank path is a mistake, and refused.
         JsonObject rendered = JsonNode.Parse(Render(TemplateText(), SyntheticValues()))!.AsObject();
         Assert.True(rendered.Remove("hubPopulationManifestPath"));
         LiveTestSettings settings = LiveTestSettings.Parse(rendered.ToJsonString());
@@ -444,24 +469,6 @@ public sealed class LiveTestSettingsTemplateTests
         Assert.Equal(
             Guests()["OutlookAI-Indexed"]!["hubPopulationManifestPath"]!.GetValue<string>(),
             example["hubPopulationManifestPath"]!.GetValue<string>());
-    }
-
-    [Fact]
-    public void AProductionProfileWithoutItsProbes_IsRefused_AndWithThemTheLoaderAcceptsTheShape()
-    {
-        // It is the loader that refuses a Production profile without its probes. The renderer refuses Production for
-        // any guest.
-        JsonObject values = SyntheticValues();
-        values["machineProfile"] = "Production";
-        values["probeTerm"] = string.Empty;
-        values["subjectOnlyProbe"] = null;
-
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Load(values));
-        Assert.Contains("probeTerm", ex.Message, StringComparison.Ordinal);
-
-        JsonObject complete = SyntheticValues();
-        complete["machineProfile"] = "Production";
-        Assert.Equal(LiveMachineProfile.Production, Load(complete).MachineProfile);
     }
 
     // ------------------------------------------------------------- the committed guest values

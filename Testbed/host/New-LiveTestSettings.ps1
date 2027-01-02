@@ -57,6 +57,9 @@
         grant, the hub declared a bystander, a configuration in which the count tripwire has no store it
         could fail on, and an indexed list that names a store the census does not watch, names a delegate
         mailbox or leaves out the hub.
+        Testbed/live-test-settings.refused.json has settings for each of these. -SelfTest hands them to
+        the rules here, and T1/LiveTestSettingsTemplateTests hands them to the live tests' own loader and
+        fails when the loader has a refusal without an entry. So this script knows every rule it has.
       * what a test guest's file has to keep and the tier does not enforce: every bystander also in
         expectedStoreDisplayNames, because outlook_health's reachability check and list_accounts read
         only that list; the corpus store a bystander; the hub shaped as an SMTP address, because tests

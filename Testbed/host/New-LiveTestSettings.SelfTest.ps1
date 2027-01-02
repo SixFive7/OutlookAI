@@ -51,6 +51,9 @@ function Invoke-SelfTest {
 
     function New-Guest { return (ConvertFrom-JsonText -Text $guestText -What 'the synthetic guest') }
 
+    # Settings that the live tests refuse. T1/LiveTestSettingsTemplateTests has the live tests' own loader refuse each.
+    $refused = ConvertFrom-JsonText -Text (Read-TextFile (Join-Path $repoFull 'Testbed\live-test-settings.refused.json') 'The list of refused settings') -What 'the list of refused settings'
+
     Write-Host 'New-LiveTestSettings self-test. No guest, no COM, no registry; the only thing written is a'
     Write-Host 'scratch directory under .work\, removed at the end.'
 
@@ -334,10 +337,8 @@ function Invoke-SelfTest {
         return , $found.ToArray()
     }
 
-    Test-HasProblem 'Production is refused, and says why' (Get-RuleProblems { param($s) $s.machineProfile = 'Production' }) 'A test guest is Portable'
     Test-HasProblem 'a profile in the wrong case is refused' (Get-RuleProblems { param($s) $s.machineProfile = 'portable' }) "must be the string 'Portable'"
     Test-HasProblem 'a numeric profile is refused' (Get-RuleProblems { param($s) $s.machineProfile = 1 }) "must be the string 'Portable'"
-    Test-HasProblem 'a missing profile is refused' (Get-RuleProblems { param($s) $s.PSObject.Properties.Remove('machineProfile') }) 'machineProfile: missing'
 
     # ---------------------------------------------------------------------------------------
     Write-Host ''
@@ -384,9 +385,7 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host '== the Exchange VM with its test account as the hub =='
     $accounts = @([pscustomobject]@{ address = 'real@example.test'; role = 'bystander' }, [pscustomobject]@{ address = 'test-account@example.test'; role = 'hub' })
-    $testAccountText = '{ "machineProfile": "ExchangeTestAccount", "testHubStoreDisplayName": "test-account@example.test", "hubPopulationManifestPath": null, ' +
-        '"expectedStoreDisplayNames": [ "test-account@example.test", "real@example.test" ], "indexedStoreDisplayNames": [ "test-account@example.test", "real@example.test" ], ' +
-        '"expectedDelegateStoreDisplayNames": [], "bystanderStoreDisplayNames": [ "real@example.test" ], "probeTerm": "", "subjectOnlyProbe": null, "corpus": null, "mailSink": null }'
+    $testAccountText = ConvertTo-JsonLiteral -Value $refused.exchangeSettings
     function Get-TestAccountProblems {
         param([scriptblock] $Change, [string] $ForVm = $exchangeVm, [object[]] $Accounts = $accounts)
         $settings = ConvertFrom-JsonText -Text $testAccountText -What 'the synthetic test-account VM'
@@ -397,11 +396,9 @@ function Invoke-SelfTest {
     }
     Assert-SelfTestEqual 'the test-account shape breaks no rule' '' ((Get-TestAccountProblems { param($s) }) -join ' | ')
     Test-HasProblem 'the real mailbox as the hub is refused' (Get-TestAccountProblems { param($s) $s.testHubStoreDisplayName = 'real@example.test'; $s.indexedStoreDisplayNames = @('real@example.test', 'test-account@example.test') }) "is not the account testbed.json's exchangeVm.accounts records as the hub"
-    Test-HasProblem 'a bystander left undeclared is refused' (Get-TestAccountProblems { param($s) $s.bystanderStoreDisplayNames = @() }) 'must name exactly the accounts testbed.json records as bystanders'
     Test-HasProblem 'a store the record does not name is refused' (Get-TestAccountProblems { param($s) $s.expectedStoreDisplayNames = @('test-account@example.test', 'real@example.test', 'Other') }) 'and nothing else'
     Test-HasProblem 'an indexed list that does not start with the hub is refused' (Get-TestAccountProblems { param($s) $s.indexedStoreDisplayNames = @('real@example.test', 'test-account@example.test') }) 'first'
     Test-HasProblem 'a delegate is refused' (Get-TestAccountProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('Shared Mailbox') }) 'must be empty in the profile that holds the test account'
-    Test-HasProblem 'a sink is refused' (Get-TestAccountProblems { param($s) $s.mailSink = [pscustomobject]@{ submitHost = '127.0.0.1'; submitPort = 25; retrieveHost = '127.0.0.1'; retrievePort = 110; connectTimeoutMs = 2000 } }) 'mailSink: must be absent'
     Test-HasProblem 'no hub on record is refused' (Get-TestAccountProblems { param($s) } -Accounts @([pscustomobject]@{ address = 'real@example.test'; role = 'bystander' })) "exactly one account whose role is 'hub'"
     Test-HasProblem 'the profile on another VM is refused' (Get-TestAccountProblems { param($s) } -ForVm $vm) "and '$vm' is not it"
     $resolved = Resolve-GuestValues -Fields $shape.Fields -Guest (ConvertFrom-JsonText -Text $testAccountText -What 'the synthetic test-account VM') -Where 'the synthetic test-account VM'
@@ -412,6 +409,28 @@ function Invoke-SelfTest {
     $found = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName $exchangeVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $exchangeVm -ExchangeAccounts $accounts
     Assert-SelfTestEqual 'and the rendered test-account file breaks no rule' '' ($found -join ' | ')
+
+    Write-Host ''
+    Write-Host '== what the live tests refuse, this refuses (live-test-settings.refused.json) =='
+    # Makes an entry's changes: 'set' gives a value by its path, 'remove' takes a field out.
+    function Set-RefusedChange {
+        param($Settings, $Entry)
+        foreach ($change in @($Entry.set.PSObject.Properties | Where-Object { $null -ne $_ })) {
+            $names = $change.Name.Split('.')
+            $holder = $Settings
+            if ($names.Count -eq 2) { $holder = $Settings.($names[0]) }
+            $holder.($names[-1]) = $change.Value
+        }
+        foreach ($path in @($Entry.remove | Where-Object { $null -ne $_ })) {
+            $names = $path.Split('.')
+            $holder = $Settings
+            if ($names.Count -eq 2) { $holder = $Settings.($names[0]) }
+            $holder.PSObject.Properties.Remove($names[-1])
+        }
+    }
+    foreach ($entry in $refused.guest) { Test-HasProblem $entry.what (Get-RuleProblems { param($s) Set-RefusedChange $s $entry }) $entry.renderer -Count ([int]$entry.problems) }
+    foreach ($entry in $refused.exchange) { Test-HasProblem "the Exchange VM: $($entry.what)" (Get-TestAccountProblems { param($s) Set-RefusedChange $s $entry }) $entry.renderer -Count ([int]$entry.problems) }
+    Assert-SelfTestEqual 'and both halves of the list were there' $true (@($refused.guest).Count -gt 0 -and @($refused.exchange).Count -gt 0)
 
     Write-Host ''
     Write-Host '== the Exchange VM''s second profile, the test account''s mailbox somebody else''s =='
@@ -493,18 +512,13 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual 'and no other guest holds one' 0 @($otherSections | ForEach-Object { Get-ExchangeAddressPlaceholders $_.Value }).Count
     }
 
-    Test-HasProblem 'a blank hub is refused' (Get-RuleProblems { param($s) $s.testHubStoreDisplayName = ' ' }) 'empty store name'
     Test-HasProblem 'a hub that is not an address is refused' (Get-RuleProblems { param($s) $s.testHubStoreDisplayName = 'Hub Store' }) 'not shaped like an SMTP address' -Count 1
     Test-HasProblem 'a hub with a trailing space is refused' (Get-RuleProblems { param($s) $s.testHubStoreDisplayName = 'hub@render.invalid ' }) 'leading or trailing whitespace'
     Test-HasProblem 'a hub missing from the census list is refused, there and as an indexed store nobody watches' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('Synthetic Corpus', 'bystander@render.invalid') }) 'does not name the hub' -Count 2
-    Test-HasProblem 'an empty census list is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @() }) 'expectedStoreDisplayNames: is empty'
     Test-HasProblem 'a census list that is not a list is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = 'hub@render.invalid' }) 'must be a list'
     Test-HasProblem 'a store named twice is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus', 'synthetic corpus', 'bystander@render.invalid') }) 'twice' -Count 1
     Test-HasProblem 'a store name with a slash is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus', 'bystander@render.invalid', 'A/B') }) 'contains a slash' -Count 1
     Test-HasProblem 'a bystander missing from the census list is refused - the guest convention' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus') }) "'bystander@render.invalid' is not ALSO in expectedStoreDisplayNames"
-    Test-HasProblem 'the hub declared a bystander is refused' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @('bystander@render.invalid', 'Synthetic Corpus', 'hub@render.invalid') }) 'names the hub' -Count 1
-    Test-HasProblem 'no bystander at all is refused, in the tier''s own words' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @(); $s.corpus = $null }) 'NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE'
-    Test-HasProblem 'a delegate that is also in the census list is refused' (Get-RuleProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('identity@render.invalid') }) 'inside the identity-draft grant'
     Test-HasProblem 'the hub declared a delegate is refused' (Get-RuleProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('hub@render.invalid') }) 'names the hub'
     Test-HasProblem 'a corpus store that is not a bystander is refused' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @('bystander@render.invalid') }) 'is not declared in bystanderStoreDisplayNames' -Count 1
     Test-HasProblem 'a corpus store outside the census list is refused, as the corpus and as a bystander' (Get-RuleProblems { param($s) $s.corpus.storeDisplayName = 'Elsewhere'; $s.bystanderStoreDisplayNames = @('bystander@render.invalid', 'Elsewhere'); $s.indexedStoreDisplayNames = @('hub@render.invalid', 'bystander@render.invalid') }) "corpus.storeDisplayName: 'Elsewhere' is not in expectedStoreDisplayNames" -Count 2
@@ -521,14 +535,11 @@ function Invoke-SelfTest {
     Test-HasProblem 'an anchor with an offset is refused' (Get-RuleProblems { param($s) $s.corpus.anchorUtc = '2026-08-01T00:00:00+02:00' }) 'corpus.anchorUtc: must be'
     Test-HasProblem 'a quoted seed is refused' (Get-RuleProblems { param($s) $s.corpus.seed = '4242' }) 'corpus.seed: must be an integer'
     Test-HasProblem 'a fractional seed is refused' (Get-RuleProblems { param($s) $s.corpus.seed = 4242.5 }) 'corpus.seed: must be an integer'
-    Test-HasProblem 'an item count of zero is refused' (Get-RuleProblems { param($s) $s.corpus.itemCount = 0 }) 'corpus.itemCount: must be a whole number above zero'
     Test-HasProblem 'no measurement windows is refused' (Get-RuleProblems { param($s) $s.corpus.windowDays = @() }) 'forces a corpus rebuild every day'
     Test-HasProblem 'a window of zero days is refused' (Get-RuleProblems { param($s) $s.corpus.windowDays = @(0, 7) }) 'every entry must be a whole number of days'
     Test-HasProblem 'a window listed twice is refused' (Get-RuleProblems { param($s) $s.corpus.windowDays = @(7, 7) }) 'lists 7 twice'
-    Test-HasProblem 'a partial corpus is refused' (Get-RuleProblems { param($s) $s.corpus.PSObject.Properties.Remove('manifestPath') }) 'corpus.manifestPath: missing'
     Test-HasProblem 'a corpus written as null is refused - absent means left out' (Get-RuleProblems { param($s) $s.corpus = $null }) 'never written as null'
     Test-HasProblem 'a sink that is not on loopback is refused' (Get-RuleProblems { param($s) $s.mailSink.submitHost = '0.0.0.0' }) 'must be loopback'
-    Test-HasProblem 'a sink port of zero is refused' (Get-RuleProblems { param($s) $s.mailSink.retrievePort = 0 }) 'must be a port number'
     Test-HasProblem 'a sink port past 65535 is refused' (Get-RuleProblems { param($s) $s.mailSink.submitPort = 70000 }) 'must be a port number'
     Test-HasProblem 'a sink timeout of zero is refused' (Get-RuleProblems { param($s) $s.mailSink.connectTimeoutMs = 0 }) 'connectTimeoutMs'
     Test-HasProblem 'a field nobody wrote a rule for is refused' (Get-RuleProblems { param($s) $s | Add-Member -NotePropertyName 'delegateNestedFolderProbe' -NotePropertyValue 'x' }) 'delegateNestedFolderProbe: not a field this script has a rule for'
@@ -536,10 +547,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'faults are all reported together' $true ((Get-RuleProblems { param($s) $s.machineProfile = 'Production'; $s.mailSink.submitHost = '10.0.0.1'; $s.corpus.itemCount = 0 }).Count -ge 3)
 
     # The indexed list, the probe values and the addresses.
-    Test-HasProblem 'an indexed store the census does not watch is refused' (Get-RuleProblems { param($s) $s.indexedStoreDisplayNames = @('hub@render.invalid', 'nobody@render.invalid', 'Synthetic Corpus') }) 'in neither expectedStoreDisplayNames nor bystanderStoreDisplayNames'
-    Test-HasProblem 'a delegate in the indexed list is refused' (Get-RuleProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('shared@render.invalid'); $s.indexedStoreDisplayNames = @('hub@render.invalid', 'shared@render.invalid', 'Synthetic Corpus') }) 'is a delegate mailbox'
     Test-HasProblem 'the hub must come first in the indexed list' (Get-RuleProblems { param($s) $s.indexedStoreDisplayNames = @('bystander@render.invalid', 'hub@render.invalid', 'Synthetic Corpus') }) 'must come FIRST'
-    Test-HasProblem 'an indexed list without the hub is refused' (Get-RuleProblems { param($s) $s.indexedStoreDisplayNames = @('bystander@render.invalid', 'Synthetic Corpus') }) 'must come FIRST'
     Test-HasProblem 'the corpus must come last in the indexed list' (Get-RuleProblems { param($s) $s.indexedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus', 'bystander@render.invalid') }) 'must come LAST'
     Test-HasProblem 'a small indexed store not named as an address is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames += 'Plain Store'; $s.bystanderStoreDisplayNames += 'Plain Store'; $s.indexedStoreDisplayNames = @('hub@render.invalid', 'Plain Store', 'Synthetic Corpus') }) 'is not named as an address'
     Test-HasProblem 'an address outside .invalid is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames += 'mail@example.com'; $s.bystanderStoreDisplayNames += 'mail@example.com' }) 'outside the RFC 2606 .invalid domain'

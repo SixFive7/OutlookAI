@@ -1342,6 +1342,7 @@ Every script's own help, at its top, says what it does, what it refuses and what
 | `live-test-settings.template.json` | The settings file of a guest with tokens for its values, which `host/New-LiveTestSettings.ps1` fills |
 | `live-test-settings.example.json` | The same file filled in with placeholders, every field present, for a person who writes one by hand. Every address in it is under `.invalid` |
 | `live-test-settings.synthetic.json` | The values of a guest that does not exist, with which the renderer's self-test and `T1/LiveTestSettingsTemplateTests` fill the template |
+| `live-test-settings.refused.json` | Settings that the live tests refuse, one for each rule of their loader. `T1/LiveTestSettingsTemplateTests` hands them to the loader and the renderer's self-test to the renderer, and both must refuse |
 
 **Building a machine, on the PC:**
 

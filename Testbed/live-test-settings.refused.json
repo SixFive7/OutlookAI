@@ -1,0 +1,54 @@
+{
+  "_note": "Settings that the live tests refuse to start with, one for each rule of theirs. T1/LiveTestSettingsTemplateTests hands each to the loader and the gate behind it, which must refuse in the words of 'tier', and has every refusal of the loader stand here. The self-test of host/New-LiveTestSettings.ps1 hands each to the renderer's rules, which must refuse in the words of 'renderer'. So a new rule of the loader is asked of the renderer too. 'set' gives a value by its path and 'remove' takes a field out. 'problems' is how many faults the renderer finds in all, where the number matters. Synthetic names only.",
+
+  "_guest": "Changes to the synthetic guest of live-test-settings.synthetic.json.",
+  "guest": [
+    { "what": "a guest that is called a person's own machine", "set": { "machineProfile": "Production" }, "tier": "declare machineProfile 'Production'", "renderer": "A test guest is Portable" },
+    { "what": "a file that does not say what the machine is", "remove": [ "machineProfile" ], "tier": "or none, which reads as Production", "renderer": "machineProfile: missing" },
+    { "what": "a person's own machine without a probe term", "set": { "machineProfile": "Production", "probeTerm": "" }, "tier": "are missing 'probeTerm'", "renderer": "A test guest is Portable" },
+    { "what": "a person's own machine without the subject-only probe", "set": { "machineProfile": "Production" }, "remove": [ "subjectOnlyProbe" ], "tier": "are missing the 'subjectOnlyProbe' block", "renderer": "A test guest is Portable" },
+    { "what": "a person's own machine with nothing indexed", "set": { "machineProfile": "Production", "indexedStoreDisplayNames": [] }, "tier": "an EMPTY 'indexedStoreDisplayNames'", "renderer": "A test guest is Portable" },
+
+    { "what": "a blank hub", "set": { "testHubStoreDisplayName": " " }, "tier": "testHubStoreDisplayName and at least one entry", "renderer": "testHubStoreDisplayName: holds an empty store name" },
+    { "what": "an empty list of watched stores", "set": { "expectedStoreDisplayNames": [] }, "tier": "testHubStoreDisplayName and at least one entry", "renderer": "expectedStoreDisplayNames: is empty" },
+    { "what": "the hub declared a bystander", "set": { "bystanderStoreDisplayNames": [ "bystander@render.invalid", "Synthetic Corpus", "hub@render.invalid" ] }, "tier": "it is also the designated test hub", "renderer": "bystanderStoreDisplayNames: names the hub", "problems": 1 },
+    { "what": "no bystander at all", "set": { "bystanderStoreDisplayNames": [] }, "tier": "NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE", "renderer": "NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE" },
+    { "what": "a delegate mailbox among the watched stores", "set": { "expectedDelegateStoreDisplayNames": [ "identity@render.invalid" ] }, "tier": "A read-only store may not appear in the identity-draft grant", "renderer": "inside the identity-draft grant" },
+
+    { "what": "a blank name in the indexed list", "set": { "indexedStoreDisplayNames": [ "hub@render.invalid", " ", "Synthetic Corpus" ] }, "tier": "a blank entry in 'indexedStoreDisplayNames'", "renderer": "indexedStoreDisplayNames: holds an empty store name" },
+    { "what": "one store twice in the indexed list", "set": { "indexedStoreDisplayNames": [ "hub@render.invalid", "synthetic corpus", "Synthetic Corpus" ] }, "tier": "twice in 'indexedStoreDisplayNames'", "renderer": "indexedStoreDisplayNames: names 'Synthetic Corpus' twice" },
+    { "what": "a delegate mailbox in the indexed list", "set": { "expectedDelegateStoreDisplayNames": [ "shared@render.invalid" ], "indexedStoreDisplayNames": [ "hub@render.invalid", "shared@render.invalid", "Synthetic Corpus" ] }, "tier": "name the delegate mailbox 'shared@render.invalid'", "renderer": "'shared@render.invalid' is a delegate mailbox" },
+    { "what": "an indexed store that nothing watches", "set": { "indexedStoreDisplayNames": [ "hub@render.invalid", "nobody@render.invalid", "Synthetic Corpus" ] }, "tier": "the count tripwire never censuses", "renderer": "in neither expectedStoreDisplayNames nor bystanderStoreDisplayNames" },
+    { "what": "an indexed list without the hub", "set": { "indexedStoreDisplayNames": [ "bystander@render.invalid", "Synthetic Corpus" ] }, "tier": "name indexed stores but not the hub", "renderer": "the hub 'hub@render.invalid' must come FIRST" },
+
+    { "what": "a blank path for the manifest of the hub's mail", "set": { "hubPopulationManifestPath": " " }, "tier": "a blank 'hubPopulationManifestPath'", "renderer": "hubPopulationManifestPath: must be an absolute path" },
+    { "what": "a subject-only probe without its sender", "set": { "subjectOnlyProbe.senderFragment": "" }, "tier": "a partially filled 'subjectOnlyProbe' block", "renderer": "subjectOnlyProbe.senderFragment: must be" },
+    { "what": "a subject-only probe with a blank folder", "set": { "subjectOnlyProbe.folderPath": " " }, "tier": "a partially filled 'subjectOnlyProbe' block", "renderer": "subjectOnlyProbe.folderPath: must be" },
+    { "what": "a corpus without its manifest", "remove": [ "corpus.manifestPath" ], "tier": "a partially filled 'corpus' block", "renderer": "corpus.manifestPath: missing" },
+    { "what": "a corpus without items", "set": { "corpus.itemCount": 0 }, "tier": "a partially filled 'corpus' block", "renderer": "corpus.itemCount: must be a whole number above zero" },
+    { "what": "a sink that hands nothing back", "set": { "mailSink.retrievePort": 0 }, "tier": "a partially filled 'mailSink' block", "renderer": "mailSink.retrievePort: must be a port number" }
+  ],
+
+  "_exchangeSettings": "The Exchange VM with its test account as the hub, and nothing wrong with it.",
+  "exchangeSettings": {
+    "machineProfile": "ExchangeTestAccount",
+    "testHubStoreDisplayName": "test-account@example.test",
+    "hubPopulationManifestPath": null,
+    "expectedStoreDisplayNames": [ "test-account@example.test", "real@example.test" ],
+    "indexedStoreDisplayNames": [ "test-account@example.test", "real@example.test" ],
+    "expectedDelegateStoreDisplayNames": [],
+    "bystanderStoreDisplayNames": [ "real@example.test" ],
+    "probeTerm": "",
+    "subjectOnlyProbe": null,
+    "corpus": null,
+    "mailSink": null
+  },
+
+  "_exchange": "Changes to exchangeSettings.",
+  "exchange": [
+    { "what": "a hub that is not named by its address", "set": { "testHubStoreDisplayName": "Test Account", "expectedStoreDisplayNames": [ "Test Account", "real@example.test" ], "indexedStoreDisplayNames": [ "Test Account", "real@example.test" ] }, "tier": "which is not an address", "renderer": "is not the account testbed.json's exchangeVm.accounts records as the hub" },
+    { "what": "the hub declared a bystander", "set": { "bystanderStoreDisplayNames": [ "real@example.test", "test-account@example.test" ] }, "tier": "The hub is the one store the run may write", "renderer": "must name exactly the accounts testbed.json records as bystanders" },
+    { "what": "the real mailbox not declared a bystander", "set": { "bystanderStoreDisplayNames": [] }, "tier": "without declaring it in 'bystanderStoreDisplayNames'", "renderer": "must name exactly the accounts testbed.json records as bystanders" },
+    { "what": "a mail sink", "set": { "mailSink": { "submitHost": "127.0.0.1", "submitPort": 25, "retrieveHost": "127.0.0.1", "retrievePort": 110, "connectTimeoutMs": 2000 } }, "tier": "with a 'corpus' or a 'mailSink' block", "renderer": "mailSink: must be absent on the Exchange VM" }
+  ]
+}
