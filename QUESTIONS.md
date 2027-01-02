@@ -906,7 +906,7 @@ choice is left. **He answered Q223, Q248 and Q253 again later that morning: the 
   user has not spoken about yet, without the clock; with the user's own words for it, one call sends, and
   the audit log keeps those words. Stream T.
 - **Q253 - mail Windows Search has not indexed yet, in a full scan.** On a store with Instant Search the
-  scan's word matching is answered by the index (`Docs/completeness-gaps.md`, F6). Options: (a) always
+  scan's word matching is answered by the index. Options: (a) always
   the store's own matching, 5 to 9 minutes on a folder of 88,037 items; (b) that matching for recent mail
   only; (c) say in the result that the index answered; (d) the store's own matching for small scopes and
   (c) above them - recommended. **His answer:** *"a - but find a nice way to deal with slower searches.

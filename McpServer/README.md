@@ -62,7 +62,6 @@ Design rules, binding:
 
 ### Before you change the code
 
-- **A short code in a comment**, such as S3, D17 or "soak fix 15", stands in [What the short codes in the comments mean](#what-the-short-codes-in-the-comments-mean).
 - **Ask `OutlookProcesses` whether Outlook runs**, and nothing else. It counts only the Outlook of this Windows session: another signed-in user's cannot be reached, and once it was reported as this user's Outlook that hangs.
 - **Open every window for a person through `OpenedWindows`.** It sees to it that the window stands on a monitor. `T1/OpenedWindowsTests` reads the sources for it.
 - **The hidden window that keeps a window-less Outlook running** belongs to all sessions together (`OutlookSessionRegistry`). The first draft that needs it makes it, the last session out closes it, and Outlook ends with it. `Docs/com-host.md` has the rules, under "One pin, shared".
@@ -917,6 +916,8 @@ numbers. The Outbox and Drafts are read whole, up to the 1,000 mails that change
   numbers come out only with every mail the index lacks.
 - **Outlook looks for the new mail**, because it has a list of a folder's newest mails ready. Made in a MAPI
   session of our own, that list took 99 s for 88,000 mails (2026-12-29).
+- **It sees no mail whose date lies before that**, such as an old mail that was just moved into the folder, nor an item
+  without a date. The numbers show both as missing until the index has them (`behind`).
 - **It makes no folder.** `Store.GetDefaultFolder(23)` makes a Junk Email folder in a data file that has none
   (Q84), so `SpecialFolders.Resolve` reads the store's own list of folders first.
 - **It names a mailbox by its store's entry id** (`SweptStore`), because two mailboxes can have one name.
@@ -971,6 +972,28 @@ A Drafts folder that was not read to its end goes by its numbers, like any other
   beside equal numbers (4 of 12 tries on a test guest where it was made to), for Outlook's own box too. On a
   working PC some 180 mails had an entry and no words, all but two of them delivery notices. No cheap sign of it is known.
 - Outside Drafts, a mail that was changed in place is found by its old text for some seconds.
+
+### Which limit shows where
+
+No limit may be silent. Where a number depends on one, the numbers of the search check decide, and the field is for
+whoever looks for the cause.
+
+| Limit | Value | What the answer says |
+|---|---|---|
+| hits of `search`, members of `thread`, lines of `audit_log` | 25, 50 and 25; at most 100, 200 and 100 | `truncated`, in `audit_log` with `nextToken` |
+| characters of a hit's text (`snippet_chars`) | 200, at most 1,000 | a sentence in `advice` when another number was asked |
+| the text, the HTML and the headers of `read` | 20,000, 100,000 and 8,192 characters; at most 500,000, 500,000 and 65,536 | `bodyTruncated` with `bodyTotalChars`, `bodyHtmlTruncated` with `bodyHtmlTotalChars`, `headersTruncated` |
+| recipients and attachments in an answer | 100 of each | `recipientsTruncated` with `recipientsTotal`, `attachmentsTruncated` with `attachmentsTotal`. Without a total Outlook did not give them all |
+| recipients that do not resolve | 20 | `unresolvedRecipientsTruncated` with `unresolvedRecipientsTotal` |
+| the text of a mail in the preview of `send` | 4,000 characters | `bodyTruncated` with `bodyTotalChars` |
+| folders on a page of `list_folders`; folders that `find_folder` gives | 1,000; 50 | `truncated` with `nextOffset` and `folderTotal`; `truncated` with `total` |
+| a walk over the folders of a store | 10,000 folders, 64 levels | `walkCapReached`; the folder in `foldersNotRead` |
+| mails of one `move_mail` or `archive_mail`, files of one draft call | 50; 20 files and 150 MB | an error, and nothing was done |
+| rows the index is asked for, to find hits among them | 5,000 | `index.rowsScanned` and `index.rowsDropped`; `tooManyToSift` when that was not enough |
+| the new-mail check: mails of a folder, folders below a `folder_id` | 200; 40 | the numbers decide; `sweep.itemCappedFolders`, `sweep.foldersSkipped` |
+| the new-mail check: text of a mail, of all mails together | 500,000 characters; 32 MiB | `sweep.itemsBodyCapped`; a mail in doubt refuses the search (`newMailNotRead`) |
+| folders named in `sweep.folders` | 12 | `sweep.folderListOmitted` |
+| kinds of item named in the sentence about items that are not mail | 4 | every such hit has its own `itemClass` |
 
 ### Time and cost
 
@@ -1480,98 +1503,9 @@ The rule is one copy (`AGENTS.md`, "Shared code"). These copies were looked at i
 - **What counts as a mail folder**: Outlook's own type nearly everywhere; the folder's class in the search check of question 260, because the class comes with the count.
 - **Test stand-ins with a rule of their own**: `StoreIndexHashScopeTests` has its own index, and `AuditLogIsolationTests` its own path comparison, so that it does not test the product with the product's code. A test file that repeats its own set-up reads better so.
 
-## What the short codes in the comments mean
-
-The server was built in July and August 2026 after a plan that numbered its rules, its decisions and its
-steps, and the comments and the runbook (`Docs/live-tier-on-the-vm.md`) still name them by number. That plan
-is not in this repository, because it holds private data. So what each number means stands here, as it holds
-today. A newer decision has a question number, and [QUESTIONS.md](../QUESTIONS.md) has those.
-
-**The rules that protect mail.** `AGENTS.md`, "Mailbox Safety", has those for the tests in full.
-
-| Code | The rule |
-|---|---|
-| S1 | The product never deletes or changes a mail that a person wrote or received. It may move one within its mailbox ("S1 v2"). It may change a draft that was not sent, and discard one that this server process made or changed, to Deleted Items ("S1 v3") |
-| S2 | A test writes only in the test mailbox: rule 3 there, with its exceptions |
-| Q-it2-3a | One of those exceptions: the identity tests may make and delete a tagged draft in the other accounts, and never show it (`T2/StoreWriteAllowlist`) |
-| S3 | A test deletes only what it made itself, known by its EntryID and its exact tag together, and leaves nothing behind: rules 2 and 4 |
-| S4 | A log or a failure message has counts, ids and yes or no, and never a subject or a text from a mailbox that is not the test's: rule 3 |
-| S5 | A picture of the screen shows only test data: rule 9 |
-| S6, D13 | This repository is public, so nothing from a real mailbox goes into it: `AGENTS.md`, "Personal data" |
-| S7 | Nothing kills Outlook, the product nor a test. A test ends it only when no mail stands open unsent and the Outbox is empty: rule 7 |
-| S8 | Nothing runs as administrator, because COM does not connect two processes at different levels |
-
-**The decisions.**
-
-| Code | What was decided |
-|---|---|
-| D4 | A draft is saved, and shown to the user unless `display` is false. A mail leaves only through `send`, and not without its line in the audit log |
-| D17 | The server starts Outlook when a call needs it, but not while OutlookAI's setup runs, and never kills or restarts it |
-| D18, R10 | Core is built for .NET Framework 4.8 too, which the add-in runs on |
-| D19, D34 | Every search also asks Outlook for the newest mail ([the new-mail check](#the-new-mail-check)). There is one `search`, without a quicker `mode` that leaves this out |
-| D20 | A test sends mail from the test mailbox to itself, and to nobody else |
-| D22 | OutlookAI sets Outlook's own search box to search the index on this PC (`DisableServerAssistedSearch`) |
-| D24 | The add-in keeps its Outlook settings applied, at every start of Outlook, in groups that the user can switch off one by one |
-| D25 | Two of those groups keep all mail on this PC and leave room for it in the data file, because the index lacks what Outlook reads from a server |
-| D31 | The version of the MCP SDK is fixed in the project file. The tests speak the protocol without the SDK (`T3/McpStdioClient`), and that code could take its place |
-| D33 | Outlook stays without a window. Only `open_in_outlook`, `goto_folder`, `show_search_results` and a draft that is shown open one, and `T1/HeadlessFirstDisciplineTests` holds every tool to its group |
-| D35 | The user can switch D22 off. Then `outlook_health` and `show_search_results` say that Outlook's own box can show other mail than the agent found |
-| D36 | An AI app puts the server's instructions into every session, so they are short ([Server instructions](#server-instructions-mcp-initialize)) |
-| D37 | `read` gives a long mail in windows, `list_folders` the whole tree, `outlook_health` is the one tool for diagnosis, and the draft tools take a `signature`. "The D37 footgun" is the save that wipes an edit (fact 9) |
-| D38 | `manage_signature`, 1,000 folders a page in `list_folders`, and "Select the best signature" in the pane. A test run leaves the user's own signatures as they were, byte for byte |
-| D39 | `move_mail` and `archive_mail`: only within one mailbox, each move with its line in the audit log, so that it can be undone |
-| D40 | A search finds a word in the subject as well as in the text, and `search_in` narrows it ([What the words mean](#what-the-words-mean)) |
-| D42 | The index has a shared mailbox flat (fact 3), and Outlook may list its folders late. A search covers subfolders unless `include_subfolders` is false. No limit is silent |
-| D43 | A search finds attachments of every kind. In the live tests, D43 is the finding that an Outlook ends by itself when its last window closes |
-| D44 | The text of a draft goes in through Word's editor, and the signature and the quoted mail stay as they are |
-| D45 | The draft tools take HTML (`body_html`) and `read` gives it (`include_html`) |
-| D46 | `update_draft`, `discard_draft` and attachments on a draft. The confirm code of `send` covers the attachments and the HTML |
-| D47 | The pictures of a signature are embedded in the draft and not linked ([Linked pictures](#linked-pictures)) |
-| D48 | In an Outlook without a window a draft came out poorer and nobody was told. Now it comes out the same, and where it cannot the answer says why |
-| D49 | A hidden window keeps an Outlook without windows running while a draft is written ([the rules](Docs/com-host.md), "One pin, shared"). "The D49 probe" is its first measurement, in `Docs/research/q149-draft-text/` |
-
-**The steps, the repairs and the facts.**
-
-| Code | What it is |
-|---|---|
-| Phase 0 to 7 | The steps in which the server was built: 0 the projects, 1 the index, 2 reading, 3 showing in Outlook, 4 drafts and signatures, 5 sending, 6 the tuning of Outlook and OutlookAI Settings, 7 limits and `outlook_health`. The live tests are still grouped by them |
-| L1 to L5 | The kinds of tools: finding, reading, showing in Outlook, drafting, sending |
-| soak fix N | A repair from the first weeks of daily use. Most carried out a decision above: 5 is D35, 6 is D36, 15 is D42, 16 is D43, 18 is D45, 19 is D46, 21 is D48 and 22 is D49. "Soak fix D37" and "soak fix D38" are those two, and the batch of 2026-07-23 without a number is SF-1 to SF-3 and D33 |
-| soak fix 13 | The words of a search may stand in different fields of a mail, and the new-mail check looks where the search looks |
-| soak fix 14 | `show_search_results` says that it shows one folder without its subfolders, unless asked for more |
-| soak fix 16, part A2, A3, B2 | The list of mailboxes a test may write in, the count of every mailbox before and after a live run, and what the user is told of a hit whose folder is gone |
-| batch A | D44: the text in Word's editor (A1), `cc` and `bcc` that add and name what does not resolve (A2), a new subject that stays in its thread (A3), importance and read receipt (A4) |
-| batch B | D45: `body_html` (B1) and `include_html` (B2) |
-| batch C | D46: `update_draft` (C1), `discard_draft` (C2) and attachments (C3) |
-| C6, C7 | Two conditions of soak fix 15: with and without its subfolders a folder gives two different searches (C6), and a search of a folder that finds nothing first makes sure that its address leads somewhere in the index (C7) |
-| SF-1 | A finding of those weeks, as the other SF numbers are: `comConnected` in `outlook_health` comes from a question to Outlook at that moment, and not from memory |
-| SF-2 | The server notices that Outlook ended and lets go of it, because an Outlook of which a program still holds something may not close |
-| SF-3 | `outlook_health` says whether Outlook runs without a window |
-| SF-6 | A search missed a word that stood only in the subject. D40 repaired it |
-| Phase-N fact M | A finding of that step. Five of them are [load-bearing facts](#load-bearing-facts) now: Phase-1 facts 3 and 4 are facts 3 and 4, and Phase-2 facts 2, 4 and 9 are facts 5, 10 and 12 |
-| Phase-0 fact | The server ends when its stdin closes |
-| Phase-1 fact 5 | A sample of the index can miss a small mailbox, so that one is asked for by its address |
-| Phase-3 fact 3 | A window that a show tool opened stays open, and from then on Outlook runs like one that the user started |
-| Phase-4 fact 5 | Writing a draft leaves a hidden compose window in Outlook, which the product closes |
-| Phase-4 fact 6 | A mail or a draft can still turn up in a folder after a delete that left none there, so a test deletes until the count stays zero |
-
-**The same letter and number can be something else:**
-
-- **D50 and higher** are in `Docs/overnight-review-2026-10-03.md`, D62 about the generated mail of the test machines for one. That list has a D1 to D49 too, which no comment means.
-- **A number behind a question belongs to that question**: "Q74 C1", "Q74 D1", "question 260, Q8" ([Docs/windows-search.md](Docs/windows-search.md)).
-- **Beside Q149, "cell" or a count of tries** ("W6, 60 of 60"), L1, W6, B1, C4, P9, D1 and S1-L1 are cells and rules of one measurement of how a draft is written, `Docs/research/q149-draft-text/`.
-- **"Gap B3"**, and a bare A2, B1 or B3 in a comment on the index or the search, are rows of `Docs/completeness-gaps.md`.
-- **"Stage S4" and "survey group A09"** are steps and lists of the refactor that made the code shared (Q154).
-- **"Stream K2", A, E2 and S** are agents that worked side by side in November and December 2026. "Stream K2, question 8 (b)" is that agent's own question, and not one of QUESTIONS.md.
-- **R1 and R3**, behind Q147 or a stream, are measurements of roaming signatures (runbook section 4.4a), and G1 to G3 are explained at `T2/LiveSignatureSettingsTests`.
-- **"Phase 2 write-safety design"** is how the live tests may write on the Exchange VM (runbook section 4.4), "Q172 phase 4" a step of the move to .NET 11, and the phases in `ComCorpusMailbox` are the steps of one removal.
-- **T1, T2 and T3** are the [test tiers](#test-tiers).
-
 ## Load-bearing facts
 
-Code comments, the runbook and `QUESTIONS.md` name these by number, so a number never moves. "Phase-2 fact 9"
-and the like count otherwise: see [What the short codes in the comments mean](#what-the-short-codes-in-the-comments-mean).
-"The runbook" is `Docs/live-tier-on-the-vm.md`.
+Code comments, the runbook and `QUESTIONS.md` name these by number, so a number never moves. "The runbook" is `Docs/live-tier-on-the-vm.md`.
 
 1. **The 24-byte EntryID in an index address opens its mail in a data file (.pst), and not in a cached
    Exchange mailbox** (0x80040107). A mail that is gone from the data file is answered with 0x8004010F, and

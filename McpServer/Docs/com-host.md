@@ -260,7 +260,9 @@ That covers stdin closing, Ctrl-C and SIGTERM, and an exception escaping the hos
 `TerminateProcess`, a `FailFast` or an unhandled exception on a background thread. There the job object ends
 the child, and a change made just then has no line.
 
-**What a kill leaves behind.** Outlook stays usable: after a COM host was killed, the next server's
+**What a kill leaves behind.** Outlook stays usable. A program that held its `Application`, `NameSpace` and a folder, and
+in a second try a hidden Explorer too, was ended with `TerminateProcess`: the next client had Outlook after 0.37 s and a
+folder after 0.05 s, both times. After a COM host was killed, the next server's
 `list_folders` answered in 1.0 s, and an Outlook with a window open was gone within 0.3 s of File > Exit or
 `Application.Quit()` (test guest, 2026-10-03). What does survive is a hidden pin, and that keeps Outlook up
 (below). So an orderly exit buys that the session leaves the registry, closes the pin when it is the last

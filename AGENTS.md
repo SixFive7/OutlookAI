@@ -225,7 +225,7 @@ run either script's `-SelfTest` here.
 
 - **After committing, ALWAYS ask the user if they want to create a release.** If yes:
   0. **Ask whether he has run `Docs/release-manual-checks.md` on this release candidate** (Q74 D2,
-     decided on his behalf 2026-10-03 - see the overnight review). Those checks write to his real
+     decided on his behalf 2026-10-03). Those checks write to his real
      mailbox, so he runs them himself and an agent never does; if he has not, say in one line what they
      cover and let him decide whether to release anyway.
      **Before that, build one test machine from nothing** by `Testbed/README.md` section 1, "Building a machine under a new
