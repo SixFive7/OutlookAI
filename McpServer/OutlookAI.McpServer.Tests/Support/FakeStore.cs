@@ -42,6 +42,9 @@ internal sealed class FakeStore : ISpecialFolderStore
 
     internal PropertyReadStatus InboxDesignationRead { get; set; } = PropertyReadStatus.Found;
 
+    /// <summary>Whether the store object does not say which folders it designates; its mask of folders still reads.</summary>
+    internal bool StoreDesignationFails { get; set; }
+
     internal bool RootListingFails { get; set; }
 
     /// <summary>Whether its top folders list the first time and not after it.</summary>
@@ -275,6 +278,11 @@ internal sealed class FakeStore : ISpecialFolderStore
             }
 
             return PropertyRead.Found(mask);
+        }
+
+        if (StoreDesignationFails)
+        {
+            return PropertyRead.Failure();
         }
 
         if (schemaName == ArchiveFolderResolution.ArchiveEntryIdPropertySchema

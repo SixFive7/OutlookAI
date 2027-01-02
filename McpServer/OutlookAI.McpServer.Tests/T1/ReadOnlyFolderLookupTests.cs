@@ -151,6 +151,30 @@ public sealed class ReadOnlyFolderLookupTests
         Assert.DoesNotContain(ArchiveFolderResolution.OlFolderArchive, pst.GetDefaultFolderCalls);
     }
 
+    /// <summary>What the store object itself says is read last but one. When that does not read, nothing proves that there is no such folder.</summary>
+    [Fact]
+    public void AStoreThatDoesNotSayWhichFoldersItHas_IsNeverReadAsHavingNone()
+    {
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
+        pst.StoreDesignationFails = true;
+        Assert.Equal(
+            OutlookComSession.DefaultFolderResolution.Unreadable,
+            SpecialFolders.Resolve(pst, ArchiveFolderResolution.OlFolderArchive, out _, out _));
+        Assert.Equal(
+            ArchiveFolderResolution.ArchiveDesignationUnreadable, ArchiveFolderResolution.ResolveReadOnly(pst, FakeStore.StoreId).Error);
+        AssertCreatedNothing(pst);
+
+        // The true root is still asked after it, and one that has the folder settles it.
+        FakeStore dataFile = FakeStore.NonDeliveryPst();
+        dataFile.DesignatesOnTrueRoot = true;
+        dataFile.StoreDesignationFails = true;
+        Assert.Equal(
+            OutlookComSession.DefaultFolderResolution.Unreadable, SpecialFolders.Resolve(dataFile, SpecialFolders.OlFolderDrafts, out _, out _));
+        _ = dataFile.GetDefaultFolder(SpecialFolders.OlFolderDrafts);
+        Assert.Equal(
+            OutlookComSession.DefaultFolderResolution.Resolved, SpecialFolders.Resolve(dataFile, SpecialFolders.OlFolderDrafts, out _, out _));
+    }
+
     [Fact]
     public void ReadOnlyArchive_ThatDesignatesACoreDefault_IsRefused_AndCreatesNothing()
     {

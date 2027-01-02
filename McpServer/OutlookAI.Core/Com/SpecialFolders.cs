@@ -720,21 +720,20 @@ namespace OutlookAI.Core.Com
                 }
             }
 
-            // No hit on the Inbox, or no Inbox. A single entry id can also be on the store object. When it is not there either,
-            // the Inbox's answer stands.
-            if (!index.HasValue
-                && OpenDesignated(store, store.ReadStoreProperty(schema), null, out folder)
-                    == OutlookComSession.DefaultFolderResolution.Resolved)
-            {
-                source = SpecialFolderSource.StoreDesignation;
-                return OutlookComSession.DefaultFolderResolution.Resolved;
-            }
-
-            // And on the store's true root folder. The Drafts folder that Office LTSC 2024 makes for a reply in a data file
-            // without an Inbox is noted there and nowhere else.
+            // No hit on the Inbox, or no Inbox. A single entry id can also be on the store object, and on the store's true root
+            // folder: the Drafts folder that Office LTSC 2024 makes for a reply in a data file without an Inbox is noted there
+            // and nowhere else. When it is not there either, the Inbox's answer stands.
+            OutlookComSession.DefaultFolderResolution onStore = OutlookComSession.DefaultFolderResolution.Absent;
             OutlookComSession.DefaultFolderResolution rooted = OutlookComSession.DefaultFolderResolution.Absent;
             if (!index.HasValue)
             {
+                onStore = OpenDesignated(store, store.ReadStoreProperty(schema), null, out folder);
+                if (onStore == OutlookComSession.DefaultFolderResolution.Resolved)
+                {
+                    source = SpecialFolderSource.StoreDesignation;
+                    return OutlookComSession.DefaultFolderResolution.Resolved;
+                }
+
                 rooted = OpenRootDesignated(store, schema, out folder);
                 if (rooted == OutlookComSession.DefaultFolderResolution.Resolved)
                 {
@@ -745,6 +744,7 @@ namespace OutlookAI.Core.Com
 
             // A value that did not read proves nothing, so it is not absent.
             return persisted == OutlookComSession.DefaultFolderResolution.Unreadable
+                    || onStore == OutlookComSession.DefaultFolderResolution.Unreadable
                     || rooted == OutlookComSession.DefaultFolderResolution.Unreadable
                 ? OutlookComSession.DefaultFolderResolution.Unreadable
                 : primary;
