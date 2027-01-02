@@ -25,29 +25,27 @@ namespace OutlookAI.Core.Com
             ComOpenResult? result = _runner.Run<ComOpenResult?>(() =>
             {
                 object? itemObject = null;
+                bool displayStarted = false;
                 try
                 {
-                    try
+                    // Only a failure to open the item gives ItemNotFound, because the caller then tries the other stores.
+                    // Display puts a window on the screen and can mark the mail as read, so it may not be tried again in
+                    // each store.
+                    capturedError = OpenMailItem(entryIdHex, storeId, out itemObject, anyClass: true);
+                    if (capturedError != null)
                     {
-                        itemObject = OpenItem(entryIdHex, storeId);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        // Only a failure to open the item gets this token, because the caller then tries the other
-                        // stores. Display puts a window on the screen and can mark the mail as read, so it may not be
-                        // tried again in each store.
-                        capturedError = ComErrorTokens.ItemNotFound;
                         return null;
                     }
 
-                    ComOpenResult snapshot = Snapshot(itemObject);
+                    ComOpenResult snapshot = Snapshot(itemObject!);
                     object item = itemObject!;
+                    displayStarted = true;
                     OpenedWindows.Open(() => ((dynamic)item).Display());
                     return snapshot;
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    capturedError = DescribeComFailure(ex);
+                    capturedError = FailureOfChange(displayStarted, ex);
                     return null;
                 }
                 finally

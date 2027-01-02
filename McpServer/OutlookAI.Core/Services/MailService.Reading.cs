@@ -370,6 +370,14 @@ namespace OutlookAI.Core.Services
                     + "(EntryIDs change on moves).");
             }
 
+            if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotStarted, out string earlyFailure))
+            {
+                return new OperationOutcomeException(
+                    Com.MutationOutcome.Unchanged,
+                    "Outlook failed while the item was opened (" + earlyFailure + "), so nothing was displayed and nothing was marked as "
+                    + "read. Call again when Outlook responds (see outlook_health).");
+            }
+
             return new OperationOutcomeException(
                 Com.MutationOutcome.Unknown,
                 "Displaying the item failed (" + (comError ?? "unknown") + "). IT MAY STILL HAVE OPENED on the user's "

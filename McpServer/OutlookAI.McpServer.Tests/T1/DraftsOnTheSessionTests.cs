@@ -41,6 +41,36 @@ public sealed class DraftsOnTheSessionTests : IDisposable
         Assert.Equal([asked], mail.Done);
     }
 
+    // ------------------------------------------------------------------ an Outlook that goes away
+
+    /// <summary>A mail that could not be looked for is not a mail that is gone: that would send the caller to the other mailboxes, or to a new search.</summary>
+    [Theory]
+    [InlineData("reply")]
+    [InlineData("update")]
+    [InlineData("discard")]
+    [InlineData("open")]
+    [Trait("TimeZone", "Machine")]
+    public void AnOutlookThatWentAway_IsNotAMailThatIsNotThere_AndNothingWasDone(string call)
+    {
+        StandInMailItem mail = _mailbox.Drafts.Put();
+        _outlook.Profile.Gone = true;
+        string? error = null;
+        _ = call switch
+        {
+            "reply" => _session.TryCreateDerivedDraft(
+                mail.EntryID, null, ComDerivedDraftKind.Reply, [], ComDraftBody.FromText("Fine."), false, null, null, out _, out error),
+            "update" => _session.TryUpdateDraft(
+                mail.EntryID, null, null, "Another", null, null, null, null, null, null, [], [], null, display: false, out error),
+            "discard" => _session.TryDiscardDraft(mail.EntryID, null, out error),
+            "open" => (object?)_session.TryDisplayItem(mail.EntryID, null, out error),
+            _ => throw new ArgumentException(call, nameof(call)),
+        };
+
+        string token = call switch { "reply" => ComErrorTokens.DraftNotStarted, "update" => ComErrorTokens.RevisionNotSaved, _ => ComErrorTokens.NotStarted };
+        Assert.Equal(ComErrorTokens.With(token, "COMException 0x800706BA"), error);
+        Assert.Empty(mail.Done);
+    }
+
     // ------------------------------------------------------------------ throwing a draft away
 
     /// <summary>The user is at work in it, or may be, and what they typed would be lost.</summary>

@@ -37,7 +37,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// A call that changes something in one step failed before that step, so nothing changed. Written as
         /// <c>NotStarted:&lt;COM failure&gt;</c>. The step is <c>MailItem.Delete()</c> for discard_draft, <c>MailItem.Move()</c>
-        /// for move_mail and archive_mail, and <c>Folders.Add()</c> for create_folder.
+        /// for move_mail and archive_mail, <c>Folders.Add()</c> for create_folder, and <c>Display()</c> for
+        /// open_in_outlook.
         /// </summary>
         public const string NotStarted = "NotStarted";
 

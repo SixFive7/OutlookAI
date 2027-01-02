@@ -244,16 +244,12 @@ namespace OutlookAI.Core.Com
                 bool draftMayExist = false;
                 try
                 {
-                    try
+                    // Only a mail that does not open is ItemNotFound, because the caller then tries the other stores
+                    // (MailService.CreateDerived). After any later failure, another try would repeat what was already
+                    // done.
+                    capturedError = OpenMailItem(sourceEntryIdHex, sourceStoreId, out source, anyClass: true);
+                    if (capturedError != null)
                     {
-                        source = OpenItem(sourceEntryIdHex, sourceStoreId);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        // Only a failure to open the source mail gets this token, because the caller then tries the
-                        // other stores (MailService.CreateDerived). Nothing was made yet. After any later failure,
-                        // another try would repeat what was already done.
-                        capturedError = ComErrorTokens.ItemNotFound;
                         return null;
                     }
 

@@ -61,25 +61,16 @@ namespace OutlookAI.Core.Com
                 object? item = null;
                 object? fresh = null;
                 object? mainWindow = null;
+                bool mayBeChanged = false;
                 try
                 {
-                    try
-                    {
-                        item = OpenItem(entryIdHex, storeId);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        // Only a failure to open the draft gets this token, because the caller then tries the other
-                        // stores.
-                        capturedError = ComErrorTokens.ItemNotFound;
-                        return null;
-                    }
-
-                    capturedError = CheckEditableDraft(item!, (object)ns);
+                    capturedError = OpenMailItem(entryIdHex, storeId, out item) ?? CheckEditableDraft(item!, (object)ns);
                     if (capturedError != null)
                     {
                         return null;
                     }
+
+                    mayBeChanged = true;
 
                     // A draft that the user has open, in a window of its own or in the reading pane, is changed through
                     // the mail in that window, and the window stays open. When a window gives no answer, the stored
@@ -381,7 +372,7 @@ namespace OutlookAI.Core.Com
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
-                    capturedError = DescribeComFailure(ex);
+                    capturedError = mayBeChanged ? DescribeComFailure(ex) : RevisionFailure(saveStarted: false, DescribeComFailure(ex));
                     return null;
                 }
                 finally
@@ -662,19 +653,7 @@ namespace OutlookAI.Core.Com
                 bool deleteStarted = false;
                 try
                 {
-                    try
-                    {
-                        item = OpenItem(entryIdHex, storeId);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        // Only a failure to open the draft gets this token, because the caller then tries the other
-                        // stores.
-                        capturedError = ComErrorTokens.ItemNotFound;
-                        return null;
-                    }
-
-                    capturedError = CheckEditableDraft(item!, (object)ns);
+                    capturedError = OpenMailItem(entryIdHex, storeId, out item) ?? CheckEditableDraft(item!, (object)ns);
                     if (capturedError != null)
                     {
                         return null;
@@ -793,16 +772,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Why update_draft and discard_draft may not touch this item, or null: it is no mail, it was sent, or it is
-        /// not in a Drafts folder.
+        /// Why update_draft and discard_draft may not touch this mail, or null: it was sent, or it is not in a Drafts
+        /// folder.
         /// </summary>
         private static string? CheckEditableDraft(object itemObject, object session)
         {
-            if (!IsMailItem(itemObject))
-            {
-                return "NotAMailItem";
-            }
-
             bool isSent = true; // one that does not read counts as sent
             try
             {

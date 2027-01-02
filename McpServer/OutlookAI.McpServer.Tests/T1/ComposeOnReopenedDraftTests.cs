@@ -132,7 +132,7 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Equal(
             new[] { "ComposeReopened", "TryUpdateDraft" },
             MembersContaining("ReviseHeldDocument(").Where(m => m != "ReviseHeldDocument").OrderBy(m => m, StringComparer.Ordinal).ToArray());
-        Assert.Contains("OpenItem(", CodeOnly(MemberBody("TryUpdateDraft")), StringComparison.Ordinal);
+        Assert.Contains("OpenMailItem(", CodeOnly(MemberBody("TryUpdateDraft")), StringComparison.Ordinal);
 
         // The one other is for the page that loads Word, on a draft opened by its id while nothing else holds it.
         string surface = CodeOnly(SourceText.OfType(Surface));

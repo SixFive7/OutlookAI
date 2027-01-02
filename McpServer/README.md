@@ -756,9 +756,10 @@ making it, but for `archive_mail`, which reports the Archive folder it had Outlo
 | in `discard_draft`, before `MailItem.Delete()` | not deleted: `outlook_failed_before_delete`, `unchanged` | `NotStarted` |
 | from that delete on | `unknown` | |
 
-`NotStarted` also says that `move_mail` and `archive_mail` failed before the move, and `create_folder` before the
-folder was made. A token goes with a failure only up to the first step that can change something: `ComposeReopened`,
-which saves the draft, the delete, the move, and `Folders.Add`. Put a new step on the right side of it.
+`NotStarted` also says that `move_mail` and `archive_mail` failed before the move, `create_folder` before the folder was
+made, and `open_in_outlook` before anything was shown. A token goes with a failure only up to the first step that can
+change something: `ComposeReopened`, which saves the draft, the delete, the move, and `Folders.Add`. Put a new step on
+the right side of it.
 
 ## Search
 

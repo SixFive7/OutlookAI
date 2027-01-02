@@ -887,10 +887,12 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("MARKED READ", failure.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AnItemThatCouldNotBeOpenedAtAll_StillProvesNothingWasDisplayed()
+    [Theory]
+    [InlineData(ComErrorTokens.ItemNotFound)]
+    [InlineData(ComErrorTokens.NotStarted + ":COMException 0x800706BA")]
+    public void AnItemThatCouldNotBeOpenedAtAll_StillProvesNothingWasDisplayed(string refusal)
     {
-        RecordingSession session = new RecordingSession { DisplayRefusal = ComErrorTokens.ItemNotFound };
+        RecordingSession session = new RecordingSession { DisplayRefusal = refusal };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
         OperationOutcomeException failure = Assert.Throws<OperationOutcomeException>(() => service.OpenInOutlook(ItemId));
