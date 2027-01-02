@@ -76,14 +76,20 @@ public sealed partial class LiveDraftEditTests
         {
             WithDraft("empty-signature", "none", "<p>Line one</p><p>Line two</p>", draft => In(draft, document =>
             {
-                Say("an empty signature put in: " + ComposeDocument.ApplySignature(document, empty));
-                string before = WordRange.ReadWholeText(document);
-                Say("with it: " + OpenDraftDocument.Whole(document));
+                // Word makes an empty paragraph of it, which is then the signature and goes with it.
+                (bool applied, string? error) = ComposeDocument.ApplySignature(document, empty);
+                Say($"an empty signature put in: {applied}, {error ?? "no error"}");
+                Check(applied || error == ComposeDocument.SignatureFileEmpty, "the file goes in, or is said to hold nothing");
+                ItGoesAlone(document, "the empty signature");
 
-                Say("and taken out: " + ComposeDocument.RemoveSignature(document));
-
-                Say("without it: " + OpenDraftDocument.Whole(document));
-                Check(WordRange.ReadWholeText(document) == before, "no character goes with it");
+                // And a mark with nothing at all in it, in front of the first letter.
+                WithRange(document, 0, 0, at =>
+                {
+                    dynamic marks = at.Bookmarks;
+                    ComObjects.Release((object)marks.Add(ComposeDocument.SignatureBookmark, at));
+                    ComObjects.Release((object)marks);
+                });
+                ItGoesAlone(document, "a mark with nothing in it");
 
                 // What the product guards against: Word's own answer to deleting a range with nothing in it.
                 Delete(document, 0, 0);
@@ -93,6 +99,32 @@ public sealed partial class LiveDraftEditTests
         finally
         {
             File.Delete(empty);
+        }
+    }
+
+    /// <summary>Takes the signature out, which has to take its mark and its own characters along and no others.</summary>
+    private void ItGoesAlone(object document, string what)
+    {
+        string with = WordRange.ReadWholeText(document);
+        Say(what + ": " + OpenDraftDocument.Whole(document));
+        object bookmarks = ((dynamic)document).Bookmarks;
+        try
+        {
+            ((dynamic)bookmarks).ShowHidden = true;
+            bool marked = ComposeDocument.HasItsOwnSignature(bookmarks);
+            Check(marked, what + " has its mark");
+            (int start, int end) = marked ? ComposeDocument.BookmarkSpan(bookmarks, ComposeDocument.SignatureBookmark) : (0, 0);
+
+            (bool ok, bool removed, string? error) = ComposeDocument.RemoveSignature(document);
+
+            Say("without it: " + OpenDraftDocument.Whole(document));
+            Check(ok && removed, what + " is taken out: " + (error ?? "no error"));
+            Check(!ComposeDocument.HasItsOwnSignature(bookmarks), what + " leaves no mark");
+            Check(WordRange.ReadWholeText(document) == with.Remove(start, end - start), "no character goes with " + what);
+        }
+        finally
+        {
+            ComObjects.Release(bookmarks);
         }
     }
 

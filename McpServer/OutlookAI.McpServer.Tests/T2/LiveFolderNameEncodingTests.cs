@@ -407,19 +407,25 @@ public sealed class LiveFolderNameEncodingTests
             }
 
             c.FolderId = currentId;
-            MoveItemView item = Assert.Single(Service.MoveMail(new[] { draft.EntryId }, currentId).Items);
-            if (item.Ok && item.NewEntryId != null)
-            {
-                c.Placed = true;
-                c.EntryId = item.NewEntryId;
-                entryIds.Add(item.NewEntryId);
-                c.Creation = "create_folder made '" + c.KeptName + "', move_mail filed into its ID and printed '" + item.ToFolder + "'";
-            }
-            else
-            {
-                c.Refusal = "move_mail: " + item.Error + " (outcome " + (item.Outcome ?? "-") + ")";
-            }
+            MoveItemView item = MoveIntoTheMadeFolder(c, draft.EntryId, currentId, entryIds);
+            c.Creation = "create_folder made '" + c.KeptName + "', move_mail filed into its ID and printed '" + item.ToFolder + "'";
         }
+    }
+
+    /// <summary>
+    /// move_mail into a folder that is there. Outlook may refuse a name, which a case records; a mail that does not go into a
+    /// folder Outlook did make is a fault, and ends the test.
+    /// </summary>
+    private MoveItemView MoveIntoTheMadeFolder(FolderCase c, string draftEntryId, string folderId, List<string> entryIds)
+    {
+        MoveItemView item = Assert.Single(Service.MoveMail(new[] { draftEntryId }, folderId).Items);
+        Assert.True(
+            item.Ok && item.NewEntryId != null,
+            c.Label + ": its folder is there, and move_mail did not file the draft in it: " + item.Error + " (outcome " + (item.Outcome ?? "-") + ")");
+        c.Placed = true;
+        c.EntryId = item.NewEntryId;
+        entryIds.Add(item.NewEntryId!);
+        return item;
     }
 
     /// <summary>The case's item as a search of its folder, by the folder's ID, finds it; null without an index, which refuses that search.</summary>
@@ -496,20 +502,8 @@ public sealed class LiveFolderNameEncodingTests
 
         if (!c.HoldsASlash)
         {
-            MoveMailOutcome moved = Service.MoveMail(new[] { draft.EntryId }, LiveIds.EnsureTestFolder(Service, Hub, c.ProductPath));
-            MoveItemView item = Assert.Single(moved.Items);
-            if (item.Ok && item.NewEntryId != null)
-            {
-                c.Placed = true;
-                c.EntryId = item.NewEntryId;
-                entryIds.Add(item.NewEntryId);
-                c.Creation = "create_folder made it, move_mail filed into its ID " + item.ToFolderId;
-            }
-            else
-            {
-                c.Refusal = "move_mail: " + item.Error + " (outcome " + (item.Outcome ?? "-") + ")";
-            }
-
+            MoveItemView item = MoveIntoTheMadeFolder(c, draft.EntryId, LiveIds.EnsureTestFolder(Service, Hub, c.ProductPath), entryIds);
+            c.Creation = "create_folder made it, move_mail filed into its ID " + item.ToFolderId;
             return;
         }
 
