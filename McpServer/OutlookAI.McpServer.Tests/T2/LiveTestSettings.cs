@@ -521,7 +521,7 @@ public sealed class LiveTestSettings
             + "machine or the live-test settings have drifted; a machine that genuinely lacks it should "
             + "declare machineProfile 'Portable' and filter out the tests whose Requires names "
             + "what it does not have. A TEST GUEST, that is: the maintainer's workstation stays 'Production', "
-            + "which is read-only for live tests - never re-declare it to get past this.");
+            + "where no live test runs - never re-declare it to get past this.");
     }
 
     /// <summary>

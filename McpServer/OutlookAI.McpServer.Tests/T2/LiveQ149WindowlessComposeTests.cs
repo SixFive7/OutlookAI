@@ -1545,7 +1545,7 @@ public sealed class LiveQ149WindowlessComposeTests
         (_, bool? got, string? failure) = requester.Request(++asks, TimeSpan.FromSeconds(10));
         if (got != true)
         {
-            throw new InvalidOperationException("Q223 (b): the program of its own could not be handed the foreground: " + (failure ?? "Windows refused it"));
+            throw new InvalidOperationException("The window of the other program could not be given the foreground: " + (failure ?? "Windows refused it"));
         }
 
         quiet.Restart();
