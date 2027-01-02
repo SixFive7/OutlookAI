@@ -186,13 +186,19 @@ namespace OutlookAI.Core.Services
                 inSpace = false;
                 string unit = char.IsSurrogatePair(find, i) ? find.Substring(i++, 2) : ch.ToString();
                 List<string> forms = entities[unit].ToList();
-                if (unit != "&" && unit != "<")
+                if (unit == "&")
                 {
-                    // HTML reserves these two, so they are looked for by their names and numbers only.
+                    // Written as itself it is one wherever it does not begin a letter's name or number.
+                    forms.Add(string.Concat(entities.Where(e => e.Key.Length > 0).SelectMany(e => e).Select(letter => "(?!" + letter + ")")) + "&");
+                }
+                else if (unit != "<")
+                {
+                    // Written as itself a "<" is the beginning of a tag, so it is looked for by its names and numbers only.
                     forms.Add(Regex.Escape(unit));
                 }
 
-                pattern.Append("(?:").Append(string.Join("|", forms)).Append(')');
+                // A letter the file has in no spelling matches nothing. Left out, it would match a text without it.
+                pattern.Append(forms.Count > 0 ? "(?:" + string.Join("|", forms) + ")" : "(?!)");
             }
 
             return pattern.ToString();
