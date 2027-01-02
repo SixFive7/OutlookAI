@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 using OutlookAI.Core.Mapi;
 
@@ -245,6 +246,22 @@ namespace OutlookAI.Core.IndexSearch
             return WsSqlBuilder.Fits(query);
         }
 
+        /// <summary>
+        /// Runs a statement. One that Windows Search refuses as an invalid argument can come back as an <see cref="ArgumentException"/>, which
+        /// here stands for a mistake in what somebody asked for. It gets the form of every other refusal, with its number and its words.
+        /// </summary>
+        private IReadOnlyList<IReadOnlyDictionary<string, object?>> Ask(string sql, int maxRows, int? commandTimeoutSeconds)
+        {
+            try
+            {
+                return _client.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
+            }
+            catch (ArgumentException refused)
+            {
+                throw new COMException(refused.Message, refused.HResult);
+            }
+        }
+
         /// <summary>How much more a statement asks for when the first left too few rows.</summary>
         private const int WiderBy = 8;
 
@@ -253,7 +270,7 @@ namespace OutlookAI.Core.IndexSearch
         {
             string sql = WsSqlBuilder.Build(query, sqlTop);
             Stopwatch stopwatch = Stopwatch.StartNew();
-            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, sqlTop, commandTimeoutSeconds);
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = Ask(sql, sqlTop, commandTimeoutSeconds);
 
             // Every row is looked at, not only the first Top: which of them come first is decided below.
             List<IndexHit> mapped = MapRows(rows);
@@ -273,7 +290,7 @@ namespace OutlookAI.Core.IndexSearch
                 try
                 {
                     IReadOnlyList<IReadOnlyDictionary<string, object?>> refetchRows =
-                        _client.ExecuteRows(WsSqlBuilder.Build(query, sqlTop, true), sqlTop, commandTimeoutSeconds);
+                        Ask(WsSqlBuilder.Build(query, sqlTop, true), sqlTop, commandTimeoutSeconds);
                     List<IndexHit> refetchMapped = MapRows(refetchRows);
                     List<IndexHit> refetchAdmitted = Admit(refetchMapped, query);
                     scanned += refetchMapped.Count;
@@ -327,7 +344,7 @@ namespace OutlookAI.Core.IndexSearch
         {
             DateTime now = DateTime.UtcNow;
             string sql = WsSqlBuilder.BuildNewestReceivedProbe(scope, now);
-            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, 1, commandTimeoutSeconds);
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = Ask(sql, 1, commandTimeoutSeconds);
 
             object? newest = null;
             if (rows.Count > 0)
@@ -342,7 +359,7 @@ namespace OutlookAI.Core.IndexSearch
         public bool ScopeHasAnyItem(string scope, int? commandTimeoutSeconds = null)
         {
             string sql = WsSqlBuilder.BuildScopeExistenceProbe(scope);
-            return _client.ExecuteRows(sql, 1, commandTimeoutSeconds).Count > 0;
+            return Ask(sql, 1, commandTimeoutSeconds).Count > 0;
         }
 
         /// <summary>
@@ -352,7 +369,7 @@ namespace OutlookAI.Core.IndexSearch
         public bool FolderScopeHasAnyItem(string? scope, IReadOnlyList<string>? folderPaths, int? commandTimeoutSeconds = null)
         {
             string sql = WsSqlBuilder.BuildFolderScopeExistenceProbe(scope, folderPaths);
-            return _client.ExecuteRows(sql, 1, commandTimeoutSeconds).Count > 0;
+            return Ask(sql, 1, commandTimeoutSeconds).Count > 0;
         }
 
         /// <summary>
@@ -389,7 +406,7 @@ namespace OutlookAI.Core.IndexSearch
                     try
                     {
                         string delegateProbe = WsSqlBuilder.BuildScopeExistenceProbe(hit.StorePrefix + "/1");
-                        hasDelegates = _client.ExecuteRows(delegateProbe, 1, commandTimeoutSeconds).Count > 0;
+                        hasDelegates = Ask(delegateProbe, 1, commandTimeoutSeconds).Count > 0;
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
@@ -424,7 +441,7 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
-                _client.ExecuteRows(WsSqlBuilder.BuildFolderCounts(scope, arrivedBeforeUtc), maxFolders + 1, commandTimeoutSeconds);
+                Ask(WsSqlBuilder.BuildFolderCounts(scope, arrivedBeforeUtc), maxFolders + 1, commandTimeoutSeconds);
             cut = rows.Count > maxFolders;
             List<IndexFolderCount> counts = new List<IndexFolderCount>(rows.Count);
             foreach (IReadOnlyDictionary<string, object?> row in rows)
@@ -449,7 +466,7 @@ namespace OutlookAI.Core.IndexSearch
             string scope, string folderPath, int? commandTimeoutSeconds = null, Arrivals? arrived = null)
         {
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
-                _client.ExecuteRows(WsSqlBuilder.BuildFolderRows(scope, folderPath, arrived), int.MaxValue, commandTimeoutSeconds);
+                Ask(WsSqlBuilder.BuildFolderRows(scope, folderPath, arrived), int.MaxValue, commandTimeoutSeconds);
             List<IndexFolderRow> found = new List<IndexFolderRow>(rows.Count);
             foreach (IReadOnlyDictionary<string, object?> row in rows)
             {
@@ -494,7 +511,7 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             string sql = WsSqlBuilder.BuildStoreRootListing(userRoot);
-            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, MaxStoreRoots, commandTimeoutSeconds);
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = Ask(sql, MaxStoreRoots, commandTimeoutSeconds);
 
             var roots = new List<StoreScopeInfo>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -530,7 +547,7 @@ namespace OutlookAI.Core.IndexSearch
             foreach (StoreScopeInfo root in ListStoreRoots(CurrentUserMapiRoot(), commandTimeoutSeconds))
             {
                 string sql = WsSqlBuilder.BuildScopeUrlSample(root.StorePrefix.TrimEnd('/') + "/", StoreUidSampleRows);
-                foreach (IReadOnlyDictionary<string, object?> row in _client.ExecuteRows(sql, StoreUidSampleRows, commandTimeoutSeconds))
+                foreach (IReadOnlyDictionary<string, object?> row in Ask(sql, StoreUidSampleRows, commandTimeoutSeconds))
                 {
                     if (row.TryGetValue("System.ItemUrl", out object? value) && value is string url
                         && MapiItemUrl.TryParse(url, out MapiItemUrl? parsed) && parsed != null
@@ -557,7 +574,7 @@ namespace OutlookAI.Core.IndexSearch
         {
             string sql = WsSqlBuilder.BuildProviderItemIdLookup(storeScope.TrimEnd('/') + "/", providerItemId, ProviderItemIdRows);
             List<string> urls = new List<string>();
-            foreach (IReadOnlyDictionary<string, object?> row in _client.ExecuteRows(sql, ProviderItemIdRows, commandTimeoutSeconds))
+            foreach (IReadOnlyDictionary<string, object?> row in Ask(sql, ProviderItemIdRows, commandTimeoutSeconds))
             {
                 if (row.TryGetValue("System.ItemUrl", out object? value) && value is string url && url.Length > 0)
                 {
@@ -572,7 +589,7 @@ namespace OutlookAI.Core.IndexSearch
         public IndexHit? FindItem(string storeScope, string itemUrl, int? commandTimeoutSeconds = null)
         {
             // The index compares text as words, without regard to case, and the id in an address is written in letters: only the exact one counts.
-            return MapRows(_client.ExecuteRows(WsSqlBuilder.BuildItemLookup(storeScope.TrimEnd('/') + "/", itemUrl), int.MaxValue, commandTimeoutSeconds))
+            return MapRows(Ask(WsSqlBuilder.BuildItemLookup(storeScope.TrimEnd('/') + "/", itemUrl), int.MaxValue, commandTimeoutSeconds))
                 .FirstOrDefault(hit => string.Equals(hit.ItemUrl, itemUrl, StringComparison.Ordinal));
         }
 
@@ -612,7 +629,7 @@ namespace OutlookAI.Core.IndexSearch
         public IReadOnlyList<StoreScopeInfo> DiscoverStoreScopes(int sampleSize = 2000, int? commandTimeoutSeconds = null)
         {
             string sql = WsSqlBuilder.BuildStoreDiscoverySample(sampleSize);
-            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = _client.ExecuteRows(sql, sampleSize, commandTimeoutSeconds);
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = Ask(sql, sampleSize, commandTimeoutSeconds);
 
             Dictionary<string, (string DisplayName, int Count)> byPrefix =
                 new Dictionary<string, (string, int)>(StringComparer.OrdinalIgnoreCase);
@@ -645,7 +662,7 @@ namespace OutlookAI.Core.IndexSearch
                 try
                 {
                     string probe = WsSqlBuilder.BuildScopeExistenceProbe(entry.Key + "/1");
-                    hasDelegates = _client.ExecuteRows(probe, 1, commandTimeoutSeconds).Count > 0;
+                    hasDelegates = Ask(probe, 1, commandTimeoutSeconds).Count > 0;
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {

@@ -91,9 +91,11 @@ public sealed class SearchStatementTests
         Assert.Contains(refusal.Message, refused.Message, StringComparison.Ordinal);
         Assert.Equal(1, world.Times("search"));
 
-        // As the other way into the index gives a refusal that Windows calls an invalid argument.
+        // As the other way into the index gives a refusal that Windows calls an invalid argument. It is no mistake of who asked.
         refusal = new ArgumentException("Value does not fall within the expected range.");
-        Assert.Same(refusal, Assert.Throws<ArgumentException>(() => service.Search(Request())));
+        refused = Refused(service);
+        Assert.Equal("notChecked", refused.Refusal.Reason);
+        Assert.Contains(refusal.Message, refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
