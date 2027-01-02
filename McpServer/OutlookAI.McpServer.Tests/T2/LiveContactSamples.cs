@@ -65,7 +65,7 @@ internal sealed class LiveContactSamples
                 _ when field.Name.EndsWith("AddressCountry", StringComparison.Ordinal) => "Nederland",
                 _ when field.Name.StartsWith("Email", StringComparison.Ordinal) && field.Name.EndsWith("Address", StringComparison.Ordinal) =>
                     field.Name.ToLowerInvariant() + "@example.com",
-                _ when field.Name.EndsWith("Page", StringComparison.Ordinal) || field.Name is "FTPSite" or "InternetFreeBusyAddress" =>
+                _ when field.Name.EndsWith("Page", StringComparison.Ordinal) || field.Name == "FTPSite" =>
                     "https://example.com/" + field.Name,
                 _ when field.IsNumber => "020 7946 0" + (number++).ToString(CultureInfo.InvariantCulture),
                 _ => field.Kind switch

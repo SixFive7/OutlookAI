@@ -165,7 +165,9 @@ has every value and does that better.
   half a page, it names only the folders of its contacts and counts the others in `foldersNotNamed`.
 - **One list of fields** (`Core/Contacts/ContactFields.cs`), with the names of Outlook's own properties, serves the
   listing, the reading, the writing, the check of what is asked, and the undo. A field that Outlook works out from
-  another, a city from an address, is put back with it (`ContactField.Family`).
+  another, a city from an address, is put back with it (`ContactField.Family`). `InternetFreeBusyAddress` can only be
+  read: Outlook fetches what it names by itself once the contact is invited to a meeting, as Microsoft describes it
+  (not measured here).
 - **`change_contacts` checks the whole call first** and refuses it with every fault named. Then it copies, notes,
   writes and notes again, contact by contact (`MailService.ContactChanges.cs`). The first that fails ends the run, and
   `notAttempted` says which came after it.

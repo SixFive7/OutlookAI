@@ -213,6 +213,15 @@ public sealed class ContactChangeTests : IDisposable
         Assert.Throws<ArgumentException>(() => _service.ChangeContacts(Array.Empty<ContactChangeRequest>()));
     }
 
+    /// <summary>Outlook goes to this address by itself when the contact is invited to a meeting, so nobody but the user puts one there.</summary>
+    [Fact]
+    public void TheAddressOutlookFetchesFreeTimesFrom_CanBeReadAndNotWritten()
+    {
+        FakeContacts.Contact ana = Add("Ana Example", "InternetFreeBusyAddress", "http://example.com/ana.vfb");
+        Assert.Contains("Entry 1: InternetFreeBusyAddress can only be read.", Refused(Entry("change", ana, ("InternetFreeBusyAddress", @"file://\\example.com\a.vfb"))), StringComparison.Ordinal);
+        Assert.Equal("http://example.com/ana.vfb", _service.ReadContacts(new[] { ana.EntryId }).Contacts[0].Fields!["InternetFreeBusyAddress"]);
+    }
+
     [Fact]
     public void AContactInASharedMailbox_IsWrittenOnlyWhenTheCallNamesIt()
     {

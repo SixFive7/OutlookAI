@@ -189,13 +189,16 @@ namespace OutlookAI.Core.Contacts
             };
             foreach (string name in new[]
             {
-                "Hobby", "Language", "ReferredBy", "WebPage", "PersonalHomePage", "FTPSite", "InternetFreeBusyAddress",
+                "Hobby", "Language", "ReferredBy", "WebPage", "PersonalHomePage", "FTPSite",
                 "Account", "CustomerID", "GovernmentIDNumber", "OrganizationalIDNumber", "ComputerNetworkName", "BillingInformation",
                 "Mileage", "User1", "User2", "User3", "User4",
             })
             {
                 yield return new ContactField(name);
             }
+
+            // Outlook goes to this address by itself as soon as the contact is invited to a meeting, also to one of a file server.
+            yield return new ContactField("InternetFreeBusyAddress") { Writable = false };
 
             yield return new ContactField("Companies", ContactFieldKind.List) { OnGroup = true };
             yield return new ContactField("Categories", ContactFieldKind.List) { OnGroup = true };
