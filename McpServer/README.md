@@ -300,7 +300,7 @@ account's own default only when it is the same for new mail and for replies.
 **Policy** (`SignaturePolicy`) is read and never written: Cloud Policy, then Group Policy, then the deployed
 `Common\MailSettings`.
 
-- `DisableSignatures`, which counts only in the two policies, means no signature in any draft and no write by
+- `DisableSignatures`, which counts only in the two policies, and by the first of them that has it, means no signature in any draft and no write by
   `manage_signature`.
 - A default signature that a setting names does not change what a draft gets: Outlook goes on using the account's own
   (measured on Office LTSC 2024, `Docs/live-tier-on-the-vm.md` section 4.14). One message may still get another

@@ -218,23 +218,38 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static string Words(string? text)
         {
-            string all = text ?? string.Empty;
+            string spelled = new string((text ?? string.Empty).Where(c => !IsUnseen(c)).Select(AsInAFile).ToArray());
             try
             {
                 // An accent on its letter or behind it is the same word.
-                all = all.Normalize();
+                spelled = spelled.Normalize();
             }
             catch (ArgumentException)
             {
                 // Half an emoji: the text is compared as it stands.
             }
 
-            return new string(all.Where(c => char.IsLetterOrDigit(c) || char.IsSurrogate(c) || IsPartOfALetter(c)).ToArray());
+            bool IsWordAt(int i) => i >= 0 && i < spelled.Length
+                && (char.IsLetterOrDigit(spelled[i]) || char.IsSurrogate(spelled[i]) || IsMark(char.GetUnicodeCategory(spelled[i])));
+            return new string(spelled.Where((c, i) =>
+                IsWordAt(i) || ((char.IsPunctuation(c) || char.IsSymbol(c)) && (IsWordAt(i - 1) || IsWordAt(i + 1)))).ToArray());
         }
 
-        /// <summary>A variation selector is none: it says how an emoji is drawn, and Word and the file need not agree on that.</summary>
-        private static bool IsPartOfALetter(char c) =>
-            CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
-                && (c < '\uFE00' || c > '\uFE0F');
+        private static bool IsMark(UnicodeCategory category) =>
+            category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
+
+        /// <summary>What only says where a word may break or how an emoji is drawn: Word and HTML each write it their own way.</summary>
+        private static bool IsUnseen(char c) =>
+            c == '\u001F' || (c >= '\uFE00' && c <= '\uFE0F') || char.GetUnicodeCategory(c) == UnicodeCategory.Format;
+
+        /// <summary>
+        /// A character of Word's as a file has it: the hyphen that keeps a word together, the letter that a symbol font draws as a
+        /// sign, and a space for a picture, which may be a slash, and for the end of a cell.
+        /// </summary>
+        private static char AsInAFile(char c) =>
+            c is '\u001E' or '\u2011' ? '-'
+            : c >= '\uF000' && c <= '\uF0FF' ? (char)(c - '\uF000')
+            : c is '/' or '\uFFFC' || char.IsControl(c) ? ' '
+            : c;
     }
 }

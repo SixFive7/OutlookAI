@@ -31,11 +31,11 @@ public sealed class SignatureAutoChoiceTests
     // ===== The tick box =====
 
     [Theory]
-    [InlineData(null, true)]   // never set: on
+    [InlineData(null, true)] // never set: on
     [InlineData(1, true)]
     [InlineData(2, true)]
     [InlineData(0, false)]
-    [InlineData("0", false)]   // what somebody else put there is no yes
+    [InlineData("0", false)] // what somebody else put there is no yes
     public void ATickBox_IsOnUnlessUnticked(object? stored, bool expected)
     {
         FakeRegistry registry = new();
@@ -70,12 +70,12 @@ public sealed class SignatureAutoChoiceTests
     // ===== A signature a person changed =====
 
     [Theory]
-    [InlineData("Kind regards\r\nJane", null, false)]                    // nothing to compare with
+    [InlineData("Kind regards\r\nJane", null, false)] // nothing to compare with
     [InlineData("Kind regards\r\nJane", "Kind regards\r\nJane", false)]
     [InlineData("Kind regards\r\nJane\r\n", "Kind regards\r\nJane", false)] // Word's trailing marks
     [InlineData("Vriendelijke groeten\r\nJane", "Kind regards\r\nJane", true)]
-    [InlineData("", "Kind regards\r\nJane", true)]                        // a person deleted it
-    [InlineData("Kind regards\r\nJane", "", true)]                        // a person added one where there was none
+    [InlineData("", "Kind regards\r\nJane", true)] // a person deleted it
+    [InlineData("Kind regards\r\nJane", "", true)] // a person added one where there was none
     public void ASignatureChangedSinceItWasPut_WasChangedByAPerson(string now, string? before, bool expected)
     {
         Assert.Equal(expected, SignatureAutoChoice.ChangedByPerson(now, before));
@@ -255,8 +255,8 @@ public sealed class SignatureAutoChoiceTests
     }
 
     [Theory]
-    [InlineData("")]        // no signature in the draft
-    [InlineData("\r/\r")]   // a picture alone, as Word shows it: nothing to read it by
+    [InlineData("")] // no signature in the draft
+    [InlineData("\r/\r")] // a picture alone, as Word shows it: nothing to read it by
     public void ASignatureWithoutWords_IsNeverTakenForTheAIsChoice(string region)
     {
         using TempSignatureFolder folder = new TempSignatureFolder();
@@ -276,7 +276,7 @@ public sealed class SignatureAutoChoiceTests
     [InlineData("as Outlook put it in", "Met vriendelijke groet,\rJane", true)]
     [InlineData("one that holds another one's words", "Met vriendelijke groet,\rJane\rExample Ltd", true)]
     [InlineData("no signature", "", true)]
-    [InlineData("laid out Word's way", " Met  vriendelijke groet\r\r\u00a0Jane\r", true)]
+    [InlineData("laid out Word's way", " Met  vriendelijke groet,\r\r\u00a0Jane\r", true)]
     [InlineData("with its picture and its line", "Groeten,\rJane\r/\r/\r", true)]
     [InlineData("without its picture", "Groeten,\rJane\r", true)]
     [InlineData("a picture pasted in front", "/\rMet vriendelijke groet,\rJane", false)]
@@ -325,6 +325,46 @@ public sealed class SignatureAutoChoiceTests
         folder.Write("EN.htm", "<html><body><p>Kind regards,</p><p>Jane</p></body></html>", Encoding.ASCII);
 
         Assert.Equal(replaced, SignatureAutoChoice.MayBeReplaced(region, region, null, SignatureCatalog.ListSignatures(folder.Directory)));
+    }
+
+    /// <summary>
+    /// A sign at a word is part of what a person reads, and so is a mark on a letter: with one more or less, or another one, it is
+    /// the person's own signature.
+    /// </summary>
+    [Theory]
+    [InlineData("Tel 12345", "Tel +12345")]
+    [InlineData("Fee 10.00", "Fee 100.0")]
+    [InlineData("a.b@example.com", "ab@example.com")]
+    [InlineData("50% off", "50 off")]
+    [InlineData("\u0915\u093F", "\u0915\u0940")]
+    public void ASignChangedByHand_IsAPersonsChange(string signature, string changed)
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        folder.Write("Mine.htm", "<html><body><p>Kind regards,</p><p>" + signature + "</p></body></html>", Encoding.UTF8);
+        IReadOnlyList<SignatureInfo> installed = SignatureCatalog.ListSignatures(folder.Directory);
+
+        Assert.True(SignatureAutoChoice.IsNothingButASignature("Kind regards,\r" + signature, null, null, installed));
+        Assert.False(SignatureAutoChoice.IsNothingButASignature("Kind regards,\r" + changed, null, null, installed));
+        Assert.True(SignatureAutoChoice.ChangedByPerson("Kind regards,\r" + changed, "Kind regards,\r" + signature));
+    }
+
+    /// <summary>What Word gives of a signature as it was put in is no change: its own hyphen, its bullets, cells, lines and an accent in two characters.</summary>
+    [Theory]
+    [InlineData("<ul><li>Sales</li><li>Service</li></ul>", "Sales\rService\r")]
+    [InlineData("<p style='mso-list:l0 level1 lfo1'><span style='font-family:Symbol'>\u00B7<span>&nbsp; </span></span>Sales</p>", "Sales\r")]
+    [InlineData("<table><tr><td>Tel</td><td>+31 1</td></tr></table>", "Tel\r\a+31 1\r\a\r\a")]
+    [InlineData("<p>T&#8209;shirts</p>", "T\u001Eshirts\r")]
+    [InlineData("<p>Jos&eacute;<br>Sales</p>", "Jose\u0301\vSales\r")]
+    [InlineData("<p>extra&shy;ordinary</p>", "extra\u001Fordinary\r")]
+    [InlineData("<p>Call \u260E\uFE0F me</p>", "Call \u260E me\r")]
+    [InlineData("<p>sales@<b>example</b>.com</p>", "sales@example.com\r")]
+    [InlineData("<p><img src=\"Mine_files/p.png\"> Jane</p>", "/ Jane\r")]
+    public void WordsOwnWayToWriteASignature_IsNoChange(string html, string inWord)
+    {
+        using TempSignatureFolder folder = new TempSignatureFolder();
+        folder.Write("Mine.htm", "<html><body>" + html + "</body></html>", Encoding.UTF8);
+
+        Assert.True(SignatureAutoChoice.IsNothingButASignature(inWord, null, null, SignatureCatalog.ListSignatures(folder.Directory)));
     }
 
     [Fact]

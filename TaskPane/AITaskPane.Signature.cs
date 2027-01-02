@@ -17,6 +17,8 @@ namespace OutlookAI.TaskPane
         /// <summary>How much of an unusable answer the status line quotes.</summary>
         private const int AnswerExcerptChars = 60;
 
+        private const string SignaturesNotRead = "The signatures in Outlook could not be read.";
+
         /// <summary>"Select the best signature" on a signature with something of the person's own: asked in the status line, as long as it says so.</summary>
         private readonly DraftReplacement _signatureReplacement =
             new DraftReplacement(TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime), stands: TimeSpan.MaxValue);
@@ -62,13 +64,13 @@ namespace OutlookAI.TaskPane
         // === Select the best signature ===
 
         /// <summary>
-        /// Has the AI pick the best installed signature from the draft, the quoted mails and the recipients, and puts it in. With
-        /// one installed there is nothing to choose and no AI call. A signature with something of the person's own in it goes on a
-        /// second press only.
+        /// Has the AI pick the best of the signatures the sending account can use, from the draft, the quoted mails and the
+        /// recipients, and puts it in. With one of them there is nothing to choose and no AI call. A signature with something of the
+        /// person's own in it goes on a second press only.
         /// </summary>
         private async Task ProcessSelectSignature()
         {
-            IReadOnlyList<SignatureInfo> signatures = null;
+            SignatureCandidates available = null;
             string draftText = null;
             string threadText = null;
             string region = null;
@@ -76,11 +78,12 @@ namespace OutlookAI.TaskPane
                 "SelectSignature",
                 ready: () =>
                 {
-                    signatures = ListSignatures();
-                    if (signatures.Count > 0)
+                    available = ReadSignatureCandidates();
+                    string whyNone = available == null ? SignaturesNotRead : available.WhyNone;
+                    if (whyNone == null)
                         return true;
                     RefreshSignatureAvailability();
-                    ShowStatus("No signatures are installed in Outlook.", true);
+                    ShowStatus(whyNone, true);
                     return false;
                 },
                 read: doc =>
@@ -91,7 +94,7 @@ namespace OutlookAI.TaskPane
                         ShowStatus(UnmarkedDraft.NoSignature, true);
                         return false;
                     }
-                    if (!MayReplaceSignature(region, signatures))
+                    if (!MayReplaceSignature(region, available.Installed))
                         return false;
                     draftText = ComposeDocument.ReadDraftText(doc);
                     threadText = ComposeDocument.ReadThreadText(doc);
@@ -102,6 +105,7 @@ namespace OutlookAI.TaskPane
                     string recipientsText = GetRecipientSummary();
                     return await RunRequestAsync(async (stop, progress) =>
                     {
+                        IReadOnlyList<SignatureInfo> signatures = available.Usable;
                         SignatureInfo chosen = signatures[0];
                         ClaudeRun answer = null;
                         if (signatures.Count > 1)
@@ -116,7 +120,7 @@ namespace OutlookAI.TaskPane
                                 InvokeOnUI(() =>
                                 {
                                     _requestTimer.Stop();
-                                    ShowStatus("Claude answered \"" + shown + "\", which matches no installed signature.", true);
+                                    ShowStatus("Claude answered \"" + shown + "\", which matches none of the signatures this account can use.", true);
                                 });
                                 return false;
                             }
@@ -130,9 +134,17 @@ namespace OutlookAI.TaskPane
                             {
                                 // From here the status line says how it ended.
                                 _requestTimer.Stop();
-                                if (SignatureAutoChoice.ChangedByPerson(now, region) && !MayReplaceSignature(now, signatures))
+                                SignatureCandidates current = ReadSignatureCandidates();
+                                SignatureInfo usable = current?.Find(chosen);
+                                if (usable == null)
+                                {
+                                    ShowStatus(current == null ? SignaturesNotRead
+                                        : "The account that sends this mail cannot use the signature \"" + chosen.Name + "\" any more. Nothing was changed.", true);
                                     return;
-                                if (!ApplySignatureToDocument(doc, chosen.PreferredFilePath))
+                                }
+                                if (SignatureAutoChoice.ChangedByPerson(now, region) && !MayReplaceSignature(now, current.Installed))
+                                    return;
+                                if (!ApplySignatureToDocument(doc, usable.PreferredFilePath))
                                     return;
 
                                 // The person asked for it, but the AI chose it: a later automatic choice may still change it.
@@ -194,20 +206,6 @@ namespace OutlookAI.TaskPane
             return false;
         }
 
-        /// <summary>The installed signatures, by name; none when the folder cannot be read.</summary>
-        private static IReadOnlyList<SignatureInfo> ListSignatures()
-        {
-            try
-            {
-                return SignatureCatalog.ListSignatures();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("ListSignatures: " + ex.Message);
-                return new SignatureInfo[0];
-            }
-        }
-
         // === The AI's own choice of a signature ===
 
         /// <summary>
@@ -241,7 +239,7 @@ namespace OutlookAI.TaskPane
                     if (available == null)
                         return;
                     SignatureAutoChoicePlan plan = SignatureAutoChoice.Plan(
-                        true, available, region.Length > 0, !SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Usable));
+                        true, available, region.Length > 0, !SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Installed));
                     DebugLog("Automatic signature: " + plan.Outcome);
                     if (plan.Outcome != SignatureAutoChoiceOutcome.Choose)
                         return;
@@ -272,7 +270,7 @@ namespace OutlookAI.TaskPane
                     // It waits without a word: "Done!" stands there for the text, and nobody asked for this.
                     return chosen != null && await WhenOutlookIsFree.RunAsync(
                         InvokeOnUI, MailIsFree, () => { }, ReadDocumentAndSignature,
-                        now => PutAutomaticSignature(now.Document, now.Region, chosen, before, candidates, said, answer), stop);
+                        now => PutAutomaticSignature(now.Document, now.Region, chosen, before, said, answer), stop);
                 }, showsProgress: false);
             }
             catch (OperationCanceledException)
@@ -306,19 +304,20 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Puts the automatic choice in, unless the person changed the signature while the AI chose, or it is there already.
-        /// Releases <paramref name="doc"/>.
+        /// Puts the automatic choice in, unless it is there already, or while the AI chose the person changed the signature, chose
+        /// another account to send from or switched this off. Releases <paramref name="doc"/>.
         /// </summary>
-        private void PutAutomaticSignature(
-            object doc, string region, SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates, string said, ClaudeRun answer)
+        private void PutAutomaticSignature(object doc, string region, SignatureInfo chosen, string before, string said, ClaudeRun answer)
         {
             if (doc == null)
                 return;
             try
             {
-                if (!SignatureAutoChoice.GoesIn(chosen, region, before, _signatureNamePut, candidates))
+                SignatureCandidates current = ClaudeService.AutoChooseSignature ? ReadSignatureCandidates() : null;
+                SignatureInfo usable = current?.Find(chosen);
+                if (usable == null || !SignatureAutoChoice.GoesIn(usable, region, before, _signatureNamePut, current.Installed))
                     return;
-                if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
+                if (ApplySignatureToDocument(doc, usable.PreferredFilePath))
                 {
                     RememberSignature(doc, chosen.Name);
                     ShowStatus(WithModelWarning(DraftAnswer.WithSignature(said, chosen.Name), answer), false);

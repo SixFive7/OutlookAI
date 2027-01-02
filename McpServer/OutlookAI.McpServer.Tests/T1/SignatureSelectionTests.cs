@@ -410,6 +410,37 @@ public sealed class SignatureSelectionTests : IDisposable
         Assert.False(candidates.SignaturesDisabled);
     }
 
+    /// <summary>
+    /// What the pane's button puts in, and what it says when there is nothing to put in: of two accounts each has its own, and the
+    /// account can be another one by the time the AI has answered.
+    /// </summary>
+    [Fact]
+    public void Candidates_AreTheSendingAccounts_AndSayWhyThereAreNone()
+    {
+        SignatureCandidates Of(string account, FakeSignatureSettings settings) => SignatureSelector.Candidates(
+            Environment(Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Exchange(Jan)).Add("Outlook", 2, FakeProfileAccountRegistry.Exchange("other@example.com")), settings),
+            new SignatureSendingAccount(account, null));
+        foreach (string device in new[] { "Home", "Office", "Office short", "Corporate", "Nederlands" })
+        {
+            File.Delete(_folder.PathOf(device + ".htm"));
+        }
+
+        SignatureCandidates jan = Of(Jan, new FakeSignatureSettings().Microsoft365());
+        SignatureCandidates other = Of("other@example.com", new FakeSignatureSettings().Microsoft365());
+        SignatureInfo chosen = Assert.Single(jan.Usable);
+
+        Assert.Equal(("Roam (jan@example.com)", null), (chosen.Name, jan.WhyNone));
+        Assert.Equal(chosen.HtmlPath, jan.Find(chosen)!.HtmlPath);
+        Assert.Null(other.Find(chosen));
+        Assert.Equal(2, other.Installed.Count); // the one in the draft is known by every signature there is
+
+        SignatureCandidates disabled = Of(Jan, new FakeSignatureSettings().Microsoft365().Policy(SignaturePolicySource.GroupPolicy, disable: true));
+        Assert.Contains("switched signatures off", disabled.WhyNone, StringComparison.Ordinal);
+        Assert.Null(disabled.Find(chosen));
+        Assert.Contains("for the account that sends this mail", Of("third@example.com", new FakeSignatureSettings().Microsoft365()).WhyNone, StringComparison.Ordinal);
+        Assert.Contains("No signatures are installed", new SignatureCandidates(Array.Empty<SignatureInfo>(), false).WhyNone, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Validate_BeforeComWork_ThrowsTheRefusal_AndHandsBackTheSignature()
     {

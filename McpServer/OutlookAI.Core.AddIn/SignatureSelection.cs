@@ -294,7 +294,7 @@ namespace OutlookAI.Core.AddIn
             return named;
         }
 
-        /// <summary>The signatures an account can use, and whether policy disables signatures: what the add-in's own choice chooses from.</summary>
+        /// <summary>The signatures an account can use, and whether policy disables signatures: what the add-in puts one in from, pressed for or not.</summary>
         public static SignatureCandidates Candidates(SignatureEnvironment environment, SignatureSendingAccount? sendingAccount)
         {
             if (environment == null)
@@ -305,7 +305,7 @@ namespace OutlookAI.Core.AddIn
             List<SignatureInfo> usable = environment.Policy.SignaturesDisabled
                 ? new List<SignatureInfo>()
                 : Usable(environment, sendingAccount);
-            return new SignatureCandidates(usable, environment.Policy.SignaturesDisabled);
+            return new SignatureCandidates(usable, environment.Policy.SignaturesDisabled, environment.Signatures);
         }
 
         // ------------------------------------------------------------------ the parts
@@ -502,15 +502,30 @@ namespace OutlookAI.Core.AddIn
 
     public sealed class SignatureCandidates
     {
-        public SignatureCandidates(IReadOnlyList<SignatureInfo> usable, bool signaturesDisabled)
+        public SignatureCandidates(IReadOnlyList<SignatureInfo> usable, bool signaturesDisabled, IReadOnlyList<SignatureInfo>? installed = null)
         {
             Usable = usable;
             SignaturesDisabled = signaturesDisabled;
+            Installed = installed ?? usable;
         }
 
         public IReadOnlyList<SignatureInfo> Usable { get; }
 
+        /// <summary>Every signature there is, by which the one in the draft is known: it may be another account's.</summary>
+        public IReadOnlyList<SignatureInfo> Installed { get; }
+
         public bool SignaturesDisabled { get; }
+
+        /// <summary>The signature as it is now, or null when the account cannot use it, or not any more.</summary>
+        public SignatureInfo? Find(SignatureInfo chosen) =>
+            Usable.FirstOrDefault(signature => string.Equals(signature.Name, chosen.Name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Why there is none to put in, for the person; null when there is one.</summary>
+        public string? WhyNone =>
+            SignaturesDisabled ? "Your organization has switched signatures off in Outlook."
+            : Usable.Count > 0 ? null
+            : Installed.Count > 0 ? "None of the signatures in Outlook is for the account that sends this mail."
+            : "No signatures are installed in Outlook.";
     }
 
     /// <summary>A signature refused for a reason outside the request itself, such as a policy or roaming.</summary>

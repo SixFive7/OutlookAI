@@ -96,8 +96,6 @@ public sealed class TaskPaneSignatureChoiceTests
         Assert.Equal(new[] { "ProcessAction" }, MembersCalling(source, "ChooseSignatureAutomaticallyAsync("));
         Assert.Matches(@"if \(bodyWritten && !selectionOnly\)\s*await ChooseSignatureAutomaticallyAsync\(first\.Draft\.Signature, said\);", MethodText(source, "ProcessAction"));
 
-        // And ReadSignatureCandidates, which reads the sending account and its signatures, serves the choice alone.
-        Assert.Equal(new[] { "ChooseSignatureAutomaticallyAsync" }, MembersCalling(source, "ReadSignatureCandidates(").Distinct());
     }
 
     [Fact]
@@ -109,15 +107,35 @@ public sealed class TaskPaneSignatureChoiceTests
         string choice = MethodText(source, "ChooseSignatureAutomaticallyAsync");
 
         string puts = MethodText(source, "PutAutomaticSignature");
-        Assert.Matches(@"if \(!SignatureAutoChoice\.GoesIn\(chosen, region, before, _signatureNamePut, candidates\)\)\s*return;", puts);
-        Assert.Matches(@"ReadDocumentAndSignature,\s*now => PutAutomaticSignature\(now\.Document, now\.Region, chosen, before, candidates, said\), stop\)", choice);
+        Assert.Matches(@"if \(usable == null \|\| !SignatureAutoChoice\.GoesIn\(usable, region, before, _signatureNamePut, current\.Installed\)\)\s*return;", puts);
+        Assert.Matches(@"ReadDocumentAndSignature,\s*now => PutAutomaticSignature\(now\.Document, now\.Region, chosen, before, said\), stop\)", choice);
         Assert.Equal(2, IndexesOf(source, "PutAutomaticSignature(").Count);
 
         // The same question is asked before the AI is, so that a signature that has to stay costs no request.
-        Assert.Contains("!SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Usable))", choice, StringComparison.Ordinal);
+        Assert.Contains("!SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Installed))", choice, StringComparison.Ordinal);
         Assert.Single(IndexesOf(choice, "_signatureNamePut"));
         Assert.Single(IndexesOf(puts, "_signatureNamePut"));
         Assert.Contains("ComposeDocument.ReadSignatureText(doc)", MethodText(source, "ReadDocumentAndSignature"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// One rule for the button and the automatic choice: a signature goes in from what the sending account can use, and the person
+    /// can have chosen another account while the AI chose. So both look anew right before they put it in, and there is no other list
+    /// of signatures in the pane.
+    /// </summary>
+    [Theory]
+    [InlineData("ProcessSelectSignature")]
+    [InlineData("PutAutomaticSignature")]
+    public void WhatGoesIn_IsWhatTheSendingAccountCanUseAtThatMoment(string method)
+    {
+        string source = PaneSource();
+        string text = MethodText(source, method);
+
+        Assert.Matches(
+            @"SignatureCandidates current = (?:ClaudeService\.AutoChooseSignature \? )?ReadSignatureCandidates\(\)(?: : null)?;\s*SignatureInfo usable = current\?\.Find\(chosen\);"
+            + @"\s*if \(usable == null[\s\S]*ApplySignatureToDocument\(doc, usable\.PreferredFilePath\)", text);
+        Assert.DoesNotContain("chosen.PreferredFilePath", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("SignatureCatalog.ListSignatures(", source, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -128,9 +146,9 @@ public sealed class TaskPaneSignatureChoiceTests
         string source = PaneSource();
         string pressed = MethodText(source, "ProcessSelectSignature");
 
-        Assert.Matches(@"region = ComposeDocument\.ReadSignatureText\(doc\);(?:(?!return true;)[\s\S])*if \(!MayReplaceSignature\(region, signatures\)\)\s*return false;", pressed);
+        Assert.Matches(@"region = ComposeDocument\.ReadSignatureText\(doc\);(?:(?!return true;)[\s\S])*if \(!MayReplaceSignature\(region, available\.Installed\)\)\s*return false;", pressed);
         Assert.Matches(
-            @"if \(SignatureAutoChoice\.ChangedByPerson\(now, region\) && !MayReplaceSignature\(now, signatures\)\)\s*return;\s*if \(!ApplySignatureToDocument\(",
+            @"if \(SignatureAutoChoice\.ChangedByPerson\(now, region\) && !MayReplaceSignature\(now, current\.Installed\)\)\s*return;\s*if \(!ApplySignatureToDocument\(",
             pressed);
         Assert.Single(IndexesOf(pressed, "ApplySignatureToDocument("));
         Assert.Matches(

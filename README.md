@@ -139,7 +139,7 @@ After Claude has written or rewritten your draft, it also picks the signature th
 
 To turn this off, clear **Allow the AI to automatically choose the correct signature** on the **Claude Code** tab of [OutlookAI Settings](#outlookai-settings).
 
-**Select the best signature** does the same when you ask for it, and leaves your text alone. When the signature in the mail holds something of your own, the first press says so and a second press replaces all of it. With one signature installed it is put in without asking Claude; with none the button is off.
+**Select the best signature** does the same when you ask for it, and leaves your text alone. When the signature in the mail holds something of your own, the first press says so and a second press replaces all of it. When the account can use only one signature, that goes in without asking Claude. Without any signature in Outlook the button is off.
 
 ### Pictures and Attachments
 

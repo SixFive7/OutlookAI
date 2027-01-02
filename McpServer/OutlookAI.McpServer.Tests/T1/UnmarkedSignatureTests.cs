@@ -134,6 +134,34 @@ public sealed class UnmarkedSignatureTests
         Assert.Equal((12, draft.Length - 1), UnmarkedSignature.Find(draft, draft.Length, known));
     }
 
+    /// <summary>
+    /// Outlook puts the file in a mail that is for its format, and a person or Word can give the files different words. So a
+    /// signature is known by each of them, also when one cannot be read.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASignatureWhoseFilesSayDifferentThings_IsKnownByEach(bool oneIsHeld)
+    {
+        using var folder = new TempSignatureFolder();
+        string html = folder.Write("Team.htm", "<p>Online team</p>", Encoding.ASCII);
+        folder.Write("Team.txt", "Plain team\r\n", Encoding.ASCII);
+        folder.Write("Team.rtf", @"{\rtf1\ansi Rich team\par}", Encoding.ASCII);
+        IReadOnlyList<SignatureInfo> installed = SignatureCatalog.ListSignatures(folder.Directory);
+
+        using (oneIsHeld ? File.Open(html, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+        {
+            Assert.Equal(
+                oneIsHeld ? new[] { "PLAINTEAM", "RICHTEAM" } : new[] { "ONLINETEAM", "PLAINTEAM", "RICHTEAM" },
+                UnmarkedSignature.CharactersOf(installed).Order(StringComparer.Ordinal));
+
+            FakeWordDocument draft = FakeWordDocument.Draft("On Monday.||Plain team|");
+            Assert.True(UnmarkedSignature.Mark(draft, () => UnmarkedSignature.CharactersOf(installed)));
+            Write(draft, "The second.");
+            Assert.Equal("The second.\r\rPlain team\r\r", draft.Content.Text);
+        }
+    }
+
     private static void Write(FakeWordDocument draft, string text) =>
         Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, text, DraftTextLayout.LineBreaks));
 }

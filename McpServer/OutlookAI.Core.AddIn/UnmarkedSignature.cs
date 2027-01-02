@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
@@ -15,33 +16,39 @@ namespace OutlookAI.Core.AddIn
     internal static class UnmarkedSignature
     {
         /// <summary>
-        /// Every signature's characters, read from the folder. One that cannot be read is left out, and so is one with no
+        /// Every signature's characters, read from the folder. A file that cannot be read is left out, and so is one with no
         /// words at all, a picture alone: there is nothing to know it by.
         /// </summary>
         internal static IReadOnlyCollection<string> ReadInstalled() => CharactersOf(SignatureEnvironment.ReadCurrent().Signatures);
 
-        /// <summary>The characters of each of <paramref name="signatures"/>: of its HTML, else of its .txt, else of its .rtf.</summary>
+        /// <summary>
+        /// The characters of each of <paramref name="signatures"/>, in each of its files: a mail has those of the file for its
+        /// own format, and the three need not say the same.
+        /// </summary>
         internal static IReadOnlyCollection<string> CharactersOf(IEnumerable<SignatureInfo> signatures)
         {
-            HashSet<string> known = new HashSet<string>(StringComparer.Ordinal);
-            foreach (SignatureInfo signature in signatures)
-            {
-                try
+            HashSet<string> known = new HashSet<string>(
+                signatures.SelectMany(signature => new[]
                 {
-                    string characters = signature.HtmlPath != null
-                        ? DraftCharacters.OfHtml(SignatureText.ReadHtml(signature.HtmlPath).Text)
-                        : DraftCharacters.WithoutLinkAddresses(SignatureCatalog.TryReadPlainText(signature.TextPath ?? signature.RtfPath));
-                    if (characters.Length > 0)
-                    {
-                        _ = known.Add(characters);
-                    }
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                }
-            }
-
+                    CharactersOfHtml(signature.HtmlPath),
+                    DraftCharacters.WithoutLinkAddresses(SignatureCatalog.TryReadPlainText(signature.TextPath)),
+                    DraftCharacters.WithoutLinkAddresses(SignatureCatalog.TryReadPlainText(signature.RtfPath)),
+                }),
+                StringComparer.Ordinal);
+            _ = known.Remove(string.Empty);
             return known;
+        }
+
+        private static string CharactersOfHtml(string? path)
+        {
+            try
+            {
+                return path == null ? string.Empty : DraftCharacters.OfHtml(SignatureText.ReadHtml(path).Text);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return string.Empty;
+            }
         }
 
         /// <summary>
