@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 using OutlookAI.Services;
 using OutlookAI.Core.AddIn;
@@ -59,7 +60,7 @@ namespace OutlookAI.TaskPane
         // ===== The drafts, and what they are compared with =====
 
         private readonly List<ButtonDraft> _buttons = new List<ButtonDraft>();
-        private readonly List<ButtonDraft> _baseline = new List<ButtonDraft>();
+        private readonly List<PromptButton> _baseline = new List<PromptButton>();
         private readonly string[] _sectionDraft = new string[SectionCount];
         private readonly string[] _sectionBaseline = new string[SectionCount];
 
@@ -448,8 +449,8 @@ namespace OutlookAI.TaskPane
                 _baseline.Clear();
                 foreach (PromptButton button in PromptStore.GetButtons())
                 {
-                    _buttons.Add(new ButtonDraft(button.Name, button.Prompt));
-                    _baseline.Add(new ButtonDraft(button.Name, button.Prompt));
+                    _buttons.Add(new ButtonDraft(button));
+                    _baseline.Add(button);
                 }
 
                 for (int i = 0; i < SectionCount; i++)
@@ -478,27 +479,73 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Saves the drafts, and returns whether all of it was saved. The buttons are checked first, and when one is refused
-        /// nothing is saved at all. When the window closes with Outlook or Windows (<paramref name="closing"/>) there is no
-        /// second chance, so then what can be saved is, and a message says what was not.
+        /// Saves the drafts. The buttons are checked first, and when one is refused nothing is saved at all and a message says
+        /// why.
         /// </summary>
-        private bool Commit(bool closing = false)
+        private void Commit()
         {
-            var proposed = new List<PromptButton>(_buttons.Count);
-            foreach (ButtonDraft draft in _buttons)
-                proposed.Add(new PromptButton(draft.Name, draft.Prompt));
-
-            PromptValidationResult validation = PromptStore.ValidateButtons(proposed);
-            if (!validation.Succeeded && !closing)
+            List<PromptButton> typed = ButtonsAsTyped();
+            PromptValidationResult validation = PromptStore.ValidateButtons(typed);
+            if (!validation.Succeeded)
             {
                 // Only a button can be refused, so show them.
                 ShowPage(_tabButtons);
                 SetStatus("Nothing was saved.", StatusKind.Failed);
                 MessageBox.Show(this, validation.Message, "OutlookAI",
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
+                return;
             }
 
+            List<string> problems = Store(typed);
+            if (problems.Count > 0)
+            {
+                const string notSaved = "Some changes were not saved.";
+                SetStatus(notSaved, StatusKind.Failed);
+                MessageBox.Show(this, notSaved + Environment.NewLine + string.Join(Environment.NewLine, problems.ToArray()),
+                                "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            AdoptDraftAsBaseline();
+            SetStatus("Saved.", StatusKind.Saved);
+            RefreshCommitState();
+        }
+
+        /// <summary>
+        /// Saves what can be saved when the window closes with Outlook or Windows. Without a message: nobody may be there to
+        /// answer it, and Outlook would wait for the answer before it closes, and an update or a shutdown with it.
+        /// </summary>
+        private void CommitWhileClosing()
+        {
+            foreach (string problem in Store(ButtonsThatCanBeKept()))
+                Debug.WriteLine("Settings closing: " + problem);
+        }
+
+        /// <summary>
+        /// The buttons as they were typed, where a button can be that. A name that cannot be one is the name from before again, or
+        /// for an added button the one Add gives, and an empty text is the text from before again.
+        /// </summary>
+        private List<PromptButton> ButtonsThatCanBeKept()
+        {
+            var kept = new List<PromptButton>(_buttons.Count);
+            foreach (ButtonDraft draft in _buttons)
+            {
+                PromptButton before = draft.Before;
+                string prompt = draft.Prompt.Trim().Length > 0 || before == null ? draft.Prompt : before.Prompt;
+                foreach (string name in new[] { draft.Name.Trim(), before == null ? "" : before.Name, UniqueNewName(kept.Concat(ButtonsAsTyped())) })
+                {
+                    kept.Add(new PromptButton(name, prompt));
+                    if (PromptStore.ValidateButtons(kept).Succeeded)
+                        break;
+                    kept.RemoveAt(kept.Count - 1);
+                }
+            }
+            return kept;
+        }
+
+        /// <summary>Stores the texts and these buttons, and returns what could not be stored.</summary>
+        private List<string> Store(List<PromptButton> buttons)
+        {
             var problems = new List<string>();
 
             for (int i = 0; i < SectionCount; i++)
@@ -510,9 +557,9 @@ namespace OutlookAI.TaskPane
                     problems.Add("\"" + SectionTitle(Sections[i]) + "\" could not be saved.");
             }
 
-            if (ButtonsChanged())
+            if (!SameButtons(buttons, _baseline))
             {
-                if (MatchesShippedButtons())
+                if (SameButtons(buttons, PromptDefaults.CreateButtons()))
                 {
                     // Not written out: a stored list of buttons is used as it is, so a button that an update adds would never
                     // appear.
@@ -521,25 +568,13 @@ namespace OutlookAI.TaskPane
                 }
                 else
                 {
-                    PromptValidationResult saved = PromptStore.SaveButtons(proposed);
+                    PromptValidationResult saved = PromptStore.SaveButtons(buttons);
                     if (!saved.Succeeded)
                         problems.Add(saved.Message);
                 }
             }
 
-            if (problems.Count > 0)
-            {
-                const string notSaved = "Some changes were not saved.";
-                SetStatus(notSaved, StatusKind.Failed);
-                MessageBox.Show(this, notSaved + Environment.NewLine + string.Join(Environment.NewLine, problems.ToArray()),
-                                "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-
-            AdoptDraftAsBaseline();
-            SetStatus("Saved.", StatusKind.Saved);
-            RefreshCommitState();
-            return true;
+            return problems;
         }
 
         /// <summary>
@@ -550,23 +585,33 @@ namespace OutlookAI.TaskPane
         {
             _baseline.Clear();
             foreach (ButtonDraft draft in _buttons)
-                _baseline.Add(new ButtonDraft(draft.Name, draft.Prompt));
+            {
+                draft.Before = draft.AsTyped;
+                _baseline.Add(draft.Before);
+            }
             for (int i = 0; i < SectionCount; i++)
                 _sectionBaseline[i] = _sectionDraft[i];
         }
 
-        private bool ButtonsChanged()
+        private List<PromptButton> ButtonsAsTyped()
         {
-            if (_baseline.Count != _buttons.Count)
-                return true;
-            for (int i = 0; i < _buttons.Count; i++)
+            return _buttons.ConvertAll(draft => draft.AsTyped);
+        }
+
+        /// <summary>
+        /// Whether these are the same buttons in the same order. By case too: a person who wrote a name in lower case keeps it so.
+        /// </summary>
+        private static bool SameButtons(IList<PromptButton> left, IList<PromptButton> right)
+        {
+            if (left.Count != right.Count)
+                return false;
+            for (int i = 0; i < left.Count; i++)
             {
-                if (!string.Equals(_baseline[i].Name, _buttons[i].Name, StringComparison.Ordinal))
-                    return true;
-                if (!PromptDefaults.SameText(_baseline[i].Prompt, _buttons[i].Prompt))
-                    return true;
+                if (!string.Equals(left[i].Name, right[i].Name, StringComparison.Ordinal)
+                    || !PromptDefaults.SameText(left[i].Prompt, right[i].Prompt))
+                    return false;
             }
-            return false;
+            return true;
         }
 
         private bool SectionsChanged()
@@ -584,30 +629,7 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private bool HasChanges()
         {
-            return ButtonsChanged() || SectionsChanged();
-        }
-
-        /// <summary>
-        /// Whether the drafts are exactly the buttons OutlookAI ships, in their order. By case too: a person who wrote a name in
-        /// lower case keeps it so.
-        /// </summary>
-        private bool MatchesShippedButtons()
-        {
-            IList<string> names = PromptDefaults.ButtonNames;
-            if (_buttons.Count != names.Count)
-                return false;
-
-            for (int i = 0; i < names.Count; i++)
-            {
-                if (!string.Equals(_buttons[i].Name, names[i], StringComparison.Ordinal))
-                    return false;
-                string shipped;
-                if (!PromptDefaults.TryGetButtonPrompt(names[i], out shipped))
-                    return false;
-                if (!PromptDefaults.SameText(_buttons[i].Prompt, shipped))
-                    return false;
-            }
-            return true;
+            return !SameButtons(ButtonsAsTyped(), _baseline) || SectionsChanged();
         }
 
         // ===== Buttons tab behaviour =====
@@ -646,8 +668,7 @@ namespace OutlookAI.TaskPane
         /// <summary>A button without a name gets words in the list, because an empty row cannot be found to fix it.</summary>
         private static string DisplayName(ButtonDraft draft)
         {
-            string name = draft.Name == null ? "" : draft.Name.Trim();
-            return name.Length == 0 ? "(no name yet)" : draft.Name;
+            return draft.Name.Trim().Length == 0 ? "(no name yet)" : draft.Name;
         }
 
         private ButtonDraft Selected()
@@ -801,8 +822,7 @@ namespace OutlookAI.TaskPane
 
         private void OnAddButton(object sender, EventArgs e)
         {
-            var draft = new ButtonDraft(UniqueNewName(), NewButtonPrompt);
-            _buttons.Add(draft);
+            _buttons.Add(new ButtonDraft(null) { Name = UniqueNewName(ButtonsAsTyped()), Prompt = NewButtonPrompt });
             RebuildButtonList(_buttons.Count - 1);
             RefreshDetailEditors();
             RefreshDetailState();
@@ -821,24 +841,14 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        private string UniqueNewName()
+        /// <summary>A name for an added button that none of <paramref name="buttons"/> has.</summary>
+        private static string UniqueNewName(IEnumerable<PromptButton> buttons)
         {
-            for (int suffix = 1; suffix < 1000; suffix++)
-            {
-                string candidate = suffix == 1 ? NewButtonName : NewButtonName + " " + suffix;
-                bool taken = false;
-                foreach (ButtonDraft draft in _buttons)
-                {
-                    if (string.Equals(draft.Name, candidate, StringComparison.OrdinalIgnoreCase))
-                    {
-                        taken = true;
-                        break;
-                    }
-                }
-                if (!taken)
-                    return candidate;
-            }
-            return NewButtonName;
+            var taken = new HashSet<string>(buttons.Select(button => button.Name), StringComparer.OrdinalIgnoreCase);
+            string name = NewButtonName;
+            for (int suffix = 2; taken.Contains(name); suffix++)
+                name = NewButtonName + " " + suffix;
+            return name;
         }
 
         private void OnRemoveButton(object sender, EventArgs e)
@@ -876,7 +886,7 @@ namespace OutlookAI.TaskPane
         {
             _buttons.Clear();
             foreach (PromptButton button in PromptDefaults.CreateButtons())
-                _buttons.Add(new ButtonDraft(button.Name, button.Prompt));
+                _buttons.Add(new ButtonDraft(button));
 
             RebuildButtonList(0);
             RefreshDetailEditors();
@@ -1094,15 +1104,21 @@ namespace OutlookAI.TaskPane
         /// <summary>A button that is being edited, whose name or prompt can be empty or half typed.</summary>
         private sealed class ButtonDraft
         {
-            internal ButtonDraft(string name, string prompt)
+            internal ButtonDraft(PromptButton before)
             {
-                Name = name == null ? "" : name;
-                Prompt = prompt == null ? "" : prompt;
+                Before = before;
+                Name = before == null ? "" : before.Name;
+                Prompt = before == null ? "" : before.Prompt;
             }
+
+            /// <summary>The button before anybody typed in it, as stored or as OutlookAI ships it; null for one that Add made.</summary>
+            internal PromptButton Before { get; set; }
 
             internal string Name { get; set; }
 
             internal string Prompt { get; set; }
+
+            internal PromptButton AsTyped => new PromptButton(Name, Prompt);
         }
     }
 }

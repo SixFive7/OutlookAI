@@ -341,7 +341,7 @@ namespace OutlookAI.TaskPane
             if (_closingWithoutAsking || e.CloseReason == CloseReason.WindowsShutDown)
             {
                 if (HasChanges())
-                    Commit(closing: true);
+                    CommitWhileClosing();
             }
             else if (!ConfirmDiscard())
             {
