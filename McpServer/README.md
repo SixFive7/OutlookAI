@@ -1360,11 +1360,19 @@ program be replaced. Setup therefore does three things:
    path, never by their name alone: a server from a source tree goes on.
 2. `NewAppFolder` renames `{app}` to `{app}.previous`, and the new version goes into a new folder. The server's own
    program is the last file of it (`[Files]`): an app that starts a server before that finds none.
-3. `DropPreviousVersion` removes the old folder once the new one is complete. When setup ends before that, the old
-   folder comes back.
+3. `DropPreviousVersion` removes the old folder once the new one is complete. A file there that the new version does not
+   have moves into the new folder first, at whatever depth: it can be the person's own. Only the programs and the
+   `Application Files` of the old version do not go along. When setup ends before that, the old folder comes back.
 
-Before that setup looks whether the drive has 64 MB free (`MegabytesNeeded`). Inno Setup by itself finds a full disk
-only half-way, and then asks what to do and waits, in a silent update too.
+Three things come before that, and each can end setup with everything as it was, the servers included:
+
+- **An update by itself does not replace a later version** (`ALaterVersionIsThere`). An updater can have waited for
+  Outlook with its installer while a person installed a later one. By hand an older one installs, and from a script with
+  `/SUPPRESSMSGBOXES`.
+- **Settings that an uninstall set aside come back first** (`PutSettingsBack`), when that uninstall was ended by force.
+  When they cannot, setup says so and ends: what it would write now would hide them.
+- **The drive needs 64 MB free** (`MegabytesNeeded`). Inno Setup by itself finds a full disk only half-way, and then
+  asks what to do and waits, in a silent update too.
 
 Windows refuses that rename while a program runs from the folder, and setup cannot end a server of an app that runs as
 administrator. A silent update then changes nothing and leaves its installer at `{app}.update.exe`, from which the
@@ -1377,7 +1385,9 @@ during an update, so the updater waits until Outlook has closed (`UpdateInstalle
 Outlook and the process that waits for it together. The next Outlook finds the installer that never ran, and has it run
 at once, unless an AI app runs the mail server then (`UpdateCheck.HandOver`).
 
-An uninstall ends the servers too, and deletes their program before the other files (`TakeMailServerAway`).
+An uninstall ends the servers too, and deletes their program before the other files (`TakeMailServerAway`). While it has
+the settings set aside, an Outlook that is open saves none and says so (`WindowsRegistry.RefuseWhileSetAside`): what it
+wrote then would be deleted with the key.
 
 **What a session loses** is what its server had in memory. Hit ids are gone, and the error says to search again. Each
 server counts its ids from a number of its own, drawn when it starts, so an id of before the update names no mail of the
@@ -1457,9 +1467,10 @@ OutlookAI's, the one on `RegisterAiTool` how it is run.
 - **OutlookAI never ends RegisterAI**, which gives itself 30 s for a run. Setup and the uninstaller wait up to 35 s
   for one that still runs (`WaitForRegisterAi`).
 - **An uninstall** deletes `InstallDir` first, so that a pass of the add-in that was waiting registers nothing. The
-  switches stay for a reinstall. An app RegisterAI cannot read at that moment keeps its entry for good; the
-  uninstaller names it, unless it runs silently. So does the `.mcp.json` of a project (below): nobody keeps a list of
-  those, and the uninstaller does not say so.
+  switches stay for a reinstall. An app RegisterAI cannot read at that moment keeps its entry for good, and one that
+  refuses can keep the leave to run the tools without asking; the uninstaller names both, unless it runs silently. When
+  the helper itself is gone it says that every app keeps its entry. The `.mcp.json` of a project (below) keeps its entry
+  too: nobody keeps a list of those, and the uninstaller does not say so.
 - **What earlier builds left goes at a pass:** the time limits of 60 and 700 seconds on Codex's entry
   (`RegisterAiOptions.LimitsToTakeOff`; OutlookAI itself sets no limit), and the copy v3.1.0.325 kept of Claude Code's
   configuration (`OldClaudeConfigCopy`).
@@ -2089,7 +2100,7 @@ elsewhere and is not supported: `problems` says so by the version of Outlook's o
 one there than `resolvesTo` in the rows of `clients` below. Health only reports: keeping the apps right is the work of
 the reconcile ("Registration follows OutlookAI Settings" above).
 
-**`registration.registerAi` never runs RegisterAI** (`HealthReporting.ReadRegisterAi`): agents call `outlook_health`
+**`registration.registerAi` never waits for RegisterAI** (`HealthReporting.ReadRegisterAi`): agents call `outlook_health`
 often, and a reading starts each app's own program and can take 30 s. The block shows the last reading, which all
 processes of the user share in the registry, while that is at most 10 minutes old (`McpClientStatusCache.MaxAge`).
 Otherwise the call starts a new reading in the background and says so, and a later call shows it. A pass ends with a

@@ -42,7 +42,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Whether it starts the command with arguments or variables. OutlookAI gives none, so on an entry of ours a person added
-        /// them, and RegisterAI keeps them.
+        /// them. They stay while the entry is right, and can go when it is written anew.
         /// </summary>
         public bool HasMore { get; }
 
@@ -316,7 +316,7 @@ namespace OutlookAI.Core.AddIn
                 string? harness = JsonTree.Text(item, "harness");
                 if (string.IsNullOrEmpty(harness))
                 {
-                    // Without the app's id, as before RegisterAI 1.0.0: passing over it would say that nothing is registered.
+                    // Passing over it would say that nothing is registered.
                     problem = new RegisterAiProblem("its answer does not say which app it is about; it is version " + (version ?? "<none>") + ", and this OutlookAI needs 1.0.0 or later");
                     return false;
                 }

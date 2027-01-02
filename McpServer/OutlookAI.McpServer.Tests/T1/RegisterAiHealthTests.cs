@@ -96,7 +96,7 @@ public sealed class RegisterAiHealthTests
         Assert.True(view.Refreshing);
         Assert.Equal("2026-12-15T09:30:00.0000000Z", view.ReadUtc);
         Assert.Contains("older than 10 minutes", view.Problem, StringComparison.Ordinal);
-        Assert.Contains("the next outlook_health shows it", view.Problem, StringComparison.Ordinal);
+        Assert.Contains("a later outlook_health shows it", view.Problem, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -50,7 +50,10 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether the executable is there to be run.</summary>
         bool Exists { get; }
 
-        /// <summary>Runs it once, and waits at most <paramref name="wait"/>. Never throws for a tool that is missing, fails or hangs.</summary>
+        /// <summary>
+        /// Runs it once, and waits at most <paramref name="wait"/> for it to end and then a few seconds for its output. Never throws
+        /// for a tool that is missing, fails or hangs.
+        /// </summary>
         RegisterAiRun Run(IReadOnlyList<string> arguments, TimeSpan wait);
     }
 
@@ -77,7 +80,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The executable's file name.</summary>
         public const string FileName = "RegisterAI.exe";
 
-        /// <summary>The longest wait for the pipes once RegisterAI has exited.</summary>
+        /// <summary>The longest wait for its answer once RegisterAI has exited. Its error text gets a quarter of a second more.</summary>
         public static readonly TimeSpan OutputDrain = TimeSpan.FromSeconds(5);
 
         private static readonly Encoding Utf8 = new UTF8Encoding(false);

@@ -131,11 +131,11 @@ public sealed class InstallerServerRuntimeTests
     }
 
     /// <summary>
-    /// Every update adds its uninstall list to the one that is there. Without an id the line stands there once for each, and an uninstall
-    /// after forty updates starts the same program forty times.
+    /// Every update adds its uninstall list to the one that is there. Lines with the same id run once; without one, an uninstall after
+    /// forty updates starts the same program forty times.
     /// </summary>
     [Fact]
-    public void WhatTheUninstallerRunsItRunsOnce()
+    public void WhatTheUninstallerRunsHasAnId_SoThatItRunsOnce()
     {
         foreach (string line in InstallerScript.Section(InstallerScript.Text(), "UninstallRun"))
             Assert.Matches(@"; RunOnceId: ""\w+""", line);

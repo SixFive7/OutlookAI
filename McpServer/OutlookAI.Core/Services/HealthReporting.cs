@@ -331,7 +331,7 @@ namespace OutlookAI.Core.Services
         /// It never waits for RegisterAI, which starts programs of the apps: outlook_health has to answer within
         /// seconds. What the apps hold comes from <see cref="McpClientStatusCache"/>, which every process of the user
         /// shares. When that is older than <see cref="McpClientStatusCache.MaxAge"/> or there is none, a reading starts
-        /// in the background, the block says so, and the next call has it. The install folder is the one setup
+        /// in the background, the block says so, and a later call has it. The install folder is the one setup
         /// recorded, or else the one this server runs from.
         /// </para>
         /// </summary>
@@ -414,7 +414,7 @@ namespace OutlookAI.Core.Services
                         ? "the last reading of what each app holds is older than " + McpClientStatusCache.MaxAge.TotalMinutes.ToString("F0", CultureInfo.InvariantCulture) + " minutes"
                         : "what each app holds has not been read yet")
                     + (snapshot.Refreshing
-                        ? "; a reading is being taken in the background, and the next outlook_health shows it"
+                        ? "; a reading is being taken in the background, and a later outlook_health shows it"
                         : "; no reading could be started");
                 return view;
             }

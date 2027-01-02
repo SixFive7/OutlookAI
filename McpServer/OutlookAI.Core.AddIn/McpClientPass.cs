@@ -33,8 +33,8 @@ namespace OutlookAI.Core.AddIn
         SettingsUpdated,
 
         /// <summary>
-        /// The entry is there, and its approval or a time limit is not as OutlookAI asked (RegisterAI's exit code 6). The detail has
-        /// the reason.
+        /// The entry is as asked, there or gone, and its approval or a time limit is not (RegisterAI's exit code 6). The detail has the
+        /// reason.
         /// </summary>
         SettingsNotSet,
 

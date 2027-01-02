@@ -12,8 +12,8 @@ namespace OutlookAI.RuntimeSetup
     /// <summary>
     /// Starts the mail server once, beside the registration, so that an AI app's first start of it is a quick one. Windows' virus
     /// scanner reads a program file it has not seen while the program that loads it waits, and the server loads its files one after
-    /// the other: the first start after an update takes 6 to 12 s, 16 to 33 s on a PC whose processors are all busy, and the next about
-    /// 1 s. Claude Code gives a server 30 s, and a chat whose server came too late has no mail tools.
+    /// the other: the first start after an update takes several times as long as the next, on a busy PC above all. Claude Code gives a
+    /// server 30 s, and a chat whose server came too late has no mail tools.
     /// <para>
     /// With <see cref="AddInServerContract.WarmUpSwitch"/> the server loads its files and ends by itself: it answers nobody and does
     /// none of the work of an ordinary start, because setup can run for another Windows account than the one that chats. A setup or an

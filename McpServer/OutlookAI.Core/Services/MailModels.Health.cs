@@ -362,7 +362,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// What RegisterAI says that each app has, the apps that were switched off, and the last check of each. The
-        /// reading is at most ten minutes old; outlook_health never runs RegisterAI.
+        /// reading is at most ten minutes old; outlook_health never waits for RegisterAI.
         /// </summary>
         public RegisterAiHealthView? RegisterAi { get; set; }
     }
@@ -382,7 +382,7 @@ namespace OutlookAI.Core.Services
         /// <summary>When it was read; null when it never was.</summary>
         public string? ReadUtc { get; set; }
 
-        /// <summary>True while it is read again in the background; the next call shows that.</summary>
+        /// <summary>True while it is read again in the background; a later call shows that.</summary>
         public bool? Refreshing { get; set; }
 
         /// <summary>

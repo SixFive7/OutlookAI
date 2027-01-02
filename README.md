@@ -217,7 +217,7 @@ OutlookAI registers its mail server for your Windows user in every AI app that i
 On the **AI apps** tab of [OutlookAI Settings](#outlookai-settings):
 
 - **Keep OutlookAI registered in ...** is a switch for each app, on by default. Cleared, it takes OutlookAI out of that app and keeps it out. The line below it says what that app holds, what went wrong and what is left for you to do.
-- **Check again** checks the apps now.
+- **Check again** brings the apps to these settings again and shows what each holds.
 
 OutlookAI uses the program RegisterAI for this, which comes with it. RegisterAI changes an app's configuration with that app's own command, `claude mcp add` or `codex mcp add`. It writes a line itself only where the app has no command for it: Claude Code's rule for running the tools without asking, in its `settings.json`, and the entry in DeepSeek Harness, in its `cordis.patch.yml`. An entry called `outlookai` that OutlookAI did not write, for a server of your own say, is never changed. To use the installed server instead, take that entry out of the app yourself.
 
@@ -300,10 +300,11 @@ The prompts are for the pane. The text that is always sent goes to AI apps too: 
 
 OutlookAI updates itself. It looks for a new version every hour while Outlook is open, downloads it, checks its signature, and installs it after you have closed Outlook. It asks nothing, shows a small progress window and keeps all your settings. The pane and the mail server are always updated together.
 
-- **When you shut Windows down with Outlook open,** the update is installed a minute after the next Outlook start instead, without a window, unless an AI app uses the mail server then. Outlook takes it up when you restart it.
+- **When you shut Windows down with Outlook open,** the update is installed about a minute after the next Outlook start instead, without a window, and Outlook takes it up when you restart it. Without internet at that moment it waits for the first check that gets through, and when an AI app uses the mail server then, until you have closed Outlook.
 - **Where you see it:** the line at the bottom of the pane and the **Updates** tab say "checked 4m ago", "downloading ...", "close Outlook to install ..." or "restart Outlook to use ...". **Check for updates** looks at once.
 - **Chats that are open during an update** lose the mail server for a moment. Claude Code in VS Code goes on by itself. In a terminal, type `/mcp reconnect outlookai` in Claude Code. In Codex, start a new chat. When an assistant says that OutlookAI is not connected, a new chat always helps. No mail is lost; when a draft, a move or a send was under way, ask the assistant to look in the log for what became of it.
 - **The first update from version 3.1 also downloads .NET 11**, about 40 MB. Until it is there, AI apps cannot read your mail; without internet that lasts until an Outlook start with internet. It also registers the mail server in your other AI apps and lets them all use it without asking, as [What AI Apps May Do](#what-ai-apps-may-do) says. Version 3.1 installed .NET 10 for the whole PC; OutlookAI does not use that.
+- **To install an older version,** uninstall OutlookAI first. Installed over a newer one, its uninstaller can take your settings along and leave OutlookAI in your AI apps. An older version updates itself again at its next check.
 
 ---
 
@@ -315,7 +316,7 @@ To stop using a part of OutlookAI without removing it:
 - **The mail server:** switch it off for each AI app on the **AI apps** tab.
 - **Outlook's settings:** clear the boxes on the **Outlook** tab.
 
-To remove OutlookAI, use **Installed apps** in Windows Settings. Outlook can stay open; it keeps OutlookAI until you close it. This also takes OutlookAI out of your AI apps, and the uninstaller names an app where that failed.
+To remove OutlookAI, use **Installed apps** in Windows Settings. Outlook can stay open; it keeps OutlookAI until you close it. This also takes OutlookAI out of your AI apps, and the uninstaller names an app where that failed, or where the leave to run its tools without asking stayed behind.
 
 These stay, so that a new install goes on where you left off:
 

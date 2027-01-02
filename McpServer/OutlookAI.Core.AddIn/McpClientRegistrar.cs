@@ -11,15 +11,17 @@ namespace OutlookAI.Core.AddIn
     /// Registers OutlookAI's mail server in the AI apps through RegisterAI, and says in sentences what came of it. Never throws;
     /// nothing here touches Outlook, and the add-in runs it off its UI thread.
     /// <para>
-    /// <b>No app is named here.</b> A call names no app but the ones a person switched off
-    /// (<see cref="McpClientReconciler.HarnessArguments"/>), and every app RegisterAI reports is shown by the name, the error and
-    /// the advice RegisterAI gives. So an app that a later RegisterAI adds needs no change here.
+    /// <b>No app is listed here.</b> The call that registers names only the apps a person switched off, to leave them out
+    /// (<see cref="McpClientReconciler.HarnessArguments"/>). Only a call that takes something away names an app: one that was switched
+    /// off, and the one with time limits to take off. Every app RegisterAI reports is shown by the name, the error and the advice
+    /// RegisterAI gives. So an app that a later RegisterAI adds needs no change here.
     /// </para>
     /// <para>
     /// <b>What is whose.</b> RegisterAI finds the apps, decides whether an entry is this install's own, writes only where it
     /// differs, and reads it back. What is OutlookAI's: the install folder that makes an entry ours (<c>--owned-root</c>), the
-    /// command an entry names, and the sentences. No call passes <c>--replace</c> or <c>--take-over</c>: an entry of ours keeps what
-    /// a person added to it, and one OutlookAI did not write is never touched.
+    /// command an entry names, and the sentences. No call passes <c>--replace</c> or <c>--take-over</c>: an entry OutlookAI did not
+    /// write is never touched. One of ours that is right keeps what a person added to it; one that named another file is written
+    /// anew, and when that loses such an addition OutlookAI says so.
     /// </para>
     /// </summary>
     public static class McpClientRegistrar
