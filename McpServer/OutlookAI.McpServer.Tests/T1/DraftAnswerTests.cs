@@ -46,15 +46,15 @@ public sealed class DraftAnswerTests
         string took = Done(report);
 
         Assert.Equal(
-            "Done. The AI took 1 picture and 1 table out of your draft, with 2 pictures and 1 chart in it; Ctrl+Z brings them back.", took);
+            "Done. Claude took 1 picture and 1 table out of your draft, with 2 pictures and 1 chart in it; Ctrl+Z brings them back.", took);
         Assert.Equal(
             took + " After that it chose the signature \"Work\", which takes one Ctrl+Z of its own.", DraftAnswer.WithSignature(took, "Work"));
         Assert.Equal(
             "Done. The old draft is gone, with 1 picture and 1 table in it; Ctrl+Z brings it back.",
             DraftAnswer.ReadNew(null, null, null).Done(report));
-        Assert.Equal("The AI chose the signature \"Work\".", DraftAnswer.WithSignature(Done(DraftWriteReport.Nothing), "Work"));
+        Assert.Equal("Claude chose the signature \"Work\".", DraftAnswer.WithSignature(Done(DraftWriteReport.Nothing), "Work"));
         Assert.Equal(
-            "Done. The AI wanted a picture, table or other object in another place, and those are not moved: check the text around them.",
+            "Done. Claude wanted a picture, table or other object in another place, and those are not moved: check the text around them.",
             Done(new DraftWriteReport(Array.Empty<string>(), Array.Empty<string>(), 0, new[] { 1 }, Array.Empty<string>(), false)));
     }
 
@@ -100,7 +100,7 @@ public sealed class DraftAnswerTests
 
         Assert.True(inserted, error);
         Assert.Equal("New\r/\rEnd\rName\r\r", document.Content.Text);
-        Assert.Equal("Done. The AI took 1 table out of your draft; Ctrl+Z brings it back.", read.Done(report));
+        Assert.Equal("Done. Claude took 1 table out of your draft; Ctrl+Z brings it back.", read.Done(report));
         Assert.Equal("Done!", read.Done(DraftWriteReport.Nothing));
         Assert.True(document.Undo(1));
         Assert.Equal(before, document.Everything);
@@ -122,7 +122,7 @@ public sealed class DraftAnswerTests
         Assert.True(written, error);
         Assert.Equal(title, read.Title);
         Assert.Matches("^Hello\r+Bye\rName\r\r$", document.Content.Text);
-        Assert.Equal("Done. The AI took 1 picture out of your draft; Ctrl+Z brings it back.", read.Done(report));
+        Assert.Equal("Done. Claude took 1 picture out of your draft; Ctrl+Z brings it back.", read.Done(report));
         Assert.True(document.Undo(1));
         Assert.Equal(before, document.Everything);
     }

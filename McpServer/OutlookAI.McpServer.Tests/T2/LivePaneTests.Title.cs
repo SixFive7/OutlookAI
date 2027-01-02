@@ -60,7 +60,7 @@ public sealed partial class LivePaneTests
             string first = WaitForCall(standIn, 1);
             AssertHolds(first, "as it was when the user opened it:", opening, "Keep it exactly as it is");
             standIn.Release("[[title: " + claudes + "]]\nAnswer one");
-            WaitForThePanesWord(window, standIn, "The AI changed the title; it was \"" + opening + "\".");
+            WaitForThePanesWord(window, standIn, "Claude changed the title; it was \"" + opening + "\".");
             Assert.Equal(claudes, TitleOf(draft));
             string text = AssertDraft(draft, holds: new[] { "Answer one" }, not: new[] { "title" });
 
@@ -85,7 +85,7 @@ public sealed partial class LivePaneTests
             string anew = WaitForCall(standIn, 4);
             AssertHolds(anew, "The title it has now, which the user typed:", claudes + typed, "The user chose it");
             standIn.Release("[[title: " + next + "]]\nA new text");
-            WaitForThePanesWord(window, standIn, "The AI changed the title; it was \"" + claudes + typed + "\".");
+            WaitForThePanesWord(window, standIn, "Claude changed the title; it was \"" + claudes + typed + "\".");
             Assert.Equal(next, TitleOf(draft));
 
             // 4. The next one hears nothing of Claude's title. Without a title in its answer the mail gets its first
@@ -129,7 +129,7 @@ public sealed partial class LivePaneTests
 
             ClickOnceEnabled(edit);
             AssertHolds(WaitForCall(standIn, 1), title, "Keep it exactly as it is, the mark of a reply or a forward included");
-            WaitForThePanesWord(window, standIn, "The AI chose the signature \"" + signature.Name + "\".");
+            WaitForThePanesWord(window, standIn, "Claude chose the signature \"" + signature.Name + "\".");
             Assert.Equal(title, TitleOf(draft));
             Assert.DoesNotContain("title", PaneControls.ReadStatus(window), StringComparison.Ordinal);
 
@@ -137,7 +137,7 @@ public sealed partial class LivePaneTests
             ClickOnceEnabled(edit);
             _ = WaitForCall(standIn, 2);
             standIn.Release("[[title: " + other + "]]\nAgreed, and thank you.");
-            WaitForThePanesWord(window, standIn, "The AI changed the title; it was \"" + title + "\".");
+            WaitForThePanesWord(window, standIn, "Claude changed the title; it was \"" + title + "\".");
             Assert.True(LiveOutlookTestMailer.SaveOpenDraft(Hub, draft.EntryId, Marker), "the draft's window must be open to be saved");
             Assert.Equal(other, TitleOf(draft));
             Assert.Equal((topic, index), ThreadOf(draft));

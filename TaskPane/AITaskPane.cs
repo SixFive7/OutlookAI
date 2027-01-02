@@ -493,7 +493,7 @@ namespace OutlookAI.TaskPane
             _toolTip.SetToolTip(btnStop, "Stop this request. Your draft stays as you have it.");
             _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nClaude is told what you asked for before in this mail.");
             _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nLeaves the rest of the draft unchanged.");
-            _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched. When the signature holds\nsomething of your own, you are asked to press again.");
+            _toolTip.SetToolTip(btnSelectSignature, "Let Claude pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched. When the signature holds\nsomething of your own, you are asked to press again.");
             // Asked for, so that the tip cannot say another interval than the updater keeps.
             _toolTip.SetToolTip(lnkCheckUpdates,
                 "Look for a newer version now, instead of waiting for the next\nautomatic check. "

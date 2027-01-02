@@ -165,15 +165,15 @@ public sealed class DraftTitleTests
         DraftAnswer read = DraftAnswer.Read("[[title: Lunch]]\n", sent: "Hello", request: "a better title");
 
         Assert.True(read.IsTitleAlone);
-        Assert.Equal("The AI left the text as it was. The AI wrote the title.", read.Done(DraftWriteReport.TextStays, "The AI wrote the title."));
+        Assert.Equal("Claude left the text as it was. Claude wrote the title.", read.Done(DraftWriteReport.TextStays, "Claude wrote the title."));
         Assert.False(DraftAnswer.Read("[[title: Lunch]]\n[[remove picture:1]]", "[[picture:1]]", null).IsTitleAlone);
         Assert.False(DraftAnswer.Read("", "Hello", null).IsTitleAlone);
     }
 
     [Theory]
     // An edit: the answer names one, or the one that is there stays.
-    [InlineData(false, "", "", null, "Lunch", "Lunch", "The AI wrote the title.")]
-    [InlineData(false, OutlooksReply, OutlooksReply, null, "RE: Offer 13", "RE: Offer 13", "The AI changed the title; it was \"RE: Offer 12\".")]
+    [InlineData(false, "", "", null, "Lunch", "Lunch", "Claude wrote the title.")]
+    [InlineData(false, OutlooksReply, OutlooksReply, null, "RE: Offer 13", "RE: Offer 13", "Claude changed the title; it was \"RE: Offer 12\".")]
     [InlineData(false, OutlooksReply, OutlooksReply, null, null, OutlooksReply, null)]
     [InlineData(false, OutlooksReply, OutlooksReply, null, OutlooksReply, OutlooksReply, null)]
     [InlineData(false, "", "Lunch", "Lunch", null, "Lunch", null)]
@@ -181,7 +181,7 @@ public sealed class DraftTitleTests
     // A new draft: a title of Claude's goes with the draft it was for, and one of the person's stays.
     [InlineData(true, OutlooksReply, "RE: Offer 13", "RE: Offer 13", null, OutlooksReply, "The title is the one the mail opened with again; it was \"RE: Offer 13\".")]
     [InlineData(true, "", "Lunch", "Lunch", null, "", "The title of the old draft is gone; it was \"Lunch\".")]
-    [InlineData(true, "", "Lunch", "Lunch", "Dinner", "Dinner", "The AI changed the title; it was \"Lunch\".")]
+    [InlineData(true, "", "Lunch", "Lunch", "Dinner", "Dinner", "Claude changed the title; it was \"Lunch\".")]
     [InlineData(true, "", "Lunch", null, null, "Lunch", null)]
     public void TheMailGetsTheTitleTheAnswerNames_ElseTheOneClaudeWasGiven(
         bool startsOver, string opened, string there, string? claudes, string? named, string after, string? said)

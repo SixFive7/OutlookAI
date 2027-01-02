@@ -203,7 +203,7 @@ namespace OutlookAI.Core.AddIn
                 int end = (int)((dynamic)_range).End;
                 if (end <= start || WordRange.RangeText(document, start, end) != _held)
                 {
-                    return (false, "the selected text changed while the AI was at work");
+                    return (false, "the selected text changed while Claude was at work");
                 }
 
                 DraftLook look = DraftLook.At(document, end, links: true, selectionStart: start);

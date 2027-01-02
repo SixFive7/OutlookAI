@@ -287,7 +287,7 @@ public sealed class DraftRewriteTests
         DraftAnswer read = DraftAnswer.Read(ListedAsRead, null, null);
 
         Assert.True(ComposeDocument.WriteDraftText(document, ListedAsRead, DraftTextLayout.Paragraphs, true, read.Options, out DraftWriteReport report).Inserted);
-        Assert.Equal("The AI left the text as it was.", read.Done(report));
+        Assert.Equal("Claude left the text as it was.", read.Done(report));
         Assert.True(ComposeDocument.WriteDraftText(document, ListedAsRead + "!", DraftTextLayout.Paragraphs, true, read.Options, out report).Inserted);
         Assert.Equal("Done!", read.Done(report));
     }

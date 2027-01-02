@@ -120,7 +120,7 @@ public sealed class DraftSelectionTests
         string before = document.Everything;
         (bool written, string? error) = other.Replace(document, "you", DraftWriteOptions.KeepEverything, out _);
         Assert.False(written);
-        Assert.Equal("the selected text changed while the AI was at work", error);
+        Assert.Equal("the selected text changed while Claude was at work", error);
         Assert.Equal(before, document.Everything);
     }
 

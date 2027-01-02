@@ -214,7 +214,7 @@ public sealed partial class LivePaneTests
             // ends the wait: the pane puts the signature in, then its pictures, and only then says which one it chose.
             // A draft that has the signature's text can still have its picture as a link.
             List<string> statuses = new List<string>();
-            string chose = "The AI chose the signature \"" + aisChoice.Name + "\".";
+            string chose = "Claude chose the signature \"" + aisChoice.Name + "\".";
             OpenDraftReading after;
             try
             {
@@ -370,7 +370,7 @@ public sealed partial class LivePaneTests
 
             standIn.AnswerBodiesWith("All of it\n[[remove table:1]]");
             PaneControls.Click(edit);
-            WaitForThePanesWord(opened.Window, standIn, "Done. The AI took 1 table out of your draft; Ctrl+Z brings it back.");
+            WaitForThePanesWord(opened.Window, standIn, "Done. Claude took 1 table out of your draft; Ctrl+Z brings it back.");
             InTheDraft(draft, document => after = OpenDraftDocument.Whole(document));
             _output.WriteLine("table out: " + after);
             Assert.Contains("tables 0 ", after, StringComparison.Ordinal);
@@ -432,7 +432,7 @@ public sealed partial class LivePaneTests
             PaneControls.Click(edit);
 
             List<string> statuses = new List<string>();
-            string chose = "The AI chose the signature \"" + aisChoice.Name + "\".";
+            string chose = "Claude chose the signature \"" + aisChoice.Name + "\".";
             OpenDraftReading after;
             try
             {
@@ -554,7 +554,7 @@ public sealed partial class LivePaneTests
             _output.WriteLine($"the default in, then: pane status \"{status}\", signature pictures {kept.SignaturePictures} "
                 + $"({kept.SignaturePicturesLinked} linked), {standIn.Prompts().Count} prompt(s) to the stand-in, the signature's text "
                 + (string.Equals(opened.SignatureText, kept.SignatureText, StringComparison.Ordinal) ? "as it opened" : "not as it opened"));
-            Assert.DoesNotContain("The AI chose the signature", status, StringComparison.Ordinal);
+            Assert.DoesNotContain("Claude chose the signature", status, StringComparison.Ordinal);
             Assert.Contains(byDefault.BodyMarker, kept.SignatureText, StringComparison.Ordinal);
             Assert.DoesNotContain(other.BodyMarker, kept.SignatureText, StringComparison.Ordinal);
             Assert.Equal(opened.SignaturePictures, kept.SignaturePictures);
@@ -965,7 +965,7 @@ public sealed partial class LivePaneTests
             OpenDraftReading done = WaitFor(
                 "the third answer in the draft, and the pane's word that it chose the signature", () => ReadOpenDraftWhileThePaneWrites(draft.EntryId),
                 r => r.DraftText.Contains(answers[2], StringComparison.Ordinal)
-                     && PaneControls.ReadStatus(opened.Window).Contains("The AI chose the signature", StringComparison.Ordinal));
+                     && PaneControls.ReadStatus(opened.Window).Contains("Claude chose the signature", StringComparison.Ordinal));
             _output.WriteLine("the third call was left alone, but for a save: draft \"" + Escaped(done.DraftText) + "\"");
             string finished = AssertDraft(draft, holds: new[] { answers[2], typed[0], typed[1] }, not: new[] { answers[0], answers[1], agentsText });
             Assert.Equal(3, BodyPrompts(standIn).Count);

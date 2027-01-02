@@ -115,7 +115,7 @@ namespace OutlookAI.TaskPane
                                 InvokeOnUI(() =>
                                 {
                                     _requestTimer.Stop();
-                                    ShowStatus("AI answered \"" + shown + "\", which matches no installed signature.", true);
+                                    ShowStatus("Claude answered \"" + shown + "\", which matches no installed signature.", true);
                                 });
                                 return false;
                             }

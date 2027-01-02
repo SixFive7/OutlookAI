@@ -485,7 +485,7 @@ public sealed class DraftWriteTests
 
         Assert.Equal(new[] { "[[table:1 with 1 picture holding: Item | Cost / Rent | /100]]" }, report.Kept);
         report = Write(document, "New", options: Remove(report.Kept[0])).Report;
-        Assert.Equal("Done. The AI took 1 table out of your draft, with 1 picture in it; Ctrl+Z brings it back.", DraftAnswer.Read(null, null, null).Done(report));
+        Assert.Equal("Done. Claude took 1 table out of your draft, with 1 picture in it; Ctrl+Z brings it back.", DraftAnswer.Read(null, null, null).Done(report));
     }
 
     [Theory]

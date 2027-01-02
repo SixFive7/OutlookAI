@@ -227,13 +227,13 @@ namespace OutlookAI.Core.AddIn
                 string inTables = string.Join(" and ", ObjectTokens.InTables(report.Removed));
                 said.Add(_startsOver
                     ? "The old draft is gone, with " + objects + " in it; Ctrl+Z brings it back."
-                    : "The AI took " + objects + " out of your draft" + (inTables.Length > 0 ? ", with " + inTables + " in it" : string.Empty)
+                    : "Claude took " + objects + " out of your draft" + (inTables.Length > 0 ? ", with " + inTables + " in it" : string.Empty)
                         + "; Ctrl+Z brings " + (report.Removed.Count == 1 ? "it" : "them") + " back.");
             }
 
             if (report.OutOfOrder.Count > 0)
             {
-                said.Add("The AI wanted a picture, table or other object in another place, and those are not moved: check the text "
+                said.Add("Claude wanted a picture, table or other object in another place, and those are not moved: check the text "
                     + "around them.");
             }
 
@@ -248,12 +248,12 @@ namespace OutlookAI.Core.AddIn
         public static string WithSignature(string? said, string name)
         {
             return string.IsNullOrEmpty(said) || said == Plain
-                ? "The AI chose the signature \"" + name + "\"."
+                ? "Claude chose the signature \"" + name + "\"."
                 : said + " After that it chose the signature \"" + name + "\", which takes one Ctrl+Z of its own.";
         }
 
         private const string Plain = "Done!";
 
-        private const string NothingNew = "The AI left the text as it was.";
+        private const string NothingNew = "Claude left the text as it was.";
     }
 }

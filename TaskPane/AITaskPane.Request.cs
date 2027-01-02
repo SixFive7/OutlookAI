@@ -424,7 +424,7 @@ namespace OutlookAI.TaskPane
                 {
                     if (round.StartsOver)
                     {
-                        ShowStatus("The AI wrote a title and no text. Your draft is as it was; try again.", true);
+                        ShowStatus("Claude wrote a title and no text. Your draft is as it was; try again.", true);
                         return false;
                     }
 

@@ -139,7 +139,7 @@ namespace OutlookAI.Core.AddIn
             string old = (was ?? "").Trim();
             string it = Same(next, Opened) && Opened.Trim().Length > 0
                 ? "The title is the one the mail opened with again"
-                : next.Trim().Length == 0 ? "The title of the old draft is gone" : old.Length == 0 ? "The AI wrote the title" : "The AI changed the title";
+                : next.Trim().Length == 0 ? "The title of the old draft is gone" : old.Length == 0 ? "Claude wrote the title" : "Claude changed the title";
             return old.Length == 0 ? it + "." : it + "; it was \"" + old + "\".";
         }
     }
