@@ -70,15 +70,13 @@ public sealed class ExchangeGuestProfileTests
     }
 
     [Fact]
-    public void TheExchangeVm_GetsTheReCensusesARealMailboxNeeds_AndNeverAReRun()
+    public void TheExchangeVm_GetsTheReCensusesARealMailboxNeeds()
     {
         TripwireRetryPolicy policy = TripwireRetryPolicy.For(LiveMachineProfile.ExchangeGuest);
 
         Assert.Same(TripwireRetryPolicy.ExchangeGuest, policy);
         Assert.Equal(TripwireRetryLadder.MaxReCensuses, policy.MaxReCensuses);
         Assert.Equal(TripwireRetryLadder.ReCensusGapSeconds, policy.ReCensusGapSeconds);
-        Assert.Equal(0, policy.MaxImplicatedReRuns);
-        Assert.Equal(0, TripwireRetryPolicy.For(LiveMachineProfile.ExchangeGuest, isReRunChild: true).MaxImplicatedReRuns);
     }
 
     [Fact]

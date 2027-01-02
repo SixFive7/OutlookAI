@@ -162,8 +162,8 @@ public static class LiveStoreCountTripwire
             _testContactStores = TestContactStores(settings);
 
             // Looking again tells a loss by the tests from a change by a person, a rule, a retention policy or Exchange. A machine
-            // with none of those gets no second look, and neither does a run that another run started to check its own finding.
-            _policy = TripwireRetryPolicy.For(settings.MachineProfile, TripwireReRunDriver.IsReRunChild);
+            // with none of those gets no second look.
+            _policy = TripwireRetryPolicy.For(settings.MachineProfile);
 
             // Before the first call to Outlook, so that a run with another machine's settings says so at the top of its log.
             Console.WriteLine("[tripwire] live-test settings: " + settings.Describe() + ".");
@@ -355,10 +355,6 @@ public static class LiveStoreCountTripwire
             keepAlive?.Dispose();
         }
 
-        // For the process that started this run, if there is one, and before the refusal: that one has to tell "the loss came
-        // back" from "another test failed". Whatever it cannot read counts as Inconclusive, which fails it.
-        TripwireReRunDriver.RecordOwnVerdict(TripwireRunVerdict.RefusalFor(verdict, retry) != null);
-
         // One call decides and throws, because no test without Outlook can run this method, and an if that is the wrong way round
         // would go unnoticed here. It is given the retry report as well, so that a loss that two counts saw fails the run even
         // when the last count no longer shows it.
@@ -366,8 +362,7 @@ public static class LiveStoreCountTripwire
     }
 
     /// <summary>
-    /// What <see cref="TripwireRetryLadder"/> uses in a live run: real counts, a real wait, and a second run in a process of
-    /// its own.
+    /// What <see cref="TripwireRetryLadder"/> uses in a live run: real counts and a real wait.
     /// </summary>
     private sealed class LiveRetrySource : ITripwireRetrySource
     {
@@ -412,41 +407,6 @@ public static class LiveStoreCountTripwire
             return StoreCountTripwire.Evaluate(_baseline, again.Census, _hub, _lazyStores, _contactStores);
         }
 
-        /// <summary>
-        /// The guarded collections that ran. Two counts cannot say who removed something, and the allowlist keeps the tests inside
-        /// the test mailbox, so a loss in another one points at this run and at no collection of it. After a run with a filter that
-        /// is a short list.
-        /// </summary>
-        public IReadOnlyList<string> ImplicatedBy(IReadOnlyList<TripwireFailure> persisting)
-        {
-            IReadOnlyList<string>? ordered = LiveTierRunPlan.Current;
-            if (ordered == null)
-            {
-                return LiveCollections.All;
-            }
-
-            List<string> guarded = ordered.Where(LiveCollections.IsGuarded).ToList();
-            return guarded.Count > 0 ? guarded : LiveCollections.All;
-        }
-
-        /// <summary>
-        /// Starts the second run in a process of its own. Inside this one it would meet the fixtures that are just being disposed,
-        /// take its first count in the middle of that, and write in a mailbox after everything that cleans up has run. The other
-        /// process is an ordinary live run with every guard of its own.
-        /// <para>
-        /// <see cref="TripwireReRunDriver"/> decides; this only names the collections. A run that gives no answer is
-        /// <see cref="TripwireReRunOutcome.Inconclusive"/>, which fails this one.
-        /// </para>
-        /// </summary>
-        public TripwireReRunOutcome ReRun(IReadOnlyList<string> implicated, int attempt)
-        {
-            Console.WriteLine(
-                "[tripwire] escalating to a bounded re-run over the "
-                + implicated.Count.ToString(CultureInfo.InvariantCulture) + " collection(s) that ran: "
-                + string.Join(", ", implicated) + ". If the same failure(s) come back, the suite is removing "
-                + "mail; if they do not, the delta was ambient - and the run fails either way.");
-            return TripwireReRunDriver.Run(implicated, attempt);
-        }
     }
 
     /// <summary>

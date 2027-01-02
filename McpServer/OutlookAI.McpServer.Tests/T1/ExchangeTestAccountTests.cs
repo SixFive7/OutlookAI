@@ -110,7 +110,7 @@ public sealed class ExchangeTestAccountTests
     }
 
     [Fact]
-    public void TheRealMailboxStaysCensused_TheHubIsExempt_AndARealMailboxGetsReCensusesNeverAReRun()
+    public void TheRealMailboxStaysCensused_TheHubIsExempt_AndARealMailboxGetsReCensuses()
     {
         LiveTestSettings settings = Settings();
 
@@ -119,7 +119,6 @@ public sealed class ExchangeTestAccountTests
 
         TripwireRetryPolicy policy = TripwireRetryPolicy.For(LiveMachineProfile.ExchangeTestAccount);
         Assert.Same(TripwireRetryPolicy.ExchangeGuest, policy);
-        Assert.Equal(0, policy.MaxImplicatedReRuns);
         Assert.True(policy.MaxReCensuses > 0);
     }
 

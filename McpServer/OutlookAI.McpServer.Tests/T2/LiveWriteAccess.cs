@@ -13,14 +13,12 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <item>A profile that is added later, and a number that stands for none (<c>"machineProfile": 7</c> can be read).</item>
 /// </list>
 /// <para>
-/// Three guards ask here and not the profile itself, so that they cannot disagree about which machine is read only:
+/// Two guards ask here and not the profile itself, so that they cannot disagree about which machine is read only:
 /// <list type="number">
 /// <item><see cref="LiveStoreWriteGuard.Build"/>, which then makes a <see cref="StoreWriteAllowlist"/> that refuses every
 /// mailbox;</item>
 /// <item><c>T3.McpStdioClient</c>, which then refuses every tool that is not known to only read, before it sends it
-/// (<see cref="StdioPostureFor"/>): the mail server is another process, and the first guard does not see what it writes;</item>
-/// <item><see cref="TripwireRetryPolicy.For(LiveMachineProfile)"/>, which then counts again after a suspected loss but never starts
-/// a second run, because that is another live run, of tests that write too.</item>
+/// (<see cref="StdioPostureFor"/>): the mail server is another process, and the first guard does not see what it writes.</item>
 /// </list>
 /// Which mail a test may expect to find on a machine is another question.
 /// <see cref="LiveTestSettings.RequireProductionPopulation"/> answers that.

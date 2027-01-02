@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Globalization;
-
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
@@ -438,17 +436,10 @@ public static class TripwireWatchSoundness
 
     private static List<string> Distinct(IEnumerable<string>? stores)
     {
-        List<string> ordered = new();
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string store in stores ?? [])
-        {
-            if (!string.IsNullOrWhiteSpace(store) && seen.Add(store))
-            {
-                ordered.Add(store);
-            }
-        }
-
-        return ordered;
+        return (stores ?? [])
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 }
 
@@ -576,7 +567,7 @@ public static class StoreCountTripwire
                         failures.Add(new TripwireFailure(
                             "folder-removed|" + store.Key + "|" + folder.Key,
                             "  FOLDER REMOVED: store '" + store.Key + "' folder '" + Display(folder.Key)
-                            + "' existed before the run and is gone (" + Count(folder.Value.Count) + " before)."));
+                            + "' existed before the run and is gone (" + folder.Value.Count + " before)."));
                     }
 
                     continue;
@@ -618,7 +609,7 @@ public static class StoreCountTripwire
                     failures.Add(new TripwireFailure(
                         "folder-added|" + store.Key + "|" + folder.Key,
                         "  FOLDER ADDED: store '" + store.Key + "' folder '" + Display(folder.Key)
-                        + "' did not exist before the run (" + Count(folder.Value.Count) + " items)."));
+                        + "' did not exist before the run (" + folder.Value.Count + " items)."));
                 }
             }
         }
@@ -666,15 +657,15 @@ public static class StoreCountTripwire
             failures.Add(new TripwireFailure(
                 "items-lost|" + store + "|" + folderKey,
                 "  ITEMS LOST: store '" + store + "' folder '" + Display(folderKey) + "' "
-                + Count(was.Count) + " -> " + Count(now.Count) + " (" + Count(delta)
+                + was.Count + " -> " + now.Count + " (" + delta
                 + "); counted only, so WHICH items left is not known."
                 + CensusReadingStrength.Explain(was, now)));
         }
         else if (!isHub)
         {
             notes.Add("  churn: store '" + store + "' folder '" + Display(folderKey) + "' "
-                + Count(was.Count) + " -> " + Count(now.Count)
-                + " (" + (delta > 0 ? "+" : string.Empty) + Count(delta) + ")."
+                + was.Count + " -> " + now.Count
+                + " (" + (delta > 0 ? "+" : string.Empty) + delta + ")."
                 + (degraded ? CensusReadingStrength.Explain(was, now) : string.Empty));
         }
     }
@@ -696,7 +687,7 @@ public static class StoreCountTripwire
         if (arrived > 0 && !exempt)
         {
             notes.Add("  churn: store '" + store + "' folder '" + Display(folderKey) + "' gained "
-                + Count(arrived) + " item(s) (" + Count(was.Count) + " -> " + Count(now.Count) + ").");
+                + arrived + " item(s) (" + was.Count + " -> " + now.Count + ").");
         }
 
         if (departed.Count == 0 || exempt)
@@ -727,7 +718,7 @@ public static class StoreCountTripwire
         if (filed.Count > 0)
         {
             notes.Add("  filed (not loss): store '" + store + "' folder '" + Display(folderKey) + "' "
-                + Count(filed.Count) + " item(s) moved to " + string.Join(", ", filed.Distinct(StringComparer.Ordinal))
+                + filed.Count + " item(s) moved to " + string.Join(", ", filed.Distinct(StringComparer.Ordinal))
                 + " in the same store.");
         }
 
@@ -738,13 +729,13 @@ public static class StoreCountTripwire
 
         string listed = string.Join("; ", removed.Take(MaxReportedDepartures));
         string rest = removed.Count > MaxReportedDepartures
-            ? " and " + Count(removed.Count - MaxReportedDepartures) + " more"
+            ? " and " + (removed.Count - MaxReportedDepartures) + " more"
             : string.Empty;
         failures.Add(new TripwireFailure(
             "items-removed|" + store + "|" + folderKey,
             "  ITEMS REMOVED: store '" + store + "' folder '" + Display(folderKey) + "' lost "
-            + Count(removed.Count) + " item(s) (" + Count(was.Count) + " -> " + Count(now.Count)
-            + ", " + Count(arrived) + " arriving): " + listed + rest + "."));
+            + removed.Count + " item(s) (" + was.Count + " -> " + now.Count
+            + ", " + arrived + " arriving): " + listed + rest + "."));
     }
 
     /// <summary>
@@ -760,7 +751,7 @@ public static class StoreCountTripwire
         {
             if (!isHub && was.Count != now.Count)
             {
-                notes.Add("  churn: " + where + " " + Count(was.Count) + " -> " + Count(now.Count) + ".");
+                notes.Add("  churn: " + where + " " + was.Count + " -> " + now.Count + ".");
             }
 
             return;
@@ -801,8 +792,8 @@ public static class StoreCountTripwire
         int arrived = now.Count - (was.Count - gone);
         if (arrived > 0)
         {
-            notes.Add("  churn: " + where + " gained " + Count(arrived) + (contacts ? " contact(s) (" : " appointment(s) (")
-                + Count(was.Count) + " -> " + Count(now.Count) + ").");
+            notes.Add("  churn: " + where + " gained " + arrived + (contacts ? " contact(s) (" : " appointment(s) (")
+                + was.Count + " -> " + now.Count + ").");
         }
 
         taggedDepartures += taggedTouched;
@@ -811,15 +802,15 @@ public static class StoreCountTripwire
         {
             failures.Add(new TripwireFailure(
                 (contacts ? "contacts-removed|" : "appointments-removed|") + store + "|" + folderKey,
-                "  " + (contacts ? "CONTACTS REMOVED: " : "APPOINTMENTS REMOVED: ") + where + " lost " + Count(gone)
-                + " (" + Count(was.Count) + " -> " + Count(now.Count) + ", " + Count(arrived) + " arriving)."));
+                "  " + (contacts ? "CONTACTS REMOVED: " : "APPOINTMENTS REMOVED: ") + where + " lost " + gone
+                + " (" + was.Count + " -> " + now.Count + ", " + arrived + " arriving)."));
         }
 
         if (changed > 0)
         {
             failures.Add(new TripwireFailure(
                 "contacts-changed|" + store + "|" + folderKey,
-                "  CONTACTS CHANGED: " + where + ": " + Count(changed) + " of " + Count(was.Count)
+                "  CONTACTS CHANGED: " + where + ": " + changed + " of " + was.Count
                 + " changed during the run, by their last change or size. A server or a program that keeps contacts in step "
                 + "changes them by itself too, and that fails an honest run the same way."));
         }
@@ -852,7 +843,7 @@ public static class StoreCountTripwire
 
         if (taggedDepartures > 0)
         {
-            return "ATTRIBUTION: THE SUITE. " + Count(taggedDepartures) + " departed or changed item(s) carried "
+            return "ATTRIBUTION: THE SUITE. " + taggedDepartures + " departed or changed item(s) carried "
                 + LiveOutlookTestMailer.SubjectTag + " in a mailbox the suite may not write to. "
                 + "This is a real incident, not background activity - stop and investigate.";
         }
@@ -862,11 +853,6 @@ public static class StoreCountTripwire
             + (sawDepartures ? ", so this reads the same as a person using the mailbox during the run" : string.Empty)
             + " - a before/after census cannot name the actor, so it fails and shows its working. "
             + "Check the EntryIDs and destinations above before dismissing it.";
-    }
-
-    private static string Count(int value)
-    {
-        return value.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>
