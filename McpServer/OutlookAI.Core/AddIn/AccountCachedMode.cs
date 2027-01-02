@@ -126,7 +126,7 @@ namespace OutlookAI.Core.AddIn
     /// <para>
     /// <b>The box</b>: bit 0x800 of PR_PROFILE_CONFIG_FLAGS (0x6601), which Microsoft's profile toolkit names
     /// CONFIG_OST_CACHE_DELEGATE_PIM; 0x180 is the account's own Cached Exchange Mode. Outlook shows a changed bit in its Account
-    /// Settings after its next start (Office LTSC 2024, T2/LiveAccountCachedModeTests). The other bits are kept.
+    /// Settings after its next start (Office LTSC 2024). The other bits are kept.
     /// </para>
     /// <para>
     /// <b>Which section</b>: the one that holds 0x6649 and the account's whole address as a PT_UNICODE value, never a part of
