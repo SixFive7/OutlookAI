@@ -1,573 +1,262 @@
-# The pre-release measurement gate
+# The measurement gate
 
-**What this is.** A release gate that reads every performance and coverage number this project
-produces, compares each one against *this machine's own history*, and refuses the release when
-anything has moved beyond tolerance — **in either direction**.
+`Tools/Checks/measurement-gate.ps1` compares performance and coverage numbers of OutlookAI with the
+numbers that the same PC gave before, and fails when one has moved too far. You run it by hand;
+`Tools/Publish-Release.ps1` does not.
 
-**Why it exists.** Every timing constant in this codebase was derived from a measurement taken
-once, on one machine, under conditions nobody wrote down. That has already gone wrong here:
-`MailService.SweepBudgetMs` was set to 180 s from a measurement taken while `Table.Sort` was
-silently failing, so the number described *broken* behaviour and nothing recorded that. The same
-shape produced `comHost.largestFrameBytes` at 432 KB — read as 152× headroom, actually bounded by
-a timeout, and later measured at 10,734,599 bytes on the VM corpus. A number whose bound is
-another defect reads exactly like a healthy number.
+It works by three rules:
 
-This is the mechanism that stops the third one. `Docs/vm-coverage-analysis.md` §6.4 argued for
-it (direction C); §7 Question 5 asked who reads the result. Both halves are built here.
+1. **Faster fails as well as slower.** A number that gets better by itself usually means that something
+   is no longer done: a sort that fails, a folder that is skipped, a filter that matches nothing.
+2. **In doubt it fails.** A number that an earlier run had and this one has not fails too, and a first
+   run, which has nothing to compare with, does not pass.
+3. **The numbers stay on the PC they were measured on.** They say something about that PC alone, and
+   this repository is public. They go into no commit and no release note.
 
----
+## How to run it
 
-## The three rules it is built on
+1. Run the suite on the build VM. The gate reads the output that `dotnet test` gave there:
 
-**1. Movement in either direction counts.** A sweep that got 40 % *faster* is not good news by
-default. In this codebase the usual cause is that something stopped being done: a sort that
-started failing, a folder set that shrank, a date window that stopped matching, a cache that
-started answering. So the default verdict class is symmetric and a faster number fails exactly
-as a slower one does. The report names the direction and does not congratulate.
+   ```powershell
+   pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSelfTests
+   ```
 
-**2. The bias is to fail.** The maintainer's words: *"fail aggressively over leaking slow
-performance degradations."* A borderline call fails. A metric that has history and is missing
-from this run fails. A cold start does not silently pass — it exits `2` and has to be accepted by
-hand.
+2. Print the skeleton of a run file, and fill it in from a live run:
 
-**3. The numbers never reach the repository, and never reach release notes.** They are
-statistics about one person's machine. They are meaningful *only* relative to older values from
-that same machine, they are not representative of anyone else's system, and this repository is
-public. This is a hard privacy requirement, and it is enforced structurally rather than by
-discipline — see [Why the numbers are local-only](#why-the-numbers-are-local-only).
+   ```powershell
+   pwsh -File Tools/Checks/measurement-gate.ps1 -Template > .work/live-run.json
+   ```
 
-> **Note for anyone reading `Docs/vm-coverage-analysis.md`:** its Question 5 recommended putting
-> the raw measurement table *into the release notes* so that somebody would read it. **That half
-> is superseded.** The numbers may not be published. The role it was meant to play — making sure
-> a human or agent actually looks at the table — is filled instead by printing the full table to
-> the console on every release run, and by the reader step below.
+3. Run the gate:
 
----
+   ```powershell
+   pwsh -File Tools/Checks/measurement-gate.ps1 `
+       -Run .work/live-run.json `
+       -Collect -TestLog .work/build-vm-runs/<run>/vm/test.out.txt `
+       -ProfileKind production -Indexed indexed `
+       -StoreSet "5 stores / 160 folders / 2000 items" `
+       -Require All -Label "before the release"
+   ```
 
-## Where the baseline lives
+`-Collect` needs no Outlook, no mailbox and no network. It reads the constants out of the sources, runs
+`check-pinned-constants.ps1` for its counts, and takes the numbers of the suite from `-TestLog`. Name
+`test.out.txt` and not the TRX file, which has no summary line. The suite is two test runs side by side:
+the gate adds the counts of `test-t3.out.txt`, which lies beside it, and takes the longer of the two
+times. Of `2 m 10 s` it reads the two minutes alone.
 
-```
-%LOCALAPPDATA%\OutlookAI\Measurements\
-    history.jsonl                    append-only, one JSON record per run   <- authoritative
-    annotations.jsonl                append-only, one record per deliberate baseline move
-    reports\<runId>.txt              the human-readable verdict for that run
-    reports\<runId>.comparison.json  the same comparison, for the reader step
-    README.txt                       written on first use: what this is, why it is not in the repo
-```
+`-Require All` demands every number of the tables below. Without it the gate compares what it gets.
 
-On this machine that resolves to `C:\Users\<user>\AppData\Local\OutlookAI\Measurements\`. The
-directory is created on first use. Override with `-StoreRoot`, but see below — the gate will
-refuse a great many paths on purpose.
+### Where the numbers of a live run come from
 
-**Format: JSON Lines.** One complete record per line, appended, never rewritten. A script can
-diff it (`Get-Content history.jsonl | ConvertFrom-Json`), a human can read it, and a corrupt line
-is one bad run rather than a lost history. The gate refuses to start on a line it cannot parse
-rather than skipping it, because a record it cannot compare against is a baseline that has
-quietly narrowed.
+| Number | Where it stands |
+|---|---|
+| `sweep.*` | the `sweep` part of an answer of `search`: `elapsedMs`, `itemsSeen`, `foldersSwept`, `sortRefusedFolders`, `itemsBodyCapped`, and how many folders `itemCappedFolders` names. The two for one store need a search of each store by itself |
+| `census.*` | the line of a live run that starts with `[tripwire] post-run census in` |
+| `index.*` | `newestIndexedUtc` of each store in `outlook_health` (`perStore`, in its `index` part), asked many times |
+| `comHost.largestFrameBytes` | `comHost.largestFrameBytes` in `outlook_health` |
+| `connect.*`, `search.indexQueryMs.median`, `storeIndexProbe.*`, `move.*`, `transport.*` | timed by hand around the call |
 
-### What one record carries, and why the provenance is not optional
+Three things give a wrong number that looks right:
 
-A number without its conditions is not comparable — that is the whole lesson of the 180 s
-episode. Every record therefore carries:
+- A search that is refused has no `sweep` part, and a search over a store that the index does not hold is
+  always refused. Leave the `sweep.*` numbers out there.
+- The first search after a start of the COM host pays for connecting to Outlook. Take it as
+  `connect.coldSearchMs` and never as a sweep.
+- Read `comHost.largestFrameBytes` after the sweep: before it, the largest message has not been sent.
 
-| Field | Why |
-| --- | --- |
-| `runId`, `recordedAtUtc` | identity and ordering |
-| `provenance.gitCommit`, `gitShort`, `gitBranch`, `gitDirty` | *what code* was measured. `gitDirty: true` raises a notice: the commit beside the numbers does not fully describe them |
-| `provenance.machine`, `user`, `os`, `powershell`, `dotnetSdk` | *what machine*. A record from a different machine is not a baseline, it is noise |
-| `conditions.profile` | `production` or `vm`. **Part of the comparison scope** — a VM number and a production number are never compared, because the same operation is 50×–90× faster on a local PST than on a delegate Exchange store |
-| `conditions.indexed` | `indexed` / `unindexed` / `mixed`. **Decisive**: an indexed store takes the index path, an unindexed one takes the 7-day sweep fallback. A change here *fails* rather than being compared — the two runs measure different code |
-| `conditions.corpusId` | which synthetic corpus, if any. Also part of the comparison scope |
-| `conditions.corpusAnchor`, `corpusAgeDays` | the `--anchor` the corpus was built from, and how far past it the run is. See [The aged-corpus refusal](#the-aged-corpus-refusal) |
-| `conditions.storeSet` | e.g. `5 stores / 160 folders / 2000 items`. Every elapsed figure is a rate over this. A change raises a notice (a failure under `-StrictConditions`) |
-| `conditions.notes` | free text: warm or cold host, what was running, anything that would change the reading |
-| `metrics[].conditions` | per-metric override, for numbers taken under conditions of their own — `comHost.largestFrameBytes` read *after* the sweep is not the same reading as one taken before it |
+## Reading the result
 
----
-
-## Running it before a release
-
-The release run is one command, and it needs the suite log and a live-run file:
-
-```powershell
-# 1. Standing verification. The suite runs on the build VM, never on this workstation (Q94,
-#    AGENTS.md); the runner keeps dotnet test's own output, which is what the gate reads.
-dotnet build McpServer/OutlookAI.Core/OutlookAI.Core.csproj
-pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSelfTests
-#    -> .work\build-vm-runs\<run>\vm\test.out.txt  (its summary line is the gate's input, with that of
-#       test-t3.out.txt beside it, the suite's other half since 2026-12-28)
-# The "&FullyQualifiedName!~Tests.T3." half was retired on 2026-08-24. Category!=Live is now
-# honest - measured, with no COM host spawned across 481 process samples - so excluding tier 3
-# excludes real coverage for no reason.
-
-# 2. Take the live measurements (see below) into a run file.
-pwsh -File Tools/Checks/measurement-gate.ps1 -Template > .work/live-run.json   # skeleton
-#    ... fill it in from the live run ...
-
-# 3. The gate.
-pwsh -File Tools/Checks/measurement-gate.ps1 `
-    -Run .work/live-run.json `
-    -Collect -TestLog .work/build-vm-runs/<run>/vm/test.out.txt `
-    -ProfileKind production -Indexed indexed `
-    -StoreSet "5 stores / 160 folders / 2000 items" `
-    -Require All `
-    -Label "pre-release 2.2.0"
-```
-
-**Since 2026-10-03 the suite numbers are the build VM's** (`OutlookAI-Build`, `Testbed/README.md`
-section 1c), not this workstation's, so the first release run after that date compares a VM's
-`suite.durationMs` with a workstation baseline and should be read as a new baseline rather than a
-regression or a win. Pass `vm\test.out.txt`, not the TRX file beside it: `Read-TestLog` reads the
-summary line `dotnet test` prints, and a TRX file carries no such line. Since 2026-12-28 the whole
-suite is two test runs side by side, and `Read-TestLog` adds the numbers of `vm\test-t3.out.txt` to those
-of the `vm\test.out.txt` you name, with the longer of the two as the duration - another figure than one
-run after the other gave, so the first release run after that date is a new baseline for it. Note also that it reads
-`Duration: 2 m 10 s` as two minutes: the seconds after a minute figure are not parsed.
-
-`-Require All` is what makes it a *release* run: every catalogued metric must be present, so a
-partial run cannot pass as a full one. Without it (`-Require Present`, the default) the gate
-compares whatever it was given — useful mid-development, not sufficient before a release.
-
-### What `-Collect` gathers on its own
-
-No Outlook, no mailbox, no network. It reads the repository and the suite log:
-
-- the **suite numbers** from `-TestLog` (passed / total / failed / skipped / duration);
-- the **invariant counts** by running `check-pinned-constants.ps1` and parsing its summary;
-- the **36 budget constants** straight out of the sources.
-
-### What has to be measured by hand, and where each field comes from
-
-The live numbers need Outlook and a real profile, so the gate ingests them from a JSON file
-rather than taking them. `-Template` prints the skeleton. The mapping:
-
-| Run-file key | Read from |
-| --- | --- |
-| `sweep.*` | the `search` payload's `sweep` object: `elapsedMs`, `itemsSeen`, `foldersSwept`, `sortRefusedFolders`, `itemCappedFolders`, `itemsBodyCapped`; the per-store breakdown for `perStore.*` |
-| `census.*` | the live tier's tripwire census line (`[tripwire] post-run census in N ms (...)`) and the `CensusIdentityPlan` counters |
-| `index.*`, `search.indexQueryMs.median` | `outlook_health`'s `index.perStore[]` frontier ages, sampled repeatedly; the index query wall clock |
-| `comHost.largestFrameBytes` | `outlook_health`'s `comHost.largestFrameBytes`, read **after** the sweep |
-| `connect.*`, `move.*`, `transport.*` | the connect timings, the hub-only move batch, and the live inbox-arrival round trip |
-
-**Three traps that will otherwise produce a wrong number that looks right** (the last two from
-`Docs/corpus-measurement-plan.md` step 3, and both still true):
-
-1. **Since 2026-12-28 (question 260) only an answer has a `sweep` object.** A search over a store the
-   index does not hold is refused, so on the guest without an index the `sweep.*` keys cannot be filled
-   from it: leave them out there, and take the wall time and the frame high-water.
-2. **A cold COM host gets a 90 s connect floor on top of the budget.** The first sweep after a
-   host start is not comparable to the rest. Record it as `connect.coldSearchMs` and discard it
-   from the sweep figures.
-3. **Read the frame high-water after the sweep, never before.** That ordering is the difference
-   between the 432 KB reading and a real one.
-
-### The reader step — required, and not optional theatre
-
-**Tolerances catch drift. They structurally cannot catch the stable-but-wrong shape**, because
-that shape does not move: a number bounded by a timeout, a window that selects nothing, a cached
-value, a code path that no longer runs. Each of those produces a stable number that a tolerance
-check passes forever. This project has already been bitten by exactly that once.
-
-So every run writes a machine-readable comparison — per metric, the old value, the new value, the
-delta, the tolerance, the verdict, and **the conditions each contributing run was taken under** —
-and the release procedure hands it to an agent:
-
-```
-%LOCALAPPDATA%\OutlookAI\Measurements\reports\<runId>.comparison.json
-```
-
-> Read this measurement comparison. Is there cause for alarm or a course correction?
-
-The gate prints that path and that question at the end of every run. The file carries a
-`readerQuestion` field saying the same thing, and each metric carries `baselineSamples`: the
-individual earlier runs behind the median, each with its own value, commit and conditions — which
-is what lets a reader notice that a number is suspiciously *stable*, or that its stated conditions
-do not match what it claims to measure.
-
-The gate helps where it mechanically can: a `both`-class continuous metric (ms, s, bytes, rates)
-that has been **byte-identical across three or more runs and again now** raises a
-`SUSPICIOUSLY STABLE` notice. Wall-clock measurements do not repeat exactly, so when one does it
-is saying something.
-
-**The console print is the floor.** The full table — every catalogued metric, baseline, now,
-delta, run count, verdict — goes to the console on every run, pass or fail. That is the guarantee
-the raw numbers are in front of whoever triggered the release even if nobody invokes the reader.
-It is what replaces the release-notes table that Question 5 asked for and privacy rules out.
-
----
-
-## Reading the report
-
-```
-METRIC                                          BASELINE           NOW     DELTA  RUNS  VERDICT
---------------------------------------------------------------------------------------------------
-sweep.wholeStore7Day.elapsedMs                    36,600        12,000    -67.2%     5  FAIL
-    smaller/faster by 67.2% (tolerance 10.0%): 36,600 ms -> 12,000 ms. A number that got
-    smaller is not good news by default - the usual cause here is that something stopped being
-    done (a sort that started failing, a folder set that shrank, a filter that stopped
-    matching). Prove which before accepting it.
-```
-
-- **BASELINE** is the **median of the last 5 runs in the same scope** (`-BaselineRuns` changes
-  the window). A median resists one noisy run without letting an ancient value anchor the
-  comparison forever. **RUNS** says how many actually contributed.
-- **Scope** is `profile|corpusId`. Runs in different scopes are never compared.
-
-### Verdicts
+The gate prints every number with its **baseline**, which is the median of the last five runs in the same
+scope, and its verdict. The scope is the kind of profile and the corpus, so a test machine is never
+compared with a real mailbox.
 
 | Verdict | Meaning |
-| --- | --- |
-| `OK` | inside tolerance for its class |
-| `FAIL` | beyond tolerance, in either direction; or a class rule broken |
-| `NEW` | no baseline for this metric in this scope — nothing to compare |
-| `MISSING` | this metric has history but was **not collected now**. Always a failure: coverage cannot be dropped silently |
-| `ABSENT` | never collected, and `-Require All` was asked for |
-| `-` | never collected and not collected now. Not a failure under `-Require Present`; it *is* a gap |
+|---|---|
+| `OK` | within what its class allows |
+| `FAIL` | beyond it |
+| `NEW` | nothing to compare with |
+| `MISSING` | an earlier run had it and this one has not: fails |
+| `ABSENT` | no run had it, and `-Require All` asked for it: fails |
+| `-` | no run had it |
 
-### Verdict classes, and why there are five
+| Class | Fails | Used for |
+|---|---|---|
+| `both` | when it moves more than the tolerance, up or down: 10 %, or what its row says | times, sizes, rates |
+| `coverage` | when it falls | tests, folders, samples |
+| `noIncrease` | when it rises | counts of what went wrong |
+| `mustBeZero` | when it is not zero | what the code claims never happens |
+| `pinned` | when it changes | constants in the sources |
 
-Each exists because the others get something wrong.
+| Exit code | Meaning |
+|---|---|
+| `0` | passed |
+| `1` | a number failed |
+| `2` | nothing to compare with. The run is kept. Read its values, and when they are those of a healthy program run the gate again with `-AcceptNewBaseline` |
+| `3` | refused to run: a store inside a git working tree, a build server, a wrong input, an unknown number |
 
-| Class | Rule | Used for |
-| --- | --- | --- |
-| `both` | beyond tolerance in **either** direction fails | the default. Every timing, size and rate. Catches "it got faster because it stopped doing something" |
-| `coverage` | **any** decrease fails; an increase passes and is reported | test counts, folders scanned, samples taken. Less coverage is never acceptable; more is never the alarm |
-| `noIncrease` | **any** increase fails | counters of things going wrong (`census.foldersDegradedToCount`, `suite.testsSkipped`) |
-| `mustBeZero` | any non-zero fails, baseline or not | claims the codebase makes about itself that a run can check (`sweep.sortRefusedFolders`, `suite.testsFailed`) |
-| `pinned` | **any change at all** fails | the 35 constants read out of the sources. A constant is not a noisy measurement — it either moved or it did not, and a budget constant moving between releases is exactly the course correction this gate is for |
+It fails as well when the store is indexed now and was not before, or the other way round, because those
+two run different code; and when `-CorpusAnchor`, the date the corpus was made for, lies more than seven
+days back, because the seven days of a sweep then hold no mail.
 
-### Tolerances
+**Notices** do not fail: uncommitted changes, another set of stores, a collector that could not run, and a
+time or size that was exactly the same in three runs and again now, which a measured time never is.
 
-Default **±10 %**, symmetric, for `both`-class metrics. Change it for a run with `-Tolerance`;
-change it permanently by editing the catalogue in `measurement-gate.ps1`. Per-metric overrides
-are in the table below and each one has a stated reason — `suite.durationMs` is 0.35 because it
-shares a machine with whatever else is running, the index frontier ages are 0.50 because they
-measure a race between an indexer and arriving mail rather than a code path.
+**Read the numbers yourself as well.** The gate cannot see a number that never moves because something
+else is broken, such as one that a time limit holds down. At the end it names a file,
+`reports\<run>.comparison.json`, with every number, the runs behind its baseline and the conditions of
+each. Ask whoever reads it, a person or an agent: is there cause for alarm or a course correction?
 
-Two metrics carry an **absolute floor** (`MinAbsolute`) as well: `storeIndexProbe.*` are measured
-at 9–30 ms, where a 10 % relative test is millisecond jitter. A change smaller than the floor
-never fails.
+## When a number moves for a good reason
 
-### Notices
-
-Not failures, and not safe to skip. They are what a tolerance cannot see: a dirty working tree, a
-changed `storeSet`, an `unknown` profile or index condition, a collector that could not run, a
-corpus anchor's age, and the `SUSPICIOUSLY STABLE` flags. They are the reader's job.
-
-### Exit codes
-
-| Code | Meaning |
-| --- | --- |
-| `0` | pass |
-| `1` | something moved beyond tolerance, a class rule broke, or a metric with history went missing |
-| `2` | **no baseline** — nothing was compared. Recorded, but not a pass. See below |
-| `3` | the gate refused to run: store path inside a git tree, CI detected, bad input, unknown metric id |
-
-### The cold-start case
-
-A first run has nothing to compare against. The gate **records the run, reports
-`NO BASELINE - nothing to compare` per metric, and exits 2.** It does not pass.
-
-Accepting the new baseline is deliberate and explicit:
+Say why, and the gate compares that number only with the runs after it:
 
 ```powershell
-pwsh -File Tools/Checks/measurement-gate.ps1 ... -AcceptNewBaseline
+pwsh -File Tools/Checks/measurement-gate.ps1 -Annotate -Metric <number> -Reason "<what moved, and the measurement that shows it is right>"
+pwsh -File Tools/Checks/measurement-gate.ps1 -ResetBaseline -Reason "<why every number starts anew>"
 ```
 
-The reason it is not automatic: *a first measurement can just as easily be a first measurement of
-something already broken.* Read the values before you accept them.
+It takes neither without a reason. Do not raise a tolerance for it: that hides every later change too.
 
-### The aged-corpus refusal
+## Where the numbers are kept
 
-`corpus-build` is deterministic from `(corpusId, seed, anchor)` and **every date band in the
-corpus is relative to the `--anchor`, not to the clock**. So a corpus eventually ages past its
-own windows: once the run date is more than 7 days past the anchor, a 7-day sweep over it selects
-*nothing* — and a sweep over nothing is fast, stable and completely healthy-looking.
+In `%LOCALAPPDATA%\OutlookAI\Measurements`, which the first run makes:
 
-When `conditions.corpusAnchor` is set, the gate computes `corpusAgeDays` and **fails any
-window-scoped metric whose window the corpus has outlived** (7 days for the sweep metrics, 60 for
-the whole-store scan):
+| File | What it holds |
+|---|---|
+| `history.jsonl` | one line for each run: its numbers, the commit, the PC and the conditions |
+| `annotations.jsonl` | one line for each reason given |
+| `reports\` | what each run printed, and its `.comparison.json` |
+| `README.txt` | what the folder is |
 
-```
-sweep.wholeStore7Day.elapsedMs: the corpus anchor is 53.9 days old and this metric is measured
-over a 7-day window, so the window selects NOTHING. The number is a measurement of an empty
-selection - fast, stable and meaningless. Re-anchor and rebuild the corpus, or drop this metric
-from the run.
-```
+Lines are only added. The gate stops at a line it cannot read. You can delete the folder: the next run then
+has nothing to compare with.
 
-Re-anchor and rebuild the corpus, or leave those metrics out of the run and say so.
+What keeps the numbers out of the repository:
 
----
-
-## When a change legitimately moves a number
-
-**This path has to exist**, or the first real improvement is treated as a fault forever. It is
-deliberately not a tolerance widening — widening the tolerance hides every *future* move as well,
-which is the opposite of what a legitimate improvement deserves.
-
-**Move one metric's baseline:**
-
-```powershell
-pwsh -File Tools/Checks/measurement-gate.ps1 `
-    -Annotate -Metric sweep.wholeStore7Day.elapsedMs `
-    -Reason "table-read rewrite (a1b2c3d): sweep no longer opens each item, re-measured at 11 s over the same 5 stores with sortRefusedFolders still 0"
-```
-
-**Move every baseline** (a new machine, a rebuilt profile, a corpus rebuild):
-
-```powershell
-pwsh -File Tools/Checks/measurement-gate.ps1 -ResetBaseline -Reason "profile rebuilt: 5 stores -> 4, Archive re-created"
-```
-
-`-Reason` is **required** and the gate refuses without one: an unexplained baseline reset is
-indistinguishable from hiding a regression, which is the one thing this gate exists to prevent.
-Each annotation is appended to `annotations.jsonl` with the reason, the author, the commit, and
-the run it came after. From then on, that metric is compared only against runs recorded *after*
-the annotation — earlier runs stay in the history as a record, and stop being a baseline.
-
-A good reason names **what moved and what measurement justifies it**. `"faster now"` is not one.
-
-**Deleting the store is also safe** and is the blunt version of a reset: the next run reports
-`no baseline` for everything and refuses to pass until `-AcceptNewBaseline`. You lose the history
-and the reasons, which is why the annotation path exists.
-
----
-
-## Why the numbers are local-only
-
-The maintainer's reasoning, and it is settled: measurements from their machine are meaningful
-only relative to older values from the same machine, they are not representative of anyone else's
-system, and they do not want statistics about their machine leaked. This repository is public.
-
-That rule is enforced structurally, in five places, so it does not depend on anyone remembering
-it:
-
-1. **The store lives under `%LOCALAPPDATA%`**, outside every checkout.
-2. **The gate refuses to write inside the repository.** Any `-StoreRoot` resolving under the repo
-   root is refused with exit 3.
-3. **The gate refuses to write inside *any* git working tree.** It walks up from the resolved
-   store path looking for a `.git` directory *or file* (a worktree — which is what this repo uses
-   for agent branches, and which a naive directory check walks straight past). A store one
-   `git add` from publication is refused even in a repository the gate has never heard of.
-4. **The gate refuses to run its comparing modes under CI at all** (`CI`, `GITHUB_ACTIONS`,
-   `TF_BUILD`), because it prints real measurements and a CI log on this repository is public.
-   `-AllowCi` exists for a private runner and says so out loud. `-SelfTest`, `-ListMetrics` and
-   `-Template` are CI-safe and are not gated: they touch no store and print no measurement.
-5. **Every write goes through one function** that asserts its target is under the validated store
-   root. There is no second path that could drift.
-
-And `.gitignore` covers `Measurements/`, `history.jsonl`, `annotations.jsonl`,
-`*.comparison.json`, `*.measurement-run.json` and `measurement-history*`, so a store copied or
-redirected into the tree does not become tracked by accident.
-
-### The check that catches a future accidental commit
-
-```
-pwsh -File Tools/Checks/check-measurement-privacy.ps1
-```
-
-CI-safe: it needs no measurements, touches no store and prints no values. Three checks.
-
-1. **Nothing measurement-shaped is tracked.** Every record the gate writes carries a marker
-   string, and that marker is **assembled from two halves in both scripts so that it never
-   appears contiguously in any repository file**. That is what makes the check exact rather than
-   heuristic: any tracked file containing the assembled marker is a real measurement record,
-   whatever it is named and wherever it landed — and there is no allowlist to poke a hole in.
-   Path shapes are checked too, for a record reformatted past its marker.
-2. **The `.gitignore` rules are still there.** A deleted ignore rule is silent until the day
-   something lands.
-3. **The gate still describes what it gates** (`measurement-gate.ps1 -SelfTest`): the catalogue is
-   internally consistent, every source-constant collector still matches its file, and the
-   catalogue and this document name the same metrics **in both directions**. A metric added to
-   the gate and left out of this document is a gate nobody can read; a metric documented but not
-   gated is a promise the gate does not keep.
-
-Run it alongside `check-pinned-constants.ps1`. `Tools/Publish-Release.ps1` runs it before every
-release, with the other guards, under PowerShell 7 and Windows PowerShell 5.1.
-
----
-
----
+- The gate refuses a store inside a git working tree, and refuses to compare on a build server (`CI`,
+  `GITHUB_ACTIONS` or `TF_BUILD` is set).
+- `.gitignore` names the files it writes.
+- `Tools/Checks/check-measurement-privacy.ps1`, which every release runs, fails when a tracked file is one
+  of them. It also fails when the tables below and the gate do not name the same numbers, or when the
+  gate no longer finds one of its constants.
 
 ## All options
 
 | Option | What it does |
-| --- | --- |
-| `-Run <path>` | ingest a measurement-run JSON (the live half). `-Template` prints a skeleton |
-| `-Collect` | also gather everything that needs no mailbox: source constants, invariant counts, and — with `-TestLog` — the suite numbers |
-| `-TestLog <path>` | `dotnet test` output or a `.trx`. Without it, `-Collect` records a notice that the suite numbers were not taken |
-| `-Require Present\|All` | `Present` (default) compares what the run carries; `All` demands every catalogued metric. **`All` is the release invocation** |
-| `-Tolerance <fraction>` | default symmetric tolerance for `both`-class metrics. Default `0.10` |
-| `-BaselineRuns <n>` | how many prior runs the median is taken over. Default `5` |
-| `-AcceptNewBaseline` | accept `NO BASELINE` metrics as the new baseline instead of exiting 2 |
-| `-AllowUnknownMetrics` | permit metric ids the catalogue does not know. Off by default: a typo'd id would otherwise report `no baseline` forever and never fail |
-| `-StrictConditions` | promote the `storeSet` change notice to a failure |
-| `-DryRun` | compare and report, append nothing, write no artifacts |
-| `-ProfileKind production\|vm\|unknown` | the profile condition. Part of the comparison scope |
-| `-Indexed indexed\|unindexed\|mixed\|unknown` | the index condition. A change fails rather than being compared |
-| `-CorpusId <id>` | which synthetic corpus. Part of the comparison scope |
-| `-CorpusAnchor <yyyy-MM-dd>` | the `--anchor` the corpus was built from. Drives `corpusAgeDays` and the aged-corpus refusal |
-| `-StoreSet <text>`, `-Notes <text>`, `-Label <text>` | free-text conditions and a label for the run |
-| `-StoreRoot <path>` | override the baseline store. Refused if it resolves inside any git working tree |
-| `-Show [-Last <n>]` | print the recorded history: run id, time, commit, scope, metric count, conditions |
-| `-Annotate -Metric <id> -Reason <text>` | move one metric's baseline. `-Reason` is required |
-| `-ResetBaseline -Reason <text>` | move every metric's baseline |
-| `-Template` | print a run-file skeleton. CI-safe |
-| `-ListMetrics` | print the catalogue as the markdown table below. CI-safe |
-| `-SelfTest` | check the catalogue against itself, its collectors and this document. CI-safe |
-| `-ReleaseNoteSummary` | print a one-line verdict carrying **no measurements at all**, and withhold the failure detail. For the one place the numbers may not go |
-| `-AllowCi` | run the comparing modes despite `CI`/`GITHUB_ACTIONS`/`TF_BUILD` being set. For a private runner only |
+|---|---|
+| `-Run <path>` | reads the numbers of a live run from a file |
+| `-Collect` | gathers what needs no mailbox |
+| `-TestLog <path>` | the output of `dotnet test` |
+| `-Require Present\|All` | compare what there is, or demand every number. `Present` unless you say so |
+| `-Tolerance <fraction>` | for the class `both`; `0.10` unless you say so |
+| `-BaselineRuns <n>` | how many runs the median is taken over; `5` unless you say so |
+| `-AcceptNewBaseline` | pass a run that has nothing to compare with |
+| `-AllowUnknownMetrics` | take numbers the gate does not know |
+| `-StrictConditions` | fail when the set of stores changed |
+| `-DryRun` | compare, and keep nothing |
+| `-ProfileKind production\|vm\|unknown`, `-Indexed indexed\|unindexed\|mixed\|unknown`, `-CorpusId`, `-CorpusAnchor <yyyy-MM-dd>`, `-StoreSet`, `-Notes`, `-Label` | the conditions of the run. They go before those in the run file |
+| `-StoreRoot <path>`, `-RepoRoot <path>` | another store, another checkout |
+| `-Show`, `-Last <n>` | print the runs that are kept |
+| `-Annotate -Metric <number> -Reason <text>`, `-ResetBaseline -Reason <text>` | a new baseline, with its reason |
+| `-Template`, `-ListMetrics`, `-SelfTest` | print a run file, print the numbers, check the gate itself. These three read no measurements |
+| `-ReleaseNoteSummary` | print the verdict and no measured number |
+| `-AllowCi` | compare on a build server all the same |
 
-## The 74 gated measurements
+## The 66 numbers
 
-Generated from the gate's own catalogue. `pwsh -File Tools/Checks/measurement-gate.ps1
--ListMetrics` reprints this table; `-SelfTest` fails if it and the catalogue stop agreeing, so
-adding a metric means editing this section.
+`-SelfTest` fails when these tables and the gate do not name the same numbers, so a new one gets its row
+here. `-ListMetrics` prints the gate's own list.
 
-#### COM host (3)
+### New mail: the sweep (8)
 
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `comHost.largestFrameBytes` | bytes | both | default | outlook_health comHost.largestFrameBytes high-water. THE cautionary tale: 432 KB read as 152x headroom was really a number bounded by a timeout, and the VM corpus later produced 10,734,599 bytes. Take it after the sweep, never before. |
-| `connect.attachAndHealthMs` | ms | both | default | attach to a running Outlook plus one health probe. Measured 1.0 s; ConnectDeadlineMs is 180 s against it. |
-| `connect.coldSearchMs` | ms | both | default | first search after a cold COM host start. Measured 6.2 s. Not comparable to any warm figure and must never be recorded as one. |
+| Number | Unit | Class | What it is |
+|---|---|---|---|
+| `sweep.wholeStore7Day.elapsedMs` | ms | both | a sweep of seven days over all stores, with a COM host that was running |
+| `sweep.wholeStore7Day.itemsSeen` | items | both | the mails it saw. When this falls and the time does not, each mail got slower |
+| `sweep.perStore.elapsedMs.max` | ms | both | the slowest store: whether one store can use up the whole budget |
+| `sweep.perStore.elapsedMs.total` | ms | both | all stores together. What the first number has above this is not work on a store |
+| `sweep.foldersSwept` | folders | coverage | the folders it read |
+| `sweep.sortRefusedFolders` | folders | mustBeZero | folders Outlook did not sort by date, of which a full one gave any mails and not the newest |
+| `sweep.itemCappedFolders` | folders | both | folders with more new mail than a sweep reads |
+| `sweep.itemsBodyCapped` | items | both | mails whose text was cut |
 
-#### freshness sweep (8)
+### The check on lost mail of the live tests (6)
 
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `sweep.foldersSwept` | folders | coverage | n/a | sweep.foldersSwept. Fewer folders swept is lost coverage however fast the sweep got. |
-| `sweep.itemCappedFolders` | folders | both | default | count of folders truncated by SweepPerFolderCap. Documented as "never fires in steady state" on a real profile; movement off zero is that claim breaking. |
-| `sweep.itemsBodyCapped` | items | both | default | items whose body was cut at SweepBodyCharsCap. Moves with the correspondents, not with the code, which is why it is reported rather than pinned. |
-| `sweep.perStore.elapsedMs.max` | ms | both | default | slowest single store in the per-store breakdown. The number that decides whether one bad store can spend the whole budget. |
-| `sweep.perStore.elapsedMs.total` | ms | both | default | sum over stores. Compared against sweep.wholeStore7Day.elapsedMs it says how much of the sweep is not per-store work. |
-| `sweep.sortRefusedFolders` | folders | mustBeZero | n/a | sweep.sortRefusedFolders. 234ccff made the claim "the received-date sort applies" checkable and nothing has checked it on a real profile since. Non-zero means capped folders kept an ARBITRARY slice of the window, which is the exact shape that produced a wrong 180 s budget. |
-| `sweep.wholeStore7Day.elapsedMs` | ms | both | default | search payload sweep.elapsedMs for a whole-profile 7-day sweep, COM host already warm (a cold host adds the 90 s connect floor and is not comparable). |
-| `sweep.wholeStore7Day.itemsSeen` | items | both | default | sweep.itemsSeen for the same sweep. The denominator every elapsed figure above is a rate over; a drop here with elapsed flat means the sweep got slower per item. |
+| Number | Unit | Class | What it is |
+|---|---|---|---|
+| `census.elapsedMs.total` | ms | both | the whole check, over all stores |
+| `census.elapsedMs.maxStore` | ms | both | the slowest store. Past five minutes the live tests refuse to start |
+| `census.storesWalked` | stores | coverage | the stores it read. With fewer, every time here looks better than it is |
+| `census.foldersWalked` | folders | coverage | the folders it read |
+| `census.itemsWalked` | items | coverage | the items it read one by one |
+| `census.foldersDegradedToCount` | folders | noIncrease | folders it wanted to read one by one and could only count |
 
-#### invariants (3)
+### The index (6)
 
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `invariants.comHostFilesScanned` | files | coverage | n/a | COM-host source files that scan reached. A drop means the scan stopped seeing a directory, which turns the check into one that always passes. |
-| `invariants.comHostThrownTypes` | types | coverage | n/a | exception types raised behind the IOutlookSession contract, all of which must be modelled by ComHostErrorMapper. |
-| `invariants.pinnedConstantChecks` | checks | coverage | n/a | cross-file invariants check-pinned-constants.ps1 asserted. Baseline 11. A check deleted is a check that stops proving anything, and nothing else notices. |
+| Number | Unit | Class | What it is |
+|---|---|---|---|
+| `index.frontierAgeMinutes.median` | min | both, 50 % | the age of the newest mail in the index: a race between the index and the mail that comes in |
+| `index.frontierAgeMinutes.p90` | min | both, 50 % | what nine in ten of those stay under. `StaleIndexNoticeMinutes` is this number |
+| `index.frontierSampleCount` | samples | coverage | how many readings those two come from |
+| `search.indexQueryMs.median` | ms | both | one question to the index |
+| `storeIndexProbe.delegateMissMs` | ms | both, from 5 ms on | the question whether the index has a shared mailbox, when it has not |
+| `storeIndexProbe.discoveryMissMs` | ms | both, from 5 ms on | the same for a mailbox looked for by its address |
 
-#### search index (6)
+### The COM host (3)
 
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `index.frontierAgeMinutes.median` | min | both | 0.5 | median index frontier age over the sampled probes. Measured ~6 min. Tolerance is deliberately wide: this is a race between an indexer and arriving mail, not a code path. |
-| `index.frontierAgeMinutes.p90` | min | both | 0.5 | p90 of the same samples. StaleIndexNoticeMinutes (30) IS this number; if it has moved, the constant is stale. |
-| `index.frontierSampleCount` | samples | coverage | n/a | how many probes the two figures above are computed from. A p90 over 5 samples is not a p90; fewer samples than last time is a weaker statistic and fails. |
-| `search.indexQueryMs.median` | ms | both | default | median wall clock of the index query alone. Measured healthy at 60-550 ms, which is the whole justification for SearchIndexTimeoutSeconds = 60. |
-| `storeIndexProbe.delegateMissMs` | ms | both | default | per-store index probe, delegate-subtree miss. Measured 9-10 ms. Absolute floor of 5 ms so single-millisecond jitter cannot fail it. |
-| `storeIndexProbe.discoveryMissMs` | ms | both | default | per-store index probe, @-discovery miss. Measured 27-30 ms. |
+| Number | Unit | Class | What it is |
+|---|---|---|---|
+| `comHost.largestFrameBytes` | bytes | both | the largest message between the mail server and its COM host |
+| `connect.attachAndHealthMs` | ms | both | connecting to an Outlook that runs, and one look at its health |
+| `connect.coldSearchMs` | ms | both | the first search after a start of the COM host |
 
-#### source constants (36)
+### Changes to a mailbox (2)
 
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `source.AutostartCooldownMs` | ms | pinned | n/a | cooldown between autostart attempts. |
-| `source.CensusPerFolderLimit` | items | pinned | n/a | largest folder the tripwire baseline will identify item by item. |
-| `source.CensusPerStoreItemBudget` | items | pinned | n/a | identity budget per store. Bounds the whole profile at stores x this. |
-| `source.CensusRepeatGrowthHeadroom` | x | pinned | n/a | growth a folder may show between the two censuses and still be walked. |
-| `source.CleanExitGraceMs` | ms | pinned | n/a | grace given to a COM host asked to exit. |
-| `source.ConnectDeadlineMs` | ms | pinned | n/a | COM session establishment, cold Outlook start included. |
-| `source.FreshnessSweepDeadlineMs` | ms | pinned | n/a | freshness class hard deadline - the threshold the sweep budget is judged against. Derived as SearchBudgetMs + ResultReturnHeadroomMs; narrowing the sweep budget must move it too. |
-| `source.ExplorerFolderSettleDelayMs` | ms | pinned | n/a | wait for an Explorer to settle on a folder change. |
-| `source.HandshakeBudgetMs` | ms | pinned | n/a | COM host pipe handshake, both ends. |
-| `source.HealthIndexTimeoutSeconds` | s | pinned | n/a | index query timeout inside outlook_health. |
-| `source.HealthPerStoreIndexBudgetMs` | ms | pinned | n/a | per-store index probe budget inside outlook_health. |
-| `source.HealthProbeDeadlineMs` | ms | pinned | n/a | health probe. The instrument, not the work - deliberately short. |
-| `source.LiveInboxArrivalDeadlineSeconds` | s | pinned | n/a | live transport arrival deadline. Compare against transport.inboxArrivalSeconds. |
-| `source.MaxFrameBytesMiB` | MiB | pinned | n/a | protocol frame ceiling. comHost.largestFrameBytes is measured against it. |
-| `source.MinimumDispatchDeadlineMs` | ms | pinned | n/a | floor under any dispatch deadline. |
-| `source.MinimumItemBudgetMs` | ms | pinned | n/a | floor per item inside a batch move. |
-| `source.MoveBatchBudgetMs` | ms | pinned | n/a | whole move/archive batch. Compare against move.batch50.elapsedMs. |
-| `source.OperationDeadlineMs` | ms | pinned | n/a | shared COM operation deadline; 4.5x the slowest healthy operation measured. |
-| `source.RecipientResnapshotDelayMs` | ms | pinned | n/a | wait before re-reading resolved recipients. |
-| `source.ResultReturnHeadroomMs` | ms | pinned | n/a | reserved for handing the result back rather than for doing work. |
-| `source.SearchIndexTimeoutSeconds` | s | pinned | n/a | index half of the search budget. |
-| `source.SearchTopCap` | items | pinned | n/a | largest result set that crosses the pipe; ResultReturnHeadroomMs is sized against it. |
-| `source.StaGiveUpAfterMs` | ms | pinned | n/a | how long the STA runner retries a busy Outlook before giving up. |
-| `source.StaleIndexNoticeMinutes` | min | pinned | n/a | p90 of the dev profile index frontier age over 177 probes. Compare against index.frontierAgeMinutes.p90. |
-| `source.StaRetryAfterMs` | ms | pinned | n/a | SERVERCALL_RETRYLATER retry interval. |
-| `source.StartBackoffMs` | ms | pinned | n/a | backoff after repeated start failures. |
-| `source.StartFailureBackoffThreshold` | failures | pinned | n/a | start failures before backing off. |
-| `source.SweepBodyBytesBudgetMiB` | MiB | pinned | n/a | accumulated body bytes one sweep may return. Load-bearing since the 10,734,599-byte corpus high-water. |
-| `source.SweepBodyCharsCap` | chars | pinned | n/a | per-body character cut in the sweep. |
-| `source.SweepBudgetMs` | ms | pinned | n/a | freshness sweep budget. The one that was derived from a measurement taken while the sort was failing; 600 s since 2026-08-24 is a CEILING awaiting that re-measurement, and it moved to ComOperationBudgets with the sweep's own deadline class. |
-| `source.SweepPerFolderCap` | items | pinned | n/a | items per folder the sweep will open. |
-| `source.UnresponsiveCooldownMs` | ms | pinned | n/a | how long the breaker stays open. |
-| `source.UnresponsiveTimeoutThreshold` | timeouts | pinned | n/a | consecutive timeouts before the breaker opens. |
+| Number | Unit | Class | What it is |
+|---|---|---|---|
+| `move.batch50.elapsedMs` | ms | both | moving 50 mails in one call, in the test mailbox |
+| `transport.inboxArrivalSeconds` | s | both, 50 % | a mail from the test mailbox to itself. This times the mail system |
 
-#### suite (5)
+### The suite (5)
 
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `suite.durationMs` | ms | both | 0.35 | suite wall clock. Tolerance 0.35 rather than the default 0.10 because this shares a machine with whatever else is running; tighter produced false failures in trial. |
-| `suite.testsFailed` | tests | mustBeZero | n/a | failures. Any is a failure, baseline or not. |
-| `suite.testsPassed` | tests | coverage | n/a | passing tests under the standing verification filter. Baseline 1,936. |
-| `suite.testsSkipped` | tests | noIncrease | n/a | skips. A test that starts skipping is coverage lost without the count dropping, which is the quiet version of the same failure. |
-| `suite.testsTotal` | tests | coverage | n/a | total discovered under the same filter. |
+| Number | Unit | Class | What it is |
+|---|---|---|---|
+| `suite.testsPassed` | tests | coverage | tests that passed |
+| `suite.testsTotal` | tests | coverage | tests that were found |
+| `suite.testsFailed` | tests | mustBeZero | tests that failed |
+| `suite.testsSkipped` | tests | noIncrease | tests that were skipped |
+| `suite.durationMs` | ms | both, 35 % | how long the suite took, on a PC that does other work too |
 
-#### tripwire census (6)
+### What `check-pinned-constants.ps1` counts (3)
 
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `census.elapsedMs.maxStore` | ms | both | default | slowest single store. This is what the 3-minute STA join in LiveOutlookTestMailer actually bounds, and the number a live run refuses to start on. |
-| `census.elapsedMs.total` | ms | both | default | whole-profile baseline census wall clock. The 2026-08-20 table-read rewrite put this at 16.9 s for 5 stores / about 160 folders / about 2,000 items; before it, one store alone exceeded the 3-minute STA budget. |
-| `census.foldersDegradedToCount` | folders | noIncrease | n/a | folders the plan chose to walk and could not, so identity was lost for them. A table missing its columns on every folder would disable half the tripwire, and it must not do that quietly. |
-| `census.foldersWalked` | folders | coverage | n/a | folders the census reached. |
-| `census.itemsWalked` | items | coverage | n/a | items the census identified. The denominator of census.elapsedMs.total. |
-| `census.storesWalked` | stores | coverage | n/a | stores the census reached. Recorded as a metric and not only as a condition, so a shrinking profile shows up in the diff instead of silently making every elapsed figure look better. |
+| Number | Unit | Class | What it is |
+|---|---|---|---|
+| `invariants.pinnedConstantChecks` | checks | coverage | its checks |
+| `invariants.comHostThrownTypes` | types | coverage | the kinds of error that `ComHostErrorMapper` has to know |
+| `invariants.comHostFilesScanned` | files | coverage | the files in which it looked for those |
 
-#### write paths (2)
+### Constants in the sources (33)
 
-| Metric | Unit | Class | Tol. | What it is, and what it is evidence for |
-| --- | --- | --- | --- | --- |
-| `move.batch50.elapsedMs` | ms | both | default | the hub-only 50-item move/archive batch (6.4(3)). A PST move is a local file operation and an Exchange move is a server round trip; MoveBatchBudgetMs (240 s) has never been measured against the second. |
-| `transport.inboxArrivalSeconds` | s | both | 0.5 | send-to-self round trip. LiveInboxArrival.DeadlineSeconds is 180 because a real round trip once exceeded 120 s and failed a 17-minute run. Wide tolerance: this is the mail system, not the code. |
----
+All of the class `pinned`. Each is the constant of almost the same name; [magic-numbers.md](magic-numbers.md)
+says what it does and why it has its value.
 
-## What is NOT gated, and why
+- The deadlines of a call: `source.OperationDeadlineMs`, `source.ConnectDeadlineMs`,
+  `source.HealthProbeDeadlineMs`, `source.HandshakeBudgetMs`, `source.ResultReturnHeadroomMs`,
+  `source.MinimumDispatchDeadlineMs`, `source.MoveBatchBudgetMs`, `source.MinimumItemBudgetMs`
+- The sweep: `source.SweepBudgetMs`, `source.FreshnessSweepDeadlineMs`, `source.SweepPerFolderCap`,
+  `source.SweepBodyCharsCap`, `source.SweepBodyBytesBudgetMiB`
+- The index: `source.SearchIndexTimeoutSeconds`, `source.HealthIndexTimeoutSeconds`,
+  `source.HealthPerStoreIndexBudgetMs`, `source.StaleIndexNoticeMinutes`, `source.SearchTopCap`
+- The COM host: `source.MaxFrameBytesMiB`, `source.UnresponsiveTimeoutThreshold`,
+  `source.UnresponsiveCooldownMs`, `source.StartFailureBackoffThreshold`, `source.StartBackoffMs`,
+  `source.AutostartCooldownMs`, `source.CleanExitGraceMs`
+- Outlook: `source.StaRetryAfterMs`, `source.StaGiveUpAfterMs`, `source.RecipientResnapshotDelayMs`,
+  `source.ExplorerFolderSettleDelayMs`
+- The live tests: `source.CensusPerFolderLimit`, `source.CensusPerStoreItemBudget`,
+  `source.CensusRepeatGrowthHeadroom`, `source.LiveInboxArrivalDeadlineSeconds`
 
-Ten numbers this project produces or has produced are **not** in the catalogue. They are listed
-because a gate that covers a sample and implies it covers everything is worse than one that says
-where it stops.
+## What it does not measure
 
-| Not gated | Why not | What it would take |
-| --- | --- | --- |
-| **Corpus build throughput** (50.9 items/s, 40 000 items in 12m27s) | needs a full corpus rebuild on the VM to observe — it is a number about *making* the fixture, not about the product | a `corpus-build` run that emits machine-readable timings, plus a decision that rebuilding is part of a release |
-| **Per-call COM cost** (~0.3 ms local vs 12–15 ms delegate Exchange) | derived by hand from two *different* operations. `Docs/vm-coverage-analysis.md` §3.1 says explicitly that the "1,200 vs 12" pair is not a measured pair, and warns against quoting it as one | an instrument that times one COM call on each store class. Nothing emits this today |
-| **Sweep cost-model coefficients** (~15 ms/item opened, ~19 ms/folder fixed) | fitted offline over 215 sweeps. Re-fitting needs `Docs/v3-probes/soakfix13-probe-sweep-cost.ps1`, which is **gitignored** and exists only on the dev machine | commit a synthetic-safe probe, or emit per-folder timings from the sweep itself. Today the server reports one clock (the `sweep` payload's `elapsedMs`) and no per-folder breakdown at all |
-| **Build wall clock** (Core net48 + net10) | dominated by NuGet restore and OS disk cache, not by the code. Gating it at a tight tolerance produces constant false failures; gating it loosely gates nothing | a warm-cache, no-restore measurement taken the same way every time |
-| **Live-tier method inventory** (Portable / ProfileBound counts) | **already pinned** by `T1/LiveTierInventoryTests` by reflection over the assembly. Re-counting it here would create a second copy of a list, which is the exact failure `check-pinned-constants.ps1` exists to prevent | nothing — this is deliberate, not a gap |
-| **`SweepPerFolderCap` "never fires in steady state"** | that is a claim about *many* sweeps (0 of 215 hit the cap), not about one. `sweep.itemCappedFolders` gates the single-run half; the distribution is not expressible in a per-run gate | an aggregate the server keeps across sweeps, or a soak harness |
-| **`PumpedStaRunner` retry behaviour** (`RetryAfterMs` 250, `GiveUpAfterMs` 30 000) | the constants are pinned, but the *behaviour* is not measured: nothing counts `SERVERCALL_RETRYLATER` retries. `Docs/vm-coverage-analysis.md` §3.2 notes the retry path is unreachable on the VM entirely | a retry counter in `PumpedStaRunner`, surfaced through `outlook_health`. This is a production-code change and therefore a maintainer's call |
-| **Signature-snapshot and zero-artifact sweep timings** | safety machinery, not performance. Their cost is bounded by the census metrics that already are gated | — |
-| **Memory, handle and process counts** | the project emits none, on either side of the COM boundary | an instrument that does not exist yet |
-
----
-
-## Follow-ups
-
-**1. The sweep emits one clock and no per-store breakdown.** `sweep.perStore.elapsedMs.max` and
-`.total` are catalogued because they are the numbers that say whether one slow store can spend
-the whole budget — but the server does not report them, so today they have to be taken by running
-the sweep once per store. Emitting a per-store breakdown in the `sweep` payload would make three
-catalogued metrics collectable directly. Production-code change, maintainer's call.
-
----
-
-## See also
-
-- `Docs/vm-coverage-analysis.md` §6.4 — the argument for this gate (direction C), and §7
-  Question 5 — who reads the result. The release-notes half of Question 5's recommendation is
-  superseded here.
-- `Docs/corpus-measurement-plan.md` — how to take the sweep and scan measurements, and the three
-  traps that produce a wrong number that looks right.
-- `Docs/magic-numbers.md` — every constant in the repository and where its value came from.
-- `Tools/Checks/check-pinned-constants.ps1` — the sibling mechanism, for values that exist
-  twice in two languages.
+What one call to Outlook costs, how the time of a sweep divides over folders and mails, how often a busy
+Outlook was asked again, how long a build or the making of a test mailbox takes, and the memory, handles
+and processes of OutlookAI. Nothing in the program reports these.
