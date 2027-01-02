@@ -257,8 +257,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// One page of list_folders: the folders from <paramref name="offset"/> on, at most
-        /// <see cref="FoldersPerCallCap"/>, and whether more come after them.
+        /// One page of list_folders: the folders from <paramref name="offset"/> on, as far as an answer has room for them
+        /// (<see cref="ContactAnswerChars"/>), and whether more come after them.
         /// </summary>
         public static FoldersOutcome PageFolders(ComFolderTree tree, int offset, IReadOnlyList<ComStoreDetail>? stores = null)
         {
@@ -273,7 +273,7 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyList<ComFolderInfo> folders = tree.Folders;
-            PageWindow window = PageWindow.Of(folders.Count, offset, FoldersPerCallCap);
+            PageWindow window = PageWindow.Of(folders.Count, offset, FoldersThatFit(folders, offset));
             List<ComFolderInfo> page = new List<ComFolderInfo>(window.Count);
             for (int i = window.Start; i < window.End; i++)
             {
@@ -323,6 +323,27 @@ namespace OutlookAI.Core.Services
                 Advice = DescribeFolderListingCoverage(
                     tree.WalkCapReached, tree.NotRead.Count, tree.StoresUnnamed, UnopenedStoreLines(tree.StoresUnopened)),
             };
+        }
+
+        /// <summary>
+        /// How many folders from <paramref name="offset"/> on fit in an answer: one in any case. A folder takes about 120 characters
+        /// beside its path, and the line of a mailbox about 250.
+        /// </summary>
+        private static int FoldersThatFit(IReadOnlyList<ComFolderInfo> folders, int offset)
+        {
+            int chars = 0;
+            int fits = 0;
+            for (int i = offset; i < folders.Count; i++, fits++)
+            {
+                bool first = fits == 0 || folders[i].StoreDisplayName != folders[i - 1].StoreDisplayName;
+                chars += CharsInAnswer(folders[i].Path) + 120 + (first ? 250 : 0);
+                if (chars > ContactAnswerChars && fits > 0)
+                {
+                    break;
+                }
+            }
+
+            return Math.Max(1, fits);
         }
 
         /// <summary>

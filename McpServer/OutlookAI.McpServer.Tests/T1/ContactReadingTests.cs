@@ -216,6 +216,45 @@ public sealed class ContactReadingTests : IDisposable
     }
 
     [Fact]
+    public void TwoLongListsInTurns_EachGoOnInTheirOwn_AndAPageFromANewListSaysSo()
+    {
+        ComContactFolder work = _contacts.AddFolder();
+        for (int i = 0; i < 700; i++)
+        {
+            _contacts.Add(work, "FullName", "Ana Example " + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), "Email1Address", "ana." + i + "@example.com");
+        }
+
+        ContactListOutcome first = _service.ListContacts("example");
+        int next = first.NextOffset!.Value;
+        string expected = "Ana Example " + next.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
+        string FirstName(ContactListOutcome page) => (string)page.Folders[0].Contacts[0].Fields["FullName"];
+        _ = _service.ListContacts();
+
+        // A person adds one that comes first. A page of a new list would begin with the last contact of the page before.
+        _contacts.Add(work, "FullName", "Aaa Example");
+        ContactListOutcome second = _service.ListContacts("example", offset: next);
+        Assert.Equal(expected, FirstName(second));
+        Assert.Null(second.Advice);
+
+        // After four other questions the list is not kept any more, and so it is after a change through the tools.
+        foreach (string filter in new[] { "ana", "ana example", "com", "ana. example" })
+        {
+            Assert.NotNull(_service.ListContacts(filter).NextOffset);
+        }
+
+        ContactListOutcome anew = _service.ListContacts("example", offset: next);
+        Assert.NotEqual(expected, FirstName(anew));
+        Assert.Contains("is not kept any more, so this page is from a new one", anew.Advice, StringComparison.Ordinal);
+        Assert.Contains("start again at offset 0", anew.Advice, StringComparison.Ordinal);
+        Assert.Null(_service.ListContacts("example", offset: next).Advice);
+        _service.ChangeContacts(new[]
+        {
+            new ContactChangeRequest { Action = "create", FolderId = TestFolders.FolderId("Work", "Contacts"), Fields = new Dictionary<string, object?> { ["FullName"] = "Aab Example" } },
+        });
+        Assert.Contains("start again at offset 0", _service.ListContacts("example", offset: next).Advice, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WithVeryManyFolders_APageNamesThoseOfItsContacts_AndCountsTheOthers()
     {
         for (int f = 0; f < 150; f++)

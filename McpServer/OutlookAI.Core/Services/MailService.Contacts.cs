@@ -19,8 +19,8 @@ namespace OutlookAI.Core.Services
     public sealed partial class MailService
     {
         /// <summary>
-        /// The characters after which an answer with contacts ends. The apps cut off an answer of more than about
-        /// 25,000 tokens, and a token of names, numbers and ids is a little over two characters.
+        /// The characters after which an answer with contacts ends, and a page of list_folders. The apps cut off an answer of more
+        /// than about 25,000 tokens, and a token of names, numbers and ids is a little over two characters.
         /// </summary>
         internal const int ContactAnswerChars = 50000;
 
@@ -56,7 +56,8 @@ namespace OutlookAI.Core.Services
                     "filter holds no letter and no digit, so there is nothing to look for. Leave it out to list every contact.", nameof(filter));
             }
 
-            ContactList list = _contactPages.For((filter, folderId, storeId), offset, () => ReadContactList(filter, folderId, storeId));
+            ContactList list = _contactPages.For(
+                (filter, folderId, storeId), offset, () => ReadContactList(filter, folderId, storeId), out bool readAnew);
 
             // With very many folders their lines alone would fill the answer, and every page after it.
             int lines = list.Folders.Sum(f => CharsOf(f.Folder));
@@ -103,11 +104,16 @@ namespace OutlookAI.Core.Services
 
             if (nextOffset == null)
             {
-                _contactPages.Forget();
+                _contactPages.Forget((filter, folderId, storeId));
             }
 
             int notNamed = list.Folders.Count - folders.Count;
             List<string> advice = new List<string>();
+            if (readAnew)
+            {
+                advice.Add(ReadAnewAdvice);
+            }
+
             if (list.NotRead.Count > 0)
             {
                 advice.Add(ContactsNotReadAdvice);

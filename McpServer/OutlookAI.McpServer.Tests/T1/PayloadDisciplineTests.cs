@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Text.Json;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.AddIn;
+using OutlookAI.McpServer.Tools;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -36,7 +38,8 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(100, MailService.RecipientsCap);
         Assert.Equal(100, MailService.AttachmentsCap);
 
-        Assert.Equal(1000, MailService.FoldersPerCallCap);
+        // A page of list_folders, and an answer of the contact tools.
+        Assert.Equal(50_000, MailService.ContactAnswerChars);
         Assert.Equal(10_000, MailService.FolderWalkAbsoluteCap);
 
         // The second bound of the walk itself; the answer names either one when it is reached.
@@ -127,27 +130,46 @@ public sealed class PayloadDisciplineTests
     }
 
     [Fact]
-    public void PageFolders_OverCap_TruncatesWithNextOffset()
+    public void PageFolders_OfALargeTree_ComesInPagesThatAnAppTakesWhole()
     {
-        var walk = MakeFolders(MailService.FoldersPerCallCap + 3);
+        // The ids of an Exchange mailbox are the longest there are, and the quotes and the letters of other languages in a path are
+        // written in more characters than they have.
+        const string Store = "shared@example.com";
+        ComStoreDetail[] stores = { new(Store, "store-shared", 1, true, rootFolderEntryId: TestFolders.RootEntryId(Store)) };
+        var walk = new ComFolderTree(Enumerable.Range(1, 1000).Select(i =>
+        {
+            string path = $"Projects & \"plans\"/Caf\u00E9 {i:D4}";
+            return new ComFolderInfo(Store, path, path, 12_345, 1_234, TestFolders.SharedFolderEntryId(Store, path, asOutlookGivesIt: true));
+        }).ToList());
 
-        FoldersOutcome first = MailService.PageFolders(walk, offset: 0);
-        Assert.Equal(MailService.FoldersPerCallCap, first.Stores.Sum(s => s.Folders.Count));
-        Assert.True(first.Truncated);
-        Assert.Equal(MailService.FoldersPerCallCap, first.NextOffset);
-        Assert.Equal(walk.Folders.Count, first.FolderTotal);
+        List<string> paths = new();
+        int pages = 0;
+        for (int? offset = 0; offset != null; pages++)
+        {
+            FoldersOutcome page = MailService.PageFolders(walk, offset.Value, stores);
+            int chars = JsonSerializer.Serialize(page, OutlookTools.Json).Length;
+            Assert.InRange(chars, page.NextOffset == null ? 1 : MailService.ContactAnswerChars / 2, MailService.ContactAnswerChars);
+            Assert.Equal(1000, page.FolderTotal);
+            Assert.Equal(page.NextOffset != null, page.Truncated);
+            Assert.Equal(offset == 0 ? null : offset, page.Offset);
+            Assert.All(page.Stores.SelectMany(s => s.Folders), f => Assert.NotNull(f.FolderId));
+            paths.AddRange(page.Stores.SelectMany(s => s.Folders).Select(f => f.Path));
+            offset = page.NextOffset;
+        }
 
-        FoldersOutcome second = MailService.PageFolders(walk, offset: first.NextOffset!.Value);
-        Assert.Equal(3, second.Stores.Sum(s => s.Folders.Count));
-        Assert.False(second.Truncated);
-        Assert.Null(second.NextOffset);
-        Assert.Equal(first.NextOffset, second.Offset);
+        // The pages together are the walk, no folder lost or repeated.
+        Assert.Equal(walk.Folders.Select(f => f.Path), paths);
+        Assert.InRange(pages, 3, 10);
+    }
 
-        // The two pages together are the walk, no folder lost or repeated.
-        var pagedPaths = first.Stores.SelectMany(s => s.Folders).Select(f => f.Path)
-            .Concat(second.Stores.SelectMany(s => s.Folders).Select(f => f.Path))
-            .ToList();
-        Assert.Equal(walk.Folders.Select(f => f.Path), pagedPaths);
+    /// <summary>However long the path of one folder is, a page has it, or the pages would never end.</summary>
+    [Fact]
+    public void PageFolders_GivesAFolderThatFillsAPageAlone()
+    {
+        var walk = new ComFolderTree(Enumerable.Range(1, 3).Select(i => new ComFolderInfo("Store A", new string('x', 60_000) + i, "x", i, 0)).ToList());
+        FoldersOutcome outcome = MailService.PageFolders(walk, offset: 1);
+        Assert.EndsWith("2", Assert.Single(Assert.Single(outcome.Stores).Folders).Path, StringComparison.Ordinal);
+        Assert.Equal(2, outcome.NextOffset);
     }
 
     [Fact]

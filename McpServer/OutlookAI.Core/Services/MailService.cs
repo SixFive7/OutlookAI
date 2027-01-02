@@ -210,8 +210,13 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public const int MinRawEntryIdHexChars = Mapi.EntryIdCodec.MessageEntryIdLength * 2;
 
-        /// <summary>The folders on one page of list_folders. An ordinary profile fits on one.</summary>
-        public const int FoldersPerCallCap = 1000;
+        /// <summary>
+        /// Said with a page that is cut from another list than the page before, because that one is not kept any more
+        /// (<see cref="KeptForPages{TAsked, TList}"/>).
+        /// </summary>
+        internal const string ReadAnewAdvice =
+            "The list the page before came from is not kept any more, so this page is from a new one. What was added or removed in between shifts the "
+            + "places: something can be on no page, or on two. To be sure of everything, start again at offset 0.";
 
         /// <summary>Where a walk through a mailbox's folders stops.</summary>
         public const int FolderWalkAbsoluteCap = 10_000;

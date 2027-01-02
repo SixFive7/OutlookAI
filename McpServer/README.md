@@ -74,8 +74,9 @@ Design rules, binding:
   constants on `MailService` that T1 pins. `search` asks for one row more than it gives, so `truncated: true` means
   that more matches certainly exist.
 - **Paging is in one place**, `Services/Paging.cs`: windows over a known order for `list_folders` and the text of
-  `read`, and for `audit_log` a token with the place and a fingerprint of the arguments. So a next page asked with
-  other arguments is refused, and any server process can give it. `search` and `thread` have no pages.
+  `read`, and for `audit_log` a token with the place and a fingerprint of the arguments. So a next page of `audit_log`
+  asked with other arguments is refused, and any server process can give it. An `offset` says nothing of the arguments:
+  with others it is a place in another list. `search` and `thread` have no pages.
 - **Of mail, the server changes only unsent drafts, and deletes only those of its own session.** `update_draft` takes
   any draft in a Drafts folder, the user's own too. `discard_draft` takes only one that this server process made or
   revised, and moves it to Deleted Items. Nothing is deleted for good and Deleted Items is never emptied. Other mail
@@ -158,8 +159,10 @@ The four tools read and write contacts, and nothing more: they find no doubles a
 has every value and does that better.
 
 - **A page of `list_contacts` ends at 50,000 characters, and the pages after the first ask Outlook nothing**: they come from the
-  contacts the first one read, for five minutes, until contacts are changed or Outlook ends. Where the lines of the folders alone
-  would fill half a page, it names only the folders of its contacts and counts the others in `foldersNotNamed`.
+  contacts the first one read. `KeptForPages` keeps such a list until no page of it was asked for in five minutes, contacts are
+  changed or Outlook ends, and it keeps those of four questions, so that agents that read in turns each go on in their own. A
+  page whose list is gone comes from a new one, and `advice` says to start again. Where the lines of the folders alone would fill
+  half a page, it names only the folders of its contacts and counts the others in `foldersNotNamed`.
 - **One list of fields** (`Core/Contacts/ContactFields.cs`), with the names of Outlook's own properties, serves the
   listing, the reading, the writing, the check of what is asked, and the undo. A field that Outlook works out from
   another, a city from an address, is put back with it (`ContactField.Family`).
@@ -294,9 +297,9 @@ here and the defaults are Outlook's to change. The signature data in the mailbox
 ### Folders
 
 `list_folders`, `find_folder` and `create_folder` say in their descriptions what they give and what they refuse. Every
-call walks the folders again, but the pages of `list_folders` after the first come from the walk of the first, for five
-minutes (`KeptForPages`). A folder that `create_folder` made has its line in the audit log, also one that Outlook did
-not give back afterwards.
+call walks the folders again, but the pages of `list_folders` after the first come from the walk of the first, as those of
+[`list_contacts`](#contacts) do, and end at as many characters. A folder that `create_folder` made has its line in the
+audit log, also one that Outlook did not give back afterwards.
 
 `truncated` in `list_folders` has two causes. There are more pages, and `nextOffset` is there. Or not everything was
 read, and `folderTotal` is only a lower bound: the walk stopped at 10,000 folders (`walkCapReached`), or
@@ -1061,7 +1064,7 @@ whoever looks for the cause.
 | recipients and attachments in an answer | 100 of each | `recipientsTruncated` with `recipientsTotal`, `attachmentsTruncated` with `attachmentsTotal`. Without a total Outlook did not give them all |
 | recipients that do not resolve | 20 | `unresolvedRecipientsTruncated` with `unresolvedRecipientsTotal` |
 | the text of a mail in the preview of `send` | 4,000 characters | `bodyTruncated` with `bodyTotalChars` |
-| folders on a page of `list_folders`; folders that `find_folder` gives | 1,000; 50 | `truncated` with `nextOffset` and `folderTotal`; `truncated` with `total` |
+| characters on a page of `list_folders` and `list_contacts`; folders that `find_folder` gives | 50,000; 50 | `nextOffset`, in `list_folders` with `truncated` and `folderTotal`; `truncated` with `total` |
 | a walk over the folders of a store | 10,000 folders, 64 levels | `walkCapReached`; the folder in `foldersNotRead` |
 | mails of one `move_mail` or `archive_mail`, files of one draft call | 50; 20 files and 150 MB | an error, and nothing was done |
 | rows the index is asked for, to find hits among them | 5,000 | `index.rowsScanned` and `index.rowsDropped`; `tooManyToSift` when that was not enough |

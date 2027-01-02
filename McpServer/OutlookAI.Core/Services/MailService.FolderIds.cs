@@ -20,7 +20,8 @@ namespace OutlookAI.Core.Services
     /// create_folder, move_mail, goto_folder, show_search_results and list_folders.
     /// <para>
     /// Where the folder of an ID was is never remembered: it is looked up each time, so one that was moved or renamed
-    /// is still found. The only list kept is Outlook's list of its stores, for <see cref="StoreDetailsCacheTtl"/>.
+    /// is still found. What is kept for a short while are lists: of Outlook's stores, for <see cref="StoreDetailsCacheTtl"/>, of the
+    /// folders' paths, and of the folders that a page of list_folders was cut from.
     /// </para>
     /// </summary>
     public sealed partial class MailService
@@ -1451,12 +1452,18 @@ namespace OutlookAI.Core.Services
             }
 
             ComStoreDetail? detail = storeId == null ? null : ResolveStoreId(storeId, "store_id");
+            string asked = detail?.StoreId ?? string.Empty;
             ComFolderTree tree = _folderPages.For(
-                detail?.StoreId ?? string.Empty, offset, () => _gateway.Run(s => s.ListFolders(detail?.StoreId, FolderWalkAbsoluteCap)));
+                asked, offset, () => _gateway.Run(s => s.ListFolders(detail?.StoreId, FolderWalkAbsoluteCap)), out bool readAnew);
             FoldersOutcome page = PageFolders(tree, offset, TryGetStoreDetailsForIds());
+            if (readAnew)
+            {
+                page.Advice = new[] { ReadAnewAdvice }.Concat(page.Advice ?? Array.Empty<string>()).ToList();
+            }
+
             if (page.NextOffset == null)
             {
-                _folderPages.Forget();
+                _folderPages.Forget(asked);
             }
 
             return page;

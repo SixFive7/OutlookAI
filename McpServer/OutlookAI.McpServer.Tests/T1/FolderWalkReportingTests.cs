@@ -180,16 +180,10 @@ public sealed class FolderWalkReportingTests
     public void APageableRemainderStillPages_EvenWhenTheWalkWasAlsoCut()
     {
         // Folders past this page are reached by offset, folders past the walk's bound are not, and an answer can lack both.
-        List<ComFolderInfo> many = new List<ComFolderInfo>();
-        for (int i = 0; i < MailService.FoldersPerCallCap + 3; i++)
-        {
-            many.Add(Folder(NamedStore, "F" + i.ToString("D5", CultureInfo.InvariantCulture)));
-        }
-
-        FoldersOutcome outcome = MailService.PageFolders(new ComFolderTree(many, walkCapReached: true), offset: 0);
+        FoldersOutcome outcome = MailService.PageFolders(new ComFolderTree(Folders(NamedStore, 1000), walkCapReached: true), offset: 0);
 
         Assert.True(outcome.Truncated);
-        Assert.Equal(MailService.FoldersPerCallCap, outcome.NextOffset);
+        Assert.Equal(Assert.Single(outcome.Stores).Folders.Count, outcome.NextOffset);
         Assert.True(outcome.WalkCapReached);
     }
 
@@ -216,8 +210,7 @@ public sealed class FolderWalkReportingTests
     public void ThePagesAfterTheFirst_WalkNothing_UntilSomethingCanHaveChanged()
     {
         int walks = 0;
-        ComFolderTree tree = Tree(Enumerable.Range(0, (3 * MailService.FoldersPerCallCap) - 1)
-            .Select(i => Folder(NamedStore, "F" + i.ToString("D5", CultureInfo.InvariantCulture))).ToList());
+        ComFolderTree tree = Tree(Folders(NamedStore, 1000));
         DirectGateway gateway = new DirectGateway(StandInSession.Create(Stores, standIn => standIn
             .Answering(nameof(IOutlookSession.ListFolders), _ =>
             {
@@ -249,6 +242,32 @@ public sealed class FolderWalkReportingTests
         Assert.Equal(1, Walks(() => service.ListFolders(TestFolders.StoreId(NamedStore), next), out _));
         gateway.SayOutlookIsGone();
         Assert.Equal(1, Walks(() => service.ListFolders(TestFolders.StoreId(NamedStore), next), out _));
+    }
+
+    [Fact]
+    public void TwoListingsInTurns_EachGoOnInTheirOwn_AndAPageFromANewWalkSaysSo()
+    {
+        List<string> walked = new();
+        ComFolderTree everything = Tree(Folders(NamedStore, 1000));
+        DirectGateway gateway = new DirectGateway(StandInSession.Create(Stores, standIn => standIn
+            .Answering(nameof(IOutlookSession.ListFolders), args =>
+            {
+                walked.Add((string?)args![0] ?? "everything");
+                return everything;
+            })));
+        using MailService service = new MailService(gateway, null, new StubIndexClient(Array.Empty<string>(), AliceMailbox.Frontier));
+        int next = service.ListFolders().NextOffset!.Value;
+        string store = TestFolders.StoreId(NamedStore);
+        _ = service.ListFolders(store);
+
+        Assert.Null(service.ListFolders(offset: next).Advice);
+        Assert.Null(service.ListFolders(store, next).Advice);
+        Assert.Equal(2, walked.Count);
+
+        gateway.SayOutlookIsGone();
+        string said = Assert.Single(service.ListFolders(offset: next).Advice!);
+        Assert.Contains("is not kept any more, so this page is from a new one", said, StringComparison.Ordinal);
+        Assert.Contains("start again at offset 0", said, StringComparison.Ordinal);
     }
 
     // ================================================ a shared mailbox's folder, matched by its name
@@ -309,6 +328,11 @@ public sealed class FolderWalkReportingTests
     private static ComFolderInfo Folder(string store, string path)
     {
         return new ComFolderInfo(store, path, path, 1, 0);
+    }
+
+    private static IReadOnlyList<ComFolderInfo> Folders(string store, int count)
+    {
+        return Enumerable.Range(0, count).Select(i => Folder(store, "F" + i.ToString("D5", CultureInfo.InvariantCulture))).ToList();
     }
 
     private static ComFolderTree Tree(
