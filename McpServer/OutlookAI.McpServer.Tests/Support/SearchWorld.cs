@@ -618,7 +618,11 @@ internal sealed class SearchWorld
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolderId), args => Move((string)args![0]!, (string)args[2]!, anyClass: false, out args[4]));
             s.Answering(nameof(IOutlookSession.TryGetMailInfo), args => InfoOf((string)args![0]!));
             s.Answering(nameof(IOutlookSession.TryResolveOrCreateArchiveFolder), args => ArchiveOf(MailboxOf((string)args![0]!, (string?)args[1], out args[3]), out args[2]));
-            s.Answering(nameof(IOutlookSession.ListFolderPaths), args => PathsOf(MailboxOf((string)args![0]!, (string?)args[1], out _)));
+            s.Answering(nameof(IOutlookSession.ListFolderPaths), args =>
+            {
+                Step("list folders");
+                return PathsOf(MailboxOf((string)args![0]!, (string?)args[1], out _));
+            });
             s.Answering(nameof(IOutlookSession.CountFolders), args => Count((string)args![0]!, (string?)args[2], (bool)args[3]!, (bool)args[5]!));
             s.Answering(nameof(IOutlookSession.CountMailboxes), args => TablesOf((IReadOnlyList<ComMailboxToCount>)args![0]!));
             s.Answering(nameof(IOutlookSession.CountFoldersOnServer), args => OnServers((IReadOnlyList<ComMailboxToCount>)args![0]!));

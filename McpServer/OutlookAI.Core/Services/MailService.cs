@@ -131,8 +131,8 @@ namespace OutlookAI.Core.Services
         private static readonly TimeSpan StoreListingWithUnopenedCacheTtl = TimeSpan.FromSeconds(30);
 
         /// <summary>
-        /// How long the list of a mailbox's folder paths is used. Only a folder in a delegate mailbox needs it, because
-        /// the index has its folders by bare name. It is as long as for the mailboxes, so that a search never mixes a
+        /// How long the list of a mailbox's folder paths is used. Only a folder or a mail in a delegate mailbox needs it,
+        /// because the index has its folders by bare name. It is as long as for the mailboxes, so that a search never mixes a
         /// new list of the one with an old list of the other.
         /// </summary>
         private static readonly TimeSpan FolderPathCacheTtl = StoreDetailsCacheTtl;
@@ -235,6 +235,12 @@ namespace OutlookAI.Core.Services
         private readonly DraftUpdateIntents _updateIntents = new DraftUpdateIntents();
 
         private readonly BodyCache _bodies = new BodyCache();
+
+        /// <summary>
+        /// The folders of each mailbox as Outlook listed them last. After Outlook went away another object stands here, so what that
+        /// Outlook still answers is kept nowhere.
+        /// </summary>
+        private volatile FolderPathLists _folderPaths = new FolderPathLists(FolderPathCacheTtl);
         private readonly ConcurrentDictionary<string, CachedHit> _hits =
             new ConcurrentDictionary<string, CachedHit>(StringComparer.Ordinal);
 
@@ -243,8 +249,6 @@ namespace OutlookAI.Core.Services
         /// while holding it: outlook_health needs these lists too, and within its 5 seconds it cannot wait for a lock.
         /// </summary>
         private readonly object _catalogLock = new object();
-        private Dictionary<string, (ComFolderPathList Paths, DateTime FetchedUtc)> _folderPaths = NoFolderPaths();
-
         private IReadOnlyList<StoreScopeInfo>? _catalog;
         private StoreIndexMap? _storeIndexMap;
 

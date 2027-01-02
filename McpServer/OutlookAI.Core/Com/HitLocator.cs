@@ -85,9 +85,10 @@ namespace OutlookAI.Core.Com
         public const string FoldersNotAllRead = "FoldersNotAllRead";
 
         /// <summary>
-        /// The most folders read when a folder is looked for by its name alone. A shared mailbox has tens of them.
+        /// The most folders read when a folder is looked for by its name alone: as many as for a search of it, because the two use
+        /// one list.
         /// </summary>
-        public const int DelegateLeafWalkCap = 5000;
+        public const int DelegateLeafWalkCap = Services.MailService.FolderWalkAbsoluteCap;
 
         /// <summary>How often the folders are listed when not all of them were read.</summary>
         public const int DelegateLeafWalkAttempts = 3;
@@ -98,9 +99,11 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Looks for the mail of a hit. <paramref name="mailOfAttachment"/> gives the index's entry of the mail an attachment is
         /// in, null when it has none: the attachment's own entry has a subject and a size of its own. It is asked only when the
-        /// id does not open the mail.
+        /// id does not open the mail. <paramref name="keptPaths"/> has the folders of the mailboxes that were listed for another hit
+        /// or a search, and gets those that are listed for this one.
         /// </summary>
-        public static HitLocationResult Locate(IOutlookSession session, IndexHit hit, Func<IndexHit?>? mailOfAttachment = null)
+        public static HitLocationResult Locate(
+            IOutlookSession session, IndexHit hit, Func<IndexHit?>? mailOfAttachment = null, FolderPathLists? keptPaths = null)
         {
             if (session == null)
             {
@@ -149,7 +152,7 @@ namespace OutlookAI.Core.Com
                 {
                     found = Choose(
                         HitLocationTier.DelegateLeafName, asked,
-                        there.Concat(FindInFoldersNamed(session, storeName!, mail.StoreEntryId, folders![0], asked, ref urlError)).ToList());
+                        there.Concat(FindInFoldersNamed(session, storeName!, mail.StoreEntryId, folders![0], asked, keptPaths, ref urlError)).ToList());
                 }
 
                 if (found != null)
@@ -205,8 +208,19 @@ namespace OutlookAI.Core.Com
         /// already. The index files a mail in <c>Archive/Orders</c> under <c>Orders</c>, as if that stood right below the top.
         /// </summary>
         private static IReadOnlyList<ComMailCandidate> FindInFoldersNamed(
-            IOutlookSession session, string storeDisplayName, string? storeEntryId, string leafName, ComMailMarks asked, ref string? error)
+            IOutlookSession session, string storeDisplayName, string? storeEntryId, string leafName, ComMailMarks asked,
+            FolderPathLists? keptPaths, ref string? error)
         {
+            // A mail that is in none of the folders known by now can be in a newer one, so then they are listed anew.
+            if (keptPaths?.Of(storeDisplayName, storeEntryId) is { } kept)
+            {
+                List<ComMailCandidate> there = FindIn(session, storeDisplayName, storeEntryId, PathsTo(kept, leafName), asked, ref error);
+                if (there.Count > 0)
+                {
+                    return there;
+                }
+            }
+
             // A busy Outlook refuses some of the many calls of a walk, and the folder looked for can be among them. So a name
             // that was not found is looked for again when not every folder was read.
             IReadOnlyList<IReadOnlyList<string>> paths = Array.Empty<IReadOnlyList<string>>();
@@ -223,6 +237,7 @@ namespace OutlookAI.Core.Com
                     ComFolderPathList tree = session.ListFolderPaths(storeDisplayName, storeEntryId, DelegateLeafWalkCap);
                     paths = PathsTo(tree, leafName);
                     notAllRead = tree.Incomplete;
+                    keptPaths?.Keep(storeDisplayName, storeEntryId, tree);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -230,13 +245,7 @@ namespace OutlookAI.Core.Com
                 }
             }
 
-            List<ComMailCandidate> found = new List<ComMailCandidate>();
-            foreach (IReadOnlyList<string> path in paths.Where(path => path.Count > 1))
-            {
-                found.AddRange(session.FindMails(storeDisplayName, storeEntryId, path, asked, out string? folderError));
-                error = MoreInformative(error, folderError);
-            }
-
+            List<ComMailCandidate> found = FindIn(session, storeDisplayName, storeEntryId, paths, asked, ref error);
             if (notAllRead)
             {
                 error = FoldersNotAllRead;
@@ -244,6 +253,21 @@ namespace OutlookAI.Core.Com
             else if (paths.Count == 0)
             {
                 error = "FolderNotFound";
+            }
+
+            return found;
+        }
+
+        /// <summary>The mails in those of these folders that do not stand right below the top of the mailbox.</summary>
+        private static List<ComMailCandidate> FindIn(
+            IOutlookSession session, string storeDisplayName, string? storeEntryId, IReadOnlyList<IReadOnlyList<string>> paths,
+            ComMailMarks asked, ref string? error)
+        {
+            List<ComMailCandidate> found = new List<ComMailCandidate>();
+            foreach (IReadOnlyList<string> path in paths.Where(path => path.Count > 1))
+            {
+                found.AddRange(session.FindMails(storeDisplayName, storeEntryId, path, asked, out string? folderError));
+                error = MoreInformative(error, folderError);
             }
 
             return found;

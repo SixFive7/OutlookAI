@@ -167,7 +167,8 @@ namespace OutlookAI.Core.Services
                 IndexHit hit = cached.IndexHit
                     ?? throw new InvalidOperationException("Hit cache entry is unlocatable.");
                 Stopwatch stopwatch = Stopwatch.StartNew();
-                HitLocationResult Locate(IOutlookSession s) => HitLocator.Locate(s, hit, () => MailOf(hit));
+                FolderPathLists keptPaths = _folderPaths;
+                HitLocationResult Locate(IOutlookSession s) => HitLocator.Locate(s, hit, () => MailOf(hit), keptPaths);
                 HitLocationResult location = budgetMs.HasValue
                     ? _gateway.Run(Locate, budgetMs.Value, allowConnectFloor: true)
                     : _gateway.Run(Locate);

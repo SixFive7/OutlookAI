@@ -522,42 +522,22 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private ComFolderPathList? TryGetFolderPaths(string store, string? storeEntryId)
         {
-            string key = string.IsNullOrEmpty(storeEntryId) ? store : storeEntryId!;
-            Dictionary<string, (ComFolderPathList Paths, DateTime FetchedUtc)> kept;
-            lock (_catalogLock)
+            FolderPathLists lists = _folderPaths;
+            if (lists.Of(store, storeEntryId) is { } kept)
             {
-                // After Outlook went away another list stands here, so what this Outlook answers is then kept nowhere.
-                kept = _folderPaths;
-
-                // MonotonicClock, because only the time between two readings counts.
-                if (kept.TryGetValue(key, out (ComFolderPathList Paths, DateTime FetchedUtc) cached)
-                    && MonotonicClock.UtcNow - cached.FetchedUtc <= FolderPathCacheTtl)
-                {
-                    return cached.Paths;
-                }
+                return kept;
             }
 
-            ComFolderPathList paths;
             try
             {
-                paths = _gateway.Run(s => s.ListFolderPaths(store, storeEntryId, FolderWalkAbsoluteCap));
+                ComFolderPathList paths = _gateway.Run(s => s.ListFolderPaths(store, storeEntryId, FolderWalkAbsoluteCap));
+                lists.Keep(store, storeEntryId, paths);
+                return paths.Paths.Count == 0 ? null : paths;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return null;
             }
-
-            if (paths.Paths.Count == 0)
-            {
-                return null;
-            }
-
-            lock (_catalogLock)
-            {
-                kept[key] = (paths, MonotonicClock.UtcNow);
-            }
-
-            return paths;
         }
 
         /// <summary>
@@ -931,16 +911,8 @@ namespace OutlookAI.Core.Services
         {
             _contactPages.Forget();
             _folderPages.Forget();
-            lock (_catalogLock)
-            {
-                ForgetMailboxLists();
-                _folderPaths = NoFolderPaths();
-            }
-        }
-
-        private static Dictionary<string, (ComFolderPathList Paths, DateTime FetchedUtc)> NoFolderPaths()
-        {
-            return new Dictionary<string, (ComFolderPathList, DateTime)>(StringComparer.OrdinalIgnoreCase);
+            _folderPaths = new FolderPathLists(FolderPathCacheTtl);
+            ForgetMailboxLists();
         }
 
         /// <summary>One answer of Outlook to which mailboxes it has.</summary>
