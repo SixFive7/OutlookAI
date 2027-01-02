@@ -48,15 +48,6 @@ public sealed class StdioClientAuditLogGuardTests
         Assert.Contains(nameof(McpStdioClient.OutlookReachingToolsAllowed), refused.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task AnUndeclaredClient_StillSendsADiscardOfAHitId()
-    {
-        // A new server knows no hit, so this call ends before anything is written. Tests without Outlook are built on that.
-        JsonElement result = await _server.Client.CallToolAsync("discard_draft", new { id = "h424242" });
-
-        Assert.Equal("InvalidArgument", result.GetProperty("error").GetProperty("type").GetString());
-    }
-
     [Theory]
     [InlineData("discard_draft", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", true)]
     [InlineData("discard_draft", "00000000ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789", true)]

@@ -139,6 +139,7 @@ public sealed class UpdateAndDiscardDraftToolTests
     [Fact]
     public async Task DiscardDraft_UnknownId_IsRejectedBeforeAnyComWork()
     {
+        // The client lets a hit id through: a new server knows no hit, so the call ends before anything is written.
         JsonElement result = await _server.Client.CallToolAsync("discard_draft", new { id = "h424242" });
 
         JsonElement error = result.GetProperty("error");
