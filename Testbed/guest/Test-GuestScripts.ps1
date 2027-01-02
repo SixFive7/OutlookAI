@@ -68,7 +68,7 @@ function Invoke-SelfTest {
     $script:ExpectedUser = @('vmadmin')
     try {
         $env:USERNAME = 'vmadmin'; $env:COMPUTERNAME = 'OAI-INDEXED'
-        Assert-SelfTestEqual 'a test guest passes, in a script that names no computer too' '' ([string](Assert-TestbedGuestIdentity))
+        Assert-SelfTestEqual 'a test guest passes, in a script that names no computer too' '' "$(Assert-TestbedGuestIdentity)"
         $env:COMPUTERNAME = 'DEV-PC'
         Assert-SelfTestThrows 'the guests'' user on another computer is refused' { Assert-TestbedGuestIdentity } 'DEV-PC'
         $env:USERNAME = 'somebody'; $env:COMPUTERNAME = 'OAI-INDEXED'
