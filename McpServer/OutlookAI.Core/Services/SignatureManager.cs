@@ -449,8 +449,8 @@ namespace OutlookAI.Core.Services
                         throw new ArgumentException(
                             defaults
                                 ? "'update' changes a signature's content; to change only a default use action 'set_default' or 'clear_default'."
-                                : "Nothing to update: supply body_html, body_rtf and/or body_text (each replaces only its own rendition), "
-                                    + "replace (in-place text edits), and/or pictures.");
+                                : "Nothing to update: send replace (text edits in place) or pictures, or every version the signature has: "
+                                    + "body_html, body_rtf and body_text.");
                     }
 
                     break;
