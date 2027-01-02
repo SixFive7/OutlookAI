@@ -17,7 +17,7 @@ public sealed class DraftTextNormalStyleTests
     private const string OfTheWeb = ": Normal (Web), spaced";
 
     private static void Write(FakeWordDocument draft, string text, DraftTextLayout layout = DraftTextLayout.LineBreaks) =>
-        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, text, layout, replaceToEndWhenNoBoundary: true));
+        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, text, layout));
 
     [Fact]
     public void TextAboveASignature_IsNormal_AndTheSignatureKeepsItsLookAndItsMark()
@@ -51,7 +51,7 @@ public sealed class DraftTextNormalStyleTests
     public void AnHtmlBody_AndTextWithoutASignature_KeepTheLookTheyHave()
     {
         FakeWordDocument html = FakeWordDocument.Draft("old|", "{w}Jane|");
-        Assert.Equal((true, null), ComposeDocument.WriteDraftHtml(html, "<p>new</p>", replaceToEndWhenNoBoundary: true));
+        Assert.Equal((true, null), ComposeDocument.WriteDraftHtml(html, "<p>new</p>"));
         Assert.Equal("new" + OfTheWeb, html.Looks[0]);
 
         FakeWordDocument alone = FakeWordDocument.Draft("{w}old");

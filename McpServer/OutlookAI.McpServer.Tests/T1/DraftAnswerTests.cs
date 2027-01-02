@@ -96,7 +96,7 @@ public sealed class DraftAnswerTests
             "New\n[[picture:1]]\n[[remove table:2]]\n[[remove chart:7]]\nEnd", ComposeDocument.ReadDraftText(document), request: null);
 
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-            document, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out DraftWriteReport report);
+            document, read.Text, DraftTextLayout.Paragraphs, read.Options, out DraftWriteReport report);
 
         Assert.True(inserted, error);
         Assert.Equal("New\r/\rEnd\rName\r\r", document.Content.Text);
@@ -170,7 +170,7 @@ public sealed class DraftAnswerTests
         FakeWordDocument document = FakeWordDocument.Draft("Hello|{T own;own}|{T a;b}|Bye|", "Name|");
 
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-            document, "New", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true,
+            document, "New", DraftTextLayout.Paragraphs,
             DraftAnswer.Read("[[remove table:1]]\nNew", sent, request: null).Options, out DraftWriteReport report);
 
         Assert.True(inserted, error);

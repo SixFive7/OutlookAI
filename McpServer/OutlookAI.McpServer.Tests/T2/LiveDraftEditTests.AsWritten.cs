@@ -58,7 +58,7 @@ public sealed partial class LiveDraftEditTests
             Each(document, signatureStart, WordRange.GetDocumentEnd(document), paragraph => paragraph.ReadingOrder = 0);
             Say("the signature, from right to left: " + Directions(document));
 
-            (bool inserted, string? error) = ComposeDocument.WriteDraftText(document, "Line two", DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true);
+            (bool inserted, string? error) = ComposeDocument.WriteDraftText(document, "Line two", DraftTextLayout.LineBreaks);
 
             Check(inserted, "the text goes in: " + (error ?? "no error"));
             Say("with the new text: " + Directions(document));

@@ -32,7 +32,7 @@ public sealed class DraftRewriteTests
     }
 
     private static (bool Inserted, string? Error) Write(FakeWordDocument document, string answer) => ComposeDocument.WriteDraftText(
-        document, answer, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true);
+        document, answer, DraftTextLayout.Paragraphs);
 
     [Fact]
     public void TheAI_ReadsTheFormatOfADraft()
@@ -131,13 +131,13 @@ public sealed class DraftRewriteTests
         DraftAnswer answer = DraftAnswer.Read("[[remove drawing:1]]\nOne\nTwo", ComposeDocument.ReadDraftText(document), request: null);
 
         Assert.True(ComposeDocument.WriteDraftText(
-            document, answer.Text, DraftTextLayout.Paragraphs, true, answer.Options, out DraftWriteReport report).Inserted);
+            document, answer.Text, DraftTextLayout.Paragraphs, answer.Options, out DraftWriteReport report).Inserted);
 
         Assert.Equal("One\nTwo\nName\n\n", document.Formatted);
         Assert.Equal(new[] { "[[drawing:1 80x40]]" }, report.Removed);
         Assert.True(document.Undo(1));
         Assert.True(ComposeDocument.WriteDraftText(
-            document, "New", DraftTextLayout.Paragraphs, true, DraftWriteOptions.StartOver(Array.Empty<string>()), out report).Inserted);
+            document, "New", DraftTextLayout.Paragraphs, DraftWriteOptions.StartOver(Array.Empty<string>()), out report).Inserted);
         Assert.Equal("New\nName\n\n", document.Formatted);
         Assert.Equal(new[] { "[[drawing:1 80x40]]" }, report.Removed);
     }
@@ -172,7 +172,7 @@ public sealed class DraftRewriteTests
         DraftAnswer answer = DraftAnswer.Read("[[remove link:1]]\n**One**\nSee it now", ComposeDocument.ReadDraftText(document), request: null);
 
         Assert.True(ComposeDocument.WriteDraftText(
-            document, answer.Text, DraftTextLayout.Paragraphs, true, answer.Options, out DraftWriteReport report).Inserted);
+            document, answer.Text, DraftTextLayout.Paragraphs, answer.Options, out DraftWriteReport report).Inserted);
 
         Assert.Equal("<b>One</b>\nSee it now\nName\n\n", document.Formatted);
         Assert.Equal(new[] { "[[link:1 holding: our page]]" }, report.Removed);
@@ -193,7 +193,7 @@ public sealed class DraftRewriteTests
         FakeWordDocument document = FakeWordDocument.Draft("See {L https://example.com/x our|page} {P}|", "Name|");
 
         Assert.True(ComposeDocument.WriteDraftText(
-            document, "New", DraftTextLayout.LineBreaks, true, DraftWriteOptions.KeepEverything, out DraftWriteReport report).Inserted);
+            document, "New", DraftTextLayout.LineBreaks, DraftWriteOptions.KeepEverything, out DraftWriteReport report).Inserted);
 
         Assert.Equal(new[] { "[[picture:1]]" }, report.Kept);
         Assert.DoesNotContain("example.com", document.Formatted, StringComparison.Ordinal);
@@ -266,7 +266,7 @@ public sealed class DraftRewriteTests
             document.FailChange = change;
 
             (bool inserted, _) = ComposeDocument.WriteDraftText(
-                document, Answer, DraftTextLayout.Paragraphs, true, DraftAnswer.Read(Answer, null, Answer).Options, out DraftWriteReport report);
+                document, Answer, DraftTextLayout.Paragraphs, DraftAnswer.Read(Answer, null, Answer).Options, out DraftWriteReport report);
             if (inserted)
             {
                 Assert.True(change > 5);
@@ -286,9 +286,9 @@ public sealed class DraftRewriteTests
         FakeWordDocument document = FakeWordDocument.Draft(Listed, "Name|");
         DraftAnswer read = DraftAnswer.Read(ListedAsRead, null, null);
 
-        Assert.True(ComposeDocument.WriteDraftText(document, ListedAsRead, DraftTextLayout.Paragraphs, true, read.Options, out DraftWriteReport report).Inserted);
+        Assert.True(ComposeDocument.WriteDraftText(document, ListedAsRead, DraftTextLayout.Paragraphs, read.Options, out DraftWriteReport report).Inserted);
         Assert.Equal("Claude left the text as it was.", read.Done(report));
-        Assert.True(ComposeDocument.WriteDraftText(document, ListedAsRead + "!", DraftTextLayout.Paragraphs, true, read.Options, out report).Inserted);
+        Assert.True(ComposeDocument.WriteDraftText(document, ListedAsRead + "!", DraftTextLayout.Paragraphs, read.Options, out report).Inserted);
         Assert.Equal("Done!", read.Done(report));
     }
 

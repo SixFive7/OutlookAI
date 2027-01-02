@@ -268,7 +268,7 @@ public sealed class DraftAsOpenedTests
 
             (string? error, _, _, _) = OutlookComSession.AsOneStep(
                 document, opened, signatureStays: true,
-                () => (ComposeDocument.WriteDraftText(document, "New", DraftTextLayout.LineBreaks, true).Error, false, false, DraftWriteReport.Nothing),
+                () => (ComposeDocument.WriteDraftText(document, "New", DraftTextLayout.LineBreaks).Error, false, false, DraftWriteReport.Nothing),
                 save: () => null);
 
             DraftAsOpened now = DraftAsOpened.Read(document, onScreen: true);
@@ -300,7 +300,7 @@ public sealed class DraftAsOpenedTests
     public void AnUpdateThatCannotBeSaved_IsTakenBack_OrSaysThatItStandsInTheWindow(bool wordUndoes)
     {
         FakeWordDocument document = FakeWordDocument.Draft("Oldest,|", "J. Voorbeeld|", "From: A. Sender|The question|");
-        Assert.Null(ComposeDocument.WriteDraftText(document, "Kept", DraftTextLayout.LineBreaks, true).Error);
+        Assert.Null(ComposeDocument.WriteDraftText(document, "Kept", DraftTextLayout.LineBreaks).Error);
         string kept = document.Everything;
         DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: true);
         if (!wordUndoes)
@@ -311,7 +311,7 @@ public sealed class DraftAsOpenedTests
         string asked = string.Empty;
         (string? error, _, _, _) = OutlookComSession.AsOneStep(
             document, opened, signatureStays: true,
-            () => (ComposeDocument.WriteDraftText(document, "Asked", DraftTextLayout.LineBreaks, true).Error, false, false, DraftWriteReport.Nothing),
+            () => (ComposeDocument.WriteDraftText(document, "Asked", DraftTextLayout.LineBreaks).Error, false, false, DraftWriteReport.Nothing),
             save: () =>
             {
                 asked = document.Everything;
@@ -337,7 +337,7 @@ public sealed class DraftAsOpenedTests
         DraftWriteReport report;
         (bool written, string? error) = newText == null
             ? ComposeDocument.TakeOutOfDraft(document, options, out report)
-            : ComposeDocument.WriteDraftText(document, newText, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true, options, out report);
+            : ComposeDocument.WriteDraftText(document, newText, DraftTextLayout.LineBreaks, options, out report);
         Assert.True(written, error);
         opened.TextAfter = DraftAsOpened.Read(document, onScreen).TextAsStored;
         return (DraftExpectation.OfAnUpdate(

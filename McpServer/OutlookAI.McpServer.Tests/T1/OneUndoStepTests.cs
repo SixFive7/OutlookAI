@@ -15,7 +15,7 @@ public sealed class OneUndoStepTests
     private const string Signature = "Kind regards,|Jane|";
 
     private static (bool Inserted, string? Error) WriteAnswer(FakeWordDocument draft) =>
-        ComposeDocument.WriteDraftText(draft, "New\nwords", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true);
+        ComposeDocument.WriteDraftText(draft, "New\nwords", DraftTextLayout.Paragraphs);
 
     [Theory]
     [InlineData(Signature)]
@@ -186,7 +186,7 @@ public sealed class OneUndoStepTests
 
         OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
         {
-            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted);
+            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs).Inserted);
             return "the user typed";
         });
 
@@ -216,7 +216,7 @@ public sealed class OneUndoStepTests
 
         OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
         {
-            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted);
+            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs).Inserted);
             asked = draft.Content.Text;
             return "the user typed";
         });
@@ -386,7 +386,7 @@ public sealed class OneUndoStepTests
 
         OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
         {
-            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted);
+            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs).Inserted);
             asked = draft.Everything;
             draft.Application.UndoRecord.EndCustomRecord();
             return "no more";

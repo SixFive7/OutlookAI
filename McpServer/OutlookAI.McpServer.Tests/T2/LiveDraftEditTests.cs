@@ -129,7 +129,7 @@ public sealed partial class LiveDraftEditTests
 
             // Written back to front: the last paragraphs are new by the time the locked first line refuses.
             (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-                document, "New first\n[[picture:1]]\nNew last", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true,
+                document, "New first\n[[picture:1]]\nNew last", DraftTextLayout.Paragraphs,
                 DraftWriteOptions.KeepEverything, out DraftWriteReport report);
             Say($"the write: inserted {inserted}, partly changed {report.PartlyChanged}, error {error ?? "none"}");
             Say("after:  " + OpenDraftDocument.Whole(document));
@@ -263,7 +263,7 @@ public sealed partial class LiveDraftEditTests
 
                     DraftAnswer answer = DraftAnswer.Read("[[remove equation:1]]\nAll new", read, request: null);
                     (bool written, string? error) = ComposeDocument.WriteDraftText(
-                        document, answer.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, answer.Options, out report);
+                        document, answer.Text, DraftTextLayout.Paragraphs, answer.Options, out report);
                     Say("the equation named: " + Whole(document));
                     Check(written && report.Removed.Count == 1 && Equations(document).StartsWith("0 ", StringComparison.Ordinal), "the named equation goes: " + (error ?? "no error"));
                     UndoTo(document, before, "the edit that took the equation out");
@@ -433,7 +433,7 @@ public sealed partial class LiveDraftEditTests
                 Undo(document, before, "a text that names neither");
 
                 (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-                    document, "New one\nNew two\n[[drawing:2]]Line three", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true,
+                    document, "New one\nNew two\n[[drawing:2]]Line three", DraftTextLayout.Paragraphs,
                     new DraftWriteOptions(new[] { first }, Array.Empty<string>()), out report);
                 Say("after:  " + OpenDraftDocument.Whole(document));
                 Check(inserted && report.Removed.Count == 1 && Beside(document).SequenceEqual(new[] { "Line three" }), "the one named goes: " + (error ?? "no error"));
@@ -679,7 +679,7 @@ public sealed partial class LiveDraftEditTests
     private DraftWriteReport Write(object document, string text)
     {
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-            document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, DraftWriteOptions.KeepEverything,
+            document, text, DraftTextLayout.Paragraphs, DraftWriteOptions.KeepEverything,
             out DraftWriteReport report);
         Check(inserted, "the write goes through: " + (error ?? "no error"));
         return report;

@@ -404,14 +404,11 @@ namespace OutlookAI.Core.Com
             bool defaultApplied = signature != null && signatureIsAccountDefault;
             if (body != null)
             {
-                // Up to the end: a draft with neither a signature nor a quoted mail has nothing that marks where its
-                // text ends.
                 (bool bodyOk, string? bodyError) = body.LeavesText
                     ? ComposeDocument.TakeOutOfDraft(document, body.Options, out objects)
                     : body.IsHtml
-                    ? ComposeDocument.WriteDraftHtml(document, body.Html, replaceToEndWhenNoBoundary: true, body.Options, out objects)
-                    : ComposeDocument.WriteDraftText(
-                        document, body.Text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true, body.Options, out objects);
+                    ? ComposeDocument.WriteDraftHtml(document, body.Html, body.Options, out objects)
+                    : ComposeDocument.WriteDraftText(document, body.Text, DraftTextLayout.LineBreaks, body.Options, out objects);
                 if (!bodyOk)
                 {
                     return (bodyError ?? "BodyInsertFailed", removed, defaultApplied, objects);

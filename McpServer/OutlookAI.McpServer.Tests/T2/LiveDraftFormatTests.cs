@@ -175,7 +175,7 @@ public sealed class LiveDraftFormatTests
                 {
                     const string Between = "Above\n[[table:1 holding: a]]\nBetween\n[[table:2 holding: b]]\nBelow";
                     Say("before: " + OpenDraftDocument.Whole(document) + " read as " + OpenDraftDocument.Escaped(ComposeDocument.ReadDraftText(document)));
-                    (bool inserted, string? error) = ComposeDocument.WriteDraftText(document, Between, layout, replaceToEndWhenNoBoundary: true);
+                    (bool inserted, string? error) = ComposeDocument.WriteDraftText(document, Between, layout);
                     Check(inserted, "the write goes through: " + (error ?? "no error"));
                     Say("after:  " + OpenDraftDocument.Whole(document));
                     Check(WordRange.ReadWholeText(document).Contains("Between\r", StringComparison.Ordinal), "what is written between the tables is in the text a person sees");
@@ -293,7 +293,7 @@ public sealed class LiveDraftFormatTests
         Say("the empty line below it goes: " + Delete(document, below - 1, below));
         Say(OpenDraftDocument.Whole(document) + ", " + TopLines(document));
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-            document, "See this:\n[[table:1]]\nUntil then", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true);
+            document, "See this:\n[[table:1]]\nUntil then", DraftTextLayout.Paragraphs);
         Say(OpenDraftDocument.Whole(document) + ", " + TopLines(document));
         string read = ComposeDocument.ReadDraftText(document);
         Say("reads: " + OpenDraftDocument.Escaped(read));
@@ -386,7 +386,7 @@ public sealed class LiveDraftFormatTests
     private void Answers(object document, string answer)
     {
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-            document, answer, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true);
+            document, answer, DraftTextLayout.Paragraphs);
         Check(inserted, "the write goes through: " + (error ?? "no error"));
         Reads(document, answer, "the answer");
     }

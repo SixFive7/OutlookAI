@@ -115,7 +115,7 @@ namespace OutlookAI.Core.AddIn
             try
             {
                 bookmarks = ((dynamic)document).Bookmarks;
-                before = FindBoundary(document, bookmarks!, replaceToEndWhenNoBoundary: false);
+                before = FindBoundary(document, bookmarks!);
                 OneUndoStep.Outcome outcome = OneUndoStep.Run(document, "AI signature", () =>
                 {
                     (bool ok, string? error) = ApplySignature(document, signatureFilePath);

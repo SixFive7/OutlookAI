@@ -66,7 +66,7 @@ public sealed class SignatureAtTheEndTests : IDisposable
         FakeWordDocument mail = FakeWordDocument.Draft(string.Empty);
 
         Assert.Equal((true, null), ComposeDocument.ApplySignature(mail, _english));
-        Assert.Equal((true, null), ComposeDocument.WriteDraftText(mail, "Hello\nthere", DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true));
+        Assert.Equal((true, null), ComposeDocument.WriteDraftText(mail, "Hello\nthere", DraftTextLayout.LineBreaks));
 
         Assert.Equal("Hello\vthere\r\rKind regards,\rJane\r\r", mail.Content.Text);
         Assert.Equal("Kind regards,\rJane", ComposeDocument.ReadSignatureText(mail));

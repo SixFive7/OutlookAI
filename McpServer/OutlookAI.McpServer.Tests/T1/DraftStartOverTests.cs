@@ -18,7 +18,7 @@ public sealed class DraftStartOverTests
     {
         Assert.Null(ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: true));
         (bool inserted, string? error) = ComposeDocument.WriteDraftText(
-            document, read.Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, read.Options, out DraftWriteReport report);
+            document, read.Text, DraftTextLayout.Paragraphs, read.Options, out DraftWriteReport report);
         Assert.True(inserted, error);
         return report;
     }
@@ -95,7 +95,7 @@ public sealed class DraftStartOverTests
 
             DraftAnswer read = DraftAnswer.ReadNew("New\n- one", sent: string.Empty, request: null);
             (bool inserted, _) = ComposeDocument.WriteDraftText(
-                document, read.Text, DraftTextLayout.Paragraphs, true, read.Options, out DraftWriteReport report);
+                document, read.Text, DraftTextLayout.Paragraphs, read.Options, out DraftWriteReport report);
             if (document.Changes < change)
             {
                 Assert.True(inserted);
@@ -145,7 +145,7 @@ public sealed class DraftStartOverTests
     {
         FakeWordDocument document = FakeWordDocument.Draft(string.Empty, null, "From: x|Text|");
 
-        Assert.True(ComposeDocument.WriteDraftText(document, "New", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted);
+        Assert.True(ComposeDocument.WriteDraftText(document, "New", DraftTextLayout.Paragraphs).Inserted);
 
         Assert.Equal("New\n\nFrom: x\nText\n\n", document.Formatted);
         Assert.Equal(("New", "From: x\rText"), (ComposeDocument.ReadDraftText(document), ComposeDocument.ReadThreadText(document)));

@@ -728,7 +728,7 @@ public sealed class LiveDraftOnTheWireTests
                 string wordBefore = WordRange.ReadWholeText(document);
                 (bool applied, string? signatureError) = ComposeDocument.ApplySignature(document, _wire!.Signature.FilePath);
                 Assert.True(applied, "wire: the signature did not go in: " + signatureError);
-                (bool written, string? writeError) = ComposeDocument.WriteDraftHtml(document, html!, replaceToEndWhenNoBoundary: true);
+                (bool written, string? writeError) = ComposeDocument.WriteDraftHtml(document, html!);
                 Assert.True(written, "wire: the text did not go in: " + writeError);
                 _ = ComposeDocument.EmbedLinkedPictures(document);
                 string wordAfter = WordRange.ReadWholeText(document);
@@ -1199,7 +1199,7 @@ public sealed class LiveDraftOnTheWireTests
             _ = answers != null && UnmarkedQuote.MarkWhatIsThere(document);
             Assert.Equal((true, null), ComposeDocument.ApplySignature(document, signature.FilePath));
             Assert.Equal((true, null), ComposeDocument.WriteDraftHtml(
-                document, "<p>" + DraftsOnTheWire.QuotedWords + " " + word + Run.Marker + "</p><p>Tweede regel.</p>", replaceToEndWhenNoBoundary: true));
+                document, "<p>" + DraftsOnTheWire.QuotedWords + " " + word + Run.Marker + "</p><p>Tweede regel.</p>"));
             _ = ComposeDocument.EmbedLinkedPictures(document);
             return string.Empty;
         });
@@ -1250,9 +1250,9 @@ public sealed class LiveDraftOnTheWireTests
             Say("DOC in Outlook's window, " + what + " | " + Describe(document));
             foreach ((string step, string[] mine, Func<(bool, string?)> write) in new (string, string[], Func<(bool, string?)>)[]
             {
-                ("a text", new[] { text }, () => ComposeDocument.WriteDraftText(document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true)),
+                ("a text", new[] { text }, () => ComposeDocument.WriteDraftText(document, text, DraftTextLayout.Paragraphs)),
                 ("a signature", new[] { text, DraftsOnTheWire.SignatureWord }, () => ComposeDocument.ApplySignature(document, own)),
-                ("a second text", new[] { text, DraftsOnTheWire.SignatureWord }, () => ComposeDocument.WriteDraftText(document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true)),
+                ("a second text", new[] { text, DraftsOnTheWire.SignatureWord }, () => ComposeDocument.WriteDraftText(document, text, DraftTextLayout.Paragraphs)),
             })
             {
                 (bool done, string? error) = write();

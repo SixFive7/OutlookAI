@@ -25,13 +25,13 @@ public sealed class RefusedDraftWriteTests
         draft.FailsWith = () => new IOException("the disk is full");
         Refused(() =>
         {
-            (bool inserted, string? error) = ComposeDocument.WriteDraftHtml(draft, "<p>New.</p>", replaceToEndWhenNoBoundary: true);
+            (bool inserted, string? error) = ComposeDocument.WriteDraftHtml(draft, "<p>New.</p>");
             Assert.Equal(inserted ? null : nameof(IOException), error);
             return inserted;
         });
 
         draft.FailChange = 0;
-        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, "New.", DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true));
+        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, "New.", DraftTextLayout.LineBreaks));
 
         void Refused(Func<bool> write)
         {

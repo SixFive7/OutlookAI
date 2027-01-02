@@ -96,8 +96,7 @@ namespace OutlookAI.Core.AddIn
 
             return selection != null
                 ? selection.Replace(document, text, Options, out report)
-                : ComposeDocument.WriteDraftText(
-                    document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, Options, out report);
+                : ComposeDocument.WriteDraftText(document, text, DraftTextLayout.Paragraphs, Options, out report);
         }
 
         /// <summary>The text of a draft without the markers that the answer takes out, and without the lines they stand on alone.</summary>

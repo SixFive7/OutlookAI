@@ -23,8 +23,8 @@ public sealed class DraftWriteTests
     {
         DraftWriteReport report;
         (bool inserted, string? error) = html
-            ? ComposeDocument.WriteDraftHtml(document, text, replaceToEndWhenNoBoundary: true, options ?? DraftWriteOptions.KeepEverything, out report)
-            : ComposeDocument.WriteDraftText(document, text, layout, replaceToEndWhenNoBoundary: true, options ?? DraftWriteOptions.KeepEverything, out report);
+            ? ComposeDocument.WriteDraftHtml(document, text, options ?? DraftWriteOptions.KeepEverything, out report)
+            : ComposeDocument.WriteDraftText(document, text, layout, options ?? DraftWriteOptions.KeepEverything, out report);
         return (inserted, error, report);
     }
 
@@ -334,7 +334,7 @@ public sealed class DraftWriteTests
             string before = document.Everything;
             string thread = ComposeDocument.ReadThreadText(document);
 
-            Assert.Equal((true, null), ComposeDocument.WriteDraftText(document, answer, layout, true, DraftWriteOptions.KeepEverything, out _));
+            Assert.Equal((true, null), ComposeDocument.WriteDraftText(document, answer, layout, DraftWriteOptions.KeepEverything, out _));
 
             Assert.Equal(layout == DraftTextLayout.Paragraphs ? pane : server, document.Formatted);
             Assert.Equal(answer, ComposeDocument.ReadDraftText(document).Replace('\v', '\n').Replace("[[table:1 holding: a | b]]", "[[table:1]]", StringComparison.Ordinal));
@@ -427,7 +427,7 @@ public sealed class DraftWriteTests
         Assert.Equal(new[] { "[[picture:1 320x200]]", "[[table:3]]" }, report.UnknownTokens);
 
         document = FakeWordDocument.Draft("Old|", Signature);
-        Assert.True(ComposeDocument.WriteDraftText(document, Answer, DraftTextLayout.LineBreaks, true, DraftWriteOptions.KeepEverything, out report).Inserted);
+        Assert.True(ComposeDocument.WriteDraftText(document, Answer, DraftTextLayout.LineBreaks, DraftWriteOptions.KeepEverything, out report).Inserted);
         Assert.Empty(report.UnknownTokens);
         Assert.StartsWith("One\v[[picture:1 320x200]]\vTwo [[table:3]]\r", document.Content.Text, StringComparison.Ordinal);
     }

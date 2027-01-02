@@ -136,5 +136,5 @@ public sealed class UnmarkedSignatureTests
     }
 
     private static void Write(FakeWordDocument draft, string text) =>
-        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true));
+        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, text, DraftTextLayout.LineBreaks));
 }

@@ -664,7 +664,7 @@ public sealed class LiveDraftAsAskedTests
                                 }
                                 else if (change == "a new text")
                                 {
-                                    Assert.True(ComposeDocument.WriteDraftText((object)document, "Herzien.", DraftTextLayout.LineBreaks, true).Inserted);
+                                    Assert.True(ComposeDocument.WriteDraftText((object)document, "Herzien.", DraftTextLayout.LineBreaks).Inserted);
                                 }
 
                                 made = StateOf(document, except: OneUndoStep.Mark); // which is in the draft until the step ends

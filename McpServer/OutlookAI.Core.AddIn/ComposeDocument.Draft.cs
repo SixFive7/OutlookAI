@@ -13,60 +13,53 @@ namespace OutlookAI.Core.AddIn
     {
         /// <summary>
         /// Writes a plain-text body into the draft region, laid out as <paramref name="layout"/> says. The region ends where the
-        /// signature begins, or, without one, where the quoted mail does; neither is changed.
-        /// <para>
-        /// With neither of them, <paramref name="replaceToEndWhenNoBoundary"/> has the text take the place of the whole document,
-        /// but for Word's last paragraph mark, which cannot be deleted. Without it the text goes above what is there.
-        /// </para>
+        /// signature begins, or, without one, where the quoted mail does; neither is changed. With neither of them the text takes
+        /// the place of the whole document, but for Word's last paragraph mark, which cannot be deleted.
         /// </summary>
-        public static (bool Inserted, string? Error) WriteDraftText(
-            object document, string text, DraftTextLayout layout, bool replaceToEndWhenNoBoundary)
+        public static (bool Inserted, string? Error) WriteDraftText(object document, string text, DraftTextLayout layout)
         {
-            return WriteDraftText(document, text, layout, replaceToEndWhenNoBoundary, DraftWriteOptions.KeepEverything, out _);
+            return WriteDraftText(document, text, layout, DraftWriteOptions.KeepEverything, out _);
         }
 
         /// <summary>
-        /// As the other <see cref="WriteDraftText(object, string, DraftTextLayout, bool)"/>, taking out what
+        /// As the other <see cref="WriteDraftText(object, string, DraftTextLayout)"/>, taking out what
         /// <paramref name="options"/> names, and saying in <paramref name="report"/> what became of the draft's objects. The
         /// text may name them with their tokens (<see cref="ObjectTokens"/>) to say what goes above and below each.
         /// </summary>
         public static (bool Inserted, string? Error) WriteDraftText(
-            object document, string text, DraftTextLayout layout, bool replaceToEndWhenNoBoundary, DraftWriteOptions options,
-            out DraftWriteReport report)
+            object document, string text, DraftTextLayout layout, DraftWriteOptions options, out DraftWriteReport report)
         {
-            return WriteDraftRegion(document, text ?? string.Empty, null, layout, replaceToEndWhenNoBoundary, options, out report);
+            return WriteDraftRegion(document, text ?? string.Empty, null, layout, options, out report);
         }
 
         /// <summary>
         /// Writes an already-normalized HTML body into the draft region, which is cleared first. It goes in with
         /// <c>Range.InsertFile</c> from a temporary .htm file, so that Word's own converter makes headings, lists and tables of it.
-        /// Otherwise as <see cref="WriteDraftText(object, string, DraftTextLayout, bool)"/>.
+        /// Otherwise as <see cref="WriteDraftText(object, string, DraftTextLayout)"/>.
         /// </summary>
-        public static (bool Inserted, string? Error) WriteDraftHtml(
-            object document, string html, bool replaceToEndWhenNoBoundary)
+        public static (bool Inserted, string? Error) WriteDraftHtml(object document, string html)
         {
-            return WriteDraftHtml(document, html, replaceToEndWhenNoBoundary, DraftWriteOptions.KeepEverything, out _);
+            return WriteDraftHtml(document, html, DraftWriteOptions.KeepEverything, out _);
         }
 
         /// <summary>
-        /// As the other <see cref="WriteDraftHtml(object, string, bool)"/>, taking out what <paramref name="options"/>
+        /// As the other <see cref="WriteDraftHtml(object, string)"/>, taking out what <paramref name="options"/>
         /// names, and saying in <paramref name="report"/> what became of the draft's objects. The new body goes above the
         /// first of those that stay.
         /// </summary>
         public static (bool Inserted, string? Error) WriteDraftHtml(
-            object document, string html, bool replaceToEndWhenNoBoundary, DraftWriteOptions options, out DraftWriteReport report)
+            object document, string html, DraftWriteOptions options, out DraftWriteReport report)
         {
-            return WriteDraftRegion(
-                document, null, html ?? string.Empty, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary, options, out report);
+            return WriteDraftRegion(document, null, html ?? string.Empty, DraftTextLayout.LineBreaks, options, out report);
         }
 
         /// <summary>
         /// Takes the objects <paramref name="options"/> names out of the draft region and leaves its text alone. Otherwise as
-        /// <see cref="WriteDraftText(object, string, DraftTextLayout, bool)"/>.
+        /// <see cref="WriteDraftText(object, string, DraftTextLayout)"/>.
         /// </summary>
         public static (bool Done, string? Error) TakeOutOfDraft(object document, DraftWriteOptions options, out DraftWriteReport report)
         {
-            return WriteDraftRegion(document, null, null, DraftTextLayout.LineBreaks, true, options, out report);
+            return WriteDraftRegion(document, null, null, DraftTextLayout.LineBreaks, options, out report);
         }
 
         /// <summary>
@@ -79,7 +72,7 @@ namespace OutlookAI.Core.AddIn
             try
             {
                 bookmarks = ((dynamic)document).Bookmarks;
-                return Refusal(document, FindBoundary(document, bookmarks!, true), options, links: true, out _, out _);
+                return Refusal(document, FindBoundary(document, bookmarks!), options, links: true, out _, out _);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex) || ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -135,8 +128,7 @@ namespace OutlookAI.Core.AddIn
         /// fails or took out what should have stayed.
         /// </summary>
         private static (bool Inserted, string? Error) WriteDraftRegion(
-            object document, string? text, string? html, DraftTextLayout layout, bool replaceToEndWhenNoBoundary,
-            DraftWriteOptions options, out DraftWriteReport report)
+            object document, string? text, string? html, DraftTextLayout layout, DraftWriteOptions options, out DraftWriteReport report)
         {
             report = DraftWriteReport.Nothing;
             object? bookmarks = null;
@@ -144,7 +136,7 @@ namespace OutlookAI.Core.AddIn
             try
             {
                 bookmarks = ((dynamic)document).Bookmarks;
-                DraftBoundary boundary = FindBoundary(document, bookmarks!, replaceToEndWhenNoBoundary);
+                DraftBoundary boundary = FindBoundary(document, bookmarks!);
                 bool byLine = text != null && layout == DraftTextLayout.Paragraphs;
                 string? refusal = Refusal(document, boundary, options, links: byLine, out DraftLook look, out HashSet<int> going);
                 if (refusal != null)
@@ -231,7 +223,7 @@ namespace OutlookAI.Core.AddIn
             public int RegionEnd;
         }
 
-        private static DraftBoundary FindBoundary(object document, object bookmarks, bool replaceToEndWhenNoBoundary)
+        private static DraftBoundary FindBoundary(object document, object bookmarks)
         {
             dynamic bm = (dynamic)bookmarks;
             bm.ShowHidden = true;
@@ -247,7 +239,7 @@ namespace OutlookAI.Core.AddIn
                 found.AboveQuote = true;
                 found.RegionEnd = BookmarkSpan(bookmarks, OriginalBookmark).Start;
             }
-            else if (replaceToEndWhenNoBoundary)
+            else
             {
                 found.RegionEnd = Math.Max(0, WordRange.GetDocumentEnd(document) - 1);
             }

@@ -61,7 +61,7 @@ public sealed class UnmarkedQuoteTests
     // ------------------------------------------------------------------ and the answer goes above it
 
     private static bool WriteAnswer(FakeWordDocument reply) =>
-        ComposeDocument.WriteDraftText(reply, "On Tuesday.", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted;
+        ComposeDocument.WriteDraftText(reply, "On Tuesday.", DraftTextLayout.Paragraphs).Inserted;
 
     [Theory]
     [InlineData("||", "On Tuesday.\r\r")] // the empty lines Outlook leaves above the quoted mail
@@ -140,7 +140,7 @@ public sealed class UnmarkedQuoteTests
             Sign(draft);
         }
 
-        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, text, DraftTextLayout.LineBreaks, replaceToEndWhenNoBoundary: true));
+        Assert.Equal((true, null), ComposeDocument.WriteDraftText(draft, text, DraftTextLayout.LineBreaks));
     }
 
     private static void Sign(FakeWordDocument draft)
