@@ -216,12 +216,12 @@ public sealed class WsSqlBuilderTests
 
         string sql = WsSqlBuilder.Build(query);
 
-        Assert.Equal(4, CountOccurrences(sql, "'\"alice*\"', 1031)"));
-        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"', 1031)"));
-        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"')"));
-        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"', 1033)"));
-        Assert.Equal(6, CountOccurrences(sql, "'\"bob7*\"', 0)"));
-        Assert.Equal(28, CountOccurrences(sql, "CONTAINS("));
+        Assert.Equal(4, SourceText.Count(sql, "'\"alice*\"', 1031)"));
+        Assert.Equal(6, SourceText.Count(sql, "'\"bob7*\"', 1031)"));
+        Assert.Equal(6, SourceText.Count(sql, "'\"bob7*\"')"));
+        Assert.Equal(6, SourceText.Count(sql, "'\"bob7*\"', 1033)"));
+        Assert.Equal(6, SourceText.Count(sql, "'\"bob7*\"', 0)"));
+        Assert.Equal(28, SourceText.Count(sql, "CONTAINS("));
     }
 
     /// <summary>
@@ -342,19 +342,6 @@ public sealed class WsSqlBuilderTests
         }
 
         return query;
-    }
-
-    private static int CountOccurrences(string haystack, string needle)
-    {
-        int count = 0;
-        int index = haystack.IndexOf(needle, StringComparison.Ordinal);
-        while (index >= 0)
-        {
-            count++;
-            index = haystack.IndexOf(needle, index + needle.Length, StringComparison.Ordinal);
-        }
-
-        return count;
     }
 
     [Fact]

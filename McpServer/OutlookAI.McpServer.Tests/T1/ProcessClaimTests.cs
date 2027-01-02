@@ -15,29 +15,7 @@ public sealed class ProcessClaimTests
 {
     private readonly string _name = @"Local\OutlookAI.Test.Claim." + Guid.NewGuid().ToString("N");
 
-    /// <summary>A mutex is the thread's that took it, so whoever else asks has to be another one.</summary>
-    private static T OnAnotherThread<T>(Func<T> ask)
-    {
-        T answer = default!;
-        Exception? thrown = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                answer = ask();
-            }
-            catch (Exception ex)
-            {
-                thrown = ex;
-            }
-        });
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
-        Assert.Null(thrown);
-        return answer;
-    }
-
-    private bool IsFree() => OnAnotherThread(() =>
+    private bool IsFree() => Threads.Another(() =>
     {
         using ProcessClaim? claim = ProcessClaim.Take(_name, TimeSpan.Zero);
         return claim != null;
@@ -65,7 +43,7 @@ public sealed class ProcessClaimTests
     public void AClaimWhoseHolderDiedIsTakenOver_AndSaysSo()
     {
         // Kept, so that the mutex is still there, abandoned, when the next one asks.
-        ProcessClaim? left = OnAnotherThread(() => ProcessClaim.Take(_name, TimeSpan.Zero));
+        ProcessClaim? left = Threads.Another(() => ProcessClaim.Take(_name, TimeSpan.Zero));
         Assert.NotNull(left);
 
         using (ProcessClaim? next = ProcessClaim.Take(_name, TimeSpan.FromSeconds(10)))

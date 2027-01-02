@@ -313,15 +313,15 @@ public sealed class OutlookStartRecordTests
             Assert.True(first!.Held);
 
             // Another thread is another connection, as far as a mutex can tell.
-            Assert.True(OnAnotherThread(() => OutlookStartLock.TryAcquire(name) == null));
-            Assert.True(OnAnotherThread(() => OutlookStartLock.IsHeldElsewhere(out _, name)));
+            Assert.True(Threads.Another(() => OutlookStartLock.TryAcquire(name) == null));
+            Assert.True(Threads.Another(() => OutlookStartLock.IsHeldElsewhere(out _, name)));
 
             // The holder does not count itself.
             Assert.False(OutlookStartLock.IsHeldElsewhere(out _, name));
         }
 
-        Assert.False(OnAnotherThread(() => OutlookStartLock.IsHeldElsewhere(out _, name)));
-        Assert.True(OnAnotherThread(() =>
+        Assert.False(Threads.Another(() => OutlookStartLock.IsHeldElsewhere(out _, name)));
+        Assert.True(Threads.Another(() =>
         {
             using OutlookStartLock? again = OutlookStartLock.TryAcquire(name);
             return again != null && !again.PreviousHolderDied;
@@ -358,14 +358,5 @@ public sealed class OutlookStartRecordTests
         }
 
         GC.KeepAlive(leftBehind);
-    }
-
-    private static bool OnAnotherThread(Func<bool> body)
-    {
-        bool result = false;
-        Thread thread = new(() => result = body());
-        thread.Start();
-        thread.Join();
-        return result;
     }
 }

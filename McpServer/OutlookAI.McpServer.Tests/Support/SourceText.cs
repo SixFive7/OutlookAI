@@ -42,6 +42,12 @@ internal static class SourceText
         return OfType("McpServer/OutlookAI.McpServer.Tests/" + (type.Contains('/', StringComparison.Ordinal) ? type : "T2/" + type));
     }
 
+    /// <summary>How often <paramref name="what"/> stands in a text.</summary>
+    public static int Count(string text, string what)
+    {
+        return text.Split(what).Length - 1;
+    }
+
     /// <summary>A source text's lines, without carriage returns.</summary>
     public static string[] Lines(string text)
     {

@@ -28,8 +28,6 @@ public sealed class DraftPromptTests
     private static DraftRound Round(string text, string signature = "", string thread = "", string? selected = null, bool startsOver = false) =>
         DraftRound.First(new DraftVersion(text, signature, thread, selected), startsOver);
 
-    private static int Count(string text, string what) => text.Split(what).Length - 1;
-
     private static void InOrder(string text, params string[] parts)
     {
         int at = -1;
@@ -93,7 +91,7 @@ public sealed class DraftPromptTests
 
         string signed = words.Edit("Fix it", null, Round("Dear Anna", "Kind regards", "Are you there?"), first: false);
         InOrder(signed, "RULE OF A SIGNATURE", "## Current Draft", "## Signature", "Kind regards");
-        Assert.Equal(1, Count(signed, "RULE"));
+        Assert.Equal(1, SourceText.Count(signed, "RULE"));
         Assert.DoesNotContain("Quoted Thread", signed, StringComparison.Ordinal);
 
         string cut = words.Edit("Fix it", null, Round("Dear Anna", "Kind regards", ""), first: false);
@@ -103,7 +101,7 @@ public sealed class DraftPromptTests
         _sections[PromptSection.Preamble] = "RULE NEW";
         string ruled = words.Edit("Fix it", null, Round("Dear Anna", "Kind regards", ""), first: false);
         InOrder(ruled, "From now on, in place of what you were told about this:", "RULE NEW", "## Current Draft");
-        Assert.Equal(1, Count(ruled, "RULE"));
+        Assert.Equal(1, SourceText.Count(ruled, "RULE"));
     }
 
     /// <summary>Left out and no more, Claude would go on following a rule that the person cleared, or that went with the signature.</summary>

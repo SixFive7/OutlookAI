@@ -517,14 +517,5 @@ public sealed class ComposeOnReopenedDraftTests
     /// call.</summary>
     private static string CodeOnly(string body) => SourceText.CodeOnly(body);
 
-    private static int Count(string text, string needle)
-    {
-        int count = 0;
-        for (int at = text.IndexOf(needle, StringComparison.Ordinal); at >= 0; at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal))
-        {
-            count++;
-        }
-
-        return count;
-    }
+    private static int Count(string text, string needle) => SourceText.Count(text, needle);
 }

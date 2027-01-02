@@ -677,7 +677,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
                         throw NextUpdateThrows();
                     }
 
-                    LastResume = args?[12] as ComDraftUpdateResume;
+                    LastResume = ProxyArgs.Of(method, args, "resume") as ComDraftUpdateResume;
                     if (FailNextUpdate)
                     {
                         throw new TimeoutException("Outlook did not respond to 'TryUpdateDraft' within 300000 ms.");
@@ -685,7 +685,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
 
                     if (UpdateRefusal != null)
                     {
-                        SetError(method, args, UpdateRefusal);
+                        ProxyArgs.SetOut(method, args, "error", UpdateRefusal);
                         return null;
                     }
 
@@ -696,18 +696,6 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
                         false, false, false, null, false, null, true);
                 default:
                     return null;
-            }
-        }
-
-        private static void SetError(MethodInfo method, object?[]? args, string reason)
-        {
-            ParameterInfo[] parameters = method.GetParameters();
-            for (int i = 0; args != null && i < parameters.Length && i < args.Length; i++)
-            {
-                if (parameters[i].IsOut && string.Equals(parameters[i].Name, "error", StringComparison.Ordinal))
-                {
-                    args[i] = reason;
-                }
             }
         }
     }

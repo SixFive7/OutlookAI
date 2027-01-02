@@ -428,10 +428,10 @@ public sealed class ExchangeWritePathTests
 
                 case nameof(IOutlookSession.TrySendDraft) when Draft != null:
                     SendRequests.Add(new SendRequest(
-                        (string)Arg(method, args, "entryIdHex")!,
-                        (string?)Arg(method, args, "storeId"),
-                        (string)Arg(method, args, "expectedContentHash")!,
-                        (string?)Arg(method, args, "sentOnBehalfOfName")));
+                        (string)ProxyArgs.Of(method, args, "entryIdHex")!,
+                        (string?)ProxyArgs.Of(method, args, "storeId"),
+                        (string)ProxyArgs.Of(method, args, "expectedContentHash")!,
+                        (string?)ProxyArgs.Of(method, args, "sentOnBehalfOfName")));
                     if (SendRefusal == null)
                     {
                         throw new StandInStoppedTheSend();
@@ -450,20 +450,6 @@ public sealed class ExchangeWritePathTests
                     throw new InvalidOperationException(
                         "The stand-in session was asked for '" + method.Name + "', which this flow is not expected to need.");
             }
-        }
-
-        private static object? Arg(MethodInfo method, object?[]? args, string name)
-        {
-            ParameterInfo[] parameters = method.GetParameters();
-            for (int i = 0; args != null && i < parameters.Length && i < args.Length; i++)
-            {
-                if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
-                {
-                    return args[i];
-                }
-            }
-
-            throw new InvalidOperationException(method.Name + " has no parameter named '" + name + "'.");
         }
     }
 }

@@ -242,14 +242,5 @@ public sealed class ClaudeServiceProcessTests
         Assert.DoesNotContain("ClaudeService.WarmUp", addIn, StringComparison.Ordinal);
     }
 
-    private static int Occurrences(string text, string what)
-    {
-        int count = 0;
-        for (int at = text.IndexOf(what, StringComparison.Ordinal); at >= 0; at = text.IndexOf(what, at + what.Length, StringComparison.Ordinal))
-        {
-            count++;
-        }
-
-        return count;
-    }
+    private static int Occurrences(string text, string what) => SourceText.Count(text, what);
 }

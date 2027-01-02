@@ -1416,8 +1416,8 @@ public sealed class ReadOnlyFolderLookupTests
 
         Assert.True(declared >= 0, "TryDiscardDraft must declare the marker");
         Assert.True(flipped > declared && flipped < delete, "TryDiscardDraft must flip the marker before the delete");
-        Assert.Equal(1, CountOccurrences(body, Flip));
-        Assert.Equal(1, CountOccurrences(body, ".Delete();"));
+        Assert.Equal(1, SourceText.Count(body, Flip));
+        Assert.Equal(1, SourceText.Count(body, ".Delete();"));
         Assert.Equal("((dynamic)toDelete)", body.Substring(flipped + Flip.Length, delete - flipped - Flip.Length).Trim());
         Assert.EndsWith("object toDelete = inWindow ?? item!;", body[..flipped].TrimEnd(), StringComparison.Ordinal);
 
@@ -1429,7 +1429,7 @@ public sealed class ReadOnlyFolderLookupTests
 
         // A failure is worded through the marker; the plain COM wording would say that nobody knows whether the draft is gone.
         Assert.Contains("capturedError = FailureOfChange(deleteStarted, ex);", body, StringComparison.Ordinal);
-        Assert.Equal(0, CountOccurrences(body, "capturedError = DescribeComFailure(ex);"));
+        Assert.Equal(0, SourceText.Count(body, "capturedError = DescribeComFailure(ex);"));
     }
 
     [Theory]
@@ -1450,7 +1450,7 @@ public sealed class ReadOnlyFolderLookupTests
 
         Assert.True(declared >= 0, member + " must declare the marker");
         Assert.True(flipped > declared && flipped < compose, member + " must flip the marker before the compose");
-        Assert.Equal(1, CountOccurrences(body, "draftMayExist = true;"));
+        Assert.Equal(1, SourceText.Count(body, "draftMayExist = true;"));
         string aboveTheMarker = body.Substring(0, flipped);
         foreach (string saving in new[] { ".Save()", ".Display()", ".Close(", "GetInspector", "ComposeReopened(", ".Send(", ".Move(" })
         {
@@ -1459,21 +1459,10 @@ public sealed class ReadOnlyFolderLookupTests
 
         // A failure is worded through the marker; the plain COM wording would say that a draft may have been saved.
         Assert.Contains("capturedError = DraftFailure(draftMayExist, ex);", body, StringComparison.Ordinal);
-        Assert.Equal(0, CountOccurrences(body, "capturedError = DescribeComFailure(ex);"));
+        Assert.Equal(0, SourceText.Count(body, "capturedError = DescribeComFailure(ex);"));
     }
 
     private static string CodeOnly(string body) => SourceText.CodeOnly(body);
-
-    private static int CountOccurrences(string text, string needle)
-    {
-        int count = 0;
-        for (int at = text.IndexOf(needle, StringComparison.Ordinal); at >= 0; at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal))
-        {
-            count++;
-        }
-
-        return count;
-    }
 
     // ------------------------------------------------------------------ the scan of the product's source
 

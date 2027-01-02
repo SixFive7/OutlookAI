@@ -145,18 +145,7 @@ public sealed class CrossStoreRetryScopeTests
                         return Stores;
                     }
 
-                    // The failure reason the test chose goes in the finder's out error.
-                    ParameterInfo[] parameters = member.GetParameters();
-                    for (int i = 0; args != null && i < parameters.Length && i < args.Length; i++)
-                    {
-                        if (parameters[i].IsOut
-                            && parameters[i].ParameterType.GetElementType() == typeof(string)
-                            && string.Equals(parameters[i].Name, "error", StringComparison.Ordinal))
-                        {
-                            args[i] = failureReason;
-                        }
-                    }
-
+                    ProxyArgs.SetOut(member, args, "error", failureReason);
                     return null;
                 },
                 defaultsForTheRest: true);

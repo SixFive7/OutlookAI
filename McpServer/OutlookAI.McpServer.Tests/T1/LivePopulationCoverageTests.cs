@@ -176,31 +176,16 @@ public sealed class LivePopulationCoverageTests
         // 2026-10-03 (Q74 B1) - its collection fixture writes, and they run only on the read-only
         // workstation. The guard moved with them, and the old file keeps no copy of the read.
         string folderScope = SourceText.LiveSource("LiveDelegateFolderScopeTests");
-        Assert.Equal(0, Occurrences(SourceText.LiveSource("LiveFolderScopeTests"), "ExpectedDelegateStoreDisplayNames"));
+        Assert.Equal(0, SourceText.Count(SourceText.LiveSource("LiveFolderScopeTests"), "ExpectedDelegateStoreDisplayNames"));
 
         // One read of the settings list in the whole file, the guard's own, and every test there asks the guard.
-        Assert.Equal(1, Occurrences(folderScope, "ExpectedDelegateStoreDisplayNames"));
-        Assert.Equal(Occurrences(folderScope, "    [Fact]"), Occurrences(folderScope, "DelegateStores(\""));
+        Assert.Equal(1, SourceText.Count(folderScope, "ExpectedDelegateStoreDisplayNames"));
+        Assert.Equal(SourceText.Count(folderScope, "    [Fact]"), SourceText.Count(folderScope, "DelegateStores(\""));
 
         string signatures = SourceText.LiveSource("LiveSignatureTests");
         Assert.Contains("LivePopulationCoverage.Require(", signatures, StringComparison.Ordinal);
 
         // An empty list satisfies this line without a look at any row.
         Assert.DoesNotContain("Assert.All(outcome.Accounts", signatures, StringComparison.Ordinal);
-    }
-
-    // ------------------------------------------------------------------ helpers
-
-    private static int Occurrences(string haystack, string needle)
-    {
-        int count = 0;
-        for (int i = haystack.IndexOf(needle, StringComparison.Ordinal);
-             i >= 0;
-             i = haystack.IndexOf(needle, i + needle.Length, StringComparison.Ordinal))
-        {
-            count++;
-        }
-
-        return count;
     }
 }

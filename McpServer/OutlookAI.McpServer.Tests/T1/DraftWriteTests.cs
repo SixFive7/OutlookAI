@@ -460,8 +460,8 @@ public sealed class DraftWriteTests
         Assert.True(inserted);
         Assert.Equal(new[] { (html ? "[[table:2" : "[[table:1") + " holding: Mine | Too]]" }, report.Kept);
         Assert.Equal(new[] { "[[table:2 holding: Item | Cost / Rent | 100]]" }, report.Removed);
-        Assert.Equal(html ? 1 : 0, Count(document.Content.Text, "Rent"));
-        Assert.Equal(1, Count(document.Content.Text, "Mine"));
+        Assert.Equal(html ? 1 : 0, SourceText.Count(document.Content.Text, "Rent"));
+        Assert.Equal(1, SourceText.Count(document.Content.Text, "Mine"));
     }
 
     [Fact]
@@ -604,6 +604,4 @@ public sealed class DraftWriteTests
     }
 
     private static string ReadSignature(FakeWordDocument document) => ComposeDocument.ReadSignatureText(document) + "\r";
-
-    private static int Count(string text, string sought) => text.Split(sought).Length - 1;
 }
