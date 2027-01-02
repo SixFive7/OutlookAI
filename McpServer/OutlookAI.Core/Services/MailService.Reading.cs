@@ -101,9 +101,6 @@ namespace OutlookAI.Core.Services
                 headers = TextCut.Start(headers, maxHeaderChars);
             }
 
-            IReadOnlyList<RecipientView> recipients = CapRecipients(detail.Recipients, out int recipientTotal, out bool recipientsTruncated);
-            IReadOnlyList<AttachmentView> attachments = CapAttachments(detail.Attachments, out int attachmentTotal, out bool attachmentsTruncated);
-
             // The start of the HTML and no paging: it is for looking at how the mail is built.
             string? bodyHtml = null;
             long? bodyHtmlTotalChars = null;
@@ -128,9 +125,9 @@ namespace OutlookAI.Core.Services
                 FromAddress = detail.SenderAddress,
                 ReceivedUtc = detail.ReceivedTime,
                 SentUtc = detail.SentTime,
-                Recipients = recipients,
-                RecipientsTruncated = recipientsTruncated || !detail.RecipientsComplete ? true : (bool?)null,
-                RecipientsTotal = recipientsTruncated ? recipientTotal : (int?)null,
+                Recipients = CapRecipients(detail.Recipients, out _, out _),
+                RecipientsTruncated = detail.RecipientsComplete ? (bool?)null : true,
+                RecipientsTotal = detail.RecipientsTotal,
                 Body = window,
                 BodyOffset = windowStart > 0 || bodyOffset > 0 ? Math.Max(windowStart, 0) : (int?)null,
                 BodyTotalChars = fullBody.Length,
@@ -145,9 +142,9 @@ namespace OutlookAI.Core.Services
                 InternetMessageId = detail.InternetMessageId,
                 Headers = headers,
                 HeadersTruncated = headersTruncated,
-                Attachments = attachments,
-                AttachmentsTruncated = attachmentsTruncated || !detail.AttachmentsComplete ? true : (bool?)null,
-                AttachmentsTotal = attachmentsTruncated ? attachmentTotal : (int?)null,
+                Attachments = CapAttachments(detail.Attachments, out _, out _),
+                AttachmentsTruncated = detail.AttachmentsComplete ? (bool?)null : true,
+                AttachmentsTotal = detail.AttachmentsTotal,
                 Advice = ReadAdvice(detail, bodyOrigin, includeHtml),
                 LocatedVia = locatedVia,
                 LocateMs = locateMs > 0 ? locateMs : (long?)null,

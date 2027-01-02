@@ -130,6 +130,66 @@ public sealed class UnreadRecipientsTests
         Assert.Null(read.AttachmentsTotal);
     }
 
+    /// <summary>A list of Outlook's that counts how often one of its members was opened.</summary>
+    public sealed class CountedList
+    {
+        private readonly Func<int, object> _member;
+
+        public CountedList(int count, Func<int, object> member)
+        {
+            Count = count;
+            _member = member;
+        }
+
+        public int Count { get; }
+
+        internal int Opened { get; private set; }
+
+        public object this[int index]
+        {
+            get
+            {
+                Opened++;
+                return _member(index);
+            }
+        }
+    }
+
+    /// <summary>A mail with lists of any length.</summary>
+    public sealed class MailToMany
+    {
+        public string EntryID => "00000000AA";
+
+        public int Class => 43;
+
+        public CountedList Recipients { get; init; } = null!;
+
+        public CountedList Attachments { get; init; } = null!;
+    }
+
+    [Theory]
+    [InlineData(500, 100, 500)]
+    [InlineData(100, 100, null)]
+    public void Read_OpensNoMoreThanItNames_AndGivesOutlooksOwnNumber(int there, int opened, int? total)
+    {
+        MailToMany mail = new()
+        {
+            Recipients = new CountedList(there, i => new FakeOutlookRecipient("P" + i, "p" + i + "@example.com")),
+            Attachments = new CountedList(there, i => new FakeOutlookAttachment("f" + i + ".pdf", new byte[1])),
+        };
+        using MailService service = new MailService(new DirectGateway(ForwardingSession.Create(
+            (_, _) => OutlookComSession.SnapshotDetail(mail, includeHeaders: false, includeBody: true), defaultsForTheRest: true)));
+
+        ReadOutcome read = service.Read(new string('A', 80));
+
+        Assert.Equal((opened, opened), (mail.Recipients.Opened, mail.Attachments.Opened));
+        Assert.Equal((total, total), (read.RecipientsTotal, read.AttachmentsTotal));
+        Assert.Equal(total != null, read.RecipientsTruncated ?? false);
+        Assert.Equal(total != null, read.AttachmentsTruncated ?? false);
+        Assert.Equal(Enumerable.Range(1, 100).Select(i => "p" + i + "@example.com"), read.Recipients.Select(r => r.Address));
+        Assert.Equal(Enumerable.Range(1, 100), read.Attachments.Select(a => a.Index));
+    }
+
     private static IEnumerable<int> Indexes(FakeOutlookList files, out bool complete)
     {
         return OutlookComSession.SnapshotAttachments(new FakeOutlookItem { Attachments = files }, out complete).Select(a => a.Index);

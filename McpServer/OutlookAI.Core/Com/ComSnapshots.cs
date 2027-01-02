@@ -88,12 +88,16 @@ namespace OutlookAI.Core.Com
             string? htmlBody = null,
             string? folderEntryId = null,
             bool recipientsComplete = true,
-            bool attachmentsComplete = true)
+            bool attachmentsComplete = true,
+            int? recipientsTotal = null,
+            int? attachmentsTotal = null)
         {
             HtmlBody = htmlBody;
             FolderEntryId = folderEntryId;
             RecipientsComplete = recipientsComplete;
             AttachmentsComplete = attachmentsComplete;
+            RecipientsTotal = recipientsTotal;
+            AttachmentsTotal = attachmentsTotal;
             EntryId = entryId;
             StoreDisplayName = storeDisplayName;
             FolderPath = folderPath;
@@ -144,7 +148,7 @@ namespace OutlookAI.Core.Com
         /// <summary>When it was sent, in UTC.</summary>
         public DateTime? SentTime { get; }
 
-        /// <summary>To/Cc/Bcc recipients.</summary>
+        /// <summary>To/Cc/Bcc recipients, at most <see cref="Services.MailService.RecipientsCap"/>.</summary>
         public IReadOnlyList<ComRecipientInfo> Recipients { get; }
 
         public string Body { get; }
@@ -183,6 +187,12 @@ namespace OutlookAI.Core.Com
 
         /// <summary>The same for <see cref="Attachments"/>.</summary>
         public bool AttachmentsComplete { get; }
+
+        /// <summary>How many recipients Outlook counted, when those are more than were read; else null.</summary>
+        public int? RecipientsTotal { get; }
+
+        /// <summary>The same for <see cref="Attachments"/>.</summary>
+        public int? AttachmentsTotal { get; }
     }
 
     /// <summary>One account of the profile.</summary>

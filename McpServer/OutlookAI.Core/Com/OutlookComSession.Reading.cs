@@ -109,6 +109,10 @@ namespace OutlookAI.Core.Com
             return result;
         }
 
+        /// <summary>
+        /// What <c>read</c> shows of an item. Of its recipients and its attachments no more are opened than the answer names: each
+        /// costs Outlook several questions, and a mail can go to many hundreds.
+        /// </summary>
         internal static ComItemDetail SnapshotDetail(object itemObject, bool includeHeaders, bool includeBody, bool includeHtml = false)
         {
             dynamic item = itemObject;
@@ -154,8 +158,12 @@ namespace OutlookAI.Core.Com
             // On request only: the plain text does not show where a signature starts or a quote begins.
             string? htmlBody = includeHtml && ComObjects.TryRead(() => (string?)item.HTMLBody, out string? markup) ? markup ?? string.Empty : null;
 
-            List<ComRecipientInfo> recipients = MailRecipients.Read(itemObject, out bool recipientsComplete);
-            IReadOnlyList<ComAttachmentInfo> attachmentInfos = SnapshotAttachments(itemObject, out bool attachmentsComplete);
+            List<ComRecipientInfo> recipients = MailRecipients.Read(
+                itemObject, Services.MailService.RecipientsCap, out bool recipientsComplete, out _);
+            int? recipientsTotal = recipientsComplete ? null : CountAbove(Services.MailService.RecipientsCap, () => item.Recipients);
+            IReadOnlyList<ComAttachmentInfo> attachmentInfos = SnapshotAttachments(
+                itemObject, out bool attachmentsComplete, Services.MailService.AttachmentsCap);
+            int? attachmentsTotal = attachmentsComplete ? null : CountAbove(Services.MailService.AttachmentsCap, () => item.Attachments);
 
             string? folderPath = null;
             string? folderEntryId = null;
@@ -213,7 +221,18 @@ namespace OutlookAI.Core.Com
                 htmlBody,
                 folderEntryId,
                 recipientsComplete,
-                attachmentsComplete);
+                attachmentsComplete,
+                recipientsTotal,
+                attachmentsTotal);
+        }
+
+        /// <summary>How many Outlook counts in a list of an item, when that is more than <paramref name="most"/>; else null.</summary>
+        private static int? CountAbove(int most, Func<object?> list)
+        {
+            object? collection = ComObjects.TryRead(list, out object? read) ? read : null;
+            int? count = collection == null ? null : ComObjects.TryGetValue(() => (int)((dynamic)collection).Count);
+            Release(collection);
+            return count > most ? count : null;
         }
 
         private static string? TryGetSenderSmtp(dynamic item)
@@ -364,9 +383,9 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The same, and in <paramref name="complete"/> whether these are all of them: Outlook gave the number, and of
         /// each at least a name or a size. Some attachments have no file name. One that does not read is left out, and
-        /// the others keep their position.
+        /// the others keep their position. No more than <paramref name="most"/> are read, and an item with more is not complete.
         /// </summary>
-        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete)
+        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete, int most = int.MaxValue)
         {
             List<ComAttachmentInfo> infos = new List<ComAttachmentInfo>();
             int unread = 0;
@@ -377,7 +396,7 @@ namespace OutlookAI.Core.Com
                 attachments = ((dynamic)itemObject).Attachments;
                 dynamic collection = (dynamic)attachments!;
                 int count = collection.Count;
-                for (int i = 1; i <= count; i++)
+                for (int i = 1; i <= Math.Min(count, most); i++)
                 {
                     object? attachment = null;
                     try
@@ -405,7 +424,7 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                complete = unread == 0;
+                complete = unread == 0 && count <= most;
             }
             catch (Exception ex) when (IsRefusal(ex))
             {
