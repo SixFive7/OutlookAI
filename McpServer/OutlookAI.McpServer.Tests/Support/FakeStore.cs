@@ -187,10 +187,10 @@ internal sealed class FakeStore : ISpecialFolderStore
         return _special.TryGetValue(folderId, out FakeFolder? folder) ? folder.EntryId : null;
     }
 
-    /// <summary>Adds a special folder at the root, designated where a store of this type does that.</summary>
-    internal FakeFolder AddSpecial(int folderId, string name, int defaultItemType = 0)
+    /// <summary>Adds a special folder, at the root unless another is given, designated where a store of this type does that.</summary>
+    internal FakeFolder AddSpecial(int folderId, string name, int defaultItemType = 0, FakeFolder? under = null)
     {
-        FakeFolder folder = AddPlain(name, defaultItemType);
+        FakeFolder folder = AddPlain(name, defaultItemType, under);
         _special[folderId] = folder;
         if (folderId == ArchiveFolderResolution.OlFolderArchive && ArchiveDesignatedInPersistData)
         {

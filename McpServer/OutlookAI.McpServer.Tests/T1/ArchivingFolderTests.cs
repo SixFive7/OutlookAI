@@ -115,6 +115,33 @@ public sealed class ArchivingFolderTests
             ArchiveFolderResolution.ResolveForMove(changed, FakeStore.StoreId).Error);
     }
 
+    /// <summary>A person can delete the Archive folder, and Outlook still gives it: mail archived there goes when Deleted Items is emptied.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnArchiveFolderInDeletedItems_TakesNoMail(bool exchange)
+    {
+        FakeStore store = exchange ? FakeStore.ExchangeMailbox() : FakeStore.PstWithoutArchiveOrJunk();
+        store.AddSpecial(ArchiveFolderResolution.OlFolderArchive, "Archive", under: store.Special(SpecialFolders.OlFolderDeletedItems));
+
+        ArchiveFolderAnswer forMove = ArchiveFolderResolution.ResolveForMove(store, FakeStore.StoreId);
+
+        Assert.Equal((SpecialFolderGuards.TargetIsDeletedItems, false), (forMove.Error, forMove.Created));
+        Assert.Equal(SpecialFolderGuards.TargetIsDeletedItems, ArchiveFolderResolution.ResolveReadOnly(store, FakeStore.StoreId).Error);
+    }
+
+    /// <summary>It is not among the top folders, before or after, so nobody made it now.</summary>
+    [Fact]
+    public void AnArchiveFolderThatStandsInAnotherFolder_IsNotSaidToBeMadeNow()
+    {
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
+        FakeFolder archive = pst.AddSpecial(ArchiveFolderResolution.OlFolderArchive, "Archive", under: pst.AddPlain("Old mail"));
+
+        ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveForMove(pst, FakeStore.StoreId);
+
+        Assert.Equal((null, archive.EntryId, false), (answer.Error, answer.EntryId, answer.Created));
+    }
+
     // ------------------------------------------------------------------ the contract and the tool
 
     [Fact]
@@ -218,6 +245,9 @@ public sealed class ArchivingFolderTests
     [InlineData(ArchiveFolderResolution.ArchiveFolderStateUnreadable, "Nothing was moved or created")]
     [InlineData(ArchiveFolderResolution.ArchiveDesignationUnreadable, "Nothing was moved or created")]
     [InlineData(ArchiveFolderResolution.ArchiveFolderCreationUnverified, "may have CREATED")]
+    [InlineData(SpecialFolderGuards.TargetIsDeletedItems, "is in Deleted Items")]
+    [InlineData(SpecialFolderGuards.TargetGuardUnreadable, "could not be checked")]
+    [InlineData(SpecialFolderGuards.TargetPathUnreadable, "could not be checked")]
     public void EveryArchiveRefusal_SaysWhatItCanProveAboutCreation(string token, string claim)
     {
         string text = MailService.DescribeArchiveResolutionFailure("Store X", token);

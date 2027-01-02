@@ -628,6 +628,19 @@ namespace OutlookAI.Core.Services
                     + "moved. Move the mail with move_mail, with the folderId of a folder in that mailbox.";
             }
 
+            if (resolveError == SpecialFolderGuards.TargetIsDeletedItems)
+            {
+                return "Store '" + store + "': its Archive folder is in Deleted Items, so mail that is archived there would go when Deleted "
+                    + "Items is emptied. Nothing was moved. Tell the user, who can move that folder back out in Outlook, or move the mail "
+                    + "with move_mail to a folder they name.";
+            }
+
+            if (resolveError == SpecialFolderGuards.TargetGuardUnreadable || resolveError == SpecialFolderGuards.TargetPathUnreadable)
+            {
+                return "Store '" + store + "': whether its Archive folder is in Deleted Items could not be checked, because Outlook did not "
+                    + "give every folder that takes. Nothing was moved. Retry when Outlook is responsive (see outlook_health).";
+            }
+
             if (resolveError != null && resolveError.StartsWith("ArchiveFolderVerificationFailed", StringComparison.Ordinal))
             {
                 return "Store '" + store + "': the folder Outlook gave as its Archive folder did not pass the check ("

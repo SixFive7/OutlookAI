@@ -710,7 +710,9 @@ it in a mailbox that has none** (measured on a POP3 data file). Only `archive_ma
 made in `createdFolders` and writes a `create_folder` line for it in the audit log; without that line it moves
 nothing. It goes by the id of the mail's own mailbox, never by a name that two mailboxes have (fact 3). Every other
 lookup goes by what the mailbox itself has recorded (`SpecialFolders.ResolveByDesignation`), and tells "there is none"
-(`NoDesignatedArchiveFolder`) from "it could not be read" (`ArchiveDesignationUnreadable`).
+(`NoDesignatedArchiveFolder`) from "it could not be read" (`ArchiveDesignationUnreadable`). An Archive folder that stands
+in Deleted Items is refused, as by `move_mail`. One that the user moved into another folder is used, and is not said to
+have been made.
 
 ### Folders a draft tool may create
 

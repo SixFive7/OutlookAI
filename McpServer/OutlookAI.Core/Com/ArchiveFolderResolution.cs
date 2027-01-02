@@ -78,11 +78,12 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public const string ArchiveFolderCreationUnverified = "ArchiveFolderCreationUnverified";
 
-        /// <summary>The default folders that an Archive folder cannot be.</summary>
+        /// <summary>
+        /// The default folders that an Archive folder cannot be, beside those that no mail is moved to
+        /// (<see cref="SpecialFolderGuards.MoveTargetRefusal"/>).
+        /// </summary>
         private static readonly int[] CoreDefaultFolderIds =
         {
-            SpecialFolders.OlFolderDeletedItems,
-            SpecialFolders.OlFolderOutbox,
             SpecialFolders.OlFolderSentMail,
             SpecialFolders.OlFolderInbox,
             SpecialFolders.OlFolderDrafts,
@@ -158,8 +159,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Finds the folder to move mail into, and is the one lookup that may make it. On a store that is not Exchange the top
-        /// folders are listed first, so that a folder Outlook made is told apart from one that was there, and is reported
-        /// (<see cref="ArchiveFolderAnswer.Created"/>) also when the check then refuses it.
+        /// folders are listed before and after, because Outlook makes the folder there, so that one it made is told apart from
+        /// one that was there, and is reported (<see cref="ArchiveFolderAnswer.Created"/>) also when the check then refuses it.
         /// <para>
         /// An Exchange store is looked up as in <see cref="ResolveReadOnly"/>: the server keeps its Archive folder, so there is
         /// nothing to make. Its top folders are not listed, because those of somebody else's mailbox arrive late and a folder
@@ -202,11 +203,13 @@ namespace OutlookAI.Core.Com
                     }
                 }
 
-                // Only GetDefaultFolder can have made the folder. The entry id on the store object opens one that exists.
+                // Only GetDefaultFolder can have made the folder. The entry id on the store object opens one that exists. A
+                // folder that is not among the top folders afterwards either is one the person put somewhere else.
                 string? entryId = store.EntryIdOf(folder!);
                 bool created = via == ViaOutlookDefaultFolder
                     && entryId != null
-                    && !before.Contains(entryId, StringComparer.OrdinalIgnoreCase);
+                    && !before.Contains(entryId, StringComparer.OrdinalIgnoreCase)
+                    && store.ListRootChildEntryIds()?.Contains(entryId, StringComparer.OrdinalIgnoreCase) != false;
                 return Complete(store, storeId, folder!, via, created);
             }
             finally
@@ -216,23 +219,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Checks a folder that was found: it has to be in this store, to be for mail, and to be none of the core default
-        /// folders, because "archived" mail would otherwise land in the Inbox or the Outbox. Makes nothing. A default folder the
-        /// store does not have, or that does not read, is passed over. Null when the folder is sound, otherwise an error without
-        /// any mail content.
+        /// Checks a folder that was found: it has to be in this store, to be for mail, to be a folder that move_mail would move
+        /// to, and to be none of the core default folders, because "archived" mail would otherwise land in the Inbox, or go with
+        /// a deleted Archive folder when Deleted Items is emptied. Makes nothing. A core default folder that the store does not
+        /// have, or that does not read, is passed over. Null when the folder is sound, otherwise an error without any mail
+        /// content.
         /// </summary>
-        public static string? VerifyCandidate(ISpecialFolderStore store, string storeId, SpecialFolderFacts candidate)
+        private static string? VerifyCandidate(ISpecialFolderStore store, string storeId, object folder, SpecialFolderFacts candidate)
         {
-            if (store == null)
-            {
-                throw new ArgumentNullException(nameof(store));
-            }
-
-            if (candidate == null)
-            {
-                throw new ArgumentNullException(nameof(candidate));
-            }
-
             if (candidate.StoreId == null || candidate.EntryId == null)
             {
                 return "ArchiveFolderVerificationFailed:probe";
@@ -251,6 +245,13 @@ namespace OutlookAI.Core.Com
             if (candidate.DefaultItemType.Value != 0)
             {
                 return "ArchiveFolderVerificationFailed:itemType";
+            }
+
+            string? noTarget = SpecialFolderGuards.MoveTargetRefusal(
+                store, candidate.EntryId, wanted => SpecialFolderGuards.IsOrIsUnder(store, folder, candidate.EntryId, wanted));
+            if (noTarget != null)
+            {
+                return noTarget;
             }
 
             foreach (int coreDefault in CoreDefaultFolderIds)
@@ -286,7 +287,7 @@ namespace OutlookAI.Core.Com
         private static ArchiveFolderAnswer Complete(ISpecialFolderStore store, string storeId, object folder, string via, bool created)
         {
             SpecialFolderFacts facts = store.Describe(folder);
-            string? verification = VerifyCandidate(store, storeId, facts);
+            string? verification = VerifyCandidate(store, storeId, folder, facts);
             return verification != null
                 ? ArchiveFolderAnswer.Refused(verification, created, facts.FolderPath)
                 : ArchiveFolderAnswer.Resolved(facts, via, created);
