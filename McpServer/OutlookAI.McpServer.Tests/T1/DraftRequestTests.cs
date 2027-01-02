@@ -99,8 +99,8 @@ public sealed class DraftRequestTests
     }
 
     [Theory]
-    [InlineData("SignatureFileMissing", "signature_file_missing", "is missing on disk")]
-    [InlineData("SignatureFileEmpty", "signature_not_usable", "has nothing in it")]
+    [InlineData(ComposeDocument.SignatureFileMissing, "signature_file_missing", "is missing on disk")]
+    [InlineData(ComposeDocument.SignatureFileEmpty, "signature_not_usable", "has nothing in it")]
     public void ASignatureWithoutAUsableFile_IsARefusal_ThatSaysTheDraftIsUnchanged(string token, string reason, string said)
     {
         _refusal = token;

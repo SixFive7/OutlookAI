@@ -688,11 +688,11 @@ public sealed class AtomicityClaimsTests
         Assert.Equal((false, MutationOutcome.Unchanged), (item.Ok, item.Outcome));
         Assert.Contains("before the move began (COMException 0x800706BA). The item was not moved.", item.Error!, StringComparison.Ordinal);
 
-        // The claim holds as long as the one call that moves a mail settles its own failures (FailedMoveTests runs it), and both movers go
-        // through it. Contacts have a mover of their own.
+        // The claim holds as long as the one call that moves a mail settles its own failures (FailedMoveTests runs it), and move_mail and
+        // archive_mail go through it. Contacts have a mover of their own.
         string[] source = SourceText.Lines(SourceText.OfType("McpServer/OutlookAI.Core/Com/OutlookComSession"));
         Assert.Equal(1, source.Count(line => line.Contains("mail.Move(target)", StringComparison.Ordinal)));
-        Assert.Equal(2, source.Count(line => line.Contains("return ExecuteMove(", StringComparison.Ordinal)));
+        Assert.Equal(1, source.Count(line => line.Contains("return ExecuteMove(", StringComparison.Ordinal)));
     }
 
     [Fact]
