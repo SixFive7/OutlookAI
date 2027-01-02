@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -12,10 +13,10 @@ namespace OutlookAI.Core.AddIn
     /// start on. Setup's helper (<c>OutlookAI.RuntimeSetup</c>) installs it, and the add-in asks before it registers the server in the
     /// AI apps.
     /// <para>
-    /// The server and its COM host look for a runtime in two places, in this order (<c>AppHostDotNetSearch</c> in their project files):
-    /// <c>..\..\dotnet</c> from their own folder, which for an installed server is <see cref="DefaultRoot"/>, and then the .NET of the
-    /// whole PC. Setup puts Microsoft's own runtime package in the first, which needs no administrator, so a silent update can do it
-    /// too.
+    /// The server looks for a runtime in two places (<c>AppHostDotNetSearch</c> in <c>McpServer/Directory.Build.props</c>):
+    /// <c>..\..\dotnet</c> from its own folder, which for an installed server is <see cref="DefaultRoot"/>, and, only when that folder is
+    /// not there, the .NET of the whole PC. It has its COM host run on the same one. Setup puts Microsoft's own runtime package in the
+    /// first, which needs no administrator, so a silent update can do it too.
     /// </para>
     /// </summary>
     public static class ServerDotnetRuntime
@@ -57,8 +58,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether the server can start on this PC: OutlookAI's own copy has some 11.x, also an older one that could not be replaced
-        /// yet, or the PC's own .NET has one.
+        /// Whether the server can start on this PC: OutlookAI's own copy is whole, also an older 11.x that could not be replaced yet, or,
+        /// where there is no such folder, the PC's own .NET has one.
         /// </summary>
         public static bool IsAvailable()
         {
@@ -68,7 +69,31 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The same with another folder for OutlookAI's own copy.</summary>
         public static bool IsAvailable(string root)
         {
-            return VersionsIn(root).Any() || IsMachineWideInstalled();
+            return Directory.Exists(root) ? VersionsIn(root).Any() && !HasLostAFile(root) : IsMachineWideInstalled();
+        }
+
+        /// <summary>Beside the files of OutlookAI's own copy: how many there are, as setup's helper unpacked them.</summary>
+        public const string CountFile = "files-unpacked.txt";
+
+        /// <summary>The number of files under <paramref name="folder"/>.</summary>
+        public static int FilesIn(string folder) => Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length;
+
+        /// <summary>
+        /// Whether the copy under <paramref name="root"/> has fewer files than were unpacked. A virus scanner can take one away, and .NET
+        /// starts no program without every file of it, while the two files that <see cref="VersionsIn"/> looks at can still be there. False
+        /// when that is not known.
+        /// </summary>
+        public static bool HasLostAFile(string root)
+        {
+            try
+            {
+                return int.TryParse(File.ReadAllText(Path.Combine(root, CountFile)), NumberStyles.None, CultureInfo.InvariantCulture, out int unpacked)
+                    && FilesIn(root) - 1 < unpacked;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -111,9 +136,18 @@ namespace OutlookAI.Core.AddIn
         /// <param name="lastTry">What became of the try just made, one sentence (<see cref="RuntimeSetupTool.Run"/>), or null.</param>
         public static string MissingText(string? lastTry = null)
         {
-            return "The .NET " + Major + " runtime that OutlookAI's mail server needs is not on this PC, so no AI app can start the server. "
-                + (lastTry == null ? "" : lastTry + " ")
-                + "OutlookAI fetches it, about 40 MB, at every Outlook start until it is there; running the OutlookAI installer again does so too. "
+            return MissingText(lastTry, IsInstalled() && HasLostAFile(DefaultRoot()));
+        }
+
+        /// <summary>The same where it is known whether OutlookAI's own copy is there and has lost a file, which only setup puts right.</summary>
+        public static string MissingText(string? lastTry, bool lostAFile)
+        {
+            return (lostAFile
+                    ? "The .NET " + Major + " runtime of OutlookAI's mail server has lost a file, as a virus scanner can take one away, so no AI app can start the server. "
+                        + "Run the OutlookAI installer again, which puts the runtime there anew. "
+                    : "The .NET " + Major + " runtime that OutlookAI's mail server needs is not on this PC, so no AI app can start the server. "
+                        + (lastTry == null ? "" : lastTry + " ")
+                        + "OutlookAI fetches it, about 40 MB, at every Outlook start until it is there; running the OutlookAI installer again does so too. ")
                 + @"The log is %LOCALAPPDATA%\OutlookAI\" + FolderName + SetupLogSuffix + ".";
         }
 

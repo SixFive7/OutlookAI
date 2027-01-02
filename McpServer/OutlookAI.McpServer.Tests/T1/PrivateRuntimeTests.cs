@@ -180,6 +180,7 @@ public sealed class PrivateRuntimeTests : IDisposable
     [InlineData("too short")]
     [InlineData("another file of that length")]
     [InlineData("held")]
+    [InlineData("read-only")]
     public void APackageBesideTheInstallerThatIsOfNoUseIsPassedOver(string fault)
     {
         string zip = Zip("good.zip", RuntimeLayout);
@@ -187,6 +188,8 @@ public sealed class PrivateRuntimeTests : IDisposable
         string staged = Path.Combine(_scratch, "staged.zip");
         bytes[^1] ^= 1;
         File.WriteAllBytes(staged, fault == "too short" ? bytes[..^10] : bytes);
+        if (fault == "read-only")
+            File.SetAttributes(staged, FileAttributes.ReadOnly);
         using FileStream? held = fault == "held" ? new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.None) : null;
         var download = new FileDownload(zip);
 
@@ -194,6 +197,9 @@ public sealed class PrivateRuntimeTests : IDisposable
 
         Assert.Equal(1, download.Calls);
         Assert.Contains(fault == "held" ? "it could not be copied" : "rejected: ", Log(), StringComparison.Ordinal);
+        Assert.Empty(WorkFolders());
+        Assert.Equal(fault == "read-only", File.GetAttributes(staged).HasFlag(FileAttributes.ReadOnly));
+        File.SetAttributes(staged, FileAttributes.Normal); // for the end of the test
     }
 
     [Fact]
@@ -443,7 +449,7 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip)));
 
         Assert.False(Directory.Exists(left));
-        Assert.Contains("which an earlier run left behind", Log(), StringComparison.Ordinal);
+        Assert.Contains("removed " + left, Log(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -456,7 +462,7 @@ public sealed class PrivateRuntimeTests : IDisposable
             Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip)));
 
         Assert.Contains("could not delete " + left, Log(), StringComparison.Ordinal);
-        Assert.DoesNotContain("which an earlier run left behind", Log(), StringComparison.Ordinal);
+        Assert.DoesNotContain("removed " + left, Log(), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -478,6 +484,47 @@ public sealed class PrivateRuntimeTests : IDisposable
     }
 
     /// <summary>
+    /// What stands in the place of the earlier runtime can keep it from going back. An empty folder goes, and with anything else the
+    /// work folder stays: without a network the runtime in it is the only one there is.
+    /// </summary>
+    [Theory]
+    [InlineData("an empty folder")]
+    [InlineData("a folder with something in it")]
+    [InlineData("a file")]
+    public void TheOnlyRuntimeThereIsIsNeverDeleted(string inItsPlace)
+    {
+        string zip = Zip("good.zip", RuntimeLayout);
+        Older();
+        string left = Root + ".setup-20260101000000000";
+        Directory.CreateDirectory(left);
+        Directory.Move(Root, Path.Combine(left, "retired"));
+        if (inItsPlace == "a file")
+            File.WriteAllText(Root, "x");
+        else
+            Directory.CreateDirectory(Root);
+        if (inItsPlace == "a folder with something in it")
+            File.WriteAllText(Path.Combine(Root, "x"), "x");
+
+        Assert.Equal(PrivateRuntime.Outcome.DownloadFailed, Ensure(PackageOf(zip), new FileDownload(null)));
+
+        if (inItsPlace != "an empty folder")
+        {
+            Assert.Equal(new[] { left }, WorkFolders());
+            Assert.Equal(new[] { "11.0.0" }, ServerDotnetRuntime.VersionsIn(Path.Combine(left, "retired")));
+            if (inItsPlace == "a file")
+                File.Delete(Root);
+            else
+                File.Delete(Path.Combine(Root, "x"));
+            Assert.Equal(PrivateRuntime.Outcome.DownloadFailed, Ensure(PackageOf(zip), new FileDownload(null)));
+        }
+
+        Assert.Equal(new[] { "11.0.0" }, ServerDotnetRuntime.VersionsIn(Root));
+        Assert.Empty(WorkFolders());
+        Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip)));
+        Assert.Empty(WorkFolders());
+    }
+
+    /// <summary>
     /// A virus scanner can take a file away, and then no AI app can start the server. Setup puts the runtime there anew. An Outlook
     /// start does not: where the scanner takes that file each time, every start would fetch 40 MB.
     /// </summary>
@@ -492,6 +539,12 @@ public sealed class PrivateRuntimeTests : IDisposable
         File.Delete(lost);
 
         Assert.Equal(PrivateRuntime.Outcome.AlreadyInstalled, Ensure(PackageOf(zip), new FileDownload(null)));
+        Assert.False(ServerDotnetRuntime.IsAvailable(Root));
+
+        // Setup without a network is a failure, and leaves nothing that an Outlook start would take for the runtime.
+        Assert.Equal(PrivateRuntime.Outcome.DownloadFailed, Ensure(PackageOf(zip), new FileDownload(null), notBesideTheInstaller));
+        Assert.False(ServerDotnetRuntime.IsInstalled(Root));
+
         Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip), notBesideTheInstaller));
 
         Assert.True(File.Exists(lost));

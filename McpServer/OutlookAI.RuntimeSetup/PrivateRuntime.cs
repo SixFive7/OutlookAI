@@ -25,7 +25,8 @@ namespace OutlookAI.RuntimeSetup
     /// <item>The unpacking, into the work folder. A package with one entry that would land outside that folder is refused before anything
     /// is written.</item>
     /// <item>The swap: the old runtime folder is renamed into the work folder, and the new one into its place, so the runtime folder is
-    /// never half of either. The work folder is deleted at the end, and one that an earlier run left at the start.</item>
+    /// never half of either. The work folder is deleted at the end, and one that an earlier run left at the start, unless the only
+    /// runtime there is stands in it.</item>
     /// </list>
     /// It writes and deletes only the runtime folder (%LOCALAPPDATA%\OutlookAI\dotnet), the work folders beside it
     /// (<c>dotnet.setup-&lt;time&gt;</c>) and its log (<c>dotnet-setup.log</c>).
@@ -63,7 +64,7 @@ namespace OutlookAI.RuntimeSetup
         /// </summary>
         private const int Tries = 4;
 
-        /// <summary>The longest the whole run may take.</summary>
+        /// <summary>How long a run goes on fetching the package once it has its turn. What comes after that is a matter of seconds.</summary>
         private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(20);
 
         /// <summary>
@@ -72,7 +73,7 @@ namespace OutlookAI.RuntimeSetup
         /// </summary>
         public const string ClaimName = @"Local\OutlookAI.RuntimeSetup";
 
-        /// <summary>How long a run waits for another one: longer than that one can take.</summary>
+        /// <summary>How long a run waits for another one: as long as that one can be fetching, and then some.</summary>
         private static readonly TimeSpan ClaimWait = RunTimeout + TimeSpan.FromMinutes(5);
 
         /// <summary>
@@ -249,7 +250,7 @@ namespace OutlookAI.RuntimeSetup
             RemoveWorkFolders();
             if (ServerDotnetRuntime.IsInstalled(_root))
             {
-                if (stagedPackage == null || !HasLostAFile())
+                if (stagedPackage == null || !ServerDotnetRuntime.HasLostAFile(_root))
                 {
                     Log("already installed");
                     return Outcome.AlreadyInstalled;
@@ -264,6 +265,10 @@ namespace OutlookAI.RuntimeSetup
                 return Outcome.InUse;
             }
 
+            // No server can start on it, nor look for the PC's own .NET while it is there. Without it every Outlook start tries again.
+            if (ServerDotnetRuntime.HasLostAFile(_root))
+                DeleteTree(_root);
+
             string work = _root + ".setup-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
             string package = Path.Combine(work, "package.zip");
             string unpacked = Path.Combine(work, "runtime");
@@ -276,7 +281,7 @@ namespace OutlookAI.RuntimeSetup
             }
             finally
             {
-                DeleteTree(work);
+                RemoveWorkFolders();
             }
         }
 
@@ -351,6 +356,8 @@ namespace OutlookAI.RuntimeSetup
             try
             {
                 File.Copy(stagedPackage!, package);
+                // A copy is read-only when its source is, and could then neither be written over by the download nor deleted.
+                File.SetAttributes(package, FileAttributes.Normal);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -459,7 +466,7 @@ namespace OutlookAI.RuntimeSetup
                     }
 
                     Log("unpacked " + places.Count.ToString(CultureInfo.InvariantCulture) + " entries");
-                    File.WriteAllText(Path.Combine(target, CountFile), FilesIn(target).ToString(CultureInfo.InvariantCulture));
+                    File.WriteAllText(Path.Combine(target, ServerDotnetRuntime.CountFile), ServerDotnetRuntime.FilesIn(target).ToString(CultureInfo.InvariantCulture));
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
@@ -478,28 +485,6 @@ namespace OutlookAI.RuntimeSetup
             return null;
         }
 
-        /// <summary>Beside the unpacked files: how many there are.</summary>
-        private const string CountFile = "files-unpacked.txt";
-
-        private static int FilesIn(string folder) => Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length;
-
-        /// <summary>
-        /// Whether the runtime has fewer files than were unpacked. A virus scanner can take one away, and then no AI app can start the
-        /// server while the two files that <see cref="ServerDotnetRuntime.VersionsIn"/> looks at are there. False when that is not known.
-        /// </summary>
-        private bool HasLostAFile()
-        {
-            try
-            {
-                return int.TryParse(File.ReadAllText(Path.Combine(_root, CountFile)), NumberStyles.None, CultureInfo.InvariantCulture, out int unpacked)
-                    && FilesIn(_root) - 1 < unpacked;
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
-
         private Outcome Swap(string unpacked, string retired)
         {
             try
@@ -516,12 +501,16 @@ namespace OutlookAI.RuntimeSetup
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
+                // The earlier one gets its place back with the work folder's end.
                 Log("swap failed: " + ex.GetType().Name + ": " + ex.Message);
-                TakeBack(retired);
                 return Outcome.SwapFailed;
             }
         }
 
+        /// <summary>
+        /// Deletes the work folders, this run's and those of earlier ones. Where the runtime that was set aside in one has no working one in
+        /// its place and cannot go back there, its folder stays: without a network there is no other, and the next run tries again.
+        /// </summary>
         private void RemoveWorkFolders()
         {
             string parent = Path.GetDirectoryName(_root)!;
@@ -534,24 +523,30 @@ namespace OutlookAI.RuntimeSetup
                 // The pattern matches short 8.3 names too.
                 if (!Path.GetFileName(folder).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     continue;
-                TakeBack(Path.Combine(folder, Retired));
-                if (DeleteTree(folder))
-                    Log("removed " + folder + ", which an earlier run left behind");
+                string retired = Path.Combine(folder, Retired);
+                TakeBack(retired);
+                if ((!Directory.Exists(retired) || HasRuntime()) && DeleteTree(folder))
+                    Log("removed " + folder);
             }
         }
 
+        private bool HasRuntime() => ServerDotnetRuntime.VersionsIn(_root).Count > 0;
+
         /// <summary>
-        /// Gives the earlier runtime its place again when a run was ended between the two renames of <see cref="Swap"/>: setup ends this
-        /// helper by force, and the server can start on that one until a new one has arrived.
+        /// Gives the earlier runtime its place again when the second rename of <see cref="Swap"/> failed, or a run was ended before it:
+        /// setup ends this helper by force, and the server can start on that one until a new one has arrived. An empty folder in its
+        /// place goes.
         /// </summary>
         private void TakeBack(string retired)
         {
-            if (Directory.Exists(_root) || !Directory.Exists(retired))
+            if (!Directory.Exists(retired) || HasRuntime())
                 return;
             try
             {
+                if (Directory.Exists(_root))
+                    Directory.Delete(_root);
                 Directory.Move(retired, _root);
-                Log("the earlier runtime folder, which an earlier run had set aside, is back");
+                Log("the earlier runtime folder, which had been set aside, is back");
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {

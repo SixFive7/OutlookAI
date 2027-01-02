@@ -102,6 +102,29 @@ public sealed class ServerDotnetRuntimeTests : IDisposable
         Assert.True(ServerDotnetRuntime.IsAvailable(_root));
     }
 
+    /// <summary>
+    /// .NET starts nothing when a file of it is missing, and looks nowhere else while the folder is there. So no AI app is given a server
+    /// that cannot start, and the person reads what helps.
+    /// </summary>
+    [Fact]
+    public void ACopyThatLostAFileIsNoRuntimeToStartOn_AlsoWhereThePcHasItsOwn()
+    {
+        Assert.True(ServerDotnetRuntime.IsAvailable(_root));
+        Place(Path.Combine("host", "fxr", ServerDotnetRuntime.Version, "hostfxr.dll"));
+        Place(Path.Combine("shared", "Microsoft.NETCore.App", ServerDotnetRuntime.Version, "System.Private.CoreLib.dll"));
+        File.WriteAllText(Path.Combine(_root, ServerDotnetRuntime.CountFile), "2");
+        Assert.True(ServerDotnetRuntime.IsAvailable(_root));
+
+        File.WriteAllText(Path.Combine(_root, ServerDotnetRuntime.CountFile), "3");
+
+        Assert.False(ServerDotnetRuntime.IsAvailable(_root));
+        Assert.Contains("has lost a file", ServerDotnetRuntime.MissingText(null, lostAFile: true), StringComparison.Ordinal);
+        Assert.DoesNotContain("at every Outlook start", ServerDotnetRuntime.MissingText(null, lostAFile: true), StringComparison.Ordinal);
+        Directory.Delete(_root, recursive: true);
+        Directory.CreateDirectory(_root);
+        Assert.False(ServerDotnetRuntime.IsAvailable(_root));
+    }
+
     /// <summary>The server asks for 11.0.0, and .NET gives it no preview of that. A developer's PC can have one.</summary>
     [Fact]
     public void APreviewOfElevenIsNone()

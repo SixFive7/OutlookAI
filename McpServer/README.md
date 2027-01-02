@@ -1340,10 +1340,10 @@ At every install and update setup runs its helper, `OutlookAI.RuntimeSetup.exe`
 `ServerDotnetRuntime.Version` in `%LOCALAPPDATA%\OutlookAI\dotnet`, from beside the installer or by download, and
 holds it to a pinned length and SHA-512. `PrivateRuntime` is the one class that downloads, writes and deletes there.
 
-- The installed server looks there first, then for a machine-wide .NET 11. It starts its COM host with `DOTNET_ROOT`
-  naming the runtime it runs on itself. `McpServer/Directory.Build.props` has the reasons.
-- `ServerDotnetRuntime.IsAvailable()` says whether the server can start: some complete 11.x is there, or a
-  machine-wide one. `IsInstalled()` says whether setup's work is done: the pinned version is there.
+- The installed server looks there first and, only when that folder is not there, for a machine-wide .NET 11. It starts
+  its COM host with `DOTNET_ROOT` naming the runtime it runs on itself. `McpServer/Directory.Build.props` has the reasons.
+- `ServerDotnetRuntime.IsAvailable()` says whether the server can start: some 11.x is there with all its files, or the
+  folder is not and there is a machine-wide one. `IsInstalled()` says whether setup's work is done: the pinned version is there.
 - **An Outlook start runs the helper too**, before it registers, while the pinned version is not there
   (`McpClientReconciler.SetUpMissingRuntime`). A silent update replaces the server before it sets up the runtime, so
   without this an update without a network leaves no server until the next release.
