@@ -196,7 +196,7 @@ internal static class LiveSearches
     {
         foreach (string subject in (subjects ?? Array.Empty<string?>()).OfType<string>().Where(s => s.Length > 0 && !LiveOutlookTestMailer.MentionsSubjectTag(s)))
         {
-            refusal = refusal.Replace(SearchRefusalTexts.Quote(subject), "(a subject)", StringComparison.Ordinal);
+            refusal = refusal.Replace(SearchRefusalTexts.QuoteSubject(subject), "(a subject)", StringComparison.Ordinal);
         }
 
         return refusal;

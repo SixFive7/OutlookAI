@@ -47,6 +47,9 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal const int MailsNamed = 10;
 
+        /// <summary>The longest subject a sentence holds.</summary>
+        internal const int SubjectChars = 80;
+
         /// <summary>Most waiting mails an answer tells by when they were made; it says how many there are.</summary>
         private const int WaitingMailsNamed = 3;
 
@@ -873,9 +876,25 @@ namespace OutlookAI.Core.SearchCheck
         internal static string Named(IReadOnlyList<MissingMailView> mails)
         {
             string named = string.Join("; ", mails.Take(MailsNamed).Select(m =>
-                (string.IsNullOrWhiteSpace(m.Subject) ? "a mail without a subject" : Quote(m.Subject!))
+                (string.IsNullOrWhiteSpace(m.Subject) ? "a mail without a subject" : QuoteSubject(m.Subject!))
                 + (m.ReceivedUtc == null ? string.Empty : " of " + m.ReceivedUtc.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))));
             return mails.Count <= MailsNamed ? named : named + "; and " + Number(mails.Count - MailsNamed) + " more";
+        }
+
+        /// <summary>
+        /// A subject between quotes in a sentence. Whoever sent the mail chose it, so it can neither end its quote nor start a line,
+        /// and what is longer than <see cref="SubjectChars"/> is cut. The answer's <c>mails</c> has it whole.
+        /// </summary>
+        internal static string QuoteSubject(string subject)
+        {
+            char[] chars = subject.Select((c, at) => char.IsControl(c) || c == '\u2028' || c == '\u2029' || (c == '\'' && !InsideAWord(subject, at)) ? ' ' : c).ToArray();
+            string line = string.Join(" ", new string(chars).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+            return Quote(line.Length <= SubjectChars ? line : TextCut.Start(line, SubjectChars - 3) + "...");
+        }
+
+        private static bool InsideAWord(string text, int at)
+        {
+            return at > 0 && at < text.Length - 1 && char.IsLetterOrDigit(text[at - 1]) && char.IsLetterOrDigit(text[at + 1]);
         }
 
         private static IReadOnlyList<string>? OtherNames(IEnumerable<string> names, string first)
