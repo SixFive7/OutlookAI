@@ -20,7 +20,7 @@
     https://support.microsoft.com/en-us/windows/deployment/updates-lifecycle/pause-updates-in-windows
 
     Each step prints lines that Testbed/host/Invoke-LiveTierOnGuest.ps1 reads, and exits with 0 when what it was asked
-    holds, else with 1.
+    holds, else with 1. A call asks for one step.
 
 .PARAMETER Pause
     Pauses the updates for 35 days from now, the longest Windows allows. It writes the six values that Windows' Settings
@@ -47,7 +47,7 @@
     Says what Windows' event log holds on updates, and on restarts by Windows, since -Since.
 
 .PARAMETER Since
-    With -Report: from when, as a time in UTC that .NET reads ('o').
+    With -Report, which needs it: from when, as a time in UTC that .NET reads ('o').
 
 .PARAMETER SelfTest
     Checks the decisions on made-up updates and events. Needs no Windows Update and runs on any machine.
@@ -62,13 +62,13 @@
     & 'C:\OutlookAI-Q5\Set-WindowsUpdates.ps1' -Pause
     & 'C:\OutlookAI-Q5\Set-WindowsUpdates.ps1' -Report -Since '2026-12-30T04:00:00Z'
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Nothing')]
 param(
-    [switch]   $Pause,
-    [switch]   $Install,
-    [switch]   $Report,
-    [string]   $Since,
-    [switch]   $SelfTest,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Pause')]    [switch] $Pause,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Install')]  [switch] $Install,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Report')]   [switch] $Report,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Report')]   [string] $Since,
+    [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest,
     [string[]] $ExpectedUser = @('vmadmin'),
     [string]   $ExpectedComputerNamePrefix = 'OAI-EXCHANGE'
 )
@@ -156,6 +156,14 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'of one update too, and of none there is none' '2026-10-14 never' "$(Get-LastUpdate @($history[1])) $(Get-LastUpdate @())"
     Assert-SelfTestTrue 'a restart by Windows'' updates is Windows''' (Test-RestartByWindows 'C:\WINDOWS\uus\packages\preview\AMD64\MoUsoCoreWorker.exe (OAI-EXCHANGE)')
     Assert-SelfTestTrue 'and one by the testbed is not' (-not (Test-RestartByWindows 'C:\WINDOWS\system32\shutdown.exe (OAI-EXCHANGE)'))
+
+    # A call with two steps would do one of them and say nothing of the other.
+    $sets = @((Get-Command $PSCommandPath).ParameterSets)
+    $steps = @('Pause', 'Install', 'Report')
+    $together = @($sets | Where-Object { $set = $_; @($set.Parameters | Where-Object { $steps -contains $_.Name }).Count -gt 1 })
+    Assert-SelfTestEqual 'no two steps go in one call' '' (@($together | ForEach-Object { $_.Name }) -join ', ')
+    $report = @($sets | Where-Object { @($_.Parameters | Where-Object { $_.Name -eq 'Report' }).Count -gt 0 })
+    Assert-SelfTestEqual 'and -Report asks for the moment it reports from' $true ([bool]@($report[0].Parameters | Where-Object { $_.Name -eq 'Since' -and $_.IsMandatory }).Count)
 
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
     $guardAt = $own.LastIndexOf('Assert-TestbedGuestIdentity -Why')
