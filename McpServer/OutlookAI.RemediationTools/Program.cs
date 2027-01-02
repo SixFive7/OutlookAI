@@ -142,8 +142,8 @@ internal static class Program
         Console.WriteLine("          its count is fixed (--count optional), --store is required even by corpus-plan,");
         Console.WriteLine("          and every verb that reads its manifest needs the same --population");
         Console.WriteLine("          [--all-kinds]  the hub or bystander WITH appointments, contacts and tasks - the indexed guest's");
-        Console.WriteLine("          populations since D62 (b): contacts undated in the index, appointments and tasks dated at");
-        Console.WriteLine("          planned instants older than every mail item; part of the shape, so every verb on such a manifest needs it too");
+        Console.WriteLine("          populations: contacts undated in the index, appointments and tasks dated at planned instants");
+        Console.WriteLine("          older than every mail item; part of the shape, so every verb on such a manifest needs it too");
         Console.WriteLine("Indexed:  corpus-indexed --population ... [--manifest <path>] [--wait-seconds <n>]   (read-only, no Outlook)");
         Console.WriteLine("Verify:   --count <n> --manifest <path> [--window <days> (repeatable)]   (pure - no Outlook)");
         Console.WriteLine("Stale:    rebuild - corpus-teardown --execute (or delete the .pst), then corpus-build");

@@ -223,11 +223,10 @@ public static class CorpusCensus
         // ordinal missing", which reads as a build that never ran.
         if (report.LegacyTagged > 0)
         {
-            faults.Add($"{report.LegacyTagged.ToString("N0", invariant)} item(s) carry the OLD corpus tag "
-                + $"'{CorpusPlan.LegacySubjectTag}' instead of '{CorpusPlan.SubjectTag}', so this store holds a "
-                + "corpus built before 2026-08-25. Nothing in this build may delete or rewrite them - the delete "
-                + "and rewrite predicates require the current tag - and corpus-teardown will refuse. REBUILD: "
-                + "remove the .pst and build a fresh corpus, which is the supported way to deal with a stale one");
+            faults.Add($"{report.LegacyTagged.ToString("N0", invariant)} item(s) carry the tag "
+                + $"'{CorpusPlan.LegacySubjectTag}' instead of '{CorpusPlan.SubjectTag}'. This tool deletes only "
+                + "what carries the second, so corpus-teardown will refuse. REBUILD: remove the .pst and build a "
+                + "fresh corpus");
         }
 
         // Second, for the same reason: these are not corpus items either, and every other count in the line
@@ -237,9 +236,9 @@ public static class CorpusCensus
             faults.Add($"{report.ProbeItems.ToString("N0", invariant)} throwaway probe item(s) were left behind - "
                 + "the items the placement and date probes create and delete, whose SOFT delete leaves them sitting "
                 + "in Deleted Items under an EntryID no manifest records. They are not part of the corpus and every "
-                + "count in this line excludes them. The probes now purge their own residue, at the start of each "
-                + "pass and after each item, so a non-zero count here means a store built before 2026-09-16, or a "
-                + "probe killed mid-run; re-running corpus-probe --execute clears it");
+                + "count in this line excludes them. The probes purge what they leave, at the start of each pass "
+                + "and after each item, so a count here means a probe killed mid-run; re-running corpus-probe "
+                + "--execute clears it");
         }
 
         if (report.StrayDrafts > 0)

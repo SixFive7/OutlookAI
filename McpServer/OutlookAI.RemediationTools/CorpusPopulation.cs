@@ -662,8 +662,8 @@ public sealed class CorpusPopulation
         if (options.IncludeAllKinds && options.IncludeUndatedItems)
         {
             throw new ArgumentException(
-                "A population carries one undated set: version 2's store-undated one (IncludeUndatedItems) or the indexed guest's "
-                + "three kinds (IncludeAllKinds, D62 (b)) - not both: they give the same items different dates.",
+                "A population carries one undated set: the one without a delivery time in the store (IncludeUndatedItems) "
+                + "or the indexed guest's three kinds (IncludeAllKinds) - not both: they give the same items different dates.",
                 nameof(options));
         }
 
@@ -671,7 +671,7 @@ public sealed class CorpusPopulation
         {
             throw new ArgumentException(
                 "The identity population carries no undated item, so --all-kinds describes nothing there. Only the hub and the "
-                + "bystander carry the indexed guest's appointments, contacts and tasks (D62 (b)).",
+                + "bystander carry the indexed guest's appointments, contacts and tasks.",
                 nameof(options));
         }
 

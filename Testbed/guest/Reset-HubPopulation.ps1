@@ -494,10 +494,10 @@ function Resolve-HubResetPlan {
     if ($problems.Count -eq 0 -and $null -ne $seedValue -and $null -ne $priorKinds -and $priorKinds -cne $buildKinds) {
         $was = switch ($priorKinds) { 'all-kinds' { 'all three non-mail kinds (--all-kinds)' } default { 'no non-mail item' } }
         $will = if ($buildKinds -ceq 'all-kinds') {
-            'appointments, contacts and tasks (--all-kinds), as decided for a hub that is INDEXED here (D62 (b))'
+            'appointments, contacts and tasks (--all-kinds), because the hub is INDEXED here'
         }
         else {
-            'its dated items alone, as decided for a hub that is NOT indexed here - nothing reads non-mail rows on this guest (the order-key tests need an index)'
+            'its dated items alone, because the hub is NOT indexed here - nothing reads non-mail rows on this guest (the order-key tests need an index)'
         }
         $notes.Add("the hub's population carried $was; it is rebuilt with $will.")
     }
@@ -550,7 +550,7 @@ function Get-HubToolArgument {
 function Test-HubRunLevel {
     param([bool] $Indexed, [bool] $Elevated, [bool] $Execute)
     if ($Indexed -and $Elevated -and $Execute) {
-        return , @("this guest's hub is INDEXED, and this script is running ELEVATED, so the Outlook it starts for the rebuild would be elevated too - and an elevated Outlook never feeds the index (runbook section 8 item 22). Run it NOT elevated: Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 3600 -Script `"& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute`".")
+        return , @("this guest's hub is INDEXED, and this script is running ELEVATED, so the Outlook it starts for the rebuild would be elevated too - and an elevated Outlook never feeds the index. Run it NOT elevated: Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 3600 -Script `"& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute`".")
     }
     return , @()
 }
@@ -728,7 +728,7 @@ function Invoke-SelfTest {
     $allKindsKey = 'v1|hub-indexed|8181|2026-09-24T08:00:00Z|s:x|p:hub:v2|o:Tier <tier@vm.invalid>|u:all-kinds'
     $allKindsHeader = Read-HubManifestHeader (New-HeaderLine -ShapeKey $allKindsKey)
     Assert-SelfTestEqual 'a hub without a kinds marker carries no non-mail item' '' $header.UndatedKinds
-    Assert-SelfTestEqual 'the all-kinds marker at the end of the key: the indexed guest''s hub since D62 (b)' @('all-kinds', '0') @($allKindsHeader.UndatedKinds, $allKindsHeader.Problems.Count)
+    Assert-SelfTestEqual 'the all-kinds marker at the end of the key: all three non-mail kinds' @('all-kinds', '0') @($allKindsHeader.UndatedKinds, $allKindsHeader.Problems.Count)
     Test-Says 'any other marker at the end of the key is refused: its items could not be torn down' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|p:hub:v2|o:Tier <tier@vm.invalid>|u:contacts')).Problems "ends '|u:contacts'"
     Assert-SelfTestEqual 'a marker anywhere else is not it' '' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|u:all-kinds|p:hub:v2|o:Tier <tier@vm.invalid>')).UndatedKinds
 
@@ -827,7 +827,7 @@ function Invoke-SelfTest {
     Test-Says 'an indexed hub refuses to -Execute elevated, and says how to run it' (Test-HubRunLevel -Indexed $true -Elevated $true -Execute $true) '-RunLevel Limited'
     Assert-SelfTestEqual 'NOT elevated it proceeds' 0 (Test-HubRunLevel -Indexed $true -Elevated $false -Execute $true).Count
     Assert-SelfTestEqual 'a dry run starts no Outlook and is never refused for it' 0 (Test-HubRunLevel -Indexed $true -Elevated $true -Execute $false).Count
-    Assert-SelfTestEqual 'an unindexed hub may run elevated, as it did on 2026-10-03' 0 (Test-HubRunLevel -Indexed $false -Elevated $true -Execute $true).Count
+    Assert-SelfTestEqual 'an unindexed hub may run elevated' 0 (Test-HubRunLevel -Indexed $false -Elevated $true -Execute $true).Count
 
     Write-Host ''
     Write-Host '== the one Quit - mailbox-safety rule 7 =='
@@ -875,7 +875,7 @@ function Invoke-SelfTest {
     Write-Host '  * the guest guard (Assert-TestbedGuest), which runs only once this self-test has exited'
     Write-Host '  * reading the settings file, the manifest, hub-history\ and the Setup keys'
     Write-Host '  * the two profile switches (Set-DefaultOutlookProfile.ps1) and the two Outlook starts'
-    Write-Host '  * the one graceful Quit - never yet run by any script here - and OUTLOOK.EXE leaving after it'
+    Write-Host '  * the one graceful Quit, and OUTLOOK.EXE leaving after it'
     Write-Host '  * corpus-teardown, corpus-build and corpus-indexed against a real hub, and the index taking it in'
 
     return (Complete-SelfTest)
@@ -1189,8 +1189,7 @@ function Close-HubOutlook {
         Start-Sleep -Seconds 2
     }
     throw ("OUTLOOK.EXE is still running ${TimeoutSeconds}s after a graceful Quit. The hub IS rebuilt. The likeliest " +
-        "cause is a modal dialog: one swallows Application.Quit() - measured on OAI-UNINDEXED 2026-09-24 with an Object " +
-        "Model Guard prompt, where Quit() returned and Outlook was still up four minutes later. " +
+        "cause is a modal dialog, an Object Model Guard prompt for one: Application.Quit() returns, and Outlook stays up. " +
         (Format-RestartAdvice -Then 'run this script with -Execute -SkipRebuild to switch back to the tier profile and wait for the index.'))
 }
 
@@ -1228,7 +1227,7 @@ Write-LogLine "  hub         $($plan.Store)"
 Write-LogLine "  population  $($plan.CorpusId), manifest $($plan.ManifestPath) ($(if ($manifestExists) { 'present' } else { 'ABSENT' }))"
 if ($null -ne $header -and $header.Problems.Count -eq 0) { Write-LogLine "  built       against $($header.AnchorUtc), seed $($header.Seed)" }
 Write-LogLine "  index       $(if ($plan.Indexed) { 'the hub is indexed here - the run waits for the index to take the new population' } else { 'the hub is not indexed here - no index wait' })"
-$kindsText = @{ 'all-kinds' = 'appointments, contacts and tasks (--all-kinds, D62 (b))'; '' = 'none - its dated items alone' }
+$kindsText = @{ 'all-kinds' = 'appointments, contacts and tasks (--all-kinds)'; '' = 'none - its dated items alone' }
 Write-LogLine "  undated     torn down as $($kindsText[[string]$plan.TeardownKinds]); built with $($kindsText[[string]$plan.BuildKinds])"
 $elevated = Test-CurrentProcessElevated
 Write-LogLine "  run level   $(if ($elevated) { 'ELEVATED' } else { 'NOT elevated' }) - the rebuild's Outlook starts at this level"
@@ -1246,7 +1245,7 @@ if ($running.Count -gt 0) {
 }
 foreach ($problem in (Test-ImportPrfReading (Read-ImportPrfReading))) { $refusals.Add($problem) }
 if (-not (Test-Path -LiteralPath $ToolsExe)) {
-    $refusals.Add("the corpus tool is not at $ToolsExe. Publish it on the host (Testbed/host/Publish-GuestPayload.ps1) from a commit that knows population v2 and corpus-indexed, and copy it in.")
+    $refusals.Add("the corpus tool is not at $ToolsExe. Publish it on the host (Testbed/host/Publish-GuestPayload.ps1) and copy it in.")
 }
 
 if ($refusals.Count -gt 0) {

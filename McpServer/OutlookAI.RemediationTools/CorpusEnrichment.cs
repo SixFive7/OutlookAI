@@ -389,7 +389,7 @@ public static class CorpusEnrichmentCheck
         if (report.UndatedDeliveryMismatches > 0)
         {
             faults.Add($"{report.UndatedDeliveryMismatches.ToString(invariant)} appointment(s) or task(s) do not carry their PLANNED "
-                + "delivery time, so where they sort in the index is no longer the plan's to say (D62 (b))");
+                + "delivery time, so the plan does not say where they sort in the index");
         }
 
         string head = $"Population read-back: {report.Observed.ToString(invariant)} of {report.Planned.ToString(invariant)} "
@@ -404,7 +404,7 @@ public static class CorpusEnrichmentCheck
         string undated = report.UndatedPlanned == 0
             ? string.Empty
             : report.UndatedCriterion == CorpusUndatedCriterion.IndexDatesAsPlanned
-                ? $" {report.UndatedPlanned.ToString(invariant)} of them non-mail kinds held to the INDEX (D62 (b)) - the right kind "
+                ? $" {report.UndatedPlanned.ToString(invariant)} of them non-mail kinds held to the INDEX - the right kind "
                     + $"of item; {report.UndatedDatedAsPlanned.ToString(invariant)} appointment(s) and task(s) carry their planned "
                     + $"delivery time, and the store gives the {report.UndatedDatedInTheStore.ToString(invariant)} "
                     + "contact(s) one Outlook will not remove, which the index does not use for a contact - corpus-indexed checks the index."
@@ -793,7 +793,7 @@ public static class CorpusUndatedFidelity
                 + ": each lands in its own folder of the target store, keeps its tag and its class; the appointment and the "
                 + "task took the delivery time written to them and read it back, as the build will date each one at its "
                 + "planned instant, and the contact keeps the delivery time a PST gives it, which the index does not use for "
-                + "a contact (D62 (b)) - corpus-indexed checks both in the index on every built item.");
+                + "a contact - corpus-indexed checks both in the index on every built item.");
         }
 
         return (true, "Undated probe verified for " + kinds

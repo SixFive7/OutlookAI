@@ -2388,7 +2388,7 @@ public static class ComCorpusMailbox
                     : readBack == null
                         ? "it reads back no delivery time"
                         : "it reads back " + CorpusManifest.FormatUtc(readBack.Value))
-                + "). An all-kinds appointment or task is dated by the plan or not built at all (D62 (b)); the item is "
+                + "). An all-kinds appointment or task is dated by the plan or not built at all; the item is "
                 + "recorded in the manifest, so corpus-teardown removes it.");
         }
     }

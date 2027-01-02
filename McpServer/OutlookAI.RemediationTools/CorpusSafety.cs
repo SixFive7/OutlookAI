@@ -273,8 +273,7 @@ public static class CorpusSafety
             or CorpusStoreRefusal.ProfileUnprovable;
         string remedy = profileRefusal
             ? "Use a profile with no mail accounts. There is no flag for this: a build creates unsent items in bulk, "
-                + "and a real build put 5 532 of them into the target store's Outbox - inert only because that "
-                + "profile could not send."
+                + "and one that Outlook files in the Outbox goes out from a profile that can send."
             : "A corpus may only be written into a LOCAL .pst named explicitly by the caller. Widen the "
                 + "--allow-store list, never the guard.";
 

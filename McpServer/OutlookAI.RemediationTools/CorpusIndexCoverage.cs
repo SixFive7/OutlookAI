@@ -277,7 +277,7 @@ public static class CorpusIndexCoverage
                     : $" (most often {report.PlannedModalMismatchSeconds.Value.ToString(invariant)} s from it)")
                 + ". Either the indexer has not re-read them since their delivery time was written - it takes the first save "
                 + "first - or it dates these kinds by something other than the delivery time, and then the all-kinds "
-                + "population cannot be held where the plan puts it (D62 (b))" + tail);
+                + "population cannot be held where the plan puts it" + tail);
         }
 
         string sample = string.Join(", ", report.Missing.Take(12).Select(o => o.ToString(invariant)))

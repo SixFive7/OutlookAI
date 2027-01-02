@@ -251,9 +251,9 @@ public static class CorpusPlacement
         {
             string name = probes.First(p => !p.TargetVisible).TargetFolderName;
             return (false, $"Placement: REFUSED - the target folder '{name}' is not a folder of the store's VISIBLE tree, a named "
-                + "folder under its root. Items placed there exist and no one can see them: on OAI-UNINDEXED, 2026-09-24, "
-                + "GetDefaultFolder(olFolderInbox) on a PST attached with AddStoreEx returned the PST's nameless non-IPM root, "
-                + "and 172 bystander items sat there while this probe said VERIFIED. Refusing to build.");
+                + "folder under its root. Items placed there exist and no one can see them. A PST attached with "
+                + "AddStoreEx has no Inbox, and GetDefaultFolder(olFolderInbox) hands back its nameless root. Refusing to "
+                + "build.");
         }
 
         if (chosen == CorpusPlacementMethod.None && !targetIsDefaultStore)
@@ -263,7 +263,7 @@ public static class CorpusPlacement
                 + string.Join(" and ", NonDefaultStoreLadder.Select(m => m.ToString()))
                 + " - because every other rung files its item in the DEFAULT store's Drafts first, and it did not leave an "
                 + "item in the target folder of the target store and in that folder's table. Build this store in a "
-                + "profile where it IS the default (decided 2026-09-27, Q88 (a)). Refusing to build.");
+                + "profile where it IS the default. Refusing to build.");
         }
 
         if (chosen != CorpusPlacementMethod.None)

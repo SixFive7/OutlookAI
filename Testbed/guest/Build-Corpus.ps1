@@ -199,7 +199,7 @@ function Test-CorpusPrecondition {
         if ($null -ne $Facts.AccountEntryNames -and @($Facts.AccountEntryNames).Count -gt 0) {
             $named = " (" + ((@($Facts.AccountEntryNames) | ForEach-Object { "'$_'" }) -join ', ') + ")"
         }
-        $problems += "The default profile is '$($Facts.DefaultProfile)', and it has $($Facts.AccountEntryCount) mail $plural$named under $($Facts.AccountsKeyPath) - data files and address books listed there are not counted. The corpus tool refuses ANY profile holding a mail account, with no override: a build creates unsent items in bulk, and a real one put 5,532 of them into the target store's Outbox - inert only because that profile could not send. Make the ACCOUNT-LESS profile the default."
+        $problems += "The default profile is '$($Facts.DefaultProfile)', and it has $($Facts.AccountEntryCount) mail $plural$named under $($Facts.AccountsKeyPath) - data files and address books listed there are not counted. The corpus tool refuses ANY profile holding a mail account, with no override: a build creates unsent items in bulk, and one that Outlook files in the Outbox goes out from a profile that can send. Make the ACCOUNT-LESS profile the default."
     }
 
     # --- precondition 2: Outlook is running, and warm ------------------------------------------
@@ -289,7 +289,7 @@ Nothing in Outlook, the store, the manifest or the registry has been created, wr
 only this run's own log, which every run starts afresh. -SkipPreflight skips preconditions 1 and 2
 and NOT the ImportPRF check, so it weakens no safety guard: the tool's own store guard still
 refuses a profile that can send, and the ImportPRF check still refuses a corpus that a re-import
-could detach. It does hand back the five failed builds this preflight was written to prevent.
+could detach.
 "@
 
     return $text
@@ -375,7 +375,7 @@ function Invoke-SelfTest {
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -AccountEntryCount 1)
     Assert-SelfTestEqual 'one account on the default profile REFUSES' $false $verdict.Ok
     Assert-SelfTestEqual 'and says "1 mail account", singular' $true ($verdict.Problems[0] -like '*1 mail account under*')
-    Assert-SelfTestEqual 'and says why there is no override' $true ($verdict.Problems[0] -like '*5,532*')
+    Assert-SelfTestEqual 'and says why there is no override' $true ($verdict.Problems[0] -like '*goes out from a profile that can send*')
 
     $verdict = Test-CorpusPrecondition -Facts (New-PreflightFact -AccountEntryCount 1 -AccountEntryNames @('OutlookAI tier sink'))
     Assert-SelfTestEqual 'and names the account when it can' $true ($verdict.Problems[0].Contains("1 mail account ('OutlookAI tier sink') under"))
@@ -384,7 +384,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'three accounts pluralise' $true ($verdict.Problems[0] -like '*3 mail accounts under*')
 
     Write-Host ''
-    Write-Host '== which account-manager entries are MAIL accounts (measured shapes, 2026-09-24) =='
+    Write-Host '== which account-manager entries are MAIL accounts =='
 
     $wrapper = '{ED475414-B0D6-11D2-8C3B-00104B2A6676}'
     Assert-SelfTestEqual "CorpusProfile's 'Outlook Data File' (MSUPST MS wrapper) is NOT an account" $false (Test-IsMailAccountEntry -Clsid $wrapper -ServiceName 'MSUPST MS')
@@ -726,10 +726,9 @@ if (-not $SkipProbe) {
 The probe did not verify a rung (exit $probe). STOP HERE.
   * placement NOT ACHIEVABLE -> the corpus would be invisible to the freshness sweep, because
     Outlook files unsent items in Drafts and the sweep does not cover Drafts. Measurements taken
-    against it would be measurements of an empty store. Docs/corpus-measurement-plan.md,
-    'If placement fails', is the fallback route.
-  * dates NOT ACHIEVABLE -> every step that mentions a window is void. See 'If the dates do not
-    stick' in the same document.
+    against it would be measurements of an empty store.
+  * dates NOT ACHIEVABLE -> no date window selects an item, so nothing that names a window can be
+    measured.
 "@
     }
 }

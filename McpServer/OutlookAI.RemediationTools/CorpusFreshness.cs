@@ -264,8 +264,8 @@ public static class CorpusFreshness
         if (report.Verdict == CorpusFreshnessVerdict.Unprovable)
         {
             return (false, "Freshness: UNPROVABLE. The manifest does not record enough received instants to say what "
-                + "shift the store already carries, so no window count here would mean anything. Refusing. Rebuild the "
-                + "manifest with corpus-reindex, or rebuild the corpus. " + anchors + ".");
+                + "shift the store already carries, so no window count here would mean anything. Refusing. Rebuild "
+                + "the corpus: a manifest from corpus-reindex records no received instant either. " + anchors + ".");
         }
 
         string counts = string.Join(", ", report.Windows.Select(w =>
@@ -287,9 +287,8 @@ public static class CorpusFreshness
             + "A test asserting on an emptied window still PASSES - selecting nothing is a valid answer about an "
             + "empty window - which is why this is a refusal and not a warning. REBUILD the corpus: "
             + "'corpus-teardown --execute' (or delete the .pst), then 'corpus-build' with the same seed and count "
-            + "and an --anchor at or near today. That is deterministic, and the recorded build was 20,000 items in "
-            + "13m25s. A rebuild from the same seed is the same population - the plan is a pure function of the "
-            + "seed and the ordinal, with no clock in it, so only the anchor moves.");
+            + "and an --anchor at or near today. 20,000 items take about 13 minutes. The same seed gives the "
+            + "same items, and only the anchor moves.");
     }
 
     /// <summary>Renders a span in days and hours, or in hours and minutes when it is under a day.</summary>

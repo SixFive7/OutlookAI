@@ -125,9 +125,9 @@ public sealed class CorpusOptions
         if (AnchorUtc == null)
         {
             throw new ArgumentException(
-                "--anchor <yyyy-MM-dd or yyyy-MM-ddTHH:mm:ssZ> is required. It is deliberately not defaulted to "
-                + "today: an anchor taken from the clock would move every time the corpus was rebuilt, and the "
-                + "same seed would stop meaning the same corpus.");
+                "--anchor <yyyy-MM-dd or yyyy-MM-ddTHH:mm:ssZ> is required. It is not defaulted to today: an "
+                + "anchor taken from the clock would move with every rebuild, and the same seed would stop meaning "
+                + "the same corpus.");
         }
 
         if (Population == null)
@@ -401,7 +401,7 @@ public static class CorpusCommands
         output.WriteLine("  undated items         : "
             + (undatedKinds.Count == 0
                 ? (population.Kind != CorpusPopulationKind.Identity && !plan.Options.IncludeUndatedItems
-                    ? "none - switched off since 2026-10-03 (Q98 (a)): in a PST these kinds are dated, and Outlook will not remove it"
+                    ? "none - built without them: a PST gives these kinds a delivery time, and Outlook will not remove it"
                     : "none")
                 : string.Join(", ", undatedKinds.Select(k => k.Key + "=" + k.Value.ToString(invariant)))
                     + (population.UndatedCriterion == CorpusUndatedCriterion.IndexDatesAsPlanned
@@ -409,7 +409,7 @@ public static class CorpusCommands
                             + "at planned instants older than every mail item, from "
                             + CorpusManifest.FormatUtc(Enumerable.Range(1, plan.FixedItemCount ?? 0)
                                 .Select(o => population.PlannedDeliveryUtc(o)).Where(d => d != null).Max()!.Value)
-                            + " back (D62 (b), the indexed guest)"
+                            + " back"
                         : " - no delivery time, for LiveOrderKeyCollationTests")));
         if (population.SubjectOnlyProbe != null)
         {
@@ -500,7 +500,7 @@ public static class CorpusCommands
         // keeps the delivery time a PST gives it and Outlook will not remove.
         if (plannedDelivery != null)
         {
-            output.WriteLine("  held to the INDEX kind by kind (D62 (b)): the appointment and the task are DATED "
+            output.WriteLine("  held to the INDEX kind by kind: the appointment and the task are DATED "
                 + CorpusManifest.FormatUtc(plannedDelivery.Value) + " after their first save and read back; the contact keeps the "
                 + "store's delivery time, unjudged - corpus-indexed checks both in the index");
         }
@@ -926,13 +926,10 @@ public static class CorpusCommands
     /// </summary>
     public static string LegacyCorpusRefusal(int legacyTagged)
         // Invariant here, for the reason TeardownLine gives.
-        => $"REFUSING: {legacyTagged.ToString("N0", CultureInfo.InvariantCulture)} item(s) in this store carry the OLD corpus tag "
-            + $"'{CorpusPlan.LegacySubjectTag}' rather than '{CorpusPlan.SubjectTag}'. That is a corpus built "
-            + "before 2026-08-25, when the corpus shared the live tier's artifact tag. This build's delete and "
-            + "rewrite predicates require the current tag, so it cannot address a single one of those items - and "
-            + "refusing is deliberate rather than a gap: a corpus lives in its own local .pst, so deleting that "
-            + "file removes it completely, which is both cheaper and more certain than a second delete predicate "
-            + "keyed on the artifact tag. Delete the .pst and build a fresh corpus.";
+        => $"REFUSING: {legacyTagged.ToString("N0", CultureInfo.InvariantCulture)} item(s) in this store carry the tag "
+            + $"'{CorpusPlan.LegacySubjectTag}', the live tests' own, instead of '{CorpusPlan.SubjectTag}'. This tool "
+            + "deletes only what carries the second, so it cannot remove those items. A corpus lives in its own local "
+            + ".pst: delete that file and build a fresh corpus.";
 
     /// <summary>
     /// How often <c>corpus-indexed</c> asks the index again while it waits. The indexer takes minutes over a

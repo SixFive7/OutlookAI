@@ -540,7 +540,7 @@ public sealed class CorpusPopulationTests
         string sheet = output.ToString();
         Assert.Contains("  items                 : 342", sheet, StringComparison.Ordinal);
         Assert.Contains("undated items         : appointment=14, contact=14, task=14 - the contacts UNDATED in the index", sheet, StringComparison.Ordinal);
-        Assert.Contains("DATED at planned instants older than every mail item, from 2024-10-02T08:00:00Z back (D62 (b)", sheet, StringComparison.Ordinal);
+        Assert.Contains("DATED at planned instants older than every mail item, from 2024-10-02T08:00:00Z back", sheet, StringComparison.Ordinal);
     }
 
     private static string Render(CorpusPlan plan)
@@ -1329,7 +1329,7 @@ public sealed class CorpusPopulationTests
         using var builtOutput = new StringWriter(CultureInfo.InvariantCulture);
         CorpusCommands.WriteReport(built, built.Report(1, built.FixedItemCount!.Value), builtOutput);
         Assert.Equal(0, built.Report(1, built.FixedItemCount!.Value).UndatedItems);
-        Assert.Contains("undated items         : none - switched off since 2026-10-03 (Q98 (a))", builtOutput.ToString(), StringComparison.Ordinal);
+        Assert.Contains("undated items         : none - built without them", builtOutput.ToString(), StringComparison.Ordinal);
         using var identityOutput = new StringWriter(CultureInfo.InvariantCulture);
         CorpusCommands.WriteReport(Identity(), Identity().Report(1, 8), identityOutput);
         Assert.Contains("undated items         : none" + Environment.NewLine, identityOutput.ToString(), StringComparison.Ordinal);
