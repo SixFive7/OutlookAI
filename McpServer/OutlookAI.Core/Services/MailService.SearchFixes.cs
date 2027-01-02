@@ -128,6 +128,20 @@ namespace OutlookAI.Core.Services
                     "undo");
             }
 
+            // What the repair does not look at could name another mailbox than the one it changes.
+            bool inAFolder = string.Equals(fix.Name, SearchFixNames.MoveUnreadableMail, StringComparison.Ordinal);
+            bool inAMailbox = !inAFolder && !string.Equals(fix.Name, SearchFixNames.RestartWindowsSearch, StringComparison.Ordinal);
+            string? tooMuch = !inAFolder && !string.IsNullOrWhiteSpace(request.FolderId) ? "folder_id"
+                : !inAMailbox && !string.IsNullOrWhiteSpace(request.StoreId) ? "store_id"
+                : null;
+            if (tooMuch != null)
+            {
+                throw new ArgumentException(
+                    fix.Name + " takes " + (inAFolder ? "folder_id and no store_id" : inAMailbox ? "store_id and no folder_id" : "neither folder_id nor store_id")
+                    + ". Nothing was changed.",
+                    tooMuch);
+            }
+
             return fix;
         }
 

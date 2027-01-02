@@ -64,6 +64,26 @@ public sealed class ContactReadingTests : IDisposable
         Assert.Null(rows[1].CutOff);
     }
 
+    /// <summary>Nothing to look for is not "every contact": that answer would say that each of them matched.</summary>
+    [Theory]
+    [InlineData("@", false)]
+    [InlineData("+ -", false)]
+    [InlineData(" ", true)]
+    [InlineData("", true)]
+    public void AFilterWithoutALetterOrADigit_IsRefused_AndABlankOneIsNone(string filter, bool listsAll)
+    {
+        _contacts.Add(_contacts.AddFolder(), "FullName", "Ana Example");
+        if (listsAll)
+        {
+            Assert.Equal("Ana Example", Names(_service.ListContacts(filter)));
+            return;
+        }
+
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => _service.ListContacts(filter));
+        Assert.Contains("filter holds no letter and no digit", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Leave it out to list every contact", refused.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AFilterAndAFolderAndAMailbox_EachListLess()
     {

@@ -22,7 +22,7 @@ public sealed class SearchFixFrameTests
     /// <summary>A repair that notes what it was asked. Its target is its own, so that its lines in the audit log are too.</summary>
     private sealed class Repair : ISearchFix
     {
-        internal Repair(string name = SearchFixNames.RestartWindowsSearch) => Name = name;
+        internal Repair(string name = SearchFixNames.KeepAllMail) => Name = name;
 
         public string Name { get; }
 
@@ -81,7 +81,13 @@ public sealed class SearchFixFrameTests
     }
 
     private static SearchFixRequest Ask(Repair repair, string? words = null) =>
-        new() { Fix = repair.Name, StoreId = repair.Target, UserDirection = words };
+        new()
+        {
+            Fix = repair.Name,
+            StoreId = repair.Name is SearchFixNames.KeepAllMail or SearchFixNames.LeaveMailboxOut ? repair.Target : null,
+            FolderId = repair.Name == SearchFixNames.MoveUnreadableMail ? repair.Target : null,
+            UserDirection = words,
+        };
 
     private static SearchFixRefusedException Refused(MailService service, SearchFixRequest request) =>
         Assert.Throws<SearchFixRefusedException>(() => service.FixSearch(request));
@@ -208,7 +214,7 @@ public sealed class SearchFixFrameTests
     public void AnotherRepairOrAnotherMailbox_IsAnotherCall()
     {
         Repair repair = new();
-        Repair another = new(SearchFixNames.KeepAllMail) { Target = repair.Target };
+        Repair another = new(SearchFixNames.LeaveMailboxOut) { Target = repair.Target };
         using MailService service = Over(repair, another);
         SearchFixRequest first = Ask(repair);
         HeldBack(service, first);
@@ -359,6 +365,28 @@ public sealed class SearchFixFrameTests
         Assert.Equal((0, 0), (repair.Looks, repair.Applied));
     }
 
+    /// <summary>A mailbox beside a folder can be another one than the folder's, and a repair that passes it over says nothing of that.</summary>
+    [Theory]
+    [InlineData(SearchFixNames.MoveUnreadableMail, "store_id", "takes folder_id and no store_id")]
+    [InlineData(SearchFixNames.KeepAllMail, "folder_id", "takes store_id and no folder_id")]
+    [InlineData(SearchFixNames.LeaveMailboxOut, "folder_id", "takes store_id and no folder_id")]
+    [InlineData(SearchFixNames.RestartWindowsSearch, "folder_id", "takes neither folder_id nor store_id")]
+    [InlineData(SearchFixNames.RestartWindowsSearch, "store_id", "takes neither folder_id nor store_id")]
+    public void AnArgumentTheRepairDoesNotLookAt_IsRefused(string name, string argument, string says)
+    {
+        Repair repair = new(name);
+        using MailService service = Over(repair);
+        SearchFixRequest request = Ask(repair, words: UserWords);
+        request.StoreId = argument == "store_id" ? "another" : request.StoreId;
+        request.FolderId = argument == "folder_id" ? "another" : request.FolderId;
+
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => service.FixSearch(request));
+
+        Assert.Equal(argument, refused.ParamName);
+        Assert.Contains(name + " " + says + ". Nothing was changed.", refused.Message, StringComparison.Ordinal);
+        Assert.Equal((0, 0), (repair.Looks, repair.Applied));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(" ")]
@@ -380,8 +408,8 @@ public sealed class SearchFixFrameTests
     [Fact]
     public void AName_IsReadWithoutItsCapitalsAndSpaces()
     {
-        Repair repair = new();
-        using MailService service = Over(new Repair(SearchFixNames.KeepAllMail), repair);
+        Repair repair = new(SearchFixNames.RestartWindowsSearch);
+        using MailService service = Over(new Repair(), repair);
 
         SearchFixRequest request = new() { Fix = " Restart_Windows_SEARCH " };
         HeldBack(service, request);
@@ -444,7 +472,7 @@ public sealed class SearchFixFrameTests
     {
         Repair repair = new();
         using MailService service = Over(repair);
-        Repair other = new(SearchFixNames.KeepAllMail);
+        Repair other = new(SearchFixNames.LeaveMailboxOut);
         service.SearchFixes = new[] { repair, other };
         SearchFixRequest repeat = Ask(repair);
         HeldBack(service, repeat);
@@ -495,7 +523,7 @@ public sealed class SearchFixFrameTests
         using ManualResetEventSlim goOn = new();
         TimeSpan patience = TimeSpan.FromMinutes(1);
         Repair slow = new() { WhileItRuns = () => { started.Set(); Assert.True(goOn.Wait(patience)); } };
-        Repair other = new(SearchFixNames.KeepAllMail);
+        Repair other = new(SearchFixNames.LeaveMailboxOut);
         using MailService service = Over(slow, other);
         SearchFixRequest request = Ask(other);
         Task<SearchFixOutcome> first = Task.Run(() => service.FixSearch(Ask(slow, words: UserWords)));

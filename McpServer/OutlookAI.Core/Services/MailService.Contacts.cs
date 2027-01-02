@@ -43,6 +43,12 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("offset is 0, or the nextOffset of the answer before.", nameof(offset));
             }
 
+            if (!string.IsNullOrWhiteSpace(filter) && !filter!.Any(char.IsLetterOrDigit))
+            {
+                throw new ArgumentException(
+                    "filter holds no letter and no digit, so there is nothing to look for. Leave it out to list every contact.", nameof(filter));
+            }
+
             ComContactFolders listed = ContactFoldersOf(folderId, storeId);
             List<ComNotRead> notRead = listed.NotRead.ToList();
             ContactFilter fits = ContactFilter.Of(filter);
