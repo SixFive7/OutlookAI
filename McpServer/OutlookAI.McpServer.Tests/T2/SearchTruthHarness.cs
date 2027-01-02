@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Data;
-using System.Data.OleDb;
-using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
@@ -16,8 +11,8 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// One mail as it goes over the wire, for <see cref="LiveSearchTruthMeasurementTests"/>: what a sender writes, header by
-/// header, so that a sender's name, a recipient's name, an attachment and raw HTML are exactly what the test says.
+/// One mail as it goes over the wire: what a sender writes, header by header, so that an attachment and raw HTML are exactly
+/// what the test says.
 /// </summary>
 internal sealed record WireMail(string Label, string Subject)
 {
@@ -25,18 +20,9 @@ internal sealed record WireMail(string Label, string Subject)
 
     public string FromAddress { get; init; } = "sender@example.com";
 
-    public string? ToName { get; init; }
-
-    public string? CcName { get; init; }
-
-    public string? CcAddress { get; init; }
-
     public string? Text { get; init; }
 
     public string? Html { get; init; }
-
-    /// <summary>What the sender's program says the mail is written in: the Content-Language header.</summary>
-    public string? Language { get; init; }
 
     /// <summary>When the sender's program says it was sent; null for the moment it is handed in.</summary>
     public DateTime? SentUtc { get; init; }
@@ -51,21 +37,11 @@ internal sealed record WireMail(string Label, string Subject)
     {
         var sb = new StringBuilder();
         sb.Append("From: ").Append(Word(FromName)).Append(" <").Append(FromAddress).Append(">\r\n");
-        sb.Append("To: ").Append(ToName == null ? string.Empty : Word(ToName) + " ").Append('<').Append(hubAddress).Append(">\r\n");
-        if (CcAddress != null)
-        {
-            sb.Append("Cc: ").Append(CcName == null ? string.Empty : Word(CcName) + " ").Append('<').Append(CcAddress).Append(">\r\n");
-        }
-
+        sb.Append("To: <").Append(hubAddress).Append(">\r\n");
         sb.Append("Subject: ").Append(Word(Subject)).Append("\r\n");
         sb.Append("Date: ").Append((SentUtc ?? utcNow).ToString("ddd, dd MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture)).Append(" +0000\r\n");
         sb.Append("Message-ID: <").Append(Guid.NewGuid().ToString("N")).Append("@example.com>\r\n");
         sb.Append("MIME-Version: 1.0\r\n");
-        if (Language != null)
-        {
-            sb.Append("Content-Language: ").Append(Language).Append("\r\n");
-        }
-
         const string Boundary = "=_search_truth_boundary";
         string type = Html != null ? "text/html" : "text/plain";
         string body = Html ?? Text ?? string.Empty;
@@ -208,115 +184,12 @@ internal static class SinkInjector
     }
 }
 
-/// <summary>What Outlook's search box shows, read off its own window: the rows it lists, selected and counted.</summary>
-internal sealed record BoxReading(IReadOnlyList<string> Subjects, int Rows, int SettledMs, int? TableRows, string? Error);
-
 /// <summary>
-/// Outlook asked from outside, read only: the search box driven through <c>Explorer.Search</c> - the call that types into
-/// it - and its list read through <c>SelectAllItems</c>; a folder's own mail count; what each store says about itself.
+/// Outlook asked from outside: the folders' own mail counts, the run's own mails and a property of one; and the one write there
+/// is, to a mail of this run (<see cref="SpoilProperty"/>).
 /// </summary>
 internal static class OutlookAsks
 {
-    /// <summary>Types <paramref name="query"/> into the box of the window, in the folder shown, and reads the settled list.</summary>
-    public static BoxReading Box(string storeName, string query, int olSearchScope, int settleMs = 3000, int maxMs = 25_000)
-    {
-        return Sta(() =>
-        {
-            dynamic app = Application();
-            dynamic? explorer = null;
-            dynamic? ns = null;
-            dynamic? inbox = null;
-            try
-            {
-                ns = app.GetNamespace("MAPI");
-                inbox = Inbox(ns, storeName);
-                explorer = app.ActiveExplorer();
-                if (explorer == null)
-                {
-                    return new BoxReading(Array.Empty<string>(), 0, 0, null, "no window");
-                }
-
-                explorer.CurrentFolder = inbox;
-                explorer.ClearSearch();
-                Thread.Sleep(400);
-                var clock = Stopwatch.StartNew();
-                explorer.Search(query, olSearchScope);
-                int last = -1;
-                long since = 0;
-                while (clock.ElapsedMilliseconds < maxMs)
-                {
-                    Thread.Sleep(400);
-                    int rows = SelectAll(explorer);
-                    if (rows != last)
-                    {
-                        last = rows;
-                        since = clock.ElapsedMilliseconds;
-                    }
-                    else if (clock.ElapsedMilliseconds - since >= settleMs)
-                    {
-                        break;
-                    }
-                }
-
-                var subjects = new List<string>();
-                dynamic selection = explorer.Selection;
-                try
-                {
-                    int count = (int)selection.Count;
-                    for (int i = 1; i <= Math.Min(count, 400); i++)
-                    {
-                        dynamic item = selection[i];
-                        try
-                        {
-                            subjects.Add((string?)item.Subject ?? string.Empty);
-                        }
-                        finally
-                        {
-                            ComObjects.Release((object?)item);
-                        }
-                    }
-                }
-                finally
-                {
-                    ComObjects.Release((object?)selection);
-                }
-
-                int? tableRows = null;
-                dynamic? view = null;
-                dynamic? table = null;
-                try
-                {
-                    view = explorer.CurrentView;
-                    table = view.GetTable();
-                    tableRows = (int)table.GetRowCount();
-                }
-                catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-                {
-                    tableRows = null;
-                }
-                finally
-                {
-                    ComObjects.Release((object?)table);
-                    ComObjects.Release((object?)view);
-                }
-
-                explorer.ClearSearch();
-                return new BoxReading(subjects, last, (int)since, tableRows, null);
-            }
-            catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-            {
-                return new BoxReading(Array.Empty<string>(), 0, 0, null, ex.GetType().Name + " 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture));
-            }
-            finally
-            {
-                ComObjects.Release((object?)inbox);
-                ComObjects.Release((object?)explorer);
-                ComObjects.Release((object?)ns);
-                ComObjects.Release((object?)app);
-            }
-        });
-    }
-
     /// <summary>How many mails of one folder were received before then.</summary>
     public static int ReceivedBefore(string storeName, int defaultFolder, DateTime utc)
     {
@@ -497,44 +370,6 @@ internal static class OutlookAsks
         });
     }
 
-    /// <summary>One line a store: its type and whether Outlook says instant search is on for it.</summary>
-    public static IReadOnlyList<string> Stores()
-    {
-        return Sta(() =>
-        {
-            var lines = new List<string>();
-            dynamic app = Application();
-            dynamic? ns = null;
-            object? stores = null;
-            try
-            {
-                lines.Add("Outlook " + (string)app.Version);
-                ns = app.GetNamespace("MAPI");
-                stores = ns.Stores;
-                foreach (StoreSlot slot in StoreWalker.Walk(stores))
-                {
-                    if (!slot.Opened)
-                    {
-                        lines.Add("store " + slot.Position + " would not open: " + slot.OpenFailure);
-                        continue;
-                    }
-
-                    dynamic store = slot.Store!;
-                    lines.Add("store '" + (string)store.DisplayName + "' type " + (int)store.ExchangeStoreType
-                        + " data file " + (bool)store.IsDataFileStore + " instant search " + (bool)store.IsInstantSearchEnabled);
-                }
-
-                return (IReadOnlyList<string>)lines;
-            }
-            finally
-            {
-                ComObjects.Release(stores);
-                ComObjects.Release((object?)ns);
-                ComObjects.Release((object?)app);
-            }
-        });
-    }
-
     internal static T Sta<T>(Func<T> work)
     {
         T result = default!;
@@ -566,38 +401,6 @@ internal static class OutlookAsks
 
     internal static dynamic Application() =>
         Activator.CreateInstance(Type.GetTypeFromProgID("Outlook.Application", throwOnError: true)!)!;
-
-    private static dynamic Inbox(dynamic ns, string storeName)
-    {
-        dynamic? store = Q149Drafts.FindStore(ns, storeName);
-        try
-        {
-            return store!.GetDefaultFolder(6);
-        }
-        finally
-        {
-            ComObjects.Release((object?)store);
-        }
-    }
-
-    private static int SelectAll(dynamic explorer)
-    {
-        dynamic? selection = null;
-        try
-        {
-            explorer.SelectAllItems();
-            selection = explorer.Selection;
-            return (int)selection.Count;
-        }
-        catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
-        {
-            return 0;
-        }
-        finally
-        {
-            ComObjects.Release((object?)selection);
-        }
-    }
 
     private static void Walk(dynamic folder, string path, Dictionary<string, int> counts)
     {
@@ -654,96 +457,15 @@ internal static class IndexAsks
             .Select(r => Text(r, "System.ItemUrl")).ToList();
     }
 
-    /// <summary>The clause every count goes by: a mail is a row with a message class, and an attachment's row has none.</summary>
-    private static string MailsOf(string scope) =>
-        "SELECT System.ItemFolderPathDisplay, System.ItemUrl FROM SystemIndex WHERE SCOPE='" + Quote(scope) + "' AND System.Message.MessageClass IS NOT NULL";
-
-    /// <summary>The statement that lets the index count per folder itself.</summary>
-    private static string GroupOn(string scope) =>
-        "GROUP ON System.ItemFolderPathDisplay AGGREGATE COUNT() AS 'Total' OVER (" + MailsOf(scope) + ")";
-
     /// <summary>
-    /// Per folder path, the mails the index holds in <paramref name="scope"/>: one row a mail, counted here. The index's
-    /// own GROUP ON answered 0x80040E25 (DB_E_ROWSNOTRELEASED) through System.Data.OleDb in the run of 2026-12-26;
-    /// <see cref="CountWays"/> holds the ways that were tried after it.
+    /// Per folder path, the mails of <paramref name="scope"/>, counted by the index itself: a mail is a row with a message class, and
+    /// an attachment's row has none. The answer holds a column that is itself a set of rows. ADODB reads it with its usual cursor on
+    /// the server's side alone, and System.Data.OleDb in no way.
     /// </summary>
-    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
-        Justification = "A measurement on a test guest: the statement is written here round a scope the index itself gave, its quotes doubled, and Search.CollatorDSO takes no parameters.")]
-    public static IReadOnlyDictionary<string, int> MailsPerFolder(string scope)
+    public static IReadOnlyDictionary<string, int> CountedByTheIndex(string scope)
     {
-        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        using var connection = new OleDbConnection(OleDbIndexClient.ConnectionString);
-        connection.Open();
-        using OleDbCommand command = connection.CreateCommand();
-        command.CommandText = MailsOf(scope);
-        command.CommandTimeout = 120;
-        using OleDbDataReader reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            string path = reader.IsDBNull(0) ? "?" : reader.GetString(0);
-            counts[path] = counts.TryGetValue(path, out int n) ? n + 1 : 1;
-        }
-
-        return counts;
-    }
-
-    /// <summary>Per folder path, the mails of <paramref name="scope"/>, counted by the index itself: the one way of <see cref="CountWays"/> that works, for a large mailbox.</summary>
-    public static IReadOnlyDictionary<string, int> CountedByTheIndex(string scope) => ThroughAdodb(GroupOn(scope), 2);
-
-    /// <summary>The ways to have the index count per folder in one statement, each to be tried and timed on its own.</summary>
-    public static IReadOnlyList<(string Name, Func<string, IReadOnlyDictionary<string, int>> Count)> CountWays { get; } = new (string, Func<string, IReadOnlyDictionary<string, int>>)[]
-    {
-        ("one row a mail, counted here", MailsPerFolder),
-        ("OLE DB, the groups' own rows never read", s => ThroughOleDb(GroupOn(s), CommandBehavior.Default, false)),
-        ("OLE DB, each group's rows opened and closed at once", s => ThroughOleDb(GroupOn(s), CommandBehavior.Default, true)),
-        ("OLE DB, column by column", s => ThroughOleDb(GroupOn(s), CommandBehavior.SequentialAccess, false)),
-        ("OLE DB, column by column, each group's rows closed at once", s => ThroughOleDb(GroupOn(s), CommandBehavior.SequentialAccess, true)),
-        ("ADODB, server cursor", CountedByTheIndex),
-        ("ADODB, client cursor", s => ThroughAdodb(GroupOn(s), 3)),
-    };
-
-    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
-        Justification = "A measurement on a test guest: the statement is written here round a scope the index itself gave, its quotes doubled, and Search.CollatorDSO takes no parameters.")]
-    private static IReadOnlyDictionary<string, int> ThroughOleDb(string sql, CommandBehavior behavior, bool closeGroups)
-    {
-        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        using var connection = new OleDbConnection(OleDbIndexClient.ConnectionString);
-        connection.Open();
-        using OleDbCommand command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.CommandTimeout = 120;
-        using OleDbDataReader reader = command.ExecuteReader(behavior);
-        while (reader.Read())
-        {
-            string path = "?";
-            int total = -1;
-            for (int i = 0; i < reader.FieldCount; i++)
-            {
-                if (typeof(IDataReader).IsAssignableFrom(reader.GetFieldType(i)))
-                {
-                    if (closeGroups)
-                    {
-                        reader.GetData(i).Dispose();
-                    }
-                }
-                else if (reader.GetName(i).Equals("Total", StringComparison.OrdinalIgnoreCase))
-                {
-                    total = Convert.ToInt32(reader.GetValue(i), CultureInfo.InvariantCulture);
-                }
-                else if (reader.GetValue(i) is string text)
-                {
-                    path = text;
-                }
-            }
-
-            counts[path] = total;
-        }
-
-        return counts;
-    }
-
-    private static IReadOnlyDictionary<string, int> ThroughAdodb(string sql, int cursorLocation)
-    {
+        string sql = "GROUP ON System.ItemFolderPathDisplay AGGREGATE COUNT() AS 'Total' OVER (SELECT System.ItemFolderPathDisplay, System.ItemUrl FROM SystemIndex "
+            + "WHERE SCOPE='" + Quote(scope) + "' AND System.Message.MessageClass IS NOT NULL)";
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         dynamic connection = Activator.CreateInstance(Type.GetTypeFromProgID("ADODB.Connection", throwOnError: true)!)!;
         dynamic rows = Activator.CreateInstance(Type.GetTypeFromProgID("ADODB.Recordset", throwOnError: true)!)!;
@@ -752,7 +474,7 @@ internal static class IndexAsks
         {
             connection.CommandTimeout = 120;
             connection.Open(OleDbIndexClient.ConnectionString);
-            rows.CursorLocation = cursorLocation;
+            rows.CursorLocation = 2;
             rows.Open(sql, connection);
             fields = rows.Fields;
             while (!(bool)rows.EOF)
