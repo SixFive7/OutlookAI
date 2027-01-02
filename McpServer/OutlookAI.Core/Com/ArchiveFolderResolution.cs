@@ -16,9 +16,9 @@ namespace OutlookAI.Core.Com
     /// <list type="bullet">
     /// <item><description>
     /// <c>Store.GetDefaultFolder(39)</c>. The number is not documented, and Outlook answers to it. On a store that has no Archive
-    /// folder it makes one (seen on a POP3 data file with Office LTSC 2024). So it is called on an Exchange store, where the
-    /// server keeps the folder, and when mail is to be moved into the folder (<see cref="ResolveForMove"/>), and never just to
-    /// look.
+    /// folder it makes one (seen on a POP3 data file with Office LTSC 2024). On an Exchange store the server keeps the folder, so
+    /// there it is called also just to look. On any other store it is called only when mail is to be moved into the folder
+    /// (<see cref="ResolveForMove"/>).
     /// </description></item>
     /// <item><description>
     /// <c>PR_IPM_ARCHIVE_ENTRYID</c> (MS-OXOSFLD 2.2.3): on the Inbox, on the store object and on the store's true root folder.
@@ -73,8 +73,8 @@ namespace OutlookAI.Core.Com
         public const string ArchiveFolderStateUnreadable = "ArchiveFolderStateUnreadable";
 
         /// <summary>
-        /// Before a move: Outlook gave no Archive folder, and the store's top folders do not list as they did before it was
-        /// asked, or do not list at all. So it may have made one. Nothing was moved.
+        /// Before a move: Outlook was asked for the Archive folder, which can make it, and the store's top folders do not list
+        /// afterwards, or it gave none and they list otherwise than before. So it may have made one. Nothing was moved.
         /// </summary>
         public const string ArchiveFolderCreationUnverified = "ArchiveFolderCreationUnverified";
 
@@ -206,10 +206,17 @@ namespace OutlookAI.Core.Com
                 // Only GetDefaultFolder can have made the folder. The entry id on the store object opens one that exists. A
                 // folder that is not among the top folders afterwards either is one the person put somewhere else.
                 string? entryId = store.EntryIdOf(folder!);
-                bool created = via == ViaOutlookDefaultFolder
-                    && entryId != null
-                    && !before.Contains(entryId, OutlookIds.OneFolder)
-                    && store.ListRootChildEntryIds()?.Contains(entryId, OutlookIds.OneFolder) != false;
+                bool created = false;
+                if (via == ViaOutlookDefaultFolder && entryId != null && !before.Contains(entryId, OutlookIds.OneFolder))
+                {
+                    IReadOnlyList<string>? after = store.ListRootChildEntryIds();
+                    if (after == null)
+                    {
+                        return ArchiveFolderAnswer.Failed(ArchiveFolderCreationUnverified);
+                    }
+
+                    created = after.Contains(entryId, OutlookIds.OneFolder);
+                }
                 return Complete(store, storeId, folder!, via, created);
             }
             finally

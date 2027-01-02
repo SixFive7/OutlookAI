@@ -640,8 +640,8 @@ namespace OutlookAI.Core.Services
 
             if (resolveError == ArchiveFolderResolution.ArchiveFolderCreationUnverified)
             {
-                return "Store '" + store + "': Outlook returned no Archive folder, and its top-level folders no longer "
-                    + "list as they did before it was asked (or could not be listed again), so it may have CREATED one. "
+                return "Store '" + store + "': Outlook was asked for its Archive folder, and what it did is not clear: it gave none and the "
+                    + "top-level folders are not the same as before, or they could not be listed again. So it may have CREATED one. "
                     + "Nothing was moved - check the store's top-level folders in Outlook before retrying.";
             }
 
