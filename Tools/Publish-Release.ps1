@@ -187,13 +187,13 @@ $ChangelogPalette = @(
 )
 # Keep a Changelog's groups, in the order that format fixes them; each at most once in a section.
 $ChangelogGroups = @('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security')
-# The l ongest a headline may be, its full stop included: about the width of the bold line a reader scans
+# The longest a headline may be, its full stop included: about the width of the bold line a reader scans
 # on a release page. Chosen, not measured.
 $HeadlineBudget = 100
-# How m any of its headline's opening words an entry's detail may repeat. An entry about a named thing
+# How many of its headline's opening words an entry's detail may repeat. An entry about a named thing
 # opens with that name; five words in a row is the headline said twice.
 $RestatementBudget = 4
-# Chara cters that a person typing into a text box does not produce, refused in everything the release page
+# Characters that a person typing into a text box does not produce, refused in everything the release page
 # shows: the preamble, every headline, the legend and the body's own words. A backticked code span is
 # exempt, because it quotes something that exists. They are written as [char] numbers, because
 # PowerShell's parser reads a curly quote as a quote and a dash as a hyphen.
@@ -207,17 +207,17 @@ $UntypedCharacters = @(
     [pscustomobject]@{ Character = [char]0x2026; Says = 'an ellipsis character (U+2026); write three full stops' },
     [pscustomobject]@{ Character = [char]0x00A0; Says = 'a non-breaking space (U+00A0); write an ordinary space' }
 )
-# Where  -CheckChangelog writes the body it would publish.
+# Where -CheckChangelog writes the body it would publish.
 $ChangelogCheckDirectory = 'changelog-check'
 
-# The c heck every installed copy's updater makes of an installer before it runs it: WinVerifyTrust
+# The check every installed copy's updater makes of an installer before it runs it: WinVerifyTrust
 # answers 0 or CERT_E_UNTRUSTEDROOT, and the signer is the pinned one. The certificate is self-signed
 # (CN=OutlookAI), so a good signature ends in an untrusted root. Step 9 compiles the updater's own source
 # with Add-Type, so it asks exactly what every installed copy will ask.
 $InstallerSignatureSource = 'McpServer\OutlookAI.Core.AddIn\InstallerSignature.cs'
 $InstallerSignatureType = 'OutlookAI.Core.AddIn.InstallerSignature'
 
-# The g uards, and the two scripts that compare their stand-ins with Visual Studio's targets.
+# The guards, and the two scripts that compare their stand-ins with Visual Studio's targets.
 $GuardDirectory = 'Tools\Checks'
 $GuardPattern = 'check-*.ps1'
 $ExpectedGuardCount = 6
@@ -230,11 +230,11 @@ $TestRunner = 'Testbed\host\Invoke-TestsOnBuildVm.ps1'
 # Step 7. It takes -OutDir, so its record lands with the release's.
 $VulnerablePackagesScript = 'Tools\Test-VulnerablePackages.ps1'
 
-# Every  program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
+# Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
 # 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\Testbed\guest\ScriptHelpers.ps1')
 
-# ===== ========================================================================================
+# =============================================================================================
 # Pure decisions: what -SelfTest checks.
 # =============================================================================================
 
@@ -247,7 +247,7 @@ function Test-VersionBumpText {
     return $null
 }
 
-# The b ase version a release tag carries: v3.1.0.325 -> 3.1.0. A tag that is not one, or no release at
+# The base version a release tag carries: v3.1.0.325 -> 3.1.0. A tag that is not one, or no release at
 # all, is 0.0.0.
 function Get-BaseVersionFromTag {
     param([string] $Tag)
@@ -255,7 +255,7 @@ function Get-BaseVersionFromTag {
     return '0.0.0'
 }
 
-# A maj or bump resets minor and patch, a minor bump resets patch, a patch bump adds.
+# A major bump resets minor and patch, a minor bump resets patch, a patch bump adds.
 function Get-NextBaseVersion {
     param([string] $Current, [string] $Bump)
     $cv = $Current -split '\.'
@@ -269,7 +269,7 @@ function Get-NextBaseVersion {
     return "$newMajor.$newMinor.$newPatch"
 }
 
-# The f ull version: the base plus HEAD's commit count plus one, for the stamp commit this run makes. An
+# The full version: the base plus HEAD's commit count plus one, for the stamp commit this run makes. An
 # assembly version holds no part over 65535, and the build would cut one off.
 function Get-FullVersion {
     param([string] $Base, [int] $CommitCount)
@@ -280,14 +280,14 @@ function Get-FullVersion {
     return $full
 }
 
-# The t ext between "## Unreleased" and the next "## " heading.
+# The text between "## Unreleased" and the next "## " heading.
 function Get-UnreleasedNotes {
     param([string] $ChangelogText)
     if ($ChangelogText -match '(?s)## Unreleased\r?\n(.*?)(?=\r?\n## |\z)') { return $Matches[1].Trim() }
     return ''
 }
 
-# A bod y GitHub would refuse. New-ReleaseBody has already dropped the per-entry links, so here the
+# A body GitHub would refuse. New-ReleaseBody has already dropped the per-entry links, so here the
 # headlines alone do not fit. Publishing refuses it; a dry run notes it and goes on.
 function Get-NotesLengthVerdict {
     param([string] $Notes, [int] $Limit, [bool] $Publishing)
@@ -297,7 +297,7 @@ function Get-NotesLengthVerdict {
     return [pscustomobject]@{ Problem = $null; Note = $text + ' -Execute would refuse; the dry run goes on.' }
 }
 
-# A rel ease page opens with the section's preamble: the prose above its first group, for somebody who has
+# A release page opens with the section's preamble: the prose above its first group, for somebody who has
 # never seen OutlookAI. Publishing refuses a section without one; a dry run notes it and goes on.
 function Get-PreambleVerdict {
     param([string] $Preamble, [bool] $Publishing)
@@ -307,7 +307,7 @@ function Get-PreambleVerdict {
     return [pscustomobject]@{ Problem = $null; Note = $text + ' -Execute would refuse; the dry run goes on.' }
 }
 
-# "## U nreleased" stays, empty, and the entries under it become the new version's. Only the first such
+# "## Unreleased" stays, empty, and the entries under it become the new version's. Only the first such
 # heading, only at the start of a line, and in the file's own line ends. $null when there is none.
 function Set-ChangelogStamp {
     param([string] $ChangelogText, [string] $Version, [string] $Date)
@@ -318,7 +318,7 @@ function Set-ChangelogStamp {
     return $ChangelogText.Substring(0, $m.Index + '## Unreleased'.Length) + $insert + $ChangelogText.Substring($m.Index + '## Unreleased'.Length)
 }
 
-# The s tamp commit must differ from HEAD in CHANGELOG.md alone, by two added lines: the blank line and the
+# The stamp commit must differ from HEAD in CHANGELOG.md alone, by two added lines: the blank line and the
 # version heading. Takes the lines of `git diff --numstat`, returns what is wrong, or $null.
 function Test-StampDiff {
     param([string[]] $NumstatLines)
@@ -328,7 +328,7 @@ function Test-StampDiff {
     return $null
 }
 
-# ----- ----------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 # The changelog and the release body.
 # ---------------------------------------------------------------------------------------------
 # CHANGELOG.md is the record: every entry an icon, a bold one-sentence headline and the whole of what
@@ -342,7 +342,7 @@ function ConvertTo-LfText {
     return ($Text -replace "`r`n", "`n")
 }
 
-# The l egend: the last block above the first "## " heading in which every line is a table row. A block, and
+# The legend: the last block above the first "## " heading in which every line is a table row. A block, and
 # not single lines, because the prose above it may mention a pipe. $null when there is none. Rows are the
 # body rows' cells, Pairs the icon-and-meaning pairs in reading order, Table the block as written.
 function Get-ChangelogLegend {
@@ -392,7 +392,7 @@ function Get-LegendProblems {
     return $problems
 }
 
-# One s ection of the changelog, read the way a release body is made from it: its heading, the prose above
+# One section of the changelog, read the way a release body is made from it: its heading, the prose above
 # its first group (the preamble), its groups in order, and every entry with the numbers of its first and
 # last line in the file. An entry is a line starting "- " and every following line that is blank or
 # indented. It ends on its last line with text, so that a range never highlights the blank line before the
@@ -463,13 +463,13 @@ function Read-ChangelogSection {
     }
 }
 
-# An en try's lines as one line with its white space collapsed, because the file wraps an entry.
+# An entry's lines as one line with its white space collapsed, because the file wraps an entry.
 function Join-ChangelogEntry {
     param($Entry)
     return ((@($Entry.Lines) -join ' ') -replace '\s+', ' ').Trim()
 }
 
-# An en try's icon, headline and detail, or $null when it is not "- <icon> **Headline.** the detail".
+# An entry's icon, headline and detail, or $null when it is not "- <icon> **Headline.** the detail".
 function Split-ChangelogEntry {
     param([string] $Joined)
     $m = [regex]::Match($Joined, '^-\s+(?<icon>\S+)\s+\*\*(?<headline>.+?)\*\*\s*(?<detail>.*)$')
@@ -477,7 +477,7 @@ function Split-ChangelogEntry {
     return [pscustomobject]@{ Icon = $m.Groups['icon'].Value; Headline = $m.Groups['headline'].Value.Trim(); Detail = $m.Groups['detail'].Value }
 }
 
-# How m any words in a row a detail's opening shares with its headline's, case and markup aside.
+# How many words in a row a detail's opening shares with its headline's, case and markup aside.
 function Get-SharedOpeningWords {
     param([string] $Headline, [string] $Detail)
     $left = @([regex]::Matches(($Headline -replace '[`*]', ''), "[A-Za-z0-9']+") | ForEach-Object { $_.Value.ToUpperInvariant() })
@@ -508,7 +508,7 @@ function Get-EntryProblems {
     return $problems
 }
 
-# Group  headings that are not Keep a Changelog's, appear twice, or run out of its order.
+# Group headings that are not Keep a Changelog's, appear twice, or run out of its order.
 function Get-GroupProblems {
     param($Groups, [string] $Heading)
     $problems = @()
@@ -527,7 +527,7 @@ function Get-GroupProblems {
     return $problems
 }
 
-# Every  character of $UntypedCharacters in $Text, outside its code spans, as sentences naming $Where.
+# Every character of $UntypedCharacters in $Text, outside its code spans, as sentences naming $Where.
 function Get-UntypedCharacterProblems {
     param([string] $Text, [string] $Where)
     $plain = [regex]::Replace($Text, '`[^`]*`', '')
@@ -538,7 +538,7 @@ function Get-UntypedCharacterProblems {
     return $problems
 }
 
-# Every thing step 3 refuses about the Unreleased section, as sentences, with the number of entries and the
+# Everything step 3 refuses about the Unreleased section, as sentences, with the number of entries and the
 # preamble. The preamble and the headlines are what the release page shows, so they are held to the
 # untyped-character rule too. A detail never reaches the page, and is not.
 function Test-UnreleasedSection {
@@ -560,7 +560,7 @@ function Test-UnreleasedSection {
     return [pscustomobject]@{ Problems = $problems; Entries = @($section.Entries).Count; Preamble = $section.Preamble }
 }
 
-# The a nchor GitHub gives a heading: code spans lose their angle brackets, a link becomes its text, inline
+# The anchor GitHub gives a heading: code spans lose their angle brackets, a link becomes its text, inline
 # HTML goes, and so do code and emphasis marks; then letters, digits, hyphens and underscores stay, in
 # lower case, a space becomes a hyphen, and the rest goes.
 function Get-GitHubAnchor {
@@ -588,7 +588,7 @@ function Get-GitHubAnchor {
     return $slug.ToString()
 }
 
-# The G itHub release body for $Version, made from the stamped changelog - the text the stamp commit carries
+# The GitHub release body for $Version, made from the stamped changelog - the text the stamp commit carries
 # and the tag will point at - so that every line range is true of the file a reader opens. It holds the
 # preamble, then each group's entries as icon, headline and a "read more" link to that entry's own lines
 # (CHANGELOG.md?plain=1#L<first>-L<last>, the source view, which highlights exactly those lines), then the
@@ -660,7 +660,7 @@ function New-ReleaseBody {
     return $result
 }
 
-# Every thing from the first released heading ("## v") to the end of the file, which nothing may change.
+# Everything from the first released heading ("## v") to the end of the file, which nothing may change.
 function Get-ReleasedChangelog {
     param([string] $ChangelogText)
     $text = ConvertTo-LfText $ChangelogText
@@ -669,7 +669,7 @@ function Get-ReleasedChangelog {
     return $text.Substring($m.Index).TrimEnd()
 }
 
-# $null  when the released sections are exactly what the latest release's tag carries, and otherwise a
+# $null when the released sections are exactly what the latest release's tag carries, and otherwise a
 # sentence that names the section where they part.
 function Test-ReleasedSectionsUnchanged {
     param([string] $ChangelogText, [string] $TaggedText, [string] $Tag)
@@ -693,7 +693,7 @@ function Test-ReleasedSectionsUnchanged {
     return "CHANGELOG.md's released sections differ from what $Tag carries, from '$where' on. A released section is a record and is never rewritten: put it back as $Tag has it (git diff $Tag -- CHANGELOG.md)."
 }
 
-# owner /name from the origin URL, https or ssh.
+# owner/name from the origin URL, https or ssh.
 function Get-GitHubRepository {
     param([string] $RemoteUrl)
     if ($RemoteUrl -match 'github\.com[:/](?<repo>[^/\s]+/[^/\s]+?)(?:\.git)?/?$') { return $Matches['repo'] }
@@ -709,7 +709,7 @@ function Get-HeadVerdict {
     return [pscustomobject]@{ Problem = $null; Note = $text + ' -Execute would refuse; the dry run goes on.' }
 }
 
-# The c ertificate's remaining life: expired refuses, under $CertificateWarnDays warns.
+# The certificate's remaining life: expired refuses, under $CertificateWarnDays warns.
 function Get-CertificateVerdict {
     param([datetime] $NotAfter, [datetime] $Now)
     $days = [int][math]::Floor(($NotAfter - $Now).TotalDays)
@@ -726,7 +726,7 @@ function Test-InstallerSize {
     return $null
 }
 
-# The u pdater's check, compiled from the updater's own source: Core's InstallerSignature, which the add-in
+# The updater's check, compiled from the updater's own source: Core's InstallerSignature, which the add-in
 # calls. Compiled once in a process. Windows PowerShell 5.1's Add-Type is the .NET Framework's C# 5
 # compiler, so that file must stay C# 5.
 function Get-InstallerSignatureType {
@@ -748,7 +748,7 @@ function Get-SignatureVerdict {
     return $null
 }
 
-# signt ool, by thumbprint. Never /a, which picks any certificate in the store that it finds fit.
+# signtool, by thumbprint. Never /a, which picks any certificate in the store that it finds fit.
 function Get-SignToolArgumentList {
     param([string] $Thumbprint, [string] $TimestampUrl, [string] $File)
     return @('sign', '/sha1', $Thumbprint, '/fd', 'SHA256', '/tr', $TimestampUrl, '/td', 'SHA256', (Format-Argument $File))
@@ -760,7 +760,7 @@ function Get-GhReleaseArgumentList {
         '--title', "OutlookAI $Tag", '--notes-file', $NotesFile)
 }
 
-# The p inned thumbprint, as OutlookAI.csproj holds it. check-pinned-constants.ps1 holds the updater's copy
+# The pinned thumbprint, as OutlookAI.csproj holds it. check-pinned-constants.ps1 holds the updater's copy
 # equal to it.
 function Get-PinnedThumbprint {
     param([string] $ProjectText)
@@ -769,7 +769,7 @@ function Get-PinnedThumbprint {
     return $m.Groups[1].Value.ToUpperInvariant()
 }
 
-# The t ype of a script's parameter, read from its param() block by the parser without running the script.
+# The type of a script's parameter, read from its param() block by the parser without running the script.
 # The self-test proves with it that a step can be started where the step itself cannot run. $null when the
 # script does not parse or declares no such parameter.
 function Get-ScriptParameterType {
@@ -784,7 +784,7 @@ function Get-ScriptParameterType {
     return $null
 }
 
-# The r esults folder Invoke-TestsOnBuildVm.ps1 names in its log ("results   <dir>").
+# The results folder Invoke-TestsOnBuildVm.ps1 names in its log ("results   <dir>").
 function Get-TestRunDirectory {
     param([string[]] $LogLines)
     foreach ($l in @($LogLines)) {
@@ -793,7 +793,7 @@ function Get-TestRunDirectory {
     return $null
 }
 
-# ===== ========================================================================================
+# =============================================================================================
 # Self-test.
 # =============================================================================================
 function Invoke-SelfTest {
@@ -1035,7 +1035,7 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# ====== =======================================================================================
+# =============================================================================================
 # Starting programs.
 # =============================================================================================
 function Invoke-Git {
@@ -1052,7 +1052,7 @@ function Invoke-Gh {
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Lines = $out; Text = (($out | Out-String).Trim()) }
 }
 
-# One fi le as a revision holds it, read as UTF-8, or $null when git cannot produce it. Not through
+# One file as a revision holds it, read as UTF-8, or $null when git cannot produce it. Not through
 # Invoke-Git: a PowerShell pipe decodes a program's output in the console's code page, and the emoji in
 # CHANGELOG.md would arrive garbled. Invoke-Logged gives git a file for its output, so the bytes land as git
 # wrote them.
@@ -1085,14 +1085,14 @@ function Resolve-SignTool {
     return $found[0].FullName
 }
 
-# A chil d PowerShell running one script with -File, logged, judged by its exit code.
+# A child PowerShell running one script with -File, logged, judged by its exit code.
 function Invoke-ScriptStep {
     param([string] $ShellExe, [string] $ScriptPath, [string[]] $ScriptArguments, [string] $LogStem, [int] $TimeoutMinutes = 20)
     $argList = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Format-Argument $ScriptPath)) + @($ScriptArguments)
     return Invoke-Logged -FilePath $ShellExe -ArgumentList $argList -LogStem $LogStem -TimeoutMinutes $TimeoutMinutes -WorkingDirectory $RepoRoot
 }
 
-# -Check Changelog: step 3's checks on the working tree's CHANGELOG.md, its released sections against the
+# -CheckChangelog: step 3's checks on the working tree's CHANGELOG.md, its released sections against the
 # newest release tag HEAD descends from, and the body the next release would get, written to a file.
 # Version 0.0.0.0 stands in for the one a release derives: it changes the links' tag and no line range.
 function Invoke-ChangelogCheck {
@@ -1145,7 +1145,7 @@ function Invoke-ChangelogCheck {
     return 0
 }
 
-# ====== =======================================================================================
+# =============================================================================================
 # The run.
 # =============================================================================================
 if ($SelfTest) { exit (Invoke-SelfTest) }
@@ -1169,7 +1169,7 @@ if ($Execute) { $modeText = 'PUBLISH' }
 Say "== Tools/Publish-Release.ps1 - $modeText =="
 Say "  repository $RepoRoot"
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 1. Preconditions =='
 $dirty = Invoke-Git -Arguments @('status', '--porcelain')
@@ -1194,12 +1194,12 @@ $record.head = $head
 $record.remoteTip = $remoteTip
 $record.repository = $repository
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 2. Version =='
 $latest = Invoke-Gh -Arguments @('release', 'view', '--repo', $repository, '--json', 'tagName', '-q', '.tagName')
 if ($latest.ExitCode -ne 0) {
-    # Only " there is no release yet" may count as 0.0.0: a network failure read that way would release
+    # Only "there is no release yet" may count as 0.0.0: a network failure read that way would release
     # 0.0.1.<n>.
     if ($latest.Text -match 'release not found') { $latestTag = '' }
     else { throw "REFUSING: gh could not read the latest release (exit $($latest.ExitCode)): $($latest.Text)" }
@@ -1226,7 +1226,7 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $logDir = New-Item -ItemType Directory -Force -Path (Join-Path $outDir 'logs')
 Say "  output     $outDir"
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 3. Release notes =='
 $changelogPath = Join-Path $RepoRoot 'CHANGELOG.md'
@@ -1254,7 +1254,7 @@ if ($latestTag) {
     Say "  the released sections are exactly what $latestTag carries"
 }
 else { Say '  no release yet, so no released section to hold unchanged' }
-# The st amped text is worked out here, and step 11 commits this very text: every line range in the body is
+# The stamped text is worked out here, and step 11 commits this very text: every line range in the body is
 # a line of the stamped file, and true of no other. The date is the day this step runs, also when the run
 # ends after midnight.
 $date = Get-Date -Format 'yyyy-MM-dd'
@@ -1278,7 +1278,7 @@ if ($notesVerdict.Note) { Say "  NOTE $($notesVerdict.Note)" }
 $record.notesCharacters = $notes.Length
 $record.releaseBody = [ordered]@{ shape = $made.Shape; characters = $made.Body.Length; linkedCharacters = $made.LinkedLength; limit = $ReleaseBodyLimit; entries = $made.Entries; groups = $made.Groups; preamble = [bool]$check.Preamble }
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 4. The signing certificate =='
 $thumb = Get-PinnedThumbprint ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'OutlookAI.csproj')))
@@ -1292,7 +1292,7 @@ if ($certVerdict.Warning) { Say "  WARNING $($certVerdict.Warning)" }
 Say "  $thumb  $($cert.Subject), private key here, valid $($certVerdict.Days) more day(s), until $($cert.NotAfter.ToString('yyyy-MM-dd'))"
 $record.signingThumbprint = $thumb
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 5. Guards, under PowerShell 7 and Windows PowerShell 5.1 =='
 $pwshExe = Resolve-ShellExe 'Core'
@@ -1319,7 +1319,7 @@ if ($r.TimedOut -or $r.ExitCode -ne 0) {
 Say "  OK  $PinnedConstantsGuard -ExpectedSigningThumbprint $thumb"
 $record.guards = $guardResults
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 6. The build''s stand-ins against Visual Studio''s real VSTO targets =='
 $d7Results = @()
@@ -1336,7 +1336,7 @@ foreach ($rel in $D7Comparisons) {
 }
 $record.d7 = $d7Results
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 7. Security: known-vulnerable packages =='
 $vulnDir = Join-Path $outDir 'vulnerable-packages'
@@ -1348,7 +1348,7 @@ if ($r.TimedOut -or $r.ExitCode -ne 0) {
 }
 Say '  OK  no known vulnerability in any NuGet package of the MCP server''s projects (nuget.org''s advisories)'
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 8. Build (Testbed/host/Publish-AddInPayload.ps1, the release build) =='
 $vsto = $VstoRuntimePath
@@ -1378,7 +1378,7 @@ foreach ($l in @(Get-Content -LiteralPath $r.Out | Where-Object { $_ -match 'UNC
 $unsigned = Join-Path $buildDir "installer\OutlookAI-$tag.exe"
 if (-not (Test-Path -LiteralPath $unsigned)) { throw "The build reported success but left no installer at $unsigned." }
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 9. Sign the installer, read the signature back, hold it to the cap =='
 $installer = Join-Path $outDir "OutlookAI-$tag.exe"
@@ -1412,7 +1412,7 @@ Say ("  WinVerifyTrust 0x{0:X8}, the result the shipped updater accepts, and the
 Say "  $([math]::Round($installerItem.Length / 1MB, 2)) MB of the $InstallerCapMB MB cap; sha256 $installerHash"
 $record.installer = [ordered]@{ file = $installer; bytes = $installerItem.Length; sha256 = $installerHash; signer = $signer.Subject; winVerifyTrust = ('0x{0:X8}' -f $trust); timestampServer = $usedServer }
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say "== 10. Tests: the non-live suite and every self-test of $($head.Substring(0, 12)), on the build VM =="
 $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $TestRunner) -ScriptArguments @($head) -LogStem (Join-Path $logDir 'build-vm') -TimeoutMinutes $TestTimeoutMinutes
@@ -1427,10 +1427,10 @@ if ($r.TimedOut -or $r.ExitCode -ne 0) {
 }
 Say '  exit 0: the whole non-live suite and every self-test passed'
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 11. The stamp commit - made, not pushed =='
-# $stamp edText and $date are step 3's, because the release body was made from that very text.
+# $stampedText and $date are step 3's, because the release body was made from that very text.
 $stampedPath = Join-Path $outDir 'CHANGELOG.stamped.md'
 [System.IO.File]::WriteAllText($stampedPath, $stampedText, (New-Object System.Text.UTF8Encoding($changelogHasBom)))
 $blob = (Invoke-Git -Arguments @('hash-object', '-w', '--path=CHANGELOG.md', $stampedPath)).Text
@@ -1440,7 +1440,7 @@ $changelogMode = $Matches['mode']
 $indexFile = Join-Path $outDir 'stamp.index'
 $previousIndex = $env:GIT_INDEX_FILE
 try {
-    # A priv ate index, so that the repository's own index, working tree and branches stay untouched.
+    # A private index, so that the repository's own index, working tree and branches stay untouched.
     $env:GIT_INDEX_FILE = $indexFile
     $null = Invoke-Git -Arguments @('read-tree', $head)
     $null = Invoke-Git -Arguments @('update-index', '--cacheinfo', "$changelogMode,$blob,CHANGELOG.md")
@@ -1453,7 +1453,7 @@ finally {
 $stampCommit = (Invoke-Git -Arguments @('commit-tree', $tree, '-p', $head, '-m', "Release $tag")).Text
 $diffProblem = Test-StampDiff -NumstatLines @((Invoke-Git -Arguments @('diff', '--numstat', $head, $stampCommit)).Lines)
 if ($diffProblem) { throw "REFUSING: $diffProblem" }
-# Read b ack: the release body's line ranges were computed from $stampedText and are true of no other text.
+# Read back: the release body's line ranges were computed from $stampedText and are true of no other text.
 $committedChangelog = Get-GitFileText -Revision $stampCommit -Path 'CHANGELOG.md' -ScratchDirectory $logDir
 if ($null -eq $committedChangelog -or -not [string]::Equals((ConvertTo-LfText $committedChangelog), (ConvertTo-LfText $stampedText), [StringComparison]::Ordinal)) {
     throw "REFUSING: CHANGELOG.md in the stamp commit $stampCommit is not the text the release body's line ranges were computed from."
@@ -1479,7 +1479,7 @@ if (-not $Execute) {
     exit 0
 }
 
-# ------ ---------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 12. PUBLISH =='
 $null = Invoke-Git -Arguments @('fetch', '--quiet', $Remote, $ReleaseBranch)
