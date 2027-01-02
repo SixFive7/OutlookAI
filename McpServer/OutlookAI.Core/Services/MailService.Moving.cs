@@ -194,24 +194,7 @@ namespace OutlookAI.Core.Services
                 // First the mailbox of the mail, then the Archive folder of that mailbox, which is looked up once for
                 // each call.
                 ComDraftInfo? info = _gateway.Run(
-                    s =>
-                {
-                    ComDraftInfo? r = s.TryGetMailInfo(entryId, storeId, out string? infoError);
-                    if (ShouldSearchOtherStores(storeId, r != null, infoError))
-                    {
-                        // Only while the item does not open.
-                        foreach (ComStoreDetail candidate in GetStoreDetails(s))
-                        {
-                            r = s.TryGetMailInfo(entryId, candidate.StoreId, out infoError);
-                            if (!KeepSearchingStores(r != null, infoError))
-                            {
-                                break;
-                            }
-                        }
-                    }
-
-                    return r;
-                },
+                    s => InItsMailbox(s, storeId, (store, out e) => s.TryGetMailInfo(entryId, store, out e), out _),
                     TimeLeft(),
                     allowConnectFloor: true);
                 if (info?.StoreDisplayName == null)

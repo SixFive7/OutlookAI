@@ -1217,22 +1217,11 @@ namespace OutlookAI.Core.Services
             {
                 (ComMoveItemResult? moved, string? comError) = _gateway.Run(
                     s =>
-                {
-                    ComMoveItemResult? r = s.TryMoveItemToFolder(entryId, storeId, targetEntryId, out string? e, anyClass);
-                    if (ShouldSearchOtherStores(storeId, r != null, e))
                     {
-                        foreach (ComStoreDetail candidate in GetStoreDetails(s))
-                        {
-                            r = s.TryMoveItemToFolder(entryId, candidate.StoreId, targetEntryId, out e, anyClass);
-                            if (!KeepSearchingStores(r != null, e))
-                            {
-                                break;
-                            }
-                        }
-                    }
-
-                    return (r, e);
-                },
+                        ComMoveItemResult? r = InItsMailbox(
+                            s, storeId, (store, out e) => s.TryMoveItemToFolder(entryId, store, targetEntryId, out e, anyClass), out string? error);
+                        return (r, error);
+                    },
                     timeLeft,
                     allowConnectFloor: true);
 

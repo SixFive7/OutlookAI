@@ -120,23 +120,8 @@ namespace OutlookAI.Core.Services
             bool savedNow = false;
             ComSendableDraftState? found = _gateway.Run(s =>
             {
-                string? error = null;
-                ComSendableDraftState? st = s.TryGetSendableDraftState(entryId, storeId, out error);
-                if (ShouldSearchOtherStores(storeId, st != null, error))
-                {
-                    // Only while the draft does not open. "Not a mail item" is about the draft that was found, and
-                    // another mailbox would put "not found" in its place.
-                    foreach (ComStoreDetail store in GetStoreDetails(s))
-                    {
-                        st = s.TryGetSendableDraftState(entryId, store.StoreId, out error);
-                        if (!KeepSearchingStores(st != null, error))
-                        {
-                            break;
-                        }
-                    }
-                }
-
-                openError = error;
+                ComSendableDraftState? st = InItsMailbox(
+                    s, storeId, (store, out e) => s.TryGetSendableDraftState(entryId, store, out e), out openError);
                 if (st == null || st.IsSent || !st.SentRead || !s.TrySaveOpenDraft(st.EntryId, st.StoreId, out ofItsWindow))
                 {
                     return st;
@@ -163,7 +148,7 @@ namespace OutlookAI.Core.Services
 
             if (found == null)
             {
-                if (earlier != null && string.Equals(openError, ItemNotFoundToken, StringComparison.Ordinal))
+                if (earlier != null && string.Equals(openError, ComErrorTokens.ItemNotFound, StringComparison.Ordinal))
                 {
                     AuditSendNotDone(entryId, null, null, hitId, "earlier_send_unconfirmed");
                     throw new OperationOutcomeException(Com.MutationOutcome.Unchanged, DescribeEarlierSendUnconfirmed(earlier));

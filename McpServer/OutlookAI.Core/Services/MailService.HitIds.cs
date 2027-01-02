@@ -15,28 +15,37 @@ namespace OutlookAI.Core.Services
     public sealed partial class MailService
     {
         /// <summary>
-        /// The item did not open where it was looked for (<see cref="ComErrorTokens.ItemNotFound"/>). It is the one
-        /// failure that another mailbox can repair, and nothing was changed yet.
+        /// One call to Outlook for an item in the mailbox <paramref name="storeId"/>, or in none that is known. Null when it
+        /// failed, for the reason in <paramref name="error"/>.
         /// </summary>
-        public const string ItemNotFoundToken = ComErrorTokens.ItemNotFound;
+        private delegate T? CallForItem<out T>(string? storeId, out string? error)
+            where T : class;
 
         /// <summary>
-        /// Whether a call for a bare EntryID is to be repeated in the other mailboxes: only when no mailbox was known
-        /// and the item did not open. After any other failure the call may have made a draft, and a repeat would leave
-        /// one in every mailbox.
+        /// Makes a call for an item, and where its mailbox is not known makes it again in each mailbox in turn, until the item
+        /// opens (<see cref="ComErrorTokens.ItemNotFound"/>). The first mailbox that opens it has the last word, also when it
+        /// refuses or fails then: the call can have saved a draft or a file, shown a window or attached something, and the next
+        /// mailbox would do that again.
         /// </summary>
-        public static bool ShouldSearchOtherStores(string? storeId, bool succeeded, string? error)
+        private T? InItsMailbox<T>(IOutlookSession session, string? storeId, CallForItem<T> call, out string? error)
+            where T : class
         {
-            return !succeeded && storeId == null && string.Equals(error, ItemNotFoundToken, StringComparison.Ordinal);
-        }
+            static bool DidNotOpen(T? result, string? error) => result == null && error == ComErrorTokens.ItemNotFound;
 
-        /// <summary>
-        /// Whether the next mailbox is to be tried. It ends with the first one that answers, also with a refusal: past
-        /// the open a repeat would attach files again or leave another draft.
-        /// </summary>
-        public static bool KeepSearchingStores(bool succeeded, string? error)
-        {
-            return !succeeded && string.Equals(error, ItemNotFoundToken, StringComparison.Ordinal);
+            T? result = call(storeId, out error);
+            if (storeId == null && DidNotOpen(result, error))
+            {
+                foreach (ComStoreDetail store in GetStoreDetails(session))
+                {
+                    result = call(store.StoreId, out error);
+                    if (!DidNotOpen(result, error))
+                    {
+                        break;
+                    }
+                }
+            }
+
+            return result;
         }
 
         private HitSummary RegisterIndexHit(IndexHit hit, int snippetChars)

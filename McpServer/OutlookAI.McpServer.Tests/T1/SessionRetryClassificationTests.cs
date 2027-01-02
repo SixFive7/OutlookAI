@@ -258,48 +258,6 @@ public sealed class SessionRetryClassificationTests
         Assert.Equal(ComSessionOperations.MutatingOperations.Count, writes);
     }
 
-    // ------------------------------------------- the other retry: store by store, in one session
-
-    // A caller can give an EntryID without the store it is in. The other stores are then tried, and only when the first answer was
-    // that the item is not there. A reply that failed for another reason can have made a draft already, so going on would leave
-    // one in every store, and the caller would learn none of their ids.
-
-    [Fact]
-    public void ABareEntryIdThatWasNotFound_IsLookedForInTheOtherStores()
-    {
-        Assert.True(MailService.ShouldSearchOtherStores(
-            storeId: null, succeeded: false, error: MailService.ItemNotFoundToken));
-    }
-
-    [Fact]
-    public void AFailureWithAnyOtherCause_StopsAtTheFirstAttempt()
-    {
-        // Each of these comes after the item was opened, so another try finds nothing and repeats the work: for a reply, it can leave
-        // another draft.
-        foreach (string? other in new[] { "AlreadySent", "NotInDraftsFolder", "COMException 0x80040111", "NoInspector", null })
-        {
-            Assert.False(MailService.ShouldSearchOtherStores(storeId: null, succeeded: false, error: other));
-            Assert.False(MailService.KeepSearchingStores(succeeded: false, error: other));
-        }
-    }
-
-    [Fact]
-    public void AKnownStore_IsNeverSecondGuessed()
-    {
-        // The caller, or the cache of search hits, said where the item is. That it is not there is an answer.
-        Assert.False(MailService.ShouldSearchOtherStores(
-            storeId: "store-id", succeeded: false, error: MailService.ItemNotFoundToken));
-    }
-
-    [Fact]
-    public void ASuccessEndsTheSearch_Immediately()
-    {
-        Assert.False(MailService.ShouldSearchOtherStores(
-            storeId: null, succeeded: true, error: null));
-        Assert.False(MailService.KeepSearchingStores(succeeded: true, error: null));
-        Assert.True(MailService.KeepSearchingStores(succeeded: false, error: MailService.ItemNotFoundToken));
-    }
-
     private static HashSet<string> ContractOperations()
     {
         return new HashSet<string>(

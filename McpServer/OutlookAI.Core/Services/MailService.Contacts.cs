@@ -329,19 +329,7 @@ namespace OutlookAI.Core.Services
         {
             return _gateway.Run(s =>
             {
-                ComContact? contact = s.TryReadContact(entryId, storeId, out string? error);
-                if (ShouldSearchOtherStores(storeId, contact != null, error))
-                {
-                    foreach (ComStoreDetail store in GetStoreDetails(s))
-                    {
-                        contact = s.TryReadContact(entryId, store.StoreId, out error);
-                        if (!KeepSearchingStores(contact != null, error))
-                        {
-                            break;
-                        }
-                    }
-                }
-
+                ComContact? contact = InItsMailbox(s, storeId, (store, out e) => s.TryReadContact(entryId, store, out e), out string? error);
                 return (contact, error);
             });
         }

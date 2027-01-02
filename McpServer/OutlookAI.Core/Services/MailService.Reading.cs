@@ -50,24 +50,12 @@ namespace OutlookAI.Core.Services
             long changesBefore = _bodies.Changes;
             ComItemDetail detail = _gateway.Run(s =>
             {
-                ComItemDetail? d = s.TryReadItem(entryId, storeId, includeHeaders, includeBody: !haveCachedBody, out string? error, includeHtml);
-                if (ShouldSearchOtherStores(storeId, d != null, error))
-                {
-                    // An EntryID without a known mailbox: try each one, and only while the item does not open. One that
-                    // opened but could not be read would fail in the same way again.
-                    foreach (ComStoreDetail store in GetStoreDetails(s))
-                    {
-                        d = s.TryReadItem(entryId, store.StoreId, includeHeaders, includeBody: !haveCachedBody, out error, includeHtml);
-                        if (!KeepSearchingStores(d != null, error))
-                        {
-                            break;
-                        }
-                    }
-                }
-
+                ComItemDetail? d = InItsMailbox(
+                    s, storeId, (store, out e) => s.TryReadItem(entryId, store, includeHeaders, includeBody: !haveCachedBody, out e, includeHtml),
+                    out string? error);
                 return d ?? throw new InvalidOperationException("The mail could not be opened. It may have been moved or deleted: search "
                     + "for it again. If Outlook does not answer, outlook_health says why. (Outlook: " + (error ?? "unknown") + ")."
-                    + (error == ItemNotFoundToken ? DescribeUnopenedForNotFound(LastKnownStoreListing(), "item") : string.Empty));
+                    + (error == ComErrorTokens.ItemNotFound ? DescribeUnopenedForNotFound(LastKnownStoreListing(), "item") : string.Empty));
             });
 
             string fullBody;
@@ -213,24 +201,11 @@ namespace OutlookAI.Core.Services
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
             (string path, long size) = _gateway.Run(s =>
             {
-                string? saved = s.TrySaveAttachment(
-                    entryId, storeId, attachmentIndex, targetDirectory, out long sizeBytes, out string? left, out string? error);
-                if (ShouldSearchOtherStores(storeId, saved != null, error))
-                {
-                    // Only while the item does not open. After that this writes to disk: an attachment number that does
-                    // not exist or a save that fails would be repeated in every mailbox, and could leave a file each
-                    // time.
-                    foreach (ComStoreDetail store in GetStoreDetails(s))
-                    {
-                        saved = s.TrySaveAttachment(
-                            entryId, store.StoreId, attachmentIndex, targetDirectory, out sizeBytes, out left, out error);
-                        if (!KeepSearchingStores(saved != null, error))
-                        {
-                            break;
-                        }
-                    }
-                }
-
+                long sizeBytes = 0;
+                string? left = null;
+                string? saved = InItsMailbox(
+                    s, storeId, (store, out e) => s.TrySaveAttachment(entryId, store, attachmentIndex, targetDirectory, out sizeBytes, out left, out e),
+                    out string? error);
                 if (saved == null)
                 {
                     throw BuildAttachmentSaveFailure(error, left);
@@ -323,21 +298,7 @@ namespace OutlookAI.Core.Services
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
             ComOpenResult displayed = _gateway.Run(s =>
             {
-                ComOpenResult? d = s.TryDisplayItem(entryId, storeId, out string? error);
-                if (ShouldSearchOtherStores(storeId, d != null, error))
-                {
-                    // Only while the item does not open. Display puts a window on the screen and can mark the mail as
-                    // read, and a repeat would do that once for every mailbox.
-                    foreach (ComStoreDetail store in GetStoreDetails(s))
-                    {
-                        d = s.TryDisplayItem(entryId, store.StoreId, out error);
-                        if (!KeepSearchingStores(d != null, error))
-                        {
-                            break;
-                        }
-                    }
-                }
-
+                ComOpenResult? d = InItsMailbox(s, storeId, (store, out e) => s.TryDisplayItem(entryId, store, out e), out string? error);
                 return d ?? throw BuildDisplayFailure(error);
             });
 

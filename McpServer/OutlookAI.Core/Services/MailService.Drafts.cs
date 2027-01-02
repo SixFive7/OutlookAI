@@ -353,29 +353,15 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string> toList = to ?? Array.Empty<string>();
             ComDraftCreateResult created = _gateway.Run(s =>
             {
-                ComDraftCreateResult? r = s.TryCreateDerivedDraft(
-                    entryId, storeId, kind, toList, draftBody, display, signatureOverride, options,
-                    out string? savedEntryId, out string? error);
-                RegisterWritten(savedEntryId, draftBody);
-                if (ShouldSearchOtherStores(storeId, r != null, error))
-                {
-                    // Only while the mail does not open. After any other failure a draft may have been saved, and a
-                    // repeat would leave another one in every mailbox.
-                    foreach (ComStoreDetail store in GetStoreDetails(s))
-                    {
-                        r = s.TryCreateDerivedDraft(
-                            entryId, store.StoreId, kind, toList, draftBody, display, signatureOverride, options,
-                            out savedEntryId, out error);
+                string? savedEntryId = null;
+                ComDraftCreateResult? r = InItsMailbox(
+                    s, storeId,
+                    (store, out e) => s.TryCreateDerivedDraft(
+                        entryId, store, kind, toList, draftBody, display, signatureOverride, options, out savedEntryId, out e),
+                    out string? error);
 
-                        // Also a draft that was saved before a failure is registered, so that discard_draft can take it
-                        // away.
-                        RegisterWritten(savedEntryId, draftBody);
-                        if (!KeepSearchingStores(r != null, error))
-                        {
-                            break;
-                        }
-                    }
-                }
+                // Also a draft that was saved before a failure, so that discard_draft can take it away.
+                RegisterWritten(savedEntryId, draftBody);
 
                 return r ?? throw DraftNotAsAsked.OfACreatedDraft(DerivedOperation(kind), error, savedEntryId)
                     ?? BuildDerivedDraftFailure(error, savedEntryId);
@@ -946,30 +932,13 @@ namespace OutlookAI.Core.Services
                         }
                     }
 
-                    string? error = null;
-                    ComDraftUpdateResult? r = s.TryUpdateDraft(
-                        entryId, resolvedStoreId, draftBody, subject?.Trim(), toList, ccList, bccList,
-                        parsedImportance, requestReadReceipt, signatureOverride,
-                        attachmentPaths, removeNames, resume, display, out error);
-
-                    if (ShouldSearchOtherStores(resolvedStoreId, r != null, error))
-                    {
-                        // Only while the draft does not open. update_draft adds files and can put a signature in, and a
-                        // repeat would do that twice. The reading above has found the mailbox already unless no mailbox
-                        // could read the draft.
-                        foreach (ComStoreDetail store in GetStoreDetails(s))
-                        {
-                            r = s.TryUpdateDraft(
-                                entryId, store.StoreId, draftBody, subject?.Trim(), toList, ccList, bccList,
-                                parsedImportance, requestReadReceipt, signatureOverride,
-                                attachmentPaths, removeNames, resume, display, out error);
-                            if (!KeepSearchingStores(r != null, error))
-                            {
-                                break;
-                            }
-                        }
-                    }
-
+                    ComDraftUpdateResult? r = InItsMailbox(
+                        s, resolvedStoreId,
+                        (store, out e) => s.TryUpdateDraft(
+                            entryId, store, draftBody, subject?.Trim(), toList, ccList, bccList,
+                            parsedImportance, requestReadReceipt, signatureOverride,
+                            attachmentPaths, removeNames, resume, display, out e),
+                        out string? error);
                     lastComError = error;
                     return r ?? throw DraftNotAsAsked.OfAnUpdatedDraft(error, entryId)
                         ?? BuildDraftRefusal("update_draft", error, entryId);
@@ -1074,31 +1043,21 @@ namespace OutlookAI.Core.Services
                 return new ComDraftUpdateResume();
             }
 
-            string? error = null;
-            ComDraftInfo? info = session.TryGetMailInfo(entryId, storeId, out error);
-            if (info == null && ShouldSearchOtherStores(storeId, false, error))
-            {
-                foreach (ComStoreDetail store in GetStoreDetails(session))
+            string? foundIn = null;
+            ComDraftInfo? info = InItsMailbox(
+                session, storeId,
+                (store, out e) =>
                 {
-                    info = session.TryGetMailInfo(entryId, store.StoreId, out error);
-                    if (!KeepSearchingStores(info != null, error))
-                    {
-                        if (info != null)
-                        {
-                            storeId = store.StoreId;
-                        }
-
-                        break;
-                    }
-                }
-            }
-
+                    foundIn = store;
+                    return session.TryGetMailInfo(entryId, store, out e);
+                },
+                out _);
             if (info == null)
             {
                 return null;
             }
 
-            storeId ??= info.StoreId;
+            storeId = foundIn ?? info.StoreId;
 
             IReadOnlyList<string> attachmentNames = Array.Empty<string>();
             if (attachmentPaths.Count > 0)
@@ -1194,21 +1153,7 @@ namespace OutlookAI.Core.Services
 
             ComDraftDiscardResult discarded = _gateway.Run(s =>
             {
-                string? error = null;
-                ComDraftDiscardResult? r = s.TryDiscardDraft(entryId, storeId, out error);
-                if (ShouldSearchOtherStores(storeId, r != null, error))
-                {
-                    // Only while the draft does not open. A mailbox that opened it and refused has answered.
-                    foreach (ComStoreDetail store in GetStoreDetails(s))
-                    {
-                        r = s.TryDiscardDraft(entryId, store.StoreId, out error);
-                        if (!KeepSearchingStores(r != null, error))
-                        {
-                            break;
-                        }
-                    }
-                }
-
+                ComDraftDiscardResult? r = InItsMailbox(s, storeId, (store, out e) => s.TryDiscardDraft(entryId, store, out e), out string? error);
                 return r ?? throw BuildDraftRefusal("discard_draft", error, entryId);
             });
 
