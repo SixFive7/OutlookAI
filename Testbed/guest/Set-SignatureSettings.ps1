@@ -65,8 +65,7 @@
     Only step 4. Writes nothing.
 
 .PARAMETER SelfTest
-    Checks the plans, the refusals and the verdict, and the MCP client against a stand-in server. Uses no OutlookAI server
-    and no registry, and writes only the stand-in's script, in the temporary folder.
+    Checks the plans, the refusals and the verdict. Uses no server, no registry and no file.
 
 .PARAMETER Account
     The hub account's address. Without it, the hub that the staged live-test settings name (testHubStoreDisplayName).
@@ -362,80 +361,6 @@ function Invoke-SelfTest {
     $cSet['Values'] = @{ NewSignature = 'Somebody'; ReplySignature = $null }
     Assert-SelfTestEqual 'and NOT-SET where a setting is there after all' 'NOT-SET' (Get-SettingsVerdict $c $cSet).Verdict
     Assert-SelfTestEqual 'no policy at all is NOT-SET' 'NOT-SET' (Get-SettingsVerdict $g @{ Values = @{}; Kinds = @{}; Policy = $null; Own = $null; Signatures = @() }).Verdict
-
-    # The stdio client's pure parts (McpStdioClient.ps1).
-    Assert-SelfTestEqual 'a request carries its id and params' '{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"list_signatures"}}' (ConvertTo-McpMessage -Method 'tools/call' -Params ([ordered]@{ name = 'list_signatures' }) -Id 7)
-    Assert-SelfTestEqual 'a notification carries no id' '{"jsonrpc":"2.0","method":"notifications/initialized"}' (ConvertTo-McpMessage -Method 'notifications/initialized' -Notification)
-    Assert-SelfTestEqual 'the reply to the request is found' 'ok' (Get-McpReplyFor '{"jsonrpc":"2.0","id":7,"result":{"v":"ok"}}' 7).result.v
-    Assert-SelfTestEqual 'another request''s reply is skipped' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","id":8,"result":{}}' 7))
-    Assert-SelfTestEqual 'a notification is skipped' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","method":"notifications/message","params":{}}' 7))
-    Assert-SelfTestEqual 'a line that is not JSON is skipped' $true ($null -eq (Get-McpReplyFor 'info: starting' 7))
-    $answer = Get-McpToolResult ('{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"name\":\"x\"}"}]}}' | ConvertFrom-Json) 'manage_signature'
-    Assert-SelfTestEqual 'a tool''s answer is its text, parsed' 'x' $answer.name
-    $threw = $false; try { [void](Get-McpToolResult ('{"jsonrpc":"2.0","id":3,"result":{"isError":true,"content":[{"type":"text","text":"{\"error\":{\"type\":\"InvalidArgument\"}}"}]}}' | ConvertFrom-Json) 'manage_signature') } catch { $threw = $_.Exception.Message.Contains('manage_signature refused') }
-    Assert-SelfTestEqual 'a tool''s refusal throws, naming the tool' $true $threw
-    $threw = $false; try { [void](Get-McpToolResult ('{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"bad"}}' | ConvertFrom-Json) 'list_signatures') } catch { $threw = $_.Exception.Message.Contains('list_signatures failed') }
-    Assert-SelfTestEqual 'a JSON-RPC error throws' $true $threw
-    Assert-SelfTestEqual 'an error answer to the request is its reply too' '-32601' ([string](Get-McpReplyFor '{"jsonrpc":"2.0","id":3,"error":{"code":-32601}}' 3).error.code)
-    Assert-SelfTestEqual 'a line that carries the id but neither a result nor an error is no reply' $true ($null -eq (Get-McpReplyFor '{"jsonrpc":"2.0","id":7,"method":"sampling/createMessage","params":{}}' 7))
-
-    $slow = '{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"status\":\"still_running\",\"call\":\"5f0c2a9be1d34786a0b1c2d3e4f50617\",\"tool\":\"list_folders\"}"}]}}' | ConvertFrom-Json
-    Assert-SelfTestEqual 'a call that still runs is known by its value' '5f0c2a9be1d34786a0b1c2d3e4f50617' (Get-McpStillRunningCall $slow)
-    Assert-SelfTestEqual 'and a tool''s own answer is not taken for one' $true ($null -eq (Get-McpStillRunningCall ('{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"name\":\"still_running\"}"}]}}' | ConvertFrom-Json)))
-
-    # The client against a stand-in server, for what the checks above cannot show: reading, a silence, the read that a
-    # silence leaves waiting, and the end. The stand-in is a Windows PowerShell that answers each request on a line of its
-    # own, after a notification that carries the request's id in its params, and takes 4 s over one called 'slow'.
-    $standIn = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-mcp-standin-' + [guid]::NewGuid().ToString('N') + '.ps1')
-    $standInText = @'
-$reader = [Console]::In
-[Console]::Error.WriteLine('stand-in: started')
-while ($null -ne ($line = $reader.ReadLine())) {
-    $m = $line | ConvertFrom-Json
-    if (-not ($m.PSObject.Properties.Name -contains 'id')) { continue }
-    if ($m.method -eq 'slow') { Start-Sleep -Seconds 4 }
-    if ($m.method -eq 'tools/call') {
-        $text = '{\"done\":\"' + $m.params.arguments.call + '\"}'
-        if ($m.params.name -ne 'wait_for_result') { $text = '{\"status\":\"still_running\",\"call\":\"5f0c2a9be1d34786a0b1c2d3e4f50617\"}' }
-        [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":' + $m.id + ',"result":{"content":[{"type":"text","text":"' + $text + '"}]}}')
-        [Console]::Out.Flush()
-        continue
-    }
-    [Console]::Out.WriteLine('{"jsonrpc":"2.0","method":"notifications/message","params":{"id":' + $m.id + '}}')
-    [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":' + $m.id + ',"result":{"method":"' + $m.method + '"}}')
-    [Console]::Out.Flush()
-}
-[Console]::Error.WriteLine('stand-in: input closed')
-'@
-    [System.IO.File]::WriteAllText($standIn, $standInText)
-    $standInShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $s = $null
-    $inputBefore = [Console]::InputEncoding
-    try {
-        # The hardest case for the start: on a console set to UTF-8 no byte-order mark may reach the server.
-        [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($true)
-        $s = Start-McpStdioServer -ServerExe $standInShell -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $standIn + '"') -TimeoutSeconds 30
-        Assert-SelfTestEqual 'the client starts a server and initializes it, also from a UTF-8 console: request 1, then the initialized notification' 2 $s.NextId
-        Assert-SelfTestEqual 'a request is answered by its own reply, past a notification that carries its id' 'tools/list' ([string](Invoke-McpRequest -Session $s -Method 'tools/list').result.method)
-        $slowId = Send-McpRequest -Session $s -Method 'slow'
-        Assert-SelfTestEqual 'a request sent now is numbered next, for a reply read later' 3 $slowId
-        Assert-SelfTestEqual 'a reply that has not come within its time is $null with -NullWhenNone' $true ($null -eq (Read-McpReply -Session $s -Id $slowId -TimeoutSeconds 1 -NullWhenNone))
-        Assert-SelfTestEqual 'and the read still waiting is kept for the next call' $true ($null -ne $s.PendingRead)
-        Assert-SelfTestEqual 'which takes it up: the late reply is skipped and the next request''s found' 'ping' ([string](Invoke-McpRequest -Session $s -Method 'ping').result.method)
-        Assert-SelfTestEqual 'and the line a reply came in is kept as the server wrote it' $true ([string]$s.LastReplyLine).Contains('"method":"ping"')
-        Assert-SelfTestEqual 'a tool call that answers still_running is waited for by its value' '5f0c2a9be1d34786a0b1c2d3e4f50617' (Invoke-McpTool -Session $s -Tool 'list_folders').done
-        $threw = ''
-        try { [void](Read-McpReply -Session $s -Id 999 -TimeoutSeconds 1) } catch { $threw = $_.Exception.Message }
-        Assert-SelfTestEqual 'without -NullWhenNone a silence throws, naming the request' $true ($threw.Contains('request 999'))
-        $stderr = Stop-McpStdioServer -Session $s -WaitMilliseconds 15000
-        Assert-SelfTestEqual 'closing its input ends the server, and what it wrote to standard error comes back to the end' 'True|True' ('{0}|{1}' -f $s.Process.HasExited, $stderr.Contains('stand-in: input closed'))
-        $s = $null
-    }
-    finally {
-        if ($null -ne $s) { [void](Stop-McpStdioServer -Session $s -WaitMilliseconds 5000 -KillIfStillRunning) }
-        [Console]::InputEncoding = $inputBefore
-        Remove-Item -LiteralPath $standIn -Force -ErrorAction SilentlyContinue
-    }
 
     return (Complete-SelfTest)
 }

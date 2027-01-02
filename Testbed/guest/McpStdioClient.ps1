@@ -9,8 +9,7 @@
 
 .DESCRIPTION
     JSON-RPC 2.0, one message per line, in UTF-8 without a byte order mark. A reply is matched to its request by id,
-    and every other line is skipped. The self-test of Set-SignatureSettings.ps1 tests these functions, also against a
-    stand-in for the server.
+    and every other line is skipped. Test-GuestScripts.ps1 tests these functions, also against a stand-in for the server.
 
     The server logs to its standard error, which is read in the background from the start: a pipe that nobody reads
     fills up and stops the server in the middle of a reply. A read of the standard output that still waits when a
@@ -18,9 +17,8 @@
     which .NET refuses.
 
     A session is a hashtable: Process; Stdin; Stderr, the read of the standard error; Transcript, a file that gets
-    every line sent (">>> ") and read ("<<< "), or $null; TimeoutSeconds for each reply; NextId; PendingRead, the read
-    that still waits, or $null; and LastReplyLine, the last reply as the server wrote it. A caller may add keys of
-    its own.
+    every line sent (">>> ") and read ("<<< "), or $null; TimeoutSeconds for each reply; NextId; and PendingRead, the
+    read that still waits, or $null. A caller may add keys of its own.
 #>
 
 # The line that a request or a notification is sent as.
@@ -91,7 +89,7 @@ function Start-McpStdioServer {
     $stdin.AutoFlush = $true
     $session = @{
         Process = $process; Stdin = $stdin; Stderr = $process.StandardError.ReadToEndAsync(); Transcript = $Transcript
-        TimeoutSeconds = $TimeoutSeconds; NextId = 1; PendingRead = $null; LastReplyLine = $null
+        TimeoutSeconds = $TimeoutSeconds; NextId = 1; PendingRead = $null
     }
     if ($NoInitialize) { return $session }
     try {
@@ -126,9 +124,9 @@ function Send-McpRequest {
 }
 
 # The reply to request $Id, within the session's time or -TimeoutSeconds. Throws when the server ends or the time is
-# over; with -NullWhenNone it returns $null then. A read that still waits is kept in PendingRead for the next call.
+# over. A read that still waits is kept in PendingRead for the next call.
 function Read-McpReply {
-    param([hashtable] $Session, $Id, [int] $TimeoutSeconds = 0, [switch] $NullWhenNone)
+    param([hashtable] $Session, $Id, [int] $TimeoutSeconds = 0)
     $process = $Session.Process
     $seconds = $Session.TimeoutSeconds
     if ($TimeoutSeconds -gt 0) { $seconds = $TimeoutSeconds }
@@ -147,12 +145,8 @@ function Read-McpReply {
         if ($line.Trim() -eq '') { continue }
         if ($Session.Transcript) { Add-Content -Path $Session.Transcript -Value "<<< $line" }
         $reply = Get-McpReplyFor -Line $line -Id $Id
-        if ($null -ne $reply) {
-            $Session.LastReplyLine = $line
-            return $reply
-        }
+        if ($null -ne $reply) { return $reply }
     }
-    if ($NullWhenNone) { return $null }
     throw $why
 }
 
@@ -191,19 +185,14 @@ function Invoke-McpTool {
     return (Get-McpToolResult -Reply $reply -Tool $Tool)
 }
 
-# A client ends a session by closing the server's input, and the server then exits by itself.
-function Close-McpStdioInput {
-    param([hashtable] $Session)
-    if ($null -ne $Session -and $null -ne $Session.Stdin) { try { $Session.Stdin.Dispose() } catch { } }
-}
-
-# Closes the input and gives the server -WaitMilliseconds to exit. It is not killed, because it owns a COM host that is
-# attached to Outlook; -KillIfStillRunning does kill it after that time. Returns what the server wrote to standard
+# Ends a session as a client does, by closing the server's input, and gives the server -WaitMilliseconds to exit by
+# itself. It is not killed, because it owns a COM host that is attached to Outlook; -KillIfStillRunning does kill it after
+# that time. Returns what the server wrote to standard
 # error, or ''. Once the server has exited it waits up to 5 s for the end of that.
 function Stop-McpStdioServer {
     param([hashtable] $Session, [int] $WaitMilliseconds = 30000, [switch] $KillIfStillRunning)
     if ($null -eq $Session) { return '' }
-    Close-McpStdioInput -Session $Session
+    if ($null -ne $Session.Stdin) { try { $Session.Stdin.Dispose() } catch { } }
     $process = $Session.Process
     if ($null -ne $process -and -not $process.HasExited) {
         if (-not $process.WaitForExit($WaitMilliseconds) -and $KillIfStillRunning) {
