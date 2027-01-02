@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using OutlookAI.Core.IndexSearch;
@@ -22,6 +21,7 @@ internal sealed class TimedIndexClient : IIndexClient
     internal const int WorthNamingMs = 500;
 
     private readonly Lazy<IIndexClient> _inner;
+    private readonly TimeProvider _time;
     private readonly object _sync = new();
     private readonly List<string> _slow = new();
     private int _asked;
@@ -32,8 +32,9 @@ internal sealed class TimedIndexClient : IIndexClient
     {
     }
 
-    internal TimedIndexClient(Func<IIndexClient> inner)
+    internal TimedIndexClient(Func<IIndexClient> inner, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _inner = new Lazy<IIndexClient>(inner, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -41,7 +42,7 @@ internal sealed class TimedIndexClient : IIndexClient
 
     public IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null)
     {
-        Stopwatch took = Stopwatch.StartNew();
+        long began = _time.GetTimestamp();
         string outcome = "failed";
         try
         {
@@ -56,13 +57,14 @@ internal sealed class TimedIndexClient : IIndexClient
         }
         finally
         {
+            long took = (long)_time.GetElapsedTime(began).TotalMilliseconds;
             lock (_sync)
             {
                 _asked++;
-                _totalMs += took.ElapsedMilliseconds;
-                if (took.ElapsedMilliseconds >= WorthNamingMs)
+                _totalMs += took;
+                if (took >= WorthNamingMs)
                 {
-                    _slow.Add($"{took.ElapsedMilliseconds} ms of at most {commandTimeoutSeconds ?? OleDbIndexClient.DefaultCommandTimeoutSeconds} s, "
+                    _slow.Add($"{took} ms of at most {commandTimeoutSeconds ?? OleDbIndexClient.DefaultCommandTimeoutSeconds} s, "
                         + $"{outcome}: {ShapeOf(sql)}");
                 }
             }

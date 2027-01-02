@@ -580,17 +580,24 @@ public sealed class SearchCheckTests
     [Fact]
     public void TheCount_EndsBetweenTwoFolders_WhenItsTimeIsUsedUp()
     {
-        WalkedFolder Top() => new(
-            "top", null, new WalkedFolder("1", null, new WalkedFolder("2", () => Thread.Sleep(20)), new WalkedFolder("3")), new WalkedFolder("4"));
+        ManualTime time = new();
+        WalkedFolder Top(string? slow = null)
+        {
+            Action? Reading(string name) => name == slow ? () => time.Advance(TimeSpan.FromMilliseconds(16)) : null;
+            return new("top", null, new WalkedFolder("1", Reading("1"), new WalkedFolder("2", Reading("2")), new WalkedFolder("3")), new WalkedFolder("4"));
+        }
 
         ComFolderCounts whole = OutlookComSession.CountFrom(Top(), null, true, 100, untilMail: false, timeBudgetMs: 0);
         Assert.Equal((true, false), (whole.AllRead, whole.TimeUsedUp));
         Assert.Equal(new[] { "1", "1/2", "1/3", "4" }, whole.Folders.Select(f => f.Path));
 
-        // The time runs out in the second folder: that one is still counted, and none after it, on either level.
-        ComFolderCounts cut = OutlookComSession.CountFrom(Top(), null, true, 100, untilMail: false, timeBudgetMs: 15);
-        Assert.Equal((false, true), (cut.AllRead, cut.TimeUsedUp));
-        Assert.True(cut.Folders.Count <= 2, string.Join(", ", cut.Folders.Select(f => f.Path)));
+        // The folder in which the time runs out is still counted, and none after it, on either level.
+        foreach ((string slow, string[] counted) in new[] { ("1", new[] { "1" }), ("2", new[] { "1", "1/2" }) })
+        {
+            ComFolderCounts cut = OutlookComSession.CountFrom(Top(slow), null, true, 100, untilMail: false, timeBudgetMs: 15, time: time);
+            Assert.Equal((false, true), (cut.AllRead, cut.TimeUsedUp));
+            Assert.Equal(counted, cut.Folders.Select(f => f.Path));
+        }
 
         ComFolderCounts bounded = OutlookComSession.CountFrom(Top(), "0top", true, 3, untilMail: false, timeBudgetMs: 0);
         Assert.Equal((false, false), (bounded.AllRead, bounded.TimeUsedUp));

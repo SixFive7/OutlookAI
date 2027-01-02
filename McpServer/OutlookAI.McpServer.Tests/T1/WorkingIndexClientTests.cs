@@ -44,19 +44,21 @@ public sealed class WorkingIndexClientTests
     [Fact]
     public void BothWaysShareTheLimitOfTheQuestion()
     {
-        // outlook_health allows 4 s for a question, so the second way gets only what the first one left.
-        Way usual = new(IndexProviderKind.OleDb, fails: int.MaxValue, takesMs: 1_100), spare = new(IndexProviderKind.AdodbCom);
-        WorkingIndexClient client = new(usual, spare);
+        // outlook_health allows 4 s for a question, so the second way gets only what the first one left, in whole seconds.
+        ManualTime time = new();
+        Way usual = new(IndexProviderKind.OleDb, fails: int.MaxValue, whenAsked: () => time.Advance(TimeSpan.FromMilliseconds(1_100)));
+        Way spare = new(IndexProviderKind.AdodbCom);
+        WorkingIndexClient client = new(usual, spare, time);
 
         _ = Assert.Throws<InvalidOperationException>(() => client.ExecuteRows(Sql, 1, 1));
         Assert.Empty(spare.Limits);
 
         Assert.Single(client.ExecuteRows(Sql, 1, 4));
-        Assert.InRange(Assert.Single(spare.Limits)!.Value, 1, 3);
+        Assert.Equal(3, Assert.Single(spare.Limits));
     }
 
-    /// <summary>A way that fails its first questions, after a while.</summary>
-    private sealed class Way(IndexProviderKind provider, int fails = 0, int takesMs = 0) : IIndexClient
+    /// <summary>A way that fails its first questions.</summary>
+    private sealed class Way(IndexProviderKind provider, int fails = 0, Action? whenAsked = null) : IIndexClient
     {
         internal List<int?> Limits { get; } = new();
 
@@ -65,7 +67,7 @@ public sealed class WorkingIndexClientTests
         public IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null)
         {
             Limits.Add(commandTimeoutSeconds);
-            Thread.Sleep(takesMs);
+            whenAsked?.Invoke();
             return Limits.Count <= fails ? throw new InvalidOperationException(provider.ToString()) : IndexRows.One("System.ItemUrl", "mapi16:");
         }
     }

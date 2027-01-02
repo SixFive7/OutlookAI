@@ -337,9 +337,10 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static ComFolderCounts CountFrom(
             object start, string? ownEntryId, bool includeSubfolders, int maxFolders, bool untilMail, int timeBudgetMs,
-            IReadOnlyCollection<string>? syncIssues = null, string? outboxEntryId = null)
+            IReadOnlyCollection<string>? syncIssues = null, string? outboxEntryId = null, TimeProvider? time = null)
         {
-            FolderCounting counting = new FolderCounting(maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>(), outboxEntryId);
+            FolderCounting counting = new FolderCounting(
+                maxFolders, untilMail, timeBudgetMs, syncIssues ?? Array.Empty<string>(), outboxEntryId, time ?? TimeProvider.System);
             FolderWalk walk = new FolderWalk(
                 folder =>
                 {
@@ -371,7 +372,8 @@ namespace OutlookAI.Core.Com
             private readonly int _timeBudgetMs;
             private readonly IReadOnlyCollection<string> _syncIssues;
             private readonly string? _outboxEntryId;
-            private readonly Stopwatch _clock = Stopwatch.StartNew();
+            private readonly TimeProvider _time;
+            private readonly long _began;
             private readonly List<ComFolderCount> _counts = new List<ComFolderCount>();
             private bool _mailFound;
             private bool _timeUsedUp;
@@ -380,8 +382,11 @@ namespace OutlookAI.Core.Com
             /// <summary>How deep the folder of "Sync Issues" stands that the walk is in; null outside of them.</summary>
             private int? _inSyncIssues;
 
-            internal FolderCounting(int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues, string? outboxEntryId)
+            internal FolderCounting(
+                int maxFolders, bool untilMail, int timeBudgetMs, IReadOnlyCollection<string> syncIssues, string? outboxEntryId, TimeProvider time)
             {
+                _time = time;
+                _began = time.GetTimestamp();
                 _outboxEntryId = outboxEntryId;
                 _syncIssues = syncIssues;
                 _maxFolders = maxFolders;
@@ -426,7 +431,7 @@ namespace OutlookAI.Core.Com
 
             private bool Ended()
             {
-                _timeUsedUp |= !_mailFound && SweepBudgetSpent(_timeBudgetMs, _clock.ElapsedMilliseconds);
+                _timeUsedUp |= !_mailFound && SweepBudgetSpent(_timeBudgetMs, (long)_time.GetElapsedTime(_began).TotalMilliseconds);
                 return _mailFound || _timeUsedUp;
             }
 

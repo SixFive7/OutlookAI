@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Data.OleDb;
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -254,6 +253,7 @@ namespace OutlookAI.Core.IndexSearch
     {
         private readonly IIndexClient _usual;
         private readonly IIndexClient _spare;
+        private readonly TimeProvider _time;
         private volatile IIndexClient? _works;
 
         /// <summary>The client over the real index.</summary>
@@ -262,11 +262,12 @@ namespace OutlookAI.Core.IndexSearch
         {
         }
 
-        /// <summary>The same over two others, for tests.</summary>
-        internal WorkingIndexClient(IIndexClient usual, IIndexClient spare)
+        /// <summary>The same over two others, and on a clock of its own, for tests.</summary>
+        internal WorkingIndexClient(IIndexClient usual, IIndexClient spare, TimeProvider? time = null)
         {
             _usual = usual;
             _spare = spare;
+            _time = time ?? TimeProvider.System;
         }
 
         /// <summary>The way that works, or the usual one while nothing was answered yet.</summary>
@@ -290,7 +291,7 @@ namespace OutlookAI.Core.IndexSearch
                 return works.ExecuteRows(sql, maxRows, commandTimeoutSeconds);
             }
 
-            Stopwatch clock = Stopwatch.StartNew();
+            long began = _time.GetTimestamp();
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows;
             try
             {
@@ -300,7 +301,7 @@ namespace OutlookAI.Core.IndexSearch
             }
             catch (Exception ex) when (ex is OleDbException || ex is InvalidOperationException || ex is NotSupportedException)
             {
-                int left = (commandTimeoutSeconds ?? OleDbIndexClient.DefaultCommandTimeoutSeconds) - (int)clock.Elapsed.TotalSeconds;
+                int left = (commandTimeoutSeconds ?? OleDbIndexClient.DefaultCommandTimeoutSeconds) - (int)_time.GetElapsedTime(began).TotalSeconds;
                 if (left < 1 || !TrySpare(sql, maxRows, left, out rows))
                 {
                     throw;
