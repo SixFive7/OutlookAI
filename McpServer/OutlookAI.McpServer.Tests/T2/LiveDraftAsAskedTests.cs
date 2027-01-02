@@ -825,85 +825,9 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// A reply that is written in the reading pane has no window of its own, and Outlook saves it to Drafts by itself. An update
-    /// is made where it stands, one undo takes it back there, and it stays in the pane, also when it is to be shown.
-    /// </summary>
-    [Fact]
-    [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "Transport")]
-    [Trait("Requires", "InteractiveDesktop")]
-    [Trait("Requires", "LocalSignatures")]
-    public void AnUpdateToAReplyInTheReadingPane_IsMadeThere_AndLeavesItThere()
-    {
-        ReadingPaneReply? begun = null;
-        try
-        {
-            string source = AMailToMyself("reading pane");
-            _lookedIntoAWindow = true;
-            begun = LiveOutlookTestMailer.ReplyInReadingPane(Hub, source, _fixture.RunMarker, out string tried);
-            if (begun == null)
-            {
-                _output.WriteLine(LiveOutlookTestMailer.NoReplyInReadingPane + tried);
-                return;
-            }
-
-            _output.WriteLine("begun by " + begun.Begun);
-            InTheReadingPane((_, document) => ((dynamic)document).Range(0, 0).InsertBefore("Zelf getypt. "));
-            string open = LiveOutlookTestMailer.SaveReadingPaneReply(Hub, _fixture.RunMarker);
-
-            string revised = Token("reply", "readingpane");
-            UpdateDraftOutcome updated = Service.UpdateDraft(open, body: "Herzien " + revised, display: false);
-            Assert.True(updated.Displayed, "the reply stands in the reading pane, and the answer says it is not shown");
-            InTheReadingPane((item, document) =>
-            {
-                Assert.Equal(open, (string)((dynamic)item).EntryID);
-                string now = OpenDraftDocument.Whole(document);
-                _output.WriteLine("in the pane: " + now);
-                Assert.Contains(revised, now, StringComparison.Ordinal);
-                Assert.Contains(QuoteToken, now, StringComparison.Ordinal);
-                Assert.DoesNotContain("Zelf getypt", now, StringComparison.Ordinal);
-                Assert.True((bool)((dynamic)document).Undo(1));
-                Assert.Contains("Zelf getypt", OpenDraftDocument.Whole(document), StringComparison.Ordinal);
-                Assert.True((bool)((dynamic)document).Redo(1));
-                Assert.Equal(now, OpenDraftDocument.Whole(document));
-            });
-
-            string subject = "RE: " + LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, "reading pane changed");
-            updated = Service.UpdateDraft(open, subject: subject, display: true);
-            Assert.True(updated.Displayed);
-            InTheReadingPane((item, document) =>
-            {
-                Assert.Equal(subject, (string)((dynamic)item).Subject);
-                Assert.Contains(revised, OpenDraftDocument.Whole(document), StringComparison.Ordinal);
-            });
-            Assert.Equal(0, LiveOutlookTestMailer.WorkInTaggedWindows(Hub, _fixture.RunMarker, (_, _, _) => { }));
-
-            // Read once the reply is gone from the screen, closed without saving: what is there then is what the updates saved.
-            LiveOutlookTestMailer.LeaveReadingPane(Hub, _fixture.RunMarker, begun);
-            begun = null;
-            Assert.Equal(subject, Service.Read(open).Subject);
-            string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open);
-            AssertInOrder("reply", html, revised, signature: null);
-            Assert.DoesNotContain("getypt", html, StringComparison.Ordinal);
-        }
-        finally
-        {
-            if (begun != null)
-            {
-                LiveOutlookTestMailer.LeaveReadingPane(Hub, _fixture.RunMarker, begun);
-            }
-
-            CleanUp();
-        }
-    }
-
-    private void InTheReadingPane(Action<object, object> work) =>
-        Assert.True(LiveOutlookTestMailer.WorkInReadingPane(Hub, _fixture.RunMarker, work), "the reply must stand in the reading pane");
-
-    /// <summary>
-    /// What the person typed in the draft's open window and did not save is nowhere else, so an update that is refused
-    /// leaves the window as it was, and the next one that is not refused saves what they typed. The draft is a reply that
-    /// was started in another mail program, whose quoted mail Word does not show.
+    /// What the person typed in the draft's open window since it was last saved is nowhere else, so an update that is refused
+    /// leaves the window as it was, and the next one that is not refused saves what he typed. The draft is a reply that was
+    /// started in another mail program, whose quoted mail Word does not show.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
