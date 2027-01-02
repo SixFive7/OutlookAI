@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace OutlookAI.Core.Audit
 {
-    /// <summary>One audit line, parsed back out of the grammar <see cref="AuditLog.FormatLine"/> writes.</summary>
+    /// <summary>One audit line, read back from the form <see cref="AuditLog.FormatLine"/> writes.</summary>
     public sealed class AuditLogEntry
     {
         internal AuditLogEntry(DateTime timestampUtc, string operation, IReadOnlyList<KeyValuePair<string, string>> fields)
@@ -35,21 +35,19 @@ namespace OutlookAI.Core.Audit
             WriterLock = writerLock;
         }
 
-        /// <summary>The line's <c>ts</c>, UTC, to the millisecond the writer recorded.</summary>
+        /// <summary>The line's <c>ts</c>, UTC, to the millisecond.</summary>
         public DateTime TimestampUtc { get; }
 
-        /// <summary>The line's <c>op</c> token.</summary>
+        /// <summary>The line's <c>op</c>.</summary>
         public string Operation { get; }
 
         /// <summary>
-        /// The line's fields in line order, values unescaped - the caller's fields only: the integrity
-        /// trailer (<see cref="AuditLog.TrailerKeys"/>) is split off into the properties below. A key
-        /// could in principle appear twice - <see cref="AuditLog.FormatLine"/> does not forbid it,
-        /// though no call site does it - so this stays a list rather than a dictionary.
+        /// The caller's fields, in the order of the line; the trailer (<see cref="AuditLog.TrailerKeys"/>) is in
+        /// the properties below. A list, because <see cref="AuditLog.FormatLine"/> does not forbid a key twice.
         /// </summary>
         public IReadOnlyList<KeyValuePair<string, string>> Fields { get; }
 
-        /// <summary>The writing process (<c>pid</c>), or null on a line written before lines carried a trailer.</summary>
+        /// <summary>The writing process (<c>pid</c>); null on a line without a trailer, which an earlier OutlookAI wrote.</summary>
         public int? Pid { get; }
 
         /// <summary>The writer's run id (<c>run</c>), or null on a line without a trailer.</summary>
@@ -58,26 +56,24 @@ namespace OutlookAI.Core.Audit
         /// <summary>The writer's line number in this file (<c>seq</c>, from 1), or null on a line without a trailer.</summary>
         public long? Seq { get; }
 
-        /// <summary>The line's <c>lock</c> value - null when the writer lock was held normally, or there is no trailer.</summary>
+        /// <summary>The line's <c>lock</c>; null when the writer lock was held normally, or there is no trailer.</summary>
         public string? WriterLock { get; }
 
         /// <summary>
-        /// True when the line carried a checksum and it matched. A line whose checksum does NOT match is
-        /// never returned at all; false here means a line from before checksums, which cannot be verified.
+        /// True when the line has a checksum, which then matched: a line whose checksum does not match is never
+        /// returned. False is a line without a trailer, which cannot be checked.
         /// </summary>
         public bool Checksummed => Run != null;
     }
 
     /// <summary>
-    /// What to select from the log. Matching only: the caller validates the arguments, because
-    /// what counts as a usable EntryID or operation name is a judgement of the tool's, not of the
-    /// file format's.
+    /// What to select from the log. The caller checks the arguments; this only compares.
     /// </summary>
     public sealed class AuditLogFilter
     {
         private readonly IReadOnlyList<string> _operationPatterns;
 
-        /// <summary>A filter; every argument is optional and the ones given are ANDed.</summary>
+        /// <summary>A filter; every argument is optional, and a line has to fit all that are given.</summary>
         /// <param name="afterUtc">Only lines at or after this instant.</param>
         /// <param name="beforeUtc">Only lines strictly before this instant.</param>
         /// <param name="operationPatterns">
@@ -164,12 +160,11 @@ namespace OutlookAI.Core.Audit
     }
 
     /// <summary>
-    /// Where the next older page of a newest-first read begins (Q119): every line that STARTS before
-    /// <see cref="Offset"/> in the file whose identity is <see cref="FileIdentity"/>, where the line that
-    /// starts at <see cref="Offset"/> is the one whose bytes have CRC-32 <see cref="Anchor"/>. A byte
-    /// position, not a timestamp, so lines that share a millisecond are neither skipped nor repeated;
-    /// and checked against the file twice over, so a position into a log that was archived, replaced,
-    /// truncated or edited since is refused instead of read as if nothing had happened.
+    /// Where the next older page of a newest-first read begins: the lines that start before
+    /// <see cref="Offset"/>, in the file with the identity <see cref="FileIdentity"/>. A place in the file and
+    /// not a time, so that lines of the same millisecond are neither left out nor given twice. The file's
+    /// identity and the checksum of the line at the place (<see cref="Anchor"/>) are compared again, so a
+    /// place in a log that was renamed, cut off or edited since is refused.
     /// </summary>
     public sealed class AuditLogPosition
     {
@@ -200,17 +195,17 @@ namespace OutlookAI.Core.Audit
         /// <summary>The position was found where it was left and the read continued from it.</summary>
         Resumed,
 
-        /// <summary>There is no live log any more - it was archived and nothing has been written since.</summary>
+        /// <summary>There is no log: it was renamed and nothing has been written since.</summary>
         FileMissing,
 
-        /// <summary>The live log is another file than the one the position points into: it was archived or replaced.</summary>
+        /// <summary>The log is another file than the one the position points into.</summary>
         FileReplaced,
 
-        /// <summary>The file no longer has the position's line where it was: truncated, edited or rewritten in place.</summary>
+        /// <summary>The position's line is not where it was: the file was cut off or edited.</summary>
         PositionNotFound,
     }
 
-    /// <summary>A run of one writer's lines that are not in the file (Q117): <c>seq</c> numbers it skipped.</summary>
+    /// <summary>Lines of one writer that are not in the file: <c>seq</c> numbers that no line has.</summary>
     public sealed class AuditLogGap
     {
         internal AuditLogGap(int pid, string run, long firstMissing, long lastMissing)
@@ -233,7 +228,7 @@ namespace OutlookAI.Core.Audit
         /// <summary>The last missing <c>seq</c>.</summary>
         public long LastMissing { get; }
 
-        /// <summary>How many lines are missing in this run.</summary>
+        /// <summary>How many lines are missing here.</summary>
         public long Count => LastMissing - FirstMissing + 1;
     }
 
@@ -262,7 +257,7 @@ namespace OutlookAI.Core.Audit
             OperationsSeen = operationsSeen;
         }
 
-        /// <summary>False when there is no log file yet (nothing recorded since it was started or renamed).</summary>
+        /// <summary>False when there is no log file: nothing was recorded yet, or not since it was renamed.</summary>
         public bool FileFound { get; internal set; }
 
         /// <summary>The page: the newest matching entries before the resume position (or of the whole log), newest first.</summary>
@@ -271,7 +266,7 @@ namespace OutlookAI.Core.Audit
         /// <summary>How many entries matched in the whole log as it was read, every page included.</summary>
         public int Matched { get; internal set; }
 
-        /// <summary>Matching entries OLDER than the oldest one on this page - what the next pages hold.</summary>
+        /// <summary>Matching entries older than the oldest one on this page: what the next pages hold.</summary>
         public long OlderMatches { get; internal set; }
 
         /// <summary>Where the next older page starts; null when there is none.</summary>
@@ -280,63 +275,61 @@ namespace OutlookAI.Core.Audit
         /// <summary>Whether a requested resume position could be used.</summary>
         public AuditLogResumeStatus Resume { get; internal set; }
 
-        /// <summary>The log file's identity as read, or null when there is no file or the file system would not say.</summary>
+        /// <summary>The log file's identity; null when there is no file or the file system does not say.</summary>
         public string? FileIdentity { get; internal set; }
 
         /// <summary>Complete lines read, malformed ones included.</summary>
         public long LinesScanned { get; internal set; }
 
         /// <summary>
-        /// Complete lines that are not lines the writer wrote - they do not parse, or their checksum does
-        /// not match - and were therefore not returned. Includes <see cref="ChecksumFailures"/>.
+        /// Complete lines that were not returned because they cannot be read or their checksum does not match.
+        /// Includes <see cref="ChecksumFailures"/>.
         /// </summary>
         public long MalformedLines { get; internal set; }
 
         /// <summary>
-        /// Lines in the writer's format whose <c>crc</c> does not match their bytes: cut short and glued
-        /// to a later line, overwritten, or edited. Counted in <see cref="MalformedLines"/> too.
+        /// Lines in the writer's form whose <c>crc</c> does not match their bytes: cut short, overwritten or
+        /// edited. Counted in <see cref="MalformedLines"/> too.
         /// </summary>
         public long ChecksumFailures { get; internal set; }
 
         /// <summary>Lines whose checksum was verified.</summary>
         public long VerifiedLines { get; internal set; }
 
-        /// <summary>Well-formed lines from before lines carried a trailer: read, but they cannot be verified.</summary>
+        /// <summary>Lines without a trailer, which an earlier OutlookAI wrote: read, but they cannot be checked.</summary>
         public long UnverifiedLines { get; internal set; }
 
-        /// <summary>Verified lines written without the writer lock (<c>lock</c> timeout, unavailable or disabled).</summary>
+        /// <summary>Verified lines written without the writer lock.</summary>
         public long LinesWithoutWriterLock { get; internal set; }
 
-        /// <summary>Verified lines whose writer inherited the lock from a writer that died holding it.</summary>
+        /// <summary>Verified lines whose writer took the lock over from a writer that died holding it.</summary>
         public long LinesAfterAbandonedLock { get; internal set; }
 
         /// <summary>Distinct writers (pid and run) among the verified lines.</summary>
         public int Writers { get; internal set; }
 
         /// <summary>
-        /// Lines missing from the file by the writers' own count: every <c>seq</c> number below a writer's
-        /// highest that no verified line carries. Each writer numbers its lines in a file from 1.
+        /// Lines missing from the file by the writers' own count: every <c>seq</c> below a writer's highest that
+        /// no verified line has.
         /// </summary>
         public long MissingLines { get; internal set; }
 
         /// <summary>The missing runs, ordered by writer then seq - at most <see cref="AuditLogReader.GapsCap"/>.</summary>
         public IReadOnlyList<AuditLogGap> Gaps { get; internal set; } = Array.Empty<AuditLogGap>();
 
-        /// <summary>Verified lines whose writer and seq another verified line already had: a line copied or replayed.</summary>
+        /// <summary>Verified lines whose writer and seq another verified line already had: a line that was copied.</summary>
         public long DuplicateLines { get; internal set; }
 
         /// <summary>
-        /// True when the file ended without a line terminator: a line still being written when the
-        /// read began, or one a crash cut off. It is not parsed and not counted in
-        /// <see cref="LinesScanned"/>.
+        /// True when the file does not end with a line feed: a line was being written as the read began, or a
+        /// crash cut it off. It is not read and not counted in <see cref="LinesScanned"/>.
         /// </summary>
         public bool IncompleteLastLine { get; internal set; }
 
         /// <summary>
-        /// The distinct operation names of every parsed line, filter or not, sorted - at most
-        /// <see cref="AuditLogReader.OperationsSeenCap"/>. Read off the data rather than kept as a
-        /// list of what the server writes, so a reply to a filter that matched nothing can say
-        /// what the log does hold without a second copy of the operation names to drift.
+        /// The different operation names of every line that could be read, fitting the filter or not, sorted; at
+        /// most <see cref="AuditLogReader.OperationsSeenCap"/>. So an answer to a filter that matched nothing can
+        /// say what the log does hold.
         /// </summary>
         public IReadOnlyList<string> OperationsSeen { get; internal set; } = Array.Empty<string>();
 
@@ -347,47 +340,36 @@ namespace OutlookAI.Core.Audit
     }
 
     /// <summary>
-    /// Reads the audit log back (Q93): the parser for the line grammar <see cref="AuditLog.FormatLine"/>
-    /// writes, and a scan that never gets in the way of the writers.
+    /// Reads the audit log back without getting in the way of its writers.
     /// <para>
-    /// <b>Sharing.</b> The file is opened <c>FileShare.ReadWrite | FileShare.Delete</c>, read-only.
-    /// The product's appends open it for writing with read and write sharing, which this reader's
-    /// handle allows, and this reader asks for no access an appender's share mode excludes - so a
-    /// read never blocks an append, which matters because a draft or send whose audit line cannot
-    /// be written is reported as a failure. <c>FileShare.Delete</c> is there so a read in progress
-    /// cannot stop the maintainer renaming the log either.
+    /// <b>Sharing.</b> The file is opened for reading only, and shared for reading, writing and deleting. So
+    /// a read never blocks an append, which would make a draft or a send fail, and never stops the user from
+    /// renaming the log.
     /// </para>
     /// <para>
-    /// <b>A file that grows while it is read.</b> The length is taken once, when the file is
-    /// opened, and nothing past it is read: lines appended later are for the next call, and the
-    /// answer is a consistent prefix of the log. A last line without its terminator - an append
-    /// in flight at that instant, or one a crash cut short - is reported, not parsed.
+    /// <b>A file that grows.</b> The length is taken once, when the file is opened, and nothing behind it is
+    /// read.
     /// </para>
     /// <para>
-    /// <b>Strict.</b> <see cref="ParseLine"/> accepts exactly what <see cref="AuditLog.FormatLine"/>
-    /// and the writer's trailer can produce and nothing else: an unknown escape, a raw tab or
-    /// carriage return, a missing quote, a blank line, invalid UTF-8, a trailer out of order or a
-    /// checksum that does not match is malformed, counted and skipped, never guessed at. That
-    /// includes the unstructured lines OutlookAI wrote before 2026-07-23.
+    /// <b>Strict.</b> Only a line that the writer can have written is read: <see cref="AuditLog.FormatLine"/>'s
+    /// form, with the trailer or, from an earlier OutlookAI, without it. Every other line is counted and
+    /// left out.
     /// </para>
     /// <para>
-    /// <b>Verified (Q117).</b> Every line written since Q117 carries <c>pid</c>, <c>run</c>,
-    /// <c>seq</c> and a <c>crc</c> of its own bytes. A line whose checksum fails is counted, never
-    /// returned; the writers' <c>seq</c> numbers are checked for gaps per writer, so a line that
-    /// never reached the file is reported as missing rather than simply absent.
+    /// <b>Checked.</b> A line whose checksum does not match is counted and not returned, and a gap in the
+    /// <c>seq</c> numbers of a writer is reported as missing lines.
     /// </para>
     /// <para>
-    /// <b>Paged by position (Q119).</b> A read returns the newest matching lines that START before a
-    /// position - the end of the file, or the <see cref="AuditLogPosition"/> the previous page handed
-    /// out - and the position of the next page. Byte offsets do not tie the way timestamps do.
+    /// <b>Pages.</b> A read gives the newest matching lines before a place in the file, and the place where
+    /// the next page begins (<see cref="AuditLogPosition"/>).
     /// </para>
     /// </summary>
     public static class AuditLogReader
     {
-        /// <summary>A line longer than this is malformed by definition; the longest real line is a few hundred bytes.</summary>
+        /// <summary>A longer line is taken as malformed; a real one is a few hundred bytes.</summary>
         public const int MaxLineBytes = 256 * 1024;
 
-        /// <summary>How many distinct operation names a scan collects for <see cref="AuditLogScan.OperationsSeen"/>.</summary>
+        /// <summary>How many different operation names a scan collects for <see cref="AuditLogScan.OperationsSeen"/>.</summary>
         public const int OperationsSeenCap = 40;
 
         /// <summary>How many missing runs a scan lists in <see cref="AuditLogScan.Gaps"/>; <see cref="AuditLogScan.MissingLines"/> counts them all.</summary>
@@ -408,8 +390,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Parses one line (without its terminator), or returns null when it is not exactly a line
-        /// the writer could have written - a sealed line whose checksum does not match included.
+        /// Reads one line, without its line end; null when the writer cannot have written it, which includes a
+        /// line whose checksum does not match.
         /// </summary>
         public static AuditLogEntry? ParseLine(string line)
         {
@@ -418,12 +400,11 @@ namespace OutlookAI.Core.Audit
 
         /// <summary>
         /// Reads the log at <paramref name="path"/>: the <paramref name="top"/> newest entries
-        /// <paramref name="filter"/> selects, newest first, plus what the read could not use. A
-        /// missing file (or directory) is an empty log, not an error.
+        /// <paramref name="filter"/> selects, newest first. Without a file it is an empty log.
         /// </summary>
         /// <exception cref="InvalidOperationException">
-        /// The file exists but could not be read - or this is a test process and the file is outside
-        /// the temp directory, which it may not read (see <see cref="AuditLog.DescribeRefusalWhileRedirected"/>).
+        /// The file is there and could not be read, or this is a test process and the file is outside the temp
+        /// directory (<see cref="AuditLog.DescribeRefusalWhileRedirected"/>).
         /// </exception>
         public static AuditLogScan Read(string path, AuditLogFilter filter, int top)
         {
@@ -431,16 +412,14 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// <see cref="Read(string, AuditLogFilter, int)"/>, continuing from <paramref name="before"/>
-        /// when it is given: only lines that start before it are paged, and when the position no
-        /// longer fits the file the scan comes back with <see cref="AuditLogScan.Resume"/> saying why
-        /// and no entries.
+        /// <see cref="Read(string, AuditLogFilter, int)"/>, going on from <paramref name="before"/> when it is
+        /// given: only lines that start before it. When the position does not fit the file,
+        /// <see cref="AuditLogScan.Resume"/> says why and there are no entries.
         /// </summary>
         public static AuditLogScan Read(string path, AuditLogFilter filter, int top, AuditLogPosition? before)
         {
-            // The read half of the Q86 tripwire: a redirected process - only ever a test - may no
-            // more READ the real log than write it. Checked before anything is opened, so code that
-            // forgot the redirect fails here instead of scanning the maintainer's own log.
+            // A test process may read the real log as little as it may write it. Checked before anything is
+            // opened.
             string? refusal = AuditLog.DescribeRefusalWhileRedirected(Path.GetDirectoryName(Path.GetFullPath(path)) ?? path);
             if (refusal != null)
             {
@@ -476,8 +455,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Opens the log for reading with the sharing every writer allows (see the class remarks),
-        /// retrying a sharing violation the way the writer does; null when there is no file.
+        /// Opens the log for reading with the sharing every writer allows, and tries again when another handle
+        /// is in the way; null when there is no file.
         /// </summary>
         internal static FileStream? OpenShared(string path)
         {
@@ -519,9 +498,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// The scan itself, over the first <paramref name="length"/> bytes of
-        /// <paramref name="stream"/> - the snapshot. Internal so T1 can grow a file between taking
-        /// the snapshot and reading it.
+        /// The scan of the first <paramref name="length"/> bytes of <paramref name="stream"/>. Internal so that a
+        /// test can let a file grow between the two.
         /// </summary>
         internal static AuditLogScan Scan(Stream stream, long length, AuditLogFilter filter, int top)
         {
@@ -529,9 +507,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// The scan, paging from <paramref name="before"/> when it is given. Every line of the snapshot
-        /// is read whatever the page - the counts, the checksums and the gap check cover the whole log -
-        /// but only lines that start before the position can be on the page.
+        /// The scan, paging from <paramref name="before"/> when it is given. Every line is read whatever the
+        /// page, because the counts, the checksums and the missing lines are those of the whole log.
         /// </summary>
         internal static AuditLogScan Scan(
             Stream stream, long length, AuditLogFilter filter, int top, AuditLogPosition? before, string? fileIdentity)
@@ -547,7 +524,7 @@ namespace OutlookAI.Core.Audit
             {
                 if (before.Offset < 0 || before.Offset >= length)
                 {
-                    // The file is shorter than the position: it was truncated or replaced since.
+                    // The file is shorter than the position.
                     return AuditLogScan.Refused(AuditLogResumeStatus.PositionNotFound, fileFound: true, fileIdentity: fileIdentity);
                 }
 
@@ -574,7 +551,7 @@ namespace OutlookAI.Core.Audit
                 int read = stream.Read(chunk, 0, (int)Math.Min(chunk.Length, remaining));
                 if (read <= 0)
                 {
-                    // Shorter than it was a moment ago - truncated under us. What was read stands.
+                    // The file was cut off while it was read. What was read stands.
                     break;
                 }
 
@@ -661,8 +638,7 @@ namespace OutlookAI.Core.Audit
             writers.Summarize(scan);
             if (!anchorFound)
             {
-                // No line starts at the position any more, or a different one does: the file was
-                // rewritten under the position. Nothing is paged from a position that cannot be trusted.
+                // Another line starts at the position, or none does. What is older cannot be told from there.
                 AuditLogScan refused = AuditLogScan.Refused(AuditLogResumeStatus.PositionNotFound, fileFound: true, fileIdentity: fileIdentity);
                 return refused;
             }
@@ -718,8 +694,7 @@ namespace OutlookAI.Core.Audit
 
             if (pending.Length + count > MaxLineBytes + 1)
             {
-                // Stop buffering a line that is already too long to be real; it is counted as
-                // malformed when its terminator arrives, without holding it in memory.
+                // Too long to be a real line: it is counted when its end comes, without keeping it in memory.
                 tooLong = true;
                 pending.SetLength(0);
                 return;
@@ -736,7 +711,7 @@ namespace OutlookAI.Core.Audit
                 count--;
             }
 
-            // The writer never emits a byte order mark; a file saved by an editor may start with one.
+            // The writer puts no byte order mark there; an editor that saved the file may have.
             if (firstLine && count >= 3 && bytes[offset] == 0xEF && bytes[offset + 1] == 0xBB && bytes[offset + 2] == 0xBF)
             {
                 offset += 3;
@@ -755,7 +730,7 @@ namespace OutlookAI.Core.Audit
             }
             catch (ArgumentException)
             {
-                // DecoderFallbackException: not valid UTF-8, so not something the writer wrote.
+                // Not valid UTF-8, so not something the writer wrote.
                 return null;
             }
 
@@ -763,15 +738,15 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// The grammar, then the trailer. <paramref name="raw"/> is the line's own bytes when the caller
-        /// has them, so the checksum is taken over exactly what is in the file; without them the line is
-        /// re-encoded, which gives the same bytes for anything strict UTF-8 decoding accepted.
+        /// Reads the fields, then the trailer. <paramref name="raw"/> is the line's own bytes when the caller has
+        /// them, so that the checksum is taken of what is in the file; else the line is encoded again, which
+        /// gives the same bytes.
         /// </summary>
         private static AuditLogEntry? Parse(string line, byte[]? raw, int rawOffset, int rawCount, out LineFault fault)
         {
             fault = LineFault.Malformed;
 
-            // "ts=" + 24-character timestamp + " op=" + at least one token character.
+            // "ts=", the 24 characters of a timestamp, " op=" and at least one character.
             if (line == null || line.Length < 3 + TimestampLength + 4 + 1
                 || string.CompareOrdinal(line, 0, "ts=", 0, 3) != 0
                 || string.CompareOrdinal(line, 3 + TimestampLength, " op=", 0, 4) != 0)
@@ -870,7 +845,7 @@ namespace OutlookAI.Core.Audit
                         continue;
                     }
 
-                    // The writer escapes these three, so a raw one is not something it wrote.
+                    // The writer escapes these three, so it did not write a bare one.
                     if (c == '\r' || c == '\n' || c == '\t')
                     {
                         return null;
@@ -892,10 +867,9 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Splits the integrity trailer off a parsed line and checks it: none of its keys at all is a
-        /// line from before Q117; otherwise the caller's fields must be followed by exactly
-        /// <c>pid</c>, <c>run</c>, <c>seq</c>, an optional <c>lock</c> and <c>crc</c>, each in the
-        /// one form the writer produces, and the checksum must match.
+        /// Takes the trailer off a line and checks it. A line with none of its keys has no trailer; any other
+        /// must end with exactly <c>pid</c>, <c>run</c>, <c>seq</c>, perhaps <c>lock</c>, and <c>crc</c>, each in
+        /// the form the writer gives it, and the checksum must match.
         /// </summary>
         private static AuditLogEntry? ParseTrailer(
             string line,
@@ -960,7 +934,7 @@ namespace OutlookAI.Core.Audit
                 return null;
             }
 
-            // The checksum covers every byte before " crc=": a fixed fifteen ASCII bytes at the end.
+            // The checksum is of every byte before " crc=", which is fifteen ASCII bytes at the end.
             uint actual;
             if (raw != null)
             {
@@ -989,7 +963,7 @@ namespace OutlookAI.Core.Audit
             return Array.IndexOf(AuditLog.TrailerKeys, key) >= 0;
         }
 
-        /// <summary>Digits only, no leading zero, at most <paramref name="maxDigits"/> - the one way the writer prints a positive number.</summary>
+        /// <summary>Digits only, no leading zero, at most <paramref name="maxDigits"/>: the one way the writer prints a positive number.</summary>
         private static bool TryParseCanonicalPositive(string text, int maxDigits, out long value)
         {
             value = 0;
@@ -1011,7 +985,7 @@ namespace OutlookAI.Core.Audit
 
         private static bool IsTokenChar(char c)
         {
-            // The writer's own rule for operation names and field keys (AuditLog.FormatLine).
+            // The same as in AuditLog.FormatBody.
             return char.IsLetterOrDigit(c) || c == '_' || c == '-';
         }
 
@@ -1031,7 +1005,7 @@ namespace OutlookAI.Core.Audit
             internal uint Anchor { get; }
         }
 
-        /// <summary>Every verified line's seq, per writer, and what is missing between them.</summary>
+        /// <summary>The seq of every verified line, per writer, and what is missing between them.</summary>
         private sealed class WriterSequences
         {
             private readonly Dictionary<string, Track> _tracks = new Dictionary<string, Track>(StringComparer.Ordinal);

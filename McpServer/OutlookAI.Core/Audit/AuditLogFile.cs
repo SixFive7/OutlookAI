@@ -13,30 +13,21 @@ using OutlookAI.Core.Interop;
 namespace OutlookAI.Core.Audit
 {
     /// <summary>
-    /// The audit log's file handle, opened through Windows directly (Q117) - because what makes an
-    /// append safe is an access right .NET's <c>FileStream</c> never asks for.
+    /// The audit log's file handle, opened through Windows itself, because what makes an append safe is an
+    /// access right that .NET's <c>FileStream</c> does not ask for.
     /// <para>
-    /// <b>Why not <c>FileMode.Append</c>.</b> .NET opens an "append" stream with full write access
-    /// and EMULATES append: it notes the end-of-file when the file is opened and writes there
-    /// (<c>SafeFileHandle.Windows.cs</c> / <c>OSFileStreamStrategy.cs</c>; dotnet/runtime PR #55465,
-    /// which would have changed it, was never merged). Two writers whose opens overlap therefore
-    /// write to the same offset and one line silently overwrites the other - 5,883 of 6,000 lines
-    /// survived a two-process test without a lock (2026-10-03).
+    /// .NET opens a <c>FileMode.Append</c> stream with full write access, notes the end of the file as it
+    /// opens it and writes there. Two writers whose opens overlap then write at the same place, and one
+    /// line overwrites the other: without a lock, 5,883 of 6,000 lines survived a test with two processes.
     /// </para>
     /// <para>
-    /// <b>What this asks for instead.</b> <c>FILE_APPEND_DATA</c> WITHOUT <c>FILE_WRITE_DATA</c>:
-    /// Windows then ignores the offset of every write on the handle and puts it at the end of the
-    /// file as that write runs ("If only the FILE_APPEND_DATA and SYNCHRONIZE flags are set, the caller
-    /// can write only to the end of file, and any offset information about writes to the file is
-    /// ignored", CreateFileW). It is the absence of <c>FILE_WRITE_DATA</c> that decides it, so the
-    /// handle also carries <c>FILE_READ_DATA</c> - for the one-byte look at the tail that tells a
-    /// writer a crash left a line unfinished - and <c>FILE_READ_ATTRIBUTES</c>, for the file's
-    /// identity. Sharing is read and write, never delete: a rename cannot land in the middle of an
-    /// append (the procedure for archiving the log rests on that - see <c>AuditLogReaderTests</c>).
-    /// </para>
-    /// <para>
-    /// Plain <c>DllImport</c> over <c>byte[]</c> and <see cref="SafeFileHandle"/>, nothing newer:
-    /// the .NET Framework 4.8 add-in is going to write this same log through this same code.
+    /// This asks for <c>FILE_APPEND_DATA</c> without <c>FILE_WRITE_DATA</c>. Windows then ignores the offset
+    /// of every write on the handle and puts it at the end of the file as the write runs ("If only the
+    /// FILE_APPEND_DATA and SYNCHRONIZE flags are set, the caller can write only to the end of file",
+    /// CreateFileW). Adding <c>FILE_WRITE_DATA</c> would undo that; <c>FILE_READ_DATA</c> does not, and is
+    /// there to see whether the last line was finished, and <c>FILE_READ_ATTRIBUTES</c> for the file's
+    /// identity. The handle shares reading and writing but not deleting, so the file cannot be renamed in
+    /// the middle of an append.
     /// </para>
     /// </summary>
     internal static class AuditLogFile
@@ -64,7 +55,7 @@ namespace OutlookAI.Core.Audit
         /// </summary>
         /// <param name="path">The log file.</param>
         /// <param name="writeThrough">
-        /// <c>FILE_FLAG_WRITE_THROUGH</c>: a write returns once it is on the disk rather than in the cache.
+        /// <c>FILE_FLAG_WRITE_THROUGH</c>: a write returns once it is on the disk, not in the cache.
         /// </param>
         /// <param name="handle">The open handle, or null.</param>
         /// <param name="win32Error">0, or why the open failed.</param>
@@ -91,15 +82,15 @@ namespace OutlookAI.Core.Audit
             return true;
         }
 
-        /// <summary>Whether an open failed only because another handle is in the way - worth a retry.</summary>
+        /// <summary>Whether an open failed only because another handle is in the way, so that it can be tried again.</summary>
         internal static bool IsSharingViolation(int win32Error)
         {
             return win32Error == ErrorSharingViolation || win32Error == ErrorLockViolation;
         }
 
         /// <summary>
-        /// The exception a <c>FileStream</c> would have thrown for <paramref name="win32Error"/>, so the
-        /// callers' existing handling - and the type name the health probe reports - stay what they were.
+        /// The exception a <c>FileStream</c> throws for <paramref name="win32Error"/>: the callers catch those
+        /// types, and <c>outlook_health</c> reports the name.
         /// </summary>
         internal static Exception ErrorFor(int win32Error, string path)
         {
@@ -119,10 +110,9 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// True when the file is not empty and its last byte is not a line feed: a line was left
-        /// unfinished - by a crash, a power cut, or a writer from before this one that wrote a long line
-        /// in pieces. The next line must then start with a line feed of its own, or it would be glued
-        /// to the fragment and lost with it.
+        /// True when the file is not empty and does not end with a line feed: a crash or a power cut left the
+        /// last line unfinished. The next line then has to begin with a line feed of its own, or it would be
+        /// one line with the fragment and be lost with it.
         /// </summary>
         internal static bool EndsMidLine(SafeFileHandle handle)
         {
@@ -152,10 +142,9 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Writes <paramref name="count"/> bytes in ONE <c>WriteFile</c> call - one call per line, so a
-        /// line is never split across writes another writer's line could land between. Throws when the
-        /// write fails or is short; it is never retried, because a retry after a partial write would
-        /// write part of the line twice.
+        /// Writes <paramref name="count"/> bytes in one <c>WriteFile</c> call, so that no other writer's line
+        /// can land inside this one. Throws when the write fails or is short. It is not tried again, because
+        /// that would write a part of the line twice.
         /// </summary>
         internal static void Append(SafeFileHandle handle, byte[] bytes, int count)
         {
@@ -173,10 +162,9 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// The file's identity - its volume and its file id, which a rename keeps and a new file under
-        /// the old name does not - or null when the file system will not say. Creation time is no
-        /// substitute: NTFS "tunnelling" gives a file created under a just-renamed name the old
-        /// file's creation time for fifteen seconds, which is exactly what archiving the log does.
+        /// The file's identity: its volume and its file id, which a rename keeps and a new file of the same
+        /// name does not have; null when the file system does not say. The time of creation cannot be used:
+        /// NTFS gives a file made within fifteen seconds under the name of a renamed one the old file's time.
         /// </summary>
         internal static string? TryGetIdentity(SafeFileHandle handle)
         {
@@ -193,18 +181,16 @@ namespace OutlookAI.Core.Audit
             return null;
         }
 
-        /// <summary>This process's id, without <c>Environment.ProcessId</c> (which .NET Framework does not have).</summary>
+        /// <summary>This process's id; .NET Framework has no <c>Environment.ProcessId</c>.</summary>
         internal static int CurrentProcessId()
         {
             return unchecked((int)NativeWindows.GetCurrentProcessId());
         }
 
         /// <summary>
-        /// The current UTC time from <c>GetSystemTimePreciseAsFileTime</c>. <c>DateTime.UtcNow</c> is
-        /// that on .NET 11 but the coarse clock on .NET Framework, which lags by up to a timer tick
-        /// (15.6 ms by default) - so a Framework writer taking its turn after a .NET 11 writer could
-        /// stamp an EARLIER time on the later line, and the file would stop being in time order. One
-        /// clock for both runtimes keeps the lock's promise across them.
+        /// The UTC time from <c>GetSystemTimePreciseAsFileTime</c>. <c>DateTime.UtcNow</c> is that on .NET 11,
+        /// but on .NET Framework it lags by up to 15.6 ms, so a line from the one could get an earlier time than
+        /// the line from the other before it.
         /// </summary>
         internal static DateTime PreciseUtcNow()
         {
@@ -214,7 +200,7 @@ namespace OutlookAI.Core.Audit
 
         private static string Win32Path(string path)
         {
-            // CreateFileW, unlike FileStream, does not add the long-path prefix itself.
+            // CreateFileW, unlike FileStream, does not add the prefix for long paths itself.
             string full = Path.GetFullPath(path);
             if (full.Length < 260 || full.StartsWith(@"\\?\", StringComparison.Ordinal))
             {

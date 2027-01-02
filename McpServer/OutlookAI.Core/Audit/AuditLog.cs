@@ -13,56 +13,39 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Audit
 {
     /// <summary>
-    /// Structured write-op audit log, LIVE and load-bearing: every write
-    /// operation of the product appends one structured line
-    /// under the shared %LOCALAPPDATA%\OutlookAI state root, on
-    /// this PC and outside every repository. Host-neutral: no MCP types, no console
-    /// assumptions, so the add-in can share the same file.
+    /// The audit log: every write operation of the mail server appends one line to one file in the
+    /// user's OutlookAI folder (<see cref="DefaultLogPath"/>). <see cref="Append"/> throws when the line
+    /// cannot be written, because a change of mail without its audit line has to be reported.
     ///
-    /// Line grammar (one line per operation, parse-friendly):
+    /// <para>
+    /// The form of a line:
     ///   ts=2026-07-23T10:11:12.345Z op=new_draft key="value" key2="value2" pid="4242" run="0a1b2c3d" seq="17" crc="89abcdef"
-    /// Values are quoted with backslash escapes for '\', '"', CR, LF and TAB; fields
-    /// with null values are omitted. <see cref="Append"/> THROWS when the line cannot
-    /// be written - a write operation without its audit line must be surfaced, never
-    /// silently swallowed (D4 discipline).
-    ///
-    /// <para>
-    /// THE INTEGRITY TRAILER (Q117, 2026-10-03). The writer ends every line with fields no caller
-    /// may use (<see cref="TrailerKeys"/>): <c>pid</c>, the writing process; <c>run</c>, eight hex
-    /// digits drawn once per process, because Windows recycles process ids and one Outlook process
-    /// can host the writer twice (one copy per add-in AppDomain), so a pid alone names no writer;
-    /// <c>seq</c>, that writer's line number IN THIS FILE, from 1 - a new file under the same name
-    /// starts it again, so a writer's lines in one file are exactly 1..n and any number missing is
-    /// a line lost; <c>lock</c>, only when the writer lock was NOT held normally (see
-    /// <see cref="LockTimeout"/> and its siblings); and <c>crc</c>, last, the CRC-32 of every byte of
-    /// the line before it, so a line cut short, overwritten or spliced is detected rather than
-    /// believed. <see cref="AuditLogReader"/> checks all of it.
+    /// Values are quoted, with backslash escapes for '\', '"', CR, LF and TAB; a field whose value is null
+    /// is left out.
     /// </para>
     ///
     /// <para>
-    /// HOW THE FILE IS OPENED, because a maintainer renaming the log has to know (Q86): every
-    /// append opens the file, writes one line and closes it again - no handle is ever held
-    /// between two lines. Since Q117 the open is <c>CreateFileW</c> with <c>FILE_APPEND_DATA</c> and
-    /// no <c>FILE_WRITE_DATA</c>, so Windows itself puts every write at the end of the file as it
-    /// runs and no writer can overwrite another's line, lock or no lock (see <see cref="AuditLogFile"/>
-    /// for why <c>FileMode.Append</c> could). Sharing is read and write and deliberately NOT delete,
-    /// so the file cannot be renamed or deleted under an append in progress; an open that meets a
-    /// sharing violation is retried <see cref="WriteRetries"/> times, 15 ms apart, before the
-    /// operation reports it. Each line, terminator included, goes out in ONE write. A named mutex
-    /// still serializes the appends to one log across processes - now for ORDER only: the line's
-    /// timestamp is taken while it is held, so the lines written under it are in time order, and a
-    /// writer that runs out the wait appends anyway and says so on its line. The mutex holds no file
-    /// handle, so it changes nothing about renaming the file.
+    /// <b>The trailer.</b> The writer ends every line with fields no caller may use
+    /// (<see cref="TrailerKeys"/>), which <see cref="AuditLogReader"/> checks:
+    /// <c>pid</c>, the writing process; <c>run</c>, eight hex digits drawn once per process, because
+    /// Windows uses process ids again; <c>seq</c>, that writer's line number in this file, from 1, so a
+    /// number that is missing is a line that was lost; <c>lock</c>, only when the writer lock was not held
+    /// normally (<see cref="LockStates"/>); and <c>crc</c>, the CRC-32 of every byte of the line before it.
     /// </para>
     ///
     /// <para>
-    /// A PROCESS CAN BE REDIRECTED, and only a test process ever is (Q86). The non-live suite
-    /// drives the real write paths through fakes, and they all end in <see cref="Append"/>; until
-    /// this existed every such line landed in the maintainer's real log, which measured 64%
-    /// test noise on 2026-09-28. The test assembly's module initializer now calls
-    /// <see cref="RedirectThisProcess"/> once, through <c>InternalsVisibleTo</c>, before any test
-    /// runs. It is not a setting: nothing a user or an installed process can reach changes it,
-    /// <see cref="DefaultDirectory"/> is untouched, and a shipped process never calls it.
+    /// <b>The file can be renamed at any time.</b> Each append opens the file, writes one line in one
+    /// write and closes it again, so no handle is held between two lines, and the next append starts a
+    /// new file. During an append the file cannot be renamed or deleted. Windows itself puts every write
+    /// at the end of the file (<see cref="AuditLogFile"/>), so no writer can overwrite another's line. The
+    /// named mutex around an append only keeps the lines in the order of their time: the timestamp is
+    /// taken while it is held.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>A test process writes elsewhere.</b> The tests run the real write paths, which all end in
+    /// <see cref="Append"/>, so the test assembly calls <see cref="RedirectThisProcess"/> before any test
+    /// runs. It is internal and no setting: nothing a user or an installed process can reach changes it.
     /// </para>
     /// </summary>
     public static class AuditLog
@@ -76,28 +59,24 @@ namespace OutlookAI.Core.Audit
         private const int WriteRetries = 3;
 
         /// <summary>
-        /// How long an append waits for another writer of the same log before appending anyway. An
-        /// append holds the lock for one open-write-close - about a millisecond - so two seconds is
-        /// only ever reached by a writer that is stuck, and a stuck writer must not stall every
-        /// other session's drafts and sends behind it. Appending without the lock costs ORDER only,
-        /// never a line (see <see cref="AuditLogFile"/>), and the line says so: <see cref="LockTimeout"/>.
+        /// How long an append waits for another writer of the same log before it appends anyway. An append
+        /// holds the lock for about a millisecond, so only a writer that is stuck makes another wait this
+        /// long, and it must not hold up every other session's drafts and sends. Without the lock only the
+        /// order of the lines is not certain, and the line says so: <see cref="LockTimeout"/>.
         /// </summary>
         internal const int WriterLockWaitMilliseconds = 2000;
 
         /// <summary>
-        /// <c>FILE_FLAG_WRITE_THROUGH</c> on the append handle: an append returns once its line is on the
-        /// disk, not merely in the cache, so a power cut right after a draft or send cannot take the line
-        /// recording it. Switched on by measurement (Q117, build VM, 2026-10-03, 300 open-append-close
-        /// cycles of a 400-byte line): median 10.1 ms without it and 11.0 ms with it on .NET 10, 8.5 and
-        /// 9.3 ms on .NET Framework 4.8 - under a millisecond on top of an open and close that cost ten,
-        /// for a log that takes a few lines a minute. <c>T1/AuditLogStressTests</c> prints it again on
-        /// every run.
+        /// <c>FILE_FLAG_WRITE_THROUGH</c> on the append handle: an append returns once its line is on the disk,
+        /// so a power cut right after a draft or a send cannot take the line that records it. It costs about
+        /// one millisecond, on top of ten for opening, writing and closing (measured with a line of 400 bytes;
+        /// <c>T1/AuditLogStressTests</c> prints it on every run).
         /// </summary>
         internal const bool WriteThrough = true;
 
         /// <summary>
-        /// The trailer fields the writer appends to every line itself, in this order (<c>lock</c> only
-        /// when it applies) - reserved, so a caller passing one is refused (<see cref="FormatLine"/>).
+        /// The fields the writer appends to every line itself, in this order (<c>lock</c> only when it
+        /// applies). A caller that passes one of them is refused (<see cref="FormatLine"/>).
         /// </summary>
         internal static readonly string[] TrailerKeys = { PidKey, RunKey, SeqKey, LockKey, CrcKey };
 
@@ -114,12 +93,12 @@ namespace OutlookAI.Core.Audit
         internal const string LockUnavailable = "unavailable";
 
         /// <summary>
-        /// <c>lock="abandoned"</c>: the lock WAS held, but its previous owner died holding it - mid-append,
-        /// possibly, which is when the line before this one may be a fragment.
+        /// <c>lock="abandoned"</c>: the lock was held, but the writer before died holding it, possibly in the
+        /// middle of an append, so the line before this one may be a fragment.
         /// </summary>
         internal const string LockAbandoned = "abandoned";
 
-        /// <summary><c>lock="disabled"</c>: the lock was deliberately skipped - only the multi-process stress test does that.</summary>
+        /// <summary><c>lock="disabled"</c>: the lock was not asked for. Only the stress test with many processes does that.</summary>
         internal const string LockDisabled = "disabled";
 
         /// <summary>The <c>lock</c> values a line may carry; anything else is not something the writer wrote.</summary>
@@ -129,16 +108,15 @@ namespace OutlookAI.Core.Audit
         internal static readonly int WriterPid = AuditLogFile.CurrentProcessId();
 
         /// <summary>
-        /// Eight hex digits drawn once per process (per AppDomain, on .NET Framework): what tells this
-        /// writer apart from an earlier process that had the same pid, or a second copy of this code in
-        /// the same process.
+        /// Eight hex digits drawn once per process (per AppDomain, on .NET Framework): what tells this writer
+        /// from an earlier process that had the same pid.
         /// </summary>
         internal static readonly string WriterRun = NewRunId();
 
         private static readonly object SequenceGate = new object();
 
-        // Per log file this process writes: the identity of the file it last appended to there, and
-        // the last seq it gave a line in it. Keyed by the case-folded full path.
+        // For each log this process writes, by its full path in capitals: the identity of the file it last
+        // appended to there, and the last seq it gave a line in it.
         private static readonly Dictionary<string, KeyValuePair<string?, long>> Sequences =
             new Dictionary<string, KeyValuePair<string?, long>>(StringComparer.Ordinal);
 
@@ -156,39 +134,37 @@ namespace OutlookAI.Core.Audit
         internal static long WriterLockAbandoned => Interlocked.Read(ref _lockAbandoned);
 
         /// <summary>
-        /// The throwaway directory this process was redirected to, or null - which it is in every
-        /// shipped process. Written once, by <see cref="RedirectThisProcess"/>.
+        /// The throwaway directory this process was redirected to (<see cref="RedirectThisProcess"/>); null in
+        /// every shipped process.
         /// </summary>
         private static string? _redirectedDirectory;
 
-        /// <summary>Shared OutlookAI state root: <see cref="SharedState.Root"/>.</summary>
+        /// <summary>The user's OutlookAI folder: <see cref="SharedState.Root"/>.</summary>
         public static string DefaultDirectory => SharedState.Root;
 
-        /// <summary>Full path of the audit log file every write op appends to.</summary>
+        /// <summary>Full path of the user's audit log.</summary>
         public static string DefaultLogPath => Path.Combine(DefaultDirectory, LogFileName);
 
         /// <summary>
-        /// The directory THIS process appends to: <see cref="DefaultDirectory"/> in every shipped
-        /// process, and the throwaway directory in a test process that redirected itself.
-        /// Everything that writes, probes or reads the log on this process's behalf goes through
-        /// this, so the three can never disagree about which file they mean.
+        /// The directory this process appends to: <see cref="DefaultDirectory"/>, or the throwaway directory
+        /// of a test process. What writes, probes or reads the log takes it from here, so that all three mean
+        /// the same file.
         /// </summary>
         internal static string EffectiveDirectory => Volatile.Read(ref _redirectedDirectory) ?? DefaultDirectory;
 
-        /// <summary>Full path of the log THIS process appends to (see <see cref="EffectiveDirectory"/>).</summary>
+        /// <summary>Full path of the log this process appends to (see <see cref="EffectiveDirectory"/>).</summary>
         internal static string EffectiveLogPath => Path.Combine(EffectiveDirectory, LogFileName);
 
-        /// <summary>True only in a process that redirected its audit lines - a test host, never a shipped process.</summary>
+        /// <summary>True only in a test process that redirected its audit lines.</summary>
         internal static bool IsRedirected => Volatile.Read(ref _redirectedDirectory) != null;
 
         /// <summary>
-        /// Sends every audit line this process writes from now on to <paramref name="directory"/>
-        /// instead of the real log, for the rest of the process's life. Test hosts only.
+        /// Sends every audit line this process writes from now on to <paramref name="directory"/>. For test
+        /// processes only.
         /// <para>
-        /// The target has to be under the temp directory - throwaway by definition - and may not
-        /// be the real audit directory or anything inside it. It is set once: a second call with
-        /// the same directory is a no-op, and one naming a different directory throws, because
-        /// a run whose lines are split across two directories cannot be proven isolated.
+        /// The directory has to be under the temp directory, and outside the real audit directory. It is set
+        /// once: the same directory again does nothing, and another one throws, because a run whose lines are
+        /// in two directories cannot be shown to have stayed out of the real log.
         /// </para>
         /// </summary>
         internal static void RedirectThisProcess(string directory)
@@ -210,8 +186,7 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Why <paramref name="directory"/> cannot receive a redirected process's audit lines, or
-        /// null when it can. Pure apart from resolving the two roots it compares against.
+        /// Why <paramref name="directory"/> cannot receive a test process's audit lines, or null when it can.
         /// </summary>
         internal static string? DescribeRedirectRefusal(string directory)
         {
@@ -247,14 +222,12 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Why a redirected process may not write or probe the audit log under
-        /// <paramref name="directory"/>, or null when it may - and always null in a process that
-        /// was never redirected. Checked BEFORE anything is created or opened.
+        /// Why a redirected process may not touch an audit log under <paramref name="directory"/>, or null
+        /// when it may; always null in a process that was not redirected. Asked before anything is created or
+        /// opened.
         /// <para>
-        /// An allowlist rather than a single forbidden path, on purpose: the real directory is
-        /// refused in every spelling, because nothing outside the temp directory is allowed at
-        /// all - a short name, a <c>\\?\</c> prefix or a path built by hand from
-        /// <c>%LOCALAPPDATA%</c> lands outside it just the same.
+        /// Everything outside the temp directory is refused, not only the real directory: so a short name, a
+        /// <c>\\?\</c> prefix or a path built by hand from <c>%LOCALAPPDATA%</c> is refused as well.
         /// </para>
         /// </summary>
         internal static string? DescribeRefusalWhileRedirected(string directory)
@@ -281,10 +254,9 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Appends one structured line for <paramref name="operation"/> to this process's audit
-        /// log (<see cref="EffectiveDirectory"/> - the default one in every shipped process).
-        /// Throws <see cref="InvalidOperationException"/> when the line cannot be written
-        /// (load-bearing from Phase 4 - callers surface the failure).
+        /// Appends one line for <paramref name="operation"/> to this process's audit log
+        /// (<see cref="EffectiveDirectory"/>). Throws <see cref="InvalidOperationException"/> when the line
+        /// cannot be written; the caller reports that.
         /// </summary>
         public static void Append(string operation, params (string Key, string? Value)[] fields)
         {
@@ -292,9 +264,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Appends one structured line to <paramref name="directory"/>/audit.log
-        /// (creating the directory when missing). Directory-parameterized for tests;
-        /// production callers use <see cref="Append"/>.
+        /// Appends one line to the audit log in <paramref name="directory"/>, which is made when it is
+        /// missing. For tests; the product calls <see cref="Append"/>.
         /// </summary>
         public static void AppendTo(string directory, string operation, IReadOnlyList<(string Key, string? Value)> fields)
         {
@@ -302,10 +273,9 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// <see cref="AppendTo(string, string, IReadOnlyList{ValueTuple{string, string}})"/>, with the
-        /// writer lock optional. Only the multi-process stress test ever passes false - to measure what
-        /// the file system does with appends that nothing orders - and every line it writes that way
-        /// says so (<see cref="LockDisabled"/>).
+        /// <see cref="AppendTo(string, string, IReadOnlyList{ValueTuple{string, string}})"/>, with or without
+        /// the writer lock. Only the stress test passes false, to see what the file system does with appends
+        /// that nothing orders; such a line says so (<see cref="LockDisabled"/>).
         /// </summary>
         internal static void AppendTo(
             string directory, string operation, IReadOnlyList<(string Key, string? Value)> fields, bool useWriterLock)
@@ -315,7 +285,7 @@ namespace OutlookAI.Core.Audit
                 throw new ArgumentException("Audit directory must not be blank.", nameof(directory));
             }
 
-            // Everything a caller can get wrong is refused before the lock is taken or a seq is used.
+            // What a caller can get wrong is refused before the lock is taken or a seq is used.
             string body = FormatBody(operation, fields);
             string path = Path.Combine(directory, LogFileName);
             try
@@ -329,9 +299,8 @@ namespace OutlookAI.Core.Audit
 
                 Directory.CreateDirectory(directory);
 
-                // The lock orders appends; it no longer protects them. The append handle is what makes
-                // an overwrite impossible (AuditLogFile), so a writer that cannot get the lock in time
-                // still appends - and records on the line that it did so.
+                // The lock only orders the lines; the append handle keeps them whole (AuditLogFile). So a
+                // writer that does not get the lock in time still appends, and its line says so.
                 using (AuditWriterLock writerLock = useWriterLock ? AuditWriterLock.Acquire(path) : AuditWriterLock.Skipped())
                 {
                     WriteOneLine(path, body, writerLock.LineState);
@@ -340,16 +309,15 @@ namespace OutlookAI.Core.Audit
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
                 || ex is NotSupportedException || ex is ArgumentException)
             {
-                // E.g. the directory path is blocked by a same-named file. The retry
-                // loop's own give-up exception is already an InvalidOperationException
-                // and passes through untouched.
+                // For example a file that has the directory's name. When the file stays locked,
+                // WriteOneLine throws an InvalidOperationException itself, which passes through here.
                 throw new InvalidOperationException("Audit line could not be written to '" + path + "'.", ex);
             }
         }
 
         /// <summary>
-        /// Opens the log, takes the timestamp and the next seq, and writes the line in one call - all of
-        /// it under the writer lock when the caller holds it, which is what puts the file in time order.
+        /// Opens the log, takes the time and the next seq, and writes the line. The time is taken under the
+        /// writer lock, which keeps the lines in the order of their time.
         /// </summary>
         private static void WriteOneLine(string path, string body, string? lockState)
         {
@@ -382,8 +350,8 @@ namespace OutlookAI.Core.Audit
                 string? identity = AuditLogFile.TryGetIdentity(handle);
                 bool repairTail = AuditLogFile.EndsMidLine(handle);
 
-                // From here a failure is a line this writer meant to write and did not: the seq it
-                // took stays used, so the gap it leaves is how a reader sees the loss.
+                // From here a failure loses a line this writer meant to write. Its seq stays used, and the
+                // gap that leaves is how a reader sees the loss.
                 long seq = NextSequence(path, identity);
                 byte[] line = EncodeSealedLine(AuditLogFile.PreciseUtcNow(), body, WriterPid, WriterRun, seq, lockState, repairTail, out int count);
                 AuditLogFile.Append(handle, line, count);
@@ -391,8 +359,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// The next <c>seq</c> for <paramref name="path"/>: one more than the last, or 1 when the file
-        /// there is not the one this process last appended to (it was archived and a new one begun).
+        /// The next <c>seq</c> for <paramref name="path"/>: one more than the last, or 1 when the file there is
+        /// another one than this process last appended to, because the log was renamed.
         /// </summary>
         private static long NextSequence(string path, string? identity)
         {
@@ -413,14 +381,11 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Probes whether an audit line COULD be appended under
-        /// <paramref name="directory"/> without writing anything: creates the directory
-        /// when missing and opens (creating if absent) the log file exactly the way an
-        /// append opens it (<see cref="AuditLogFile.TryOpenForAppend"/>), then closes it.
-        /// Content-free error reason on failure (S4). Used by the health tool - write ops
-        /// fail-closed without audit. A redirected (test) process gets
-        /// <see cref="RedirectRefusalError"/> for any directory it may not touch, before
-        /// anything is created or opened.
+        /// Whether an audit line could be appended under <paramref name="directory"/>, for
+        /// <c>outlook_health</c>: opens the log the way an append does, making the directory and the file when
+        /// they are missing, and writes nothing. <paramref name="error"/> is the type of the failure only, so
+        /// it holds no path. A test process gets <see cref="RedirectRefusalError"/> for a directory it may not
+        /// touch.
         /// </summary>
         public static bool TryProbeWritable(string directory, out string? error)
         {
@@ -453,9 +418,9 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Whether <paramref name="path"/> is <paramref name="root"/> or lies under it, compared
-        /// as full paths, case-insensitively, with a <c>\\?\</c> prefix and trailing separators
-        /// removed. Throws what <see cref="Path.GetFullPath(string)"/> throws for an unusable path.
+        /// Whether <paramref name="path"/> is <paramref name="root"/> or lies under it: compared as full paths,
+        /// in any case, without a <c>\\?\</c> prefix and trailing separators. Throws what
+        /// <see cref="Path.GetFullPath(string)"/> throws for a path that cannot be used.
         /// </summary>
         internal static bool IsSameOrUnder(string path, string root)
         {
@@ -471,9 +436,8 @@ namespace OutlookAI.Core.Audit
 
         private static string NormalizeDirectory(string path)
         {
-            // The device prefix comes off BEFORE GetFullPath, because GetFullPath leaves a
-            // \\?\ path exactly as written - '..' segments included - and the comparison
-            // has to see the path the file system would.
+            // The prefix comes off before GetFullPath, which leaves a \\?\ path exactly as it is written,
+            // its '..' parts included.
             string spelled = path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
             if (spelled.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
             {
@@ -488,11 +452,9 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// The name of the mutex that orders appends to the log at <paramref name="path"/>: in the
-        /// GLOBAL namespace (Q117), so writers in different Windows sessions - a scheduled task, a
-        /// second logon, the add-in's Outlook and an agent's server - order against each other; one
-        /// per log file - a hash of its full path, case-folded - so the real log and a test run's
-        /// throwaway one never wait on each other. Before Q117 it was <c>Local\</c>, per session.
+        /// The name of the mutex that orders the appends to the log at <paramref name="path"/>: one for every
+        /// Windows session of the PC, because a scheduled task or a second logon can write the same log, and
+        /// another for each log, so that the real one and a test's never wait for each other.
         /// </summary>
         internal static string WriterMutexName(string path)
         {
@@ -500,14 +462,11 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// The one-writer-at-a-time lock around an append, which since Q117 buys ORDER, not safety:
-        /// the append-only handle already keeps every line whole and in the file however many writers
-        /// race. Best effort by design: a writer that cannot get it within
-        /// <see cref="WriterLockWaitMilliseconds"/>, or cannot create it at all, appends anyway rather
-        /// than fail the draft or send the line records - and <see cref="LineState"/> puts that on the
-        /// line, and a counter in <c>outlook_health</c>. A previous holder that died mid-append leaves
-        /// the mutex abandoned, which hands ownership over normally and is recorded the same way.
-        /// Internal so the stress test can hold it the way a writer that dies mid-append does.
+        /// The lock that keeps one writer at a time, for the order of the lines. A writer that cannot get it
+        /// within <see cref="WriterLockWaitMilliseconds"/>, or cannot make it at all, appends anyway, so that
+        /// the draft or send does not fail on it; the line says so (<see cref="LineState"/>), and
+        /// <c>outlook_health</c> counts it. A writer that died holding it passes it on, which is noted the same
+        /// way. Internal so that the stress test can hold it as a writer that dies does.
         /// </summary>
         internal sealed class AuditWriterLock : IDisposable
         {
@@ -519,10 +478,10 @@ namespace OutlookAI.Core.Audit
                 LineState = lineState;
             }
 
-            /// <summary>What the line written under this lock must say about it: null when it was held normally.</summary>
+            /// <summary>What the line written under this lock says about it; null when it was held normally.</summary>
             internal string? LineState { get; }
 
-            /// <summary>Whether this writer owns the mutex (held normally, or inherited from a writer that died).</summary>
+            /// <summary>Whether this writer holds the mutex, also when it was taken over from a writer that died.</summary>
             internal bool Owned => _claim != null;
 
             internal static AuditWriterLock Acquire(string path)
@@ -546,14 +505,13 @@ namespace OutlookAI.Core.Audit
                 }
                 catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
                 {
-                    // The append is still safe; only its order against other writers is not guaranteed,
-                    // and the line says so.
+                    // Only the order against other writers is not certain now, and the line says so.
                     Interlocked.Increment(ref _lockUnavailable);
                     return new AuditWriterLock(null, lineState: LockUnavailable);
                 }
             }
 
-            /// <summary>No lock at all - the stress test's lock-disabled run only.</summary>
+            /// <summary>No lock at all, for the stress test.</summary>
             internal static AuditWriterLock Skipped()
             {
                 return new AuditWriterLock(null, lineState: LockDisabled);
@@ -563,10 +521,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// Formats one audit line WITHOUT the integrity trailer (pure logic, T1-tested) - the line as
-        /// it was written before Q117, and the part of a sealed line the trailer follows. The
-        /// operation name must be a simple token; field values are quoted and escaped, null values
-        /// omitted, and the trailer's own keys (<see cref="TrailerKeys"/>) are refused.
+        /// One audit line without its trailer. The operation name and the keys must be simple tokens, a null
+        /// value is left out, and the trailer's own keys (<see cref="TrailerKeys"/>) are refused.
         /// </summary>
         public static string FormatLine(DateTime utcTimestamp, string operation, IReadOnlyList<(string Key, string? Value)> fields)
         {
@@ -574,9 +530,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// A complete line as <see cref="AppendTo(string, string, IReadOnlyList{ValueTuple{string, string}})"/>
-        /// writes it, trailer and checksum included, without its terminator - for tests that need to
-        /// know the exact bytes.
+        /// A whole line as <see cref="AppendTo(string, string, IReadOnlyList{ValueTuple{string, string}})"/>
+        /// writes it, with its trailer and without its line end, for tests that need the exact bytes.
         /// </summary>
         internal static string FormatSealedLine(
             DateTime utcTimestamp, string operation, IReadOnlyList<(string Key, string? Value)> fields, int pid, string run, long seq, string? lockState)
@@ -586,8 +541,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// The bytes of one sealed line: an optional leading line feed (closing a fragment a crash left
-        /// at the end of the file), the line, its trailer, its checksum and its terminator.
+        /// The bytes of one whole line: a line feed first when a crash left a fragment at the end of the file,
+        /// then the line, its trailer and its line end.
         /// </summary>
         private static byte[] EncodeSealedLine(
             DateTime utcTimestamp, string body, int pid, string run, long seq, string? lockState, bool repairTail, out int count)
@@ -608,7 +563,7 @@ namespace OutlookAI.Core.Audit
             int lead = repairTail ? 1 : 0;
             int coveredBytes = utf8.GetByteCount(covered);
 
-            // ' crc="' + 8 hex digits + '"' + '\n' - every byte of it ASCII.
+            // ' crc="' + 8 hex digits + '"' + '\n', all of it ASCII.
             byte[] bytes = new byte[lead + coveredBytes + CrcFieldBytes + 1];
             if (repairTail)
             {
@@ -636,8 +591,8 @@ namespace OutlookAI.Core.Audit
         }
 
         /// <summary>
-        /// " op=..." plus the caller's fields: everything of a line between its timestamp and its
-        /// trailer. Validates the operation and every key.
+        /// <c>op</c> and the caller's fields: everything of a line between its timestamp and its trailer.
+        /// Checks the operation and every key.
         /// </summary>
         private static string FormatBody(string operation, IReadOnlyList<(string Key, string? Value)> fields)
         {
