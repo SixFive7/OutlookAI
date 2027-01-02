@@ -74,25 +74,6 @@ public sealed class HtmlBodyComposerTests
         Assert.Equal("<html><body><div>a</div></body></html>", HtmlBodyComposer.InsertAtBodyTop(existing, "<div>a</div>"));
     }
 
-    [Theory]
-    [InlineData(null, 0)]
-    [InlineData("", 0)]
-    [InlineData("  ", 0)]
-    [InlineData("a@b.example", 1)]
-    [InlineData("a@b.example; c@d.example", 2)]
-    [InlineData("a@b.example,c@d.example ,, ; e@f.example", 3)]
-    public void SplitRecipients_SplitsOnBothSeparatorsAndTrims(string? input, int expectedCount)
-    {
-        IReadOnlyList<string> result = HtmlBodyComposer.SplitRecipients(input);
-
-        Assert.Equal(expectedCount, result.Count);
-        Assert.All(result, r =>
-        {
-            Assert.False(string.IsNullOrWhiteSpace(r));
-            Assert.Equal(r, r.Trim());
-        });
-    }
-
     // ================================== the pictures in a body, counted for update_draft
 
     [Theory]

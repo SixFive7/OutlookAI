@@ -117,27 +117,8 @@ namespace OutlookAI.Core.Text
             }
         }
 
-        /// <summary>The recipients in a list, which may be parted by ';' and by ','.</summary>
-        public static System.Collections.Generic.IReadOnlyList<string> SplitRecipients(string? recipients)
-        {
-            if (string.IsNullOrWhiteSpace(recipients))
-            {
-                return Array.Empty<string>();
-            }
-
-            string[] raw = recipients!.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries);
-            System.Collections.Generic.List<string> result = new System.Collections.Generic.List<string>(raw.Length);
-            foreach (string entry in raw)
-            {
-                string trimmed = entry.Trim();
-                if (trimmed.Length > 0)
-                {
-                    result.Add(trimmed);
-                }
-            }
-
-            return result;
-        }
+        /// <summary>The recipients in a list (<see cref="RecipientList.Read"/>).</summary>
+        public static System.Collections.Generic.IReadOnlyList<string> SplitRecipients(string? recipients) => RecipientList.Read(recipients);
 
         /// <summary>
         /// How many <c>&lt;img&gt;</c> elements a body has: whether a change to a draft loses one of its pictures is seen by this number.
