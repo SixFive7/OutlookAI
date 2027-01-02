@@ -73,21 +73,51 @@ internal static class SourceText
     }
 
     /// <summary>
-    /// The lines between the first brace pair at <paramref name="braceIndent"/> after line <paramref name="declaration"/>. A member
-    /// that ends before that pair has no body of its own (an arrow and one expression), and then this fails: the pair is the
-    /// next member's.
+    /// The body of the member declared on line <paramref name="declaration"/>: the lines between its braces at
+    /// <paramref name="braceIndent"/>, or for a member written with an arrow what stands behind the arrow, up to its semicolon.
+    /// Fails for a member that ends before either, because the next body is another member's.
     /// </summary>
     public static string[] BodyAfter(string[] lines, int declaration, string braceIndent, string where, string what)
     {
         string openBrace = braceIndent + "{";
         string closeBrace = braceIndent + "}";
-        int open = Array.FindIndex(lines, declaration, l => string.Equals(l, openBrace, StringComparison.Ordinal));
-        int close = open < 0 ? -1 : Array.FindIndex(lines, open + 1, l => string.Equals(l, closeBrace, StringComparison.Ordinal));
+        int open = Array.FindIndex(lines, declaration, l => l == openBrace || EndsAStatement(l));
+        Assert.True(open >= 0, "could not find the body of " + what + " in " + where);
+        int arrow = ArrowOfTheMember(CodeOnly(string.Join("\n", lines[declaration..(open + 1)])));
+        if (arrow >= 0)
+        {
+            int end = open;
+            while (end < lines.Length && !(EndsAStatement(lines[end]) && IsTheLast(end)))
+            {
+                end++;
+            }
+
+            Assert.True(end < lines.Length, "could not find the end of " + what + " in " + where);
+            return Lines(CodeOnly(string.Join("\n", lines[declaration..(end + 1)]))[(arrow + 2)..].TrimStart());
+        }
+
+        Assert.True(lines[open] == openBrace, what + " in " + where + " has no body: the next one belongs to another member");
+        int close = Array.IndexOf(lines, closeBrace, open + 1);
         Assert.True(open > declaration && close > open, "could not find the body of " + what + " in " + where);
-        Assert.False(
-            lines[declaration..open].Any(l => CodeOnly(l).TrimEnd().EndsWith(';')),
-            what + " in " + where + " has no body between braces: the next ones belong to another member");
         return lines[(open + 1)..close];
+
+        static bool EndsAStatement(string line) => CodeOnly(line).TrimEnd().EndsWith(';');
+
+        // A statement in a lambda's braces is followed by a line that stands deeper, or by the brace that closes them.
+        bool IsTheLast(int line) => lines.Skip(line + 1).FirstOrDefault(l => l.Trim().Length > 0) is not { } next
+            || !(next.StartsWith(braceIndent + " ", StringComparison.Ordinal) || next.StartsWith(closeBrace, StringComparison.Ordinal));
+    }
+
+    /// <summary>Where the arrow stands that the member is written with, or -1. One between parentheses is a lambda's.</summary>
+    private static int ArrowOfTheMember(string code)
+    {
+        int arrow = code.IndexOf("=>", StringComparison.Ordinal);
+        while (arrow >= 0 && code[..arrow].Count(c => c == '(') != code[..arrow].Count(c => c == ')'))
+        {
+            arrow = code.IndexOf("=>", arrow + 2, StringComparison.Ordinal);
+        }
+
+        return arrow;
     }
 
     /// <summary>

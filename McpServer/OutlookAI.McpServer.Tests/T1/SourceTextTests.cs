@@ -105,13 +105,26 @@ public sealed class SourceTextTests
         Assert.Equal("        Right();", SourceText.MemberBody(lines, "partial void End(", "    ", "C"));
     }
 
-    /// <summary>A member of one expression has no braces, and the next pair is another member's.</summary>
-    [Fact]
-    public void AMemberWithoutBraces_HasNoBody_AndTheNextOnesIsNotTakenForIt()
+    /// <summary>A member written with an arrow has no braces of its own, and the next pair is another member's.</summary>
+    [Theory]
+    [InlineData("    int Wanted()|        => Right();", "Right();")]
+    [InlineData("    int Wanted() => Right(a => a + 1);", "Right(a => a + 1);")]
+    [InlineData("    int Wanted() => Right(() =>|    {|        One();||        Two();|    });", "Right(() =>|    {|        One();||        Two();|    });")]
+    [InlineData("    int Wanted(int a) => a switch|    {|        1 => 2,|        _ => 3,|    };", "a switch|    {|        1 => 2,|        _ => 3,|    };")]
+    [InlineData("    Wanted() : base(a => a)|    {|        Right();|    }", "        Right();")]
+    public void AMembersBody_IsItsOwn_WithBracesOrWithAnArrow(string member, string body)
     {
-        string[] lines = { "    int Wanted()", "        => Right();", "", "    /// <summary>Another; one.</summary>", "    void Other()", "    {", "        Wrong();", "    }" };
+        string[] lines = (member + "||    /// <summary>Another; one.</summary>|    void Other()|    {|        Wrong();|    }|}").Split('|');
 
-        Assert.ThrowsAny<XunitException>(() => SourceText.MemberBody(lines, "int Wanted(", "    ", "C"));
+        Assert.Equal(body, string.Join("|", SourceText.BodyAfter(lines, 0, "    ", "C", "Wanted")));
         Assert.Equal("        Wrong();", SourceText.MemberBody(lines, "void Other(", "    ", "C"));
+    }
+
+    [Fact]
+    public void AMemberThatIsOnlyAnnounced_HasNoBody()
+    {
+        string[] lines = { "    partial void Wanted();", "", "    int Other() => Wrong();" };
+
+        Assert.ThrowsAny<XunitException>(() => SourceText.BodyAfter(lines, 0, "    ", "C", "Wanted"));
     }
 }
