@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System;
+using System.Collections.Generic;
+
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>The repairs of <c>fix_search</c>, by the names its <c>fix</c> argument takes.</summary>
@@ -29,12 +32,17 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>Its name, the same in every language, so that it is one folder whatever language Outlook runs in.</summary>
         public const string Name = "Not searchable";
 
-        /// <summary>Whether a folder, by its path below the mailbox (<c>Inbox/Sub</c>), is this folder or stands in it.</summary>
-        public static bool Holds(string? pathBelowMailbox)
+        /// <summary>Whether a folder, by its names from the top of the mailbox down, is this folder or stands in it.</summary>
+        public static bool Holds(IReadOnlyList<string> names) => names.Count > 0 && string.Equals(names[0], Name, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The same by its path below the mailbox (<c>Inbox/Sub</c>) and its own name, where the names above it are not known. A name can hold a
+        /// <c>/</c>, so a folder at the top can have a path that only looks as if it stood in this one: then its name is its whole path.
+        /// </summary>
+        public static bool Holds(string path, string? name = null)
         {
-            return pathBelowMailbox != null
-                && pathBelowMailbox.StartsWith(Name, System.StringComparison.OrdinalIgnoreCase)
-                && (pathBelowMailbox.Length == Name.Length || pathBelowMailbox[Name.Length] == '/');
+            return path.StartsWith(Name, StringComparison.OrdinalIgnoreCase)
+                && (path.Length == Name.Length || (path[Name.Length] == '/' && path != name));
         }
     }
 }

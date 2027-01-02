@@ -630,7 +630,7 @@ namespace OutlookAI.Core.SearchCheck
                     : FoundWithNewMail ?? folder.FoundWithNewMail;
                 HoldsMail |= folder.IsMailFolder;
                 ReadWhole &= folder.ReadWhole;
-                IsSetAside &= NotSearchableFolder.Holds(folder.Path);
+                IsSetAside &= NotSearchableFolder.Holds(folder.Path, folder.Name);
                 if (folder.EntryId != null)
                 {
                     _mailboxOf[folder.EntryId] = mailbox;

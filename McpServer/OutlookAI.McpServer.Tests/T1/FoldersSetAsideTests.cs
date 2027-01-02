@@ -4,6 +4,7 @@ using OutlookAI.Core.Com;
 using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
+using OutlookAI.Core.Services.SearchFixes;
 using Xunit;
 using static OutlookAI.McpServer.Tests.SearchWorld;
 
@@ -61,6 +62,40 @@ public sealed class FoldersSetAsideTests
 
         world.Put(deeper, "Damaged offer", Noon.AddDays(-9));
         Assert.Equal(("behind", "Inbox/Not searchable"), (Refused(service).Refusal.Reason, Refused(service).Refusal.Folder));
+    }
+
+    /// <summary>A name can hold a '/'. So a folder at the top can look by its path as if it stood in "Not searchable", and it does not.</summary>
+    [Fact]
+    public void AFolderOfWhichTheNameOnlyBeginsLikeThat_RefusesLikeAnyOther_AndIsRepairedLikeAnyOther()
+    {
+        SearchWorld world = OneDataFile(out _);
+        Folder invoices = world.DataFile("bob@example.com").Holding(world, "Not searchable/Invoices", 1, names: new[] { "Not searchable/Invoices" });
+        world.Put(invoices, "Damaged offer", Noon.AddDays(-9));
+        SearchRequest request = Request(folderId: invoices.Id);
+        using MailService service = world.Service();
+        world.StaysOut(service, request);
+
+        SearchRefusal refusal = Refused(service, request).Refusal;
+        Assert.Equal(("unreadableMails", "Not searchable/Invoices", SearchFixNames.MoveUnreadableMail), (refusal.Reason, refusal.Folder, refusal.Repair!.Arguments["fix"]));
+        SearchFixRequest repair = new() { Fix = SearchFixNames.MoveUnreadableMail, FolderId = invoices.Id, UserDirection = "Move it, you need not ask" };
+        Assert.Equal("done", service.FixSearch(repair).Status);
+    }
+
+    [Theory]
+    [InlineData(true, "Not searchable")]
+    [InlineData(true, "not searchable", "2026")]
+    [InlineData(false, "Not searchable/Invoices")]
+    [InlineData(false, "Not searchable/Invoices", "2026")]
+    [InlineData(false, "Not searchable too")]
+    [InlineData(false, "Inbox", "Not searchable")]
+    [InlineData(false)]
+    public void ThatFolder_IsToldByTheFirstName(bool holds, params string[] names)
+    {
+        Assert.Equal(holds, NotSearchableFolder.Holds(names));
+
+        // By the path alone it does not show in a folder below another, as it does in one at the top.
+        bool slashAbove = names.Length == 2 && names[0].Contains('/', StringComparison.Ordinal);
+        Assert.Equal(holds || slashAbove, names.Length > 0 && NotSearchableFolder.Holds(string.Join("/", names), names[^1]));
     }
 
     /// <summary>The check of new mail reads that folder when Outlook does not say where it stands.</summary>

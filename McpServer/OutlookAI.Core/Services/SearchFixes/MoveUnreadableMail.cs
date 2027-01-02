@@ -36,9 +36,8 @@ namespace OutlookAI.Core.Services.SearchFixes
         public SearchFixPlan Plan(SearchFixRequest request)
         {
             ComFolderDetail folder = _mail.FolderToRepair(request.FolderId);
-            string path = FolderScopeResolver.JoinNames(folder.PathSegments);
-            string where = SearchRefusalTexts.Quote(path) + " of " + SearchRefusalTexts.Quote(folder.StoreDisplayName);
-            if (NotSearchableFolder.Holds(path))
+            string where = SearchRefusalTexts.Quote(FolderScopeResolver.JoinNames(folder.PathSegments)) + " of " + SearchRefusalTexts.Quote(folder.StoreDisplayName);
+            if (NotSearchableFolder.Holds(folder.PathSegments))
             {
                 throw new SearchFixRefusedException(
                     "alreadyNotSearchable",

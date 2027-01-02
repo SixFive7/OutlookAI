@@ -80,7 +80,8 @@ internal sealed class SearchWorld
             Mailbox = mailbox;
             Path = path;
             ForMail = forMail;
-            Name = (names ?? path.Split('/'))[^1];
+            Names = names ?? path.Split('/');
+            Name = Names[^1];
             EntryId = names != null ? TestFolders.FolderEntryIdOfNames(mailbox.Key, names) : mailbox.SharedUnder == null ? TestFolders.FolderEntryId(mailbox.Key, path) : TestFolders.SharedFolderEntryId(mailbox.Key, path, asOutlookGivesIt: false);
             FromOutlook = mailbox.SharedUnder == null ? EntryId : TestFolders.SharedFolderEntryId(mailbox.Key, path, asOutlookGivesIt: true);
         }
@@ -90,6 +91,9 @@ internal sealed class SearchWorld
         internal string Path { get; }
 
         internal string Name { get; }
+
+        /// <summary>Its names from the top of the mailbox down.</summary>
+        internal IReadOnlyList<string> Names { get; }
 
         internal bool ForMail { get; }
 
@@ -865,7 +869,7 @@ internal sealed class SearchWorld
             .Where((m, i) => m.Detail.OpenFailure == null
                 && (all != null ? m == all : top != null || (kept[i] < 0 && (onlyStore == null ? leaveOut?.Contains(m.StoreEntryId) != true : m.StoreEntryId == onlyStore))))
             .SelectMany(m => m.Folders)
-            .Where(f => f.OutlookHasIt && !NotSearchableFolder.Holds(f.PathUnknown ? null : f.Path)
+            .Where(f => f.OutlookHasIt && (f.PathUnknown || !NotSearchableFolder.Holds(f.Names))
                 && (all != null || top == null ? all != null || KindOf(f) != null : f == top || (below && f.Mailbox == top.Mailbox && f.Path.StartsWith(top.Path + "/", StringComparison.Ordinal))))
             .ToList();
         SweptMailboxes.UnionWith(folders.Select(f => f.Mailbox.Name));

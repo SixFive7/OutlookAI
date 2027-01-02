@@ -698,14 +698,15 @@ namespace OutlookAI.Core.Com
                 FolderWalk walk = new FolderWalk(
                     folder =>
                     {
-                        string path = string.Join("/", segments.Concat(folder.Names));
+                        List<string> names = segments.Concat(folder.Names).ToList();
+                        string path = string.Join("/", names);
 
                         // Only when the path reaches the top of the store. A shorter one would name another folder.
                         string? hitFolderPath = complete ? path : null;
 
                         // A search says how many mails of this folder the index lacks. A mail read only in part here
                         // would make it refuse.
-                        if (SearchCheck.NotSearchableFolder.Holds(hitFolderPath))
+                        if (complete && SearchCheck.NotSearchableFolder.Holds(names))
                         {
                             return false;
                         }
