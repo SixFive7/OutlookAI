@@ -256,7 +256,9 @@ namespace OutlookAI.Services
         private static readonly object _watchGate = new object();
         private static Thread _watchThread;
         private static ManualResetEvent _stopWatch;
-        private static volatile bool _watching;
+
+        /// <summary>How long until Office's key is looked for again when it is not there.</summary>
+        private const int LookForTheKeyAgainMs = 60_000;
 
         [DllImport("advapi32.dll", SetLastError = true)]
         private static extern int RegOpenKeyEx(IntPtr hKey, string subKey, int options, int samDesired, out IntPtr phkResult);
@@ -272,8 +274,7 @@ namespace OutlookAI.Services
         {
             lock (_watchGate)
             {
-                if (_watching) return;
-                _watching = true;
+                if (_watchThread != null) return;
                 var stop = new ManualResetEvent(false);
                 _stopWatch = stop;
                 _watchThread = new Thread(() => WatchLoop(stop)) { IsBackground = true, Name = "OfficeThemeWatcher" };
@@ -287,68 +288,45 @@ namespace OutlookAI.Services
             ManualResetEvent stop;
             lock (_watchGate)
             {
-                if (!_watching) return;
-                _watching = false;
+                if (_watchThread == null) return;
                 t = _watchThread; stop = _stopWatch;
                 _watchThread = null; _stopWatch = null;
             }
-            try { stop?.Set(); } catch { }
-            bool joined = true;
-            try { joined = t == null || t.Join(2000); } catch { }
-            if (joined) { try { stop?.Dispose(); } catch { } }
-        }
-
-        /// <summary>
-        /// The watcher thread's own way out when there is nothing to watch: without it StartWatching would start none again this
-        /// session. Only while this thread is still the watcher: otherwise StopWatching, or a later StartWatching, owns the state.
-        /// </summary>
-        private static void ReleaseWatchState(ManualResetEvent stop)
-        {
-            ManualResetEvent toDispose = null;
-            lock (_watchGate)
-            {
-                if (_watching && ReferenceEquals(_stopWatch, stop))
-                {
-                    _watching = false;
-                    _watchThread = null;
-                    _stopWatch = null;
-                    toDispose = stop;
-                }
-            }
-            if (toDispose != null) { try { toDispose.Dispose(); } catch { } }
+            stop.Set();
+            if (t.Join(2000))
+                stop.Dispose();
         }
 
         // The event comes as an argument, because StopWatching clears the field.
         private static void WatchLoop(ManualResetEvent stop)
         {
-            IntPtr hKey;
-            if (RegOpenKeyEx(HKEY_CURRENT_USER, OfficeCommonKeyPath, 0, KEY_NOTIFY, out hKey) != 0 || hKey == IntPtr.Zero)
+            using (var changed = new AutoResetEvent(false))
             {
-                // Office has not written its Common key yet.
-                ReleaseWatchState(stop);
-                return;
+                do
+                    WatchOfficesKey(changed, stop);
+                while (!stop.WaitOne(LookForTheKeyAgainMs));
             }
+        }
+
+        /// <summary>Until it has to stop, or until there is no key to watch: before Office writes its first one, say.</summary>
+        private static void WatchOfficesKey(AutoResetEvent changed, ManualResetEvent stop)
+        {
+            if (RegOpenKeyEx(HKEY_CURRENT_USER, OfficeCommonKeyPath, 0, KEY_NOTIFY, out IntPtr key) != 0)
+                return;
 
             try
             {
-                using (var changed = new AutoResetEvent(false))
+                // Windows is asked to tell of the next change before the theme is read, so that none in between is missed.
+                while (RegNotifyChangeKeyValue(key, false, REG_NOTIFY_CHANGE_LAST_SET, changed.SafeWaitHandle.DangerousGetHandle(), true) == 0)
                 {
-                    var handles = new WaitHandle[] { changed, stop };
-                    while (_watching)
-                    {
-                        if (RegNotifyChangeKeyValue(hKey, false, REG_NOTIFY_CHANGE_LAST_SET, changed.SafeWaitHandle.DangerousGetHandle(), true) != 0)
-                            break;
-                        if (WaitHandle.WaitAny(handles) == 1 || !_watching)
-                            break;
-                        try { Detect(); } catch { }
-                    }
+                    try { Detect(); } catch { }
+                    if (WaitHandle.WaitAny(new WaitHandle[] { changed, stop }) == 1)
+                        return;
                 }
             }
             finally
             {
-                RegCloseKey(hKey);
-                // For when Windows refuses the watch. After StopWatching it does nothing.
-                ReleaseWatchState(stop);
+                RegCloseKey(key);
             }
         }
     }
