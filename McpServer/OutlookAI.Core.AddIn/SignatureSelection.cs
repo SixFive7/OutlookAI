@@ -41,7 +41,7 @@ namespace OutlookAI.Core.AddIn
                 throw new ArgumentException("A named signature needs a name.", nameof(name));
             }
 
-            return new SignatureRequest(SignatureRequestKind.Named, name.Trim());
+            return new SignatureRequest(SignatureRequestKind.Named, name);
         }
 
         /// <summary>What the draft tools read as "no signature"; never a signature's name.</summary>
@@ -55,10 +55,9 @@ namespace OutlookAI.Core.AddIn
                 return AccountDefault;
             }
 
-            string trimmed = argument!.Trim();
-            return string.Equals(trimmed, NoSignatureKeyword, StringComparison.OrdinalIgnoreCase)
+            return string.Equals(argument!.Trim(), NoSignatureKeyword, StringComparison.OrdinalIgnoreCase)
                 ? NoSignature
-                : Named(trimmed);
+                : Named(argument);
         }
     }
 
@@ -203,7 +202,7 @@ namespace OutlookAI.Core.AddIn
                 entry = FindAccountEntry(environment, profile, sendingAccount, out entryNote);
             }
 
-            Effective effective = EffectiveDefault(entry, sendingAccount, replyOrForward, profile, profileNote, entryNote);
+            Effective effective = EffectiveDefault(environment, entry, sendingAccount, replyOrForward, profile, profileNote, entryNote);
             bool canSuggest = replyOrForward != null || entry == null
                 || string.Equals(entry.NewSignature, entry.ReplyForwardSignature, StringComparison.OrdinalIgnoreCase);
 
@@ -347,7 +346,7 @@ namespace OutlookAI.Core.AddIn
                 return recorded;
             }
 
-            IReadOnlyList<string> names = environment.ProfileNames;
+            IReadOnlyList<string> names = environment.Profiles.Names;
             if (names.Count == 1)
             {
                 note = "the only profile, '" + names[0] + "'";
@@ -393,8 +392,12 @@ namespace OutlookAI.Core.AddIn
             return null;
         }
 
-        /// <summary>The account's own default, whatever an administrator names (<see cref="SignaturePolicy"/>).</summary>
+        /// <summary>
+        /// The account's own default, whatever an administrator names (<see cref="SignaturePolicy"/>), when it is a signature the
+        /// account can use.
+        /// </summary>
         private static Effective EffectiveDefault(
+            SignatureEnvironment environment,
             ProfileAccountEntry? entry,
             SignatureSendingAccount? account,
             bool? replyOrForward,
@@ -422,11 +425,20 @@ namespace OutlookAI.Core.AddIn
                     + ", so no default was added");
             }
 
-            string? name = reply ? entry.ReplyForwardSignature : entry.NewSignature;
+            string? name = entry.DefaultFor(reply);
             if (name == null)
             {
                 return new Effective(null, SignatureDecision.SourceNone,
                     account.Label + " has no default signature for " + scope + " in " + profileNote);
+            }
+
+            // An account that is signed in under an alias has that as its address in the profile, and then in its copies' names too.
+            string? owner = environment.FindSignature(name) is SignatureInfo signature ? OwnerIfNotUsable(environment, signature, account) : null;
+            if (owner != null && !ProfileAccountEntries.AddressEquals(owner, entry.Address))
+            {
+                return new Effective(null, SignatureDecision.SourceNone,
+                    "'" + name + "' is the default of " + account.Label + " for " + scope + " in " + profileNote + ", but it is a roaming "
+                    + "signature of " + owner + ", which Outlook offers only to that account, so none was added");
             }
 
             return new Effective(name, SignatureDecision.SourceAccountDefault,
@@ -444,7 +456,6 @@ namespace OutlookAI.Core.AddIn
 
             return account?.SmtpAddress != null && ProfileAccountEntries.AddressEquals(owner, account.SmtpAddress) ? null : owner;
         }
-
 
         private static (string? Suggestion, string? Reason) Suggest(Effective effective, string? used)
         {
@@ -513,7 +524,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// One word for a program: <c>signatures_disabled_by_policy</c>; <c>default_set_by_policy</c>, for every write of
-        /// manage_signature while an administrator names a default; <c>managed_in_mailbox</c>; <c>account_may_roam</c>;
+        /// manage_signature while an administrator names a default; <c>settings_unreadable</c>, for every write while Windows refuses
+        /// the settings that could forbid it; <c>managed_in_mailbox</c>; <c>account_may_roam</c>;
         /// <c>signature_of_another_account</c>; and <c>signature_not_usable</c>, for a draft's signature that does not exist or
         /// that the sending account cannot use.
         /// </summary>

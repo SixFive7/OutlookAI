@@ -243,30 +243,29 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         Assert.Empty(registry.Writes);
     }
 
+    /// <summary>It lists the two accounts by their Email, and writes on an entry only while that is still the account it was.</summary>
     [Fact]
-    public void TheStoreItself_WritesAndClearsOnlyTheTwoDefaultValues_OfAMailAccount()
+    public void TheStoreItself_ChangesADefaultOnlyOfAMailAccount_ThatIsStillThere()
     {
         FakeProfileAccountRegistry registry = TwoAccountsWithDataFiles();
         SignatureDefaults store = new SignatureDefaults(registry);
+        IReadOnlyList<ProfileAccountEntry> accounts = store.ReadAccounts();
+        Assert.Equal(new[] { (TierAccountKey, Tier), (IdentityAccountKey, Identity) }, accounts.Select(r => (r.Key, r.Address!)));
 
-        InvalidOperationException dataFile = Assert.Throws<InvalidOperationException>(
-            () => store.WriteDefault(IdentityDataFileKey, NewSig, SignatureName));
-        Assert.Contains("data file", dataFile.Message, StringComparison.Ordinal);
-
-        InvalidOperationException addressBook = Assert.Throws<InvalidOperationException>(
-            () => store.ClearDefault(AddressBookKey, ReplySig));
-        Assert.Contains("address book", addressBook.Message, StringComparison.Ordinal);
-
-        Assert.Throws<ArgumentException>(() => store.WriteDefault(IdentityAccountKey, "Account Name", SignatureName));
-        Assert.Throws<InvalidOperationException>(() => store.WriteDefault(AccountList + "\\00000099", NewSig, SignatureName));
+        foreach ((string key, string says) in new[] { (IdentityDataFileKey, "data file"), (AddressBookKey, "address book"), (AccountList + "\\00000099", "no longer") })
+        {
+            ProfileAccountEntry known = Assert.Single(new SignatureDefaults(new FakeProfileAccountRegistry().Add(key, Pop3(Identity))).ReadAccounts());
+            foreach (string? name in new[] { SignatureName, null })
+            {
+                Assert.Contains(says, Assert.Throws<InvalidOperationException>(() => store.Change(known, reply: false, name)).Message, StringComparison.Ordinal);
+            }
+        }
 
         Assert.Empty(registry.Writes);
         Assert.Empty(registry.Deletes);
 
-        // What it does list: the two accounts, by Email - never the data files or the address book.
-        Assert.Equal(
-            new[] { (TierAccountKey, Tier), (IdentityAccountKey, Identity) },
-            store.ReadAccounts().Select(r => (r.Key, r.Address!)));
+        store.Change(accounts[1], reply: true, SignatureName);
+        Assert.Equal(new[] { (IdentityAccountKey, ReplySig, (object)SignatureName) }, registry.Writes);
     }
 
     // ------------------------------------------------------------------ the read-back

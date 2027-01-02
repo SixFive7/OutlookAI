@@ -196,17 +196,19 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// The registry for whoever goes on when Windows refuses: a read gives nothing then, and a write says that it was not done.
-    /// Why, only a debugger hears.
+    /// Why, only a debugger hears. Who has to know that a read was refused, and not that there is no value, gives the list
+    /// <c>unread</c>, which gets the key.
     /// </summary>
     public static class QuietRegistry
     {
         /// <summary>A value as it is stored; null also when it cannot be read.</summary>
-        public static object? TryRead(this IWindowsRegistry registry, string keyPath, string valueName) =>
-            Try(() => registry.Read(keyPath, valueName), null, "read", keyPath, valueName);
+        public static object? TryRead(this IWindowsRegistry registry, string keyPath, string valueName, ICollection<string>? unread = null) =>
+            Try(() => registry.Read(keyPath, valueName), null, "read", @"HKCU\" + keyPath, valueName, unread);
 
         /// <summary>A value of the machine's part; null also when it cannot be read.</summary>
-        public static object? TryReadMachine(this IWindowsRegistry registry, string keyPath, string valueName) =>
-            Try(() => registry.ReadMachine(keyPath, valueName), null, "read", keyPath, valueName);
+        public static object? TryReadMachine(
+            this IWindowsRegistry registry, string keyPath, string valueName, ICollection<string>? unread = null) =>
+            Try(() => registry.ReadMachine(keyPath, valueName), null, "read", @"HKLM\" + keyPath, valueName, unread);
 
         /// <summary>A REG_DWORD; null when there is none, when it is something else and when it cannot be read.</summary>
         public static int? TryReadNumber(this IWindowsRegistry registry, string keyPath, string valueName) =>
@@ -254,7 +256,8 @@ namespace OutlookAI.Core.AddIn
         public static IReadOnlyList<string> TryKeyNames(this IWindowsRegistry registry, string keyPath) =>
             Try(() => registry.KeyNames(keyPath), Array.Empty<string>(), "list", keyPath, string.Empty);
 
-        private static T Try<T>(Func<T> call, T refused, string what, string keyPath, string valueName)
+        private static T Try<T>(
+            Func<T> call, T refused, string what, string keyPath, string valueName, ICollection<string>? unread = null)
         {
             try
             {
@@ -263,6 +266,11 @@ namespace OutlookAI.Core.AddIn
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
                 Debug.WriteLine("Registry " + what + " of " + keyPath + "\\" + valueName + ": " + ex.Message);
+                if (unread?.Contains(keyPath) == false)
+                {
+                    unread.Add(keyPath);
+                }
+
                 return refused;
             }
         }

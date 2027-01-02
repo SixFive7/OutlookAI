@@ -1361,6 +1361,107 @@ public sealed class SignatureManagerTests : IDisposable
 
     // ------------------------------------------------------------------ what may be changed, and what happens to what may not
 
+    /// <summary>Outlook may keep an Exchange account's defaults in the mailbox, so a delete leaves them, also when it stops half-way.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Delete_LeavesADefaultThatOutlookMayKeepInTheMailbox(bool stopsHalfWay)
+    {
+        SeedSignature("Local", withResources: true);
+        FakeDefaultsStore store = new FakeDefaultsStore()
+            .Account(Profile, "k1", "jan@example.com", newMessage: "Local", kind: MailAccountKind.Exchange)
+            .Account(Profile, "k2", "pop@example.com", newMessage: "Local");
+        ManageSignatureOutcome Delete() => Manage(
+            new ManageSignatureRequest { Action = "delete", Name = "Local" }, store, settings: new FakeSignatureSettings().Microsoft365());
+
+        string? says;
+        using (FileStream? held = stopsHalfWay ? Held(Path.Combine(Dir, "Local_files", "img.png")) : null)
+        {
+            says = held == null ? Delete().Advice : Assert.Throws<SignatureChangeException>(Delete).Message;
+        }
+
+        Assert.Equal(new[] { ("k2", SignatureDefaults.NewSignatureValueName) }, store.Clears);
+        Assert.Contains("the new-message default of jan@example.com in profile 'Outlook'", says, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Another program can give the entry to another account, or the account another default, between the look at it and the write.
+    /// Neither may be written over, not for the second of two defaults either.
+    /// </summary>
+    [Theory]
+    [InlineData("Email", "new@example.com")]
+    [InlineData(SignatureDefaults.ReplyForwardSignatureValueName, "Chosen in Outlook")]
+    public void SetDefault_LeavesWhatIsNoLongerTheAccountOrTheDefaultThatWasRead(string value, string becomes)
+    {
+        SeedSignature("S", withResources: false);
+        FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com", replyForward: "Before");
+        SignatureDefaults defaults = new SignatureDefaults(store);
+        ProfileAccountEntry read = Assert.Single(defaults.ReadAccounts());
+        store.BeforeWrite = () => store.Set(read.Key, value, becomes);
+
+        SignatureChangeException stopped = Assert.Throws<SignatureChangeException>(
+            () => Manage(SetDefault("S", Profile, "jan@example.com", "both"), store));
+
+        Assert.Equal(new[] { ("k", SignatureDefaults.NewSignatureValueName, "S") }, store.Writes);
+        Assert.Equal(MutationOutcome.Applied, stopped.Outcome);
+        Assert.Contains(becomes, stopped.Message, StringComparison.Ordinal);
+
+        store.BeforeWrite = null;
+        foreach (string? name in new[] { "S", null })
+        {
+            Assert.Throws<InvalidOperationException>(() => defaults.Change(read, reply: true, name));
+        }
+
+        Assert.Single(store.Writes);
+        Assert.Empty(store.Clears);
+    }
+
+    /// <summary>
+    /// Where Outlook's own copies decide whether signatures roam, a signature that is called like one would from then on count as
+    /// one: it could not be changed any more, and neither could the account's defaults.
+    /// </summary>
+    [Fact]
+    public void Create_MakesNoSignatureThatWouldCountAsOutlooksOwnCopy()
+    {
+        FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com", kind: MailAccountKind.Exchange);
+        FakeSignatureSettings ltsc = new FakeSignatureSettings().Ltsc2024();
+
+        SignatureRefusedException refusal = Assert.Throws<SignatureRefusedException>(
+            () => Manage(new ManageSignatureRequest { Action = "create", Name = "Work (jan@example.com)", BodyText = "x" }, store, settings: ltsc));
+
+        Assert.Equal("managed_in_mailbox", refusal.Reason);
+        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+        foreach (string name in new[] { "Work (Jan)", "Work (somebody@example.org)" })
+        {
+            Manage(new ManageSignatureRequest { Action = "create", Name = name, BodyText = "x" }, store, settings: ltsc);
+            Manage(SetDefault(name, Profile, "jan@example.com"), store, settings: ltsc);
+        }
+    }
+
+    /// <summary>A file's name may begin with a space, so two signatures can differ in that alone.</summary>
+    [Fact]
+    public void ANameWithASpaceInFront_IsTheSignatureOfThatName_AndNotItsNeighbour()
+    {
+        const string Spaced = "\u3000Sales";
+        foreach ((string name, string other) in new[] { (Spaced, "Sales"), ("Sales", Spaced) })
+        {
+            File.WriteAllText(Path.Combine(Dir, name + ".txt"), "the text of " + name);
+            File.WriteAllText(Path.Combine(Dir, other + ".txt"), "the text of " + other);
+            FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com", newMessage: name, replyForward: other);
+            SignatureEnvironment environment = SignatureEnvironment.Read(store.With(new FakeSignatureSettings()), _folder.Root, Dir);
+
+            Assert.Equal(Path.Combine(Dir, name + ".txt"), environment.FindSignature(name)!.TextPath);
+            Manage(new ManageSignatureRequest { Action = "delete", Name = name }, store);
+
+            Assert.Equal(new[] { Path.Combine(Dir, other + ".txt") }, Directory.GetFileSystemEntries(Dir));
+            Assert.Equal(new[] { ("k", SignatureDefaults.NewSignatureValueName) }, store.Clears);
+        }
+
+        // A name with a space too many still finds the one that is there.
+        Manage(new ManageSignatureRequest { Action = "delete", Name = " " + Spaced + " " });
+        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+    }
+
     /// <summary>The claim on the folder holds another OutlookAI of this PC back, not Outlook, nor one that uses the folder from another PC.</summary>
     [Theory]
     [InlineData("Busy.txt", "the text of another program")]
@@ -1392,6 +1493,42 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Contains("Another program changed " + file, refused.Message, StringComparison.Ordinal);
         Assert.Equal(becomes, File.Exists(path) ? File.ReadAllText(path) : null);
         Assert.DoesNotContain(Directory.GetFiles(Dir), f => File.ReadAllText(f).Contains("mine", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A setting that Windows does not let be read is not one that is not there: what it forbids is not known, so nothing is
+    /// changed.
+    /// </summary>
+    [Theory]
+    [InlineData(@"Software\Policies\Microsoft\Office\16.0\Common\MailSettings")]
+    [InlineData(@"Software\Policies\Microsoft\Office\16.0\Outlook\Setup")]
+    [InlineData(@"Software\Microsoft\Office\16.0\Common\General")]
+    [InlineData(OfficeBuildInfo.ClickToRunConfigurationKey)]
+    public void ASettingThatCannotBeRead_RefusesEveryChange_NamingIt(string key)
+    {
+        SeedSignature("S", withResources: false);
+        FakeDefaultsStore store = new FakeDefaultsStore
+        {
+            RefusesRead = (read, _) => string.Equals(read, key, StringComparison.OrdinalIgnoreCase) ? new System.Security.SecurityException("no") : null,
+        }.Account(Profile, "k", "jan@example.com", newMessage: "S");
+
+        foreach (ManageSignatureRequest request in new[]
+        {
+            new ManageSignatureRequest { Action = "create", Name = "New", BodyText = "x" },
+            new ManageSignatureRequest { Action = "update", Name = "S", BodyHtml = "<p>x</p>", BodyText = "x" },
+            new ManageSignatureRequest { Action = "delete", Name = "S" },
+            SetDefault("S", Profile, "jan@example.com", "both"),
+        })
+        {
+            SignatureRefusedException refusal = Assert.Throws<SignatureRefusedException>(() => Manage(request, store));
+            Assert.Equal("settings_unreadable", refusal.Reason);
+            Assert.Contains(key, refusal.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(new[] { "S.htm", "S.txt" }, Directory.GetFileSystemEntries(Dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal("old text", File.ReadAllText(Path.Combine(Dir, "S.txt")));
+        Assert.Empty(store.Writes);
+        Assert.Empty(store.Clears);
     }
 
     /// <summary>Windows allows a file's name 255 characters. One that is longer is found out before the first file is written.</summary>

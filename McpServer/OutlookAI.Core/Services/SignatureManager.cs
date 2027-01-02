@@ -31,10 +31,10 @@ namespace OutlookAI.Core.Services
     /// back before it is reported. Deleting a signature clears every default, in every profile, that named it.
     /// </para>
     /// <para>
-    /// Refused are: every write while a policy disables signatures, or while a policy or a deployed setting names a
-    /// default signature (<see cref="SignaturePolicy.LocksSignatures"/>); a change to Outlook's copy of a signature
-    /// that is kept in a mailbox (roaming); and a default for an Exchange account whose signatures may roam, because it
-    /// could be copied into the mailbox.
+    /// Refused are: every write while a policy disables signatures, while a policy or a deployed setting names a
+    /// default signature (<see cref="SignaturePolicy.LocksSignatures"/>), or while such a setting cannot be read; a change to
+    /// Outlook's copy of a signature that is kept in a mailbox (roaming); and a default for an Exchange account whose
+    /// signatures may roam, because it could be copied into the mailbox.
     /// </para>
     /// </summary>
     public static class SignatureManager
@@ -82,12 +82,18 @@ namespace OutlookAI.Core.Services
             string action = ValidateAction(request.Action);
             string name = action == "create" ? ValidateName(request.Name) : ValidateFileName(request.Name);
             registry ??= WindowsRegistry.Live;
-            string root = directory ?? SignatureFolder.Read(
-                registry, AppDataFolders.Roaming).Path;
+            List<string> unread = new List<string>();
+            string root = SignatureFolder.Read(registry, AppDataFolders.Roaming, unread).Path;
+            root = directory ?? root;
+            if (action != "create")
+            {
+                name = AsOnDisk(root, request.Name!, name);
+            }
+
             using (ClaimFolder(root, ClaimWait))
             {
                 return Manage(request, action, name, root, backupRoot ?? DefaultBackupRoot,
-                    utcNow ?? (() => DateTime.UtcNow), registry);
+                    utcNow ?? (() => DateTime.UtcNow), registry, unread);
             }
         }
 
@@ -120,17 +126,26 @@ namespace OutlookAI.Core.Services
             string root,
             string backupRoot,
             Func<DateTime> utcNow,
-            IWindowsRegistry registry)
+            IWindowsRegistry registry,
+            List<string> unread)
         {
             SignatureDefaults defaults = new SignatureDefaults(registry);
-            SignaturePolicy policy = SignaturePolicy.Read(registry);
-            SignatureRoaming roaming = SignatureRoaming.Read(registry);
+            SignaturePolicy policy = SignaturePolicy.Read(registry, unread);
+            SignatureRoaming roaming = SignatureRoaming.Read(registry, unread);
+            if (unread.Count > 0)
+            {
+                // A draft goes on without such a setting. What is changed here stays changed, so here it may not.
+                throw new SignatureRefusedException("settings_unreadable",
+                    "Windows does not let OutlookAI read " + string.Join(" and ", unread) + ", where it stands whether signatures may be "
+                    + "changed on this computer and where they are kept. OutlookAI changes no signature and no default without knowing "
+                    + "that. Nothing was written. Try again, and ask your administrator when it stays so.");
+            }
             if (roaming.EvidenceDecides)
             {
                 // A perpetual Office shows it only by its own copies: names in the folder that end in the address of an
-                // Exchange account.
+                // Exchange account. A new signature with such a name would count as one from then on, so it does already.
                 roaming = roaming.WithEvidence(
-                    SignatureCatalog.ListSignatures(root).Select(s => s.Name),
+                    SignatureCatalog.ListSignatures(root).Select(s => s.Name).Concat(action == "create" ? new[] { name } : Array.Empty<string>()),
                     SignatureEnvironment.ExchangeAddresses(defaults.ReadAccounts()));
             }
 
@@ -169,9 +184,9 @@ namespace OutlookAI.Core.Services
                     if (managedInMailbox)
                     {
                         throw new SignatureRefusedException("managed_in_mailbox",
-                            "'" + name + "' is shaped like Outlook's local copy of a roaming signature of " + scopeAccount
-                            + " ('name (address)'), and " + roaming.Reason + ". Choose a name without the address in brackets. "
-                            + "Nothing was written.");
+                            "'" + name + "' is how Outlook names its local copy of a roaming signature of " + scopeAccount
+                            + " ('name (address)'). Outlook could overwrite it, and OutlookAI would take it for such a copy and change it "
+                            + "no more. Choose a name without the address in brackets. Nothing was written.");
                     }
 
                     break;
@@ -246,7 +261,7 @@ namespace OutlookAI.Core.Services
                 if (action == "delete")
                 {
                     SignatureFiles.Delete(existing, outcome);
-                    outcome.DefaultsCleared = defaults.ClearDangling(name, advice);
+                    outcome.DefaultsCleared = defaults.ClearDangling(name, roaming, advice);
                 }
 
                 if (plan != null)
@@ -268,7 +283,7 @@ namespace OutlookAI.Core.Services
                 if (action == "delete" && !existing.Any(File.Exists))
                 {
                     // Only the picture folder is left, and that is no signature: no default may go on naming it.
-                    outcome.DefaultsCleared = defaults.ClearDangling(name, advice);
+                    outcome.DefaultsCleared = defaults.ClearDangling(name, roaming, advice);
                 }
 
                 throw StoppedPartWay(ex, existing, plan, outcome, advice);
@@ -382,6 +397,17 @@ namespace OutlookAI.Core.Services
             }
 
             return trimmed;
+        }
+
+        /// <summary>
+        /// The name as it was given when a signature is called exactly that, and <paramref name="trimmed"/> otherwise. Windows lets
+        /// a file's name begin with spaces, so ' Sales' and 'Sales' can be two signatures.
+        /// </summary>
+        private static string AsOnDisk(string root, string given, string trimmed)
+        {
+            return given != trimmed && given.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && SignatureFiles.Existing(root, given).Count > 0
+                ? given
+                : trimmed;
         }
 
         /// <summary>

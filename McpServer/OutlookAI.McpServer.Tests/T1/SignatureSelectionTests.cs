@@ -35,7 +35,7 @@ public sealed class SignatureSelectionTests : IDisposable
     [InlineData("none", SignatureRequestKind.None, null)]
     [InlineData(" NONE ", SignatureRequestKind.None, null)]
     [InlineData("None", SignatureRequestKind.None, null)]
-    [InlineData(" Office ", SignatureRequestKind.Named, "Office")]
+    [InlineData(" Office ", SignatureRequestKind.Named, " Office ")]
     [InlineData("none of these", SignatureRequestKind.Named, "none of these")]
     public void TheArgument_LeftOut_None_OrAName(string? argument, SignatureRequestKind kind, string? name)
     {
@@ -179,6 +179,34 @@ public sealed class SignatureSelectionTests : IDisposable
     /// <inheritdoc cref="StandInAccount"/>
     public sealed record StandInMail(StandInAccount? SendUsingAccount);
 
+    /// <summary>
+    /// A default can go on naming a roaming signature of an account that is gone, or of another one: Outlook offers that to its own
+    /// account alone, so no other one gets it by leaving the argument out.
+    /// </summary>
+    [Fact]
+    public void LeftOut_AnotherAccountsRoamingSignature_IsNoDefault_ForADraftNorForASuggestion()
+    {
+        FakeProfileAccountRegistry accounts = Accounts()
+            .Add("Outlook", 1, FakeProfileAccountRegistry.Exchange("other@example.com"))
+            .Add("Outlook", 2, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "Roam (other@example.com)"));
+        SignatureEnvironment environment = Environment(accounts, new FakeSignatureSettings().Microsoft365());
+
+        SignatureDecision left = Decide(environment, SignatureRequest.AccountDefault, false, running: "Outlook");
+
+        Assert.Equal((null, null, SignatureDecision.SourceNone), (left.Name, left.FilePath, left.Source));
+        Assert.Contains("a roaming signature of other@example.com", left.Reason, StringComparison.Ordinal);
+        Assert.Null(Decide(environment, SignatureRequest.NoSignature, false, running: "Outlook").Suggestion);
+        Assert.Null(Decide(environment, SignatureRequest.Named("Home"), false, running: "Outlook").Suggestion);
+
+        // Its own it gets, and so does any account where nothing roams.
+        SignatureDecision own = SignatureSelector.Decide(
+            Environment(Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Exchange("other@example.com", newSignature: "Roam (other@example.com)")),
+                new FakeSignatureSettings().Microsoft365()),
+            SignatureRequest.AccountDefault, new SignatureSendingAccount("other@example.com", null), false, "Outlook");
+        Assert.Equal("Roam (other@example.com)", own.Name);
+        Assert.Equal("Roam (other@example.com)", Decide(Environment(accounts), SignatureRequest.AccountDefault, false, running: "Outlook").Name);
+    }
+
     // ------------------------------------------------------------------ named
 
     [Fact]
@@ -201,6 +229,19 @@ public sealed class SignatureSelectionTests : IDisposable
         SignatureEnvironment environment = Environment(Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "Office")));
 
         Assert.Null(Decide(environment, SignatureRequest.Named("Office"), false, running: "Outlook").Suggestion);
+    }
+
+    /// <summary>A file's name may begin with a space, and a name sent with one too many still finds the signature without.</summary>
+    [Fact]
+    public void Named_IsTheSignatureOfExactlyThatName_WhenThereIsOne()
+    {
+        _folder.Write("\u3000Office.htm", "<p>another</p>", System.Text.Encoding.ASCII);
+        SignatureEnvironment environment = Environment(Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: "\u3000Office")));
+
+        Assert.Equal("\u3000Office", Decide(environment, SignatureRequest.Parse("\u3000Office"), false, running: "Outlook").Name);
+        Assert.Equal("Office", Decide(environment, SignatureRequest.Parse("Office"), false, running: "Outlook").Name);
+        Assert.Equal("Home", Decide(environment, SignatureRequest.Parse("\u3000Home "), false, running: "Outlook").Name);
+        Assert.Equal(_folder.PathOf("\u3000Office.htm"), Decide(environment, SignatureRequest.AccountDefault, false, running: "Outlook").FilePath);
     }
 
     [Fact]

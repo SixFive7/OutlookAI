@@ -86,6 +86,21 @@ public sealed class SignatureEnvironmentTests
             new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, disable: false)).SignaturesDisabled);
     }
 
+    /// <summary>The cloud policy goes before Group Policy, also when what it says is that signatures are allowed.</summary>
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(null, true, true)]
+    [InlineData(false, null, false)]
+    public void Policy_DisableSignatures_TheFirstPolicyThatHasItDecides(bool? cloud, bool? group, bool disabled)
+    {
+        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings()
+            .Policy(SignaturePolicySource.CloudPolicy, disable: cloud, newMessage: cloud == false ? "Corporate" : null)
+            .Policy(SignaturePolicySource.GroupPolicy, disable: group));
+
+        Assert.Equal(disabled, policy.SignaturesDisabled);
+    }
+
     [Fact]
     public void Policy_Precedence_CloudOverGroupOverPreference_PerValue()
     {
@@ -336,7 +351,7 @@ public sealed class SignatureEnvironmentTests
 
         SignatureEnvironment environment = SignatureEnvironment.Read(accounts.With(new FakeSignatureSettings()), AppData, NoFolder);
 
-        Assert.Equal(new[] { "Outlook", "Work" }, environment.ProfileNames);
+        Assert.Equal(new[] { "Outlook", "Work" }, environment.Profiles.Names);
         Assert.Null(environment.Profiles.DefaultProfile);
         Assert.Equal("Home", Assert.Single(environment.MailAccountsOf("Outlook")).NewSignature);
         Assert.Equal("Office", Assert.Single(environment.MailAccountsOf("WORK")).NewSignature);

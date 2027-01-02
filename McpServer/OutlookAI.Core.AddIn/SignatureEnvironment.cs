@@ -20,6 +20,7 @@ namespace OutlookAI.Core.AddIn
             SignaturePolicy policy,
             SignatureRoaming roaming,
             IReadOnlyList<SignatureInfo> signatures,
+            bool settingsAreRead,
             IReadOnlyList<string> problems)
         {
             Folder = folder;
@@ -28,6 +29,7 @@ namespace OutlookAI.Core.AddIn
             Policy = policy;
             Roaming = roaming;
             Signatures = signatures;
+            SettingsAreRead = settingsAreRead;
             Problems = problems;
         }
 
@@ -43,26 +45,14 @@ namespace OutlookAI.Core.AddIn
 
         public IReadOnlyList<SignatureInfo> Signatures { get; }
 
+        /// <summary>
+        /// False when Windows refused a setting that says whether a signature may be changed or where the signatures are. For a
+        /// draft it counts as not set; manage_signature changes nothing then.
+        /// </summary>
+        public bool SettingsAreRead { get; }
+
         /// <summary>Parts that could not be read, in words (empty when everything was).</summary>
         public IReadOnlyList<string> Problems { get; }
-
-        /// <summary>Every profile name the model knows: the list, plus any an entry names that the list lacks.</summary>
-        public IReadOnlyList<string> ProfileNames
-        {
-            get
-            {
-                List<string> names = new List<string>(Profiles.Names);
-                foreach (string? name in Entries.Select(e => e.ProfileName))
-                {
-                    if (name != null && !names.Any(n => ProfileAccountEntries.ProfileEquals(n, name)))
-                    {
-                        names.Add(name);
-                    }
-                }
-
-                return names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-            }
-        }
 
         public IReadOnlyList<ProfileAccountEntry> MailAccountsOf(string? profile)
         {
@@ -79,19 +69,18 @@ namespace OutlookAI.Core.AddIn
                 return null;
             }
 
-            return ProfileNames.FirstOrDefault(n => ProfileAccountEntries.ProfileEquals(n, profile));
+            return Profiles.Names.FirstOrDefault(n => ProfileAccountEntries.ProfileEquals(n, profile));
         }
 
-        /// <summary>By its name, in any case; null when there is none.</summary>
+        /// <summary>
+        /// By its name, in any case; null when there is none. Spaces around the name count while a signature is called exactly
+        /// that, because Windows lets a file's name begin with some, and are taken off otherwise.
+        /// </summary>
         public SignatureInfo? FindSignature(string? name)
         {
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                return null;
-            }
-
-            string wanted = name!.Trim();
-            return Signatures.FirstOrDefault(s => string.Equals(s.Name, wanted, StringComparison.OrdinalIgnoreCase));
+            return new[] { name, name?.Trim() }
+                .Select(wanted => Signatures.FirstOrDefault(s => string.Equals(s.Name, wanted, StringComparison.OrdinalIgnoreCase)))
+                .FirstOrDefault(found => found != null);
         }
 
         /// <summary>
@@ -111,19 +100,23 @@ namespace OutlookAI.Core.AddIn
         /// <summary><paramref name="directoryOverride"/> takes the folder's place, for tests.</summary>
         public static SignatureEnvironment Read(IWindowsRegistry registry, string appDataRoaming, string? directoryOverride = null)
         {
-            // A setting that Windows does not let us read counts as not set. A list that does not read is a problem that is told.
+            // A setting that Windows does not let us read counts as not set. That is told, like a list that does not read.
             List<string> problems = new List<string>();
+            List<string> unread = new List<string>();
             SignatureFolderInfo folder = directoryOverride != null
                 ? new SignatureFolderInfo(directoryOverride, false, null)
-                : SignatureFolder.Read(registry, appDataRoaming);
+                : SignatureFolder.Read(registry, appDataRoaming, unread);
             ProfileList profiles = Guard(
                 () => ProfileAccountEntries.ReadProfiles(registry), new ProfileList(null, Array.Empty<string>()), "the Outlook profile list", problems);
             IReadOnlyList<ProfileAccountEntry> entries = Guard(
                 () => ProfileAccountEntries.ReadAll(registry), Array.Empty<ProfileAccountEntry>(), "the profiles' account lists", problems);
             IReadOnlyList<SignatureInfo> signatures = Guard(
                 () => SignatureCatalog.ListSignatures(folder.Path), Array.Empty<SignatureInfo>(), "the signature folder", problems);
-            SignatureRoaming roaming = SignatureRoaming.Read(registry).WithEvidence(signatures.Select(s => s.Name), ExchangeAddresses(entries));
-            return new SignatureEnvironment(folder, profiles, entries, SignaturePolicy.Read(registry), roaming, signatures, problems);
+            SignatureRoaming roaming = SignatureRoaming.Read(registry, unread)
+                .WithEvidence(signatures.Select(s => s.Name), ExchangeAddresses(entries));
+            SignaturePolicy policy = SignaturePolicy.Read(registry, unread);
+            problems.AddRange(unread.Select(key => "the settings in " + key + " could not be read and count as not set"));
+            return new SignatureEnvironment(folder, profiles, entries, policy, roaming, signatures, unread.Count == 0, problems);
         }
 
         /// <summary>The addresses of every profile's Exchange accounts: no other account's signatures roam.</summary>

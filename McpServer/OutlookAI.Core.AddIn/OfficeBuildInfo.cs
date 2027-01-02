@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
@@ -32,12 +33,12 @@ namespace OutlookAI.Core.AddIn
                 .Any(id => id.Trim().StartsWith("O365", StringComparison.OrdinalIgnoreCase)
                     || id.Trim().StartsWith("Microsoft365", StringComparison.OrdinalIgnoreCase));
 
-        /// <summary>Reads Click-to-Run's configuration. What cannot be read is unknown.</summary>
-        public static OfficeBuildInfo Read(IWindowsRegistry registry)
+        /// <summary>Reads Click-to-Run's configuration. What cannot be read is unknown, and its key goes into <paramref name="unread"/>.</summary>
+        public static OfficeBuildInfo Read(IWindowsRegistry registry, ICollection<string>? unread = null)
         {
             return new OfficeBuildInfo(
-                registry.TryReadMachine(ClickToRunConfigurationKey, "VersionToReport") as string,
-                registry.TryReadMachine(ClickToRunConfigurationKey, "ProductReleaseIds") as string);
+                registry.TryReadMachine(ClickToRunConfigurationKey, "VersionToReport", unread) as string,
+                registry.TryReadMachine(ClickToRunConfigurationKey, "ProductReleaseIds", unread) as string);
         }
 
         private static int? ParseBuild(string? version)

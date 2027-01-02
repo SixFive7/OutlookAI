@@ -107,15 +107,18 @@ namespace OutlookAI.Core.AddIn
             return new OfficeSettingKeys(@"Outlook\Setup").InOrder;
         }
 
-        /// <summary>What the settings say, before any local copy is looked at.</summary>
-        public static SignatureRoaming Read(IWindowsRegistry registry)
+        /// <summary>
+        /// What the settings say, before any local copy is looked at. <paramref name="unread"/> gets each key that Windows refuses,
+        /// which here counts as not set.
+        /// </summary>
+        public static SignatureRoaming Read(IWindowsRegistry registry, ICollection<string>? unread = null)
         {
             string? switchedOffAt = null;
             foreach (string value in new[] { DisableValueName, DisableTemporaryToggleValueName })
             {
                 foreach (string key in SwitchKeyPaths())
                 {
-                    object? raw = registry.TryRead(key, value);
+                    object? raw = registry.TryRead(key, value, unread);
                     if (raw != null)
                     {
                         switchedOffAt ??= IsOne(raw) ? "HKCU\\" + key + "\\" + value : null;
@@ -124,7 +127,7 @@ namespace OutlookAI.Core.AddIn
                 }
             }
 
-            return Decide(OfficeBuildInfo.Read(registry), switchedOffAt);
+            return Decide(OfficeBuildInfo.Read(registry, unread), switchedOffAt);
         }
 
         private static bool IsOne(object? value)

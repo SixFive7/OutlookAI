@@ -190,32 +190,10 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string? TryReadExcerpt(string? textPath, string? htmlPath, string? rtfPath = null)
         {
-            string? plain = TryReadPlainText(new[] { textPath, htmlPath, rtfPath }.FirstOrDefault(path => path != null && File.Exists(path)));
-            if (string.IsNullOrWhiteSpace(plain))
-            {
-                return null;
-            }
-
-            List<string> lines = new List<string>(2);
-            foreach (string rawLine in plain!.Split('\n'))
-            {
-                string line = rawLine.Trim().Trim('\uFEFF', '\uFFFE');
-                if (line.Length > 0)
-                {
-                    lines.Add(line);
-                    if (lines.Count == 2)
-                    {
-                        break;
-                    }
-                }
-            }
-
-            if (lines.Count == 0)
-            {
-                return null;
-            }
-
-            return TextCut.Start(string.Join(" / ", lines), ExcerptMaxChars);
+            string plain = TryReadPlainText(new[] { textPath, htmlPath, rtfPath }.FirstOrDefault(path => path != null && File.Exists(path)))
+                ?? string.Empty;
+            string[] lines = plain.Split('\n').Select(line => line.Trim().Trim('\uFEFF', '\uFFFE')).Where(line => line.Length > 0).Take(2).ToArray();
+            return lines.Length == 0 ? null : TextCut.Start(string.Join(" / ", lines), ExcerptMaxChars);
         }
 
         /// <summary>

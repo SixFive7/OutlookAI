@@ -215,8 +215,8 @@ that only the HTML's pictures point to is read and written, and stays when the s
 other name is left alone. The folder all of this stands in is the one Outlook records in the registry, and
 `%APPDATA%\Microsoft\Signatures` only where it records none: always ask `SignatureFolderLocation`.
 
-`list_signatures` (`SignatureListing`) and `manage_signature` (`SignatureManager`) work on files and the registry
-alone and never start Outlook. Their descriptions say what they take and give, the comment on `SignatureManager` what
+`list_signatures` (`SignatureListing`) and `manage_signature` (`SignatureManager`) work on files and the registry and
+never start Outlook; `list_signatures` asks an Outlook that runs which profile is open. Their descriptions say what they take and give, the comment on `SignatureManager` what
 is refused. It checks the request; `SignatureContentPlan` works out what the files will hold, `SignatureFiles` copies,
 writes and deletes them, and `SignatureDefaults` has the accounts' default signatures. An `update` never makes one
 format from another, because that would cost the pictures and the layout; a `create` has to. A `delete` also clears the
@@ -233,35 +233,40 @@ An `update` changes the content in two ways:
   formatting splits, and a link that still goes to the old address, because `replace` never changes a link
   (`SignatureLinks`).
 
-A file keeps its encoding (`SignatureText`). In the RTF that `list_signatures` gives, a picture is a token,
+A file keeps its encoding (`SignatureText`), unless the new text does not fit in it or would not read back as itself:
+then a `.txt` gets UTF-16 with its mark, and HTML writes such a letter as its number, or declares UTF-8 when it declared
+nothing. In the RTF that `list_signatures` gives, a picture is a token,
 `[[picture:N]]`; sent back in `body_rtf` it becomes that picture again, byte for byte, and `[[picture-file:<file>]]`
 becomes a new one (`SignatureRtf`).
 
 A picture the HTML refers to has to be in the folder, for the references the call itself adds; what was broken before
 does not stand in the way of another change.
 
-Every refusal is decided before anything is written. Before an `update` or a `delete` the files are copied to a folder
+Every refusal is decided before anything is written. A setting that Windows does not let be read refuses every change:
+what it forbids is not known. Before an `update` or a `delete` the files are copied to a folder
 under `%LOCALAPPDATA%\OutlookAI\signature-backups\`, which the answer names; when that fails, the signature stays
 untouched. A change that stops half-way, such as on a file another program holds, says which files are done, which are
 not and where the backup is (`SignatureChangeException`), and has its audit line too, with `stoppedPartWay`.
 
 **One change at a time per folder**, over every server and Windows session (`ProcessClaim`), because each reads the
 files and then writes them: of two at once the second would undo the first. It waits up to 20 s, and then refuses with
-nothing written.
+nothing written. It does not hold back Outlook, nor an OutlookAI on another PC that uses the same folder, so a file that
+is not what it was when it was read refuses the change too.
 
 A new name is at most 128 characters, does not end in a dot and is not `none`, which the draft tools read as no
-signature. One that exists is taken as it is.
+signature. One that exists is taken as it is, with the spaces it may begin with. Where Outlook's own copies decide whether
+signatures roam (below), a new name may not look like one.
 
 ### Accounts and their default signatures
 
 Outlook keeps an account's two defaults per profile, in a registry key that also lists the profile's data files and
-address books. It names a POP3 or IMAP data file after its address, so a name with an `@` in it is no proof of an
-account: a write that went by the name put the default on the data file, and a read by the same rule confirmed it.
-`ProfileAccountEntries` goes by the class of the entry instead, and its comment has the table. An entry of a class it
+address books. A POP3 or IMAP data file can have the account's address as its name, so `ProfileAccountEntries` goes by the
+class of the entry, and its comment has the table. An entry of a class it
 does not know, an Exchange ActiveSync account for one, is never written and never shown as an account.
 
-Two profiles are never merged. An address must match exactly one account in full, or nothing is written. After a write
-the default is read back, and one that does not read back fails the call with `outcome: applied`.
+Two profiles are never merged. An address must match exactly one account in full, or nothing is written. Right before the
+write the entry is read again, and it has to be the same account with the same default. After it the default is read back,
+and one that does not read back fails the call with `outcome: applied`.
 
 ### Which signature a draft gets
 
@@ -274,7 +279,9 @@ known, before anything is saved or changed.
 | `"none"` | no signature | the draft's signature goes |
 | a name | that signature | it replaces the draft's, or is added where there is none |
 
-A name must be one the account can use: a signature of this computer, or a roaming copy of that same account.
+A name must be one the account can use: a signature of this computer, or a roaming copy of that same account. A default that
+is none of these is not put in either. The pane's button and its automatic choice take theirs from the same list
+(`SignatureCandidates`), and read it again right before they put one in.
 
 A reply or a forward in a delegate or shared mailbox gets what Outlook itself puts in there: the own default of the
 account it answers with, `MailItem.SendUsingAccount` (measured on Office LTSC 2024, `Docs/live-tier-on-the-vm.md`
@@ -374,7 +381,7 @@ driven by `ComposeReopened` and `ReviseHeldDocument` in `OutlookComSession`:
   became part of the signature.
 - **In a reply or forward without one**, it goes into the empty paragraph above the block of the quoted message
   (`QuoteSlotRules`), as a signature that is put in later does. Nothing is written at the start of that block, its
-  bookmark `_MailOriginal`: the text took the block's top border, 12 times of 12.
+  bookmark `_MailOriginal`: there the text takes the block's top border.
 - **Plain text above a signature gets Word's Normal style.** Without that it takes the format of the signature's first
   paragraph.
 

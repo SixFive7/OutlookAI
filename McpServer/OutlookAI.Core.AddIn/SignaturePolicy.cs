@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
@@ -161,10 +162,11 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        public static SignaturePolicy Read(IWindowsRegistry registry)
+        /// <summary>What the settings say. <paramref name="unread"/> gets each key that Windows refuses, which here counts as not set.</summary>
+        public static SignaturePolicy Read(IWindowsRegistry registry, ICollection<string>? unread = null)
         {
             SignaturePolicySource[] order = { SignaturePolicySource.CloudPolicy, SignaturePolicySource.GroupPolicy, SignaturePolicySource.Preference };
-            bool disabled = false;
+            bool? disabled = null;
             SignaturePolicySource? disabledBy = null;
             string? newMessage = null;
             SignaturePolicySource? newSource = null;
@@ -174,31 +176,31 @@ namespace OutlookAI.Core.AddIn
             {
                 string key = KeyPath(source);
 
-                // Only the two policies have this switch.
-                if (!disabled && source != SignaturePolicySource.Preference
-                    && IsOn(registry.TryRead(key, DisableSignaturesValueName)))
+                // Only the two policies have this switch, and the first that has it decides, a zero too.
+                if (disabled == null && source != SignaturePolicySource.Preference
+                    && registry.TryRead(key, DisableSignaturesValueName, unread) is { } value)
                 {
-                    disabled = true;
-                    disabledBy = source;
+                    disabled = IsOn(value);
+                    disabledBy = disabled == true ? source : null;
                 }
 
                 if (newMessage == null)
                 {
-                    newMessage = Name(registry.TryRead(key, NewSignatureValueName));
+                    newMessage = Name(registry.TryRead(key, NewSignatureValueName, unread));
                     newSource = newMessage != null ? source : null;
                 }
 
                 if (reply == null)
                 {
-                    reply = Name(registry.TryRead(key, ReplySignatureValueName));
+                    reply = Name(registry.TryRead(key, ReplySignatureValueName, unread));
                     replySource = reply != null ? source : null;
                 }
             }
 
-            return new SignaturePolicy(disabled, disabledBy, newMessage, newSource, reply, replySource);
+            return new SignaturePolicy(disabled == true, disabledBy, newMessage, newSource, reply, replySource);
         }
 
-        private static bool IsOn(object? value)
+        private static bool IsOn(object value)
         {
             switch (value)
             {

@@ -98,6 +98,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Recorded reply/forward signature name (null = absent or blank).</summary>
         public string? ReplyForwardSignature { get; }
+
+        /// <summary>The one of the two that holds for new mail, or for replies and forwards.</summary>
+        public string? DefaultFor(bool replyOrForward) => replyOrForward ? ReplyForwardSignature : NewSignature;
     }
 
     /// <summary>One raw entry of a profile, an account or a section: its key and the values that were asked for.</summary>
@@ -300,8 +303,8 @@ namespace OutlookAI.Core.AddIn
                 kind,
                 address,
                 accountName,
-                Blank(Text(values, NewSignatureValueName)),
-                Blank(Text(values, ReplyForwardSignatureValueName)),
+                SignatureName(values, NewSignatureValueName),
+                SignatureName(values, ReplyForwardSignatureValueName),
                 profileName ?? ProfileNameOf(key),
                 accountKind);
         }
@@ -425,6 +428,13 @@ namespace OutlookAI.Core.AddIn
         private static string? Blank(string? value)
         {
             return string.IsNullOrWhiteSpace(value) ? null : value!.Trim();
+        }
+
+        /// <summary>The name of a default signature as it is recorded: files are called by it, and a space at its start is part of it.</summary>
+        private static string? SignatureName(IReadOnlyDictionary<string, object?> values, string valueName)
+        {
+            string? name = Text(values, valueName);
+            return string.IsNullOrWhiteSpace(name) ? null : name;
         }
 
         private static string? Text(IReadOnlyDictionary<string, object?> values, string name)

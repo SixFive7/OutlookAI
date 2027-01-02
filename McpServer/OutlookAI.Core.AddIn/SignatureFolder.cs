@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Collections.Generic;
+
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>Where the signature files are, and why there (list_signatures' <c>folder</c>).</summary>
@@ -30,10 +32,13 @@ namespace OutlookAI.Core.AddIn
             return Read(WindowsRegistry.Live, AppDataFolders.Roaming);
         }
 
-        /// <summary>The folder that <paramref name="registry"/> names.</summary>
-        public static SignatureFolderInfo Read(IWindowsRegistry registry, string appDataRoaming)
+        /// <summary>
+        /// The folder that <paramref name="registry"/> names. When Windows refuses the key it is the default one, and the key goes
+        /// into <paramref name="unread"/>.
+        /// </summary>
+        public static SignatureFolderInfo Read(IWindowsRegistry registry, string appDataRoaming, ICollection<string>? unread = null)
         {
-            string? recorded = registry.TryReadText(SignatureFolderLocation.GeneralKeyPath, SignatureFolderLocation.ValueName);
+            string? recorded = registry.TryRead(SignatureFolderLocation.GeneralKeyPath, SignatureFolderLocation.ValueName, unread) as string;
             string path = SignatureFolderLocation.Resolve(appDataRoaming, recorded ?? string.Empty, out bool fromRegistry);
             return new SignatureFolderInfo(path, fromRegistry, string.IsNullOrWhiteSpace(recorded) ? null : recorded);
         }

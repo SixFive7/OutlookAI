@@ -31,7 +31,7 @@ namespace OutlookAI.Core.Services
             }
 
             string? running = environment.FindProfile(runningProfile) ?? runningProfile;
-            List<SignatureProfileView> profiles = environment.ProfileNames
+            List<SignatureProfileView> profiles = environment.Profiles.Names
                 .Select(p => ProfileView(environment, p, running))
                 .ToList();
 
@@ -120,6 +120,11 @@ namespace OutlookAI.Core.Services
         private static string? DefaultsLocked(SignatureEnvironment environment, ProfileAccountEntry entry)
         {
             SignaturePolicy policy = environment.Policy;
+            if (!environment.SettingsAreRead)
+            {
+                return "a setting that says whether it may be changed could not be read (see problems)";
+            }
+
             if (policy.SignaturesDisabled)
             {
                 return "signatures are disabled by " + SignaturePolicy.Describe(policy.DisabledBy);
