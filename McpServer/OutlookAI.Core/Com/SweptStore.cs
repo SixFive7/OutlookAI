@@ -5,7 +5,7 @@ using System;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// The one mailbox a check of new mail is for, by its entry id (<c>Store.StoreID</c>). It is a type of its own because two
+    /// The one mailbox a check of new mail is for, by its entry id (<c>Store.StoreID</c>). A type of its own, because two
     /// mailboxes can have one name: where this is asked for, a name does not compile.
     /// </summary>
     public sealed class SweptStore
@@ -16,10 +16,8 @@ namespace OutlookAI.Core.Com
             EntryId = entryId ?? throw new ArgumentNullException(nameof(entryId));
         }
 
-        /// <summary>Its entry id, in hex.</summary>
         public string EntryId { get; }
 
-        /// <summary>Whether this entry id is this mailbox's.</summary>
         public bool Is(string? storeEntryId)
         {
             return EntryId.Length > 0 && string.Equals(EntryId, storeEntryId, StringComparison.OrdinalIgnoreCase);

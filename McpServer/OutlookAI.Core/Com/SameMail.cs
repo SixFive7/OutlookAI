@@ -13,7 +13,6 @@ namespace OutlookAI.Core.Com
     /// <summary>What both the search index and the list of a folder in Outlook say of a mail.</summary>
     public sealed class ComMailMarks
     {
-        /// <summary>Creates the marks of one mail.</summary>
         public ComMailMarks(
             string? subject, DateTime? timeUtc, long? sizeBytes, IReadOnlyList<string>? senderNames, IReadOnlyList<string>? senderAddresses)
         {
@@ -24,7 +23,6 @@ namespace OutlookAI.Core.Com
             SenderAddresses = senderAddresses ?? Array.Empty<string>();
         }
 
-        /// <summary>Its subject.</summary>
         public string? Subject { get; }
 
         /// <summary>
@@ -33,7 +31,6 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public DateTime? TimeUtc { get; }
 
-        /// <summary>Its size.</summary>
         public long? SizeBytes { get; }
 
         /// <summary>The names of who it is from and of who sent it.</summary>
@@ -46,7 +43,6 @@ namespace OutlookAI.Core.Com
     /// <summary>A mail in Outlook that can be the one a search hit stands for.</summary>
     public sealed class ComMailCandidate
     {
-        /// <summary>Creates a candidate.</summary>
         public ComMailCandidate(string entryId, string? storeId, ComMailMarks marks)
         {
             EntryId = entryId;
@@ -54,7 +50,6 @@ namespace OutlookAI.Core.Com
             Marks = marks;
         }
 
-        /// <summary>Its entry id, which opens it.</summary>
         public string EntryId { get; }
 
         /// <summary>The store of the folder it stands in; null when Outlook did not say.</summary>
@@ -65,8 +60,9 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Which mail of Outlook's a search hit stands for, where the hit's id is not one that Outlook takes. A mail that only looks like it is
-    /// not taken for it: with an hourly report, the mail beside the one that was moved away has the same subject and the same sender. Pure.
+    /// Which mail of Outlook's a search hit stands for, where Outlook does not take the hit's id. A mail that only looks like it
+    /// is not taken for it: of an hourly report, the mail beside the one that was moved away has the same subject and the same
+    /// sender.
     /// </summary>
     public static class SameMail
     {
@@ -82,9 +78,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether a mail can be the one asked for: it has its subject and its time, as far as the index gave one. Outlook's time reaches .NET rounded
-        /// to the thousandth of a second, and Exchange stores finer parts (224 of 253 mails, measured 2026-12-29). So 59.9996 s comes as the next whole
-        /// second, and a whole second can be of the second before it.
+        /// Whether a mail can be the one asked for: it has its subject, and its time as far as the index gave one. Outlook's time
+        /// reaches .NET rounded to the thousandth of a second, and Exchange stores finer parts. So 59.9996 s comes as the next
+        /// whole second, and a whole second can be one of the second before it.
         /// </summary>
         public static bool CanBe(ComMailMarks asked, ComMailMarks there)
         {
@@ -93,8 +89,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The one mail the hit stands for: of those that <see cref="CanBe"/> it, the only one with its size and its sender as well. Null when there
-        /// is none, or more than one.
+        /// The one mail the hit stands for: the only one of those that <see cref="CanBe"/> it that has its size and its sender as
+        /// well. Null when there is none, or more than one.
         /// </summary>
         public static ComMailCandidate? Of(ComMailMarks asked, IEnumerable<ComMailCandidate> candidates)
         {
@@ -107,8 +103,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether two times in UTC are one mail's: of the same second. The index cuts its times off there, and Outlook gives thousandths too (measured
-        /// on Exchange, 2026-12-29).
+        /// Whether two times in UTC fall in the same second: the index cuts its times off there, and Outlook gives thousandths
+        /// too.
         /// </summary>
         public static bool AtOneTime(DateTime? oneUtc, DateTime? otherUtc)
         {

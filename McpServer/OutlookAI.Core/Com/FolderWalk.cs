@@ -19,7 +19,6 @@ namespace OutlookAI.Core.Com
             Path = string.Join("/", names);
         }
 
-        /// <summary>The folder, which the walk lets go of.</summary>
         internal object Folder { get; }
 
         /// <summary>What Outlook says of it.</summary>
@@ -33,10 +32,9 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The one walk over Outlook's folders, on Outlook's own thread: each folder before the folders below it. What does not open is
-    /// named in <see cref="NotRead"/>, and the walk goes on to the next folder; whoever walks says so in its answer. An Outlook that
-    /// went away leaves the walk as an error (<see cref="ComObjects.IsRefusal"/>). What is taken of a folder, and where the walk
-    /// ends, is the caller's.
+    /// The one walk over Outlook's folders, on Outlook's own thread: each folder before the folders below it. What does not open
+    /// is named in <see cref="NotRead"/>, and the walk goes on with the next folder; whoever walks says so in its answer. An
+    /// Outlook that went away ends the walk with an error (<see cref="ComObjects.IsRefusal"/>).
     /// </summary>
     internal sealed class FolderWalk
     {
@@ -63,7 +61,7 @@ namespace OutlookAI.Core.Com
         /// <summary>How many folders were not opened because the walk was not to go on; what is below them is not counted.</summary>
         internal int LeftOut { get; private set; }
 
-        /// <summary>Walks from this folder, which is visited too.</summary>
+        /// <summary>Walks from this folder on, which is visited too.</summary>
         internal void From(object top) => Take(() => top, Array.Empty<string>(), isTop: true);
 
         /// <summary>Walks every folder below this one.</summary>

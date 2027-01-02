@@ -7,16 +7,11 @@ using System.Linq;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Turns a <see cref="HitLocationResult.Error"/> token into a sentence a calling agent
-    /// can act on.
+    /// Turns <see cref="HitLocationResult.Error"/> into a sentence an AI can act on.
     /// <para>
-    /// Why: the index legitimately outlives the mailbox. A read-only probe (2026-07-27)
-    /// found ~460 rows in one delegate store filed under a leaf
-    /// path with NO corresponding Outlook folder - searching returns them, opening them
-    /// cannot work, and the shipped message said "Re-run search - the item may have moved",
-    /// which is the one remedy that provably does not help: the next search returns the
-    /// same orphan row. The tokens are content-free by construction (S4/S6) and stay in the
-    /// message for diagnostics; only the remedy changes.
+    /// The index can keep entries of a folder that Outlook no longer has. Searching again gives the same entry, so for such a hit
+    /// the advice is to ignore it. The error itself stays in the message, for who has to find out what went wrong; it never holds
+    /// mail content.
     /// </para>
     /// </summary>
     public static class LocateFailureAdvice
@@ -24,7 +19,7 @@ namespace OutlookAI.Core.Com
         /// <summary>The most ids of mails that a message names.</summary>
         private const int MostNamed = 5;
 
-        /// <summary>Composes the message for a failed locate; never returns null or empty.</summary>
+        /// <summary>The message for a mail that could not be found.</summary>
         public static string Describe(string? locateError)
         {
             string token = locateError ?? "unknown";
@@ -47,7 +42,7 @@ namespace OutlookAI.Core.Com
                 + string.Join(", ", entryIds.Take(MostNamed)) + more + ".";
         }
 
-        /// <summary>The actionable half of <see cref="Describe"/>, chosen from the failure token.</summary>
+        /// <summary>What to do about it: the second half of <see cref="Describe"/>.</summary>
         public static string Remedy(string? locateError)
         {
             string token = locateError ?? string.Empty;

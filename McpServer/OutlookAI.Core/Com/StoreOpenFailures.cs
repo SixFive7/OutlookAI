@@ -10,16 +10,12 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// What a store that will not open answered, said in words, and which account's mailbox it is when that can be
-    /// told (question 243 (d), decided 2026-11-30). Pure.
+    /// What a store that does not open answered, in words, and whose mailbox it is when that can be told.
     /// <para>
-    /// A store Outlook cannot open gives no object to read a name from: <c>Stores.Item(i)</c> itself fails. What is
-    /// known of it is its position in the profile's store list and the error it answered with, and those are what
-    /// name it. One more thing can be told without a registry read or a second MAPI session, which the decision
-    /// ruled out: whose mailbox it is, when it is an account's own delivery store - but only when exactly one store
-    /// would not open and exactly one account's delivery store would not open either, with the same failure, because
-    /// the object model gives no link between an account and a store's position, and a guess between two would name
-    /// the wrong mailbox. Never measured against a real store that will not open: no test machine has one.
+    /// Such a store gives no object to read a name from: <c>Stores.Item(i)</c> itself fails. Known are its place in the profile's
+    /// store list and the error. The object model does not link an account to a place, so whose mailbox it is can only be told
+    /// when one store does not open and one account's delivery store does not open either, with the same error. Any other match
+    /// would be a guess that can name the wrong mailbox.
     /// </para>
     /// </summary>
     public static class StoreOpenFailures
@@ -34,8 +30,8 @@ namespace OutlookAI.Core.Com
         public const int MapiENetworkError = unchecked((int)0x80040115);
 
         /// <summary>
-        /// What a store's open failure means: for the errors Outlook gives a store it cannot open, in words, with the
-        /// MAPI name and the code; for anything else, the failure as it was recorded.
+        /// A store's open failure in words, with the MAPI name and the code. Of an error that is not known here: the failure as
+        /// it was recorded.
         /// </summary>
         public static string Describe(string? failure)
         {
@@ -59,16 +55,13 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>
-        /// "label: what it answered" - the one way a payload's list of stores that would not open gives each:
-        /// list_folders' and find_folder's <c>storesUnopened</c>.
-        /// </summary>
+        /// <summary>"label: what it answered", a store that does not open as an answer lists it.</summary>
         public static string Line(string label, string? failure)
         {
             return label + ": " + Describe(failure);
         }
 
-        /// <summary>The stores of <paramref name="stores"/> that would not open, in profile order.</summary>
+        /// <summary>The stores that do not open, in profile order.</summary>
         public static IReadOnlyList<ComStoreDetail> Unopened(IReadOnlyList<ComStoreDetail>? stores)
         {
             return stores == null
@@ -76,7 +69,7 @@ namespace OutlookAI.Core.Com
                 : stores.Where(s => s.OpenFailure != null).ToList();
         }
 
-        /// <summary>The stores of <paramref name="stores"/> that opened, in profile order.</summary>
+        /// <summary>The stores that opened, in profile order.</summary>
         public static IReadOnlyList<ComStoreDetail> Opened(IReadOnlyList<ComStoreDetail>? stores)
         {
             return stores == null
@@ -84,10 +77,7 @@ namespace OutlookAI.Core.Com
                 : stores.Where(s => s.OpenFailure == null).ToList();
         }
 
-        /// <summary>
-        /// The accounts whose own delivery store would not open, each by its address or else its name, in account
-        /// order.
-        /// </summary>
+        /// <summary>The accounts whose own delivery store does not open, each by its address or else its name.</summary>
         public static IReadOnlyList<string> AccountsWithUnopenedMailbox(IReadOnlyList<ComAccountInfo>? accounts)
         {
             return accounts == null
@@ -101,10 +91,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The account whose own mailbox the store that would not open is: only when exactly one store of
-        /// <paramref name="stores"/> would not open, exactly one account's delivery store would not open either, and
-        /// the two answered with the same failure; null otherwise. Two failures that differ are two different
-        /// stores' as likely as one's, so they name nobody.
+        /// The account whose mailbox the store that does not open is, or null when that is not certain. Two failures that differ
+        /// are as likely of two stores, so they name nobody.
         /// </summary>
         public static string? AccountOfUnopenedStore(IReadOnlyList<ComStoreDetail>? stores, IReadOnlyList<ComAccountInfo>? accounts)
         {
@@ -121,9 +109,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// One sentence for each store of <paramref name="stores"/> that would not open - its position, what it
-        /// answered and, where it can be told, whose mailbox it is - and one more naming the accounts whose own
-        /// mailbox would not open when they cannot be matched to a position. Empty when every store opened.
+        /// One sentence for each store that does not open, with whose mailbox it is where that can be told. Otherwise one
+        /// sentence more names the accounts whose own mailbox does not open. Empty when every store opened.
         /// </summary>
         public static IReadOnlyList<string> DescribeUnopened(IReadOnlyList<ComStoreDetail>? stores, IReadOnlyList<ComAccountInfo>? accounts)
         {

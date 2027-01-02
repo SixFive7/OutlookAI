@@ -10,26 +10,14 @@ using OutlookAI.Core.Mapi;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// One mailbox in two store entries of the profile. Exchange automaps a mailbox the profile's account has
-    /// Full Access to as an online entry, and when that mailbox is an account of the profile too, its own
-    /// cached store is beside it: measured on the Exchange guest (2026-11-18), the two entries carry the same
-    /// <c>StoreID</c>, byte for byte, and top folders with the same provider UID - so every ID made from the
-    /// mailbox's identity names both, and Outlook itself cannot tell them apart by <c>StoreID</c>. The
-    /// maintainer's own profile has the same kind of pair.
+    /// One mailbox that is in the profile twice. Exchange adds a mailbox the user has Full Access to by itself, read from the
+    /// server. When that mailbox is an account of the profile too, its own cached store stands beside it. Both entries have the
+    /// same <c>StoreID</c>, byte for byte, and top folders with the same provider UID, so every id made from them names both, and
+    /// Outlook cannot tell them apart by it either.
     /// <para>
-    /// DECIDED 2026-11-18 under the maintainer's Q131/Q132 delegation ("most stable"): an ID never resolves
-    /// to two stores or two folders. Such a mailbox is listed and resolved ONCE, through its cached (indexed)
-    /// entry; its other entry is not listed again by list_folders or find_folder, and no ID resolves into it
-    /// while the cached entry exists. list_accounts and outlook_health show the other entry as a second view of
-    /// the mailbox (decision 207 (b)).
-    /// </para>
-    /// <para>
-    /// Pure, and in one place, because both sides need it: the COM host's folder walk skips the other entry,
-    /// and the server picks the kept entry for a store ID. Two entries are one mailbox when their top folders
-    /// carry the same provider UID (OutlookIds.ProviderUidHexOf), or - when either top folder was not read -
-    /// when their StoreIDs are the same bytes. The KEPT entry of a mailbox is the one Outlook keeps locally
-    /// (a cached Exchange store, or a store that is not Exchange), then one that is not a delegate's
-    /// (ExchangeStoreType 1), then the first in the profile's order: deterministic, never a guess.
+    /// Such a mailbox is listed once and its ids lead to one entry, the kept one: the one Outlook keeps on this PC (a cached
+    /// Exchange store, or one that is not Exchange), then the one that is not a delegate's, then the first in the profile's
+    /// order. The other entry is shown only as a second view of the mailbox.
     /// </para>
     /// </summary>
     public static class StoreTwins
@@ -38,8 +26,8 @@ namespace OutlookAI.Core.Com
         public const string NameNotUnique = "StoreNameNotUnique";
 
         /// <summary>
-        /// The position of the one mailbox with this name, by the entry that presents it; for where its id is not known. -1 with a
-        /// content-free error when none has it, and when more than one does, because the first in the profile's order is a guess. Pure.
+        /// The position of the one mailbox with this name, by its kept entry, for where its id is not known. -1 with an error
+        /// when none has the name, and when more than one has it: to take the first would be a guess.
         /// </summary>
         public static int OnlyOneNamed(IReadOnlyList<ComStoreDetail> stores, string? displayName, out string? error)
         {
@@ -54,8 +42,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// For each store, in the order given: the position of the entry that presents its mailbox when it is
-        /// ANOTHER entry of a mailbox that entry presents, or -1 when it is its mailbox's kept entry or alone.
+        /// For each store, in the order given: the position of its mailbox's kept entry when this is another one, or -1 when it
+        /// is the kept entry or the only one.
         /// </summary>
         public static int[] KeptEntryOf(IReadOnlyList<ComStoreDetail> stores)
         {
@@ -78,7 +66,6 @@ namespace OutlookAI.Core.Com
                 }
             }
 
-            // Every member of a group points at the group's first; the kept entry is its best member.
             int[] kept = new int[stores.Count];
             for (int i = 0; i < stores.Count; i++)
             {
@@ -125,16 +112,15 @@ namespace OutlookAI.Core.Com
             return kept;
         }
 
-        /// <summary>Whether the store at <paramref name="index"/> is another entry of a mailbox an entry before or after it presents.</summary>
+        /// <summary>Whether the store at <paramref name="index"/> is another entry than its mailbox's kept one.</summary>
         public static bool IsOtherEntry(IReadOnlyList<ComStoreDetail> stores, int index)
         {
             return KeptEntryOf(stores)[index] >= 0;
         }
 
         /// <summary>
-        /// Whether two store entries are one mailbox: their top folders carry the same provider UID, or - when
-        /// either top folder is unknown - their StoreIDs are the same bytes. Two stores without either are
-        /// never one.
+        /// Whether two store entries are one mailbox: their top folders have the same provider UID, or, when one of these is not
+        /// known, their StoreIDs are the same bytes. Without either they are two.
         /// </summary>
         public static bool SameMailbox(ComStoreDetail a, ComStoreDetail b)
         {
@@ -162,7 +148,7 @@ namespace OutlookAI.Core.Com
                 && BytesEqual(idA, idB);
         }
 
-        /// <summary>Lower ranks first: kept locally, then not a delegate's. Ties go to the earlier entry.</summary>
+        /// <summary>The lower the better: kept on this PC first, then not a delegate's.</summary>
         private static int Rank(ComStoreDetail store)
         {
             bool local = store.IsCachedExchange == true || store.ExchangeStoreType == StoreTypes.NotExchange;

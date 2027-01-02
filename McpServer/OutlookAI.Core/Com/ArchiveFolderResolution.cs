@@ -10,109 +10,75 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Designated-Archive-folder resolution (D39, research 2026-07-26; Q84, 2026-09-24).
-    ///
-    /// How the one-click Archive folder is found:
-    ///
-    ///  1. <c>Store.GetDefaultFolder(39)</c>. 39 is an UNDOCUMENTED OlDefaultFolders value (the
-    ///     public enum and this build's own type library stop at olFolderSuggestedContacts=30)
-    ///     that Outlook's implementation nevertheless honors: it returns exactly the mailbox's
-    ///     designated Archive folder - the one the Archive button/Backspace, mobile
-    ///     swipe-archive and OWA use, with the server-designated (localized) name. Live-verified
-    ///     on all 5 Exchange stores of the dev machine, including the Dutch-localized delegate
-    ///     whose folder is "Archiveren".
-    ///     <b>It is also a CREATING call</b> (measured 2026-09-24 on a POP3 PST, Outlook LTSC
-    ///     2024 16.0.17932): on a store with no Archive folder it made one at the store root.
-    ///     So it is used as it always was on an EXCHANGE store - where Microsoft documents the
-    ///     Archive folder as a default folder that "can't be deleted" - and by the
-    ///     move-to-archive path (<see cref="ResolveForMove"/>), which may create the folder
-    ///     because the caller asked for mail to be moved into it, and reports that it did. A
-    ///     read-only lookup on any other store never calls it (<see cref="ResolveReadOnly"/>).
-    ///  2. <c>PR_IPM_ARCHIVE_ENTRYID</c> (PidTagIpmArchiveEntryId, 0x35FF0102, MS-OXPROPS 2.752).
-    ///     MS-OXOSFLD 2.2.3 has listed it among the binary identification properties since
-    ///     revision 16.0 (2024-11-12) - one entry id, and "The implementation MUST use the
-    ///     Inbox folder when the mailbox is that of the owner, and it MUST use the Root folder
-    ///     when the mailbox is that of a delegate". That is how a read-only lookup finds the folder on a
-    ///     non-Exchange store without asking Outlook for it. D39 read the same property off the
-    ///     STORE object (live probe: absent on all 5 cached Exchange stores), which the spec
-    ///     does not name; that read is kept as a second source, never as proof of absence.
-    ///  3. On a non-Exchange store, the Inbox's <c>PR_ADDITIONAL_REN_ENTRYIDS_EX</c> (0x36D90102,
-    ///     PersistData blocks per MS-OXOSFLD 2.2.4.1), block <see cref="SpecialFolders.ArchivePersistId"/>
-    ///     (0x800F). MEASURED 2026-10-03 on the first live run on a test guest: after
-    ///     archive_mail's <c>GetDefaultFolder(39)</c> made an <c>Archive</c> folder in a POP3 PST,
-    ///     PR_IPM_ARCHIVE_ENTRYID was on neither the Inbox nor the store, and this block named the
-    ///     new folder byte for byte - so without it the read-only lookup answered "no designated
-    ///     Archive folder" about the folder mail had just been archived into, and every sweep that
-    ///     resolves the Archive that way left that mail where it was.
-    ///  4. NEVER by folder NAME - localization makes name guessing wrong by design.
-    ///
-    /// Researched carriers, and what became of them: PR_ADDITIONAL_REN_ENTRYIDS_EX was REJECTED
-    /// on 2026-07-26 because the documented PersistID list (RSF_PID_* up to 0x800B) has no
-    /// archive value and the property is absent from all 5 live (Exchange) stores - both still
-    /// true, and the reason it is read on a non-Exchange store only, under a PersistID measured
-    /// rather than documented (item 3). PR_ADDITIONAL_REN_ENTRYIDS (0x36D81102, on the Inbox) -
-    /// live-probed: carries exactly the classic 5 slots (Conflicts/Sync Issues/Local
-    /// Failures/Server Failures/Junk) plus one 4-byte non-EntryID trailer, no archive slot.
+    /// Finds a mailbox's Archive folder: the one that Outlook's Archive button, the swipe on a phone and Outlook on the web use.
+    /// Never by its name, which is in the mailbox's own language.
+    /// <para>Where it is looked for:</para>
+    /// <list type="bullet">
+    /// <item><description>
+    /// <c>Store.GetDefaultFolder(39)</c>. The number is not documented, and Outlook answers to it. On a store that has no Archive
+    /// folder it makes one (seen on a POP3 data file with Office LTSC 2024). So it is called on an Exchange store, where the
+    /// server keeps the folder, and when mail is to be moved into the folder (<see cref="ResolveForMove"/>), and never just to
+    /// look.
+    /// </description></item>
+    /// <item><description>
+    /// <c>PR_IPM_ARCHIVE_ENTRYID</c> (MS-OXOSFLD 2.2.3): on the Inbox, on the store object and on the store's true root folder.
+    /// </description></item>
+    /// <item><description>
+    /// On a store that is not Exchange, the block <see cref="SpecialFolders.ArchivePersistId"/> of the Inbox's
+    /// <c>PR_ADDITIONAL_REN_ENTRYIDS_EX</c>. Office LTSC 2024 notes the Archive folder it makes in a data file there and nowhere
+    /// else, so without it the folder mail was just archived to would not be found again.
+    /// </description></item>
+    /// </list>
     /// </summary>
     public static class ArchiveFolderResolution
     {
-        /// <summary>
-        /// Undocumented OlDefaultFolders value resolving the designated Archive folder
-        /// (see class remarks; live-proven on this build, feature-detected per store).
-        /// </summary>
+        /// <summary>Outlook's number for the Archive folder. Not in the documented OlDefaultFolders; see the class.</summary>
         public const int OlFolderArchive = 39;
 
-        /// <summary>PR_IPM_ARCHIVE_ENTRYID (PidTagIpmArchiveEntryId, 0x35FF, PT_BINARY) PropertyAccessor schema name.</summary>
+        /// <summary>PR_IPM_ARCHIVE_ENTRYID (PidTagIpmArchiveEntryId), one binary entry id.</summary>
         public const string ArchiveEntryIdPropertySchema = "http://schemas.microsoft.com/mapi/proptag/0x35FF0102";
 
         /// <summary>Resolved by <c>Store.GetDefaultFolder(39)</c>.</summary>
         public const string ViaOutlookDefaultFolder = "outlookDefaultFolder";
 
-        /// <summary>Resolved from PR_IPM_ARCHIVE_ENTRYID on the store object.</summary>
+        /// <summary>From PR_IPM_ARCHIVE_ENTRYID on the store object.</summary>
         public const string ViaStoreArchiveProperty = "storeArchiveProperty";
 
-        /// <summary>Resolved from PR_IPM_ARCHIVE_ENTRYID on the Inbox (MS-OXOSFLD 2.2.3), without asking Outlook for the folder.</summary>
+        /// <summary>From PR_IPM_ARCHIVE_ENTRYID on the Inbox.</summary>
         public const string ViaInboxArchiveProperty = "inboxArchiveProperty";
 
         /// <summary>
-        /// Resolved from the Inbox's PR_ADDITIONAL_REN_ENTRYIDS_EX block 0x800F - where Outlook
-        /// records the Archive folder it made on a PST (measured 2026-10-03) - without asking
-        /// Outlook for the folder.
+        /// From the Inbox's PR_ADDITIONAL_REN_ENTRYIDS_EX, where Outlook notes the Archive folder it made in a data file.
         /// </summary>
         public const string ViaInboxPersistData = "inboxAdditionalRenEntryIdsEx";
 
         /// <summary>
-        /// Resolved from PR_IPM_ARCHIVE_ENTRYID on the store's TRUE root folder (the parent of the
-        /// IPM subtree), where MS-OXOSFLD keeps special-folder ids beside the Inbox's - without
-        /// asking Outlook for the folder.
+        /// From PR_IPM_ARCHIVE_ENTRYID on the store's true root folder, the one above the folders a person sees.
         /// </summary>
         public const string ViaRootArchiveProperty = "rootArchiveProperty";
 
-        /// <summary>The store has no designated Archive folder, and nothing was created.</summary>
+        /// <summary>The store has no Archive folder, and none was made.</summary>
         public const string NoDesignatedArchiveFolder = "NoDesignatedArchiveFolder";
 
         /// <summary>
-        /// A read-only lookup could not establish whether a non-Exchange store has a designated
-        /// Archive folder without asking Outlook for it - which would create one. Nothing was
-        /// created.
+        /// Whether the store, which is not Exchange, has an Archive folder did not read, and asking Outlook for it could make
+        /// one. None was made.
         /// </summary>
         public const string ArchiveDesignationUnreadable = "ArchiveDesignationUnreadable";
 
         /// <summary>
-        /// The move path could not list the store's top-level folders, so it could not tell
-        /// whether resolving the Archive folder would CREATE one - and it did not try. Nothing
-        /// was created.
+        /// Before a move: the store's top folders could not be listed, so it could not be told afterwards whether Outlook made
+        /// the folder. Outlook was not asked, and none was made.
         /// </summary>
         public const string ArchiveFolderStateUnreadable = "ArchiveFolderStateUnreadable";
 
         /// <summary>
-        /// The move path's creating call returned no Archive folder, and the store's top-level
-        /// folders no longer list as they did before it (or could not be listed again) - so it
-        /// cannot be ruled out that the call created something. Nothing was moved.
+        /// Before a move: Outlook gave no Archive folder, and the store's top folders do not list as they did before it was
+        /// asked, or do not list at all. So it may have made one. Nothing was moved.
         /// </summary>
         public const string ArchiveFolderCreationUnverified = "ArchiveFolderCreationUnverified";
 
-        /// <summary>The core default folders a designated archive must never be: Deleted Items, Outbox, Sent Items, Inbox, Drafts, Junk.</summary>
+        /// <summary>The default folders that an Archive folder cannot be.</summary>
         private static readonly int[] CoreDefaultFolderIds =
         {
             SpecialFolders.OlFolderDeletedItems,
@@ -124,11 +90,8 @@ namespace OutlookAI.Core.Com
         };
 
         /// <summary>
-        /// Interprets a PropertyAccessor.GetProperty result as ONE EntryID hex string:
-        /// accepts a byte[] (PT_BINARY), the first non-empty byte[] of an array
-        /// (PT_MV_BINARY), or an existing plausible hex string. Returns null for
-        /// anything else (missing, empty, junk) - resolution then falls through to the
-        /// per-item "no designated archive folder" error instead of guessing.
+        /// One entry id as hex, from a byte array, from the first usable one of several, or from text that is hex already. Null
+        /// for anything else.
         /// </summary>
         public static string? TryReadEntryIdHex(object? propertyValue)
         {
@@ -163,12 +126,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// READ-ONLY resolution: never creates anything. An Exchange store is resolved exactly
-        /// as before (<c>GetDefaultFolder(39)</c>, then the store-object property); any other
-        /// store only from its PR_IPM_ARCHIVE_ENTRYID designation. A store without one answers
-        /// <see cref="NoDesignatedArchiveFolder"/>; one whose designation could not be read
-        /// answers <see cref="ArchiveDesignationUnreadable"/>. The candidate is then verified
-        /// (<see cref="VerifyCandidate"/>) without creating anything either.
+        /// Finds the folder without making anything. When the store has none the answer is
+        /// <see cref="NoDesignatedArchiveFolder"/>, and when that does not read, on a store that is not Exchange,
+        /// <see cref="ArchiveDesignationUnreadable"/>.
         /// </summary>
         public static ArchiveFolderAnswer ResolveReadOnly(ISpecialFolderStore store, string storeId)
         {
@@ -197,19 +157,13 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The MOVE-TO-ARCHIVE resolution: the one lookup allowed to create the Archive folder,
-        /// because the caller asked for mail to be moved into it (Q84 (c)). It resolves exactly
-        /// as archive_mail always did - <c>GetDefaultFolder(39)</c>, then the store-object
-        /// property - and on a non-Exchange store it first lists the root folder's children, so
-        /// that a folder the call CREATED is recognised and reported
-        /// (<see cref="ArchiveFolderAnswer.Created"/>) on every path, including one whose
-        /// verification then refuses the folder. If that list cannot be read, nothing is called
-        /// and nothing is created (<see cref="ArchiveFolderStateUnreadable"/>).
+        /// Finds the folder to move mail into, and is the one lookup that may make it. On a store that is not Exchange the top
+        /// folders are listed first, so that a folder Outlook made is told apart from one that was there, and is reported
+        /// (<see cref="ArchiveFolderAnswer.Created"/>) also when the check then refuses it.
         /// <para>
-        /// An Exchange store is resolved like the read-only path: its Archive folder is a
-        /// default folder the server keeps, so there is nothing to create or report. Its root is
-        /// not listed either - a delegate store's hierarchy syncs lazily (D42), so a listing
-        /// there could miss a folder that exists and report it as created.
+        /// An Exchange store is looked up as in <see cref="ResolveReadOnly"/>: the server keeps its Archive folder, so there is
+        /// nothing to make. Its top folders are not listed, because those of somebody else's mailbox arrive late and a folder
+        /// that is there could count as made.
         /// </para>
         /// </summary>
         public static ArchiveFolderAnswer ResolveForMove(ISpecialFolderStore store, string storeId)
@@ -242,15 +196,13 @@ namespace OutlookAI.Core.Com
                     resolution = SpecialFolders.OpenStoreArchiveDesignation(store, out folder);
                     if (resolution != OutlookComSession.DefaultFolderResolution.Resolved)
                     {
-                        // The creating call returned no folder. "Nothing was created" is then a
-                        // claim to PROVE, not assume: the root must list exactly as it did.
+                        // That nothing was made has to be shown: the top folders must list as they did before.
                         return ArchiveFolderAnswer.Failed(
                             RootUnchanged(store, before) ? NoDesignatedArchiveFolder : ArchiveFolderCreationUnverified);
                     }
                 }
 
-                // Only the creating call can have made the folder: the store-object fallback
-                // opens one that already exists, wherever it lives.
+                // Only GetDefaultFolder can have made the folder. The entry id on the store object opens one that exists.
                 string? entryId = store.EntryIdOf(folder!);
                 bool created = via == ViaOutlookDefaultFolder
                     && entryId != null
@@ -264,15 +216,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Verification of a resolved candidate: it must live in the SAME store, be a mail
-        /// folder, and not be one of the core default folders (Deleted Items/Outbox/Sent/
-        /// Inbox/Drafts/Junk) - mis-designating any of those as "archive" would make
-        /// archive_mail silently do something else. The core defaults are looked up with
-        /// <see cref="SpecialFolders.Resolve"/>, so this CREATES NOTHING: the old comparison
-        /// asked <c>GetDefaultFolder(23)</c>, which made a <c>Junk Email</c> folder in a PST
-        /// that had none (measured 2026-09-24). A core default the store does not have cannot
-        /// be the candidate; one that will not resolve is skipped, as a failure always was.
-        /// Returns a content-free error, or null when the candidate is sound.
+        /// Checks a folder that was found: it has to be in this store, to be for mail, and to be none of the core default
+        /// folders, because "archived" mail would otherwise land in the Inbox or the Outbox. Makes nothing. A default folder the
+        /// store does not have, or that does not read, is passed over. Null when the folder is sound, otherwise an error without
+        /// any mail content.
         /// </summary>
         public static string? VerifyCandidate(ISpecialFolderStore store, string storeId, SpecialFolderFacts candidate)
         {
@@ -327,7 +274,7 @@ namespace OutlookAI.Core.Com
             return null;
         }
 
-        /// <summary>True only when the root lists exactly the children it listed before; an unreadable list proves nothing.</summary>
+        /// <summary>True when the top folders list as they did before; false also when they do not list.</summary>
         private static bool RootUnchanged(ISpecialFolderStore store, IReadOnlyList<string> before)
         {
             IReadOnlyList<string>? after = store.ListRootChildEntryIds();
@@ -364,14 +311,12 @@ namespace OutlookAI.Core.Com
 
         private static string? ToHexOrNull(byte[] bytes)
         {
-            // A real folder EntryID is dozens of bytes; anything shorter than 4 is a
-            // marker/filler (live-probed: the Inbox slot list ends with a 4-byte
-            // non-EntryID trailer), not an id.
+            // An entry id starts with four bytes of flags, so anything shorter is a filler.
             return bytes.Length < 4 ? null : Hex.Upper(bytes);
         }
     }
 
-    /// <summary>One archive-folder resolution, read by <c>OutlookComSession</c> and turned into the wire shapes.</summary>
+    /// <summary>The outcome of one lookup of the Archive folder.</summary>
     public sealed class ArchiveFolderAnswer
     {
         private ArchiveFolderAnswer(string? error, string? entryId, string? name, string? folderPath, string? via, bool created)
@@ -384,22 +329,25 @@ namespace OutlookAI.Core.Com
             Created = created;
         }
 
-        /// <summary>Content-free error token, or null when the folder resolved and passed verification.</summary>
+        /// <summary>An error without any mail content; null when the folder was found and passed the check.</summary>
         public string? Error { get; }
 
-        /// <summary>The folder's EntryID (resolved answers only).</summary>
+        /// <summary>The folder's EntryID; null when there is an error.</summary>
         public string? EntryId { get; }
 
-        /// <summary>The folder's localized name (resolved answers only).</summary>
+        /// <summary>The folder's name, in the mailbox's language; null when there is an error.</summary>
         public string? Name { get; }
 
-        /// <summary>The folder's <c>Folder.FolderPath</c> - also set on a refusal that follows a creation, so the caller can report where.</summary>
+        /// <summary>
+        /// The folder's <c>Folder.FolderPath</c>. Also set when the check refused a folder Outlook had just made, so that the
+        /// caller can say where it is.
+        /// </summary>
         public string? FolderPath { get; }
 
-        /// <summary>Resolution mechanism (resolved answers only).</summary>
+        /// <summary>Where the folder was found, one of the <c>Via</c> constants; null when there is an error.</summary>
         public string? Via { get; }
 
-        /// <summary>True when THIS call created the folder - reported whether the answer then resolved or was refused.</summary>
+        /// <summary>True when this call made the folder, whether the check then passed it or refused it.</summary>
         public bool Created { get; }
 
         internal static ArchiveFolderAnswer Failed(string error) =>

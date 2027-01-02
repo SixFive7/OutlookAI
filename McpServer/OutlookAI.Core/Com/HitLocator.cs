@@ -30,7 +30,7 @@ namespace OutlookAI.Core.Com
         DelegateLeafName = 4,
     }
 
-    /// <summary>Outcome of locating one index hit through COM.</summary>
+    /// <summary>What came of looking for the mail of a search hit.</summary>
     public sealed class HitLocationResult
     {
         internal HitLocationResult(HitLocationTier tier, string? entryId, string? storeId, string? error)
@@ -41,7 +41,7 @@ namespace OutlookAI.Core.Com
             Error = error;
         }
 
-        /// <summary>The way that led to the mail (or Failed).</summary>
+        /// <summary>The way that led to the mail.</summary>
         public HitLocationTier Tier { get; }
 
         /// <summary>The mail's own entry id in Outlook, which opens it; null when it was not located.</summary>
@@ -55,49 +55,50 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Finds the mail a search hit stands for. In a data file, and by what is known of its file in an IMAP mailbox, the id in the hit's address opens it. A mailbox on
-    /// Exchange refuses that id (0x80040107): there the mail is looked for in its folder, by everything the index says of it
-    /// (<see cref="SameMail"/>). What only looks like it is not taken for it: the hit is refused, and the mails it could be are named.
+    /// Finds the mail a search hit stands for. In a data file, and in an IMAP mailbox by what is known of its file, the id in the
+    /// hit's address opens it. A mailbox on Exchange refuses that id (0x80040107): there the mail is looked for in its folder, by
+    /// everything the index says of it (<see cref="SameMail"/>). What only looks like it is not taken for it: the hit is refused,
+    /// and the mails it could be are named.
     /// <para>
-    /// The hits of a shared mailbox stand in the address of its OWNER's (store type /1/), whose id they carry too, so they are never opened by
-    /// it. The first folder in the address is the shared mailbox.
+    /// A hit in a shared mailbox has the address of the user's own mailbox (store type /1/), and the id in it names that mailbox
+    /// too, so such a hit is never opened by its id. The first folder in the address is the shared mailbox.
     /// </para>
     /// </summary>
     public static class HitLocator
     {
-        /// <summary>Its folder is there, and no mail in it has the hit's subject and time.</summary>
+        /// <summary>The folder is there, and no mail in it has the hit's subject and time.</summary>
         public const string NoSuchMail = "NoSubjectTimeMatch";
 
         /// <summary>
-        /// There are mails with the hit's subject and time, and none is certainly the one: more than one is, or what else the index says is not so
-        /// of any. Written with their entry ids behind it (<see cref="ComErrorTokens.With"/>).
+        /// There are mails with the hit's subject and time, and none is certainly the one: there is more than one, or its size or
+        /// sender is another than the index says. Written with their entry ids behind it (<see cref="ComErrorTokens.With"/>).
         /// </summary>
         public const string NotCertain = "NotCertain";
 
-        /// <summary>The index has the attachment and no longer the mail it is in.</summary>
+        /// <summary>The index has the attachment, and not the mail it is in.</summary>
         public const string MailNotInIndex = "MailNotInIndex";
 
         /// <summary>
-        /// Outlook did not list every folder there is, so the one a hit names can still be there: no word that it is gone, as
-        /// <c>FolderNotFound</c> is.
+        /// Outlook did not list every folder, so the one a hit names can still be there. <c>FolderNotFound</c> says that it is
+        /// gone.
         /// </summary>
         public const string FoldersNotAllRead = "FoldersNotAllRead";
 
         /// <summary>
-        /// Walk cap for the delegate leaf-name resolution: real delegate trees hold tens of
-        /// folders, so this only bounds a pathological one.
+        /// The most folders read when a folder is looked for by its name alone. A shared mailbox has tens of them.
         /// </summary>
         public const int DelegateLeafWalkCap = 5000;
 
-        /// <summary>Attempts at the delegate leaf walk before an empty answer is believed.</summary>
+        /// <summary>How often the folders are listed when not all of them were read.</summary>
         public const int DelegateLeafWalkAttempts = 3;
 
-        /// <summary>Backoff between delegate leaf-walk attempts.</summary>
+        /// <summary>The wait before they are listed again.</summary>
         public const int DelegateLeafWalkRetryMs = 400;
 
         /// <summary>
-        /// Locates a hit. <paramref name="mailOfAttachment"/> gives the index's own entry of the mail an attachment is in, null when it has none:
-        /// the entry of an attachment has a subject and a size of its own. It is asked for only where the id does not open.
+        /// Looks for the mail of a hit. <paramref name="mailOfAttachment"/> gives the index's entry of the mail an attachment is
+        /// in, null when it has none: the attachment's own entry has a subject and a size of its own. It is asked only when the
+        /// id does not open the mail.
         /// </summary>
         public static HitLocationResult Locate(IOutlookSession session, IndexHit hit, Func<IndexHit?>? mailOfAttachment = null)
         {
@@ -119,7 +120,7 @@ namespace OutlookAI.Core.Com
                     return new HitLocationResult(HitLocationTier.EntryId, itself.EntryId, hit.StoreEntryId, null);
                 }
 
-                // The store knows ids of this kind and has no mail with this one: no other mail can be it.
+                // The store knows ids of this kind and has no mail with this one, so no other mail can be it.
                 if (ComObjects.HResultOf(idError) == SpecialFolders.MapiENotFound)
                 {
                     return Failed(NoSuchMail);
@@ -172,7 +173,9 @@ namespace OutlookAI.Core.Com
             return Failed("url:" + urlError + " fallback:" + fallbackError);
         }
 
-        /// <summary>The one mail that is certainly the hit's; a refusal that names them when some only can be; null when there is none.</summary>
+        /// <summary>
+        /// The one mail that is certainly the hit's; a refusal that names the mails it can be; null when there is none.
+        /// </summary>
         private static HitLocationResult? Choose(HitLocationTier tier, ComMailMarks asked, IReadOnlyList<ComMailCandidate> found)
         {
             if (found.Count == 0)
@@ -188,7 +191,7 @@ namespace OutlookAI.Core.Com
 
         private static HitLocationResult Failed(string error) => new HitLocationResult(HitLocationTier.Failed, null, null, error);
 
-        /// <summary>The folders of this name in a mailbox, the ones nearest its top first; two folders can have one name.</summary>
+        /// <summary>The folders of this name in a mailbox, those nearest to its top first.</summary>
         public static IReadOnlyList<IReadOnlyList<string>> PathsTo(ComFolderPathList tree, string leafName)
         {
             return (tree.Segments ?? Array.Empty<IReadOnlyList<string>>())
@@ -198,14 +201,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The mails of every folder of this name in a shared mailbox, but the one right below its top, which was looked in already. The index
-        /// files a mail in <c>Archive/Orders</c> under <c>Orders</c>, as if that stood right below the top.
+        /// The mails in every folder of this name in a shared mailbox, but for the one right below its top, which was looked in
+        /// already. The index files a mail in <c>Archive/Orders</c> under <c>Orders</c>, as if that stood right below the top.
         /// </summary>
         private static IReadOnlyList<ComMailCandidate> FindInFoldersNamed(
             IOutlookSession session, string storeDisplayName, string? storeEntryId, string leafName, ComMailMarks asked, ref string? error)
         {
-            // A busy Outlook refuses some of the many calls of a walk, and the folder looked for can be the one it refused:
-            // a name that is not among the folders of a walk that did not read them all is looked for again.
+            // A busy Outlook refuses some of the many calls of a walk, and the folder looked for can be among them. So a name
+            // that was not found is looked for again when not every folder was read.
             IReadOnlyList<IReadOnlyList<string>> paths = Array.Empty<IReadOnlyList<string>>();
             bool notAllRead = true;
             for (int attempt = 0; attempt < DelegateLeafWalkAttempts && notAllRead && paths.Count == 0; attempt++)
@@ -234,8 +237,6 @@ namespace OutlookAI.Core.Com
                 error = MoreInformative(error, folderError);
             }
 
-            // Say WHICH shape of failure this was: the folder can be one that was not read, no folder of that name
-            // anywhere, or a folder that exists but no longer holds the item.
             if (notAllRead)
             {
                 error = FoldersNotAllRead;
@@ -249,10 +250,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Of two reasons a hit was not found, the one worth keeping: "the folder exists, the item is
-        /// not in it" - any reason but <c>FolderNotFound</c> - beats "no folder of that name", and a
-        /// later such reason replaces an earlier one. Shared by the walk over the folders of one name and the one
-        /// over every folder that shares a path (<see cref="OutlookComSession.FindMails"/>). Pure.
+        /// Of two reasons a mail was not found, the one to keep: the later one, unless it is <c>FolderNotFound</c>. That a folder
+        /// is there and the mail is not in it says more.
         /// </summary>
         public static string? MoreInformative(string? kept, string? candidate)
         {
@@ -262,8 +261,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Derives the COM store + folder path from the URL segments, applying the
-        /// delegate rule (store-type 1: first folder segment is the delegate store).
+        /// The mailbox and the folder that a hit's address names. In a hit of a shared mailbox (store type 1) the first folder is
+        /// the mailbox.
         /// </summary>
         public static bool TryMapUrlTarget(IndexHit hit, out string? storeDisplayName, out IReadOnlyList<string>? folderPath)
         {
