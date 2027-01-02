@@ -69,17 +69,9 @@ public sealed class LiveStaleIndexRowTests
     public void DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName()
     {
         DelegateNestedFolderProbeSettings? probe = _fixture.Settings.DelegateNestedFolderProbe;
-        if (probe == null || string.IsNullOrWhiteSpace(probe.StoreDisplayName)
-            || string.IsNullOrWhiteSpace(probe.FolderName))
-        {
-            // Without such a folder the test proves nothing. On a machine that should have one, the settings are wrong then, and
-            // passing would hide it.
-            _fixture.Settings.RequireProductionPopulation("a delegateNestedFolderProbe population");
-            _output.WriteLine(
-                "PROVED NOTHING: no delegateNestedFolderProbe configured on this machine, so the "
-                + "positive half of this test did not run.");
-            return;
-        }
+        Assert.False(
+            string.IsNullOrWhiteSpace(probe?.StoreDisplayName) || string.IsNullOrWhiteSpace(probe?.FolderName),
+            "the settings name no delegateNestedFolderProbe, although this test runs only where there is a shared mailbox");
 
         if (!LiveSharedMailboxArrival.IsHere(_output, probe.StoreDisplayName))
         {

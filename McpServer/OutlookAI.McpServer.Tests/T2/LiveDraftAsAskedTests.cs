@@ -1009,8 +1009,8 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// The read-back counts recipients, so an address asked for twice is a draft it must not call wrong, whatever Outlook
-    /// makes of the second one.
+    /// An address asked for twice is on the draft twice: Outlook keeps both, and the read-back, which counts recipients, does
+    /// not call such a draft wrong.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -1024,9 +1024,9 @@ public sealed class LiveDraftAsAskedTests
             string twice = hub + "; " + hub;
             DraftOutcome draft = Service.NewDraft(
                 hub, twice, cc: hub, LiveOutlookTestMailer.TaggedSubject(_fixture.RunMarker, "twice"), body: Token("new", "twice"), display: false);
-            _output.WriteLine("asked: to to cc; the draft has: " + string.Join(" ", draft.Recipients!.Select(r => r.Kind)));
+            Assert.Equal(new[] { "to", "to", "cc" }, draft.Recipients!.Select(r => r.Kind));
             UpdateDraftOutcome updated = Service.UpdateDraft(draft.EntryId, cc: twice, display: false);
-            _output.WriteLine("asked: to to cc cc; the draft has: " + string.Join(" ", updated.Recipients!.Select(r => r.Kind)));
+            Assert.Equal(new[] { "to", "to", "cc", "cc" }, updated.Recipients!.Select(r => r.Kind));
         }
         finally
         {

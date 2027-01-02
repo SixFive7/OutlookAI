@@ -85,8 +85,15 @@ public sealed class LiveDraftsFixture : IDisposable
 
     // ------------------------------------------------------------------ the hub account's default signatures
 
-    /// <summary>The hub account's entry in <paramref name="profile"/>'s signature registry, or null when that profile's account list has no hub.</summary>
-    public ProfileAccountEntry? HubSignatureRow(string profile) => SignatureRowOf(profile, Settings.TestHubStoreDisplayName);
+    /// <summary>
+    /// The hub account's entry in <paramref name="profile"/>'s signature registry. It throws when that profile's account list
+    /// has no hub: every test that asks runs only where the hub is a mail account (<c>Requires=MailAccount</c>).
+    /// </summary>
+    public ProfileAccountEntry HubSignatureRow(string profile)
+    {
+        return SignatureRowOf(profile, Settings.TestHubStoreDisplayName)
+            ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, so it has no default signatures to read or set.");
+    }
 
     /// <summary>One account's entry in <paramref name="profile"/>'s signature registry, or null when that profile's account list has no such account. Read-only.</summary>
     internal static ProfileAccountEntry? SignatureRowOf(string profile, string account)

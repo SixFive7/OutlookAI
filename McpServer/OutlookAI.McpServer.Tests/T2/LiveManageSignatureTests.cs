@@ -147,17 +147,7 @@ public sealed class LiveManageSignatureTests
         string? profile = listing.RunningProfile ?? listing.DefaultProfile;
         ProfileAccountEntry? hubRow = store.ReadAccounts().FirstOrDefault(r =>
             ProfileAccountEntries.ProfileEquals(r.ProfileName, profile) && ProfileAccountEntries.AddressEquals(r.Address, Hub));
-        if (hubRow == null)
-        {
-            // A real profile has the account in the signature registry, so there a missing row is a fault. A machine
-            // without mail accounts has no rows at all, which is why this test declares Requires=MailAccount.
-            _fixture.Settings.RequireProductionPopulation(
-                "the hub account's row in the profile signature registry");
-            _output.WriteLine(
-                "PROVED NOTHING: hub account not present in the profile signature registry, so the "
-                + "set-then-restore contract did not run.");
-            return;
-        }
+        Assert.True(hubRow != null, "the hub account is not in the running profile's account list, although this test runs only where it is a mail account");
 
         // The values as they are before anything is set, with their kind and raw data: the snapshot of the registry
         // holds the run to exactly those.

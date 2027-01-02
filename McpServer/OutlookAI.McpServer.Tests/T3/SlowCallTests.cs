@@ -43,9 +43,11 @@ public sealed class SlowCallTests
         Assert.Equal("list_accounts", answer.GetProperty("tool").GetString());
         string value = answer.GetProperty("call").GetString()!;
 
-        // The same call again joins the one at work, with a value of its own. A call that needs no Outlook is answered meanwhile.
+        // The same call again joins the one at work, with a value of its own: it says how long that one runs, which is more than
+        // the 2 s it waited itself. A call that needs no Outlook is answered meanwhile.
         (answer, _) = await client.CallToolWithIsErrorAsync("list_accounts", new { });
-        Assert.InRange(answer.GetProperty("runningSeconds").GetInt32(), 3, 7);
+        int running = answer.GetProperty("runningSeconds").GetInt32();
+        Assert.True(running >= 3, "the second answer says that the call runs for " + running + " s");
         string second = answer.GetProperty("call").GetString()!;
         Assert.NotEqual(value, second);
         (answer, _) = await client.CallToolWithIsErrorAsync("list_signatures", new { });

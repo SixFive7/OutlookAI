@@ -52,14 +52,7 @@ public sealed class LiveSignatureSettingsTests
         string running = _fixture.VerifySession.GetProfileName();
         SignaturesOutcome before = Service.ListSignatures();
         Assert.Equal(running, before.RunningProfile, ignoreCase: true);
-        ProfileAccountEntry? hubRow = _fixture.HubSignatureRow(running);
-        if (hubRow == null)
-        {
-            _fixture.Settings.RequireProductionPopulation("the hub account in the running profile's account list");
-            _output.WriteLine("PROVED NOTHING: the hub account is not in the running profile's account list.");
-            return;
-        }
-
+        ProfileAccountEntry hubRow = _fixture.HubSignatureRow(running);
         string? other = before.Profiles.Select(p => p.Name).FirstOrDefault(n => !ProfileAccountEntries.ProfileEquals(n, running));
         RawRegistryValues recordedDefault = RawRegistryValues.Capture(
             OutlookProfileRegistry.OutlookRootKeyPath, OutlookProfileRegistry.DefaultProfileValueName);
@@ -130,14 +123,7 @@ public sealed class LiveSignatureSettingsTests
     public void ADeployedDefault_GivesWayToTheAccountsOwn_AnotherChoiceStaysAllowed_AndOutlooksViewIsRecorded()
     {
         string running = _fixture.VerifySession.GetProfileName();
-        ProfileAccountEntry? hubRow = _fixture.HubSignatureRow(running);
-        if (hubRow == null)
-        {
-            _fixture.Settings.RequireProductionPopulation("the hub account in the running profile's account list");
-            _output.WriteLine("PROVED NOTHING: the hub account is not in the running profile's account list.");
-            return;
-        }
-
+        ProfileAccountEntry hubRow = _fixture.HubSignatureRow(running);
         string preferenceKey = SignaturePolicy.KeyPath(SignaturePolicySource.Preference);
         RawRegistryValues original = RawRegistryValues.Capture(preferenceKey, SignaturePolicy.NewSignatureValueName);
         if (SignaturePolicy.Read(WindowsRegistry.Live).NewMessage != null)
@@ -274,9 +260,7 @@ public sealed class LiveSignatureSettingsTests
         }
 
         string running = _fixture.VerifySession.GetProfileName();
-        ProfileAccountEntry hubRow = _fixture.HubSignatureRow(running)
-            ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, where the "
-                + "step set its own defaults.");
+        ProfileAccountEntry hubRow = _fixture.HubSignatureRow(running);
 
         SignaturePolicy policy = SignaturePolicy.Read(WindowsRegistry.Live);
         Dictionary<string, string> roles = RolesOfTheStepsSignatures(scenario, policy, hubRow);
@@ -427,9 +411,7 @@ public sealed class LiveSignatureSettingsTests
         SignatureDialogReading dialog = LiveSignatureSettingsStep.ParseDialogReading(File.ReadAllText(path));
 
         string running = _fixture.VerifySession.GetProfileName();
-        ProfileAccountEntry hubRow = _fixture.HubSignatureRow(running)
-            ?? throw new InvalidOperationException("The hub account is not in the running profile's account list, where the "
-                + "step set its own defaults.");
+        ProfileAccountEntry hubRow = _fixture.HubSignatureRow(running);
         SignaturePolicy policy = SignaturePolicy.Read(WindowsRegistry.Live);
         Dictionary<string, string> roles = RolesOfTheStepsSignatures(scenario, policy, hubRow);
 

@@ -172,7 +172,7 @@ public sealed partial class LivePaneTests
 
         // Claude chooses the account's default for new mail, and the agent named another signature. The pane must not
         // take the agent's for that default and leave it in.
-        using HubNewMailDefault? hubDefault = HubNewMailDefault.Set(_fixture, aisChoice.Name, _output);
+        using HubNewMailDefault hubDefault = HubNewMailDefault.Set(_fixture, aisChoice.Name);
 
         // The pointer of a test machine is in the middle of the screen, where the compose window comes up. Over it a
         // tooltip with its shadow comes up, which can stay after the window closed, and the headless tests that run
@@ -186,10 +186,7 @@ public sealed partial class LivePaneTests
         try
         {
             Assert.True(draft.SignatureApplied, $"the agent's signature must apply (error: {draft.SignatureError ?? "-"})");
-            if (hubDefault != null)
-            {
-                Assert.Equal(aisChoice.Name, draft.SignatureSuggestion);
-            }
+            Assert.Equal(aisChoice.Name, draft.SignatureSuggestion);
 
             // The compose window and its pane come up, with the agent's signature in the mail.
             OpenDraftReading opened = OpenedDraft(draft, agentsChoice);
@@ -423,12 +420,7 @@ public sealed partial class LivePaneTests
         using TestSignature byDefault = TestSignature.Create(Marker, "F", withLink: true);
         string body = "Stand-in draft with the default " + Marker + "\nIts second line.";
         using ClaudeCliStandIn standIn = ClaudeCliStandIn.Install(signatureAnswer: byDefault.Name, bodyAnswer: body);
-        using HubNewMailDefault? hubDefault = HubNewMailDefault.Set(_fixture, byDefault.Name, _output);
-        if (hubDefault == null)
-        {
-            return;
-        }
-
+        using HubNewMailDefault hubDefault = HubNewMailDefault.Set(_fixture, byDefault.Name);
         PaneControls.ParkPointer();
         DraftOutcome draft = Service.NewDraft(
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("pane-default"),
@@ -1255,19 +1247,10 @@ public sealed partial class LivePaneTests
             _before = before;
         }
 
-        /// <summary>Null, with a line in <paramref name="output"/>, where the running profile's list of accounts does
-        /// not have the test mailbox.</summary>
-        public static HubNewMailDefault? Set(LiveDraftsFixture fixture, string signature, ITestOutputHelper output)
+        public static HubNewMailDefault Set(LiveDraftsFixture fixture, string signature)
         {
             string profile = fixture.VerifySession.GetProfileName();
-            ProfileAccountEntry? hub = fixture.HubSignatureRow(profile);
-            if (hub == null)
-            {
-                fixture.Settings.RequireProductionPopulation("the hub account in the running profile's account list");
-                output.WriteLine("PROVED NOTHING about the account's default: the hub account is not in the running profile's account list.");
-                return null;
-            }
-
+            ProfileAccountEntry hub = fixture.HubSignatureRow(profile);
             HubNewMailDefault set = new HubNewMailDefault(LiveDraftsFixture.CaptureDefaults(hub));
             try
             {

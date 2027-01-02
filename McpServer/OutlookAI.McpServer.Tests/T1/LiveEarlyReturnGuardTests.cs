@@ -195,11 +195,10 @@ public sealed class LiveEarlyReturnGuardTests
 
     /// <summary>
     /// The exact number of guards in each of these tests, so that one taken out fails. The test of the shared mailbox has
-    /// three: its probe can be missing from the settings, its folder can be on the server alone, and the folder tree can
-    /// leave it out.
+    /// two: its folder can be on the server alone, and the folder tree can leave it out.
     /// </summary>
     [Theory]
-    [InlineData("LiveStaleIndexRowTests", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 3)]
+    [InlineData("LiveStaleIndexRowTests", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 2)]
     [InlineData("T3/OutlookAvailabilityLiveTests", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance", 1)]
     [InlineData("T3/ComHostSupervisionLiveTests", "NoComHostSurvivesTheServer", 1)]
     [InlineData("LiveUiSearchBackendTests", "FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates", 1)]
