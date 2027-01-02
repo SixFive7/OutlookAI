@@ -729,7 +729,7 @@ function Get-LockHolder([string] $OwnerFile) {
 #   3. with a lock had, decides the start under the gate's claim (Enter-TestbedStart): the switch again, the VMs
 #      other runs just took, this PC's processors and memory. A run told to wait lets the lock go;
 #   4. takes the lease. Set-TestbedLease.ps1 reads it again and writes it in one step, so that a lease somebody
-#      took by hand in between still holds.
+#      took by hand in between still holds. A run that cannot have it now lets the lock go too, and waits on.
 # Between turns it sleeps until a lock's owner file, a lease, a ticket or the switch changes, or 30 s pass. Once a
 # minute it says what holds each member back. Returns the lock; $null when the time ran out, with the reasons in
 # $script:queueWhy; throws when no candidate is on this PC. $script:gateLook is the look the run went on,

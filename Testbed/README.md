@@ -1519,6 +1519,10 @@ minutes at the gate and 120 for its source, and then ends with exit 1. Nothing o
 background. What agents start on the PC, the builds of a run with it, runs below normal priority; the runners themselves go to
 normal while they hold a machine, or each small step waits for a processor with the machine held.
 
+**Leave the scripts under `Testbed/` as they are in a checkout whose run has not ended**, a run that waits included. The
+runner is read once, when it starts, and the scripts it calls each time it calls them. So a `git checkout` or `git rebase`
+meanwhile gives it new ones it does not fit, and it can end with exit 3, or wait on, because of that alone.
+
 **When something cannot be read, the answer is the one whose mistake shows:**
 
 * a lease that cannot be read protects nothing. Its machine is saved, which is seen at once and undone by starting it, where the

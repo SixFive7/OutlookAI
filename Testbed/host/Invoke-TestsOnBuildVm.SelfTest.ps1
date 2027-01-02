@@ -769,7 +769,45 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'every turn looks at the switch and the load before it opens any member''s lock' $true ($at['$look = Test-TestbedGate'] -ge 0 -and $at['$look = Test-TestbedGate'] -lt $at['[System.IO.File]::Open($script:lockPath'])
     Assert-SelfTestEqual 'and a turn the gate holds back opens none' $true ($at['if (-not $look.Go) { $gated = $true'] -gt $at['$look = Test-TestbedGate'] -and $at['if (-not $look.Go) { $gated = $true'] -lt $at['[System.IO.File]::Open($script:lockPath'])
     Assert-SelfTestEqual 'the start is decided after the lock is had and before the lease is taken' $true ($at['$start = Enter-TestbedStart -Look $look -Run $runId'] -gt $at['[System.IO.File]::Open($script:lockPath'] -and $at['$start = Enter-TestbedStart -Look $look -Run $runId'] -lt $at["'Set-TestbedLease.ps1') -VMName `$name"])
-    Assert-SelfTestTrue 'a lease that is refused lets the lock go and is the reason to wait' $body.Contains('if ($refused) { $held.Dispose(); $why.Add($refused); continue }')
+    # Enter-PoolVm whole, on stand-ins for Hyper-V, the gate and the queue. The lease's claim is held on its first turn.
+    $poolScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-enter-pool-selftest-' + [guid]::NewGuid().ToString('N'))
+    $did = New-Object System.Collections.Generic.List[string]
+    try {
+        [void](New-Item -ItemType Directory -Path $poolScratch)
+        [System.IO.File]::WriteAllText((Join-Path $poolScratch 'Set-TestbedLease.ps1'), @'
+param([string] $VMName, [int] $Minutes, [string] $Reason)
+$did.Add("asks for $VMName")
+if (@($did | Where-Object { $_ -like 'asks*' }).Count -eq 1) { throw "the lease claim on $VMName stayed held for 60 s" }
+'@)
+        & {
+            $runId = 'r1'; $Ref = 'HEAD'; $repo = 'C:\x'; $RunTimeoutMinutes = 1
+            Set-Item function:local:Get-PoolVms { return [pscustomobject]@{ Name = 'OutlookAI-Build2'; Id = 'id-2' } }
+            Set-Item function:local:Find-PoolVm { return [pscustomobject]@{ ProcessorCount = 4 } }
+            Set-Item function:local:Use-PoolVm { $script:lockPath = Join-Path $poolScratch 'lock' }
+            Set-Item function:local:Join-TestbedQueue { $did.Add('joins the queue'); return 'ticket' }
+            Set-Item function:local:Exit-TestbedQueue { $did.Add('leaves it') }
+            Set-Item function:local:Get-TestbedQueueTurn { return @{} }
+            Set-Item function:local:Test-TestbedGate { return [pscustomobject]@{ Go = $true; Why = ''; Note = '' } }
+            Set-Item function:local:Get-TestbedLease { }
+            Set-Item function:local:Enter-TestbedStart { return [pscustomobject]@{ Go = $true; Why = ''; Claim = $null } }
+            Set-Item function:local:Exit-TestbedStart { }
+            Set-Item function:local:Register-TestbedStart { }
+            Set-Item function:local:Set-TestbedWaiting { param($What, $Why, $Since) $did.Add("waits: $Why") }
+            Set-Item function:local:Remove-TestbedWaiting { }
+            Set-Item function:local:Say { }
+            # It throws when the run still has the member's lock.
+            Set-Item function:local:Wait-TestbedChange { [System.IO.File]::Open($script:lockPath, 'Open', 'ReadWrite', 'None').Dispose(); return $true }
+            . ([scriptblock]::Create($enterPoolVm[0].Extent.Text.Replace('$PSScriptRoot', '$poolScratch')))
+            try {
+                $had = Enter-PoolVm @('OutlookAI-Build2') 5
+                $did.Add("has the lock: $($null -ne $had)")
+                if ($null -ne $had) { $had.Dispose() }
+            }
+            catch { $did.Add("ends: $($_.Exception.Message)") }
+        }
+        Assert-SelfTestEqual 'a run that cannot have the lease at its turn lets the lock go, waits on in its old place and asks again' 'joins the queue|asks for OutlookAI-Build2|waits: the lease claim on OutlookAI-Build2 stayed held for 60 s|asks for OutlookAI-Build2|leaves it|has the lock: True' ($did -join '|')
+    }
+    finally { Remove-Item -LiteralPath $poolScratch -Recurse -Force -ErrorAction SilentlyContinue }
     Assert-SelfTestEqual 'a run told to wait lets the lock go' $true ($at['if (-not $start.Go) { $held.Dispose()'] -gt $at['$start = Enter-TestbedStart -Look $look -Run $runId'])
     Assert-SelfTestEqual 'its start is written once the lease is its, and the claim let go on every path' $true ($at['Register-TestbedStart -Start $start'] -gt $at["'Set-TestbedLease.ps1') -VMName `$name"] -and $at['finally { Exit-TestbedStart $start }'] -gt $at['Register-TestbedStart -Start $start'])
     Assert-SelfTestEqual 'and a run that waited is no longer listed as waiting once it stops' $true ($at['finally { Exit-TestbedQueue $ticket; if ($null -ne $since) { Remove-TestbedWaiting } }'] -gt $at['finally { Exit-TestbedStart $start }'])

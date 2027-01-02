@@ -383,7 +383,7 @@ try {
             $leaseTaken = $true
         }
         catch {
-            # Somebody else's, which Set-TestbedLease.ps1 never takes over.
+            # Somebody else's, which Set-TestbedLease.ps1 never takes over, or somebody is at it this moment.
             if (-not $said) { Say "waiting: $($_.Exception.Message)"; $said = $true }
             if ((Get-Date) -ge $deadline) { throw "$Source could not be leased in $LeaseWaitMinutes minutes: $($_.Exception.Message)" }
             [void](Wait-TestbedChange)

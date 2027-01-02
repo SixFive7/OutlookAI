@@ -196,7 +196,7 @@
 
 .PARAMETER VstoRuntimePath
     With -WithAddIn: the staged vstor_redist.exe (Testbed/MEDIA.md). Default: .work\media\vstor_redist.exe
-    of the main checkout, else its Redist\vstor_redist.exe.
+    of the main checkout.
 
 .PARAMETER SearchServiceRequests
     Before the suite, starts guest\Serve-SearchServiceRequests.ps1 -Start on the guest, elevated: a task of the guest's
