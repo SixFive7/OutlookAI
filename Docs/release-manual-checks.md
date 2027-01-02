@@ -70,9 +70,9 @@ check 5.
    address> with a bold word and a list in it, and my signature. Then a reply to <a mail you sent yourself>,
    also with my signature." Read both drafts, then: "Send them both."
    *See:* one draft each, also when the call was slow, with a signature that is right on screen. Claude shows
-   you the recipients, the subject and the text and asks before it sends. On your phone both mails have the
-   bold word and the list, the picture of your signature stands in its place, and there is **no attachment
-   `winmail.dat`**.
+   you the account, the recipients, the subject and the text, and the attachments when there are any, and asks
+   before it sends. On your phone both mails have the bold word and the list, the picture of your signature
+   stands in its place, and there is **no attachment `winmail.dat`**.
    *Why by hand:* whether a draft leaves as normal mail depends on the Office that made it, and the test machines
    have Office LTSC 2024 and 2021.
 

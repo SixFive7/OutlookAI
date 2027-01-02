@@ -34,8 +34,12 @@ public sealed class Phase5CiToolShapeTests
         // an AI and a mail that goes out. So its sentences are held word for word.
         Assert.Contains("NEVER SEND A MAIL ON YOUR OWN INITIATIVE", description, StringComparison.Ordinal);
         Assert.Contains("The user has NOT told you to send without asking", description, StringComparison.Ordinal);
-        Assert.Contains("Nothing is sent; you get the recipients, the subject, the text and a confirm_token", description, StringComparison.Ordinal);
-        Assert.Contains("Show the user all three, ask, and wait for the answer", description, StringComparison.Ordinal);
+        Assert.Contains("Nothing is sent; you get a preview of the mail and a confirm_token", description, StringComparison.Ordinal);
+        Assert.Contains(
+            "Show the user everything that goes out: the account it goes from, every recipient, the subject, the text, each attachment by name",
+            description,
+            StringComparison.Ordinal);
+        Assert.Contains("Ask, and wait for the answer", description, StringComparison.Ordinal);
         Assert.Contains("It has no time limit", description, StringComparison.Ordinal);
         Assert.Contains("The user HAS told you to send without asking", description, StringComparison.Ordinal);
         Assert.Contains("pass their own words in user_direction", description, StringComparison.Ordinal);
