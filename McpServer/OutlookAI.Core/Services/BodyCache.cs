@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace OutlookAI.Core.Services
 {
@@ -96,26 +97,12 @@ namespace OutlookAI.Core.Services
             {
                 _entries[entryId] = new Entry(body, origin ?? "none", _utcNow());
 
-                while (_entries.Count > 1 && IsOverBounds())
+                // The newest stays also when it alone is over the limit: such mails are what the cache is for.
+                while (_entries.Count > 1 && (_entries.Count > MaxEntries || _entries.Values.Sum(e => (long)e.Body.Length) > MaxTotalChars))
                 {
-                    string? oldestKey = null;
-                    DateTime oldest = DateTime.MaxValue;
-                    foreach (KeyValuePair<string, Entry> pair in _entries)
-                    {
-                        if (!string.Equals(pair.Key, entryId, StringComparison.OrdinalIgnoreCase)
-                            && pair.Value.InsertedUtc < oldest)
-                        {
-                            oldest = pair.Value.InsertedUtc;
-                            oldestKey = pair.Key;
-                        }
-                    }
-
-                    if (oldestKey == null)
-                    {
-                        break;
-                    }
-
-                    _entries.Remove(oldestKey);
+                    _entries.Remove(_entries
+                        .Where(e => !string.Equals(e.Key, entryId, StringComparison.OrdinalIgnoreCase))
+                        .MinBy(e => e.Value.InsertedUtc).Key);
                 }
             }
         }
@@ -132,23 +119,6 @@ namespace OutlookAI.Core.Services
             {
                 _entries.Remove(entryId);
             }
-        }
-
-        private bool IsOverBounds()
-        {
-            if (_entries.Count > MaxEntries)
-            {
-                return true;
-            }
-
-            long total = 0;
-            foreach (KeyValuePair<string, Entry> pair in _entries)
-            {
-                total += pair.Value.Body.Length;
-            }
-
-            // A body larger than the whole limit stays while it is the newest: such mails are what the cache is for.
-            return total > MaxTotalChars && _entries.Count > 1;
         }
 
         private sealed class Entry
