@@ -20,23 +20,20 @@ namespace OutlookAI.ComHost.Client
     /// </summary>
     public static class ComHostRequestContext
     {
-        private static readonly AsyncLocal<CancellationToken> CurrentToken = new AsyncLocal<CancellationToken>();
-        private static readonly AsyncLocal<long?> CurrentDeadlineOverride = new AsyncLocal<long?>();
-        private static readonly AsyncLocal<AggregateBudget?> CurrentAggregate = new AsyncLocal<AggregateBudget?>();
-        private static readonly AsyncLocal<bool> CurrentConnectFloorOptIn = new AsyncLocal<bool>();
+        private static readonly AsyncLocal<CallState?> Current = new AsyncLocal<CallState?>();
         private static readonly AsyncLocal<OperationTrace?> CurrentTrace = new AsyncLocal<OperationTrace?>();
 
         /// <summary>The cancellation token of the MCP request being served, or None.</summary>
-        public static CancellationToken Token => CurrentToken.Value;
+        public static CancellationToken Token => Current.Value?.Token ?? CancellationToken.None;
 
         /// <summary>An explicit per-call deadline in milliseconds, or null for the policy default.</summary>
-        public static long? DeadlineOverrideMilliseconds => CurrentDeadlineOverride.Value;
+        public static long? DeadlineOverrideMilliseconds => Current.Value?.DeadlineOverrideMilliseconds;
 
         /// <summary>
         /// What is left of the enclosing gateway operation's aggregate budget, never below 0, or null when none was
         /// declared.
         /// </summary>
-        public static long? RemainingAggregateMilliseconds => CurrentAggregate.Value?.RemainingMilliseconds;
+        public static long? RemainingAggregateMilliseconds => Current.Value?.Aggregate?.RemainingMilliseconds;
 
         /// <summary>
         /// Leaves <paramref name="milliseconds"/> out of the enclosing operation's aggregate budget: time a request waited
@@ -45,7 +42,7 @@ namespace OutlookAI.ComHost.Client
         /// </summary>
         internal static void DoNotCount(long milliseconds)
         {
-            CurrentAggregate.Value?.DoNotCount(milliseconds);
+            Current.Value?.Aggregate?.DoNotCount(milliseconds);
         }
 
         /// <summary>
@@ -53,11 +50,11 @@ namespace OutlookAI.ComHost.Client
         /// connect floor on top of it. The check of recent mail sets it: otherwise its first run would have to fit the
         /// connection to Outlook into its own budget. outlook_health does not, because its 5 s are all the time it has.
         /// </summary>
-        public static bool AllowConnectFloor => CurrentConnectFloorOptIn.Value;
+        public static bool AllowConnectFloor => Current.Value?.AllowConnectFloor ?? false;
 
         /// <summary>
-        /// The last <see cref="OutlookAI.Core.Com.IOutlookSession"/> operation this request sent to the COM host, or null
-        /// when it sent none. A read after a change does not take the change's place.
+        /// The last <see cref="OutlookAI.Core.Com.IOutlookSession"/> operation this request began to send to the COM host,
+        /// or null when it began none. A read after a change does not take the change's place.
         /// <para>
         /// A <see cref="System.Runtime.InteropServices.COMException"/> or a stray cancellation reaches the tool layer
         /// without an operation's name, and the advice to call again is right after a read and wrong after a move or a send
@@ -74,13 +71,11 @@ namespace OutlookAI.ComHost.Client
         /// </summary>
         public static IDisposable TraceOperations()
         {
-            TraceScope scope = new TraceScope(CurrentTrace.Value);
-            CurrentTrace.Value = new OperationTrace();
-            return scope;
+            return new Scope<OperationTrace>(CurrentTrace, new OperationTrace());
         }
 
         /// <summary>
-        /// Records that <paramref name="operationName"/> is being sent. Does nothing when nobody is tracing.
+        /// Records that <paramref name="operationName"/> is about to be sent. Does nothing when nobody is tracing.
         /// </summary>
         public static void NoteOperation(string operationName)
         {
@@ -91,26 +86,25 @@ namespace OutlookAI.ComHost.Client
             }
         }
 
-        /// <summary>Establishes the ambient context for the current logical call.</summary>
+        /// <summary>
+        /// Establishes the ambient context for the current logical call. It sets all of it, so a call that declares no
+        /// aggregate budget does not inherit one from the call around it.
+        /// </summary>
         public static IDisposable Enter(
             CancellationToken cancellationToken,
             long? deadlineOverrideMilliseconds = null,
             long? aggregateBudgetMilliseconds = null,
             bool allowConnectFloor = false)
         {
-            Scope scope = new Scope(
-                CurrentToken.Value, CurrentDeadlineOverride.Value, CurrentAggregate.Value, CurrentConnectFloorOptIn.Value);
-            CurrentToken.Value = cancellationToken;
-            CurrentDeadlineOverride.Value = deadlineOverrideMilliseconds;
-            CurrentConnectFloorOptIn.Value = allowConnectFloor;
-
-            // Every Enter sets the whole state, so a scope that declares no aggregate does not inherit an older one.
-            CurrentAggregate.Value = aggregateBudgetMilliseconds is > 0
-                ? new AggregateBudget(Stopwatch.GetTimestamp(), aggregateBudgetMilliseconds.Value)
-                : null;
-
-            return scope;
+            return new Scope<CallState>(Current, new CallState(
+                cancellationToken,
+                deadlineOverrideMilliseconds,
+                aggregateBudgetMilliseconds is > 0 ? new AggregateBudget(Stopwatch.GetTimestamp(), aggregateBudgetMilliseconds.Value) : null,
+                allowConnectFloor));
         }
+
+        private sealed record CallState(
+            CancellationToken Token, long? DeadlineOverrideMilliseconds, AggregateBudget? Aggregate, bool AllowConnectFloor);
 
         /// <summary>
         /// The recorder behind <see cref="LastOperationName"/>. Volatile, because it is written on the pool thread that
@@ -132,14 +126,19 @@ namespace OutlookAI.ComHost.Client
             }
         }
 
-        private sealed class TraceScope : IDisposable
+        /// <summary>Sets <paramref name="local"/>, and puts back what it held when it is disposed.</summary>
+        private sealed class Scope<T> : IDisposable
+            where T : class
         {
-            private readonly OperationTrace? _previous;
+            private readonly AsyncLocal<T?> _local;
+            private readonly T? _previous;
             private bool _disposed;
 
-            internal TraceScope(OperationTrace? previous)
+            internal Scope(AsyncLocal<T?> local, T value)
             {
-                _previous = previous;
+                _local = local;
+                _previous = local.Value;
+                local.Value = value;
             }
 
             public void Dispose()
@@ -147,7 +146,7 @@ namespace OutlookAI.ComHost.Client
                 if (!_disposed)
                 {
                     _disposed = true;
-                    CurrentTrace.Value = _previous;
+                    _local.Value = _previous;
                 }
             }
         }
@@ -179,41 +178,6 @@ namespace OutlookAI.ComHost.Client
                     long remaining = Volatile.Read(ref _totalMilliseconds) - elapsed;
                     return remaining > 0 ? remaining : 0;
                 }
-            }
-        }
-
-        private sealed class Scope : IDisposable
-        {
-            private readonly CancellationToken _previousToken;
-            private readonly long? _previousDeadline;
-            private readonly AggregateBudget? _previousAggregate;
-            private readonly bool _previousConnectFloorOptIn;
-            private bool _disposed;
-
-            internal Scope(
-                CancellationToken previousToken,
-                long? previousDeadline,
-                AggregateBudget? previousAggregate,
-                bool previousConnectFloorOptIn)
-            {
-                _previousToken = previousToken;
-                _previousDeadline = previousDeadline;
-                _previousAggregate = previousAggregate;
-                _previousConnectFloorOptIn = previousConnectFloorOptIn;
-            }
-
-            public void Dispose()
-            {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                _disposed = true;
-                CurrentToken.Value = _previousToken;
-                CurrentDeadlineOverride.Value = _previousDeadline;
-                CurrentAggregate.Value = _previousAggregate;
-                CurrentConnectFloorOptIn.Value = _previousConnectFloorOptIn;
             }
         }
     }

@@ -164,6 +164,49 @@ public sealed class ComHostPolicyTests
         Assert.Null(ComHostRequestContext.RemainingAggregateMilliseconds);
     }
 
+    /// <summary>
+    /// A call inside another sets all of it, a limit that it does not have included, and what was there before is back when it
+    /// ends, however it ends. What runs on another thread for the call takes it along.
+    /// </summary>
+    [Fact]
+    public async Task ACallInsideAnother_HasOnlyItsOwnLimits_AndGivesTheOnesAroundItBack()
+    {
+        using CancellationTokenSource inner = new();
+        static (CancellationToken, long?, bool, bool) Now() => (
+            ComHostRequestContext.Token, ComHostRequestContext.DeadlineOverrideMilliseconds,
+            ComHostRequestContext.AllowConnectFloor, ComHostRequestContext.RemainingAggregateMilliseconds != null);
+        (CancellationToken, long?, bool, bool) none = (CancellationToken.None, null, false, false);
+        (CancellationToken, long?, bool, bool) outer = (CancellationToken.None, 5_000, true, true);
+
+        using (ComHostRequestContext.Enter(CancellationToken.None, 5_000, aggregateBudgetMilliseconds: 100_000, allowConnectFloor: true))
+        {
+            Assert.Equal(outer, Now());
+            IDisposable call = ComHostRequestContext.Enter(inner.Token);
+            Assert.Equal((inner.Token, null, false, false), Now());
+            Assert.Equal((inner.Token, null, false, false), await Task.Run(Now));
+            call.Dispose();
+            Assert.Equal(outer, Now());
+
+            _ = Assert.Throws<InvalidOperationException>((Action)(() =>
+            {
+                using (ComHostRequestContext.Enter(inner.Token))
+                {
+                    throw new InvalidOperationException();
+                }
+            }));
+            Assert.Equal(outer, Now());
+
+            // Given back a second time, it does not bring back what has changed since.
+            using (ComHostRequestContext.Enter(inner.Token))
+            {
+                call.Dispose();
+                Assert.Equal((inner.Token, null, false, false), Now());
+            }
+        }
+
+        Assert.Equal(none, Now());
+    }
+
     // ---------------------------------------------------------------- once a request has its turn
 
     [Theory]
