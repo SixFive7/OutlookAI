@@ -22,23 +22,22 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>
         /// The mail in the window that shows <paramref name="draft"/>, for the caller to release, with that window's
-        /// handle; null when no window shows it. Only windows on the screen, or minimized, are asked which mail they hold:
-        /// a hidden one is a draft some OutlookAI is writing. <paramref name="mainWindow"/>, which the caller releases too,
-        /// is Outlook's main window when the draft stands in its reading pane, and null when the draft has a window of its
-        /// own.
+        /// handle; null when no window shows it. A hidden window is not asked which mail it holds: that is a draft some
+        /// OutlookAI is writing. One on the screen or minimized is, and so is one that gives no handle, of which nobody knows
+        /// whether it is hidden. <paramref name="mainWindow"/>, which the caller releases too, is Outlook's main window when
+        /// the draft stands in its reading pane, and null when the draft has a window of its own.
         /// </summary>
         /// <param name="isOnScreen">Whether a window shows, which no window does for a user who is not signed in.</param>
         /// <param name="notRead">
-        /// Null, or the failure of a window that did not say which mail it holds, asked twice, when no other shows the draft:
-        /// then nobody knows whether the person has it open.
+        /// Null, or why nobody knows whether the person has the draft open, when no window is found that shows it: a window
+        /// did not say which mail it holds, or has this draft and gave no handle, asked twice, or the draft gave no id.
         /// </param>
         internal static object? MailIn(
             object application, object draft, Func<IntPtr, bool> isOnScreen, out IntPtr window, out object? mainWindow, out string? notRead)
         {
             window = IntPtr.Zero;
             mainWindow = null;
-            notRead = null;
-            string? entryId = OutlookComSession.TryGetString(() => (string?)((dynamic)draft).EntryID);
+            notRead = ComObjects.TryRead(() => (string?)((dynamic)draft).EntryID, out string? entryId) ? null : "the draft gave no id";
             if (entryId == null)
             {
                 return null;
@@ -88,17 +87,23 @@ namespace OutlookAI.Core.Com
                     {
                         one = ((dynamic)all!).Item(i);
                         IntPtr shown = NativeWindows.WindowOf(one);
-                        if (!isOnScreen(shown))
+                        if (shown != IntPtr.Zero && !isOnScreen(shown))
                         {
                             continue;
                         }
 
                         mail = mailOf(one!);
-                        if (mail != null && string.Equals((string?)((dynamic)mail).EntryID, entryId, StringComparison.OrdinalIgnoreCase))
+                        if (IsMail(mail, entryId))
                         {
+                            if (shown == IntPtr.Zero)
+                            {
+                                notRead = "it has this draft, and gave no window handle";
+                                continue;
+                            }
+
                             handle = shown;
                             window = one;
-                            object found = mail;
+                            object found = mail!;
                             one = null;
                             mail = null;
                             return found;
@@ -127,6 +132,9 @@ namespace OutlookAI.Core.Com
                 OutlookComSession.Release(all);
             }
         }
+
+        private static bool IsMail(object? mail, string entryId) =>
+            mail != null && string.Equals((string?)((dynamic)mail).EntryID, entryId, StringComparison.OrdinalIgnoreCase);
 
         private static bool IsNoAnswer(Exception ex) => OutlookComSession.IsComCallFailure(ex) && !ComObjects.IsDisconnect(ex);
 
@@ -211,26 +219,80 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The reply in the reading pane of <paramref name="mainWindow"/>, with the two things an inspector gives of its
-        /// mail (<see cref="ComposeSurface.ReadEditorDirectly"/>, <see cref="DraftEdit"/>). A reply there has no inspector,
-        /// and asking for one would take it out of the pane.
+        /// The reply with <paramref name="entryId"/> in the reading pane of <paramref name="mainWindow"/>, with the two
+        /// things an inspector gives of its mail (<see cref="ComposeSurface.ReadEditorDirectly"/>, <see cref="DraftEdit"/>).
+        /// A reply there has no inspector, and asking for one would take it out of the pane.
+        /// <para>
+        /// The window gives the mail and the text of whatever stands in the pane at that moment, and the person can go to
+        /// another reply meanwhile. So each is given only while this reply is the one there, and is null otherwise: no text
+        /// is written in, and nothing saved of, a mail it was not meant for.
+        /// </para>
         /// </summary>
-        internal static object InReadingPane(object mainWindow) => new ReadingPane(mainWindow);
+        internal static object InReadingPane(object mainWindow, string entryId) => new ReadingPane(mainWindow, entryId);
 
         // Internal, not private: its two members are read by name (dynamic) in other classes, and C# finds no member of a
         // type that the class asking cannot see.
         internal sealed class ReadingPane
         {
             private readonly object _mainWindow;
+            private readonly string _entryId;
 
-            internal ReadingPane(object mainWindow)
+            internal ReadingPane(object mainWindow, string entryId)
             {
                 _mainWindow = mainWindow;
+                _entryId = entryId;
             }
 
-            public object? CurrentItem => ((dynamic)_mainWindow).ActiveInlineResponse;
+            public object? CurrentItem
+            {
+                get
+                {
+                    object? mail = ((dynamic)_mainWindow).ActiveInlineResponse;
+                    return Ours(mail, mail);
+                }
+            }
 
-            public object? WordEditor => ((dynamic)_mainWindow).ActiveInlineResponseWordEditor;
+            public object? WordEditor
+            {
+                get
+                {
+                    object? before = CurrentItem;
+                    OutlookComSession.Release(before);
+                    if (before == null)
+                    {
+                        return null;
+                    }
+
+                    object? editor = ((dynamic)_mainWindow).ActiveInlineResponseWordEditor;
+                    object? after = ((dynamic)_mainWindow).ActiveInlineResponse;
+                    try
+                    {
+                        return Ours(after, editor);
+                    }
+                    finally
+                    {
+                        OutlookComSession.Release(after);
+                    }
+                }
+            }
+
+            /// <summary><paramref name="given"/> when the pane shows this reply; otherwise it is released and null is given.</summary>
+            private object? Ours(object? shown, object? given)
+            {
+                bool ours = false;
+                try
+                {
+                    ours = IsMail(shown, _entryId);
+                    return ours ? given : null;
+                }
+                finally
+                {
+                    if (!ours)
+                    {
+                        OutlookComSession.Release(given);
+                    }
+                }
+            }
         }
     }
 }

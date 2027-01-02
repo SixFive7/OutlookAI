@@ -11,8 +11,8 @@ namespace OutlookAI.Core.Services
     /// in or went out, nor a draft this process never touched. A draft the user wrote is in here once update_draft
     /// changed it.
     /// <para>
-    /// An EntryID changes when an item moves, so an item is registered by the id it has after the operation, and
-    /// <see cref="Replace"/> follows a change.
+    /// An EntryID changes when an item moves, so an item is registered by the id it has after the operation:
+    /// <see cref="Replace"/> follows a change to the draft, and <see cref="Follow"/> a move.
     /// </para>
     /// <para>
     /// It is kept in memory only: a new process must not inherit the right to discard what it cannot vouch for.
@@ -99,6 +99,18 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
+        /// Follows a mail that was moved: when it is a draft of this server it stays one under its new EntryID. Any other
+        /// mail does not become one by being moved.
+        /// </summary>
+        public void Follow(string? oldEntryId, string? newEntryId)
+        {
+            if (Contains(oldEntryId))
+            {
+                Replace(oldEntryId, newEntryId);
+            }
+        }
+
+        /// <summary>
         /// Remembers which tables of a registered draft came from this server's own HTML body, as
         /// <see cref="AddIn.TableContent"/> knows them, in place of what was remembered before: the next body replaces
         /// those, and every other table in the draft is somebody else's and stays.
@@ -149,7 +161,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Drops a draft that was discarded.</summary>
+        /// <summary>Drops a draft.</summary>
         public void Forget(string? entryId)
         {
             if (string.IsNullOrWhiteSpace(entryId))

@@ -140,7 +140,7 @@ namespace OutlookAI.Core.Com
 
                 try
                 {
-                    inspector = mainWindow == null ? draft.GetInspector : OpenDraftWindow.InReadingPane(mainWindow);
+                    inspector = mainWindow == null ? draft.GetInspector : OpenDraftWindow.InReadingPane(mainWindow, (string)draft.EntryID);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -323,7 +323,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The error of update_draft after <see cref="ReviseHeldDocument"/> failed. Before the save began it is marked
         /// <see cref="ComErrorTokens.RevisionNotSaved"/>, unless the error itself already says that the draft is
-        /// unchanged.
+        /// unchanged, or that the user's open window still has a part of the change (<see cref="AsOneStep"/>): that part
+        /// goes with the next save there.
         /// </summary>
         internal static string RevisionFailure(bool saveStarted, string error)
         {
@@ -334,14 +335,16 @@ namespace OutlookAI.Core.Com
 
             // Without the editor's own mail nothing can have been saved.
             bool saved = saveStarted && !error.StartsWith("NoCurrentItem", StringComparison.Ordinal);
-            return saved || saysSoItself ? error : ComErrorTokens.With(ComErrorTokens.RevisionNotSaved, error);
+            bool stillThere = error.EndsWith(StillThere, StringComparison.Ordinal);
+            return saved || stillThere || saysSoItself ? error : ComErrorTokens.With(ComErrorTokens.RevisionNotSaved, error);
         }
 
         /// <summary>
         /// Runs <paramref name="write"/> and then <paramref name="save"/> in a window that the user has open, as one
-        /// step for the user's Ctrl+Z. When either is refused, all of it is taken back. The same when the user typed
-        /// there meanwhile, because the text goes to places that were read before. The error says what the window shows
-        /// afterwards.
+        /// step for the user's Ctrl+Z. When either is refused, all of it is taken back. The same when the quoted mail, or a
+        /// signature that was to stay, is not what it was: the user typed there meanwhile, and the text goes to places that
+        /// were read before. What they typed in the text itself is found when the saved draft is read back. The error says
+        /// what the window shows afterwards.
         /// </summary>
         internal static (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) AsOneStep(
             object document,
@@ -360,7 +363,10 @@ namespace OutlookAI.Core.Com
                     return written.Error ?? (opened.StandsBelowTheTextOf(document, signatureStays) ? null : TypedMeanwhile);
                 },
                 save);
-            string? error = step.Error == null ? null : step.Error + (step.PartlyChanged ? StillThere : TakenBack);
+
+            // Word takes its text back, and not the importance of the mail, which an edit changes and puts back.
+            bool partOfItStays = step.PartlyChanged || step.Error?.StartsWith(DraftEdit.ImportanceNotRestored, StringComparison.Ordinal) == true;
+            string? error = step.Error == null ? null : step.Error + (partOfItStays ? StillThere : TakenBack);
             return (error, written.SignatureRemoved, written.AccountDefaultApplied, written.Objects ?? DraftWriteReport.Nothing);
         }
 

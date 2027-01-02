@@ -25,8 +25,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Makes the inspector's own item count as changed, leaving it as it was: its importance set to another value and
-        /// back. Null when that was done, else why not - and then nothing may be saved. A COM failure is the caller's, which
-        /// closes the inspector discarding, so a half-done change never reaches the draft.
+        /// back. Null when that was done, else why not - and then nothing may be saved. A COM failure is the caller's. A hidden
+        /// inspector is closed without saving then, so that a half-done change never reaches the draft; a window the person has
+        /// open stays, and the error says which importance has to be set back there.
         /// </summary>
         internal static string? MarkChanged(object inspector)
         {
@@ -52,9 +53,12 @@ namespace OutlookAI.Core.Com
             // The mail may be one the person has open, which stays there when nothing is saved. So it is tried twice, and
             // when it still has an importance nobody chose, the error says which one it had.
             return TakesImportance(item, importance) || TakesImportance(item, importance) ? null
-                : "ImportanceNotRestored: when the user has this draft open, its importance there has to be set back to "
+                : ImportanceNotRestored + ": when the user has this draft open, its importance there has to be set back to "
                     + (importance == HighImportance ? "high" : importance == LowImportance ? "low" : "normal");
         }
+
+        /// <summary>What the error of a mail begins with that was left with an importance nobody chose.</summary>
+        internal const string ImportanceNotRestored = "ImportanceNotRestored";
 
         /// <summary>Whether the mail has this importance after it was set. An Outlook that went away is the caller's.</summary>
         private static bool TakesImportance(object item, int importance)

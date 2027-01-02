@@ -192,8 +192,12 @@ public sealed class DraftReadBackTests
     {
         Assert.Empty(DraftReadBack.Differences(new DraftExpectation(), new StoredDraft { Html = "<body>anything</body>", Attachments = 3 }));
         Assert.Empty(DraftReadBack.Differences(
-            new DraftExpectation { Recipients = new[] { 1, 0, 0 }, Attachments = 1 },
+            new DraftExpectation { Recipients = new int?[] { 1, 0, 0 }, Attachments = 1, Files = 1 },
             new StoredDraft { Html = string.Empty, Recipients = null, Attachments = null }));
+
+        // A kind of which the number was not known before is no reason to look at another.
+        Assert.Empty(DraftReadBack.Differences(
+            new DraftExpectation { Recipients = new int?[] { 1, null, 0 } }, new StoredDraft { Recipients = new[] { 1, 4, 0 } }));
     }
 
     // ------------------------------------------------------------------ what is wrong is named
@@ -256,7 +260,7 @@ public sealed class DraftReadBackTests
     [Fact]
     public void Subject_Recipients_AndAttachments_AreNamed()
     {
-        DraftExpectation asked = new() { Subject = "The answer", Recipients = new[] { 1, 1, 0 }, Attachments = 2 };
+        DraftExpectation asked = new() { Subject = "The answer", Recipients = new int?[] { 1, 1, 0 }, Attachments = 2 };
 
         Assert.Equal(
             new[] { "subject", "recipients", "attachments" },
@@ -266,6 +270,48 @@ public sealed class DraftReadBackTests
         // A refused file, while the signature's picture makes up the number.
         asked.RefusedFiles = new[] { "offer.pdf" };
         Assert.Equal(new[] { "attachments" }, DraftReadBack.Differences(asked, new StoredDraft { Subject = "The answer", Recipients = new[] { 1, 1, 0 }, Attachments = 3 }));
+    }
+
+    /// <summary>
+    /// One that was to go can be there still, a blind copy among them. So where others took its place, a draft that does not say
+    /// whom it goes to is not known to be right.
+    /// </summary>
+    [Fact]
+    public void RecipientsThatWereReplaced_AreNamed_WhenTheDraftDoesNotSayWhomItGoesTo()
+    {
+        DraftExpectation asked = new() { Recipients = new int?[] { null, null, 1 }, RecipientsReplaced = true };
+
+        Assert.Equal(new[] { "recipients" }, DraftReadBack.Differences(asked, new StoredDraft { Recipients = null }));
+        Assert.Equal(new[] { "recipients" }, DraftReadBack.Differences(asked, new StoredDraft { Recipients = new[] { 2, 0, 2 } }));
+        Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { Recipients = new[] { 2, 0, 1 } }));
+    }
+
+    [Theory]
+    [InlineData(2, true, "")]
+    [InlineData(1, true, "importance")]
+    [InlineData(2, false, "read receipt")]
+    [InlineData(null, null, "importance, read receipt")]
+    public void TheImportanceAndTheReadReceiptThatWereAskedFor_AreLookedFor(int? importance, bool? receipt, string different)
+    {
+        StoredDraft stored = new() { Importance = importance, ReadReceipt = receipt };
+
+        Assert.Equal(different, string.Join(", ", DraftReadBack.Differences(new DraftExpectation { Importance = 2, ReadReceipt = true }, stored)));
+        Assert.Empty(DraftReadBack.Differences(new DraftExpectation(), stored));
+    }
+
+    /// <summary>
+    /// The number of attachments of a forwarded mail says nothing for certain: Outlook names the pictures in its text anew, and can
+    /// keep one where there were two. So the files are counted by themselves, and a picture makes up for none of them.
+    /// </summary>
+    [Fact]
+    public void AFileThatIsMissingBesideThePicturesOfTheText_IsNamed()
+    {
+        string[] names = { "offer.pdf", "plan.docx", "image001.png", "photo.jpg", "a name without an ending", "oledata.mso" };
+        Assert.Equal(2, DraftBefore.FilesIn(names));
+
+        DraftExpectation asked = new() { Attachments = 1, Files = DraftBefore.FilesIn(names) + 1 };
+        Assert.Empty(DraftReadBack.Differences(asked, new StoredDraft { Attachments = 5, Files = 3 }));
+        Assert.Equal(new[] { "attachments" }, DraftReadBack.Differences(asked, new StoredDraft { Attachments = 7, Files = 2 }));
     }
 
     // ------------------------------------------------------------------ an update, which has to leave the rest

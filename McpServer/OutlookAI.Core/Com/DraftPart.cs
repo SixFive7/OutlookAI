@@ -16,5 +16,9 @@ namespace OutlookAI.Core.Com
         internal const string Recipients = "recipients";
 
         internal const string Attachments = "attachments";
+
+        internal const string Importance = "importance";
+
+        internal const string ReadReceipt = "read receipt";
     }
 }

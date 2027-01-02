@@ -95,8 +95,8 @@ namespace OutlookAI.Core.Com
         /// </summary>
         ComConversation? TryGetConversationItems(string entryIdHex, string? storeId, int maxItems, out string? error);
 
-        /// <summary>What one item's attachments are.</summary>
-        IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId);
+        /// <summary>What one item's attachments are, and in <paramref name="complete"/> whether these are all of them.</summary>
+        IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId, out bool complete);
 
         /// <summary>Saves one attachment to disk; reports the written path and its size.</summary>
         /// <param name="targetDirectory">The folder as the caller asked for it, null for the download folder itself.</param>

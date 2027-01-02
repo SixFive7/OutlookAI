@@ -18,6 +18,9 @@ public sealed class StandInOutlook
     /// <summary>The one window of these tests that shows.</summary>
     internal static readonly IntPtr OnTheScreen = new(0x1234);
 
+    /// <summary>One that does not.</summary>
+    internal static readonly IntPtr Hidden = new(0x5678);
+
     public StandInWindows Explorers { get; } = new();
 
     public StandInWindows Inspectors { get; } = new();
@@ -92,7 +95,19 @@ public sealed class StandInWindow : NativeWindows.IOleWindow
 
     public object? ActiveInlineResponse { get; set; }
 
-    public object? ActiveInlineResponseWordEditor { get; set; }
+    /// <summary>What happens while its text is asked for, such as the user going to another reply.</summary>
+    internal Action? Meanwhile { get; set; }
+
+    public object? ActiveInlineResponseWordEditor
+    {
+        get
+        {
+            Meanwhile?.Invoke();
+            return field;
+        }
+
+        set;
+    }
 
     public int GetWindow(out IntPtr phwnd)
     {
@@ -116,6 +131,9 @@ public sealed class StandInProfile
     internal bool Gone { get; set; }
 
     public StandInProfile Session => this;
+
+    /// <summary>The mailbox whose items and folders open only when it is named with their id; null for none.</summary>
+    internal StandInMailbox? HasToBeNamed { get; set; }
 
     /// <summary>The place of the account that Outlook refuses to give, counted from 1; null for none.</summary>
     internal int? RefusedAccount { get; set; }
@@ -143,7 +161,7 @@ public sealed class StandInProfile
             throw new COMException("The RPC server is unavailable.", unchecked((int)0x800706BA));
         }
 
-        return Mailboxes.Where(m => storeId == null || m.StoreID == storeId).Select(look).FirstOrDefault(f => f != null)
+        return Mailboxes.Where(m => storeId == null ? m != HasToBeNamed : m.StoreID == storeId).Select(look).FirstOrDefault(f => f != null)
             ?? throw new COMException("not found", unchecked((int)0x8004010F));
     }
 }
@@ -315,11 +333,22 @@ public sealed class StandInMailItem
 
     public DateTime DeferredDeliveryTime { get; set; } = NoTime;
 
-    public bool ReadReceiptRequested { get; set; }
+    /// <summary>Whether Outlook refuses the importance and the read receipt it is given.</summary>
+    internal bool RefusesOptions { get; set; }
+
+    public bool ReadReceiptRequested
+    {
+        get;
+        set => field = RefusesOptions ? throw FakeOutlookItem.Refusal() : value;
+    }
 
     public bool OriginatorDeliveryReportRequested { get; set; }
 
-    public int Importance { get; set; } = 1;
+    public int Importance
+    {
+        get;
+        set => field = RefusesOptions ? throw FakeOutlookItem.Refusal() : value;
+    } = 1;
 
     public StandInProperties PropertyAccessor { get; internal set; } = new();
 

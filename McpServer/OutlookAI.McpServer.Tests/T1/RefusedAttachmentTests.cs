@@ -49,6 +49,99 @@ public sealed class RefusedAttachmentTests : IDisposable
         Assert.Equal(new[] { "Report.pdf (old)", "terms.txt" }, draft.Attachments.Files);
     }
 
+    /// <summary>
+    /// A file goes by the place the plan saw it at and by its name there. What is at that place by now with another name, or gives
+    /// none, is not the file that was meant; and one that Outlook does not let go stays, and is not said to be gone.
+    /// </summary>
+    [Fact]
+    public void AFileThatIsNotTheOneMeantAnyMore_OrThatOutlookKeeps_Stays()
+    {
+        string[] before = { "a.pdf", "b.pdf", "c.pdf", "a.pdf" };
+        DraftAttachmentWork plan = DraftAttachmentPlan.Build(before, before, Array.Empty<string>(), new[] { "a.pdf", "b.pdf", "c.pdf" });
+        Assert.Equal(new[] { 1, 4 }, plan.Removals.Single(r => r.FileName == "a.pdf").Positions);
+
+        FakeMail draft = new FakeMail("a.pdf", "other.pdf", "c.pdf", "a.pdf");
+        draft.Attachments[3].Keeps = true;
+        draft.Attachments[4].GivesNoName = true;
+        (_, _, List<string> removed) = OutlookComSession.ApplyAttachments(draft, plan);
+
+        Assert.Equal(new[] { "a.pdf" }, removed);
+        Assert.Equal(3, draft.Attachments.Count);
+        Assert.Equal("other.pdf", draft.Attachments[1].FileName);
+    }
+
+    /// <summary>
+    /// By its name alone nobody could tell which of the two is on the draft, and a repeat that counts the names would leave out the
+    /// one that is missing.
+    /// </summary>
+    [Fact]
+    public void AfterAFileThatOutlookRefuses_NoOtherOfThatNameIsTried_AndBothAreNamed()
+    {
+        FakeMail draft = new FakeMail();
+        draft.Attachments.RefusesOnce = true;
+        DraftAttachmentWork plan = DraftAttachmentPlan.Build(
+            Array.Empty<string>(), Array.Empty<string>(), new[] { @"C:\x\report.pdf", @"C:\y\Report.pdf", @"C:\x\terms.txt" }, Array.Empty<string>());
+
+        (List<string> added, List<string> failed, _) = OutlookComSession.ApplyAttachments(draft, plan);
+
+        Assert.Equal(new[] { "terms.txt" }, added);
+        Assert.Equal(new[] { "report.pdf", "Report.pdf" }, failed);
+        Assert.Equal(new[] { "terms.txt" }, draft.Attachments.Files);
+    }
+
+    /// <summary>Outlook can refuse to take a file off. Then the draft still has it, whatever else went well.</summary>
+    [Fact]
+    public void AFileThatOutlookDidNotTakeOff_IsNamedAsKept()
+    {
+        using MailService service = new MailService(DirectGateway.WithoutOutlook());
+        ComAttachmentInfo[] there = { new(1, "Report.pdf", 64), new(2, "terms.txt", 64), new(3, "new.pdf", 64) };
+        UpdateDraftOutcome Told(string[] added, string[] removed, params string[] asked) => service.ToUpdateOutcome(
+            new ComDraftUpdateResult(
+                Snapshot(), [], [], there, added, removed, attachmentsFailed: [], false, false, false, null, false, null, null),
+            hitId: null, body: null, [], [], asked, resumed: false);
+
+        UpdateDraftOutcome told = Told([], [], Refused, "gone.pdf");
+        Assert.Equal(new[] { Refused }, told.AttachmentsKept);
+        Assert.Equal(new[] { "gone.pdf" }, told.AttachmentsNotFound);
+
+        // Two of the name, of which one went; and a file that took the place of the one that went.
+        told = Told([], [Refused], Refused);
+        Assert.Equal((Refused, null), (Assert.Single(told.AttachmentsKept!), told.AttachmentsNotFound));
+        told = Told(["new.pdf"], ["new.pdf"], "new.pdf");
+        Assert.Equal((null, null), (told.AttachmentsKept, told.AttachmentsNotFound));
+    }
+
+    /// <summary>
+    /// The list is cut for a draft with very many files, and the number and the weight are of all of them. A file that Outlook
+    /// refused lends its size to no other of its name.
+    /// </summary>
+    [Fact]
+    public void AListOfFilesThatIsCut_SaysSo_AndCountsThemAll()
+    {
+        using MailService service = new MailService(DirectGateway.WithoutOutlook());
+        ComAttachmentInfo[] many = Enumerable.Range(1, MailService.AttachmentsCap + 5).Select(i => new ComAttachmentInfo(i, "f" + i + ".txt", 10)).ToArray();
+        DraftOutcomeBase Made(ComAttachmentInfo[] there) => service.ToDraftOutcome(
+            "new", new ComDraftCreateResult(Snapshot(), true, false, false, "Drafts", false, attachments: there), null, null, ComDraftBody.FromText("body"), [], []);
+        DraftOutcomeBase Updated(ComAttachmentInfo[] there, string[] failed, params DraftAttachmentFile[] files) => service.ToUpdateOutcome(
+            new ComDraftUpdateResult(Snapshot(), [], [], there, [], [], failed, false, false, false, null, false, null, null), null, null, [], files, [], false);
+
+        foreach (DraftOutcomeBase told in new[] { Made(many), Updated(many, []) })
+        {
+            Assert.Equal(MailService.AttachmentsCap, told.Attachments!.Count);
+            Assert.Equal((true, many.Length, 10L * many.Length), (told.AttachmentsTruncated, told.AttachmentsTotal, told.AttachmentsTotalBytes));
+        }
+
+        foreach (DraftOutcomeBase told in new[] { Made(many[..2]), Updated(many[..2], []) })
+        {
+            Assert.Equal((null, null, 20L), (told.AttachmentsTruncated, told.AttachmentsTotal, told.AttachmentsTotalBytes));
+        }
+
+        DraftAttachmentFile refused = new(@"C:\x\report.pdf", "report.pdf", 7);
+        ComAttachmentInfo[] old = { new(1, "Report.pdf", 64) };
+        Assert.Equal(64, Assert.Single(Updated(old, [Refused], refused).Attachments!).SizeBytes);
+        Assert.Equal(7, Assert.Single(Updated(old, [], refused).Attachments!).SizeBytes);
+    }
+
     [Fact]
     public void UpdateDraft_SaysWhichFileStayed_AndDoesNotSayItWasNotFound()
     {
@@ -125,6 +218,7 @@ public sealed class RefusedAttachmentTests : IDisposable
                 case nameof(IOutlookSession.TryGetMailInfo):
                     return Snapshot();
                 case nameof(IOutlookSession.SnapshotAttachmentsById):
+                    args![^1] = true;
                     return Array.Empty<ComAttachmentInfo>();
                 case nameof(IOutlookSession.TryCreateNewDraft):
                 case nameof(IOutlookSession.TryCreateDerivedDraft):
@@ -173,15 +267,20 @@ public sealed class RefusedAttachmentTests : IDisposable
 
         public int Count => _all.Count;
 
+        /// <summary>Whether it refuses <see cref="Refused"/> the first time only, as with a file another program had open.</summary>
+        internal bool RefusesOnce { get; set; }
+
+        private int _refusals;
+
         /// <summary>What the draft holds, the files it started with marked as old.</summary>
         internal IEnumerable<string> Files => _all.Select(a => a.FileName + a.Age);
 
-        public object this[int index] => _all[index - 1];
+        public FakeAttachment this[int index] => _all[index - 1];
 
         public object Add(string path)
         {
             FakeAttachment added = new FakeAttachment(_all, Path.GetFileName(path), string.Empty);
-            if (added.FileName == Refused)
+            if (string.Equals(added.FileName, Refused, StringComparison.OrdinalIgnoreCase) && (!RefusesOnce || _refusals++ == 0))
             {
                 throw new COMException("Cannot add the attachment.", unchecked((int)0x80004005));
             }
@@ -199,14 +298,30 @@ public sealed class RefusedAttachmentTests : IDisposable
         internal FakeAttachment(List<FakeAttachment> all, string fileName, string age)
         {
             _all = all;
-            FileName = fileName;
+            _fileName = fileName;
             Age = age;
         }
 
-        public string FileName { get; }
+        private readonly string _fileName;
+
+        public string FileName => GivesNoName ? throw FakeOutlookItem.Refusal() : _fileName;
+
+        /// <summary>Whether Outlook does not say what it is called.</summary>
+        internal bool GivesNoName { get; set; }
+
+        /// <summary>Whether Outlook does not take it off.</summary>
+        internal bool Keeps { get; set; }
 
         internal string Age { get; }
 
-        public void Delete() => _all.Remove(this);
+        public void Delete()
+        {
+            if (Keeps)
+            {
+                throw FakeOutlookItem.Refusal();
+            }
+
+            _ = _all.Remove(this);
+        }
     }
 }

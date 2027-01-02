@@ -97,14 +97,20 @@ public class ComposeSurfaceTests
     [Theory]
     [InlineData(0)] // Outlook would not name the draft's window
     [InlineData(777)] // or named one that is no top-level window of its own
-    public void Hide_WithTheDraftsWindowUnknown_TakesWhateverThePromotionShowed(int named)
+    public void Hide_WithTheDraftsWindowUnknown_TakesNothing(int named)
     {
-        // Activate may also make a window that was not there before. The rule compares what is visible, so a new
-        // window counts.
+        // Any window that came up can be the user's, or a question Outlook waits on, which nobody could answer hidden.
         var before = new[] { W(1, false), W(2, true) };
         var after = new[] { W(1, true), W(2, true), W(99, true) };
 
-        Assert.Equal(new[] { new IntPtr(1), new IntPtr(99) }, ComposeSurface.SelectWindowsToHide(before, after, new IntPtr(named)));
+        Assert.Empty(ComposeSurface.SelectWindowsToHide(before, after, new IntPtr(named)));
+    }
+
+    [Fact]
+    public void Hide_TakesTheDraftsWindow_ThatWasMadeMeanwhile()
+    {
+        // Activate may also make a window that was not there before. The rule compares what is visible, so a new one counts.
+        Assert.Equal(new[] { Draft }, ComposeSurface.SelectWindowsToHide(new[] { W(2, true) }, new[] { W(1, true), W(2, true) }, Draft));
     }
 
     [Fact]

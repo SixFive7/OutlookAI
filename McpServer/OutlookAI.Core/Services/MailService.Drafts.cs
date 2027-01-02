@@ -98,9 +98,24 @@ namespace OutlookAI.Core.Services
                     ?? BuildDraftCreationFailure(error, account, savedEntryId);
             });
 
-            RegisterWritten(created.Draft.EntryId, draftBody);
-            AuditDraft("new_draft", created, requestedAccount: account, sourceEntryId: null, draftBody, files);
-            return ToDraftOutcome("new", created, hitId: null, sourceEntryId: null, draftBody, htmlAdjustments, files);
+            return Made("new_draft", "new", created, requestedAccount: account, hitId: null, sourceEntryId: null, draftBody, htmlAdjustments, files);
+        }
+
+        /// <summary>What follows when a draft was made: it is registered under the id it has now, and logged, and then told.</summary>
+        private DraftOutcome Made(
+            string operation,
+            string kind,
+            ComDraftCreateResult created,
+            string? requestedAccount,
+            string? hitId,
+            string? sourceEntryId,
+            ComDraftBody body,
+            IReadOnlyList<string> htmlAdjustments,
+            IReadOnlyList<DraftAttachmentFile> files)
+        {
+            RegisterWritten(created.Draft.EntryId, body);
+            AuditDraft(operation, created, requestedAccount, sourceEntryId, body, files);
+            return ToDraftOutcome(kind, created, hitId, sourceEntryId, body, htmlAdjustments, files);
         }
 
         /// <summary>
@@ -109,26 +124,74 @@ namespace OutlookAI.Core.Services
         /// the logo of a signature, as 0 bytes, or does not list it at all. When this reading fails, the first one
         /// stands.
         /// </summary>
-        private IReadOnlyList<Com.ComAttachmentInfo> VerifiedAttachments(
+        private (IReadOnlyList<Com.ComAttachmentInfo> List, bool Complete) VerifiedAttachments(
             Com.ComDraftInfo draft,
-            IReadOnlyList<Com.ComAttachmentInfo> inHand)
+            IReadOnlyList<Com.ComAttachmentInfo> inHand,
+            bool inHandComplete)
         {
-            if (!Com.AttachmentSnapshotMerge.HasUnsizedAttachment(inHand) && inHand.Count > 0)
+            if (inHandComplete && !Com.AttachmentSnapshotMerge.HasUnsizedAttachment(inHand) && inHand.Count > 0)
             {
-                return inHand;
+                return (inHand, true);
             }
 
             try
             {
+                bool freshComplete = false;
                 IReadOnlyList<Com.ComAttachmentInfo> fresh =
-                    _gateway.Run(s => s.SnapshotAttachmentsById(draft.EntryId, draft.StoreId));
-                return Com.AttachmentSnapshotMerge.IsBetter(fresh, inHand) ? fresh : inHand;
+                    _gateway.Run(s => s.SnapshotAttachmentsById(draft.EntryId, draft.StoreId, out freshComplete));
+                return Com.AttachmentSnapshotMerge.IsBetter(fresh, inHand) || (freshComplete && !inHandComplete)
+                    ? (fresh, freshComplete)
+                    : (inHand, inHandComplete);
             }
             catch (Exception)
             {
                 // The draft is made; a list of its attachments is no reason to fail.
-                return inHand;
+                return (inHand, inHandComplete);
             }
+        }
+
+        /// <summary>
+        /// Fills in what every draft tool says of the draft as it was saved: where it is, who gets it, which files are on it
+        /// and its options. What the files weigh is told only when every file was read with its size.
+        /// </summary>
+        /// <param name="attached">The files of this call that are on the draft.</param>
+        private T OfTheSavedDraft<T>(
+            T outcome,
+            ComDraftInfo draft,
+            IReadOnlyList<string> unresolvedRecipients,
+            IReadOnlyList<ComAttachmentInfo> attachments,
+            bool attachmentsComplete,
+            IReadOnlyList<DraftAttachmentFile> attached)
+            where T : DraftOutcomeBase
+        {
+            outcome.EntryId = draft.EntryId;
+            outcome.Store = draft.StoreDisplayName;
+            outcome.Folder = draft.ParentFolderName;
+            outcome.Account = draft.SendUsingAccountSmtp;
+            outcome.Subject = draft.Subject;
+            outcome.ConversationId = draft.ConversationId;
+            outcome.Importance = ImportanceName(draft.Importance) is string name && name != "normal" ? name : null;
+            outcome.ReadReceiptRequested = draft.ReadReceiptRequested ? true : (bool?)null;
+
+            outcome.Recipients = CapRecipients(draft.Recipients, out int total, out bool truncated);
+            outcome.RecipientsTruncated = truncated || !draft.RecipientsComplete ? true : (bool?)null;
+            outcome.RecipientsTotal = truncated ? total : (int?)null;
+
+            outcome.UnresolvedRecipients = CapUnresolvedRecipients(unresolvedRecipients, out int unresolvedTotal, out bool unresolvedTruncated);
+            outcome.UnresolvedRecipientsTruncated = unresolvedTruncated ? true : (bool?)null;
+            outcome.UnresolvedRecipientsTotal = unresolvedTruncated ? unresolvedTotal : (int?)null;
+            outcome.UnresolvedRecipientsAdvice = DescribeUnresolvedRecipientCap(unresolvedTotal, unresolvedTruncated);
+
+            (IReadOnlyList<ComAttachmentInfo> verified, bool complete) = VerifiedAttachments(draft, attachments, attachmentsComplete);
+            verified = DraftAttachments.WithFileSizes(verified, attached);
+            IReadOnlyList<AttachmentView> views = CapAttachments(verified, out int files, out bool cut);
+            outcome.Attachments = views.Count > 0 ? views : null;
+            outcome.AttachmentsTruncated = cut || !complete ? true : (bool?)null;
+            outcome.AttachmentsTotal = cut && complete ? files : (int?)null;
+            outcome.AttachmentsTotalBytes = verified.Count > 0 && complete && verified.All(a => a.SizeBytes != null)
+                ? verified.Sum(a => a.SizeBytes!.Value)
+                : (long?)null;
+            return outcome;
         }
 
         /// <summary>A text for a draft without what the draft would not show to the person who checks it.</summary>
@@ -206,7 +269,7 @@ namespace OutlookAI.Core.Services
             string? bodyHtml = null,
             IReadOnlyList<string>? attachments = null)
         {
-            (string? hitId, string sourceEntryId, ComDraftCreateResult created, ComDraftBody draftBody, IReadOnlyList<string> htmlAdjustments, IReadOnlyList<DraftAttachmentFile> files) = CreateDerived(
+            return CreateDerived(
                 id,
                 replyAll ? ComDerivedDraftKind.ReplyAll : ComDerivedDraftKind.Reply,
                 to: null,
@@ -220,10 +283,6 @@ namespace OutlookAI.Core.Services
                 requestReadReceipt,
                 bodyHtml,
                 attachments);
-            string op = DerivedOperation(replyAll ? ComDerivedDraftKind.ReplyAll : ComDerivedDraftKind.Reply);
-            RegisterWritten(created.Draft.EntryId, draftBody);
-            AuditDraft(op, created, requestedAccount: null, sourceEntryId, draftBody, files);
-            return ToDraftOutcome(replyAll ? "replyall" : "reply", created, hitId, sourceEntryId, draftBody, htmlAdjustments, files);
         }
 
         /// <summary>
@@ -250,14 +309,11 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("to is required for forward_draft: one or more recipient addresses separated by ';' or ','.", nameof(to));
             }
 
-            (string? hitId, string sourceEntryId, ComDraftCreateResult created, ComDraftBody draftBody, IReadOnlyList<string> htmlAdjustments, IReadOnlyList<DraftAttachmentFile> files) = CreateDerived(
+            return CreateDerived(
                 id, ComDerivedDraftKind.Forward, toList, body, display, signature, cc, bcc, subject, importance, requestReadReceipt, bodyHtml, attachments);
-            RegisterWritten(created.Draft.EntryId, draftBody);
-            AuditDraft("forward_draft", created, requestedAccount: null, sourceEntryId, draftBody, files);
-            return ToDraftOutcome("forward", created, hitId, sourceEntryId, draftBody, htmlAdjustments, files);
         }
 
-        private (string? HitId, string SourceEntryId, ComDraftCreateResult Created, ComDraftBody Body, IReadOnlyList<string> HtmlAdjustments, IReadOnlyList<DraftAttachmentFile> Files) CreateDerived(
+        private DraftOutcome CreateDerived(
             string id,
             ComDerivedDraftKind kind,
             IReadOnlyList<string>? to,
@@ -325,7 +381,8 @@ namespace OutlookAI.Core.Services
                     ?? BuildDerivedDraftFailure(error, savedEntryId);
             });
 
-            return (hitId, entryId, created, draftBody, htmlAdjustments, files);
+            return Made(
+                DerivedOperation(kind), DerivedKind(kind), created, requestedAccount: null, hitId, entryId, draftBody, htmlAdjustments, files);
         }
 
         /// <summary>
@@ -644,6 +701,17 @@ namespace OutlookAI.Core.Services
             };
         }
 
+        /// <summary>The same kind as the answer names it.</summary>
+        private static string DerivedKind(ComDerivedDraftKind kind)
+        {
+            return kind switch
+            {
+                ComDerivedDraftKind.Forward => "forward",
+                ComDerivedDraftKind.ReplyAll => "replyall",
+                _ => "reply",
+            };
+        }
+
         internal DraftOutcome ToDraftOutcome(
             string kind,
             ComDraftCreateResult created,
@@ -653,30 +721,14 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string> htmlAdjustments,
             IReadOnlyList<DraftAttachmentFile> attachments)
         {
-            IReadOnlyList<RecipientView> recipients = CapRecipients(created.Draft.Recipients, out int total, out bool truncated);
-            IReadOnlyList<string>? unresolved = CapUnresolvedRecipients(
-                created.UnresolvedRecipients, out int unresolvedTotal, out bool unresolvedTruncated);
-
-            // From the draft as it was saved and not from the request.
-            IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
-                DraftAttachments.WithFileSizes(VerifiedAttachments(created.Draft, created.Attachments), attachments), out int _, out bool _);
-            return new DraftOutcome
+            DraftOutcome outcome = new DraftOutcome
             {
-                Attachments = attachmentViews.Count > 0 ? attachmentViews : null,
-                AttachmentsTotalBytes = attachmentViews.Count > 0
-                    ? attachmentViews.Sum(a => a.SizeBytes ?? 0)
-                    : (long?)null,
                 AttachmentsRequested = attachments.Count > 0 ? attachments.Count : (int?)null,
                 ReplyToAdvice = created.ReplyToAdvice,
                 Kind = kind,
                 Id = hitId,
                 SourceEntryId = sourceEntryId,
-                EntryId = created.Draft.EntryId,
-                Store = created.Draft.StoreDisplayName,
-                Folder = created.Draft.ParentFolderName,
-                Account = created.Draft.SendUsingAccountSmtp,
                 AccountResolved = created.AccountResolved,
-                Subject = created.Draft.Subject,
                 SignatureInjected = created.SignatureInjected,
                 Signature = created.SignatureOverrideName,
                 SignatureApplied = created.SignatureOverrideName != null ? created.SignatureOverrideApplied : (bool?)null,
@@ -687,18 +739,8 @@ namespace OutlookAI.Core.Services
                 SignatureSuggestion = created.SignatureOutcome?.Suggestion,
                 SignatureSuggestionReason = created.SignatureOutcome?.SuggestionReason,
                 Displayed = created.Displayed,
-                ConversationId = created.Draft.ConversationId,
-                Recipients = recipients,
-                RecipientsTruncated = truncated || !created.Draft.RecipientsComplete ? true : (bool?)null,
-                RecipientsTotal = truncated ? total : (int?)null,
                 RecipientsAdvice = kind == "reply" && GoesOnlyToItsSender(created.Draft) ? ReplyToOneselfAdvice : null,
-                UnresolvedRecipients = unresolved,
-                UnresolvedRecipientsTruncated = unresolvedTruncated ? true : (bool?)null,
-                UnresolvedRecipientsTotal = unresolvedTruncated ? unresolvedTotal : (int?)null,
-                UnresolvedRecipientsAdvice = DescribeUnresolvedRecipientCap(unresolvedTotal, unresolvedTruncated),
                 ConversationTopicPreserved = created.ConversationTopicPreserved,
-                Importance = ImportanceName(created.Draft.Importance) is string name && name != "normal" ? name : null,
-                ReadReceiptRequested = created.Draft.ReadReceiptRequested ? true : (bool?)null,
                 BodyFormat = body.FormatName,
                 BodyPlacement = created.BodyPlacedViaWordEditor ? "wordEditor" : "html",
                 ComposeSurfacePromoted = created.ComposeSurfacePromoted ? true : (bool?)null,
@@ -707,6 +749,10 @@ namespace OutlookAI.Core.Services
                 HtmlAdjustments = htmlAdjustments.Count > 0 ? htmlAdjustments : null,
                 LinkedPicturesAdvice = DescribeLinkedPictures(created.LinkedPictures),
             };
+
+            // A draft that was made has every file that was asked for: one that Outlook refused is an error.
+            return OfTheSavedDraft(
+                outcome, created.Draft, created.UnresolvedRecipients, created.Attachments, created.AttachmentsComplete, attachments);
         }
 
         private static bool GoesOnlyToItsSender(ComDraftInfo draft) =>
@@ -884,13 +930,19 @@ namespace OutlookAI.Core.Services
                     // Kept before the first change, so that it is there when the process that makes the change is
                     // ended. Nothing is kept of a call that takes objects out: they are named by their number, and
                     // after the first try the same number names another object.
-                    if (!resumed && objectsToRemove.Count == 0)
+                    if (!resumed)
                     {
-                        ComDraftUpdateResume? preImage = CapturePreImage(
-                            s, entryId, ref resolvedStoreId, subject, attachmentPaths);
+                        ComDraftUpdateResume? preImage = objectsToRemove.Count > 0
+                            ? null
+                            : CapturePreImage(s, entryId, ref resolvedStoreId, subject, attachmentPaths);
                         if (preImage != null)
                         {
                             _updateIntents.Begin(intentKey, entryId, preImage);
+                        }
+                        else
+                        {
+                            // What an earlier call left is of the draft before this change, and no repeat may go by it.
+                            _updateIntents.Forget(entryId);
                         }
                     }
 
@@ -1048,14 +1100,19 @@ namespace OutlookAI.Core.Services
 
             storeId ??= info.StoreId;
 
-            // An empty list can also mean that the attachments could not be read. Only a repeat uses this list, and
-            // with a name missing it leaves that file out, which the answer shows; the other mistake would be a file
-            // attached twice without a word.
-            IReadOnlyList<string> attachmentNames = attachmentPaths.Count == 0
-                ? Array.Empty<string>()
-                : session.SnapshotAttachmentsById(info.EntryId, storeId)
-                    .Select(a => a.FileName ?? string.Empty)
-                    .ToList();
+            IReadOnlyList<string> attachmentNames = Array.Empty<string>();
+            if (attachmentPaths.Count > 0)
+            {
+                IReadOnlyList<ComAttachmentInfo> there = session.SnapshotAttachmentsById(info.EntryId, storeId, out bool complete);
+                if (!complete || there.Any(a => string.IsNullOrEmpty(a.FileName) && a.DisplayName == null))
+                {
+                    // A repeat counts by these names which files are in the draft already. With one missing it would take
+                    // a file that was always there for the one it was to add.
+                    return null;
+                }
+
+                attachmentNames = there.Select(a => a.FileName ?? string.Empty).ToList();
+            }
 
             return new ComDraftUpdateResume(
                 attachmentNames,
@@ -1156,11 +1213,10 @@ namespace OutlookAI.Core.Services
             });
 
             AuditDiscard(discarded, hitId);
-            _draftRegistry.Forget(entryId);
+            _draftRegistry.Replace(entryId, discarded.NewEntryId);
 
-            // The draft is in Deleted Items under another EntryID, so a record of a change to it can finish nothing.
+            // A draft that was thrown away has no update to finish, also where it kept its EntryID.
             _updateIntents.Forget(entryId);
-            _draftRegistry.Register(discarded.NewEntryId);
             return new DiscardDraftOutcome
             {
                 Status = "discarded",
@@ -1409,45 +1465,25 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string> requestedRemovals,
             bool resumed)
         {
-            IReadOnlyList<RecipientView> recipients = CapRecipients(updated.Draft.Recipients, out int total, out bool truncated);
-            IReadOnlyList<string>? unresolved = CapUnresolvedRecipients(
-                updated.UnresolvedRecipients, out int unresolvedTotal, out bool unresolvedTruncated);
-            IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
-                DraftAttachments.WithFileSizes(VerifiedAttachments(updated.Draft, updated.Attachments), files), out int _, out bool _);
-            IReadOnlyList<string> notRemoved = requestedRemovals
-                .Where(n => !updated.AttachmentsRemoved.Any(r => string.Equals(r, n, StringComparison.OrdinalIgnoreCase)))
+            // A name of which the draft has more files than this call put there still has one that was to go.
+            IReadOnlyList<string> kept = requestedRemovals
+                .Where(n => updated.Attachments.Count(a => SameName(a.FileName, n)) > updated.AttachmentsAdded.Count(a => SameName(a, n)))
                 .ToList();
-            IReadOnlyList<string> kept = notRemoved
-                .Where(n => updated.AttachmentsFailed.Contains(n, StringComparer.OrdinalIgnoreCase)
-                    && updated.Attachments.Any(a => string.Equals(a.FileName, n, StringComparison.OrdinalIgnoreCase)))
+            IReadOnlyList<string> notFound = requestedRemovals
+                .Where(n => !updated.AttachmentsRemoved.Any(r => SameName(r, n)))
+                .Except(kept)
                 .ToList();
-            IReadOnlyList<string> notFound = notRemoved.Except(kept).ToList();
 
-            return new UpdateDraftOutcome
+            UpdateDraftOutcome outcome = new UpdateDraftOutcome
             {
                 Status = "updated",
                 Resumed = resumed ? true : (bool?)null,
                 ResumedAdvice = resumed ? ResumedUpdateAdvice : null,
                 Id = hitId,
-                EntryId = updated.Draft.EntryId,
-                Store = updated.Draft.StoreDisplayName,
-                Folder = updated.Draft.ParentFolderName,
-                Account = updated.Draft.SendUsingAccountSmtp,
-                Subject = updated.Draft.Subject,
                 Changed = updated.ChangedFields.Count > 0 ? updated.ChangedFields : null,
                 Displayed = updated.Displayed,
                 WindowAdvice = updated.WindowsNotRead ? WindowsNotReadAdvice : null,
-                ConversationId = updated.Draft.ConversationId,
-                Recipients = recipients,
-                RecipientsTruncated = truncated || !updated.Draft.RecipientsComplete ? true : (bool?)null,
-                RecipientsTotal = truncated ? total : (int?)null,
-                UnresolvedRecipients = unresolved,
-                UnresolvedRecipientsTruncated = unresolvedTruncated ? true : (bool?)null,
-                UnresolvedRecipientsTotal = unresolvedTruncated ? unresolvedTotal : (int?)null,
-                UnresolvedRecipientsAdvice = DescribeUnresolvedRecipientCap(unresolvedTotal, unresolvedTruncated),
                 ConversationTopicPreserved = updated.ConversationTopicPreserved,
-                Importance = ImportanceName(updated.Draft.Importance) is string name && name != "normal" ? name : null,
-                ReadReceiptRequested = updated.Draft.ReadReceiptRequested ? true : (bool?)null,
                 Signature = updated.SignatureOverrideName,
                 SignatureApplied = updated.SignatureOverrideName != null && updated.SignatureOutcome?.Removed == null
                     ? updated.SignatureOverrideApplied
@@ -1461,8 +1497,6 @@ namespace OutlookAI.Core.Services
                 ObjectsKept = updated.Objects is { Kept: { Count: > 0 } stayed } ? stayed : null,
                 ObjectsRemoved = updated.Objects is { Removed: { Count: > 0 } gone } ? gone : null,
                 ObjectsAdvice = DescribeObjects(updated.Objects),
-                Attachments = attachmentViews.Count > 0 ? attachmentViews : null,
-                AttachmentsTotalBytes = attachmentViews.Count > 0 ? attachmentViews.Sum(a => a.SizeBytes ?? 0) : (long?)null,
                 AttachmentsAdded = updated.AttachmentsAdded.Count > 0 ? updated.AttachmentsAdded : null,
                 AttachmentsRemoved = updated.AttachmentsRemoved.Count > 0 ? updated.AttachmentsRemoved : null,
                 AttachmentsNotFound = notFound.Count > 0 ? notFound : null,
@@ -1472,7 +1506,16 @@ namespace OutlookAI.Core.Services
                 InlineImagesAdvice = updated.InlineImagesDropped > 0 ? InlineImagesDroppedAdvice : null,
                 LinkedPicturesAdvice = DescribeLinkedPictures(updated.LinkedPictures),
             };
+
+            // A file that Outlook refused lends its size to no other of that name.
+            IReadOnlyList<DraftAttachmentFile> attached = files
+                .Where(f => !updated.AttachmentsFailed.Any(n => SameName(n, f.FileName)))
+                .ToList();
+            return OfTheSavedDraft(
+                outcome, updated.Draft, updated.UnresolvedRecipients, updated.Attachments, updated.AttachmentsComplete, attached);
         }
+
+        private static bool SameName(string? one, string? other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// What a caller is told about the pictures, tables and other objects its update left in the draft: that they

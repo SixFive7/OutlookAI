@@ -10,8 +10,8 @@ namespace OutlookAI.Core.Services
 {
     /// <summary>
     /// What a draft tool answers when the draft it saved is not what was asked: reading it back out of the mailbox
-    /// found another text, no signature, no quoted mail, another subject, other recipients or fewer attachments
-    /// (<see cref="DraftReadBack"/>). It is an error, and a new draft is not opened, so that a draft reported as made
+    /// found another text, no signature, no quoted mail, another subject, other recipients, fewer attachments, or another
+    /// importance or read receipt (<see cref="DraftReadBack"/>). It is an error, and a new draft is not opened, so that a draft reported as made
     /// is always one that is right. The answer and the log name the parts that differ, never what is in them. The answer
     /// also names the files Outlook refused to attach.
     /// </summary>

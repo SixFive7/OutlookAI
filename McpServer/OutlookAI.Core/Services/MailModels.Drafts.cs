@@ -26,13 +26,13 @@ namespace OutlookAI.Core.Services
 
         public string? Store { get; set; }
 
-        /// <summary>The name of the Drafts folder, in the language of the mailbox.</summary>
+        /// <summary>The name of the folder the saved draft is in: Drafts, in the language of the mailbox, or a folder under it.</summary>
         public string? Folder { get; set; }
 
         /// <summary>The address the draft is sent from.</summary>
         public string? Account { get; set; }
 
-        /// <summary>The subject as it was saved, with RE: or FW: for a reply or forward.</summary>
+        /// <summary>The subject as it was saved: the one the call gave, or Outlook's own, with RE: or FW:, of a reply or forward.</summary>
         public string? Subject { get; set; }
 
         /// <summary>True when the draft was opened in a window of Outlook.</summary>
@@ -129,7 +129,19 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public IReadOnlyList<AttachmentView>? Attachments { get; set; }
 
-        /// <summary>Total size of the attachment set in bytes; null for none.</summary>
+        /// <summary>
+        /// True when <see cref="Attachments"/> is not complete: there were more than
+        /// <see cref="MailService.AttachmentsCap"/>, or Outlook did not give all. Null otherwise.
+        /// </summary>
+        public bool? AttachmentsTruncated { get; set; }
+
+        /// <summary>How many there are, when the cap cut the list.</summary>
+        public int? AttachmentsTotal { get; set; }
+
+        /// <summary>
+        /// What all the files of the draft weigh together in bytes, also those the cap cut from the list. Null for none, and
+        /// when Outlook did not give every file with its size.
+        /// </summary>
         public long? AttachmentsTotalBytes { get; set; }
 
         /// <summary>
@@ -239,13 +251,19 @@ namespace OutlookAI.Core.Services
 
         public IReadOnlyList<string>? AttachmentsRemoved { get; set; }
 
-        /// <summary>Files to take out that the draft does not have, such as a name with a typing mistake.</summary>
+        /// <summary>Names to take out that the draft does not have, such as one with a typing mistake.</summary>
         public IReadOnlyList<string>? AttachmentsNotFound { get; set; }
 
-        /// <summary>Files that Outlook refused to attach. The rest of the change was done.</summary>
+        /// <summary>
+        /// Files that Outlook refused to attach, and those of the same name after one, which were not tried. The rest of the
+        /// change was done.
+        /// </summary>
         public IReadOnlyList<string>? AttachmentsFailed { get; set; }
 
-        /// <summary>Files that were not taken out because Outlook refused the new one of that name.</summary>
+        /// <summary>
+        /// Files that were to go and of which the draft still has one: Outlook did not take it out, or refused the new one of
+        /// that name, and then the old one stays on purpose.
+        /// </summary>
         public IReadOnlyList<string>? AttachmentsKept { get; set; }
 
         /// <summary>

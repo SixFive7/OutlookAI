@@ -28,19 +28,47 @@ public sealed class OpenDraftWindowTests
         object editor = new();
         StandInWindow main = new(OnTheScreen) { ActiveInlineResponse = reply, ActiveInlineResponseWordEditor = editor };
         StandInOutlook outlook = new();
-        outlook.Explorers.All.AddRange(new[] { new StandInWindow(OnTheScreen), new StandInWindow(IntPtr.Zero) { ActiveInlineResponse = reply }, main });
+        outlook.Explorers.All.AddRange(new[] { new StandInWindow(OnTheScreen), new StandInWindow(StandInOutlook.Hidden) { ActiveInlineResponse = reply }, main });
         outlook.Inspectors.All.Add(new StandInWindow(OnTheScreen) { CurrentItem = new StandInMail("B2") });
 
         Assert.Same(reply, MailIn(outlook, new StandInMail("a1"), out IntPtr window, out object? mainWindow));
 
         Assert.Equal(OnTheScreen, window);
         Assert.Same(main, mainWindow);
-        object there = OpenDraftWindow.InReadingPane(main);
+        object there = OpenDraftWindow.InReadingPane(main, "A1");
         Assert.Same(editor, ComposeSurface.ReadEditorDirectly(there, out string? error));
         Assert.Null(error);
         Assert.Null(DraftEdit.MarkChanged(there));
         Assert.Null(DraftEdit.Save(there));
         Assert.Equal((1, 1), (reply.Importance, reply.Saves));
+    }
+
+    /// <summary>
+    /// The main window gives whatever reply stands in its pane at that moment, and the user can go to another one while the draft
+    /// is changed: before its text is asked for, or just after.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReadingPaneThatShowsAnotherReplyByNow_GivesNothingOfIt(bool whileItsTextIsAskedFor)
+    {
+        StandInMail reply = new("A1");
+        StandInMail another = new("B2");
+        StandInWindow main = new(OnTheScreen) { ActiveInlineResponse = reply, ActiveInlineResponseWordEditor = new object() };
+        object there = OpenDraftWindow.InReadingPane(main, "A1");
+        if (whileItsTextIsAskedFor)
+        {
+            main.Meanwhile = () => main.ActiveInlineResponse = another;
+        }
+        else
+        {
+            main.ActiveInlineResponse = another;
+        }
+
+        Assert.Null(ComposeSurface.ReadEditorDirectly(there, out _));
+        Assert.NotNull(DraftEdit.MarkChanged(there));
+        Assert.NotNull(DraftEdit.Save(there));
+        Assert.Equal((1, 0, 1, 0), (reply.Importance, reply.Saves, another.Importance, another.Saves));
     }
 
     [Fact]
@@ -64,7 +92,7 @@ public sealed class OpenDraftWindowTests
         StandInOutlook outlook = new();
         outlook.Explorers.All.Add(new StandInWindow(OnTheScreen));
         outlook.Explorers.All.Add(new StandInWindow(OnTheScreen) { ActiveInlineResponse = new StandInMail(null) });
-        outlook.Inspectors.All.Add(new StandInWindow(IntPtr.Zero) { CurrentItem = new StandInMail("A1") });
+        outlook.Inspectors.All.Add(new StandInWindow(StandInOutlook.Hidden) { CurrentItem = new StandInMail("A1") });
 
         foreach (string? id in new[] { "A1", null })
         {
@@ -94,6 +122,27 @@ public sealed class OpenDraftWindowTests
         Assert.Null(NotRead(silent, new StandInWindow(OnTheScreen) { CurrentItem = new StandInMail("A1") }));
         Assert.Null(NotRead(new StandInWindow(OnTheScreen) { CurrentItem = new object() }));
         Assert.Null(NotRead());
+    }
+
+    /// <summary>
+    /// A window that has the draft and gives no handle may be one the person is writing in, and a draft that gives no id can be in
+    /// any of them. Neither is a draft that nobody has open.
+    /// </summary>
+    [Fact]
+    public void AWindowWithTheDraftThatGivesNoHandle_AndADraftThatGivesNoId_AreTold()
+    {
+        StandInOutlook outlook = new();
+        outlook.Inspectors.All.Add(new StandInWindow(IntPtr.Zero) { CurrentItem = new StandInMail("A1") });
+
+        Assert.Null(OpenDraftWindow.MailIn(outlook, new StandInMail("A1"), shown => shown == OnTheScreen, out IntPtr window, out _, out string? notRead));
+        Assert.Equal((IntPtr.Zero, "it has this draft, and gave no window handle"), (window, notRead));
+
+        Assert.Null(OpenDraftWindow.MailIn(outlook, new StandInMail("A1") { RefusesItsId = true }, _ => true, out _, out _, out notRead));
+        Assert.Equal("the draft gave no id", notRead);
+
+        // One that has no id was never saved, so nobody can have named it.
+        Assert.Null(OpenDraftWindow.MailIn(outlook, new StandInMail(null), _ => true, out _, out _, out notRead));
+        Assert.Null(notRead);
     }
 
     /// <summary>
@@ -146,12 +195,16 @@ public sealed class OpenDraftWindowTests
     /// <summary>Public, because the product binds it late.</summary>
     public sealed class StandInMail
     {
+        private readonly string? _entryId;
+
         public StandInMail(string? entryId)
         {
-            EntryID = entryId;
+            _entryId = entryId;
         }
 
-        public string? EntryID { get; }
+        public string? EntryID => RefusesItsId ? throw FakeOutlookItem.Refusal() : _entryId;
+
+        internal bool RefusesItsId { get; init; }
 
         public int Importance { get; set; } = 1;
 

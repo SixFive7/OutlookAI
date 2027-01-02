@@ -467,7 +467,8 @@ refused.
   instead, because Outlook has just filled it. A list that is left out stays as it is.
 - **Attachments are added**, and `remove_attachments` takes files out by name; one name in both is a replace. The new
   files go on first, because a call that is cut off then leaves a file twice and not none. `Attachments.Add` appends,
-  so the removals take the first of each name (`DraftAttachmentPlan`).
+  so the files of before keep their places, and a removal goes by place and name (`DraftAttachmentPlan`). One whose
+  name does not read any more stays and is told (`attachmentsKept`).
 
 **The call is refused before anything is written** when Outlook does not say what the draft holds, when a drawing
 beside the text has no place in it, when a table runs on into the signature or the quoted mail, and when the marks
@@ -480,14 +481,15 @@ Every named refusal of `update_draft` and `discard_draft` is `unchanged`, but fo
 ### Discarding a draft
 
 `discard_draft` takes a draft that is unsent, stands in a Drafts folder and is in this server's memory of its own
-drafts. It moves it to Deleted Items; `move_mail` with `newEntryId` and `fromFolderId` puts it back. The draft is found
-again there by its `PR_SEARCH_KEY`, which no other mail has (`FindSameMail`). Without one, or when none of the newest
-mails there has it, there is no `newEntryId`: another mail's would bring that one back.
+drafts. It moves it to Deleted Items; `move_mail` with `newEntryId` and `fromFolderId` puts it back. Where the draft
+gets another EntryID there, it is found again by its subject and its `PR_SEARCH_KEY`, which only a copy of the same
+mail shares (`FindSameMail`). Without a key, when none of the newest mails there has it, or when a copy lay there
+before, there is no `newEntryId`: another mail's would bring that one back.
 
 That memory is `ServerDraftRegistry`: by EntryID, the drafts that the five draft tools returned, and one that was
 saved before its creation failed. A draft leaves it when 512 newer ones have pushed it out, and when the server ends.
-`update_draft` and `discard_draft` replace an EntryID that changed. `move_mail` does not, so a draft it moved can no
-longer be discarded.
+`update_draft`, `discard_draft`, `move_mail` and `archive_mail` replace an EntryID that changed, so a draft that was
+thrown away and brought back is still this server's, with the tables it put there.
 
 **Both tools look the Drafts folder up without making one.** Outside it the refusal is `not_in_drafts_folder`. Where
 Outlook does not say which folder that is, or in which folder the draft stands, it is `drafts_folder_unreadable` or
@@ -503,6 +505,9 @@ them. So the same call again **finishes** the first and does not do it twice:
 - **The call is known by its content** (`KeyFor`), a SHA-256 over the draft's id and every argument that reaches
   Outlook; a new argument belongs in it. Only a call whose outcome is unknown can be finished: an answer settles its
   record, and another update of the same draft drops it.
+- **No record is kept that cannot be trusted.** Without the name of every attachment nobody can tell which file the
+  first call added, and the numbers in `remove_objects` mean other objects after it. Such a call keeps none, and drops
+  an older one of its draft.
 - **The record holds the draft as it was**, not how far the call came: its attachment names, conversation index and
   topic. The repeat works from what it finds to the end that was asked for (`DraftAttachmentPlan`). Once the subject
   was assigned, the old index can be had nowhere else.
@@ -579,8 +584,10 @@ without it 0 of 6.
 ### Every draft is read back
 
 After its last save a draft is opened again by its EntryID and compared with what was asked (`DraftReadBack`): the
-letters and digits of its text, whether the signature and the quoted mail are there, the subject, and the numbers of
-recipients of each kind and of attachments. An update also has to have left what it did not replace. That is read in
+letters and digits of its text, whether the signature and the quoted mail are there, the subject, the importance and
+the read receipt that were asked for, and the numbers of recipients of each kind, of attachments and of those that are
+surely files (`DraftBefore.FilesIn`). What does not read is passed over where nothing of it was asked, and differs
+where recipients were replaced or an option was set. An update also has to have left what it did not replace. That is read in
 the open document right before the first write (`DraftAsOpened`), because a window can hold what is stored nowhere. In
 a draft without marks the parts are told by their words, and what Outlook adds to such a text by itself, a link's
 address for one, may be there or not (`OutlookText`).
@@ -640,7 +647,8 @@ section 4.11):
 text and signature, and the other files still go on. The four tools that make a draft end in the error for a draft
 that is not what was asked, which names the file (`DraftNotAsAsked`). `update_draft` succeeds and names it in
 `attachmentsFailed`; a file it was to replace stays on the draft, and is named in `attachmentsKept`
-(`ApplyAttachments`).
+(`ApplyAttachments`). After it no other file of that name is tried, because by the name alone nobody could tell which
+of the two is there.
 
 ### What the pane gives Claude of a draft
 

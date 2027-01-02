@@ -208,16 +208,23 @@ namespace OutlookAI.Core.Com
 
                     // Add first, then remove. When the process is ended in between, the draft then has a file twice,
                     // which the user can see and undo. The other way round it would have lost one. Outlook adds at the
-                    // end, so the files that were there before have the lowest positions, and those are the ones the
-                    // plan removes.
+                    // end, so the files that were there before keep the places at which the plan saw them.
                     //
-                    // The names are read only when the call is about attachments, because that is a call to Outlook for
-                    // each file.
-                    IReadOnlyList<string> namesNow = attachmentsToAdd.Count == 0 && attachmentsToRemove.Count == 0
+                    // The names are read once more only when the call is about attachments, because that is a call to
+                    // Outlook for each file.
+                    IReadOnlyList<string>? namesNow = attachmentsToAdd.Count == 0 && attachmentsToRemove.Count == 0
                         ? Array.Empty<string>()
-                        : AttachmentFileNames((object)draft) ?? Array.Empty<string>();
+                        : AttachmentFileNames((object)draft);
+                    if (resume != null && attachmentsToAdd.Count > 0
+                        && (namesNow == null || namesNow.Count(n => n.Length == 0) > resume.AttachmentNamesBefore.Count(n => n.Length == 0)))
+                    {
+                        // What the first try attached cannot be seen, or not all of it, and would be attached a second time.
+                        capturedError = "the attachments of the draft did not read, so no file was attached";
+                        return null;
+                    }
+
                     DraftAttachmentWork plan = DraftAttachmentPlan.BuildForAttempt(
-                        resume, namesNow, attachmentsToAdd, attachmentsToRemove);
+                        resume, namesNow ?? Array.Empty<string>(), attachmentsToAdd, attachmentsToRemove);
 
                     // Files that got lost with the change of the text. Not counted when a picture was meant to go.
                     int lost = toInsert == null && signature?.RemoveExisting != true && objects.Removed.Count == 0 && objects.ShapesRemoved == 0
@@ -277,34 +284,14 @@ namespace OutlookAI.Core.Com
                         changed.Add("subject");
                     }
 
-                    if (importance != null)
-                    {
-                        try
-                        {
-                            draft.Importance = importance.Value;
-                            changed.Add("importance");
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                        }
-                    }
-
-                    if (requestReadReceipt != null)
-                    {
-                        try
-                        {
-                            draft.ReadReceiptRequested = requestReadReceipt.Value;
-                            changed.Add("requestReadReceipt");
-                        }
-                        catch (Exception ex) when (IsComCallFailure(ex))
-                        {
-                        }
-                    }
-
+                    ApplyDraftOptions(draft, importance, requestReadReceipt, changed);
                     draft.Save();
 
                     expected.Subject = subject ?? before.Subject;
                     expected.Recipients = before.CountsReplacing(toRecipients?.Count, ccRecipients?.Count, bccRecipients?.Count);
+                    expected.RecipientsReplaced = toRecipients != null || ccRecipients != null || bccRecipients != null;
+                    expected.Importance = importance;
+                    expected.ReadReceipt = requestReadReceipt;
                     expected.RefusedFiles = failedToAttach;
                     expected.RefusedFilesAreAnError = false;
                     capturedError = ReadBack(ref fresh, entryIdHex, storeId, expected, out int linkedPictures);
@@ -358,11 +345,12 @@ namespace OutlookAI.Core.Com
                     }
 
                     ComDraftInfo info = SnapshotDraft(fresh!);
+                    IReadOnlyList<ComAttachmentInfo> attachments = SnapshotAttachments(fresh!, out bool attachmentsComplete);
                     return new ComDraftUpdateResult(
                         info,
                         changed,
                         unresolved,
-                        SnapshotAttachments(fresh!),
+                        attachments,
                         added,
                         removed,
                         failedToAttach,
@@ -377,7 +365,8 @@ namespace OutlookAI.Core.Com
                         signatureOutcome,
                         body == null ? null : objects,
                         windowsNotRead != null,
-                        linkedPictures);
+                        linkedPictures,
+                        attachmentsComplete);
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
@@ -398,7 +387,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Replaces all recipients of one kind by these addresses, and leaves the other kinds as they are. Removed from
-        /// the last to the first, because <c>Recipients.Remove</c> renumbers the rest.
+        /// the last to the first, because <c>Recipients.Remove</c> renumbers the rest. One that does not read or does not
+        /// go is passed over here, and found when the saved draft is counted
+        /// (<see cref="DraftExpectation.RecipientsReplaced"/>).
         /// </summary>
         private static void ReplaceRecipients(dynamic mail, int type, IReadOnlyList<string> addresses, ICollection<string> unresolved)
         {
@@ -463,9 +454,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Attaches these files and returns the names that were attached and those that Outlook refused.
-        /// <c>DraftAttachments.Validate</c> has checked the paths already. The caller has to report a refused file,
-        /// because nobody would notice that it is missing from the draft.
+        /// Attaches these files and returns the names that were attached and those that were not.
+        /// <c>DraftAttachments.Validate</c> has checked the paths already. The caller has to report a file that was not
+        /// attached, because nobody would notice that it is missing from the draft.
+        /// <para>
+        /// After a file that Outlook refused, no other of the same name is tried. By its name alone nobody could tell which
+        /// of the two is on the draft, and a repeat of an interrupted update goes by the number of each name
+        /// (<see cref="DraftAttachmentPlan"/>): it counts on the first ones being there.
+        /// </para>
         /// </summary>
         private static (List<string> Added, List<string> Failed) AddAttachmentsToDraft(dynamic mail, IReadOnlyList<string>? paths)
         {
@@ -483,6 +479,12 @@ namespace OutlookAI.Core.Com
                 dynamic collection = (dynamic)attachments!;
                 foreach (string path in paths)
                 {
+                    if (failed.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
+                    {
+                        failed.Add(Path.GetFileName(path));
+                        continue;
+                    }
+
                     object? attachment = null;
                     try
                     {
@@ -555,22 +557,17 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Removes the first N attachments of each name in the plan, and returns the names that were removed. The
-        /// first, because new files are added at the end before this runs, so the first N are the ones that were there.
-        /// From the last to the first, because <c>Attachments.Delete</c> renumbers the rest.
+        /// Removes the attachments at the places the plan gives, and returns their names. From the last to the first,
+        /// because <c>Attachments.Delete</c> renumbers the rest. The places were read before anything was added, and a file
+        /// that is added comes after them, so no new file can go in the place of an old one. An attachment whose name does
+        /// not read, or is another by now, stays.
         /// </summary>
         private static List<string> RemoveAttachments(dynamic mail, IReadOnlyList<DraftAttachmentRemoval> removals)
         {
             List<string> removed = new List<string>();
-            if (removals == null || removals.Count == 0)
+            if (removals.Count == 0)
             {
                 return removed;
-            }
-
-            Dictionary<string, int> budget = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (DraftAttachmentRemoval removal in removals)
-            {
-                budget[removal.FileName] = removal.Count;
             }
 
             object? attachments = null;
@@ -578,43 +575,24 @@ namespace OutlookAI.Core.Com
             {
                 attachments = mail.Attachments;
                 dynamic collection = (dynamic)attachments!;
-                int count = collection.Count;
-                List<int> doomed = new List<int>();
-                List<string> doomedNames = new List<string>();
-                for (int i = 1; i <= count; i++)
+                foreach ((int position, string name) in removals
+                    .SelectMany(r => r.Positions.Select(p => (Position: p, r.FileName)))
+                    .OrderByDescending(r => r.Position))
                 {
                     object? attachment = null;
                     try
                     {
-                        attachment = collection[i];
+                        attachment = collection[position];
                         string? fileName = TryGetString(() => (string?)((dynamic)attachment!).FileName);
-                        if (fileName != null && budget.TryGetValue(fileName, out int remaining) && remaining > 0)
+                        if (string.Equals(fileName, name, StringComparison.OrdinalIgnoreCase))
                         {
-                            budget[fileName] = remaining - 1;
-                            doomed.Add(i);
-                            doomedNames.Add(fileName);
+                            ((dynamic)attachment!).Delete();
+                            removed.Add(fileName!);
                         }
                     }
                     catch (Exception ex) when (IsComCallFailure(ex))
                     {
-                    }
-                    finally
-                    {
-                        Release(attachment);
-                    }
-                }
-
-                for (int i = doomed.Count - 1; i >= 0; i--)
-                {
-                    object? attachment = null;
-                    try
-                    {
-                        attachment = collection[doomed[i]];
-                        ((dynamic)attachment!).Delete();
-                        removed.Add(doomedNames[i]);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
+                        // The answer names it, because the draft still has it (UpdateDraftOutcome.AttachmentsKept).
                     }
                     finally
                     {
@@ -725,6 +703,12 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
+                    // A copy of the draft that lies there already cannot be told from the draft once that is there too.
+                    string? itsStoreId = info.StoreId ?? storeId;
+                    bool canBeTold = deletedItemsEntryId != null
+                        && TryFindInDeletedItems(deletedItemsEntryId, itsStoreId, info.Subject, searchKey, info.EntryId, out string? copy)
+                        && copy == null;
+
                     // Delete, and never PermanentlyDelete. The mail of the draft's own window is the one to delete, so
                     // that no window stays open with a draft that is gone.
                     object toDelete = inWindow ?? item!;
@@ -733,7 +717,7 @@ namespace OutlookAI.Core.Com
 
                     string? newEntryId = deletedItemsEntryId == null
                         ? null
-                        : TryFindDiscardedCopy(deletedItemsEntryId, info.Subject, searchKey, info.EntryId, exchangeStore);
+                        : TryFindDiscardedCopy(deletedItemsEntryId, itsStoreId, info.Subject, searchKey, info.EntryId, exchangeStore, canBeTold);
                     if (inWindow != null && NativeWindows.IsWindowVisible(window))
                     {
                         CloseDiscarding(inWindow);
@@ -873,14 +857,14 @@ namespace OutlookAI.Core.Com
         /// <paramref name="folderEntryId"/>; otherwise null. A data file leaves a mail its EntryID when it goes to
         /// Deleted Items.
         /// </summary>
-        private string? TryKeptEntryIdInFolder(string entryId, string folderEntryId)
+        private string? TryKeptEntryIdInFolder(string entryId, string? storeId, string folderEntryId)
         {
             object? item = null;
             object? parent = null;
             try
             {
-                item = ((dynamic)_namespace!).GetItemFromID(entryId);
-                parent = item == null ? null : ((dynamic)item).Parent;
+                item = OpenItem(entryId, storeId);
+                parent = ((dynamic)item).Parent;
                 string? parentId = parent == null ? null : TryGetString(() => (string?)((dynamic)parent).EntryID);
                 return SameId(parentId, folderEntryId) ? entryId : null;
             }
@@ -901,45 +885,53 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private const int DiscardRelocateScanCap = 40;
 
-        /// <summary>PR_SEARCH_KEY: a mail keeps it when it is moved, and no other mail but a copy has the same.</summary>
+        /// <summary>PR_SEARCH_KEY: a mail keeps it when it is moved, and a copy of the mail has the same; no other mail has.</summary>
         private const string SearchKeySchema = "http://schemas.microsoft.com/mapi/proptag/0x300B0102";
 
         /// <summary>
         /// Looks in Deleted Items for the draft that was just discarded and returns its EntryID there: a new one on
-        /// Exchange, the same one in a data file. Null when it is not found; nothing depends on it.
+        /// Exchange, the same one in a data file. Null when it is not found or not surely the one; nothing depends on it.
         /// </summary>
+        /// <param name="canBeTold">Whether Deleted Items was seen to hold no copy of the draft before it went there.</param>
         private string? TryFindDiscardedCopy(
-            string deletedItemsEntryId, string? subject, string? searchKey, string oldEntryId, bool exchangeStore)
+            string deletedItemsEntryId, string? storeId, string? subject, string? searchKey, string oldEntryId, bool exchangeStore, bool canBeTold)
         {
             // A data file keeps the EntryID, so one look is enough, and the search below, which passes over the old id,
             // could find another draft of the same subject. Exchange gives a new id, and the old one can still open for
             // a moment, so there only the search is used.
             if (!exchangeStore)
             {
-                string? kept = TryKeptEntryIdInFolder(oldEntryId, deletedItemsEntryId);
+                string? kept = TryKeptEntryIdInFolder(oldEntryId, storeId, deletedItemsEntryId);
                 if (kept != null)
                 {
                     return kept;
                 }
             }
 
+            return canBeTold && TryFindInDeletedItems(deletedItemsEntryId, storeId, subject, searchKey, oldEntryId, out string? found) ? found : null;
+        }
+
+        /// <summary>
+        /// Looks among the newest mails of Deleted Items for one that is this draft or a copy of it
+        /// (<see cref="FindSameMail"/>); false when they could not be looked through.
+        /// </summary>
+        private bool TryFindInDeletedItems(
+            string deletedItemsEntryId, string? storeId, string? subject, string? searchKey, string oldEntryId, out string? found)
+        {
+            found = null;
             object? folder = null;
             object? items = null;
             try
             {
                 dynamic ns = _namespace!;
-                folder = ns.GetFolderFromID(deletedItemsEntryId);
-                if (folder == null)
-                {
-                    return null;
-                }
-
+                folder = storeId != null ? ns.GetFolderFromID(deletedItemsEntryId, storeId) : ns.GetFolderFromID(deletedItemsEntryId);
                 items = ((dynamic)folder!).Items;
-                return FindSameMail(items!, subject, searchKey, oldEntryId);
+                found = FindSameMail(items!, subject, searchKey, oldEntryId);
+                return true;
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
-                return null;
+                return false;
             }
             finally
             {

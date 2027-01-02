@@ -88,6 +88,43 @@ public sealed class DraftsOnTheSessionTests : IDisposable
         Assert.Equal((2, 1), (draft.Importance, updated!.LinkedPictures));
     }
 
+    /// <summary>Outlook can refuse the two without an error that anybody would see: the mail then goes out as an ordinary one.</summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void AnUpdateWhoseImportanceAndReceiptOutlookRefuses_IsNotWhatWasAsked()
+    {
+        StandInMailItem draft = _mailbox.Drafts.Put();
+        draft.RefusesOptions = true;
+
+        ComDraftUpdateResult? updated = _session.TryUpdateDraft(
+            draft.EntryID, null, null, null, null, null, null, importance: 2, requestReadReceipt: true, null, [], [], null, display: false, out string? error);
+
+        Assert.Null(updated);
+        Assert.StartsWith(ComErrorTokens.With(ComErrorTokens.DraftNotAsAsked, "importance, read receipt"), error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether the first try attached the file is seen by the names of those the draft has. When these do not read, or one of them
+    /// does not, the file would be attached a second time.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [Trait("TimeZone", "Machine")]
+    public void ARepeatThatCannotSeeWhatTheFirstTryAttached_AttachesNothing(int refused)
+    {
+        StandInMailItem draft = _mailbox.Drafts.Put();
+        draft.Attachments = FakeOutlookList.Of(
+            new FakeOutlookAttachment("terms.pdf", new byte[1]), new FakeOutlookAttachment("offer.pdf", new byte[1])).Refusing(refused);
+
+        ComDraftUpdateResult? updated = _session.TryUpdateDraft(
+            draft.EntryID, null, null, null, null, null, null, null, null, null, [@"C:\x\offer.pdf"], [], new ComDraftUpdateResume(["terms.pdf"]),
+            display: false, out string? error);
+
+        Assert.Null(updated);
+        Assert.Equal("the attachments of the draft did not read, so no file was attached", error);
+    }
+
     // ------------------------------------------------------------------ throwing a draft away
 
     /// <summary>
@@ -109,6 +146,39 @@ public sealed class DraftsOnTheSessionTests : IDisposable
 
         Assert.Null(error);
         Assert.NotEqual(before, draft.EntryID);
+        Assert.Equal(draft.EntryID, discarded!.NewEntryId);
+    }
+
+    /// <summary>
+    /// A copy of a mail has all that the mail is known by. When one lies in Deleted Items already, nobody can say which of the two is
+    /// the draft that was thrown away.
+    /// </summary>
+    [Fact]
+    public void ADiscardedDraftOfWhichACopyLayThereAlready_HasNoIdToGoBackTo()
+    {
+        StandInMailItem draft = _mailbox.Drafts.Put("RE: The plan");
+        StandInMailItem copy = _mailbox.DeletedItems.Put("RE: The plan");
+        draft.PropertyAccessor.All[SearchKey] = copy.PropertyAccessor.All[SearchKey] = new byte[] { 1, 2, 3, 4 };
+
+        ComDraftDiscardResult? discarded = _session.TryDiscardDraft(draft.EntryID, _mailbox.StoreID, out string? error);
+
+        Assert.Null(error);
+        Assert.NotNull(discarded);
+        Assert.Null(discarded.NewEntryId);
+    }
+
+    /// <summary>Some data files open a mail only when the store is named with its id.</summary>
+    [Fact]
+    public void ADiscardedDraftInAStoreThatHasToBeNamed_IsFoundAgain()
+    {
+        StandInMailbox second = _outlook.AddMailbox("other@example.com");
+        StandInMailItem draft = second.Drafts.Put("RE: The plan");
+        draft.PropertyAccessor.All[SearchKey] = new byte[] { 1, 2, 3, 4 };
+        _outlook.Profile.HasToBeNamed = second;
+
+        ComDraftDiscardResult? discarded = _session.TryDiscardDraft(draft.EntryID, second.StoreID, out string? error);
+
+        Assert.Null(error);
         Assert.Equal(draft.EntryID, discarded!.NewEntryId);
     }
 

@@ -1210,8 +1210,10 @@ namespace OutlookAI.Core.Com
             bool composeSurfacePromoted = false,
             string? composeSurfaceError = null,
             ComSignatureOutcome? signatureOutcome = null,
-            int linkedPictures = 0)
+            int linkedPictures = 0,
+            bool attachmentsComplete = true)
         {
+            AttachmentsComplete = attachmentsComplete;
             LinkedPictures = linkedPictures;
             SignatureOutcome = signatureOutcome;
             ComposeSurfacePromoted = composeSurfacePromoted;
@@ -1233,6 +1235,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Read back from the saved draft, so they are what Outlook holds and not what was asked for.</summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }
+
+        /// <summary>Whether <see cref="Attachments"/> is every attachment of the draft, each with a name or a size.</summary>
+        public bool AttachmentsComplete { get; }
 
         /// <summary>How many pictures above the quoted mail Outlook did not store: they are links to a file.</summary>
         public int LinkedPictures { get; }
@@ -1741,8 +1746,10 @@ namespace OutlookAI.Core.Com
             ComSignatureOutcome? signatureOutcome = null,
             AddIn.DraftWriteReport? objects = null,
             bool windowsNotRead = false,
-            int linkedPictures = 0)
+            int linkedPictures = 0,
+            bool attachmentsComplete = true)
         {
+            AttachmentsComplete = attachmentsComplete;
             LinkedPictures = linkedPictures;
             SignatureOutcome = signatureOutcome;
             Objects = objects;
@@ -1787,8 +1794,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Addresses Outlook did not find in the address book; they stay on the draft.</summary>
         public IReadOnlyList<string> UnresolvedRecipients { get; }
 
-        /// <summary>All of them, after the update.</summary>
+        /// <summary>Those the draft has after the update.</summary>
         public IReadOnlyList<ComAttachmentInfo> Attachments { get; }
+
+        /// <summary>Whether that is every attachment of the draft, each with a name or a size.</summary>
+        public bool AttachmentsComplete { get; }
 
         /// <summary>File names, with those that an earlier attempt attached.</summary>
         public IReadOnlyList<string> AttachmentsAdded { get; }

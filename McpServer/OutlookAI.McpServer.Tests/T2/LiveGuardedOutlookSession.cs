@@ -434,7 +434,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         => _inner.TryGetConversationItems(entryIdHex, storeId, maxItems, out error);
 
     /// <inheritdoc/>
-    public IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId) => _inner.SnapshotAttachmentsById(entryId, storeId);
+    public IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId, out bool complete) =>
+        _inner.SnapshotAttachmentsById(entryId, storeId, out complete);
 
     /// <inheritdoc/>
     public string? TrySaveAttachment(

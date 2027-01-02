@@ -46,11 +46,26 @@ namespace OutlookAI.Core.Com
         /// <summary>The subject, or null.</summary>
         internal string? Subject { get; set; }
 
-        /// <summary>How many recipients of each kind - To, Cc, Bcc - or null.</summary>
-        internal IReadOnlyList<int>? Recipients { get; set; }
+        /// <summary>How many recipients of each kind - To, Cc, Bcc; null for a kind, or for all, that is not known.</summary>
+        internal IReadOnlyList<int?>? Recipients { get; set; }
+
+        /// <summary>
+        /// Whether recipients were put in the place of others. Then a draft that does not say how many it has differs: one that
+        /// was to go may be there still.
+        /// </summary>
+        internal bool RecipientsReplaced { get; set; }
 
         /// <summary>The least number of attachments: the draft may have others, a forwarded mail's or a signature's picture.</summary>
         internal int Attachments { get; set; }
+
+        /// <summary>The least number of them that are surely files and no pictures in the text (<see cref="DraftBefore.FilesIn"/>).</summary>
+        internal int Files { get; set; }
+
+        /// <summary>The importance that was asked for (OlImportance), or null.</summary>
+        internal int? Importance { get; set; }
+
+        /// <summary>Whether a read receipt was asked for or asked not to be, or null.</summary>
+        internal bool? ReadReceipt { get; set; }
 
         /// <summary>The names of the files that were asked for and Outlook refused, which the number may not show.</summary>
         internal IReadOnlyList<string> RefusedFiles { get; set; } = Array.Empty<string>();
@@ -166,6 +181,15 @@ namespace OutlookAI.Core.Com
 
         /// <summary>How many attachments, or null when Outlook would not say.</summary>
         internal int? Attachments { get; set; }
+
+        /// <summary>How many of them are surely files (<see cref="DraftBefore.FilesIn"/>), or null.</summary>
+        internal int? Files { get; set; }
+
+        /// <summary>OlImportance, or null when Outlook would not say.</summary>
+        internal int? Importance { get; set; }
+
+        /// <summary>Whether it asks for a read receipt, or null when Outlook would not say.</summary>
+        internal bool? ReadReceipt { get; set; }
     }
 
     /// <summary>
@@ -214,14 +238,25 @@ namespace OutlookAI.Core.Com
                 different.Add(DraftPart.Subject);
             }
 
-            if (asked.Recipients != null && stored.Recipients != null && !SameCounts(asked.Recipients, stored.Recipients))
+            if (stored.Recipients == null ? asked.RecipientsReplaced : asked.Recipients != null && !SameCounts(asked.Recipients, stored.Recipients))
             {
                 different.Add(DraftPart.Recipients);
             }
 
-            if ((asked.RefusedFilesAreAnError && asked.RefusedFiles.Count > 0) || (stored.Attachments != null && stored.Attachments < asked.Attachments))
+            if ((asked.RefusedFilesAreAnError && asked.RefusedFiles.Count > 0) || stored.Attachments < asked.Attachments || stored.Files < asked.Files)
             {
                 different.Add(DraftPart.Attachments);
+            }
+
+            // One that does not read is not known to be as asked.
+            if (asked.Importance != null && stored.Importance != asked.Importance)
+            {
+                different.Add(DraftPart.Importance);
+            }
+
+            if (asked.ReadReceipt != null && stored.ReadReceipt != asked.ReadReceipt)
+            {
+                different.Add(DraftPart.ReadReceipt);
             }
 
             return different;
@@ -382,17 +417,7 @@ namespace OutlookAI.Core.Com
             return true;
         }
 
-        private static bool SameCounts(IReadOnlyList<int> asked, IReadOnlyList<int> stored)
-        {
-            for (int i = 0; i < asked.Count; i++)
-            {
-                if (i >= stored.Count || asked[i] != stored[i])
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+        private static bool SameCounts(IReadOnlyList<int?> asked, IReadOnlyList<int> stored) =>
+            asked.Zip(stored, (wanted, there) => wanted == null || wanted == there).All(same => same);
     }
 }

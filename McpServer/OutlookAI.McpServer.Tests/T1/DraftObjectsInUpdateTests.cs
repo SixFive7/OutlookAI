@@ -59,6 +59,29 @@ public sealed class DraftObjectsInUpdateTests
         Assert.Equal(TableContent.InHtml(First), session.Body!.Options.OwnTables);
     }
 
+    /// <summary>
+    /// The user can bring a discarded draft back, and a draft can be moved. It is still this server's then, and so is its table.
+    /// </summary>
+    [Theory]
+    [InlineData("discarded")]
+    [InlineData("moved")]
+    public void ATableIsStillTheServers_AfterTheDraftWentToAnotherFolder(string how)
+    {
+        Session session = new();
+        using MailService service = new(new DirectGateway(session.AsSession));
+        _ = service.UpdateDraft(DraftId, bodyHtml: First);
+
+        string now = how == "discarded"
+            ? service.DiscardDraft(DraftId).NewEntryId!
+            : Assert.Single(service.MoveMail([DraftId], TestFolders.FolderId("Work", "Projects")).Items).NewEntryId!;
+        Assert.Equal(MovedId, now);
+        session.IdAfter = now;
+        _ = service.UpdateDraft(now, body: "New");
+
+        Assert.Equal(TableContent.InHtml(First), session.Body!.Options.OwnTables);
+        Assert.Equal("discarded", service.DiscardDraft(now).Status);
+    }
+
     /// <summary>Such an update asks to be repeated, and the draft holds its table by then.</summary>
     [Fact]
     public void ATableIsTheServers_AlsoWhenTheDraftIsNotWhatWasAsked()
@@ -196,6 +219,13 @@ public sealed class DraftObjectsInUpdateTests
 
         registry.Register("BB");
         Assert.Equal(new[] { "x" }, registry.TablesOf("BB"));
+
+        // A move takes the record along, and makes no draft of this server of a mail that was none.
+        registry.Follow("BB", "CC");
+        registry.Follow("DD", "EE");
+        Assert.Equal(new[] { "x" }, registry.TablesOf("CC"));
+        Assert.Equal((false, false), (registry.Contains("BB"), registry.Contains("EE")));
+        registry.Follow("CC", "BB");
         registry.Forget("BB");
         registry.Register("BB");
         Assert.Empty(registry.TablesOf("BB"));
@@ -223,7 +253,7 @@ public sealed class DraftObjectsInUpdateTests
         /// <summary>The draft was changed and saved, and reading it back found something else than was asked.</summary>
         internal bool ReadsBackWrong { get; set; }
 
-        internal string IdAfter { get; init; } = DraftId;
+        internal string IdAfter { get; set; } = DraftId;
 
         internal DraftWriteReport? Report { get; init; }
 
@@ -239,6 +269,10 @@ public sealed class DraftObjectsInUpdateTests
                     return TestFolders.WithRoots(Array.Empty<ComStoreDetail>());
                 case nameof(IOutlookSession.TryDescribeFolder):
                     return TestFolders.Describe(args);
+                case nameof(IOutlookSession.TryDiscardDraft):
+                    return new ComDraftDiscardResult(DraftId, MovedId, "Work", "Drafts", "Deleted Items", "A subject");
+                case nameof(IOutlookSession.TryMoveItemToFolder):
+                    return new ComMoveItemResult(DraftId, MovedId, "Work", "Drafts", "Projects", Array.Empty<string>());
                 case nameof(IOutlookSession.TryUpdateDraft):
                     Body = args?[2] as ComDraftBody ?? Body;
                     Resume = args?[12] as ComDraftUpdateResume;

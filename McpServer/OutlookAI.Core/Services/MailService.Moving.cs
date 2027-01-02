@@ -322,6 +322,11 @@ namespace OutlookAI.Core.Services
         private MoveItemView CompleteMove(string operation, string id, string? hitId, ComMoveItemResult moved, out bool auditFailed)
         {
             auditFailed = false;
+            if (moved.NewEntryId != null)
+            {
+                _draftRegistry.Follow(moved.OldEntryId, moved.NewEntryId);
+            }
+
             if (moved.NewEntryId != null && hitId != null && _hits.TryGetValue(hitId, out CachedHit? cached))
             {
                 cached.LocatedEntryId = moved.NewEntryId;

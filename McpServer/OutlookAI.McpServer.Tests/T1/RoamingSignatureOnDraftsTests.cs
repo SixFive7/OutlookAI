@@ -149,6 +149,7 @@ public sealed class RoamingSignatureOnDraftsTests : IDisposable
             case nameof(IOutlookSession.TryGetMailInfo):
                 return Snapshot();
             case nameof(IOutlookSession.SnapshotAttachmentsById):
+                args![^1] = true;
                 return Array.Empty<ComAttachmentInfo>();
             case nameof(IOutlookSession.TryCreateNewDraft):
                 return Decided(environment, method, args, replyOrForward: false)

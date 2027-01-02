@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 
 using OutlookAI.Core.AddIn;
 
@@ -439,7 +441,7 @@ namespace OutlookAI.Core.Com
             AddRecipients(draft, toRecipients, 1, unresolved);
             AddRecipients(draft, options?.CcRecipients ?? Array.Empty<string>(), 2, unresolved);
             AddRecipients(draft, options?.BccRecipients ?? Array.Empty<string>(), 3, unresolved);
-            ApplyDraftOptions(draft, options);
+            ApplyDraftOptions(draft, options?.Importance, options?.RequestReadReceipt);
             return unresolved;
         }
 
@@ -509,6 +511,8 @@ namespace OutlookAI.Core.Com
                 }
             }
 
+            IReadOnlyList<string> paths = options?.AttachmentPaths ?? Array.Empty<string>();
+
             // Read the draft back before anybody sees it. One that is not what was asked is an error.
             error = ReadBack(ref mail, savedEntryId, TryGetItemStoreId(mail!) ?? home.StoreId, new DraftExpectation
             {
@@ -517,8 +521,13 @@ namespace OutlookAI.Core.Com
                 Quote = quotedMail,
                 Subject = expectedSubject,
                 Recipients = before.CountsWith(askedTo.Count, options?.CcRecipients?.Count ?? 0, options?.BccRecipients?.Count ?? 0),
-                Attachments = options?.AttachmentPaths?.Count ?? 0,
+                Attachments = paths.Count,
+
+                // The files of the mail a forward passes on are on it too.
+                Files = DraftBefore.FilesIn(before.Attachments ?? Array.Empty<string>()) + DraftBefore.FilesIn(paths.Select(p => Path.GetFileName(p))),
                 RefusedFiles = refusedFiles,
+                Importance = options?.Importance,
+                ReadReceipt = options?.RequestReadReceipt,
             }, out int linkedPictures);
             if (error != null)
             {
@@ -530,6 +539,7 @@ namespace OutlookAI.Core.Com
             string? folderEntryId = inDraftsFolder ? home.FolderEntryId : null;
             ComDraftInfo info = SnapshotDraft(mail!, home.StoreName, home.StoreId, folderName, folderEntryId, home.AccountSmtp);
             info = ResnapshotIfRecipientsEmpty(info, home.StoreName, home.StoreId, folderName, folderEntryId, home.AccountSmtp);
+            IReadOnlyList<ComAttachmentInfo> attachments = SnapshotAttachments(mail!, out bool attachmentsComplete);
             return new ComDraftCreateResult(
                 info,
                 accountResolved,
@@ -543,11 +553,12 @@ namespace OutlookAI.Core.Com
                 composed.WordPlaced,
                 unresolved,
                 topicPreserved,
-                SnapshotAttachments(mail!),
+                attachments,
                 composeSurfacePromoted: composed.SurfacePromoted,
                 composeSurfaceError: composed.WordPlaced ? null : composed.OverrideError ?? ComErrorTokens.NoWordEditor,
                 signatureOutcome: composed.Signature,
-                linkedPictures: linkedPictures);
+                linkedPictures: linkedPictures,
+                attachmentsComplete: attachmentsComplete);
         }
 
         /// <summary>
@@ -829,38 +840,29 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Sets the importance and the read receipt when asked for. A failure is passed over, because the draft is good
-        /// without them and the answer gives the values that <see cref="SnapshotDraft"/> reads back. Runs on the STA
-        /// thread.
+        /// Sets the importance and the read receipt where asked for, and adds to <paramref name="changed"/> what Outlook
+        /// took. What it refused is found when the draft is read back (<see cref="ReadBack"/>), after all else was saved.
+        /// Runs on the STA thread.
         /// </summary>
-        private static void ApplyDraftOptions(dynamic draft, ComDraftOptions? options)
+        private static void ApplyDraftOptions(dynamic draft, int? importance, bool? requestReadReceipt, ICollection<string>? changed = null)
         {
-            if (options == null)
-            {
-                return;
-            }
-
-            if (options.Importance != null)
+            void Set(bool asked, string name, Action set)
             {
                 try
                 {
-                    draft.Importance = options.Importance.Value;
+                    if (asked)
+                    {
+                        set();
+                        changed?.Add(name);
+                    }
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
                 {
                 }
             }
 
-            if (options.RequestReadReceipt != null)
-            {
-                try
-                {
-                    draft.ReadReceiptRequested = options.RequestReadReceipt.Value;
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-            }
+            Set(importance != null, "importance", () => draft.Importance = importance!.Value);
+            Set(requestReadReceipt != null, "requestReadReceipt", () => draft.ReadReceiptRequested = requestReadReceipt!.Value);
         }
 
         /// <summary>

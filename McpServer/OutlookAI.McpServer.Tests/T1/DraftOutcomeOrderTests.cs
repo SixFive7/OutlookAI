@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// The two draft results declare the fields they share once, in one base, and the JSON an agent reads has an order of its own
 /// for each (<c>DraftResultKeyOrder</c>), because the two differ. Each result is filled in completely and written with the tool
-/// layer's own settings, and its keys have to come out in the order below. A new field stands at the end.
+/// layer's own settings, and its keys have to come out in the order below. A new field changes the order of no other.
 /// </summary>
 public sealed class DraftOutcomeOrderTests
 {
@@ -22,12 +22,12 @@ public sealed class DraftOutcomeOrderTests
 
     private static readonly string[] DraftOrder =
     {
-        "kind", "id", "sourceEntryId", "entryId", "store", "folder", "account", "accountResolved", "subject", "signatureInjected", "signature", "signatureSource", "signatureReason", "signatureProfile", "signatureSuggestion", "signatureSuggestionReason", "signatureApplied", "signatureError", "displayed", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "recipientsAdvice", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "bodyFormat", "bodyPlacement", "composeSurfacePromoted", "composeSurfaceError", "composeSurfaceAdvice", "htmlAdjustments", "attachments", "attachmentsTotalBytes", "attachmentsRequested", "replyToAdvice", "linkedPicturesAdvice",
+        "kind", "id", "sourceEntryId", "entryId", "store", "folder", "account", "accountResolved", "subject", "signatureInjected", "signature", "signatureSource", "signatureReason", "signatureProfile", "signatureSuggestion", "signatureSuggestionReason", "signatureApplied", "signatureError", "displayed", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "recipientsAdvice", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "bodyFormat", "bodyPlacement", "composeSurfacePromoted", "composeSurfaceError", "composeSurfaceAdvice", "htmlAdjustments", "attachments", "attachmentsTruncated", "attachmentsTotal", "attachmentsTotalBytes", "attachmentsRequested", "replyToAdvice", "linkedPicturesAdvice",
     };
 
     private static readonly string[] UpdateOrder =
     {
-        "status", "resumed", "resumedAdvice", "id", "entryId", "store", "folder", "account", "subject", "changed", "displayed", "windowAdvice", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "recipientsAdvice", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "signature", "signatureApplied", "signatureRemoved", "signatureReason", "signatureSuggestion", "bodyFormat", "bodyPlacement", "htmlAdjustments", "attachments", "attachmentsTotalBytes", "attachmentsAdded", "attachmentsRemoved", "attachmentsNotFound", "attachmentsFailed", "attachmentsKept", "inlineImagesDropped", "inlineImagesAdvice", "objectsKept", "objectsRemoved", "objectsAdvice", "linkedPicturesAdvice",
+        "status", "resumed", "resumedAdvice", "id", "entryId", "store", "folder", "account", "subject", "changed", "displayed", "windowAdvice", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "recipientsAdvice", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "signature", "signatureApplied", "signatureRemoved", "signatureReason", "signatureSuggestion", "bodyFormat", "bodyPlacement", "htmlAdjustments", "attachments", "attachmentsTruncated", "attachmentsTotal", "attachmentsTotalBytes", "attachmentsAdded", "attachmentsRemoved", "attachmentsNotFound", "attachmentsFailed", "attachmentsKept", "inlineImagesDropped", "inlineImagesAdvice", "objectsKept", "objectsRemoved", "objectsAdvice", "linkedPicturesAdvice",
     };
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class DraftOutcomeOrderTests
     {
         // No field of the base is declared again in either result.
         string[] shared = typeof(DraftOutcomeBase).GetProperties().Select(p => p.Name).ToArray();
-        Assert.Equal(29, shared.Length);
+        Assert.Equal(31, shared.Length);
         foreach (Type result in new[] { typeof(DraftOutcome), typeof(UpdateDraftOutcome) })
         {
             string[] own = result.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)

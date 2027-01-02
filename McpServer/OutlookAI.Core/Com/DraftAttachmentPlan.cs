@@ -8,23 +8,22 @@ using System.Linq;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// One name, and how many of its instances with the lowest index are to be deleted. They are counted before anything is
-    /// attached: <c>Attachments.Add</c> puts a file at the end, so those with the lowest index are the ones that were there
-    /// before.
+    /// One name, and the places at which the draft has it, every one of which is to be deleted. They are read before anything
+    /// is attached: <c>Attachments.Add</c> puts a file at the end, so what is there before keeps its place.
     /// </summary>
     public sealed class DraftAttachmentRemoval
     {
-        public DraftAttachmentRemoval(string fileName, int count)
+        public DraftAttachmentRemoval(string fileName, IReadOnlyList<int> positions)
         {
             FileName = fileName;
-            Count = count;
+            Positions = positions;
         }
 
         /// <summary>Attachment file name to match, case-insensitively.</summary>
         public string FileName { get; }
 
-        /// <summary>How many instances of that name to delete, lowest index first.</summary>
-        public int Count { get; }
+        /// <summary>The places in the draft's Attachments, counted from 1, lowest first.</summary>
+        public IReadOnlyList<int> Positions { get; }
     }
 
     /// <summary>
@@ -132,12 +131,14 @@ namespace OutlookAI.Core.Com
                 }
             }
 
-            // Counted in the draft as it is now, so that what this call attaches is never among them.
+            // Looked for in the draft as it is now, so that what this call attaches is never among them.
             List<string> alreadyOff = new List<string>();
             foreach (string name in removeNames.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                int present = Lookup(now, name);
-                if (present > 0)
+                int[] present = Enumerable.Range(1, namesNow.Count)
+                    .Where(i => string.Equals(namesNow[i - 1], name, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                if (present.Length > 0)
                 {
                     removals.Add(new DraftAttachmentRemoval(name, present));
                 }
@@ -191,7 +192,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Requested files that still have to be attached, in request order.</summary>
         public IReadOnlyList<string> PathsToAdd { get; }
 
-        /// <summary>Names to delete, with how many of their lowest-indexed instances.</summary>
+        /// <summary>Names to delete, with the places at which the draft has them.</summary>
         public IReadOnlyList<DraftAttachmentRemoval> Removals { get; }
 
         /// <summary>Files asked for that an earlier attempt attached. They are reported as added.</summary>

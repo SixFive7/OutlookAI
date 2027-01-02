@@ -799,9 +799,9 @@ public static partial class OutlookTools
         string? signature = null,
         [Description(AttachmentsHint)] string[]? attachments = null,
         [Description("File names to take out, at most 50, as the attachments of the draft tools' answers give them (e.g. "
-            + "\"offer.pdf\"). With a new file of the same name in attachments, that one REPLACES it; when Outlook refuses "
-            + "the new file the old one stays, and attachmentsKept names it. attachmentsNotFound lists names that matched "
-            + "nothing.")]
+            + "\"offer.pdf\"). With a new file of the same name in attachments, that one REPLACES it. attachmentsKept "
+            + "names what is still there: Outlook did not take it out, or refused the new file, and then the old one stays. "
+            + "attachmentsNotFound lists names that matched nothing.")]
         string[]? remove_attachments = null,
         [Description("Pictures, tables, charts or Office objects to take out, each by its whole marker, such as "
             + "\"[[table:2 holding: Item | Cost]]\". Take the markers from objectsKept in the latest answer: the numbers "

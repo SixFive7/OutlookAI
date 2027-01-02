@@ -104,7 +104,8 @@ public sealed class DraftAsOpenedTests
 
         Assert.Equal("On Monday.\r\n\r\n", before.OwnText);
         Assert.Equal(text, before.Everything);
-        Assert.Null(before.CountsWith(1, 0, 0));
+        Assert.Equal(new int?[] { null, null, null }, before.CountsWith(1, 0, 0));
+        Assert.Equal(new int?[] { null, 2, null }, before.CountsReplacing(null, 2, null));
 
         DraftAsOpened opened = Opened(text, onScreen: false);
         Assert.Equal("On Monday.\r\r", opened.Text);
@@ -130,8 +131,8 @@ public sealed class DraftAsOpenedTests
 
         Assert.Equal("MINE", before.OwnText);
         Assert.Equal("MINESIGQUOTED", before.Everything);
-        Assert.Equal(new[] { 2, 1, 0 }, before.CountsWith(1, 1, 0));
-        Assert.Equal(new[] { 1, 3, 0 }, before.CountsReplacing(null, 3, null));
+        Assert.Equal(new int?[] { 2, 1, 0 }, before.CountsWith(1, 1, 0));
+        Assert.Equal(new int?[] { 1, 3, 0 }, before.CountsReplacing(null, 3, null));
     }
 
     [Fact]
@@ -326,6 +327,27 @@ public sealed class DraftAsOpenedTests
             error);
         Assert.Contains("Asked", asked, StringComparison.Ordinal);
         Assert.Equal(wordUndoes ? kept : asked, document.Everything);
+    }
+
+    /// <summary>
+    /// Word takes its own text back, and not the importance of the mail, which an edit changes and puts back. Where that one did
+    /// not go back, the window has a part of the change, and it goes with the next save there.
+    /// </summary>
+    [Fact]
+    public void AnUpdateThatLeftTheImportanceChanged_SaysThatAPartOfItStands()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Before.|", "J. Voorbeeld|", "From: A. Sender|The question|");
+        string before = document.Everything;
+
+        (string? error, _, _, _) = OutlookComSession.AsOneStep(
+            document, DraftAsOpened.Read(document, onScreen: true), signatureStays: true,
+            () => (ComposeDocument.WriteDraftText(document, "Asked", DraftTextLayout.LineBreaks).Error, false, false, DraftWriteReport.Nothing),
+            save: () => "ImportanceNotRestored: when the user has this draft open, its importance there has to be set back to normal");
+
+        Assert.Equal(before, document.Everything);
+        Assert.StartsWith("ImportanceNotRestored: ", error, StringComparison.Ordinal);
+        Assert.EndsWith("; the draft's open window still shows the change, or a part of it", error, StringComparison.Ordinal);
+        Assert.Equal(error, OutlookComSession.RevisionFailure(saveStarted: false, error!));
     }
 
     /// <summary>

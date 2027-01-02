@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -39,7 +40,10 @@ namespace OutlookAI.Core.Com
                 : format == DraftFormat.Plain && _plainQuote < 0 && UnmarkedQuote.HasQuotedLines(plainText);
         }
 
-        /// <summary>How many recipients To, Cc and Bcc have, or null when Outlook would not say: then none is checked.</summary>
+        /// <summary>
+        /// How many recipients To, Cc and Bcc have, or null when Outlook would not say: then a kind is checked only when an
+        /// update replaced it.
+        /// </summary>
         internal IReadOnlyList<int>? Recipients { get; private set; }
 
         /// <summary>The names of its attachments, the pictures in its text among them; null when Outlook would not say.</summary>
@@ -127,17 +131,13 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal string Everything => Html?.All ?? PlainText ?? string.Empty;
 
-        /// <summary>How many recipients of each kind the draft has to have with these on top of its own, or null.</summary>
-        internal IReadOnlyList<int>? CountsWith(int to, int cc, int bcc)
-        {
-            return Recipients == null ? null : new[] { Recipients[0] + to, Recipients[1] + cc, Recipients[2] + bcc };
-        }
+        /// <summary>How many recipients of each kind the draft has to have with these on top of its own; null where that is not known.</summary>
+        internal IReadOnlyList<int?> CountsWith(int to, int cc, int bcc) =>
+            new[] { Recipients?[0] + to, Recipients?[1] + cc, Recipients?[2] + bcc };
 
-        /// <summary>The same with a kind's own list replaced where a number is given, or null.</summary>
-        internal IReadOnlyList<int>? CountsReplacing(int? to, int? cc, int? bcc)
-        {
-            return Recipients == null ? null : new[] { to ?? Recipients[0], cc ?? Recipients[1], bcc ?? Recipients[2] };
-        }
+        /// <summary>The same with a kind's own list replaced where a number is given, which is known whatever was there.</summary>
+        internal IReadOnlyList<int?> CountsReplacing(int? to, int? cc, int? bcc) =>
+            new[] { to ?? Recipients?[0], cc ?? Recipients?[1], bcc ?? Recipients?[2] };
 
         /// <summary>
         /// For a draft the person has open in a window: takes its recipients and its subject as <paramref name="item"/> has them
@@ -153,13 +153,17 @@ namespace OutlookAI.Core.Com
         internal static StoredDraft ReadStored(object item)
         {
             bool plain = DraftFormat.HasNoMarkers(DraftFormat.Of(item));
+            IReadOnlyList<string>? attachments = OutlookComSession.AttachmentFileNames(item);
             return new StoredDraft
             {
                 Html = plain ? null : OutlookComSession.TryGetString(() => (string?)((dynamic)item).HTMLBody) ?? string.Empty,
                 PlainText = plain ? OutlookComSession.TryGetString(() => (string?)((dynamic)item).Body) : null,
                 Subject = OutlookComSession.TryGetString(() => (string?)((dynamic)item).Subject),
                 Recipients = ReadRecipients(item),
-                Attachments = OutlookComSession.AttachmentFileNames(item)?.Count,
+                Attachments = attachments?.Count,
+                Files = attachments == null ? (int?)null : FilesIn(attachments),
+                Importance = ComObjects.TryGetValue(() => (int)((dynamic)item).Importance),
+                ReadReceipt = ComObjects.TryGetValue(() => (bool)((dynamic)item).ReadReceiptRequested),
             };
         }
 
@@ -175,6 +179,17 @@ namespace OutlookAI.Core.Com
         }
 
         private static bool IsAFile(string name) => !OpenDraftWindow.IsNamedForTheText(name);
+
+        /// <summary>
+        /// How many of these names are surely of files beside the text. When Outlook writes the text of a mail that another
+        /// program made, it gives the pictures in it names of its own, and two that are the same can become one. So a picture
+        /// is not counted, nor a name without an ending that says what it is.
+        /// </summary>
+        internal static int FilesIn(IEnumerable<string> names) => names.Count(name => IsAFile(name) && !CanBeInTheText.IsMatch(name));
+
+        private static readonly Regex CanBeInTheText = new Regex(
+            @"(^[^.]*|\.(png|jpe?g|jpe|jfif|gif|bmp|dib|tiff?|emz|wmz|emf|wmf|svg|webp|heic|avif|ico|bin|dat|tmp|mso))$",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         /// <summary>How many recipients of each kind, or null when Outlook would not say it of all of them.</summary>
         private static IReadOnlyList<int>? ReadRecipients(object item)

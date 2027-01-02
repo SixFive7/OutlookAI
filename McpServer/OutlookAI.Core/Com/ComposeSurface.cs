@@ -127,9 +127,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The windows to hide after a promotion: of those visible now and not before, the draft's own. Anything else that
-        /// came up in that moment is the user's or Outlook's, such as a mail the user opened. Where Outlook would not name
-        /// the draft's window, all that came up. None when the windows before are not known.
+        /// The windows to hide after a promotion: the draft's own, when it is visible now and was not before. Anything else
+        /// that came up in that moment is the user's or Outlook's, such as a mail the user opened or a question Outlook waits
+        /// on. So none when Outlook would not name the draft's window, which then shows until the compose closes it, nor when
+        /// the windows before are not known.
         /// </summary>
         /// <param name="before">The windows as the promotion found them; null when Windows would not say.</param>
         /// <param name="after">The windows now.</param>
@@ -139,18 +140,12 @@ namespace OutlookAI.Core.Com
             IEnumerable<WindowState>? after,
             IntPtr draftWindow)
         {
-            if (before == null || after == null)
+            if (before == null || after == null || draftWindow == IntPtr.Zero || before.Any(w => w.Visible && w.Handle == draftWindow))
             {
                 return Array.Empty<IntPtr>();
             }
 
-            HashSet<IntPtr> visibleBefore = new HashSet<IntPtr>(before.Where(w => w.Visible).Select(w => w.Handle));
-            List<WindowState> now = after.ToList();
-            bool named = draftWindow != IntPtr.Zero && now.Any(w => w.Handle == draftWindow);
-            return now
-                .Where(w => w.Visible && !visibleBefore.Contains(w.Handle) && (!named || w.Handle == draftWindow))
-                .Select(w => w.Handle)
-                .ToList();
+            return after.Where(w => w.Visible && w.Handle == draftWindow).Select(w => w.Handle).ToList();
         }
 
         /// <summary>
@@ -198,13 +193,11 @@ namespace OutlookAI.Core.Com
                 error = ComErrorTokens.With(ComErrorTokens.ActivateFailed, OutlookComSession.DescribeComFailure(ex));
             }
 
-            // Asked of the inspector this compose holds, so that no further one is opened.
-            IntPtr draftWindow = NativeWindows.WindowOf(inspectorObject);
-            HideTheDraftsWindow(before, draftWindow);
-
-            // Outlook can show the window again after its own layout, so it is hidden a second time after a moment.
+            // Outlook can show the window again after its own layout, so it is hidden a second time after a moment. Which
+            // window it is, is asked anew each time of the inspector this compose holds, so that no further one is opened.
+            HideTheDraftsWindow(before, NativeWindows.WindowOf(inspectorObject));
             PumpedStaRunner.PumpedWait(60);
-            HideTheDraftsWindow(before, draftWindow);
+            HideTheDraftsWindow(before, NativeWindows.WindowOf(inspectorObject));
 
             // Outlook may have shown the window at a place on no monitor that it kept from an earlier one: Office LTSC 2024
             // corrects such a place, and for 2021 that was not measured. Hidden there, it would take the next mail the

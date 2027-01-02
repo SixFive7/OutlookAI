@@ -152,6 +152,7 @@ public sealed class DraftRequestTests
             case nameof(IOutlookSession.GetStoreDetails):
                 return TestFolders.WithRoots([]);
             case nameof(IOutlookSession.SnapshotAttachmentsById):
+                args![^1] = true;
                 return Array.Empty<ComAttachmentInfo>();
             case nameof(IOutlookSession.TryGetMailInfo):
                 return Draft();

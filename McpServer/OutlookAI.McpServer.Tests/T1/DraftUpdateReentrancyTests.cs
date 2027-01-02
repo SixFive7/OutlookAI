@@ -32,6 +32,9 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     private const string OriginalIndex = "01CA0000000000000000000000000000000000000000000000ABCDEF";
     private const string OriginalTopic = "The original thread";
 
+    /// <summary>A part of the change stands in the window the user has open, and goes with the next save there.</summary>
+    private const string StillInTheWindow = "COMException 0x80004005; the draft's open window still shows the change, or a part of it";
+
     private readonly string _directory;
 
     public DraftUpdateReentrancyTests()
@@ -64,7 +67,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
 
         Assert.Equal(new[] { @"C:\x\notes.txt" }, plan.PathsToAdd);
         Assert.Equal("terms.txt", Assert.Single(plan.Removals).FileName);
-        Assert.Equal(1, plan.Removals[0].Count);
+        Assert.Equal(2, Assert.Single(plan.Removals[0].Positions));
         Assert.Empty(plan.AlreadyAttached);
         Assert.Empty(plan.AlreadyRemoved);
     }
@@ -157,7 +160,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
             removeNames: new[] { "offer.pdf" });
 
         Assert.Equal(new[] { @"C:\x\offer.pdf" }, plan.PathsToAdd);
-        Assert.Equal(expectedRemovals, Assert.Single(plan.Removals).Count);
+        Assert.Equal(expectedRemovals, Assert.Single(plan.Removals).Positions.Count);
     }
 
     [Fact]
@@ -171,7 +174,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
             addPaths: new[] { @"C:\x\offer.pdf" },
             removeNames: new[] { "offer.pdf" });
 
-        Assert.Equal(2, Assert.Single(plan.Removals).Count);
+        Assert.Equal(2, Assert.Single(plan.Removals).Positions.Count);
     }
 
     [Fact]
@@ -183,7 +186,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
             addPaths: Array.Empty<string>(),
             removeNames: new[] { "offer.pdf" });
 
-        Assert.Equal(1, Assert.Single(plan.Removals).Count);
+        _ = Assert.Single(Assert.Single(plan.Removals).Positions);
     }
 
     [Fact]
@@ -527,6 +530,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     [InlineData(false, "ActivateFailed:COMException 0x80004005", "ActivateFailed:COMException 0x80004005")]
     [InlineData(false, "SignatureFileMissing", "SignatureFileMissing")]
     [InlineData(false, "NoInspector", "NoInspector")]
+    [InlineData(false, StillInTheWindow, StillInTheWindow)]
     public void AFailedRevision_IsUnknownOnlyFromTheSaveOn(bool saveStarted, string error, string expected)
     {
         Assert.Equal(expected, OutlookComSession.RevisionFailure(saveStarted, error));
@@ -617,6 +621,50 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         Assert.Contains(nameof(IOutlookSession.SnapshotAttachmentsById), session.Calls);
     }
 
+    /// <summary>
+    /// A repeat counts by the names of before which files it still has to add. When one of them is missing, it would take a file that
+    /// was always there for the one it was to add, and say so.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "offer.pdf")]
+    [InlineData(true, null)]
+    public void AKilledUpdate_OfADraftWhoseFilesDidNotAllRead_IsNotToBeRepeatedAsItIs(bool complete, string? there)
+    {
+        string path = Path.Combine(_directory, "notes.txt");
+        File.WriteAllText(path, "payload");
+        RecordingSession session = new RecordingSession { FailNextUpdate = true, AttachmentNames = new[] { there }, AttachmentsComplete = complete };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+
+        OperationOutcomeException unknown = Assert.Throws<OperationOutcomeException>(
+            () => service.UpdateDraft(DraftId, attachments: new[] { path }));
+        Assert.Contains("Do NOT simply retry it", unknown.Message, StringComparison.Ordinal);
+
+        session.FailNextUpdate = false;
+        Assert.Null(service.UpdateDraft(DraftId, attachments: new[] { path }).Resumed);
+        Assert.Null(session.LastResume);
+    }
+
+    /// <summary>
+    /// What is known of the draft from before the killed update is not what it is after another one went through, and a repeat that
+    /// went by it would put the difference right a second time.
+    /// </summary>
+    [Fact]
+    public void AnUpdateBetweenTheKilledOneAndItsRepeat_LeavesNothingToFinish()
+    {
+        string path = Path.Combine(_directory, "notes.txt");
+        File.WriteAllText(path, "payload");
+        RecordingSession session = new RecordingSession { FailNextUpdate = true };
+        using MailService service = new MailService(new DirectGateway(session.AsSession));
+        _ = Assert.Throws<OperationOutcomeException>(() => service.UpdateDraft(DraftId, attachments: new[] { path }));
+
+        session.FailNextUpdate = false;
+        _ = service.UpdateDraft(DraftId, removeObjects: new[] { "picture:1" });
+        UpdateDraftOutcome again = service.UpdateDraft(DraftId, attachments: new[] { path });
+
+        Assert.Null(again.Resumed);
+        Assert.Null(session.LastResume);
+    }
+
     private static string KeyFor(string body)
     {
         return DraftUpdateIntents.KeyFor(
@@ -648,8 +696,11 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         /// <summary>COM-side refusal token to answer the update with, instead of a result.</summary>
         internal string? UpdateRefusal { get; set; }
 
-        /// <summary>The names of the files on the draft.</summary>
-        internal IReadOnlyList<string> AttachmentNames { get; set; } = Array.Empty<string>();
+        /// <summary>The names of the files on the draft; null for one that gives none.</summary>
+        internal IReadOnlyList<string?> AttachmentNames { get; set; } = Array.Empty<string>();
+
+        /// <summary>Whether Outlook gave every file of the draft.</summary>
+        internal bool AttachmentsComplete { get; set; } = true;
 
         /// <summary>The resume argument the last update was handed.</summary>
         internal ComDraftUpdateResume? LastResume { get; private set; }
@@ -689,6 +740,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
                 case nameof(IOutlookSession.TryGetMailInfo):
                     return Snapshot();
                 case nameof(IOutlookSession.SnapshotAttachmentsById):
+                    args![^1] = AttachmentsComplete;
                     return AttachmentNames.Select((n, i) => new ComAttachmentInfo(i + 1, n, 10L)).ToList();
                 case nameof(IOutlookSession.TryDiscardDraft):
                     return new ComDraftDiscardResult(DraftId, DraftId, "Work", "Drafts", "Deleted Items", "A subject");

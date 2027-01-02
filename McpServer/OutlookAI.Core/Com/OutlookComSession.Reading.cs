@@ -406,11 +406,9 @@ namespace OutlookAI.Core.Com
             return DescribeComFailure(ex) + ": " + ex.Message;
         }
 
-        /// <summary>The attachments of an item with their name, size and position, counted from 1.</summary>
-        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject) => SnapshotAttachments(itemObject, out _);
-
         /// <summary>
-        /// The same, and in <paramref name="complete"/> whether these are all of them: Outlook gave the number, and of
+        /// The attachments of an item with their name, size and position, counted from 1, and in
+        /// <paramref name="complete"/> whether these are all of them: Outlook gave the number, and of
         /// each at least a name or a size. Some attachments have no file name. One that does not read is left out, and
         /// the others keep their position. With <paramref name="digests"/> the content of each is read too, for its digest.
         /// </summary>
@@ -505,9 +503,10 @@ namespace OutlookAI.Core.Com
         /// next call the size is right. So this is a call of its own, made after the one that made the draft, and the
         /// caller keeps the better of the two lists (<see cref="AttachmentSnapshotMerge"/>).
         /// </summary>
-        public IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId)
+        public IReadOnlyList<ComAttachmentInfo> SnapshotAttachmentsById(string entryId, string? storeId, out bool complete)
         {
             IReadOnlyList<ComAttachmentInfo> best = Array.Empty<ComAttachmentInfo>();
+            complete = false;
             if (string.IsNullOrEmpty(entryId))
             {
                 return best;
@@ -525,10 +524,11 @@ namespace OutlookAI.Core.Com
                 try
                 {
                     reopened = OpenItem(entryId, string.IsNullOrEmpty(storeId) ? null : storeId);
-                    IReadOnlyList<ComAttachmentInfo> fresh = SnapshotAttachments(reopened!);
-                    if (AttachmentSnapshotMerge.IsBetter(fresh, best))
+                    IReadOnlyList<ComAttachmentInfo> fresh = SnapshotAttachments(reopened!, out bool all);
+                    if (AttachmentSnapshotMerge.IsBetter(fresh, best) || (all && !complete))
                     {
                         best = fresh;
+                        complete = all;
                     }
                 }
                 catch (Exception ex) when (IsComCallFailure(ex))
@@ -540,7 +540,7 @@ namespace OutlookAI.Core.Com
                     Release(reopened);
                 }
 
-                if (!AttachmentSnapshotMerge.HasUnsizedAttachment(best))
+                if (complete && !AttachmentSnapshotMerge.HasUnsizedAttachment(best))
                 {
                     break;
                 }
