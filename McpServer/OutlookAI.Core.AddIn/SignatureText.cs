@@ -41,7 +41,8 @@ namespace OutlookAI.Core.AddIn
     /// <item><b>.htm</b>: a byte order mark decides, else the <c>charset</c> the document declares (Word writes
     /// <c>windows-1252</c> for a Western signature), else it is UTF-8 when the bytes are that, else the ANSI code page. A
     /// rewrite keeps the declared charset and writes a character that has no place in it as a numeric character reference; a
-    /// document that declares none gets a <c>utf-8</c> declaration once it holds more than ASCII.</item>
+    /// document that declares none gets a <c>utf-8</c> declaration once it holds more than ASCII. UTF-16 takes a mark: a
+    /// declaration of it that could be read without one is not true.</item>
     /// <item><b>.txt</b>: a byte order mark decides, else it is UTF-8 when the bytes are that, else ANSI. A rewrite keeps
     /// that, and goes to UTF-16 LE with a mark, as Outlook writes it, when the text no longer fits.</item>
     /// <item><b>.rtf</b>: 7-bit; anything else is written as <c>\uN?</c>. A byte above 0x7F that a file holds all the same is
@@ -150,7 +151,7 @@ namespace OutlookAI.Core.AddIn
 
             string sniff = Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 4096));
             Encoding? declared = DeclaredEncoding(sniff);
-            if (declared != null)
+            if (declared != null && !IsUtf16Or32(declared))
             {
                 return new DecodedSignatureText(declared.GetString(bytes), declared.WebName, declared.CodePage, false, bytes.Length);
             }
@@ -206,11 +207,17 @@ namespace OutlookAI.Core.AddIn
             }
 
             Encoding? declared = DeclaredEncoding(html);
+            if (IsUtf16Or32(declared))
+            {
+                // A file that had this declaration and was stored otherwise stays stored as it was.
+                return previous != null && IsUtf16Or32(DeclaredEncoding(previous.Text))
+                    ? EncodeWithReferences(html, CodePage(previous.CodePage))
+                    : WithPreamble(Encoding.Unicode, Encoding.Unicode.GetBytes(html));
+            }
+
             if (declared != null)
             {
-                return declared.CodePage == 65001
-                    ? new UTF8Encoding(false).GetBytes(html)
-                    : HoldsEveryCharacter(declared.CodePage) ? declared.GetBytes(html) : EncodeWithReferences(html, declared);
+                return HoldsEveryCharacter(declared) ? declared.GetBytes(html) : EncodeWithReferences(html, declared);
             }
 
             if (IsAscii(html))
@@ -269,7 +276,10 @@ namespace OutlookAI.Core.AddIn
             return Latin1.GetBytes(IsAscii(rtf) ? rtf : SignatureRtf.EscapeNonAscii(rtf));
         }
 
-        /// <summary>The charset an HTML document declares, as an encoding .NET has, or null.</summary>
+        /// <summary>
+        /// The charset an HTML document declares, as an encoding .NET has, or null. UTF-7 counts as none: no browser reads it, and
+        /// .NET refuses it where the .NET Framework does not.
+        /// </summary>
         public static Encoding? DeclaredEncoding(string html)
         {
             Match match = MetaCharset.Match(html ?? string.Empty);
@@ -280,9 +290,10 @@ namespace OutlookAI.Core.AddIn
 
             try
             {
-                return Encoding.GetEncoding(match.Groups["cs"].Value.Trim());
+                Encoding declared = Encoding.GetEncoding(match.Groups["cs"].Value.Trim());
+                return declared.CodePage == 65000 ? null : declared;
             }
-            catch (ArgumentException)
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
             {
                 return null;
             }
@@ -442,10 +453,16 @@ namespace OutlookAI.Core.AddIn
             return result;
         }
 
-        /// <summary>The code pages that hold all of Unicode: UTF-16 and UTF-32 either way round, UTF-7, UTF-8 and GB18030.</summary>
-        private static bool HoldsEveryCharacter(int codePage)
+        /// <summary>The charsets of a file without a mark that hold all of Unicode: UTF-8 and GB18030.</summary>
+        private static bool HoldsEveryCharacter(Encoding encoding)
         {
-            return codePage is 1200 or 1201 or 12000 or 12001 or 65000 or 65001 or 54936;
+            return encoding.CodePage is 65001 or 54936;
+        }
+
+        /// <summary>Whether it is a charset in which no letter takes one byte, either way round.</summary>
+        private static bool IsUtf16Or32(Encoding? encoding)
+        {
+            return encoding?.CodePage is 1200 or 1201 or 12000 or 12001;
         }
 
         /// <summary>
