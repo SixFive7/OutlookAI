@@ -472,7 +472,7 @@ it in the background.
 | Exit code | What it says |
 | --- | --- |
 | 0 | everything passed |
-| 1 | a test failed or was skipped, in the suite or in the second time zone; a self-test failed; a suite hung; or the filter selected nothing |
+| 1 | a test failed or was skipped, in the suite or in the second time zone; a self-test failed; a suite hung; or the filter, or a pattern of `-SelfTestInclude`, selected nothing |
 | 2 | the commit does not restore or does not build |
 | 3 | nothing was tested: the VM, the lock or a time limit. A run whose results came back is judged by them, whatever went wrong on this side |
 | 4 | refused |
@@ -755,7 +755,9 @@ Checkpoint-VM -Name $vm -SnapshotName CP-08B-ADDIN-READY
 **E6. Windows' updates, the suite, and the checkpoint the runner restores.** One run does the rest: it stages the commit,
 installs the SDK, updates Windows to the end and holds it at 25H2, pauses the updates again, has both mailboxes come down
 anew, reads Office's licence and runs the tests that write nothing. When they are green it takes the checkpoint and rests
-on it. It takes the lease itself, so give yours back first.
+on it. Exit 0 says that it did. Exit 3 says that there is no `CP-12B-WINDOWS-UPDATED`, and the first line of `summary.txt`
+says why: the drive has under 60 GB free, for one. Repair that and give the same command again. It takes the lease itself,
+so give yours back first.
 
 ```powershell
 Testbed/host/Set-TestbedLease.ps1 -VMName $vm -Release -Reason 'building the Exchange machine'
@@ -1169,7 +1171,7 @@ fetch, rest, report. On every path it puts the resting checkpoint back, saves th
 | 0 | every test passed, and every proof of the suite's own |
 | 1 | a test failed, a proof failed, Outlook crashed, or the filter selected nothing. The proofs are the sweep for items a test left and the count of every mailbox before and after |
 | 2 | the commit did not build, or was not ready on the guest |
-| 3 | nothing was tested: the gate, the lease, the VM or a time limit |
+| 3 | nothing was tested: the gate, the lease, the VM or a time limit. Or the tests passed and the machine is not as the run was to leave it: not put back, not saved, or without the checkpoint that `-GreenCheckpoint` asked for. The first line of `summary.txt` says which |
 | 4 | refused: the request itself, or no guest that could ever take it |
 
 `summary.txt` and `summary.json` in `.work\guest-live-runs\<run>\` say why, and how many of the passed tests did their work,

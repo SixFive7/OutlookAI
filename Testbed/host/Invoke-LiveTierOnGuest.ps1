@@ -83,7 +83,7 @@
     creates no item (section 4.4a). So PREPARE reads Office's licence after the preflight, the summary shows the grace
     left, and past it the run keeps to the tests that write nothing - the filter with '&Writes=Nothing' - and says so on
     its first line. A licence it could not read leaves the filter as it is.
-    Every run there has a marker, 'oair' and the UTC start to the second. It is recorded in this PC's ledger,
+    Every run there has a marker, 'oair' and the UTC second in which it had the machine. It is recorded in this PC's ledger,
     C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl, before the suite starts, and handed to the run in
     OUTLOOKAI_LIVE_RUN_MARKER, with the markers of every earlier run in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS. Every item the
     run makes carries its marker, and its sweep takes back its own items and those earlier runs' by marker, never by a
@@ -105,7 +105,7 @@
         count tripwire's census or a crash of OUTLOOK.EXE fails the run whatever its tests did; so does `dotnet test`
         exiting non-zero over a TRX file in which every test passed. On a full run - no -Filter or -FilterSuffix - a
         sweep or census that never reported fails it too, and a narrowed run that selects neither says NOT PROVEN in its
-        summary. On a commit that has the artifact ledger, PROVEN takes the ledger's sweep too: every item the run
+        summary. An exit code or a count of crashes that did not come back fails every run. On a commit that has the artifact ledger, PROVEN takes the ledger's sweep too: every item the run
         recorded by its EntryID looked up and gone, and after an OUTLOOK.EXE that ended unexpectedly or crashed, the
         sweep again in a restarted Outlook. An item of the run still open by its EntryID, an Outlook not restarted for
         that second sweep, or a full run with no ledger sweep fails the run.
@@ -126,8 +126,9 @@
     takes the setting away.
 
     EXIT CODES: 0 PASS; 1 FAIL - a test, a safety verdict or Outlook failed, or the filter selected nothing; 2 BUILD -
-    the commit did not build, stage or become TEST-READY; 3 INFRA - not tested (gate, lease, VM, guest calls, time);
-    4 REFUSED - the request itself, or no guest that can ever take it.
+    the commit did not build, stage or become TEST-READY; 3 INFRA - not tested (gate, lease, VM, guest calls, time), or
+    the tests passed and the guest was not left as asked: not put at rest, not saved, or -GreenCheckpoint not taken, which
+    the summary's first line says; 4 REFUSED - the request itself, or no guest that can ever take it.
 
     Run it in the background or with a timeout of an hour or more: a full run of the indexed guest takes about 40
     minutes. A caller stopped part-way leaves the guest leased until the lease expires; the next run restores its
@@ -154,7 +155,8 @@
 
 .PARAMETER FilterSuffix
     Narrows the derived filter, e.g. '&FullyQualifiedName~LiveDisconnectRecoveryTests'. Must start
-    with '&'.
+    with '&'. Two classes: '&FullyQualifiedName~LiveDraftTests|FullyQualifiedName~LiveShowMeTests'. The
+    run puts such a choice in brackets, so that what the guest lacks stays left out of both.
 
 .PARAMETER Checkpoint
     The checkpoint the run starts from. Default the guest's resting checkpoint; the Exchange VM has no default and goes
@@ -168,7 +170,8 @@
 
 .PARAMETER GreenCheckpoint
     When the run is GREEN, a checkpoint of that name is taken of the guest as the run left it, before
-    the guest is put to rest. Not taken when the disk that holds the guest has under 60 GB free.
+    the guest is put to rest. Not taken when the disk that holds the guest has under 60 GB free, and the
+    run then ends with 3.
 
 .PARAMETER RestOnGreen
     With -GreenCheckpoint: when it was taken, rest the guest on it instead of -RestingCheckpoint.
@@ -450,16 +453,44 @@ $ExitCodes = [ordered]@{ PASS = 0; FAIL = 1; BUILD = 2; INFRA = 3; REFUSED = 4 }
 # =============================================================================================
 
 # From when the guest's Application log is searched for an OUTLOOK.EXE crash: a minute before the suite started by the
-# guest's clock, which its events carry, and by this PC's only when the guest's could not be read. On a frozen guest the
-# two differ by days.
+# guest's clock, which its events carry, and by this PC's only when the guest's could not be read. A frozen guest's clock
+# is days behind this PC's, and a search from this PC's time would find no crash there, so without the guest's own time
+# there is none to search from: ''.
 function Get-CrashEventsSince {
-    param([string] $GuestRunStartUtc, [DateTime] $HostRunStartUtc)
+    param([string] $GuestRunStartUtc, [DateTime] $HostRunStartUtc, [bool] $Frozen)
     $start = [DateTime]::SpecifyKind($HostRunStartUtc, [DateTimeKind]::Utc)
     $parsed = [DateTime]::MinValue
     if ($GuestRunStartUtc -and [DateTime]::TryParse($GuestRunStartUtc, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$parsed)) {
         $start = [DateTime]::SpecifyKind($parsed, [DateTimeKind]::Utc)
     }
+    elseif ($Frozen) { return '' }
     return $start.AddMinutes(-1).ToString('o')
+}
+
+# What the guest runs to count the crashes of OUTLOOK.EXE since then: "CRASHES <n>" and each event's first lines. Event
+# 1001 too, whole: WER's report of each crash - its kind and where it filed it - which is how a crash that left an
+# Application Error event and no dump can be told apart (Docs/live-tier-on-the-vm.md section 4.15). WER-REPORTS counts the
+# reports the events name: WER logs 1001 more than once for one report. A log that cannot be read says CRASHES-UNREAD and
+# no count, because Windows answers a search that found nothing with an error too. Pure.
+function Get-CrashEventsScript {
+    param([string] $Since)
+    return @"
+`$since = ([datetime]'$Since').ToLocalTime()
+function Read-OutlookEvents([int] `$Id) {
+    try { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$since; Id = `$Id } -ErrorAction Stop | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' } }
+    catch { if (`$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
+}
+try {
+    `$e = @(Read-OutlookEvents 1000)
+    "CRASHES `$(`$e.Count)"
+    `$e | ForEach-Object { `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | Select-Object -First 4) -join ' | ') }
+    `$w = @(Read-OutlookEvents 1001)
+    `$ids = @(`$w | ForEach-Object { if (`$_.Message -match 'Report Id: ([0-9a-fA-F-]+)') { `$Matches[1] } } | Sort-Object -Unique)
+    "WER-REPORTS `$(`$ids.Count)"
+    `$w | ForEach-Object { 'WER-REPORT ' + `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | ForEach-Object { `$_.Trim() } | Where-Object { `$_ }) -join ' | ') }
+}
+catch { "CRASHES-UNREAD `$(`$_.Exception.Message)" }
+"@
 }
 
 # The guest's dump listing - "DUMP <bytes> <file name>" lines among whatever else the call printed - as
@@ -520,12 +551,21 @@ function Get-AddInOffScript {
     return "`$k = '$Key'; if (-not (Test-Path -LiteralPath `$k)) { 'ADDIN-OFF none: no key' } else { `$was = (Get-ItemProperty -LiteralPath `$k).LoadBehavior; Set-ItemProperty -LiteralPath `$k -Name LoadBehavior -Value 0 -Type DWord; 'ADDIN-OFF {0} (was {1})' -f (Get-ItemProperty -LiteralPath `$k).LoadBehavior, `$was }"
 }
 
+# The guest task that tells the tests that drive the add-in which commit's it is: a file with the commit, read back -
+# "ADDIN-MARKED <commit>". Without the file those tests find nothing to do and pass. Pure.
+function Get-AddInMarkScript {
+    param([string] $Path, [string] $Sha)
+    return "`$ErrorActionPreference = 'Stop'; Set-Content -LiteralPath '$Path' -Value '$Sha' -Encoding ascii; 'ADDIN-MARKED ' + [System.IO.File]::ReadAllText('$Path').Trim()"
+}
+
 # Ends a suite that reached the run's limit. Register-InteractiveTask.ps1 stops waiting then and leaves the work running,
 # and a hung test host holds VSTest's log open, so that the results cannot be fetched. So the suite's own processes are
 # ended first: the test host and the OutlookAI helpers, by name, never Outlook. dotnet test then sees its host gone,
 # writes the TRX file of the tests that ended, and ends with its task. When it does not within -Seconds, the task is
-# stopped and dotnet with it. Before all that it says what stood there and, with -Picture, takes a picture of the screen.
-# Session 0 text for the guest: only the picture needs session 1, through a task of its own. Pure.
+# stopped and dotnet with it. Only what started after the run's folder was made there is ended: making it is the first
+# thing the suite's task does, so anything older is somebody else's. Before all that it says what stood there and, with
+# -Picture, takes a picture of the screen. Session 0 text for the guest: only the picture needs session 1, through a task
+# of its own. Pure.
 function Get-SuiteStopScript {
     param([string] $GuestRunDir, [bool] $Picture, [string] $TaskName = 'OutlookAI-Interactive', [string[]] $Names = @('testhost*', 'OutlookAI.*'), [int] $Seconds = 60)
     $take = ''
@@ -541,10 +581,12 @@ Save-ScreenPicture '$GuestRunDir\suite-stopped.png'
     }
     return $take + @"
 `$own = @('$($Names -join "', '")')
+`$began = (Get-Item -LiteralPath '$GuestRunDir' -ErrorAction SilentlyContinue).CreationTimeUtc
+function Get-OfThisRun([string[]] `$Name) { if (`$null -ne `$began) { Get-Process -Name `$Name -ErrorAction SilentlyContinue | Where-Object { `$_.StartTime.ToUniversalTime() -ge `$began } } }
 Get-Process -Name (`$own + 'dotnet', 'OUTLOOK', 'WINWORD') -ErrorAction SilentlyContinue | Sort-Object Id | ForEach-Object { "STOOD `$(`$_.ProcessName) `$(`$_.Id), `$([math]::Round(`$_.CPU, 1)) s of processor" }
 foreach (`$round in 1, 2) {
     # The test host first: a helper that ends under it would fail the test it was in.
-    foreach (`$name in `$own) { Get-Process -Name `$name -ErrorAction SilentlyContinue | ForEach-Object { "ENDED `$(`$_.ProcessName) `$(`$_.Id)"; Stop-Process -Id `$_.Id -Force } }
+    foreach (`$name in `$own) { Get-OfThisRun `$name | ForEach-Object { "ENDED `$(`$_.ProcessName) `$(`$_.Id)"; Stop-Process -Id `$_.Id -Force } }
     `$waited = [System.Diagnostics.Stopwatch]::StartNew()
     while ((`$runs = [string](Get-ScheduledTask -TaskName '$TaskName' -ErrorAction SilentlyContinue).State -eq 'Running') -and `$waited.Elapsed.TotalSeconds -lt $Seconds) { Start-Sleep -Milliseconds 500 }
     if (-not `$runs) { break }
@@ -552,7 +594,7 @@ foreach (`$round in 1, 2) {
     Stop-ScheduledTask -TaskName '$TaskName'
     `$own += 'dotnet'
 }
-"SUITE-STOPPED, still there: `$(@(Get-Process -Name `$own -ErrorAction SilentlyContinue).Count)"
+"SUITE-STOPPED, still there: `$(@(Get-OfThisRun `$own).Count)"
 "@
 }
 
@@ -792,27 +834,46 @@ function Get-KindMembers {
     throw "'$Kind' is not a kind of guest: Indexed or Unindexed."
 }
 
+# How a filter's brackets and ORs stand: whether every bracket closes, and whether an OR stands outside all of them. The
+# test platform binds & before |, so such an OR lets in tests that the clauses before it were to keep out. A character
+# behind a backslash is part of a name. Pure.
+function Get-FilterShape {
+    param([string] $Filter)
+    $depth = 0
+    $looseOr = $false
+    foreach ($c in ($Filter -replace '\\.', '').ToCharArray()) {
+        if ($c -eq '(') { $depth++ }
+        elseif ($c -eq ')') { $depth--; if ($depth -lt 0) { break } }
+        elseif ($c -eq '|' -and $depth -eq 0) { $looseOr = $true }
+    }
+    return [pscustomobject]@{ Closed = ($depth -eq 0); LooseOr = $looseOr }
+}
+
 # The run's filter: the guest's derived one (LiveRunFilters.Guest / GuestUnindexed) narrowed by
-# -FilterSuffix, or -Filter whole. Returns the refusal instead when the request is malformed. The
-# filter is written into the guest task's script inside double quotes, so a character that would
-# end or expand that string is refused rather than escaped.
+# -FilterSuffix, or -Filter whole. Either is a further condition and never another choice, so an OR in it
+# goes in brackets. Returns the refusal instead when the request is malformed. The filter is written into
+# the guest task's script inside double quotes, so a character that would end or expand that string is
+# refused, not escaped.
 function Get-LiveFilter {
     param([bool] $Indexed, [string] $Override, [string] $Suffix, [bool] $Exchange = $false, [string] $SignatureSettings = '', [bool] $SignatureDialog = $false, [string] $ExchangeFilter = $FilterExchange)
     foreach ($given in @($Override, $Suffix)) {
         if ($given -match '["`$\r\n]') {
             return [pscustomobject]@{ Filter = $null; Narrowed = $false; Refusal = "a filter may not hold a double quote, a backtick, a dollar sign or a line break: '$given'" }
         }
+        if (-not (Get-FilterShape $given).Closed) { return [pscustomobject]@{ Filter = $null; Narrowed = $false; Refusal = "the brackets of this filter do not close: '$given'" } }
     }
     if ($Override) {
         if ($Suffix) { return [pscustomobject]@{ Filter = $null; Narrowed = $false; Refusal = '-Filter and -FilterSuffix together are ambiguous; give one.' } }
-        if (-not $Override.StartsWith('Category=Live', [System.StringComparison]::Ordinal)) {
-            return [pscustomobject]@{ Filter = $null; Narrowed = $false; Refusal = "-Filter must start with Category=Live, so it can never select a test that is not a live one: '$Override'" }
+        if ($Override -cne 'Category=Live' -and -not $Override.StartsWith('Category=Live&', [System.StringComparison]::Ordinal)) {
+            return [pscustomobject]@{ Filter = $null; Narrowed = $false; Refusal = "-Filter must be Category=Live, or start with Category=Live&, so it can never select a test that is not a live one: '$Override'" }
         }
+        if ((Get-FilterShape $Override).LooseOr) { $Override = "Category=Live&($($Override.Substring('Category=Live&'.Length)))" }
         return [pscustomobject]@{ Filter = $Override; Narrowed = $true; Refusal = $null }
     }
     if ($Suffix -and -not $Suffix.StartsWith('&', [System.StringComparison]::Ordinal)) {
         return [pscustomobject]@{ Filter = $null; Narrowed = $false; Refusal = "-FilterSuffix must start with '&' - it NARROWS the derived filter: '$Suffix'" }
     }
+    if ((Get-FilterShape $Suffix).LooseOr) { $Suffix = "&($($Suffix.Substring(1)))" }
     $filter = $FilterBase
     if (-not $Indexed) { $filter += $FilterUnindexedExtra }
     if ($Exchange) { $filter = $ExchangeFilter }
@@ -1133,9 +1194,9 @@ function New-OfficeLicenceJson {
     }
 }
 
-# The Exchange VM's run marker: 'oair' and the run's UTC start to the second - lower-case letters and
-# digits, 18 of them, the shape T2/LiveRunMarker.cs accepts. One run at a time holds the guest's lease, so
-# two runs never share a second.
+# The Exchange VM's run marker: 'oair' and the UTC second in which the run had got the guest's lease - lower-case letters
+# and digits, 18 of them, the shape T2/LiveRunMarker.cs accepts. One run at a time holds that lease, so no two runs have
+# the same.
 function New-RunMarker {
     param([DateTime] $WhenUtc)
     return 'oair' + $WhenUtc.ToUniversalTime().ToString('yyyyMMddHHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
@@ -1258,29 +1319,46 @@ function Get-FactCount {
     return @($Value).Count
 }
 
-# Whether zero tagged artifacts is proven, and the summary's words for it. Pure.
-# The folders' sweep must have run with nothing left in any store. On a commit that has the artifact ledger
-# ($HasLedger), so must the ledger's: every item the run recorded by its EntryID looked up and none still open,
-# no refusal of it, and after an OUTLOOK.EXE that ended unexpectedly - or a crash the runner counted, which the
-# suite's watch may not have seen - the sweep again in a restarted Outlook, with nothing ending during it.
+# Whether Outlook ended during the run without being asked: by the suite's own watch, or by a crash the runner counted,
+# which that watch may not have seen. Pure.
+function Test-OutlookEnded {
+    param([object] $Console, [int] $Crashes)
+    return ($Crashes -gt 0 -or (Get-FactCount $Console.OutlookEnds) -gt 0)
+}
+
+# Every reason why zero tagged artifacts is not proven, and none when it is. The folders' sweep must have run with nothing
+# left in any store. On a commit that has the artifact ledger ($HasLedger), so must the ledger's: every item the run
+# recorded by its EntryID looked up and none still open, no refusal of it, and after an Outlook that ended unexpectedly
+# the sweep again in a restarted one, with nothing ending during it. Found is true for what the suite itself reported,
+# which fails every run; the others are reports that never came, which a run of a selection may lack (Get-LiveVerdict).
+# Pure.
+function Get-ArtifactProblems {
+    param([object] $Console, [int] $Crashes, [bool] $HasLedger)
+    function New-Problem([bool] $Found, [string] $Text) { return [pscustomobject]@{ Found = $Found; Text = $Text } }
+    if ($null -eq $Console) { return (New-Problem $true 'the console was not read') }
+    if (-not $Console.SweepRan) { New-Problem $false 'no artifact sweep ran in this selection' }
+    elseif ($null -eq $Console.ArtifactsLeft) { New-Problem $false 'the artifact sweep reported no store' }
+    elseif ($Console.ArtifactsLeft -gt 0) { New-Problem $true "most left in a store after a sweep: $($Console.ArtifactsLeft)" }
+    if (-not $HasLedger) { return }
+    if (-not $Console.LedgerSwept) { New-Problem $false 'no ledger sweep ran, so no item of this run was looked up by its EntryID' }
+    if ($null -ne $Console.LedgerLeft -and $Console.LedgerLeft -gt 0) { New-Problem $true "the ledger sweep found as many as $($Console.LedgerLeft) item(s) of this run still open by their EntryID" }
+    if ((Get-FactCount $Console.LedgerRefusals) -gt 0) { New-Problem $true "the ledger sweep refused: $(@($Console.LedgerRefusals)[0])" }
+    if ((Get-FactCount $Console.NotRestarted) -gt 0) { New-Problem $true 'Outlook ended unexpectedly and was not restarted for the second sweep' }
+    if ($Console.EndedAgain) { New-Problem $true 'Outlook ended again while the sweep after the restart ran' }
+    if ((Test-OutlookEnded $Console $Crashes) -and -not $Console.LedgerAfterRestart) { New-Problem $true 'Outlook ended unexpectedly or crashed, and no sweep ran in a restarted Outlook' }
+}
+
+# Whether zero tagged artifacts is proven, and the summary's words for it: the first reason when it is not. Pure.
 function Get-ArtifactProof {
     param([object] $Console, [int] $Crashes, [bool] $HasLedger)
-    function New-Proof([bool] $Proven, [string] $Text) { return [pscustomobject]@{ Proven = $Proven; Text = $Text } }
-    if ($null -eq $Console) { return (New-Proof $false 'NOT PROVEN - the console was not read') }
-    if (-not $Console.SweepRan) { return (New-Proof $false 'NOT PROVEN - no artifact sweep ran in this selection') }
-    if ($null -eq $Console.ArtifactsLeft) { return (New-Proof $false 'NOT PROVEN - the artifact sweep reported no store') }
-    if ($Console.ArtifactsLeft -gt 0) { return (New-Proof $false "NOT PROVEN - most left in a store after a sweep: $($Console.ArtifactsLeft)") }
-    if (-not $HasLedger) { return (New-Proof $true 'PROVEN by the folders'' sweep, 0 left in every store; the commit under test has no artifact ledger, so nothing was looked up by its EntryID') }
-    if (-not $Console.LedgerSwept) { return (New-Proof $false 'NOT PROVEN - no ledger sweep ran, so no item of this run was looked up by its EntryID') }
-    if ($null -ne $Console.LedgerLeft -and $Console.LedgerLeft -gt 0) { return (New-Proof $false "NOT PROVEN - the ledger sweep found as many as $($Console.LedgerLeft) item(s) of this run still open by their EntryID") }
-    if ((Get-FactCount $Console.LedgerRefusals) -gt 0) { return (New-Proof $false "NOT PROVEN - the ledger sweep refused: $(@($Console.LedgerRefusals)[0])") }
-    if ((Get-FactCount $Console.NotRestarted) -gt 0) { return (New-Proof $false 'NOT PROVEN - Outlook ended unexpectedly and was not restarted for the second sweep') }
-    if ($Console.EndedAgain) { return (New-Proof $false 'NOT PROVEN - Outlook ended again while the sweep after the restart ran') }
-    $ended = ((Get-FactCount $Console.OutlookEnds) -gt 0 -or $Crashes -gt 0)
-    if ($ended -and -not $Console.LedgerAfterRestart) { return (New-Proof $false 'NOT PROVEN - Outlook ended unexpectedly or crashed, and no sweep ran in a restarted Outlook') }
-    $text = "PROVEN - 0 left in every store after the folders' sweep, and no item of this run still open by its EntryID (as many as $($Console.LedgerLookedUp) looked up in one sweep; $($Console.LedgerFound) found and $($Console.LedgerRemoved) removed by the ledger)"
-    if ($ended) { $text += ', swept again after Outlook restarted' }
-    return (New-Proof $true $text)
+    $problems = @(Get-ArtifactProblems $Console $Crashes $HasLedger)
+    if ($problems.Count -gt 0) { return [pscustomobject]@{ Proven = $false; Text = "NOT PROVEN - $($problems[0].Text)" } }
+    $text = 'PROVEN by the folders'' sweep, 0 left in every store; the commit under test has no artifact ledger, so nothing was looked up by its EntryID'
+    if ($HasLedger) {
+        $text = "PROVEN - 0 left in every store after the folders' sweep, and no item of this run still open by its EntryID (as many as $($Console.LedgerLookedUp) looked up in one sweep; $($Console.LedgerFound) found and $($Console.LedgerRemoved) removed by the ledger)"
+        if (Test-OutlookEnded $Console $Crashes) { $text += ', swept again after Outlook restarted' }
+    }
+    return [pscustomobject]@{ Proven = $true; Text = $text }
 }
 
 # What guest\Set-GuestClockHold.ps1 -Execute said, judged - Held, and Text: the state it read back, or why the clock is
@@ -1306,7 +1384,9 @@ function Get-ClockHoldVerdict {
 }
 
 # The verdict, from what came back. A stage that broke is BUILD; a run that never reached the suite is INFRA; once the
-# suite ran, the TRX file and the safety proofs decide, and a proof can only fail a run, never pass one.
+# suite ran, the TRX file and the safety proofs decide, and a proof can only fail a run, never pass one. What did not come
+# back fails it too: a suite whose exit code is not known may have ended on a fixture that failed, which no test's result
+# shows.
 function Get-LiveVerdict {
     param(
         [string] $Stage, # 'BUILD' / 'INFRA' / 'REFUSED' when the run stopped before the suite finished, else ''
@@ -1332,21 +1412,25 @@ function Get-LiveVerdict {
     $notPassed = $Trx.Counts['failed'] + $Trx.Counts['other']
     if ($notPassed -gt 0) { $why += "$notPassed test(s) did not pass" }
     if ($Crashes -gt 0) { $why += "OUTLOOK.EXE crashed $Crashes time(s) during the run" }
-    if ($null -ne $Console -and $null -ne $Console.ArtifactsLeft -and $Console.ArtifactsLeft -gt 0) { $why += "an artifact sweep reported $($Console.ArtifactsLeft) tagged artifact(s) left in a store" }
+    if ($Crashes -lt 0) { $why += 'whether Outlook crashed during the run could not be read (guest\crash-events.log)' }
+    $why += @(Get-ArtifactProblems $Console $Crashes $HasLedger | Where-Object { $_.Found -or -not $Narrowed } | ForEach-Object { "zero tagged artifacts is not proven: $($_.Text)" })
     if ($null -ne $Console -and $null -ne $Console.Tripwire -and $Console.Tripwire -gt 0) { $why += "the count tripwire's post-run census reported $($Console.Tripwire) failure(s)" }
-    if ($null -ne $Console -and $null -ne $Console.LedgerLeft -and $Console.LedgerLeft -gt 0) { $why += "the ledger sweep found $($Console.LedgerLeft) item(s) of this run still open by their EntryID" }
-    if ($null -ne $Console -and (Get-FactCount $Console.LedgerRefusals) -gt 0) { $why += "the ledger sweep refused: $(@($Console.LedgerRefusals)[0])" }
-    if ($null -ne $Console -and (Get-FactCount $Console.NotRestarted) -gt 0) { $why += 'Outlook ended unexpectedly and was not restarted for the second sweep' }
-    if ($null -ne $Console -and $Console.EndedAgain) { $why += 'Outlook ended again while the sweep after the restart ran' }
-    if ($null -ne $Console -and (Get-FactCount $Console.OutlookEnds) -gt 0 -and -not $Console.LedgerAfterRestart) { $why += 'Outlook ended unexpectedly and no sweep ran in a restarted Outlook' }
-    if (-not $Narrowed) {
-        if ($null -eq $Console -or -not $Console.SweepRan) { $why += 'no artifact sweep ran - zero tagged artifacts was not proven' }
-        if ($null -eq $Console -or $null -eq $Console.Tripwire) { $why += "the count tripwire's post-run census never reported" }
-        if ($HasLedger -and ($null -eq $Console -or -not $Console.LedgerSwept)) { $why += 'no ledger sweep ran - no item of this run was looked up by its EntryID' }
-    }
-    if ($notPassed -eq 0 -and $null -ne $SuiteExit -and [int]$SuiteExit -ne 0) { $why += "dotnet test exited $SuiteExit although every test in the TRX file passed - a fixture, the census or the run itself failed (console.txt)" }
+    elseif (-not $Narrowed -and ($null -eq $Console -or $null -eq $Console.Tripwire)) { $why += "the count tripwire's post-run census never reported" }
+    if ($null -eq $SuiteExit) { $why += 'the exit code of dotnet test did not come back (guest\live.log)' }
+    elseif ($notPassed -eq 0 -and [int]$SuiteExit -ne 0) { $why += "dotnet test exited $SuiteExit although every test in the TRX file passed - a fixture, the census or the run itself failed (console.txt)" }
     if ($why.Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = ($why -join '; ') } }
     return [pscustomobject]@{ Verdict = 'PASS'; Why = '' }
+}
+
+# The verdict with what went wrong after the tests: a guest that was not put at rest, a lease that was lost, a checkpoint
+# that was asked for and not taken. Green tests are then no PASS, because the next step would start from something else than
+# the run was to leave. Any other verdict stands and says this beside its own reason. Pure.
+function Add-RestFaults {
+    param([object] $Verdict, [string[]] $Faults)
+    $said = @($Faults | Where-Object { $_ })
+    if ($said.Count -eq 0) { return $Verdict }
+    if ($Verdict.Verdict -eq 'PASS') { return [pscustomobject]@{ Verdict = 'INFRA'; Why = "the tests passed, but $($said -join '; ')" } }
+    return [pscustomobject]@{ Verdict = $Verdict.Verdict; Why = "$($Verdict.Why) - and $($said -join '; ')" }
 }
 
 # How many of the passed tests did their work. A test that has nothing to do in this run - a measurement that runs only
@@ -1705,7 +1789,8 @@ if ($facts.Indexed) { $kindText = 'indexed' }
 if ($facts.Exchange) { $kindText = 'Exchange, test account the hub' }
 if ($SharedMailboxName) { $kindText = 'Exchange, the test account somebody else''s mailbox in a second Outlook profile, read-only' }
 if ($EarlierPolicy) { $kindText = 'Exchange, the test account alone in an Outlook profile of its own, read-only' }
-# The Exchange VM's run marker and the earlier runs' it must sweep, from the host's ledger.
+# The Exchange VM's run marker and the earlier runs' it must sweep, from the host's ledger: both once the run has the
+# guest, so that no run made while it waited is missed.
 $runMarker = $null
 $priorMarkers = @()
 $ledgerPath = $null
@@ -1713,10 +1798,6 @@ $ledgerOutcome = $null
 if ($facts.Exchange) {
     $ledgerPath = Join-Path (Split-Path -Parent (Get-TestbedLeaseDirectory)) $ExchangeLedgerRelative
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ledgerPath) | Out-Null
-    $runMarker = New-RunMarker $started
-    $ledgerLines = @()
-    if (Test-Path -LiteralPath $ledgerPath) { $ledgerLines = @(Get-Content -LiteralPath $ledgerPath) }
-    $priorMarkers = @(Get-PriorRunMarkers $ledgerLines $runMarker)
 }
 Say "== Invoke-LiveTierOnGuest: run $runId =="
 if ($Kind) { Say "  guest     whichever $kindText guest is free once the payloads are built: $((Get-KindMembers $Kind) -join ', ') ($($facts.ComputerName)), from and resting on its frozen checkpoint" }
@@ -1726,7 +1807,6 @@ if ($startIsFrozen) { Say "  clock     FROZEN - '$Checkpoint' has time sync off:
 Say "  revision  $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { Say "  NOTE      $dirtyCount uncommitted change(s) in $repo are NOT in this run - it tests the commit. Commit first to test them." }
 Say "  filter    $runFilter"
-if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs whose marker it sweeps by too: $($priorMarkers.Count) - ledger $ledgerPath" }
 Say "  results   $runDir"
 # The copies earlier runs left, in every checkout of the repository, before this one makes its own.
 $earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
@@ -1767,6 +1847,8 @@ $consoleFacts = $null
 $crashes = -1
 $suiteExit = $null
 $touched = $false
+# What went wrong after the tests, for Add-RestFaults.
+$restFaults = @()
 $credential = $null
 $tree = Join-Path $runDir 'tree'
 $guestRunDir = Join-Path $GuestRunsRoot $runId
@@ -1884,6 +1966,12 @@ function Copy-RunResults {
     & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'suite-stopped.png' -Destination $resultsDir -Force *>> (Join-Path $runDir 'fetch.log')
     $script:fetched = $true
 }
+# Stops the run unless the guest's clock is still within what its frozen checkpoint allows.
+function Confirm-FrozenClock([string] $LogName) {
+    # ps51-native-stderr-ok: a PowerShell script, not a program - it starts no program at all
+    & (Join-Path $PSScriptRoot 'Set-GuestClockFrozen.ps1') -VMName $facts.Name -Verify -Checkpoint $Checkpoint -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir "$LogName.log") *> (Join-Path $runDir "$LogName.out.log")
+    if ($LASTEXITCODE -ne 0) { throw "the frozen-clock guard did not say FROZEN (exit $LASTEXITCODE) - the guest's clock left its frozen instant, or this is not its frozen checkpoint: $LogName.log" }
+}
 # Sets Outlook's data files on the guest aside. New ones are new stores to Windows Search, and the old files' roots would
 # stay beside theirs - a name with two roots is one the live tier's scope finder never guesses between
 # (T2/LiveIndexScopes.cs). So the catalog is rebuilt from nothing after it.
@@ -1996,10 +2084,12 @@ function Save-CrashDumps {
         # queue and archive - copied beside the dumps with their report folder's name, each file listed as
         # WERFILE (ConvertFrom-WerListing). On the test guests WER keeps only Report.wer in such a folder: telemetry
         # is set to Required there, so no dump goes with a report. A dump found there is copied too.
-        $werSince = Get-CrashEventsSince -GuestRunStartUtc $guestRunStartUtc -HostRunStartUtc $runStartUtc
+        $werSince = Get-CrashEventsSince -GuestRunStartUtc $guestRunStartUtc -HostRunStartUtc $runStartUtc -Frozen $startIsFrozen
         $werStage = @"
 `$cut = ([datetime]'$werSince').ToUniversalTime()
 `$stage = '$GuestDumpDir\wer'
+# The Exchange VM keeps what an earlier run copied here, which that run fetched.
+if (Test-Path -LiteralPath `$stage) { Remove-Item -LiteralPath `$stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path `$stage | Out-Null
 `$roots = @('C:\ProgramData\Microsoft\Windows\WER\ReportQueue', 'C:\ProgramData\Microsoft\Windows\WER\ReportArchive')
 foreach (`$u in @(Get-ChildItem -LiteralPath 'C:\Users' -Directory -ErrorAction SilentlyContinue)) { `$roots += (Join-Path `$u.FullName 'AppData\Local\Microsoft\Windows\WER\ReportQueue'); `$roots += (Join-Path `$u.FullName 'AppData\Local\Microsoft\Windows\WER\ReportArchive') }
@@ -2015,6 +2105,7 @@ foreach (`$r in `$roots) {
     }
 }
 "@
+        if (-not $werSince) { $werStage = '' }
         $list = "`$waited = [Diagnostics.Stopwatch]::StartNew(); while (`$waited.Elapsed.TotalSeconds -lt 300 -and @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count -gt 0) { Start-Sleep -Seconds 3 }; `"WERFAULT-LEFT `$(@(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count)`"; $(Get-DumpListCommand)"
         $o = Invoke-Guest 'crash-dumps-list' ($list + "`r`n" + $werStage) 600 -Session0
         $script:dumpsFound = @(Select-NewDump (ConvertFrom-DumpListing $o) $script:dumpsBefore)
@@ -2199,6 +2290,11 @@ try {
     }
     $timings['lease'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
     Say "lease taken on $($facts.Name) ($($timings['lease']))$(if ($Kind) { " - from $Checkpoint$(if ($startIsFrozen) { ', frozen' })" })"
+    if ($facts.Exchange) {
+        $runMarker = New-RunMarker ([DateTime]::UtcNow)
+        if (Test-Path -LiteralPath $ledgerPath) { $priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker) }
+        Say "  marker    $runMarker; earlier runs whose marker it sweeps by too: $($priorMarkers.Count) - ledger $ledgerPath"
+    }
     $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $CredentialRepoRoot -VMName $facts.Name
 
     # ---- STAGE.
@@ -2241,7 +2337,7 @@ try {
         $swap = @"
 `$ErrorActionPreference = 'Stop'
 if (@(Get-Process -Name $swapGuard -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Outlook, the tools, the server or dotnet is running - not replacing anything' }
-if ('$($facts.Exchange)' -eq 'True') { Get-ChildItem -LiteralPath '$GuestRoot' -Directory | Where-Object { `$_.Name -match '\.pre-\d{8}T\d{6}Z`$' } | Remove-Item -Recurse -Force }
+if ('$($facts.Exchange)' -eq 'True') { Get-ChildItem -LiteralPath '$GuestRoot' -Directory | Where-Object { `$_.Name -match '^(server|tools|src|nuget-offline)\.pre-\d{8}T\d{6}Z`$' } | Remove-Item -Recurse -Force }
 `$stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
 foreach (`$name in 'server', 'tools', 'src', 'nuget-offline') { `$from = Join-Path '$GuestRoot' `$name; if (Test-Path -LiteralPath `$from) { Rename-Item -LiteralPath `$from -NewName "`$name.pre-`$stamp" } }
 # The framework's own unpacking, into folders that are not there: Expand-Archive takes several times as long.
@@ -2414,9 +2510,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
             $prepared = @(Get-ExchangeStartPlan (-not $exchangeCarry) $makeProfile ([bool]$UpdateWindows))
         }
         elseif ($startIsFrozen) {
-            # ps51-native-stderr-ok: a PowerShell script, not a program - it starts no program at all
-            & (Join-Path $PSScriptRoot 'Set-GuestClockFrozen.ps1') -VMName $facts.Name -Verify -Checkpoint $Checkpoint -RepoRoot $CredentialRepoRoot -LogPath (Join-Path $runDir 'frozen-clock.log') *> (Join-Path $runDir 'frozen-clock.out.log')
-            if ($LASTEXITCODE -ne 0) { throw "the frozen-clock guard did not say FROZEN (exit $LASTEXITCODE) - the guest's clock left its frozen instant, or this is not its frozen checkpoint: frozen-clock.log" }
+            Confirm-FrozenClock 'frozen-clock'
             # The tested add-in first, whose first start opens and closes Outlook; the signature setting after it, so
             # that the Outlook start just below is the first to read the setting.
             if ($WithAddIn) {
@@ -2429,8 +2523,8 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 if ($o -notmatch 'OUTLOOK-CLOSED') { throw 'Outlook did not close after the add-in''s first start - guest\addin-outlook-closed.log' }
                 # What tells the tests that drive the add-in that this run's add-in is the tested commit's: a file in the
                 # suite's source folder, which the next run's swap renames away whatever checkpoint it starts from.
-                $o = Invoke-Guest 'addin-marker' "Set-Content -LiteralPath '$GuestRoot\src\.tested-addin' -Value '$sha' -Encoding ascii; 'ADDIN-MARKED'" 120 -Session0
-                if ($o -notmatch 'ADDIN-MARKED') { throw 'the tested add-in could not be marked for the tests - guest\addin-marker.log' }
+                $o = Invoke-Guest 'addin-marker' (Get-AddInMarkScript "$GuestRoot\src\.tested-addin" $sha) 120 -Session0
+                if ($o -notmatch "(?m)^ADDIN-MARKED $sha\s*`$") { throw 'the tested add-in could not be marked for the tests - guest\addin-marker.log' }
                 Say "add-in     the tested commit's, installed over the checkpoint's: ADDIN-READY"
                 $addInState = "the tested commit's, $($sha.Substring(0, 12)), installed over the checkpoint's (ADDIN-READY)"
             }
@@ -2495,6 +2589,8 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
         $timings['suiteReady'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
         Say "suite: TEST-READY, $($timings['suiteReady']) after Outlook was"
     }
+    # Once more, because preparing the guest took some of the time its frozen clock allows.
+    if ($startIsFrozen) { Confirm-FrozenClock 'frozen-clock-before-suite' }
 
     # ---- RUN: the suite, NOT elevated, opted in for this run only.
     $t0 = Get-Date
@@ -2502,8 +2598,6 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
     if ($SignatureSettings) { $markerLines = "`$env:$SignatureSettingsVariable = '$SignatureSettings'`r`n" }
     $dialogLines = Get-SignatureDialogLines $SignatureSettings $GuestRoot $guestRunDir ([bool]$SignatureDialog)
     if ($facts.Exchange) {
-        # The ledger read again: this run may have waited for the guest behind another, which wrote its marker since.
-        if (Test-Path -LiteralPath $ledgerPath) { $priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker) }
         $markerLines = "`$env:OUTLOOKAI_LIVE_RUN_MARKER = '$runMarker'`r`n`$env:OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '$($priorMarkers -join ',')'`r`n"
         # Recorded before the suite starts: a run that dies half-way still leaves its marker for the next one.
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null ([DateTime]::UtcNow)) -Encoding UTF8
@@ -2517,14 +2611,15 @@ $($dialogLines)Set-Location '$GuestRoot\src'
 exit `$LASTEXITCODE
 "@
     $runStartUtc = [DateTime]::UtcNow
-    # The guest's clock at the start, for the crash events below, which carry the guest's time. On a frozen guest the
-    # host's clock is days ahead of it, and a search of the guest's Application log from the host's time would find no
-    # crash at all.
+    # The guest's clock at the start, for the crash events below, which carry the guest's time. The suite's own call reads
+    # it once more; this reading stands for a call that did not come back.
     $guestRunStartUtc = ''
     try { $guestRunStartUtc = [string](Invoke-Command -Session (Get-GuestSession) -ErrorAction Stop -ScriptBlock { [DateTime]::UtcNow.ToString('o') }) }
-    catch { Say "  (the guest's clock could not be read before the suite - the crash count falls back to the host's: $($_.Exception.Message))" }
+    catch { Say "  (the guest's clock could not be read before the suite: $($_.Exception.Message))" }
     $suiteStarted = $true
     $o = Invoke-Guest 'live' $liveScript ($RunTimeoutMinutes * 60)
+    $atStart = (Read-GuestClock $o).Before
+    if ($null -ne $atStart) { $guestRunStartUtc = $atStart.Utc.ToString('o') }
     $suiteExit = Get-TaskExit $o
     $suiteSeconds = ((Get-Date) - $t0).TotalSeconds
     $timings['suite'] = Format-Seconds $suiteSeconds
@@ -2555,16 +2650,16 @@ exit `$LASTEXITCODE
     if ($trxFile) { $trx = ConvertFrom-TrxText ([System.IO.File]::ReadAllText($trxFile.FullName)) }
     $consoleFile = Get-ChildItem -LiteralPath $resultsDir -Filter 'console.txt' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($consoleFile) { $consoleFacts = Read-ConsoleFacts (ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName))) }
-    $since = Get-CrashEventsSince -GuestRunStartUtc $guestRunStartUtc -HostRunStartUtc $runStartUtc
-    # Event 1001 too, whole: WER's report of each crash - its kind and where it filed it - which is how a crash that left an
-    # Application Error event and no dump can be told apart (Docs/live-tier-on-the-vm.md section 4.15). WER-REPORTS counts
-    # the reports the events name: WER logs 1001 more than once for one report.
-    $crashEvents = "`$s = ([datetime]'$since').ToLocalTime(); `$e = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$s; Id = 1000 } -ErrorAction SilentlyContinue | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' }); `"CRASHES `$(`$e.Count)`"; `$e | ForEach-Object { `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | Select-Object -First 4) -join ' | ') }; `$w = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$s; Id = 1001 } -ErrorAction SilentlyContinue | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' }); `$ids = @(`$w | ForEach-Object { if (`$_.Message -match 'Report Id: ([0-9a-fA-F-]+)') { `$Matches[1] } } | Sort-Object -Unique); `"WER-REPORTS `$(`$ids.Count)`"; `$w | ForEach-Object { 'WER-REPORT ' + `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | ForEach-Object { `$_.Trim() } | Where-Object { `$_ }) -join ' | ') }"
-    $o = Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'reading the crash events' -Say { param($line) Say $line } -Work { Invoke-Guest 'crash-events' $crashEvents 300 -Session0 }
-    $cm = [regex]::Match($o, 'CRASHES (\d+)')
-    if ($cm.Success) { $crashes = [int]$cm.Groups[1].Value }
-    $wm = [regex]::Match($o, 'WER-REPORTS (\d+)')
-    if ($wm.Success) { $crashDumpState['werReports'] = [int]$wm.Groups[1].Value }
+    $since = Get-CrashEventsSince -GuestRunStartUtc $guestRunStartUtc -HostRunStartUtc $runStartUtc -Frozen $startIsFrozen
+    if ($since) {
+        $crashEvents = Get-CrashEventsScript $since
+        $o = Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'reading the crash events' -Say { param($line) Say $line } -Work { Invoke-Guest 'crash-events' $crashEvents 300 -Session0 }
+        $cm = [regex]::Match($o, 'CRASHES (\d+)')
+        if ($cm.Success) { $crashes = [int]$cm.Groups[1].Value }
+        $wm = [regex]::Match($o, 'WER-REPORTS (\d+)')
+        if ($wm.Success) { $crashDumpState['werReports'] = [int]$wm.Groups[1].Value }
+    }
+    else { Say 'the crash events were not searched: when the suite started by the guest''s clock is not known' }
     Save-CrashDumps
     $crashes = Merge-CrashCount $crashes $script:dumpsFound
     if ($facts.Exchange) {
@@ -2588,8 +2683,13 @@ exit `$LASTEXITCODE
         $freeGb = [math]::Round((Get-PSDrive -Name $guestDisk.TrimEnd(':')).Free / 1GB, 1)
         # No checkpoint holds the test account's period changed.
         Restore-OfflinePeriod
-        if ($null -ne $offlinePeriod -and $offlinePeriod.Back -notlike 'stands again*') { Say "NOT taking ${GreenCheckpoint}: the guest is back on $Checkpoint" }
-        elseif ($freeGb -lt $MinFreeGbForCheckpoint) { Say "NOT taking ${GreenCheckpoint}: $guestDisk has $freeGb GB free, under $MinFreeGbForCheckpoint" }
+        $notTaken = ''
+        if ($null -ne $offlinePeriod -and $offlinePeriod.Back -notlike 'stands again*') { $notTaken = "the guest is back on $Checkpoint" }
+        elseif ($freeGb -lt $MinFreeGbForCheckpoint) { $notTaken = "$guestDisk has $freeGb GB free, under $MinFreeGbForCheckpoint" }
+        if ($notTaken) {
+            Say "NOT taking ${GreenCheckpoint}: $notTaken"
+            $restFaults += "the checkpoint $GreenCheckpoint was not taken, because $notTaken"
+        }
         else {
             Use-Lease 30
             Checkpoint-VM -Name $facts.Name -SnapshotName $GreenCheckpoint
@@ -2607,7 +2707,7 @@ finally {
     # step on its own, so one that fails does not leave the next undone.
     if ($touched) {
         $mayTouch = $true
-        try { Use-Lease 30 } catch { $mayTouch = $false; Say "NOT resting the guest: $($_.Exception.Message)" }
+        try { Use-Lease 30 } catch { $mayTouch = $false; $restFaults += "the guest was not put at rest: $($_.Exception.Message)"; Say "NOT resting the guest: $($_.Exception.Message)" }
         if ($mayTouch) {
             # A run that stopped after the suite started still keeps what WER wrote.
             if ($suiteStarted) { Save-CrashDumps }
@@ -2618,7 +2718,7 @@ finally {
             if ($RestOnGreen -and $checkpointActions['green']) { $restOn = $GreenCheckpoint }
             if ($exchangeRestCarry -and -not ($RestOnGreen -and $checkpointActions['green'])) {
                 # The Exchange VM rests as the run left it: a restored .ost would be older than the server.
-                try { Restore-OfflinePeriod } catch { Say "THE TEST ACCOUNT'S PERIOD IS STILL CHANGED on $($facts.Name): $($_.Exception.Message) - give the next run -Checkpoint" }
+                try { Restore-OfflinePeriod } catch { $restFaults += "the test account's period is still changed on $($facts.Name): give the next run -Checkpoint"; Say "THE TEST ACCOUNT'S PERIOD IS STILL CHANGED on $($facts.Name): $($_.Exception.Message) - give the next run -Checkpoint" }
                 $checkpointActions['restedOn'] = 'its own state, carried forward (no checkpoint restored)'
                 if ($null -ne $offlinePeriod -and $offlinePeriod.Back -like 'came back*') { $checkpointActions['restedOn'] = "$Checkpoint, restored for the test account's period" }
             }
@@ -2628,7 +2728,7 @@ finally {
                     $checkpointActions['restedOn'] = $restOn
                     if ($null -ne $offlinePeriod -and -not $offlinePeriod.Back) { $offlinePeriod.Back = "came back with $restOn, which the guest rests on" }
                 }
-                catch { Say "RESTORING $restOn FAILED: $($_.Exception.Message)" }
+                catch { $restFaults += "$restOn was not restored, so the guest still stands as the tests left it"; Say "RESTORING $restOn FAILED: $($_.Exception.Message)" }
             }
             if ($null -ne $suiteBuild) { Stop-GuestCall $suiteBuild; $suiteBuild = $null }
             $restSettings = Join-Path $runDir 'live-test-settings.json'
@@ -2645,6 +2745,7 @@ finally {
                 $checkpointActions['saved'] = ((Get-TestbedVmState $facts.Name) -eq 'Saved')
             }
             catch { Say "SAVING THE GUEST FAILED: $($_.Exception.Message) - save it by hand." }
+            if (-not $checkpointActions['saved']) { $restFaults += "$($facts.Name) was not saved: save it by hand" }
             Say "rested on $($checkpointActions['restedOn']); settings staged=$($checkpointActions['settingsStaged']); saved=$($checkpointActions['saved'])"
         }
     }
@@ -2661,6 +2762,7 @@ finally {
 
 # ---- REPORT.
 $verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger
+$verdict = Add-RestFaults $verdict $restFaults
 # The verdict stands, and nothing below changes it: a run that passed drops its copies of what the commit can make
 # again - its build trees, payloads, feed and add-in build - and one that did not keeps them for whoever looks at it.
 $ownCopies = $null
@@ -2699,7 +2801,7 @@ if ($facts.Exchange) {
     $lines.Add((Format-UpdatesLine $updatesPaused $updatesReport ([DateTime]::UtcNow)))
     if (-not $SharedMailboxName) { $lines.Add((Format-OfflinePeriodLine $offlinePeriod)) }
 }
-if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOutcome); earlier runs whose marker it swept by too: $($priorMarkers.Count)") }
+if ($runMarker) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOutcome); earlier runs whose marker it swept by too: $($priorMarkers.Count)") }
 $rev = "revision   $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { $rev += " ($dirtyCount uncommitted change(s) NOT included)" }
 $lines.Add($rev)

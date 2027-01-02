@@ -85,8 +85,8 @@
         0  PASS      the revision built, and every selected test and every self-test ran and passed
         1  FAIL      a test failed or was skipped, in the suite or in the zone pass, or a self-test failed;
                      one of the two passes hung or crashed; the VM's zone could not be set or put back; or the
-                     filter selected no test at all. A zone pass that selects no test is no failure: a narrow
-                     -Filter may leave out every marked test
+                     filter selected no test at all, or a pattern of -SelfTestInclude no self-test. A zone pass
+                     that selects no test is no failure: a narrow -Filter may leave out every marked test
         2  BUILD     the revision did not restore or build
         3  INFRA     the revision was not tested: the VM, the lock, the copy or a time limit failed and no
                      result came back. An error on this side after the results came back is a note beside
@@ -114,7 +114,7 @@
 .PARAMETER SelfTestInclude
     Run only the self-tests of scripts whose path in the repository matches one of these wildcards, for
     example 'Testbed/host/Restart-Guest.ps1' or 'Testbed/guest/*'. Several in one string, with commas between
-    them, because `pwsh -File` hands a list over as one string.
+    them, because `pwsh -File` hands a list over as one string. One that matches no self-test fails the run.
 
 .PARAMETER ResultsRoot
     Where run directories go. Default <RepoPath>\.work\build-vm-runs, gitignored.
@@ -450,7 +450,8 @@ function Get-HostVerdict {
         [bool]   $ZonePassRequested = $false,   # the run asked for the zone pass
         [object] $ZonePass = $null,             # run.json's zonePass record, or $null
         [object] $ZoneTrx = $null,              # ConvertFrom-TrxText's result for the zone pass, or $null
-        [string[]] $TrxFaults = @()             # what is amiss with the suite's TRX files (Get-SuiteTrxFault)
+        [string[]] $TrxFaults = @(),            # what is amiss with the suite's TRX files (Get-SuiteTrxFault)
+        [string[]] $NoSelfTestFor = @()         # the patterns of -SelfTestInclude that no self-test answered to
     )
     if (-not $GuestVerdict) {
         $why = 'the guest script left no verdict - no run.json came back'
@@ -491,8 +492,15 @@ function Get-HostVerdict {
     }
     if ($SelfTestsFailed -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = "$SelfTestsFailed self-test(s) failed" } }
     if ($GuestVerdict -eq 'FAIL') { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the guest script reported a failure' } }
+    if (@($NoSelfTestFor).Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = "no self-test matches $(@($NoSelfTestFor | ForEach-Object { "'$_'" }) -join ' or '), which -SelfTestInclude named" } }
     if (-not $SuiteRequested -and $SelfTestsRun -eq 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'no self-test was selected - nothing was tested' } }
     return [pscustomobject]@{ Verdict = 'PASS'; Why = '' }
+}
+
+# The patterns of -SelfTestInclude that none of the self-tests that ran answers to: each is a name nobody meant.
+function Get-UnmatchedPatterns {
+    param([string[]] $Patterns, [string[]] $Ran)
+    return @($Patterns | Where-Object { $pattern = $_; $pattern -and @($Ran | Where-Object { $_ -like $pattern }).Count -eq 0 })
 }
 
 # What in the counts of a TRX file fails the run, or ''. A skipped test does too: it proves nothing, and in a run that
@@ -1154,6 +1162,8 @@ if (-not $KeepVmRunning) {
 
 # ---- everything that touches the VM, with the lock held --------------------------------------
 $infraError = ''
+# What is amiss with the VM once the run is over, for the summary's first line.
+$notAtRest = ''
 $guestVerdict = ''
 $session = $null
 $script:guestPid = $null
@@ -1420,9 +1430,9 @@ finally {
             try {
                 $final = Restore-BaseAndSave
                 if ($final -eq 'Saved' -or $final -eq 'Off') { Say "VM: restored '$BaseCheckpointName' again and $($final.ToLowerInvariant()) - no RAM held until the next run" }
-                else { Say "VM: restored '$BaseCheckpointName' again, but it is $final rather than saved" }
+                else { $notAtRest = "$BuildVmName is $final and not saved"; Say "VM: restored '$BaseCheckpointName' again, but it is $final and not saved" }
             }
-            catch { Say "VM: could not restore '$BaseCheckpointName' after the run: $($_.Exception.Message). The next run restores it before it starts." }
+            catch { $notAtRest = "$BuildVmName was not put back on '$BaseCheckpointName'"; Say "VM: could not restore '$BaseCheckpointName' after the run: $($_.Exception.Message). The next run restores it before it starts." }
         }
     }
     Measure-Phase 'revert' $t0
@@ -1473,7 +1483,9 @@ $zonePass = $null
 $selfTests = @()
 if ($null -ne $guestRecord) { $selfTests = @($guestRecord.selfTests); $zonePass = $guestRecord.zonePass }
 $selfTestsFailed = @($selfTests | Where-Object { -not $_.passed }).Count
-$hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -TrxFaults $trxFaults
+$noSelfTestFor = @()
+if (-not $SkipSelfTests) { $noSelfTestFor = @(Get-UnmatchedPatterns $SelfTestInclude @($selfTests | ForEach-Object { [string]$_.path })) }
+$hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -TrxFaults $trxFaults -NoSelfTestFor $noSelfTestFor
 # The verdict stands, and nothing below changes it. A run that passed drops its copies of what the commit can make
 # again; one that did not keeps them for whoever looks at it.
 $ownCopies = $null
@@ -1495,6 +1507,8 @@ $personalData = Get-PersonalDataState ([bool]$SkipSelfTests) ([string]$privateLi
 $headline = "== $runId - $($hostVerdict.Verdict) (exit $exitCode)"
 if ($hostVerdict.Why) { $headline += " - $($hostVerdict.Why)" }
 if ($personalData.Headline) { $headline += " - $($personalData.Headline)" }
+# The commit was tested all the same, and the next run restores the checkpoint before it starts: no part of the verdict.
+if ($notAtRest) { $headline += " - BUT $($notAtRest): save it by hand" }
 $lines.Add($headline + ' ==')
 $lines.Add("revision   $($sha.Substring(0, 12)) - $subject")
 $lines.Add("           $Ref in $repo$(if ($dirtyCount -gt 0) { " ($dirtyCount uncommitted change(s) NOT included)" })")

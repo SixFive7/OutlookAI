@@ -117,10 +117,28 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $hostStart = [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 3, 21, 0, 0), [DateTimeKind]::Utc)
     Assert-SelfTestEqual 'crash events are searched from the GUEST''s clock - a frozen guest''s is hours behind the host''s' '2026-10-03T14:50:00.0000000Z' (Get-CrashEventsSince -GuestRunStartUtc '2026-10-03T14:51:00.0000000Z' -HostRunStartUtc $hostStart)
     Assert-SelfTestEqual 'and from the host''s only when the guest''s could not be read' '2026-10-03T20:59:00.0000000Z' (Get-CrashEventsSince -GuestRunStartUtc '' -HostRunStartUtc $hostStart)
+    Assert-SelfTestEqual 'which says nothing of a frozen guest: its log is then not searched, and no count comes of it' '|2026-10-03T14:50:00.0000000Z' "$(Get-CrashEventsSince -GuestRunStartUtc '' -HostRunStartUtc $hostStart -Frozen $true)|$(Get-CrashEventsSince -GuestRunStartUtc '2026-10-03T14:51:00.0000000Z' -HostRunStartUtc $hostStart -Frozen $true)"
+    Assert-SelfTestTrue 'the suite''s own call gives the guest''s time, whether or not the clock was read before it' ($runCode.Contains("`$atStart = (Read-GuestClock `$o).Before`n    if (`$null -ne `$atStart) { `$guestRunStartUtc = `$atStart.Utc.ToString('o') }"))
+    # The guest's search, run here against a log of its own: Windows answers a search that finds nothing with an error.
+    $searchLog = {
+        param([string] $Kind)
+        function Get-WinEvent {
+            [CmdletBinding()] param([System.Collections.IDictionary] $FilterHashtable)
+            if ($Kind -eq 'none') { Write-Error -Message 'No events were found that match the specified selection criteria.' -ErrorId 'NoMatchingEventsFound' }
+            elseif ($Kind -eq 'shut') { Write-Error -Message 'The event log service is not available.' -ErrorId 'Unavailable' }
+            else { [pscustomobject]@{ TimeCreated = [DateTime]::UtcNow; Message = 'Faulting application name: OUTLOOK.EXE' }; [pscustomobject]@{ TimeCreated = [DateTime]::UtcNow; Message = 'Faulting application name: other.exe' } }
+        }
+        # ps51-native-stderr-ok: a script block, which starts no program
+        $said = [string](& ([scriptblock]::Create((Get-CrashEventsScript '2026-10-03T14:50:00.0000000Z'))) 2>&1 | Out-String -Width 400)
+        if ($said -match 'CRASHES (\d+)') { return $Matches[1] }
+        return 'no count'
+    }
+    Assert-SelfTestEqual 'a log with one crash of Outlook counts one, one that holds none counts none, and one that cannot be read counts nothing at all' '1|0|no count' "$(& $searchLog 'one')|$(& $searchLog 'none')|$(& $searchLog 'shut')"
     # A backtick before the variable: the line is text for the guest.
     Assert-SelfTestEqual 'what waits on the guest waits by a stopwatch, because the guest''s clock can jump' 0 ([regex]::Matches($runner, '`\$\w+ = \(Get-Date\)\.Add').Count)
     Assert-SelfTestEqual 'the crash search takes the guest''s clock read before the suite' $true $runner.Contains("`$since = Get-CrashEventsSince -GuestRunStartUtc `$guestRunStartUtc")
     Assert-SelfTestEqual 'the frozen branch calls the guard with -Verify' $true $runner.Contains("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify -Checkpoint `$Checkpoint")
+    Assert-SelfTestTrue 'and once more when everything is ready, because preparing the guest takes some of the time its clock allows' ($runCode.IndexOf("if (`$startIsFrozen) { Confirm-FrozenClock 'frozen-clock-before-suite' }") -gt $runCode.IndexOf('Confirm-SuiteReady (Complete-GuestCall $call)') -and $runCode.IndexOf("Confirm-FrozenClock 'frozen-clock-before-suite'") -lt $runCode.IndexOf('$suiteStarted = $true'))
     $x = Get-GuestFacts 'OutlookAI-Exchange'
     Assert-SelfTestEqual 'the Exchange VM is one, never frozen, resting on its newest checkpoint' @('OAI-EXCHANGE', 'True', 'True', 'CP-12B-WINDOWS-UPDATED') @($x.ComputerName, $x.Indexed, $x.Exchange, $x.Checkpoint)
     Assert-SelfTestEqual 'the PST guests are not' @('False', 'False') @((Get-GuestFacts 'OutlookAI-Indexed').Exchange, (Get-GuestFacts 'OutlookAI-Unindexed').Exchange)
@@ -265,6 +283,11 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'and a suffix narrows it' ($FilterExchange + '&FullyQualifiedName~Y') (Get-LiveFilter $true '' '&FullyQualifiedName~Y' $true).Filter
     Assert-SelfTestEqual 'a suffix that does not start with & is refused' $true ($null -ne (Get-LiveFilter $true '' 'FullyQualifiedName~X').Refusal)
     Assert-SelfTestEqual 'a filter that is not Category=Live is refused' $true ($null -ne (Get-LiveFilter $true 'FullyQualifiedName~X' '').Refusal)
+    Assert-SelfTestEqual 'two classes in a suffix are both held to what the guest has, and to what a signature setting measures' "$FilterBase$FilterUnindexedExtra&(FullyQualifiedName~A|FullyQualifiedName~B)|$FilterBase&(FullyQualifiedName~A|FullyQualifiedName~B)&FullyQualifiedName~$SignatureInsertsTest" "$((Get-LiveFilter $false '' '&FullyQualifiedName~A|FullyQualifiedName~B').Filter)|$((Get-LiveFilter $true '' '&FullyQualifiedName~A|FullyQualifiedName~B' -SignatureSettings 'NoSetting').Filter)"
+    Assert-SelfTestEqual 'an OR in brackets stands as it is, and so does one that is part of a name' "$FilterBase&(Requires=A|Requires=B)|$FilterBase&DisplayName~a\|b" "$((Get-LiveFilter $true '' '&(Requires=A|Requires=B)').Filter)|$((Get-LiveFilter $true '' '&DisplayName~a\|b').Filter)"
+    Assert-SelfTestEqual 'a whole filter keeps both of its choices live' 'Category=Live&(FullyQualifiedName~A|FullyQualifiedName~T1.B)' (Get-LiveFilter $true 'Category=Live&FullyQualifiedName~A|FullyQualifiedName~T1.B' '').Filter
+    Assert-SelfTestEqual 'one that leaves Category=Live before the first & is refused, and so are brackets that do not close' 'True True True True' ((@('Category=Live|FullyQualifiedName~T1.B', 'Category=LiveNot&X', 'Category=Live&(A|B', 'Category=Live&A)|(B') | ForEach-Object { $null -ne (Get-LiveFilter $true $_ '').Refusal }) -join ' ')
+    Assert-SelfTestTrue 'in a suffix too' ($null -ne (Get-LiveFilter $true '' '&A)|(B').Refusal)
     $f = Get-LiveFilter $false 'Category=Live&Requires=SearchIndex' ''
     Assert-SelfTestEqual 'a whole filter is taken as given, and narrows' @('Category=Live&Requires=SearchIndex', 'True') @($f.Filter, $f.Narrowed)
     Assert-SelfTestEqual 'filter and suffix together are refused' $true ($null -ne (Get-LiveFilter $true 'Category=Live' '&X').Refusal)
@@ -420,13 +443,23 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $open = @()
     try {
         # Copies of cmd.exe under names of their own, never the real names: this machine's suite runs beside this self-test.
-        foreach ($name in "$mark-host", "$mark.Helper", "$mark-outlook") {
+        # The first starts before the run has its folder, so it is somebody else's.
+        $stopRun = Join-Path $stopScratch 'run'
+        foreach ($name in "$mark-hostbefore", "$mark-host", "$mark.Helper", "$mark-outlook") {
             Copy-Item -LiteralPath $env:ComSpec -Destination (Join-Path $stopScratch "$name.exe")
             $standIns += Start-Process -FilePath (Join-Path $stopScratch "$name.exe") -ArgumentList '/c', 'pause' -WindowStyle Hidden -PassThru
+            if ($standIns.Count -eq 1) { (New-Item -ItemType Directory -Path $stopRun).CreationTime = $standIns[0].StartTime.AddMilliseconds(1) }
         }
-        # ps51-native-stderr-ok: a script block, which starts no program
-        $stopSaid = & ([scriptblock]::Create((Get-SuiteStopScript -GuestRunDir $stopScratch -Picture $false -TaskName $mark -Names "$mark-host*", "$mark.*"))) *>&1 | Out-String -Width 400
-        Assert-SelfTestEqual 'a hung suite''s test host and helpers are ended, and nothing beside them' 'True True False' ((@($standIns[0].WaitForExit(5000), $standIns[1].WaitForExit(5000), $standIns[2].HasExited)) -join ' ')
+        $stopIt = {
+            param([string] $folder)
+            # ps51-native-stderr-ok: a script block, which starts no program
+            & ([scriptblock]::Create((Get-SuiteStopScript -GuestRunDir $folder -Picture $false -TaskName $mark -Names "$mark-host*", "$mark.*"))) *>&1 | Out-String -Width 400
+        }
+        $stopSaid = & $stopIt (Join-Path $stopScratch 'never-made')
+        Assert-SelfTestTrue 'a run whose folder was never made has started nothing, so nothing is ended' ($stopSaid -match 'SUITE-STOPPED, still there: 0' -and $stopSaid -notmatch 'ENDED' -and @($standIns | Where-Object { $_.HasExited }).Count -eq 0)
+        $stopSaid = & $stopIt $stopRun
+        Assert-SelfTestEqual 'a hung suite''s test host and helpers are ended, and nothing beside them' 'True True False' ((@($standIns[1].WaitForExit(5000), $standIns[2].WaitForExit(5000), $standIns[3].HasExited)) -join ' ')
+        Assert-SelfTestEqual 'one of the same name that ran before this run had its folder goes on' $false $standIns[0].HasExited
         Assert-SelfTestTrue 'the test host first, each said, and what is left' ($stopSaid -match "(?s)ENDED $mark-host \d+.*ENDED $mark\.Helper \d+.*SUITE-STOPPED, still there: 0")
         $stopText = Get-SuiteStopScript -GuestRunDir 'C:\run' -Picture $true
         $parseErrors = $null
@@ -510,7 +543,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
 
     Write-Host '== the run marker and the ledger (the Exchange VM) =='
     $when = [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 8, 15, 30, 5), [DateTimeKind]::Utc)
-    Assert-SelfTestEqual 'the marker is oair and the UTC start to the second' 'oair20261008153005' (New-RunMarker $when)
+    Assert-SelfTestEqual 'the marker is oair and the UTC second' 'oair20261008153005' (New-RunMarker $when)
     Assert-SelfTestEqual 'and has the shape LiveRunMarker accepts' $true ((New-RunMarker $when) -cmatch '^[a-z0-9]{12,40}$')
     $ledger = @(
         (ConvertTo-LedgerLine 'oair20261008100000' 'r1' 'started' $null $when),
@@ -524,8 +557,9 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'every earlier run is a prior, one that finished clean too, newest first' @('oair20261008120000', 'oair20261008110000', 'oair20261008100000') (Get-PriorRunMarkers $ledger 'oair20261008130000')
     Assert-SelfTestEqual 'the current run is never its own prior' @('oair20261008110000', 'oair20261008100000') (Get-PriorRunMarkers $ledger 'oair20261008120000')
     Assert-SelfTestEqual 'an empty ledger has none' 0 @(Get-PriorRunMarkers @() 'x').Count
-    $lastRead = $runner.LastIndexOf('$priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker)')
-    Assert-SelfTestEqual 'and the run reads the ledger again before it hands the markers to the suite, for a run it waited behind' $true ($lastRead -gt 0 -and $lastRead -lt $runner.LastIndexOf('OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '))
+    $markedAt = $runCode.IndexOf('$runMarker = New-RunMarker ([DateTime]::UtcNow)')
+    $ledgerReadAt = $runCode.IndexOf('$priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker)')
+    Assert-SelfTestTrue 'a run takes its marker and reads the ledger once it has the guest, so that no two runs share a marker and none it waited behind is missed' ([regex]::Matches($runCode, 'New-RunMarker ').Count -eq 1 -and $markedAt -gt $runCode.IndexOf("Use-Lease 60 `$guest.Name") -and $ledgerReadAt -gt $markedAt -and $ledgerReadAt -lt $runCode.IndexOf('# ---- STAGE'))
     Assert-SelfTestEqual 'a ref that is not a commit id is refused' $true $threw
 
     Write-Host '== the TRX reader =='
@@ -563,7 +597,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
         '  no passed test''s own: a fixture saw no store.') $workLines
     Assert-SelfTestEqual 'nothing to say is nothing said' 0 @(Format-SuiteWorkLines $green @()).Count
     Assert-SelfTestEqual 'and without a TRX file the console''s lines still stand' 'suite      no TRX file|3|PROVED NOTHING - 0 passed test(s) found nothing to check, in all or in part' "$(Format-SuiteLine $null $null)|$(@(Format-SuiteWorkLines $null @($gone)).Count)|$(@(Format-SuiteWorkLines $null @($gone))[1])"
-    Assert-SelfTestEqual 'and it is no part of the verdict: the same run without a failure passes' 'PASS' (Get-LiveVerdict '' '' ([pscustomobject]@{ Counts = @{ total = 1; passed = 1; failed = 0; skipped = 0; other = 0 }; Failed = @(); Skipped = @(); NotDone = @([pscustomobject]@{ name = 'N.T2.Measure.Cell'; kind = 'NOT RUN'; said = $alone }) }) $null -1 0 $true).Verdict
+    Assert-SelfTestEqual 'and it is no part of the verdict: the same run without a failure passes' 'PASS' (Get-LiveVerdict '' '' ([pscustomobject]@{ Counts = @{ total = 1; passed = 1; failed = 0; skipped = 0; other = 0 }; Failed = @(); Skipped = @(); NotDone = @([pscustomobject]@{ name = 'N.T2.Measure.Cell'; kind = 'NOT RUN'; said = $alone }) }) (Read-ConsoleFacts '') 0 0 $true).Verdict
     $workJson = (New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $workTrx $null -1 1 $true) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Indexed' -Filter 'f' -Narrowed $true -Trx $workTrx -Console $null -Crashes -1 -SuiteExit 1 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd') | ConvertTo-Json -Depth 8
     $workBack = $workJson | ConvertFrom-Json
     Assert-SelfTestEqual 'summary.json has the counts, and every name with its reason' "12|1|9|2|N.T2.Pane.Rewrites|$gone" "$($workBack.suite.passed)|$($workBack.suite.passedAndDidTheirWork)|$($workBack.notRun.count)|$($workBack.provedNothing.count)|$(@($workBack.provedNothing.tests)[0].name)|$(@($workBack.provedNothing.tests)[0].said)"
@@ -657,6 +691,18 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'unreadable crash events decide nothing' 'True' (Get-ArtifactProof $ledgerClean -1 $true).Proven
     Assert-SelfTestEqual 'a tagged item left by the folders'' sweep: not proven' 'False' (Get-ArtifactProof $dirty 0 $true).Proven
     Assert-SelfTestEqual 'no console: not proven' 'False' (Get-ArtifactProof $null 0 $true).Proven
+    $noCounts = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'ledger sweep[tier@vm.invalid] after the folders were swept: 52 looked up by EntryID, 0 found, 0 removed, 0 refused, 0 still in the store',
+        '[tripwire] post-run census in 1331 ms (identified 11 folder(s)/308 item(s)); 0 failure(s), 1 note(s); retry: none needed.'
+    )) -join "`n")
+    Assert-SelfTestEqual 'a sweep whose counts did not come back: not proven' 'NOT PROVEN - the artifact sweep reported no store' (Get-ArtifactProof $noCounts 0 $true).Text
+    $manyFaults = Read-ConsoleFacts ((@(
+        'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone',
+        'sweep[tier@vm.invalid]: taggedArtifacts=3',
+        'ledger sweep[tier@vm.invalid] after the folders were swept: 9 looked up by EntryID, 2 found, 0 removed, 2 refused, 2 STILL IN THE STORE'
+    )) -join "`n")
+    Assert-SelfTestEqual 'of two reasons the summary says the first' 'NOT PROVEN - most left in a store after a sweep: 3' (Get-ArtifactProof $manyFaults 0 $true).Text
     Assert-SelfTestEqual 'a fact that is not there counts none, where @() would count one' @(0, 0, 2) @((Get-FactCount $null), (Get-FactCount @()), (Get-FactCount @('a', 'b')))
     Assert-SelfTestEqual 'the run asks git whether the commit under test has the ledger' $true ($runCode.Contains('& git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs"') -and $runCode.Contains('$hasLedger = ($LASTEXITCODE -eq 0)'))
     Assert-SelfTestEqual 'and the verdict, the green checkpoint, the summary, summary.json and the Exchange marker ledger are told' $true ($runCode.Contains('$verdict = Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger') -and $runCode.Contains('(Get-LiveVerdict $stage $stageWhy $trx $consoleFacts $crashes $suiteExit $narrowed $hasLedger).Verdict -eq ''PASS''') -and $runCode.Contains('$artifactText = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Text') -and $runCode.Contains('-CrashDumps $crashDumpState -HasLedger $hasLedger') -and $runCode.Contains('$ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven'))
@@ -669,7 +715,11 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'a full run with no sweep is FAIL - not proven' 'FAIL' (Get-LiveVerdict '' '' $green $silent 0 0 $false).Verdict
     Assert-SelfTestEqual 'a narrowed run with no sweep can PASS' 'PASS' (Get-LiveVerdict '' '' $green $silent 0 0 $true).Verdict
     Assert-SelfTestEqual 'a non-zero dotnet exit over a green TRX is FAIL' 'FAIL' (Get-LiveVerdict '' '' $green $clean 0 1 $false).Verdict
-    Assert-SelfTestEqual 'an unknown dotnet exit decides nothing' 'PASS' (Get-LiveVerdict '' '' $green $clean 0 $null $false).Verdict
+    Assert-SelfTestEqual 'an exit of dotnet test that did not come back is FAIL, in a narrowed run too: a fixture may have failed' 'FAIL FAIL' "$((Get-LiveVerdict '' '' $green $clean 0 $null $false).Verdict) $((Get-LiveVerdict '' '' $green $clean 0 $null $true).Verdict)"
+    Assert-SelfTestEqual 'so is a console that did not come back' 'FAIL FAIL' "$((Get-LiveVerdict '' '' $green $null 0 0 $false).Verdict) $((Get-LiveVerdict '' '' $green $null 0 0 $true).Verdict)"
+    Assert-SelfTestEqual 'a full run whose sweep''s counts did not come back is FAIL, in the proof''s own words' 'zero tagged artifacts is not proven: the artifact sweep reported no store' (Get-LiveVerdict '' '' $green $noCounts 0 0 $false $true).Why
+    Assert-SelfTestEqual 'and a narrowed one is not held to it' 'PASS' (Get-LiveVerdict '' '' $green $noCounts 0 0 $true $true).Verdict
+    Assert-SelfTestEqual 'the verdict says every reason' 'zero tagged artifacts is not proven: most left in a store after a sweep: 3; zero tagged artifacts is not proven: the ledger sweep found as many as 2 item(s) of this run still open by their EntryID' (Get-LiveVerdict '' '' $green $manyFaults 0 0 $true $true).Why
     Assert-SelfTestEqual 'a filter that selected nothing is FAIL' 'FAIL' (Get-LiveVerdict '' '' $empty $clean 0 0 $true).Verdict
     Assert-SelfTestEqual 'an item of the run still open by its EntryID fails even a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerLeftOpen 0 0 $true $true).Verdict
     Assert-SelfTestEqual 'an Outlook not restarted for the second sweep fails a narrowed run' 'FAIL' (Get-LiveVerdict '' '' $green $ledgerNoRestart 0 0 $true $true).Verdict
@@ -679,10 +729,15 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'a full run with a clean ledger sweep is PASS' 'PASS' (Get-LiveVerdict '' '' $green $ledgerClean 0 0 $false $true).Verdict
     Assert-SelfTestEqual 'and with an unexpected end swept again after the restart too' 'PASS' (Get-LiveVerdict '' '' $green $ledgerCrash 0 0 $true $true).Verdict
     Assert-SelfTestEqual 'no TRX after the suite ran is FAIL' 'FAIL' (Get-LiveVerdict '' '' $null $clean 0 0 $false).Verdict
-    Assert-SelfTestEqual 'unreadable crash events do not fail a green run' 'PASS' (Get-LiveVerdict '' '' $green $clean -1 0 $false).Verdict
+    Assert-SelfTestEqual 'nor is a green run whose crashes could not be counted' 'FAIL' (Get-LiveVerdict '' '' $green $clean -1 0 $false).Verdict
     Assert-SelfTestEqual 'a stage that broke is BUILD' 'BUILD' (Get-LiveVerdict 'BUILD' 'the payload did not build' $null $null -1 $null $false).Verdict
     Assert-SelfTestEqual 'a run that never reached the suite is INFRA' 'INFRA' (Get-LiveVerdict 'INFRA' 'the lease stayed taken' $null $null -1 $null $false).Verdict
     Assert-SelfTestEqual 'an unfinished run still fails on what failed' 'FAIL' (Get-LiveVerdict 'INFRA' 'the guest went away' $trx $null -1 $null $false).Verdict
+    $passedRun = [pscustomobject]@{ Verdict = 'PASS'; Why = '' }
+    Assert-SelfTestEqual 'green tests on a guest that was left as asked stay a PASS' 'PASS||PASS' "$((Add-RestFaults $passedRun @()).Verdict)|$((Add-RestFaults $passedRun @()).Why)|$((Add-RestFaults $passedRun $null).Verdict)"
+    Assert-SelfTestEqual 'on one that was not they are none, and the reason stands on the first line' 'INFRA|the tests passed, but the guest was not saved; the checkpoint X was not taken' "$((Add-RestFaults $passedRun @('the guest was not saved', 'the checkpoint X was not taken')).Verdict)|$((Add-RestFaults $passedRun @('the guest was not saved', 'the checkpoint X was not taken')).Why)"
+    Assert-SelfTestEqual 'a failed test stays the verdict' 'FAIL|1 test(s) did not pass - and the guest was not saved' "$((Add-RestFaults ([pscustomobject]@{ Verdict = 'FAIL'; Why = '1 test(s) did not pass' }) @('the guest was not saved')).Verdict)|$((Add-RestFaults ([pscustomobject]@{ Verdict = 'FAIL'; Why = '1 test(s) did not pass' }) @('the guest was not saved')).Why)"
+    Assert-SelfTestTrue 'the run notes each of them: a green checkpoint not taken, a lease lost, a period not put back, a checkpoint not restored, a guest not saved' ((@('$restFaults += "the checkpoint $GreenCheckpoint was not taken', '$restFaults += "the guest was not put at rest', '$restFaults += "the test account''s period is still changed', '$restFaults += "$restOn was not restored', 'if (-not $checkpointActions[''saved'']) { $restFaults += ') | Where-Object { -not $runCode.Contains($_) }).Count -eq 0 -and $runCode.Contains("`$verdict = Add-RestFaults `$verdict `$restFaults`n"))
     Assert-SelfTestEqual 'exit codes' @('0', '1', '2', '3', '4') @($ExitCodes['PASS'], $ExitCodes['FAIL'], $ExitCodes['BUILD'], $ExitCodes['INFRA'], $ExitCodes['REFUSED'])
 
     Assert-SelfTestEqual 'the start names the guest it takes, for the processor budget, and its ticket, for the order the budget is given out in' $true ($runCode.Contains('$start = Enter-TestbedStart -Look $look -Run $runId -VmName $guest.Name -Ticket $ticket'))
@@ -700,7 +755,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'the guest script prints the line this verdict reads' $true ($holdScript.Contains('return "CLOCK-HOLD adjustment=$Adjustment increment=$Increment disabled=$Disabled"') -and $holdScript.Contains('Write-Host "CLOCK-HOLD-FAILED $why"'))
     $holdAt = $runCode.IndexOf('$o = Invoke-Guest ''clock-hold''')
     Assert-SelfTestEqual 'the clock is held after the restore and once the script is staged, before anything else on the guest' $true ($holdAt -gt $runCode.IndexOf('Restore-Guest $Checkpoint') -and $holdAt -gt $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -and $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -gt 0 -and $holdAt -lt $runCode.IndexOf("Invoke-Guest 'swap'"))
-    Assert-SelfTestEqual 'on a frozen guest only, and before the frozen-clock guard and the suite' $true ($runCode.Substring(0, $holdAt).TrimEnd().EndsWith('if ($startIsFrozen) {') -and $holdAt -lt $runCode.IndexOf("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify -Checkpoint `$Checkpoint"))
+    Assert-SelfTestEqual 'on a frozen guest only, and before the frozen-clock guard and the suite' $true ($runCode.Substring(0, $holdAt).TrimEnd().EndsWith('if ($startIsFrozen) {') -and $holdAt -lt $runCode.IndexOf("Confirm-FrozenClock 'frozen-clock'"))
     Assert-SelfTestEqual 'a clock not held stops the run before the tests, as staging that failed' $true ($runCode.Contains('if (-not $clockHold.Held) { throw "the guest''s hourly clock check is still on'))
     Assert-SelfTestEqual 'and the guest gets THIS checkout''s script, whatever commit is tested' $true ($OwnGuestScripts -contains $ClockHoldScript -and $runCode.Contains('Where-Object { $OwnGuestScripts -notcontains $_.Name -and $_.Name -notlike ''*.SelfTest.ps1'' }') -and $runCode.Contains('$OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) }'))
     Assert-SelfTestEqual 'summary.json records it' $true ($runCode.Contains("`$summary['clockHold'] = [ordered]@{ held = [bool]`$clockHold.Held; state = `$clockHold.Text }"))
@@ -795,6 +850,21 @@ STACK      the faulting thread
     [void][System.Management.Automation.Language.Parser]::ParseInput($off, [ref]$null, [ref]$err)
     Assert-SelfTestEqual 'the add-in''s step parses, and writes LoadBehavior 0 under the installer''s key and reads it back' '0|True' "$(@($err).Count)|$($off.Contains('Set-ItemProperty -LiteralPath $k -Name LoadBehavior -Value 0 -Type DWord') -and $off.Contains("'ADDIN-OFF {0} (was {1})'"))"
     Assert-SelfTestEqual 'the key is the one Install-OutlookAIAddIn.ps1 registers' $true ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-OutlookAIAddIn.ps1')) -match '(?m)^\$AddinRegistrationKey\s*=\s*''Software\\Microsoft\\Office\\Outlook\\Addins\\OutlookAI''' -and $AddInRegistryKey -eq 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI')
+    $markScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-mark-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        New-Item -ItemType Directory -Path $markScratch | Out-Null
+        $markIt = { param([string] $path) try { [string](& ([scriptblock]::Create((Get-AddInMarkScript $path 'abc123')))) } catch { 'threw' } }
+        $unmarkable = Join-Path $markScratch 'shut'
+        [System.IO.File]::WriteAllText($unmarkable, 'an earlier commit')
+        [System.IO.File]::SetAttributes($unmarkable, 'ReadOnly')
+        Assert-SelfTestEqual 'the file that says whose the add-in is counts as written once it reads the commit, and never when the write failed' 'ADDIN-MARKED abc123|threw' "$(& $markIt (Join-Path $markScratch 'free'))|$(& $markIt $unmarkable)"
+        [System.IO.File]::SetAttributes($unmarkable, 'Normal')
+    }
+    finally { Remove-Item -LiteralPath $markScratch -Recurse -Force -ErrorAction SilentlyContinue }
+    Assert-SelfTestTrue 'and the run takes no other answer than that commit' $runCode.Contains('if ($o -notmatch "(?m)^ADDIN-MARKED $sha\s*`$") { throw')
+    $setAside = [regex]::Match($runCode, "-match '(\^\(server[^']*)'").Groups[1].Value.Replace('`$', '$')
+    Assert-SelfTestEqual 'what the Exchange VM clears away is what a run set aside there, and nothing beside it' 'server.pre-20270101T120000Z nuget-offline.pre-20270101T120000Z' ((@('server.pre-20270101T120000Z', 'nuget-offline.pre-20270101T120000Z', 'traces.pre-20270101T120000Z', 'server.pre-20270101T120000Z.kept', 'my-src.pre-20270101T120000Z') | Where-Object { $setAside -and $_ -match $setAside }) -join ' ')
+    Assert-SelfTestTrue 'and the copies of Windows'' error reports that an earlier run left on the guest go before this run makes its own' ($runner.Contains('if (Test-Path -LiteralPath `$stage) { Remove-Item -LiteralPath `$stage -Recurse -Force }'))
     $offAt = $runCode.IndexOf("            if (`$WithoutAddIn) {`n")
     Assert-SelfTestEqual 'the add-in goes off in the frozen start''s prepare, before the Outlook it hands the suite starts' $true ($offAt -gt 0 -and $offAt -lt $runCode.IndexOf("Invoke-Guest 'start-outlook' `"& '`$GuestRoot\Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'"))
 
@@ -837,7 +907,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'and the guest reads its zone afresh each time, as its session''s process keeps the first it read' 2 ([regex]::Matches($guestCallBlock, [regex]::Escape('[TimeZoneInfo]::ClearCachedData()'))).Count
     Assert-SelfTestEqual 'every guest call goes through these: the only other is the clock read before the suite' $true (([regex]::Matches($runCode, '(?m)^\s*\$o = Invoke-Guest ')).Count -ge 10 -and ([regex]::Matches($runCode, 'Invoke-Command -Session ')).Count -eq 3 -and ([regex]::Matches($runCode, 'Invoke-Command -Session \$session -ScriptBlock \$GuestCall ')).Count -eq 2)
     Assert-SelfTestEqual 'only the call beside others gives way to them on the guest' $true ($runBody['Start-GuestCall'].Contains('$TimeoutSeconds, $true, $true -AsJob') -and $runBody['Invoke-Guest'].Contains('([bool]$Session0), $false 2>&1') -and $guestCallBlock.Contains("if (`$belowNormal) { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' }"))
-    Assert-SelfTestEqual 'the scripts are packed before a guest is taken; the suite''s build starts after the swap, which reads the add-in''s installer once, and the suite only once it is TEST-READY' 'in order' (& $inOrder $runCode @('New-FlatArchive $guestScripts', '# ---- LEASE:', '"INSTALLER-READ ', "Invoke-Guest 'swap'", '$builtBeside = Test-SuiteBuiltBeside $startIsFrozen $o', "if (`$builtBeside) { `$suiteBuild = Start-GuestCall 'sdk-execute' `$sdkCheck 1800 }", "else { Confirm-SuiteReady (Invoke-Guest 'sdk-execute' `$sdkCheck 1800 -Session0) }", "'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify", "Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'", 'Confirm-SuiteReady (Complete-GuestCall $call)', '$suiteStarted = $true', "Invoke-Guest 'live'", 'Restore-Guest $restOn', 'Stop-GuestCall $suiteBuild'))
+    Assert-SelfTestEqual 'the scripts are packed before a guest is taken; the suite''s build starts after the swap, which reads the add-in''s installer once, and the suite only once it is TEST-READY' 'in order' (& $inOrder $runCode @('New-FlatArchive $guestScripts', '# ---- LEASE:', '"INSTALLER-READ ', "Invoke-Guest 'swap'", '$builtBeside = Test-SuiteBuiltBeside $startIsFrozen $o', "if (`$builtBeside) { `$suiteBuild = Start-GuestCall 'sdk-execute' `$sdkCheck 1800 }", "else { Confirm-SuiteReady (Invoke-Guest 'sdk-execute' `$sdkCheck 1800 -Session0) }", "Confirm-FrozenClock 'frozen-clock'", "Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'", 'Confirm-SuiteReady (Complete-GuestCall $call)', '$suiteStarted = $true', "Invoke-Guest 'live'", 'Restore-Guest $restOn', 'Stop-GuestCall $suiteBuild'))
     $flatScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-flat-selftest-' + [guid]::NewGuid().ToString('N'))
     try {
         foreach ($name in 'a\one.ps1', 'b\two.cs') { New-Item -ItemType Directory -Force -Path (Split-Path -Parent (Join-Path $flatScratch $name)) | Out-Null; [System.IO.File]::WriteAllText((Join-Path $flatScratch $name), $name) }
@@ -858,6 +928,42 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'LiveRunFilters.Guest leaves out exactly DelegateStore and CachedExchange' $true $filters.Contains('ExchangeOnlyCapabilities { get; } = new[] { DelegateStore, CachedExchange }')
     Assert-SelfTestEqual 'LiveRunFilters.GuestUnindexed adds SearchIndex' $true $filters.Contains('GuestUnindexed { get; } = Guest + "&Requires!=" + SearchIndex')
     Assert-SelfTestEqual 'Reset-HubPopulation.ps1 reads the settings where this stages them' $true ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Reset-HubPopulation.ps1'))).Contains("`$SettingsPath = '$GuestSettingsPath'")
+    $taskText = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Register-InteractiveTask.ps1'))
+    $taskParts = @{}
+    foreach ($fn in [System.Management.Automation.Language.Parser]::ParseInput($taskText, [ref] $null, [ref] $null).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $taskParts[$fn.Name] = $fn.Extent.Text }
+    foreach ($name in 'Write-InteractiveTaskJob', 'Enter-TaskTurn', 'Read-TaskExit') { . ([scriptblock]::Create([string]$taskParts[$name])) }
+    $taskScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-task-selftest-' + [guid]::NewGuid().ToString('N'))
+    $tookTurn = New-Object System.Threading.ManualResetEventSlim
+    $letTurnGo = New-Object System.Threading.ManualResetEventSlim
+    $caller = [PowerShell]::Create()
+    try {
+        New-Item -ItemType Directory -Path $taskScratch | Out-Null
+        $job = Write-InteractiveTaskJob -JobDir $taskScratch -RunLevel 'Highest' -Script 'exit 7'
+        # ps51-native-stderr-ok: a script of this repository, not a program
+        & $job.Cmd
+        Assert-SelfTestEqual 'a job''s exit code is there whole or not at all: written beside its place, and moved there' '7||True' "$(Read-TaskExit $job.Exit)|$(@(Get-ChildItem -LiteralPath $taskScratch -Filter '*.new').Name)|$((Get-Content -LiteralPath $job.Cmd -Raw).Contains("Move-Item -LiteralPath '$($job.Exit).new' -Destination '$($job.Exit)'"))"
+        foreach ($text in '', 'x') {
+            [System.IO.File]::WriteAllText($job.Exit, $text)
+            Assert-SelfTestThrows "an exit code that reads '$text' is no answer" { Read-TaskExit $job.Exit } 'holds no exit code'
+        }
+        # Another call in the middle of its work, in a thread of its own.
+        $taskName = Split-Path -Leaf $taskScratch
+        [void]$caller.AddScript("param(`$took, `$letGo); $($taskParts['Enter-TaskTurn'])`n`$turn = Enter-TaskTurn '$taskName' 30; `$took.Set(); [void]`$letGo.Wait(60000); `$turn.ReleaseMutex(); `$turn.Dispose()").AddArgument($tookTurn).AddArgument($letTurnGo)
+        $running = $caller.BeginInvoke()
+        $callerHadIt = $tookTurn.Wait(30000)
+        $whileItWorks = Enter-TaskTurn $taskName 0
+        $letTurnGo.Set()
+        $callerEnded = $running.AsyncWaitHandle.WaitOne(30000)
+        $afterIt = Enter-TaskTurn $taskName 30
+        Assert-SelfTestEqual 'a second call finds no turn while the first has the task, and has it once the first is done' 'True True True True' "$callerHadIt $($null -eq $whileItWorks) $callerEnded $($null -ne $afterIt)"
+        if ($null -ne $afterIt) { $afterIt.ReleaseMutex(); $afterIt.Dispose() }
+    }
+    finally {
+        $letTurnGo.Set()
+        $caller.Dispose()
+        Remove-Item -LiteralPath $taskScratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Assert-SelfTestEqual 'Register-InteractiveTask.ps1 has the task from its look at it to the end of its wait' 'in order' (& $inOrder $taskText @('$turn = Enter-TaskTurn $TaskName 30', '$existing = Get-ScheduledTask -TaskName $TaskName', 'Register-ScheduledTask -TaskName $TaskName', 'Start-ScheduledTask -TaskName $TaskName', 'while ($waited.Elapsed.TotalSeconds -lt $TimeoutSeconds)', 'finally { $turn.ReleaseMutex()', '$code = Read-TaskExit $exitPath'))
     Assert-SelfTestTrue 'Register-InteractiveTask.ps1 says that a task reached its limit in the words this looks for' ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Register-InteractiveTask.ps1')).Contains('No exit.txt after $TimeoutSeconds s') -and $runCode.Contains("`$pastLimit = (`$o -match 'No exit\.txt after \d+ s')"))
     Assert-SelfTestTrue 'Publish-LiveTierPayload.ps1 archives the commit it says, not its name once more, which can have moved' ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\host\Publish-LiveTierPayload.ps1')).Contains('archive --format=zip -o $sourceZip $resolved'))
     $sdk = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-DotnetSdk.ps1'))

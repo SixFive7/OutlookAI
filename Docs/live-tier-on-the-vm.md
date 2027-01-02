@@ -988,9 +988,9 @@ Signs of a moved clock in a run: the frontier test calls the hub stale, a corpus
 its time, or PowerShell Direct says "The credential is invalid". The repair is always the same: restore the frozen
 checkpoint and stage again. Never turn time synchronisation back on, and never restart or cold-boot a guest in a run.
 
-**`-Verify` is the guard every run passes before its suite**: time synchronisation off, the guest restored from the recorded
-checkpoint, and its clock no more than 2 minutes before the instant and no more than 45 after it. The runner does the rest
-in the order of `Testbed/README.md` section 4c.
+**`-Verify` is the guard every run passes twice**, before it prepares the guest and again right before its suite: time
+synchronisation off, the guest restored from the recorded checkpoint, and its clock no more than 2 minutes before the instant
+and no more than 45 after it. The runner does the rest in the order of `Testbed/README.md` section 4c.
 
 **Work on a frozen guest outside a run** may need a restart. `Restart-Guest.ps1 -Refreeze` carries the guest's own time
 across it, by setting the clock after the boot: the boot itself came back seven days away from the guest's time, 50 hours

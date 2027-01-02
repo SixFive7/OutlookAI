@@ -40,8 +40,9 @@
     Inline script text, as an alternative to -ScriptPath.
 
 .PARAMETER TaskName
-    Scheduled task name. Each call registers it anew. A call whose task still runs refuses: the work of an earlier call that
-    ended with 3 may be in it.
+    Scheduled task name. Each call registers it anew. One call at a time has the task, from its first look to the end of its
+    wait: a call that comes meanwhile refuses. So does one whose task still runs: the work of an earlier call that ended
+    with 3 may be in it.
 
 .PARAMETER JobRoot
     The folder that holds the job folders.
@@ -170,7 +171,9 @@ catch {
     "WRAPPER CAUGHT: `$(`$_.Exception.GetType().Name): `$(`$_.Exception.Message)" | Out-File -FilePath '$outPath' -Encoding utf8 -Append
 }
 finally {
-    "`$code" | Out-File -FilePath '$exitPath' -Encoding utf8
+    # Whole or not there: who waits for it reads it the moment it is there.
+    "`$code" | Out-File -FilePath '$exitPath.new' -Encoding utf8
+    Move-Item -LiteralPath '$exitPath.new' -Destination '$exitPath' -Force
 }
 "@
     Set-Content -LiteralPath $paths.Cmd -Value $wrapper -Encoding UTF8
@@ -189,52 +192,76 @@ function Wait-TaskEnd([scriptblock] $ReadState, [int] $Seconds) {
     return $true
 }
 
-# Work that an earlier call stopped waiting for still runs. A second piece beside it would share one Outlook with it, and
-# taking its task away does not end it.
-$existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-if ($existing -and -not (Wait-TaskEnd { (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue).State } 30)) {
-    throw "REFUSING: the work of an earlier call still runs in the task '$TaskName'. Wait for it, or end it with Stop-ScheduledTask -TaskName '$TaskName'. Windows ends it itself five minutes after the time that call was willing to wait."
+# The task is this call's alone, in every session of the guest, until it is disposed of. Without that two calls could each
+# see it idle, and the second's registration would be what the first then starts. $null when another call has it for
+# -Seconds. A call that ended without giving it back has no hold on it.
+function Enter-TaskTurn([string] $Name, [int] $Seconds) {
+    $turn = New-Object System.Threading.Mutex($false, "Global\OutlookAI-Task-$Name")
+    $mine = $false
+    try { $mine = $turn.WaitOne($Seconds * 1000) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
+    if ($mine) { return $turn }
+    $turn.Dispose()
+    return $null
 }
 
-$jobId = [guid]::NewGuid().ToString('N')
-$jobDir = Join-Path $JobRoot $jobId
-New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
-
-if ($PSCmdlet.ParameterSetName -eq 'Path') { $job = Write-InteractiveTaskJob -JobDir $jobDir -RunLevel $RunLevel -ScriptPath $ScriptPath }
-else { $job = Write-InteractiveTaskJob -JobDir $jobDir -RunLevel $RunLevel -Script $Script }
-$cmdPath = $job.Cmd
-$outPath = $job.Out
-$exitPath = $job.Exit
-
-if ($existing) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
-
-# powershell.exe hides its own console with -WindowStyle Hidden. Inside an -ArgumentList for Start-Process the same words do
-# nothing.
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-    -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$cmdPath`""
-
-# Interactive puts the work in the session of the user who is logged on. Highest asks nobody for consent, because a task gets
-# its rights when it is registered.
-$principal = New-ScheduledTaskPrincipal -UserId $UserId -LogonType Interactive -RunLevel $RunLevel
-
-$settings = New-ScheduledTaskSettingsSet -Hidden `
-    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
-    -ExecutionTimeLimit ([TimeSpan]::FromSeconds([Math]::Max($TimeoutSeconds, 60) + 300)) `
-    -MultipleInstances IgnoreNew
-
-Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings | Out-Null
-
-Write-Host "job $jobId -> $jobDir"
-if ($RunLevel -ne 'Highest') { Write-Host "run level: $RunLevel - the work runs NOT elevated, and refuses (exit 4) if its token is elevated anyway" }
-Start-ScheduledTask -TaskName $TaskName
-
-# A stopwatch and not the clock: the clock of an offline Outlook guest can jump ahead in the middle of a run, and the wait
-# would then end while the work still runs.
-$waited = [System.Diagnostics.Stopwatch]::StartNew()
-while ($waited.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
-    if (Test-Path -LiteralPath $exitPath) { break }
-    Start-Sleep -Seconds 2
+# The exit code exit.txt holds. Anything else in it is no answer, and a call without an answer is never taken for a 0.
+function Read-TaskExit([string] $Path) {
+    $text = ([string](Get-Content -LiteralPath $Path -Raw)).Trim()
+    if ($text -notmatch '^-?\d+$') { throw "$Path holds no exit code: '$text'" }
+    return [int]$text
 }
+
+$turn = Enter-TaskTurn $TaskName 30
+if ($null -eq $turn) { throw "REFUSING: another call has the task '$TaskName' and waits for its work. Wait for it, or give this one a -TaskName of its own." }
+try {
+    # Work that an earlier call stopped waiting for still runs. A second piece beside it would share one Outlook with it, and
+    # taking its task away does not end it.
+    $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($existing -and -not (Wait-TaskEnd { (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue).State } 30)) {
+        throw "REFUSING: the work of an earlier call still runs in the task '$TaskName'. Wait for it, or end it with Stop-ScheduledTask -TaskName '$TaskName'. Windows ends it itself five minutes after the time that call was willing to wait."
+    }
+
+    $jobId = [guid]::NewGuid().ToString('N')
+    $jobDir = Join-Path $JobRoot $jobId
+    New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
+
+    if ($PSCmdlet.ParameterSetName -eq 'Path') { $job = Write-InteractiveTaskJob -JobDir $jobDir -RunLevel $RunLevel -ScriptPath $ScriptPath }
+    else { $job = Write-InteractiveTaskJob -JobDir $jobDir -RunLevel $RunLevel -Script $Script }
+    $cmdPath = $job.Cmd
+    $outPath = $job.Out
+    $exitPath = $job.Exit
+
+    if ($existing) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
+
+    # powershell.exe hides its own console with -WindowStyle Hidden. Inside an -ArgumentList for Start-Process the same words do
+    # nothing.
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+        -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$cmdPath`""
+
+    # Interactive puts the work in the session of the user who is logged on. Highest asks nobody for consent, because a task gets
+    # its rights when it is registered.
+    $principal = New-ScheduledTaskPrincipal -UserId $UserId -LogonType Interactive -RunLevel $RunLevel
+
+    $settings = New-ScheduledTaskSettingsSet -Hidden `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+        -ExecutionTimeLimit ([TimeSpan]::FromSeconds([Math]::Max($TimeoutSeconds, 60) + 300)) `
+        -MultipleInstances IgnoreNew
+
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings | Out-Null
+
+    Write-Host "job $jobId -> $jobDir"
+    if ($RunLevel -ne 'Highest') { Write-Host "run level: $RunLevel - the work runs NOT elevated, and refuses (exit 4) if its token is elevated anyway" }
+    Start-ScheduledTask -TaskName $TaskName
+
+    # A stopwatch and not the clock: the clock of an offline Outlook guest can jump ahead in the middle of a run, and the wait
+    # would then end while the work still runs.
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        if (Test-Path -LiteralPath $exitPath) { break }
+        Start-Sleep -Seconds 2
+    }
+}
+finally { $turn.ReleaseMutex(); $turn.Dispose() }
 
 if (-not (Test-Path -LiteralPath $exitPath)) {
     $state = 'unknown'
@@ -252,17 +279,17 @@ if (-not (Test-Path -LiteralPath $exitPath)) {
     exit 3
 }
 
-$code = (Get-Content -LiteralPath $exitPath -Raw).Trim()
+$code = Read-TaskExit $exitPath
 if (Test-Path -LiteralPath $outPath) { Get-Content -LiteralPath $outPath }
 
 Write-Host ''
 Write-Host "exit $code   (job $jobId)"
 
-if (-not $KeepJob -and $code -eq '0') {
+if (-not $KeepJob -and $code -eq 0) {
     Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 else {
     Write-Host "job directory kept at $jobDir"
 }
 
-exit [int]$code
+exit $code
