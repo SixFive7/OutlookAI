@@ -7,7 +7,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
-using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
@@ -92,21 +91,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static TuningHealthView ReadTuningStateFromRegistry()
         {
-            TuningHealthView view;
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.TuningKeyPath, writable: false))
-                {
-                    view = key == null
-                        ? new TuningHealthView { Managed = false }
-                        : ReadTuningState(name => key.GetValue(name));
-                }
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                view = new TuningHealthView { Managed = false };
-            }
-
+            TuningHealthView view = ReadTuningState(name => WindowsRegistry.Live.TryRead(AddInServerContract.TuningKeyPath, name));
             view.UiSearchBackend = ReadUiSearchBackendFromRegistry();
             return view;
         }
@@ -124,39 +109,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>The same from the live registry. Never throws.</summary>
-        public static string ReadUiSearchBackendFromRegistry() => ReadUiSearchBackend(TryReadCurrentUserDword);
-
-        /// <summary>A DWORD under HKCU; null when it is absent, of another type or cannot be read.</summary>
-        private static int? TryReadCurrentUserDword(string keyPath, string valueName)
-        {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false))
-                {
-                    return key?.GetValue(valueName) as int?;
-                }
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                return null;
-            }
-        }
+        public static string ReadUiSearchBackendFromRegistry() => ReadUiSearchBackend(WindowsRegistry.Live.TryReadNumber);
 
         /// <summary>The Start value of the Windows Search service; null when it is absent or cannot be read.</summary>
-        public static int? TryReadWSearchStartValue()
-        {
-            try
-            {
-                using (RegistryKey? key = Registry.LocalMachine.OpenSubKey(WSearchServiceKeyPath, writable: false))
-                {
-                    return key?.GetValue("Start") as int?;
-                }
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                return null;
-            }
-        }
+        public static int? TryReadWSearchStartValue() => WindowsRegistry.Live.TryReadMachine(WSearchServiceKeyPath, "Start") as int?;
 
         /// <summary>Whether a process with this name (without .exe) runs; null when Windows did not say.</summary>
         public static bool? TryIsProcessRunning(string processName) => TryProcessIds(processName) is int[] ids ? ids.Length > 0 : (bool?)null;
@@ -354,12 +310,8 @@ namespace OutlookAI.Core.Services
         {
             try
             {
-                string? exePath;
-                using (RegistryKey? key = Registry.LocalMachine.OpenSubKey(OutlookAppPathKeyPath, writable: false))
-                {
-                    exePath = key?.GetValue(null) as string;
-                }
-
+                // The key's default value, which has no name.
+                string? exePath = WindowsRegistry.Live.ReadMachine(OutlookAppPathKeyPath, string.Empty) as string;
                 if (string.IsNullOrWhiteSpace(exePath))
                 {
                     return null;

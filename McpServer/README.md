@@ -1570,8 +1570,6 @@ The rule is one copy (`AGENTS.md`, "Shared code"). These copies stay, each for i
 - **`New-Object -ComObject Outlook.Application` in the scripts that start an Outlook on purpose**: a call of one line.
   `Restart-Guest.ps1` looks for a running Outlook without starting one, so that it never starts the Outlook it is to
   quit.
-- **Short registry reads and writes in the add-in** (`ClaudeServices`, `McpRegistrationService`, `PromptStore`,
-  `OutlookTuningService`). What a refused read or write means differs for each caller.
 - **Event handlers of 4 to 7 lines** in the add-in's pane, settings window and tab control.
 - **`RunSta` in the live tests' mailer and in the corpus tool.** The mailer has one time limit per call; the corpus
   tool runs for hours and is watched for silence instead (`ComStaRunner`).

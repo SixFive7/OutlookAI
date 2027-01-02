@@ -6,9 +6,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
-
-using Microsoft.Win32;
-
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.Core.Mapi
@@ -240,8 +238,7 @@ namespace OutlookAI.Core.Mapi
 
         private static string PlaceOf()
         {
-            using RegistryKey? outlook = Registry.LocalMachine.OpenSubKey(RegisteredAt, writable: false);
-            return outlook?.GetValue("DllPathEx") as string is { Length: > 0 } path
+            return WindowsRegistry.Live.ReadMachine(RegisteredAt, "DllPathEx") as string is { Length: > 0 } path
                 ? path
                 : throw new InvalidOperationException("Outlook does not say where its MAPI library is");
         }

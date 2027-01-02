@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -128,10 +127,8 @@ namespace OutlookAI.Core.AddIn
         {
             try
             {
-                // The 64-bit view by name: in a 32-bit Outlook the default one is Wow6432Node.
-                using (RegistryKey hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-                using (RegistryKey? key = hklm.OpenSubKey(@"SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedhost"))
-                    return key?.GetValue("Path") is string path && path.Length > 0 && Versions(path, "shared", "Microsoft.NETCore.App").Any();
+                return WindowsRegistry.Live.ReadMachine(@"SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedhost", "Path") is string path
+                    && path.Length > 0 && Versions(path, "shared", "Microsoft.NETCore.App").Any();
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
             {

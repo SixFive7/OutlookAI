@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System;
-
-using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Services
@@ -52,23 +49,7 @@ namespace OutlookAI.Core.Services
                 return null;
             }
 
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(path, writable: false))
-                {
-                    if (!(key?.GetValue(MappingSignatureValueName) is byte[] bytes) || bytes.Length == 0)
-                    {
-                        return null;
-                    }
-
-                    return Hex.Upper(bytes);
-                }
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException
-                || ex is System.IO.IOException || ex is ArgumentException)
-            {
-                return null;
-            }
+            return WindowsRegistry.Live.TryRead(path, MappingSignatureValueName) is byte[] { Length: > 0 } bytes ? Hex.Upper(bytes) : null;
         }
     }
 }

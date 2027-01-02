@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using Xunit;
@@ -8,7 +9,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The one way OutlookAI has into the registry, against a key of its own in the real one: the type each value is stored with,
-/// what is given for what is not there, and that <see cref="QuietRegistry"/> keeps a refusal to itself.
+/// what is given for what is not there, that <see cref="QuietRegistry"/> keeps a refusal to itself, and that nothing else of
+/// the product opens a key.
 /// </summary>
 public sealed class WindowsRegistryTests : IDisposable
 {
@@ -91,4 +93,21 @@ public sealed class WindowsRegistryTests : IDisposable
         Assert.True(registry.TryDelete(_key, "value"));
         Assert.True(registry.TryDelete(_key, "value"));
     }
+    [Fact]
+    public void NothingElseInTheProduct_OpensAKey()
+    {
+        string root = RepoPaths.RepoRoot();
+        string[] neverShipped = { "OutlookAI.McpServer.Tests", "OutlookAI.RemediationTools", "OutlookAI.AuditLogStress" };
+        IEnumerable<string> product = Directory.EnumerateFiles(root, "*.cs")
+            .Concat(new[] { "Services", "TaskPane" }
+                .Concat(Directory.EnumerateDirectories(Path.Combine(root, "McpServer")).Where(d => !neverShipped.Contains(Path.GetFileName(d))))
+                .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*.cs", SearchOption.AllDirectories)))
+            .Where(file => !file.Contains(@"\obj\", StringComparison.Ordinal));
+        string[] doors = product.Where(file => OpensAKey.IsMatch(File.ReadAllText(file))).Select(file => Path.GetFileName(file)).ToArray();
+
+        Assert.Equal(new[] { "WindowsRegistry.cs" }, doors);
+    }
+
+    // RegistryKey is every way in by .NET, and the two others are Windows' own. ThemeService only waits for a change of a key.
+    private static readonly Regex OpensAKey = new(@"\bRegistryKey\b(?!\s*=>)|\bRegistry\.(CurrentUser|LocalMachine|ClassesRoot|Users|GetValue|SetValue)\b|\bReg(Get|Query|Set|Delete)\w*Value", RegexOptions.CultureInvariant);
 }
