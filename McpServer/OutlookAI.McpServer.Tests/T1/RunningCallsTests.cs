@@ -46,7 +46,7 @@ public sealed class RunningCallsTests
             .GetCustomAttribute<DescriptionAttribute>()!.Description;
         Assert.Equal(
             "Gets the result of a call that answered still_running. Give the 'call' value from that answer. It returns the call's own "
-            + "result as soon as it is ready, or still_running again after 45 seconds. A result can be fetched once, within an hour "
+            + "result as soon as it is ready, or still_running again after about 45 seconds. A result can be fetched once, within an hour "
             + "after it is ready.",
             description);
         Assert.Equal(TimeSpan.FromHours(1), RunningCalls.KeptFor);

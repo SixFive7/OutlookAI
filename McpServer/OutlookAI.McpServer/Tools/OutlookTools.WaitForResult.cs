@@ -22,7 +22,7 @@ public static partial class OutlookTools
     // Not Idempotent: the second time a result is asked for, it is gone.
     [McpServerTool(Name = RunningCalls.WaitTool, ReadOnly = true, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Gets the result of a call that answered still_running. Give the 'call' value from that answer. It returns "
-        + "the call's own result as soon as it is ready, or still_running again after 45 seconds. A result can be fetched "
+        + "the call's own result as soon as it is ready, or still_running again after about 45 seconds. A result can be fetched "
         + "once, within an hour after it is ready.")]
     public static async Task<CallToolResult> WaitForResult(
         [Description("The 'call' value from the still_running answer.")] string call,
