@@ -26,21 +26,16 @@ public sealed class SignatureDirectorySnapshot
     public IReadOnlyDictionary<string, string> HashesByRelativePath { get; }
 
     /// <summary>
-    /// Takes it. A folder that is not there gives an empty one, so a machine without signatures can be tested. Any file that
-    /// cannot be read throws, and the tests are refused.
+    /// Takes it. A folder that is not there gives an empty one, so a machine without signatures can be tested. One that cannot
+    /// be listed, or a file that cannot be read, throws, and the tests are refused.
     /// </summary>
     public static SignatureDirectorySnapshot Capture(string? directory = null)
     {
         string root = directory ?? SignatureCatalog.DefaultSignatureDirectory;
         Dictionary<string, string> hashes = new(StringComparer.OrdinalIgnoreCase);
-        if (!Directory.Exists(root))
-        {
-            return new SignatureDirectorySnapshot(root, hashes);
-        }
-
         try
         {
-            foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            foreach (string file in FilesBelow(root))
             {
                 string relative = Path.GetRelativePath(root, file);
                 byte[] bytes = File.ReadAllBytes(file);
@@ -55,6 +50,19 @@ public sealed class SignatureDirectorySnapshot
         }
 
         return new SignatureDirectorySnapshot(root, hashes);
+    }
+
+    private static string[] FilesBelow(string root)
+    {
+        try
+        {
+            // Not asked with Directory.Exists first, which says no of a folder that is there and may not be looked at.
+            return Directory.GetFiles(root, "*", SearchOption.AllDirectories);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return Array.Empty<string>();
+        }
     }
 
     /// <summary>

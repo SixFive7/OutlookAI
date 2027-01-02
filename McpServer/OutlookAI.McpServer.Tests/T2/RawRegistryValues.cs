@@ -14,9 +14,9 @@ internal sealed class RawRegistryValues
 {
     private readonly string _keyPath;
     private readonly bool _keyExisted;
-    private readonly List<(string Name, RegistryValueKind Kind, object? Data)> _values;
+    private readonly List<(string Name, (RegistryValueKind Kind, object Data)? Value)> _values;
 
-    private RawRegistryValues(string keyPath, bool keyExisted, List<(string, RegistryValueKind, object?)> values)
+    private RawRegistryValues(string keyPath, bool keyExisted, List<(string, (RegistryValueKind, object)?)> values)
     {
         _keyPath = keyPath;
         _keyExisted = keyExisted;
@@ -27,7 +27,14 @@ internal sealed class RawRegistryValues
     public static object? Read(string keyPath, string valueName)
     {
         using RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false);
-        return key?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        return Raw(key, valueName)?.Data;
+    }
+
+    /// <summary>One value of an open key as it stands - its kind, and its data unexpanded - or null when it or the key is absent.</summary>
+    public static (RegistryValueKind Kind, object Data)? Raw(RegistryKey? key, string valueName)
+    {
+        object? data = key?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        return data == null ? null : (key!.GetValueKind(valueName), data);
     }
 
     /// <summary>Sets one value, making its key when it is not there; the test's capture puts it back.</summary>
@@ -41,14 +48,7 @@ internal sealed class RawRegistryValues
     public static RawRegistryValues Capture(string keyPath, params string[] valueNames)
     {
         using RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false);
-        List<(string, RegistryValueKind, object?)> values = new();
-        foreach (string name in valueNames)
-        {
-            object? data = key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-            values.Add((name, data == null ? RegistryValueKind.Unknown : key!.GetValueKind(name), data));
-        }
-
-        return new RawRegistryValues(keyPath, key != null, values);
+        return new RawRegistryValues(keyPath, key != null, valueNames.Select(name => (name, Raw(key, name))).ToList());
     }
 
     /// <summary>Writes every value back exactly - or deletes it when it was absent.</summary>
@@ -56,15 +56,15 @@ internal sealed class RawRegistryValues
     {
         using (RegistryKey key = Registry.CurrentUser.CreateSubKey(_keyPath, writable: true))
         {
-            foreach ((string name, RegistryValueKind kind, object? data) in _values)
+            foreach ((string name, (RegistryValueKind Kind, object Data)? value) in _values)
             {
-                if (data == null)
+                if (value is not { } was)
                 {
                     key.DeleteValue(name, throwOnMissingValue: false);
                 }
                 else
                 {
-                    key.SetValue(name, data, kind);
+                    key.SetValue(name, was.Data, was.Kind);
                 }
             }
         }

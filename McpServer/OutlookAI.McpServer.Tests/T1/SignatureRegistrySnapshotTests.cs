@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using Microsoft.Win32;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -44,17 +45,33 @@ public sealed class SignatureRegistrySnapshotTests
     [Fact]
     public void TheSameTextWrittenAsAnotherKind_IsAChange()
     {
-        // Outlook writes REG_BINARY UTF-16; a REG_SZ put back in its place is not "as it was".
-        SignatureRegistrySnapshot binary = SignatureRegistrySnapshot.Capture(new (string, string, object?)[]
-        {
-            (Account, "New Signature", System.Text.Encoding.Unicode.GetBytes("Home\0")),
-        });
-        SignatureRegistrySnapshot text = SignatureRegistrySnapshot.Capture(new (string, string, object?)[]
-        {
-            (Account, "New Signature", "Home"),
-        });
+        // Outlook writes REG_BINARY UTF-16; a REG_SZ put back in its place is not "as it was", nor is one Windows expands.
+        static SignatureRegistrySnapshot Of(RegistryValueKind kind, object data) =>
+            SignatureRegistrySnapshot.Capture(new[] { (Account, "New Signature", ((RegistryValueKind, object)?)(kind, data)) });
+        SignatureRegistrySnapshot text = Of(RegistryValueKind.String, "%USERNAME%");
 
-        Assert.Single(binary.Diff(text));
+        Assert.Single(Of(RegistryValueKind.Binary, System.Text.Encoding.Unicode.GetBytes("%USERNAME%\0")).Diff(text));
+        Assert.Single(Of(RegistryValueKind.ExpandString, "%USERNAME%").Diff(text));
+        Assert.Empty(Of(RegistryValueKind.String, "%USERNAME%").Diff(text));
+    }
+
+    [Fact]
+    public void AValueIsReadAsItStands_WithItsKind_AndNotAsWindowsExpandsIt()
+    {
+        string path = @"Software\OutlookAI.Tests\" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using RegistryKey key = Registry.CurrentUser.CreateSubKey(path, writable: true);
+            key.SetValue("New Signature", "%USERNAME%", RegistryValueKind.ExpandString);
+
+            Assert.Equal((RegistryValueKind.ExpandString, (object)"%USERNAME%"), RawRegistryValues.Raw(key, "New Signature"));
+            Assert.Null(RawRegistryValues.Raw(key, "Reply-Forward Signature"));
+            Assert.Null(RawRegistryValues.Raw(null, "New Signature"));
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
+        }
     }
 
     [Fact]
@@ -72,13 +89,14 @@ public sealed class SignatureRegistrySnapshotTests
         Assert.Contains((@"Software\Policies\Microsoft\Cloud\Office\16.0\Outlook\Setup", "DisableRoamingSignatures"), locations);
     }
 
-    private static IEnumerable<(string, string, object?)> Values(string? newSignature, string? reply, string? defaultProfile)
+    private static IEnumerable<(string, string, (RegistryValueKind, object)?)> Values(string? newSignature, string? reply, string? defaultProfile)
     {
-        return new (string, string, object?)[]
+        static (RegistryValueKind, object)? Text(string? value) => value == null ? null : (RegistryValueKind.String, value);
+        return new[]
         {
-            (@"Software\Microsoft\Office\16.0\Outlook", "DefaultProfile", defaultProfile),
-            (Account, "New Signature", newSignature),
-            (Account, "Reply-Forward Signature", reply),
+            (@"Software\Microsoft\Office\16.0\Outlook", "DefaultProfile", Text(defaultProfile)),
+            (Account, "New Signature", Text(newSignature)),
+            (Account, "Reply-Forward Signature", Text(reply)),
         };
     }
 }

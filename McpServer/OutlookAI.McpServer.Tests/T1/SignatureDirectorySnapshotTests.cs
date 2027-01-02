@@ -39,6 +39,18 @@ public sealed class SignatureDirectorySnapshotTests : IDisposable
     }
 
     [Fact]
+    public void AFolderThatCannotBeListed_RefusesTheRun()
+    {
+        // Taken for a machine without signatures, it would let every change of one pass. A file stands here in the place of a
+        // folder that may not be looked at: of both, Directory.Exists says that there is none.
+        string notAFolder = Path.Combine(_dir, "Signatures");
+        File.WriteAllText(notAFolder, string.Empty);
+
+        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => SignatureDirectorySnapshot.Capture(notAFolder));
+        Assert.StartsWith("REFUSING to run the signature suite", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void UnchangedDirectory_VerifiesClean()
     {
         File.WriteAllText(Path.Combine(_dir, "Real Sig.htm"), "<p>real</p>");

@@ -17,7 +17,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <c>MailSettings</c>, in the preference and in both policy copies; the switches for roaming signatures under
 /// <c>Outlook\Setup</c> and its policy copy; and <c>New Signature</c> and <c>Reply-Forward Signature</c> on every entry of
 /// every profile. That is accounts, data files and address books alike, because a write that goes by the name can land on a
-/// data file in place of its account. Values are compared by type and SHA-256, and reported by path only.
+/// data file in place of its account. Values are compared as they stand, by kind and SHA-256, and reported by path only.
 /// </para>
 /// <para>When the values cannot be read, the tests are refused.</para>
 /// </summary>
@@ -72,14 +72,14 @@ public sealed class SignatureRegistrySnapshot
     }
 
     /// <summary>Takes it from any source of key, value name and value, for T1.</summary>
-    public static SignatureRegistrySnapshot Capture(IEnumerable<(string Key, string ValueName, object? Value)> values)
+    public static SignatureRegistrySnapshot Capture(IEnumerable<(string Key, string ValueName, (RegistryValueKind Kind, object Data)? Value)> values)
     {
         Dictionary<string, string> captured = new(StringComparer.OrdinalIgnoreCase);
-        foreach ((string key, string valueName, object? value) in values)
+        foreach ((string key, string valueName, (RegistryValueKind Kind, object Data)? value) in values)
         {
-            if (value != null)
+            if (value is { } there)
             {
-                captured["HKCU\\" + key + "|" + valueName] = Fingerprint(value);
+                captured["HKCU\\" + key + "|" + valueName] = Fingerprint(there.Kind, there.Data);
             }
         }
 
@@ -127,12 +127,13 @@ public sealed class SignatureRegistrySnapshot
         }
     }
 
-    private static IEnumerable<(string Key, string ValueName, object? Value)> ReadLive()
+    private static List<(string Key, string ValueName, (RegistryValueKind Kind, object Data)? Value)> ReadLive()
     {
-        List<(string, string, object?)> values = new();
+        List<(string, string, (RegistryValueKind, object)?)> values = new();
         foreach ((string key, string valueName) in FixedLocations())
         {
-            values.Add((key, valueName, RawRegistryValues.Read(key, valueName)));
+            using RegistryKey? opened = Registry.CurrentUser.OpenSubKey(key, writable: false);
+            values.Add((key, valueName, RawRegistryValues.Raw(opened, valueName)));
         }
 
         string profilesPath = OutlookProfileRegistry.OutlookRootKeyPath + "\\" + OutlookProfileRegistry.ProfilesSubKeyName;
@@ -146,7 +147,7 @@ public sealed class SignatureRegistrySnapshot
                 using RegistryKey? opened = accounts!.OpenSubKey(entry, writable: false);
                 foreach (string valueName in new[] { ProfileAccountEntries.NewSignatureValueName, ProfileAccountEntries.ReplyForwardSignatureValueName })
                 {
-                    values.Add((accountsPath + "\\" + entry, valueName, opened?.GetValue(valueName)));
+                    values.Add((accountsPath + "\\" + entry, valueName, RawRegistryValues.Raw(opened, valueName)));
                 }
             }
         }
@@ -154,7 +155,7 @@ public sealed class SignatureRegistrySnapshot
         return values;
     }
 
-    private static string Fingerprint(object value)
+    private static string Fingerprint(RegistryValueKind kind, object value)
     {
         byte[] bytes = value switch
         {
@@ -163,6 +164,6 @@ public sealed class SignatureRegistrySnapshot
             string[] multi => Encoding.UTF8.GetBytes(string.Join("\0", multi)),
             _ => Encoding.UTF8.GetBytes(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty),
         };
-        return value.GetType().Name + ":" + Convert.ToHexString(SHA256.HashData(bytes));
+        return kind + ":" + Convert.ToHexString(SHA256.HashData(bytes));
     }
 }
