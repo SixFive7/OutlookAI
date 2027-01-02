@@ -10,14 +10,10 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A mailbox the profile has and the index does not: a data file, a fresh install, a PC where indexing is off or excluded by
-/// policy.
-/// <para>
-/// A search of it used to fail as if the mailbox did not exist (measured 2026-08-18), and after that it was answered from the
-/// last seven days in Outlook with a flag. Now it is refused, with what is wrong and what repairs it, on every path by which a
-/// search can cover the mailbox (question 260). A store ID the profile does not know stays an error of its own, and the
-/// question is never widened to other mailboxes.
-/// </para>
+/// A mailbox that Outlook has and the index does not: a data file, a fresh installation, a PC where indexing is off or
+/// kept from it by a policy. Every search that covers it is refused, with what is wrong and what repairs it: an answer
+/// without its mail would look complete. A store ID that Outlook does not know is an error of its own, and never makes
+/// the search one over other mailboxes.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class UnindexedStoreScopeTests
@@ -77,7 +73,7 @@ public sealed class UnindexedStoreScopeTests
     [Fact]
     public void AStoreTheProfileDoesNotHave_IsAnError_ThatNamesTheStoresOutlookHas_AsListFoldersDoes()
     {
-        // One shape for one mistake: an unknown store ID is refused by the one resolver both tools share.
+        // search and list_folders find a mailbox by one and the same rule.
         SearchWorld world = WithAnArchiveTheIndexDoesNotHold(out _, out _);
         using MailService service = world.Service();
         string unknown = TestFolders.StoreId("no-such-store-xyz");

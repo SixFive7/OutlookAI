@@ -11,8 +11,8 @@ using static OutlookAI.McpServer.Tests.T1.ThreadAnswerOrRefusalTests;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <c>thread</c>'s store_id: the mailbox a caller names is all that is asked about, so nothing else can refuse the call, and the
-/// answer says that nothing else was read.
+/// <c>store_id</c> of <c>thread</c>: only the mailbox it names is asked about, so that no other one can refuse the
+/// call, and the answer says that nothing else was read.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class ThreadScopedStoreTests
@@ -46,7 +46,8 @@ public sealed class ThreadScopedStoreTests
         Member(world, archive, 2);
         Member(world, archive, 3);
 
-        // What Outlook gave of it is a gift: that mailbox was not asked about, and does not have to be complete.
+        // What Outlook itself has of it comes along. That mailbox was not asked about, so it does not have to be
+        // complete.
         LacksAMail(world, alice.Mailbox);
         using MailService service = world.Service();
 
@@ -75,7 +76,7 @@ public sealed class ThreadScopedStoreTests
     [Fact]
     public void AMailboxTheIndexDoesNotHold_IsRefused_ThoughEveryOtherOneIsComplete()
     {
-        // It used to be answered from the other mailboxes, with a flag that said the lookup was widened.
+        // An answer from the other mailboxes would look complete and lack this one.
         SearchWorld world = new();
         Mail asked = Member(world, world.DataFile(Alice).Holding(world, "Inbox", 3), 1);
         Mailbox archive = world.DataFile(Archive, indexed: false);
@@ -90,7 +91,6 @@ public sealed class ThreadScopedStoreTests
     [Fact]
     public void AStoreIdOfNoMailboxHere_AndAName_AreErrors_AndNoOtherMailboxIsReadInstead()
     {
-        // An unknown one used to have every mailbox read instead.
         SearchWorld world = TwoMailboxes(out Folder alice, out _);
         Mail asked = Member(world, alice, 1);
         using MailService service = world.Service();

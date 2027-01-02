@@ -127,7 +127,7 @@ public sealed class TwoMailboxesOfOneNameTests
     [Fact]
     public void TheListOfMailboxes_SaysOfEachWhetherTheIndexHoldsIt()
     {
-        // Asked for by name, the one the index does not hold was said to be in it.
+        // By the name alone, the one that the index does not hold would be said to be in it.
         SearchWorld world = new();
         Mailbox one = world.DataFile(Name, at: @"C:\Data\2024\Archive.pst");
         Mailbox two = world.DataFile(Name, indexed: false, at: @"C:\Data\2025\Archive.pst");

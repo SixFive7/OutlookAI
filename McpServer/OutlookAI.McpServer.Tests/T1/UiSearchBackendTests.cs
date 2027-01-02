@@ -7,19 +7,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// D35 (soak fix 5): the DisableServerAssistedSearch coupling made self-documenting.
-/// Pins the effective-state mapping (a policy decides before the user's own, absent/0 =
-/// server-assisted - Outlook's default), the never-throw registry read, and the
-/// deliberately strong show_search_results advice wording: it must convey BOTH the
-/// divergence (UI results server-capped/ranked vs the agent's local search) AND the
-/// recommendation to re-enable the Search tuning group.
+/// Whether Outlook's own search goes by the index on this PC or by the mail server: how that is read from the registry,
+/// and the advice that <c>show_search_results</c> gives when it is the server. Then the list in Outlook can differ from
+/// what the AI found.
 /// </summary>
 public sealed class UiSearchBackendTests
 {
     /// <summary>
-    /// The first of cloud policy, group policy and the user's own that holds a value decides; absent everywhere is Outlook's
-    /// default, the search on the server. A cloud policy used to be read by the add-in alone, so the report said "local" while
-    /// OutlookAI Settings said the organization had turned local search off.
+    /// The first of cloud policy, group policy and the person's own setting that has a value decides. Without any it is
+    /// Outlook's default, the search on the server.
     /// </summary>
     [Theory]
     [InlineData(null, null, null, "server-assisted")]
@@ -53,8 +49,7 @@ public sealed class UiSearchBackendTests
     [Fact]
     public void BackendNames_ArePinned()
     {
-        // The two wire values of health's tuning.uiSearchBackend (T3 asserts them over
-        // stdio; this pins the constants the mapping emits).
+        // The two values of tuning.uiSearchBackend in the health report.
         Assert.Equal("local", HealthReporting.UiSearchBackendLocal);
         Assert.Equal("server-assisted", HealthReporting.UiSearchBackendServerAssisted);
     }
@@ -62,9 +57,7 @@ public sealed class UiSearchBackendTests
     [Fact]
     public void ReadUiSearchBackendFromRegistry_NeverThrows_AndReturnsAKnownBackend()
     {
-        // Machine-state agnostic (CI runners have neither hive -> server-assisted; this
-        // machine has the tuning applied -> local). The contract here: no exception and
-        // one of the two pinned values.
+        // Which of the two it is depends on the PC that runs the test.
         string backend = HealthReporting.ReadUiSearchBackendFromRegistry();
 
         Assert.True(
@@ -75,8 +68,7 @@ public sealed class UiSearchBackendTests
     [Fact]
     public void ReadTuningStateFromRegistry_AlwaysStampsUiSearchBackend()
     {
-        // The health tuning block must carry the effective backend even when the add-in
-        // never initialized tuning on the machine (Managed=false on CI runners).
+        // It is there also where the add-in never ran.
         TuningHealthView view = HealthReporting.ReadTuningStateFromRegistry();
 
         Assert.NotNull(view.UiSearchBackend);
@@ -88,12 +80,12 @@ public sealed class UiSearchBackendTests
     {
         string advice = MailService.ServerAssistedUiSearchAdvice;
 
-        // Divergence: the user-visible list is not the agent's list.
+        // The list a person sees is not the one the AI has.
         Assert.Contains("server-assisted", advice, StringComparison.Ordinal);
         Assert.Contains("may diverge from what search finds", advice, StringComparison.Ordinal);
         Assert.Contains("the mail server cuts it short", advice, StringComparison.Ordinal);
 
-        // Recommendation: strong wording plus the concrete fix location.
+        // What helps, and where.
         Assert.Contains("RECOMMENDED", advice, StringComparison.Ordinal);
         Assert.Contains("Search tuning group", advice, StringComparison.Ordinal);
         Assert.Contains("OutlookAI Settings", advice, StringComparison.Ordinal);

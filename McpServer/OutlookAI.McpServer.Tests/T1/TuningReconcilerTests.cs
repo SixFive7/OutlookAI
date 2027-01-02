@@ -8,25 +8,14 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's tuning reconcile, Core's <c>AddIn\TuningReconciler.cs</c> - the copy the add-in
-/// loads - run against a fabricated registry.
-///
+/// How the add-in puts its Outlook settings in place (Core's <c>AddIn\TuningReconciler.cs</c>), over a made-up registry
+/// and with the add-in's own <see cref="TuningCatalog"/>.
 /// <para>
-/// WHAT IT PINS. (1) Q128, decided 2026-10-03: the walk used to sit in one try block, so the first
-/// write that threw ended it - measured on a guest, where the first write under
-/// <c>HKCU\Software\Policies</c> was refused and nothing after it was written. A refused value is now
-/// skipped and listed in NeedsAdministrator, every other value is still applied, and the bookkeeping
-/// - LastReconcileUtc last - is always written. (2) Q145 (a), decided by the maintainer: no
-/// administrator, ever. The walk writes only the user's own settings and NEVER anything under
-/// <c>HKCU\Software\Policies</c>; a value Microsoft 365 Cloud Policy or Group Policy sets - an
-/// organization's, or one an earlier OutlookAI wrote - is left alone and listed in PolicyConflicts,
-/// found by reading both policy keys rather than by seeing an applied value reverted. (3) Q143: a
-/// desired number that is not one the product writes is never written.
-/// </para>
-///
-/// <para>
-/// The catalog is the add-in's own (<see cref="TuningCatalog"/>), so what a policy may set and what is
-/// written where is the product's.
+/// A value that Windows refuses to write is passed over and listed in NeedsAdministrator, and every other value is
+/// still written. What the run did is always written down, with LastReconcileUtc last. OutlookAI never asks for an
+/// administrator: it writes only the person's own settings and nothing under <c>HKCU\Software\Policies</c>. A value
+/// that Cloud Policy or Group Policy sets is left alone and listed in PolicyConflicts, which is found by reading both
+/// policy keys. A number that OutlookAI does not offer is never written.
 /// </para>
 /// </summary>
 public sealed class TuningReconcilerTests
@@ -45,7 +34,7 @@ public sealed class TuningReconcilerTests
 
     private static List<TuningEntry> Catalog() => TuningCatalog.Entries();
 
-    /// <summary>What a filtered token meets: HKCU\Software\Policies is ReadKey for the user.</summary>
+    /// <summary>A person without administrator rights, who can only read HKCU\Software\Policies.</summary>
     private static FakeTuningStore NotElevated()
     {
         var store = new FakeTuningStore();
@@ -93,14 +82,14 @@ public sealed class TuningReconcilerTests
         Assert.True(store.Has(TuningReconciler.TuningKeyPath, "PolicyConflicts"), "PolicyConflicts is written every time, empty when there are none");
         Assert.Equal(string.Empty, store.ReadString(TuningReconciler.TuningKeyPath, "PolicyConflicts"));
 
-        // LastReconcileUtc is the LAST write of the reconcile: a reader that sees it may trust the rest.
+        // The last write, so that whoever reads it can trust the rest.
         Assert.Equal(TuningReconciler.TuningKeyPath + "\\LastReconcileUtc", store.WriteAttempts.Last());
     }
 
     [Fact]
     public void ARefusedWrite_IsSkippedAndListed_AndEverythingAfterItIsStillApplied()
     {
-        // Q128's walk, with what Windows may still refuse: an ACL on the user's own Cached Mode key.
+        // Windows can refuse the person's own key too, by its permissions.
         var store = new FakeTuningStore();
         store.DeniedPrefixes.Add(UserCachedModeKey);
 
@@ -148,7 +137,7 @@ public sealed class TuningReconcilerTests
     [Fact]
     public void TheFirstValuesOfTheCatalogRefused_StillLeaveTheOtherSevenWritten()
     {
-        // The walk does not stop wherever the refusal lands.
+        // The refusal stands at the start of the list here.
         var store = new FakeTuningStore();
         store.DeniedPrefixes.Add(SearchKey);
 
@@ -184,7 +173,7 @@ public sealed class TuningReconcilerTests
         Assert.Equal(NowText, store.ReadString(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
     }
 
-    // ===== Q145 (a): a value a policy sets is left alone =====
+    // ===== a value that a policy sets is left alone =====
 
     [Theory]
     [InlineData(GroupPolicyKey)]
@@ -201,7 +190,7 @@ public sealed class TuningReconcilerTests
         Assert.False(store.Has(TuningReconciler.AppliedKeyPath, "caching.user.CacheOthersMail"));
         Assert.Equal(0, store.ReadDword(policyKey, "CacheOthersMail"));
         Assert.Equal("caching.user.CacheOthersMail", store.ReadString(TuningReconciler.TuningKeyPath, "PolicyConflicts"));
-        // Everything else is still applied, and nothing at all is written under the Policies hive.
+        // Everything else is still written, and nothing under Policies.
         Assert.Equal(1, store.ReadDword(UserCachedModeKey, "DownloadSharedFolders"));
         Assert.Equal(0, store.ReadDword(UserCachedModeKey, "SyncWindowSetting"));
         Assert.Empty(result.NeedsAdministrator);
@@ -230,9 +219,7 @@ public sealed class TuningReconcilerTests
     [Fact]
     public void AnOrganizationsPolicySetBeforeOutlookAIEverRan_IsRecognisedAtOnce_NotOverwritten()
     {
-        // The defect Q145 fixed: the back-off only worked for a value OutlookAI had applied and then
-        // seen reverted, so an organization's value present from the start read as one to write.
-        // Here the token CAN write the Policies hive - as on the maintainer's workstation - and still
+        // The policy was there before OutlookAI ever wrote a value. This person may write under Policies, and still
         // nothing is written there.
         var store = new FakeTuningStore();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12);
@@ -247,8 +234,8 @@ public sealed class TuningReconcilerTests
     [Fact]
     public void AnEarlierOutlookAIsPolicyValues_AreLeftAlone_AndTheirRecordsKept()
     {
-        // What 3.0.0.319 to 3.1.0.325 left on the maintainer's workstation: the five as Group Policy,
-        // and Tuning\Applied\caching.policy.* recording them (Q151 (a): they stay).
+        // OutlookAI 3.0.0.319 to 3.1.0.325 wrote these five as Group Policy, and noted them in
+        // Tuning\Applied\caching.policy.*. They stay as they are.
         FakeTuningStore store = NotElevated();
         int[] values = { 0, 0, 1, 1, 1 };
         string[] names = CachedModeSettings.ValueNames.ToArray();
@@ -300,7 +287,7 @@ public sealed class TuningReconcilerTests
         Assert.Equal(new[] { "DownloadSharedFolders" }, snap.Values.Where(v => v.SetByPolicy).Select(v => v.Entry.ValueName));
     }
 
-    /// <summary>The window's one line for a group: words, and no registry names (stream/n-eyes, 2026-12-28).</summary>
+    /// <summary>The window's one line for a group: plain words, and no registry names.</summary>
     [Fact]
     public void AGroupInOneLine()
     {
@@ -332,7 +319,7 @@ public sealed class TuningReconcilerTests
         Assert.Equal("Windows refused the change.", TuningReconciler.DescribeGroup(TuningReconciler.ReadSnapshot(store, Catalog()), TuningReconciler.GroupSearch));
     }
 
-    // ===== Q143: only values the product offers are written =====
+    // ===== only values that OutlookAI offers are written =====
 
     [Theory]
     [InlineData(18, 0)]
@@ -382,7 +369,7 @@ public sealed class TuningReconcilerTests
         Assert.False(store.Has(UserCachedModeKey, "DownloadSharedFolders"));
     }
 
-    // ===== As it always was =====
+    // ===== groups, restarts and a second run =====
 
     [Fact]
     public void AGroupThatIsOff_IsNeitherWrittenNorFlagged()

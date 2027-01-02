@@ -13,32 +13,19 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The drafting surface's one silent cap: the addresses Outlook could NOT resolve were cut
-/// at <see cref="MailService.UnresolvedRecipientsCap"/> with no truncation flag and no
-/// total, while the RESOLVED recipient list two properties above carried exactly that pair.
+/// The addresses on a draft that Outlook could not resolve. The draft tools name the first
+/// <see cref="MailService.UnresolvedRecipientsCap"/>, and say so when there are more, and how many there are. The user
+/// has to be asked about each of these addresses, so a cut list that passes for the whole one leaves some unmentioned,
+/// and sending the draft fails on them.
 /// <para>
-/// WHY THIS MATTERED MORE THAN ITS "tangential" LABEL SUGGESTED. An agent told "these 20
-/// addresses did not resolve" out of 27 has a false-complete list, on the highest-stakes
-/// surface in the product: the remedy for an unresolved recipient is to ask the USER about
-/// it, so the seven past the cap were never mentioned to anybody, and the draft went out - or
-/// failed to - carrying a fault its own report had declared absent. The resolved list can
-/// survive being short (the draft holds the recipients either way, and every operation reads
-/// the full COM-side list); this one cannot.
-/// </para>
-/// <para>
-/// Two tiers here, deliberately. The pure classifiers pin the DECISION; the two internal
-/// mapping methods are called themselves to pin that the decision actually reaches the
-/// payload - that half is what a classifier test alone cannot prove, and it was exactly the
-/// half that was missing. No Outlook, no mailbox, no audit line: the mappers are pure
-/// functions of a snapshot plus a gateway they only ever use for a best-effort attachment
-/// re-read that is allowed to fail.
+/// First the cut by itself, then that both mappings, of a new draft and of a changed one, carry it into the answer.
 /// </para>
 /// </summary>
 public sealed class UnresolvedRecipientReportingTests
 {
     private const string Store = "alice@example.com";
 
-    // ============================================================ the pure classifier
+    // ============================================================ the cut
 
     [Fact]
     public void UnderTheCap_EverythingIsListed_AndNothingClaimsTruncation()
@@ -55,7 +42,7 @@ public sealed class UnresolvedRecipientReportingTests
     [Fact]
     public void ExactlyTheCap_IsNotTruncated()
     {
-        // The boundary the has-more pair exists to get right: 20 of 20 is a complete list.
+        // 20 of 20 is a complete list.
         IReadOnlyList<string>? capped = MailService.CapUnresolvedRecipients(
             Addresses(MailService.UnresolvedRecipientsCap), out int total, out bool truncated);
 
@@ -74,8 +61,7 @@ public sealed class UnresolvedRecipientReportingTests
         Assert.Equal(27, total);
         Assert.True(truncated);
 
-        // Order preserved: the FIRST cap-many are the ones named, so the list is a prefix of
-        // what the caller passed rather than an arbitrary slice.
+        // In the order they were given: the first ones are named.
         Assert.Equal("bad1@example.com", capped[0]);
         Assert.Equal($"bad{MailService.UnresolvedRecipientsCap}@example.com", capped[^1]);
     }
@@ -92,7 +78,7 @@ public sealed class UnresolvedRecipientReportingTests
         Assert.False(truncated);
     }
 
-    // ================================================================= the prose half
+    // ============================================================ the sentence
 
     [Fact]
     public void TheSentence_NamesTheTotal_TheCap_AndWhatIsNotListed()
@@ -105,7 +91,7 @@ public sealed class UnresolvedRecipientReportingTests
             advice,
             StringComparison.Ordinal);
 
-        // The remainder, spelled out: an agent relaying "20 failed" out of 27 is the defect.
+        // How many are not in the list.
         Assert.Contains("7", advice, StringComparison.Ordinal);
         Assert.Contains("NOT listed", advice, StringComparison.Ordinal);
     }
@@ -113,12 +99,11 @@ public sealed class UnresolvedRecipientReportingTests
     [Fact]
     public void AnUncutList_GetsNoSentence()
     {
-        // The cry-wolf guard: a draft whose three addresses all failed is fully reported by
-        // the list itself, and a sentence there would train the reader to ignore this one.
+        // The list itself says it all.
         Assert.Null(MailService.DescribeUnresolvedRecipientCap(3, truncated: false));
     }
 
-    // ============================================================== reaching the payload
+    // ============================================================ in the answer
 
     [Fact]
     public void ANewDraft_CarriesTheFlagTheTotalAndTheSentence()
@@ -135,8 +120,7 @@ public sealed class UnresolvedRecipientReportingTests
     [Fact]
     public void ANewDraftUnderTheCap_LooksExactlyAsItAlwaysDid()
     {
-        // The regression half. Nothing new may appear on the ordinary draft, or every draft
-        // payload grows two fields and a sentence that say nothing.
+        // An ordinary draft gets no fields and no sentence that say nothing.
         DraftOutcome outcome = MapNewDraft(2);
 
         Assert.Equal(2, outcome.UnresolvedRecipients!.Count);
@@ -159,9 +143,7 @@ public sealed class UnresolvedRecipientReportingTests
     [Fact]
     public void AnUpdatedDraft_ReportsTheCutTheSameWay()
     {
-        // update_draft REPLACES the recipient list, so it is the call most likely to hand
-        // Outlook a long address list in one go - it must not report the cut differently
-        // from the creators.
+        // update_draft replaces the whole list of recipients, so it can hand Outlook a long one in one go.
         UpdateDraftOutcome outcome = MapUpdate(27);
 
         Assert.Equal(MailService.UnresolvedRecipientsCap, outcome.UnresolvedRecipients!.Count);
@@ -183,13 +165,13 @@ public sealed class UnresolvedRecipientReportingTests
         Assert.Null(outcome.UnresolvedRecipientsAdvice);
     }
 
-    // ============================================================== a recipient Outlook refused
+    // ============================================================ a recipient that Outlook did not give
 
     [Fact]
     public void ADraftWhoseRecipientsOutlookDidNotAllGive_SaysTheListIsShort()
     {
-        // new_draft, the replies and forward_draft share one mapping, update_draft has its own. A recipient Outlook
-        // refused is on the draft and not in the list, and nobody can count what was not given.
+        // new_draft, the replies and forward_draft share one mapping, and update_draft has its own. A recipient that
+        // Outlook did not give is on the draft and not in the list, and nobody can count it.
         DraftOutcome made = MapNewDraft(0, recipientsComplete: false);
         UpdateDraftOutcome updated = MapUpdate(0, recipientsComplete: false);
 
@@ -232,9 +214,8 @@ public sealed class UnresolvedRecipientReportingTests
     }
 
     /// <summary>
-    /// Drives the real <c>MailService.ToDraftOutcome</c>, internal for this test: the
-    /// alternative is <c>NewDraft</c>, which writes a real audit line under
-    /// %LOCALAPPDATA% and needs a whole compose path stubbed to prove one mapping.
+    /// Calls <c>MailService.ToDraftOutcome</c> itself. <c>NewDraft</c> would write to the real audit log, and needs a
+    /// stand-in for all of composing.
     /// </summary>
     private static DraftOutcome MapNewDraft(int unresolvedCount, bool recipientsComplete = true)
     {

@@ -6,11 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 shape tests for the WS-SQL builder, including the shapes it must never emit, as
-/// NEGATIVE tests: no LIKE on System.ItemPathDisplay, never SELECT System.Message.MessageId
-/// / System.Search.Contents / System.Search.EntryID, no CONTAINS('*'), mapi-only SCOPE,
-/// index-backed sender/recipient shapes (per-column CONTAINS - Phase-1 probes measured
-/// =/LIKE on address columns at 1-10 s property-scan cost).
+/// The statements that ask the Windows Search index, and what none of them may hold. <see cref="WsSqlBuilder"/> gives
+/// the reason for each rule.
 /// </summary>
 public sealed class WsSqlBuilderTests
 {
@@ -23,15 +20,15 @@ public sealed class WsSqlBuilderTests
         WordLanguage = Language,
     };
 
-    /// <summary>Not a number any of these machines has by itself, so that one that appears is the one handed over.</summary>
+    /// <summary>No PC here has this language, so a statement that holds it has it from the query.</summary>
     private const int Language = 1031;
 
     private static SearchWords Words(string typed) => SearchWords.Parse(typed, "query")!;
 
-    /// <summary>What stands before every condition when the words are looked for everywhere.</summary>
+    /// <summary>What stands before the conditions when words are looked for everywhere.</summary>
     private static readonly string Group = "WITH (" + string.Join(", ", WsSqlBuilder.SearchedColumns) + ") AS #G0 ";
 
-    /// <summary>Everything after FROM SystemIndex WHERE - System.Kind is a legal SELECT column.</summary>
+    /// <summary>Everything after WHERE, because System.Kind may stand in the SELECT.</summary>
     private static string WhereClause(string sql)
     {
         const string marker = " FROM SystemIndex WHERE ";
@@ -48,16 +45,13 @@ public sealed class WsSqlBuilderTests
         Assert.StartsWith("SELECT TOP 25 ", sql, StringComparison.Ordinal);
         Assert.StartsWith(Group + $"SCOPE='{SyntheticScope}' AND " + Word("factuur") + " ORDER BY", WhereClause(sql), StringComparison.Ordinal);
 
-        // Soak fix 16: under a mapi SCOPE the default (attachment-bearing) shape emits NO
-        // Kind predicate at all. An attachment-content row carries the ATTACHMENT's kind,
-        // so 'document' dropped 22.6% of them (picture / communication / calendar / music
-        // / video); IndexRowFilter decides admission on the URL after the rows come back.
-        // (System.Kind stays in the SELECT list - it is the filter's input.)
+        // With a scope there is no condition on the kind: an attachment has the kind of its file, and asking for
+        // 'document' missed 22.6% of them. IndexRowFilter decides on the rows that come back.
         Assert.DoesNotContain("System.Kind=", WhereClause(sql), StringComparison.Ordinal);
         Assert.EndsWith(" ORDER BY System.Message.DateReceived DESC", sql, StringComparison.Ordinal);
     }
 
-    // --------------------------------------------- search_in scopes (D40 / SF-6, user 2026-07-26)
+    // --------------------------------------------- search_in
 
     [Fact]
     public void Build_DefaultSearchIn_IsEverywhere()
@@ -67,8 +61,8 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// The seventeen properties are Outlook's own, read out of the statement its search box sends (question 260). One that
-    /// falls out of the list is mail the box shows and this search misses, and no other test would see it.
+    /// The seventeen properties Outlook's own search box looks in, read out of the statement it sends. Without one of
+    /// them the box shows mail that this search misses, and no other test would notice.
     /// </summary>
     [Fact]
     public void TheSearchedColumns_AreTheOnesOutlooksBoxLooksIn()
@@ -87,11 +81,8 @@ public sealed class WsSqlBuilderTests
     [Trait("TimeZone", "Machine")]
     public void Build_NeverEmitsUnqualifiedContains_Sf6RecallBug()
     {
-        // SF-6 (measured 2026-07-26): a bare CONTAINS('term') searches
-        // System.Search.Contents alone - the contents stream carries no subject text, so
-        // mail whose term appears only in the subject was invisible (~3.4% of items
-        // store-wide; the 140-item monitoring alert population was the discovery case).
-        // Every condition must name where it looks.
+        // A CONTAINS without a column looks in System.Search.Contents alone, which has no subject: about 3.4% of the
+        // mails are not found by a word that stands in their subject. So every condition names where it looks.
         foreach (SearchIn scope in new[] { SearchIn.Everywhere, SearchIn.SubjectOnly, SearchIn.BodyOnly })
         {
             var query = BaseQuery();
@@ -114,8 +105,8 @@ public sealed class WsSqlBuilderTests
         "CONTAINS(System.Subject")]
     public void Build_NarrowedSearchIn_LooksInTheSubjectOrInTheTextAndThatOfTheAttachments(SearchIn searchIn, string condition, string other)
     {
-        // Text was the contents alone until the review of 2026-12-28. A mail's own row has the text of its attachments in a
-        // property of its own, so without attachment hits a word in an attachment found nothing.
+        // A mail's own row has the text of its attachments in a property of its own. Without that one, a word of an
+        // attachment is not found where attachment hits are switched off.
         var query = BaseQuery();
         query.SearchIn = searchIn;
         query.Words = Words("balans energie");
@@ -132,8 +123,8 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// One CONTAINS a word (soak fix 13): two words in one CONTAINS over one column missed the mail with one of them in
-    /// the subject and the other in the text.
+    /// One CONTAINS for each word: two words in one CONTAINS would miss the mail that has one in the subject and the
+    /// other in the text.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -149,8 +140,9 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// A word that marks cut: its pieces, or the word as typed, in brackets so that the OR cannot widen the statement. With an
-    /// apostrophe it is asked with the straight and with the curly one, whichever was typed, because the index has the two as two words.
+    /// A word with a mark in it: its pieces or the word as typed, in brackets, so that the OR does not widen the
+    /// statement. A word with an apostrophe is asked with the straight one and with the curly one, because to the index
+    /// these are two words.
     /// </summary>
     [Theory]
     [Trait("TimeZone", "Machine")]
@@ -171,8 +163,8 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// The group stands before every condition, the kinds of a search without a scope included: Windows Search refuses it
-    /// anywhere else.
+    /// The group stands before every condition, also before the kinds of a search without a scope: Windows Search takes
+    /// it nowhere else.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -188,9 +180,9 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// The language decides where Windows cuts a word with a digit, an underscore or a mark, and Windows cuts each mail in its own
-    /// (question 260, QL). So such a word is asked in the language handed over, without one, in English and with 0, and a word
-    /// of letters once.
+    /// Where Windows cuts a word with a digit, an underscore or a mark depends on the language, and it cuts each mail
+    /// in the mail's own. So such a word is asked in the language of the query, without one, in English and with 0. A
+    /// word of letters is asked once.
     /// </summary>
     [Theory]
     [Trait("TimeZone", "Machine")]
@@ -207,7 +199,7 @@ public sealed class WsSqlBuilderTests
         string asked = languages == 1 ? In(Language, condition) : InFour(condition);
         Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
 
-        // English is asked once where it is the language handed over.
+        // English is asked once where the query has it already.
         query.WordLanguage = 1033;
         asked = languages == 1 ? In(1033, condition) : "(" + In(1033, condition) + " OR " + condition + " OR " + In(0, condition) + ")";
         Assert.Contains("' AND " + asked + " ORDER BY", WsSqlBuilder.Build(query), StringComparison.Ordinal);
@@ -232,7 +224,10 @@ public sealed class WsSqlBuilderTests
         Assert.Equal(28, CountOccurrences(sql, "CONTAINS("));
     }
 
-    /// <summary>Without a number Windows takes the user's regional format, and 0 is another language again: neither goes by itself.</summary>
+    /// <summary>
+    /// Without a number Windows takes the user's regional format, and 0 is another language again, so the query has to
+    /// name one.
+    /// </summary>
     [Theory]
     [Trait("TimeZone", "Machine")]
     [InlineData(null)]
@@ -251,21 +246,20 @@ public sealed class WsSqlBuilderTests
     /// <summary>A condition without a language.</summary>
     private static string Asked(string what) => "CONTAINS(#G0, '\"" + what + "\"')";
 
-    /// <summary>A word of letters outside quotes: by its beginning, in the language handed over alone.</summary>
+    /// <summary>A word of letters outside quotes: by its beginning, and in the language of the query alone.</summary>
     private static string Word(string word) => In(Language, Asked(word + "*"));
 
     private static string In(int language, string condition) => condition.Replace("')", "', " + language + ")", StringComparison.Ordinal);
 
-    /// <summary>A condition written without a language, as a word is asked that depends on it.</summary>
+    /// <summary>The four conditions for a word that depends on the language.</summary>
     private static string InFour(string condition)
         => "(" + In(Language, condition) + " OR " + condition + " OR " + In(1033, condition) + " OR " + In(0, condition) + ")";
 
     // --------------------------------------------- how much one statement may ask
 
     /// <summary>
-    /// Windows answers "Catastrophic failure" to a statement whose conditions lie a hundred deep, which 99 words, 95 with
-    /// four filters, 97 words with a mark, or 60 words with 40 folder paths came to on a PC. Each of those is refused here
-    /// before it is sent, with something to do.
+    /// Windows answers "Catastrophic failure" to a statement whose conditions lie a hundred deep. These four do,
+    /// measured on a PC, and are refused before they are sent, with what the user can do.
     /// </summary>
     [Theory]
     [Trait("TimeZone", "Machine")]
@@ -291,7 +285,7 @@ public sealed class WsSqlBuilderTests
         Assert.Contains("word" + (words - 1) + "x", WsSqlBuilder.Build(Long(words, filters, marked, folders)), StringComparison.Ordinal);
     }
 
-    /// <summary>A search that ran is asked again with one condition more, and may not fail then.</summary>
+    /// <summary>A search that ran can be asked again with one condition more, and must not fail then.</summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void Build_AStatementThatRuns_AlsoRunsWithTheOrderKey()
@@ -301,13 +295,16 @@ public sealed class WsSqlBuilderTests
         Assert.True(Runs(Long(most, false, false, 0), true));
         Assert.False(Runs(Long(most + 1, false, false, 0), false));
 
-        // One word that marks cut into as many pieces is no way around it.
+        // A link, which its marks cut into as many words, is refused as well.
         var link = BaseQuery();
         link.Words = Words(string.Join("/", Enumerable.Repeat("page", 98)));
         Assert.False(Runs(link, false));
     }
 
-    /// <summary>How deep conditions lie counts, not how many stand side by side: a name is looked for in six properties.</summary>
+    /// <summary>
+    /// What counts is how deep the conditions lie, not how many stand side by side: a name is looked for in six
+    /// properties.
+    /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void Build_ManyNamesInEveryProperty_AreAsked()
@@ -375,7 +372,7 @@ public sealed class WsSqlBuilderTests
     [InlineData("", SearchIn.Everywhere)]
     [InlineData("   ", SearchIn.Everywhere)]
     [InlineData("everywhere", SearchIn.Everywhere)]
-    [InlineData("subject_and_body", SearchIn.Everywhere)] // The default's name until 2026-12.
+    [InlineData("subject_and_body", SearchIn.Everywhere)] // An older name of the default, which is still taken.
     [InlineData(" Subject_And_Body ", SearchIn.Everywhere)]
     [InlineData("subject", SearchIn.SubjectOnly)]
     [InlineData("SUBJECT", SearchIn.SubjectOnly)]
@@ -417,11 +414,8 @@ public sealed class WsSqlBuilderTests
     [Trait("TimeZone", "Machine")]
     public void Build_MailKindOnly_IsTheOnlyShapeThatStillNarrowsByKind()
     {
-        // The store-DISCOVERY probe, and nothing else. It used to be what `search` emitted
-        // when include_attachment_hits was false, which is how message-level meeting
-        // requests were dropped from searches while the sweep beside them returned all of
-        // them (gap B3). Discovery keeps it because it needs a row it is certain is mail in
-        // order to read a store prefix off it.
+        // For the product's own questions, where the row has to be a mail (KindFilter.MailKindOnly). A search by kind
+        // would leave out meeting requests.
         var query = BaseQuery();
         query.Kinds = KindFilter.MailKindOnly;
 
@@ -432,16 +426,9 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// Gap C2, then gap B3: no SEARCH shape narrows by kind any more, and this is the shape
-    /// `search` emits when attachment hits are excluded as well as the one `thread` uses.
-    /// Under a mapi SCOPE the namespace is the guard; unscoped, the enumerated kind list
-    /// keeps the provider selective and IndexRowFilter is the correctness guarantee in both
-    /// cases.
-    /// <para>
-    /// THIS ASSERTION CHANGED with B3 and the change is the decision: the same call used to
-    /// emit <c>System.Kind='email'</c>, so a meeting request in the searched folder never
-    /// reached the post-filter at all.
-    /// </para>
+    /// What a search without attachment hits sends, and <c>thread</c>. With a scope only Outlook's rows come back, and
+    /// <see cref="IndexRowFilter"/> decides which of them count. A condition on the kind would leave out the meeting
+    /// requests.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -473,8 +460,8 @@ public sealed class WsSqlBuilderTests
     [Trait("TimeZone", "Machine")]
     public void Build_Unscoped_EnumeratesTheAttachmentKinds_SoTheFileSystemStaysOut()
     {
-        // With no SCOPE there is no namespace fence, so the provider still gets a kind
-        // list - the measured union of message-level and attachment-row kinds.
+        // Without a scope the index also gives files on the disk, and a list of kinds keeps most of them out. It has
+        // every kind that was seen on a mail or an attachment.
         var query = BaseQuery();
         query.Scope = null;
 
@@ -516,9 +503,8 @@ public sealed class WsSqlBuilderTests
             Assert.DoesNotContain(forbidden, WsSqlBuilder.SelectColumns, StringComparer.OrdinalIgnoreCase);
         }
 
-        // MessageId and Search.EntryID are unusable anywhere (0x80040E55 / not a MAPI id);
-        // Search.Contents is the one forbidden SELECT column that IS a legal CONTAINS
-        // target - and since D40 the default term predicate queries it by name.
+        // MessageId fails in a statement (0x80040E55), and Search.EntryID is not Outlook's id. Search.Contents cannot
+        // be selected, but CONTAINS may ask for it.
         Assert.DoesNotContain("System.Message.MessageId", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("System.Search.EntryID", sql, StringComparison.OrdinalIgnoreCase);
     }
@@ -542,7 +528,7 @@ public sealed class WsSqlBuilderTests
 
         string sql = WsSqlBuilder.Build(query);
 
-        // The 9-10 s property-scan anti-patterns (Phase-1 probes).
+        // Each of these reads every row, which takes 1 to 10 s.
         Assert.DoesNotContain("LIKE", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("System.ItemPathDisplay LIKE", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("FromAddress =", sql, StringComparison.OrdinalIgnoreCase);
@@ -590,8 +576,7 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// The filters read names and addresses, and the words of one may stand in both: <c>from: "smith example.com"</c>
-    /// (gap B1, where the filter read the address alone and a name found nothing).
+    /// The words may stand in the name and in the address: <c>from: "smith example.com"</c>.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -615,7 +600,7 @@ public sealed class WsSqlBuilderTests
 
     /// <summary>
     /// An address stands whole in one property, or its pieces stand in the names, as Outlook's own <c>from:</c> asks.
-    /// Pieces free over names and addresses would find Alice's mail from bob@example.com by alice@example.com.
+    /// Pieces that may stand anywhere would find Alice's mail from bob@example.com by alice@example.com.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -638,10 +623,8 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// The sender columns are ORed with each other and ANDed with everything else: an
-    /// OR that escaped its own parentheses would widen the whole statement to "any mail from
-    /// this sender", dropping the term and date bounds - the over-return that looks like a
-    /// recall fix and is a correctness bug.
+    /// The columns of the sender are joined with OR, inside brackets. Without them the statement would give every mail
+    /// of this sender, whatever its words and its date.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -666,7 +649,8 @@ public sealed class WsSqlBuilderTests
     }
 
     /// <summary>
-    /// Whatever is typed stays inside its literal: a quote is doubled and marks reach the statement only between letters.
+    /// What a person types stays inside its quotes: a single quote is doubled, and other marks come along only between
+    /// letters.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -700,23 +684,21 @@ public sealed class WsSqlBuilderTests
         Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
     }
 
-    // ------------------------------------------------- escaping (soak fix 15, item 3)
+    // ------------------------------------------------- what stands between quotes
 
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void Build_EscapesSingleQuotesInTheScope_InsteadOfThrowing()
     {
-        // Was: ValidateScope THREW on any scope containing an apostrophe, which made a
-        // folder named O'Brien un-searchable by hard exception. Measured rule: a raw '
-        // is a syntax error (0x80040E14) in BOTH literal positions and '' parses in
-        // both, so doubling is the fix.
+        // A folder may be called O'Brien. A single quote by itself is an error there (0x80040E14), in a scope and in a
+        // folder path, so it is doubled.
         var query = BaseQuery();
         query.Scope = "mapi16://{sid}/store($ab12)/0/O'Brien";
 
         string sql = WsSqlBuilder.Build(query);
 
         Assert.Contains("SCOPE='mapi16://{sid}/store($ab12)/0/O''Brien'", sql, StringComparison.Ordinal);
-        // Exactly one doubled quote - the literal is not double-escaped.
+        // Once, and not once more.
         Assert.DoesNotContain("O'''Brien", sql, StringComparison.Ordinal);
     }
 
@@ -737,9 +719,7 @@ public sealed class WsSqlBuilderTests
     [Trait("TimeZone", "Machine")]
     public void Build_LeavesEveryOtherCharacterLiteralUnderEquality()
     {
-        // Proved live: '=' is not LIKE - '%', '_', '[', ']', '{', '}', '"' are literal,
-        // and a space must stay a space (%20 matches nothing, because the MAPI handler
-        // already URL-encoded its URLs at index time).
+        // With '=' these characters are what they are, and a space has to stay a space: %20 finds nothing.
         var query = BaseQuery();
         query.Scope = "mapi16://{sid}/store($ab12)/0/Sent Items";
         query.FolderPathsAnyOf = new[] { "/store/A_b%c [d] {e} \"f\" Sent Items" };
@@ -761,7 +741,7 @@ public sealed class WsSqlBuilderTests
         Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
     }
 
-    // ------------------------------- non-recursive folder predicate (soak fix 15, item 4)
+    // ------------------------------- a folder without those below it
 
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -776,11 +756,10 @@ public sealed class WsSqlBuilderTests
         Assert.Contains("SCOPE='mapi16://{sid}/alice@example.com($ab12)/0/Inbox'", sql, StringComparison.Ordinal);
         Assert.Contains("System.ItemFolderPathDisplay='/alice@example.com/Inbox'", sql, StringComparison.Ordinal);
 
-        // DIRECTORY= is shallow AND fast but returns ZERO Kind='document' rows - it drops
-        // every attachment-content hit (41% of one real folder's rows). Never emitted.
+        // DIRECTORY= is as narrow and as fast, but gives no attachments: 41% of the rows of one real folder.
         Assert.DoesNotContain("DIRECTORY", sql, StringComparison.OrdinalIgnoreCase);
-        // ...and no Kind filter either, so attachment rows of EVERY kind survive the
-        // narrowing (they inherit the parent's folder display path).
+        // No condition on the kind either, so attachments of every kind are found: they have the folder path of their
+        // mail.
         Assert.DoesNotContain("System.Kind=", WhereClause(sql), StringComparison.Ordinal);
     }
 
@@ -841,9 +820,8 @@ public sealed class WsSqlBuilderTests
     [Trait("TimeZone", "Machine")]
     public void Build_RefusesAnOverlongFolderPathOrSet()
     {
-        // MEASURED: the provider executes a 95-literal OR-set and FAILS OUTRIGHT
-        // ("Catastrophic failure", 0x8000FFFF) at 100. The builder's ceiling is the
-        // last-resort guard; callers widen long before it.
+        // Windows ran 95 folder paths and failed at 100 ("Catastrophic failure", 0x8000FFFF). A caller asks for a wider
+        // folder long before that; this is the last stop.
         const string scope = "mapi16://{sid}/host@example.com($ab12)/1/Someone Else";
         static string[] Paths(int count) => Enumerable.Range(0, count).Select(i => "/host@example.com/Someone Else/f" + i).ToArray();
 
@@ -856,8 +834,7 @@ public sealed class WsSqlBuilderTests
     [Fact]
     public void FolderScopeExistenceProbe_CarriesNoSearchFilters()
     {
-        // The C7 guard must answer "does this folder scope resolve", never "does the
-        // search match" - so it carries no term, date or sender predicate.
+        // It asks whether the folder is in the index, not whether the search finds anything there.
         string sql = WsSqlBuilder.BuildFolderScopeExistenceProbe(
             "mapi16://{sid}/host@example.com($ab12)/1/Someone Else",
             new[] { "/host@example.com/Someone Else/Inbox" });
@@ -866,8 +843,7 @@ public sealed class WsSqlBuilderTests
         Assert.Contains("SCOPE='mapi16://{sid}/host@example.com($ab12)/1/Someone Else'", sql, StringComparison.Ordinal);
         Assert.Contains("System.ItemFolderPathDisplay='/host@example.com/Someone Else/Inbox'", sql, StringComparison.Ordinal);
 
-        // No kind filter: the question is "does this folder scope resolve", and a folder
-        // holding only meeting requests resolves just as well as one holding mail.
+        // Nor by kind: a folder with only meeting requests is there too.
         Assert.DoesNotContain("System.Kind=", WhereClause(sql), StringComparison.Ordinal);
         Assert.DoesNotContain("CONTAINS", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("DateReceived", sql, StringComparison.Ordinal);

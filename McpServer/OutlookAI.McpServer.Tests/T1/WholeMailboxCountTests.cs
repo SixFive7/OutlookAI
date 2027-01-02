@@ -8,8 +8,8 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Where a mailbox's numbers come from (question 260): from one table per mailbox, all of them in one question, and from Outlook folder
-/// by folder only where there is no table. Both say the same.
+/// Where the number of mails in a mailbox comes from: from one table of each mailbox, all tables asked for at once, and
+/// from Outlook folder by folder where there is no table.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class WholeMailboxCountTests
@@ -56,8 +56,9 @@ public sealed class WholeMailboxCountTests
     }
 
     /// <summary>
-    /// A table is opened by the mailbox's id alone, which the two entries of a mailbox that is listed twice share. So its table counts
-    /// only when it was read from the copy on this PC, and Outlook, which knows the entry, is asked when it was not.
+    /// A table is opened by the mailbox's id alone, and the two entries of a mailbox that is listed twice have the same
+    /// one. So its table counts only when it was read from the copy on this PC. Otherwise Outlook is asked, which knows
+    /// the entry.
     /// </summary>
     [Theory]
     [InlineData(false, false)]
@@ -101,7 +102,7 @@ public sealed class WholeMailboxCountTests
         Assert.Equal(1, world.TablesAsked);
     }
 
-    /// <summary>A server that does not answer would hold up every question after it.</summary>
+    /// <summary>A server that does not answer would hold up every question after this one.</summary>
     [Fact]
     public void AMailboxReadFromItsServer_IsAskedForNoTable()
     {
@@ -114,7 +115,7 @@ public sealed class WholeMailboxCountTests
         Assert.Equal((0, "Online Archive"), (world.TablesAsked, string.Join(", ", world.Counted)));
     }
 
-    /// <summary>Which mailboxes are asked for their table and for their default folders.</summary>
+    /// <summary>Which mailboxes are asked for their table and their default folders: only those on this PC.</summary>
     [Theory]
     [InlineData(3, null, false, true)]
     [InlineData(0, true, false, true)]

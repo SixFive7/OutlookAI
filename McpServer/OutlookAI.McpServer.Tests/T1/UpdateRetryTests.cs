@@ -7,10 +7,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// An update whose download failed is tried again at the next check, as the README says. The updater asks GitHub whether
-/// the release changed since the one it read, and with that one still remembered the answer after a failed download is
-/// "not modified": the error disappeared and nothing was fetched while that Outlook ran. The add-in is built only on the
-/// maintainer's workstation, so this reads its source, as <see cref="ClaudeServiceProcessTests"/> does.
+/// An update whose download failed is tried again at the next check, as the README says. The updater asks GitHub
+/// whether the release changed since the one it read. If it still remembered that one after a failed download, the
+/// answer would be "not modified": the error would go and nothing would be fetched while this Outlook runs. The build
+/// VM cannot build the add-in, so this reads its source, as <see cref="ClaudeServiceProcessTests"/> does.
 /// </summary>
 public sealed class UpdateRetryTests
 {
@@ -27,7 +27,7 @@ public sealed class UpdateRetryTests
         Assert.Matches(@"catch \(OperationCanceledException\)\s*\{\s*_etag = null;", check);
         Assert.Matches(@"catch \(Exception ex\)\s*\{\s*_etag = null;", check);
 
-        // Nowhere else: the same file would be refused again, at 48 MB every ten minutes.
+        // Nowhere else: an installer that was refused would be downloaded again every ten minutes, 48 MB each time.
         Assert.Equal(2, Regex.Matches(check, @"_etag = null;").Count);
     }
 }

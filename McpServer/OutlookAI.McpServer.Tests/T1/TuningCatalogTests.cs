@@ -7,9 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Which value lives in which key: the three keys of a group of Office settings (<see cref="OfficeSettingKeys"/>), and what
-/// the add-in writes in them (<see cref="TuningCatalog"/>). A mistyped path is silent - the value lands in a key Outlook never
-/// reads, and everything still compiles and answers - so the paths are spelled out here once more.
+/// Which value stands in which key: the three keys of a group of Office settings (<see cref="OfficeSettingKeys"/>), and
+/// what the add-in writes in them (<see cref="TuningCatalog"/>). The paths are written out here once more, because
+/// nothing shows a wrong one: the value lands in a key that Outlook never reads, and everything still seems to work.
 /// </summary>
 public sealed class TuningCatalogTests
 {

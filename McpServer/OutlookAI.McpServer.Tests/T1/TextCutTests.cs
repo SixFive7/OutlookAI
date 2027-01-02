@@ -8,7 +8,7 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>T1: the one way to cut a text short, which never leaves half an emoji (Q154).</summary>
+/// <summary>The one way to cut a text short, which never leaves half an emoji.</summary>
 public sealed class TextCutTests
 {
     /// <summary>"ab", an emoji of two characters, "cd".</summary>

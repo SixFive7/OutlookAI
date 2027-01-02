@@ -7,33 +7,16 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the freshness sweep's sort key, which shipped WRONG from the beginning and could
-/// not be caught by any test that existed (measured defect, 2026-08-23).
-/// <para>
-/// The sweep ordered each folder's table newest-first with
-/// <c>Table.Sort("urn:schemas:httpmail:datereceived", true)</c>. Microsoft's
-/// <c>Table.Sort</c> reference says a sort property may be referenced "by their explicit
-/// string names only; cannot reference properties by their namespaces", and a read-only
-/// probe over five stores of a real profile found exactly that: the explicit name applied
-/// on 5 of 5 and the namespace form was refused on 5 of 5. So the sweep never sorted, on
-/// any store, for any user - and its 200-item-per-folder cap therefore cut an ARBITRARY
-/// slice out of the one search tier whose entire purpose is recent mail.
-/// </para>
-/// <para>
-/// The failure was invisible for two reasons and both are addressed here. The refusal was
-/// swallowed by a <c>catch</c>, and the decision lived inside a COM call no CI test can
-/// execute. <see cref="OutlookComSession.SweepSortProperties"/> exists so the rule that
-/// matters is a pure function: <b>the first spelling tried is an explicit built-in property
-/// name, never a namespace reference.</b> That is one assertion away from CI, where before
-/// it needed a live mailbox and a probe.
-/// </para>
+/// By which properties the check of new mail sorts a folder from new to old. The first one tried is a property's name
+/// and never its namespace: Microsoft documents that <c>Table.Sort</c> takes the name only, and Outlook refused the
+/// namespace in every store tried. Without the sort, the cap on mails per folder cuts an arbitrary part of the new
+/// mail, and nothing in the mails shows it.
 /// </summary>
 public sealed class SweepSortPropertyTests
 {
     /// <summary>
-    /// Every folder kind the sweep can be handed, INCLUDING the null a folder-scoped
-    /// subtree walk passes and a kind nobody has defined - a ladder is required in all of
-    /// them, because a folder with no ladder is a folder whose cap cuts arbitrarily.
+    /// Every kind of folder the check can have, with null for a folder that the caller named, and a kind that does not
+    /// exist. Each has to get properties to sort by.
     /// </summary>
     public static TheoryData<string?> AllFolderKinds()
     {
@@ -47,9 +30,8 @@ public sealed class SweepSortPropertyTests
     }
 
     /// <summary>
-    /// A namespace reference is any spelling with a scheme in it. Both forms the product
-    /// uses carry one (<c>urn:schemas:...</c> and <c>http://schemas.microsoft.com/...</c>)
-    /// and no explicit built-in name ever does, so the colon is the whole test.
+    /// Whether this is a namespace. Both forms in use have a colon (<c>urn:schemas:...</c> and
+    /// <c>http://schemas.microsoft.com/...</c>), and the name of a property never has one.
     /// </summary>
     private static bool IsNamespaceReference(string property) => property.Contains(':');
 
@@ -64,11 +46,7 @@ public sealed class SweepSortPropertyTests
         Assert.Equal(ladder.Count, ladder.Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 
-    /// <summary>
-    /// THE regression. Whatever else changes about the ladders, the spelling Outlook is
-    /// asked for FIRST must be one Outlook accepts - and the one it documents as unacceptable
-    /// is precisely the one that shipped.
-    /// </summary>
+    /// <summary>The first property asked for is one that Outlook takes.</summary>
     [Theory]
     [MemberData(nameof(AllFolderKinds))]
     public void TheFirstSpellingTried_IsNeverANamespaceReference(string? folderKind)
@@ -83,10 +61,7 @@ public sealed class SweepSortPropertyTests
     }
 
     /// <summary>
-    /// The namespace forms are kept as last-resort rungs rather than deleted, because the
-    /// refusal is measured on one profile and one Outlook build. What must hold is the
-    /// ORDER: every explicit name is offered before any namespace reference, so a healthy
-    /// profile never reaches the rungs that are expected to fail.
+    /// All names come before any namespace, so that a healthy mailbox never gets to the ones that are expected to fail.
     /// </summary>
     [Theory]
     [MemberData(nameof(AllFolderKinds))]
@@ -111,11 +86,8 @@ public sealed class SweepSortPropertyTests
     }
 
     /// <summary>
-    /// A sent folder's natural key is the SUBMIT time, not the delivery time. The sweep's
-    /// own restriction already says so - it selects on datereceived OR date - and sorting
-    /// only by received time undoes half of that: a sent copy admitted by the submit-time
-    /// clause with no delivery time sorts as the oldest row and is the first thing the cap
-    /// drops.
+    /// A sent mail was submitted and can lack a delivery time. Sorted by delivery time it would come last, and be the
+    /// first that the cap cuts off.
     /// </summary>
     [Fact]
     public void ASentFolder_SortsBySubmitTimeFirst()
@@ -123,10 +95,7 @@ public sealed class SweepSortPropertyTests
         Assert.Equal("SentOn", OutlookComSession.SweepSortProperties("sent")[0]);
     }
 
-    /// <summary>
-    /// And every other folder the sweep visits is an ARRIVAL folder, where the delivery
-    /// time is the natural key.
-    /// </summary>
+    /// <summary>Mail arrives in the other folders, so they go by the delivery time.</summary>
     [Theory]
     [InlineData("inbox")]
     [InlineData("deleted")]
@@ -137,11 +106,7 @@ public sealed class SweepSortPropertyTests
         Assert.Equal("ReceivedTime", OutlookComSession.SweepSortProperties(folderKind)[0]);
     }
 
-    /// <summary>
-    /// The sweep passes its own lower-case kinds, but the match is ordinal-ignore-case so a
-    /// caller that spells it differently gets the sent ladder rather than a silently wrong
-    /// one. Nothing about a folder's sort key depends on how the word was typed.
-    /// </summary>
+    /// <summary>The kind is compared without regard to capitals.</summary>
     [Theory]
     [InlineData("Sent")]
     [InlineData("SENT")]
@@ -153,10 +118,7 @@ public sealed class SweepSortPropertyTests
     }
 
     /// <summary>
-    /// The sent ladder falls back to the arrival key rather than to nothing: most sent
-    /// copies do carry a delivery time, and <c>ReceivedTime</c> is the spelling measured
-    /// working on a real profile, so a store that will not carry <c>SentOn</c> still gets a
-    /// sorted table instead of an arbitrary cut.
+    /// Most sent mails have a delivery time too, so a store that does not take <c>SentOn</c> is still sorted.
     /// </summary>
     [Fact]
     public void TheSentLadder_FallsBackToTheArrivalKey()

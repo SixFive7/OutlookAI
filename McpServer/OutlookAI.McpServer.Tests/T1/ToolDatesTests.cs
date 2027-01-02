@@ -13,8 +13,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <c>after</c> and <c>before</c>, in zones of the tests' own. Until 2026-12-29 a date without an offset was taken as UTC, unsaid: a search for mail
-/// "after 1 July" on a PC two hours east of it left out the first two hours of that day.
+/// <c>after</c> and <c>before</c>, in time zones of the tests' own. A date without an offset is in this PC's time zone.
+/// Taken as UTC, "after 1 July" on a PC two hours east of it would leave out the first two hours of that day.
 /// </summary>
 public sealed class ToolDatesTests
 {
@@ -50,7 +50,7 @@ public sealed class ToolDatesTests
         Assert.Equal(Utc(utc), ToolDates.ToUtc(value, "before", ComDateValueTests.OddDaylightZone));
     }
 
-    /// <summary>The first two were read as 7 January, whatever was meant.</summary>
+    /// <summary>The first two can mean 1 July or 7 January.</summary>
     [Theory]
     [InlineData("01/07/2026")]
     [InlineData("01-07-2026")]
@@ -75,7 +75,7 @@ public sealed class ToolDatesTests
         Assert.Null(ToolDates.ToUtc(value, "after", ComDateValueTests.OddFixedZone));
     }
 
-    /// <summary>One rule for every tool that takes them, and each says which.</summary>
+    /// <summary>One rule for every tool that has them, and each description says which.</summary>
     [Fact]
     public void EveryToolThatTakesThem_SaysTheirZone()
     {

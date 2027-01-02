@@ -7,20 +7,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the two maintainer decisions the retry ladder now carries: that a re-run which clears a
-/// delta reads as a PASS and still fails the run, and that the bounds a machine may spend come
-/// from what that machine IS.
+/// What a live run does with mail that seems to have gone from a mailbox: a loss that was there at two counts fails the
+/// run, also when it is gone at the last one, and the machine decides how often is counted again.
 /// <para>
-/// <b>Why these are worth their own file.</b> Both decisions are about the direction a guard
-/// fails in, and both act at a line no CI test can execute - the throw at the end of
-/// <c>LiveStoreCountTripwire.Verify</c>, behind a COM census, and the process launch behind it.
-/// So the shape here is deliberate: every DECISION is a pure function pinned by value, and
-/// every CALL to one of those decisions is read back out of the compiled IL. A policy nothing
-/// calls is the same thing as no policy, and its absence would be silent - the run would simply
-/// look the way it looked before.
+/// The last step of the live check stands behind a count over Outlook, which no test here can run. So every decision is
+/// a function of its own, held here by its values, and the compiled method is read for the call to each: a decision
+/// that nobody asks for is none, and nothing would show it.
 /// </para>
 /// <para>
-/// No COM, no Outlook, no mailbox, no process is started by anything in this file.
+/// No Outlook, no mailbox, and no process is started.
 /// </para>
 /// </summary>
 public sealed class TripwireReRunDriverTests
@@ -33,12 +28,10 @@ public sealed class TripwireReRunDriverTests
     };
 
     // ---------------------------------------------------------------------------------------
-    // The structural guarantee: a survived delta can never leave a zero exit code.
+    // A loss that was seen twice never ends in exit code 0.
     // ---------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Every outcome, and which of them lets a run finish quietly. Exactly one does.
-    /// </summary>
+    /// <summary>Every outcome. One of them lets a run end quietly.</summary>
     public static TheoryData<TripwireRunOutcome> AllOutcomes()
     {
         TheoryData<TripwireRunOutcome> data = new();
@@ -54,10 +47,8 @@ public sealed class TripwireReRunDriverTests
     [MemberData(nameof(AllOutcomes))]
     public void OnlyPassed_LetsARunFinishQuietly(TripwireRunOutcome outcome)
     {
-        // Failed is DERIVED from Outcome rather than stored beside it, so this is the whole
-        // rule and there is no second place it can disagree with itself. ReportWith throws for
-        // an outcome nobody has classified, which is what makes a fourth value fail here rather
-        // than silently default to "passes".
+        // Failed is made from Outcome, so the two cannot differ. ReportWith throws for an outcome it does not know, so
+        // that a new one fails here and is not taken for a pass.
         TripwireRetryReport report = ReportWith(outcome);
 
         Assert.Equal(outcome, report.Outcome);
@@ -67,10 +58,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheOutcomeVocabularyIsThreeValues_AndPassedIsTheZeroOne()
     {
-        // Written as literals: reading the enum back through itself would pass for any shape.
-        // Passed is zero so that a default-constructed or forgotten outcome reads as the
-        // permissive one ONLY where every construction path is a named factory - which is why
-        // the constructor invariant below exists as well.
+        // Written out, because the enum compared with itself would always agree. Passed is 0, which is what an outcome
+        // that somebody forgot to set reads as; the constructor below refuses the contradictions.
         Assert.Equal(
             new[]
             {
@@ -85,11 +74,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void AReportCannotSayADeltaSurvivedAndAlsoReportACleanPass()
     {
-        // THE mutation this file exists to kill: make a survived-delta run exit zero. The
-        // invariant is in the constructor, so it does not matter which factory or which caller
-        // tries it - such a report cannot be built at all. Reached by reflection because every
-        // public path derives the outcome correctly, which is exactly why the guard is needed:
-        // a mutation would change one of those derivations, and this catches it there.
+        // The constructor refuses it, whoever calls it. It is reached by reflection, because every public way makes the
+        // outcome right by itself.
         ConstructorInfo ctor = typeof(TripwireRetryReport).GetConstructors(
             BindingFlags.NonPublic | BindingFlags.Instance).Single();
 
@@ -113,8 +99,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void AReportCannotClaimASurvivedDeltaThatNeverSurvivedAnything()
     {
-        // The other direction of the same invariant. A headline telling a reader to go looking
-        // for items that were never missing twice is its own kind of false alarm.
+        // A report that sends somebody looking for mail that was never missing twice is a false alarm.
         ConstructorInfo ctor = typeof(TripwireRetryReport).GetConstructors(
             BindingFlags.NonPublic | BindingFlags.Instance).Single();
 
@@ -135,7 +120,7 @@ public sealed class TripwireReRunDriverTests
     }
 
     // ---------------------------------------------------------------------------------------
-    // The refusal: the one decision that says whether a verified run may finish quietly.
+    // What decides whether a run may end quietly.
     // ---------------------------------------------------------------------------------------
 
     [Fact]
@@ -147,8 +132,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void ACleanVerdictAndASurvivedDelta_STILLREFUSES()
     {
-        // The whole point. Nothing was CONFIRMED as lost - Confirmed is empty and the rebuilt
-        // verdict is clean - and the run must not finish quietly all the same.
+        // No loss was confirmed and the last count is clean, and the run may not end quietly all the same.
         TripwireRetryReport retry = TripwireRetryReport.Cleared(
             reCensuses: 2, reRuns: 1, survivedARecensus: true, boundReached: true, SomeSteps);
 
@@ -173,8 +157,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void ACleanRunWithNoRetryIsTheONLYWayOut()
     {
-        // Stated as a closed set rather than as three separate cases, because the danger is a
-        // fourth way out being added later without anybody noticing it exists.
+        // Every combination together, so that another way to end quietly does not go unseen.
         TripwireRetryReport[] reports =
         {
             TripwireRetryReport.NotNeeded(),
@@ -199,15 +182,14 @@ public sealed class TripwireReRunDriverTests
     }
 
     // ---------------------------------------------------------------------------------------
-    // The per-machine bounds.
+    // How often each machine counts again.
     // ---------------------------------------------------------------------------------------
 
     [Fact]
     public void TheProductionPolicyIsTheThreeMeasuredNumbers()
     {
-        // Literals on purpose: reading the constants back through themselves would pass for any
-        // value, and these three are the cost model - two censuses of ~16.9 s each is ~34 s of
-        // work against a tier run of about 27 minutes.
+        // Written out, because a constant compared with itself would always agree. Two more counts of about 17 s each
+        // are little beside a live run of some 27 minutes.
         Assert.Equal(2, TripwireRetryPolicy.Production.MaxReCensuses);
         Assert.Equal(30, TripwireRetryPolicy.Production.ReCensusGapSeconds);
         Assert.Equal(1, TripwireRetryPolicy.Production.MaxImplicatedReRuns);
@@ -228,23 +210,20 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void OnlyADeclaredProductionProfileBuysRetries()
     {
-        // The direction that fails safe. Every retry is a chance to convert a real loss into a
-        // pass, so a machine gets the accommodation only by SAYING it is the kind of machine
-        // that needs it - a real mailbox with real people, real rules and a real server in it.
-        // Since Q74 A1 that machine is read-only, so what it buys is the re-censuses alone.
+        // Every further count is a chance that a real loss passes. Only a machine with a real mailbox needs one:
+        // people, rules and a server change mail there by themselves. A Production machine may not write, so it counts
+        // again and runs no test again.
         Assert.Same(TripwireRetryPolicy.ReadOnlyProduction, TripwireRetryPolicy.For(LiveMachineProfile.Production));
         Assert.Same(TripwireRetryPolicy.None, TripwireRetryPolicy.For(LiveMachineProfile.Portable));
     }
 
     // ---------------------------------------------------------------------------------------
-    // Q74 A1: the read-only machine keeps its re-censuses and never re-runs.
+    // A machine that may not write counts again and runs no test again.
     // ---------------------------------------------------------------------------------------
 
     [Fact]
     public void TheReadOnlyProductionMachine_KeepsBothReCensuses_AndHasNoReRun()
     {
-        // Control: before Q74 For(Production) was the full Production policy, whose
-        // MaxImplicatedReRuns is 1 - so the last assertion failed.
         TripwireRetryPolicy workstation = TripwireRetryPolicy.For(LiveMachineProfile.Production);
 
         Assert.Equal(2, workstation.MaxReCensuses);
@@ -257,9 +236,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void NoMachineProfile_DeclaredOrNot_ReachesTheReRunRung()
     {
-        // The re-run starts a child live run of every class of every collection that ran, writing
-        // ones included. Since Q74 no machine that can declare a profile gets that - the full
-        // Production bounds are reached by nothing, and this is what keeps it so.
+        // Running the tests again is a second live run of every class that ran, the ones that write included. No
+        // machine gets it.
         foreach (LiveMachineProfile profile in Enum.GetValues<LiveMachineProfile>().Append((LiveMachineProfile)93))
         {
             Assert.Equal(0, TripwireRetryPolicy.For(profile).MaxImplicatedReRuns);
@@ -270,9 +248,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void OnTheReadOnlyMachine_ADeltaThatSurvivesBothCensusesFails_WithoutAskingForAReRun()
     {
-        // Behaviourally, through the ladder: the source counts its censuses and throws if it is ever
-        // asked which tests to re-run or to re-run them, so a policy that leaked the rung fails by
-        // name rather than by a count.
+        // The source throws when it is asked which tests to run again, or to run them.
         PersistingSource source = new();
 
         TripwireRetryReport report = TripwireRetryLadder.Resolve(
@@ -285,7 +261,7 @@ public sealed class TripwireReRunDriverTests
         Assert.Contains("no re-run is permitted", report.Describe(), StringComparison.Ordinal);
     }
 
-    /// <summary>A loss that every re-census confirms, from a source that refuses any re-run.</summary>
+    /// <summary>A loss that every further count confirms. It refuses to run a test again.</summary>
     private sealed class PersistingSource : ITripwireRetrySource
     {
         public int Censuses { get; private set; }
@@ -314,19 +290,15 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void AProfileNobodyHasThoughtAbout_GetsNoRetries()
     {
-        // A value added to LiveMachineProfile later, before anybody decides what it means. The
-        // undecided answer must be the strict one: the tier gets noisier, never weaker.
+        // A profile that somebody adds later. Until it is decided what it means, it gets the strict answer.
         Assert.Same(TripwireRetryPolicy.None, TripwireRetryPolicy.For((LiveMachineProfile)93));
     }
 
     [Fact]
     public void EveryDeclaredProfileIsClassified_AndOnlyTheRealMailboxesRetry()
     {
-        // Guards the shape rather than the values: a profile added later shows up here as a
-        // retrying profile nobody decided on, or as one nobody classified. The two that retry are
-        // the two whose mailboxes are real - the workstation's and, since 2026-10-03 (Q108), the
-        // Exchange VM's - and neither ever gets the re-run rung
-        // (NoMachineProfile_DeclaredOrNot_ReachesTheReRunRung).
+        // The ones that count again are those with a real mailbox: the workstation and the Exchange VM. A new profile
+        // shows up here.
         List<LiveMachineProfile> retrying = Enum.GetValues<LiveMachineProfile>()
             .Where(profile => TripwireRetryPolicy.For(profile).RetriesAtAll)
             .ToList();
@@ -339,9 +311,8 @@ public sealed class TripwireReRunDriverTests
     [InlineData(LiveMachineProfile.Portable)]
     public void AReRunChildKeepsItsCensusesAndLosesItsReRun(LiveMachineProfile profile)
     {
-        // The recursion guard, and the reason it is not simply "the child gets None": the
-        // censuses are cheap and they stop a child crying wolf over a transient, while the
-        // re-run rung is the one that would recurse a whole live tier at a time.
+        // The further counts are cheap and keep a child run from a false alarm. Running tests again would start a run
+        // inside a run, without end.
         TripwireRetryPolicy parent = TripwireRetryPolicy.For(profile, isReRunChild: false);
         TripwireRetryPolicy child = TripwireRetryPolicy.For(profile, isReRunChild: true);
 
@@ -353,9 +324,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void UnderTheNonePolicy_ASuspectedLossFailsOnTheFirstReading()
     {
-        // On a machine where nothing but the suite changes a mailbox, the first reading IS the
-        // verdict: no census is asked for, no re-run is attempted, and the run fails. The fake
-        // throws if anything is asked of it, so a policy that leaked a retry fails by name.
+        // Where only the tests change a mailbox, the first count decides. The source throws when it is asked for
+        // anything.
         RefusingSource source = new();
 
         TripwireRetryReport report = TripwireRetryLadder.Resolve(
@@ -372,7 +342,7 @@ public sealed class TripwireReRunDriverTests
     }
 
     // ---------------------------------------------------------------------------------------
-    // The out-of-process driver.
+    // The second live run, in a process of its own.
     // ---------------------------------------------------------------------------------------
 
     [Theory]
@@ -380,15 +350,15 @@ public sealed class TripwireReRunDriverTests
     [InlineData(null, TripwireReRunMarker.Absent, TripwireReRunOutcome.Inconclusive)]
     [InlineData(null, TripwireReRunMarker.Clean, TripwireReRunOutcome.Inconclusive)]
     [InlineData(null, TripwireReRunMarker.TripwireFailed, TripwireReRunOutcome.Inconclusive)]
-    // The child's own tripwire fired. The ONLY reading that earns "the suite is removing mail".
+    // The count of the tests that ran again failed. Only this says that the tests remove mail.
     [InlineData(1, TripwireReRunMarker.TripwireFailed, TripwireReRunOutcome.Reproduced)]
     [InlineData(0, TripwireReRunMarker.TripwireFailed, TripwireReRunOutcome.Reproduced)]
-    // It ran and never reached its own verification: a refused preflight, a crash. Proves nothing.
+    // They ran and did not come to their own count: refused before the start, or crashed. That proves nothing.
     [InlineData(1, TripwireReRunMarker.Absent, TripwireReRunOutcome.Inconclusive)]
     [InlineData(0, TripwireReRunMarker.Absent, TripwireReRunOutcome.Inconclusive)]
-    // Clean census AND a clean run: the one exoneration - which still reports a survived delta.
+    // The count and the run are both clean. Only this clears the tests, and the loss is still reported.
     [InlineData(0, TripwireReRunMarker.Clean, TripwireReRunOutcome.NotReproduced)]
-    // Clean census but something else failed: the experiment did not complete on its own terms.
+    // The count is clean and something else failed, so it proves nothing.
     [InlineData(1, TripwireReRunMarker.Clean, TripwireReRunOutcome.Inconclusive)]
     public void TheChildsAnswerIsReadFromItsOwnTripwire_NotFromItsExitCodeAlone(
         int? exitCode, TripwireReRunMarker marker, TripwireReRunOutcome expected)
@@ -399,9 +369,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void ExactlyOneCombinationClearsADelta()
     {
-        // Stated as a closed set: NotReproduced is the only outcome the ladder can act on to
-        // clear anything, so anything that widens the set of ways to reach it widens the only
-        // path to a pass in this whole design.
+        // Only NotReproduced can clear a loss, so every further way to it would be one to a pass.
         List<string> clearing = new();
         foreach (int? exitCode in new int?[] { null, 0, 1 })
         {
@@ -427,7 +395,7 @@ public sealed class TripwireReRunDriverTests
     [InlineData("TripwireFail", TripwireReRunMarker.Absent)]
     public void AMarkerThatIsNotOneOfTheTwoSpellings_IsNoAnswerAtAll(string? text, TripwireReRunMarker expected)
     {
-        // Fail-closed on a half-written or corrupt file: Absent is Inconclusive, which fails.
+        // A file that is half written or damaged is no answer, and no answer fails the run.
         Assert.Equal(expected, TripwireReRunDriver.ReadMarker(text));
         Assert.Equal(0, (int)TripwireReRunMarker.Absent);
     }
@@ -448,8 +416,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void ThePlanFallsBackToDotnetOnPath_RatherThanRefusing()
     {
-        // DOTNET_HOST_PATH is set by the SDK for anything it launches, so it is normally there;
-        // when it is not, the muxer on PATH is a better answer than no experiment at all.
+        // The SDK sets DOTNET_HOST_PATH for what it starts. Without it, the dotnet on the path will do.
         TripwireReRunPlan plan = TripwireReRunDriver.PlanFor(
             null, @"C:\repo\Tests.csproj", "FullyQualifiedName~A.", string.Empty, @"C:\tmp\v.txt");
 
@@ -460,8 +427,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void ThePlanRefusesToReRunTheWholeAssembly()
     {
-        // An unfiltered re-run would schedule live collections this run never executed, against
-        // real mailboxes, which is a different experiment from the one the ladder asked for.
+        // Without a filter it would run live tests that this run never ran, against real mailboxes.
         Assert.Throws<ArgumentException>(
             () => TripwireReRunDriver.PlanFor("dotnet", @"C:\repo\Tests.csproj", " ", "Debug", @"C:\tmp\v.txt"));
     }
@@ -478,9 +444,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheFilterNamesTheImplicatedClasses_AndNothingElse()
     {
-        // Deduplicated and ordered, so the same implicated set always produces the same command
-        // - a filter that varied run to run would make a re-run unreproducible by hand. The
-        // trailing dot keeps `Ns.Alpha` from also selecting `Ns.Alpha2`.
+        // In a fixed order and each once, so that the same tests give the same command. The dot at the end keeps
+        // `Ns.Alpha` from selecting `Ns.Alpha2` too.
         Assert.Equal(
             "FullyQualifiedName~Ns.Alpha.|FullyQualifiedName~Ns.Beta.",
             TripwireReRunDriver.FilterFor(new[] { "Ns.Beta", "Ns.Alpha", "Ns.Beta" }));
@@ -491,9 +456,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void CollectionsAreTranslatedToRealClassesOfThisAssembly()
     {
-        // The translation exists because an xunit COLLECTION is not something the VSTest filter
-        // language can express. Read off the [Collection] attributes by reflection, so it cannot
-        // drift from them.
+        // The filter of a test run knows classes and no collections. They are read from the [Collection] attributes.
         IReadOnlyList<string> classes = TripwireReRunDriver.ClassesIn(
             typeof(LiveCollections).Assembly, new[] { LiveCollections.Lifecycle });
 
@@ -502,8 +465,7 @@ public sealed class TripwireReRunDriverTests
         Assert.Empty(TripwireReRunDriver.ClassesIn(
             typeof(LiveCollections).Assembly, new[] { "NoSuchCollection" }));
 
-        // And every guarded collection really does have classes to re-run - a collection that
-        // translated to nothing would make the rung Inconclusive for a reason nobody could see.
+        // A collection without a class would give no answer, and nobody would see why.
         List<string> empty = LiveCollections.All
             .Where(name => TripwireReRunDriver.ClassesIn(typeof(LiveCollections).Assembly, new[] { name }).Count == 0)
             .ToList();
@@ -513,9 +475,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheReRunBudgetIsSixtyMinutes()
     {
-        // A literal, and a CEILING: the re-run may cover a whole tier run (26.8 min measured,
-        // 2026-08-18) plus the child's own censuses and re-census gaps. Too low kills a working
-        // experiment; too high costs nothing when the child finishes early.
+        // It may run a whole live run again, which took 26.8 minutes, with counts of its own. Too short ends a good
+        // run, and too long costs nothing when it is done earlier.
         Assert.Equal(60, TripwireReRunDriver.ReRunBudgetMinutes);
         Assert.Equal(TimeSpan.FromMinutes(60), TripwireReRunDriver.ReRunBudget);
     }
@@ -523,8 +484,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheMarkerVariableIsWhatMakesAProcessAChild()
     {
-        // One variable saying two things - "you are a re-run" and "write your verdict here" -
-        // because two variables could disagree and one cannot.
+        // One variable says both "you are a second run" and "write your verdict here", because two could contradict
+        // each other.
         Assert.Equal("OUTLOOKAI_TRIPWIRE_RERUN_MARKER", TripwireReRunDriver.MarkerVariable);
 
         string? was = Environment.GetEnvironmentVariable(TripwireReRunDriver.MarkerVariable);
@@ -579,7 +540,7 @@ public sealed class TripwireReRunDriverTests
     }
 
     // ---------------------------------------------------------------------------------------
-    // The wiring, read out of the compiled IL because no CI test can execute these lines.
+    // Read from the compiled methods, because these lines need Outlook.
     // ---------------------------------------------------------------------------------------
 
     [Theory]
@@ -590,10 +551,8 @@ public sealed class TripwireReRunDriverTests
     public void EnforceThrowsForEverythingExceptACleanPass(
         bool verdictFailed, TripwireRunOutcome outcome, bool expectThrow)
     {
-        // Enforce is the DECISION AND THE THROW in one call, and it exists in that shape
-        // because its caller cannot be executed in CI. MEASURED: with the branch up there
-        // instead, changing `if (refusal != null)` to `if (refusal != null && false)` passed
-        // the entire 2,125-test suite. Down here both sides of it are ordinary CI.
+        // Enforce decides and throws in one call, because no test here can run its caller: a condition there could be
+        // turned round unseen.
         TripwireVerdict verdict = verdictFailed ? Verdict(SomeFailures[0]) : Verdict();
         TripwireRetryReport retry = ReportWith(outcome);
 
@@ -612,11 +571,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheLiveTripwireRefusesThroughTheONEDecision_AndHasNoBranchOfItsOwn()
     {
-        // Two reads, and then a third assertion that is the real point: Verify must CALL the
-        // decision, and it must not contain the throw itself. A throw up there needs a
-        // condition, a condition up there is behind a COM census, and a condition nothing can
-        // execute is a condition a mutation can invert for free - which is exactly what
-        // happened before this was restructured.
+        // Verify has to call it, and may not throw by itself: that would need a condition of its own, which no test
+        // here can run.
         MethodInfo verify = Verify();
 
         Assert.Contains(
@@ -635,10 +591,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheChildIsMarkedAsAChild_WhichIsWhatStopsTheLadderRecursing()
     {
-        // MEASURED: writing the marker path to a DIFFERENT variable name passed the whole
-        // suite, because the assignment was inside the launch and nothing in CI can launch
-        // anything. The content is decided in a pure method now, pinned here by value, and the
-        // launch is read back out of the IL for the call to it.
+        // A child that is not told it is one would run tests again itself, and so on. No test here starts a process, so
+        // the variables come from a function of their own, and the launch is read for the call to it.
         TripwireReRunPlan plan = TripwireReRunDriver.PlanFor(
             "dotnet", @"C:\repo\Tests.csproj", "FullyQualifiedName~A.", "Debug", @"C:\tmp\v.txt");
 
@@ -658,9 +612,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheLiveTripwireTellsItsParentWhatItsOwnGuardDecided()
     {
-        // Without this the parent reads Absent, which is Inconclusive, which fails - so the
-        // failure direction is already safe and the loss is only in accuracy: every re-run
-        // would report "no answer" instead of naming what happened.
+        // Without it the run that started this one gets no answer. That fails as well, and does not say what happened.
         Assert.Contains(
             IlReader.CalleesOf(Verify()),
             called => called.DeclaringType == typeof(TripwireReRunDriver)
@@ -670,8 +622,7 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheLiveTripwireTakesItsBoundsFromTheMACHINE()
     {
-        // A policy nothing consults is the same thing as no policy, and the failure would be
-        // silent: the VM would keep retrying exactly as it does today.
+        // A policy that nobody asks for is none, and nothing would show it.
         MethodInfo ensureBaseline = typeof(LiveStoreCountTripwire).GetMethod(
             nameof(LiveStoreCountTripwire.EnsureBaseline),
             BindingFlags.Public | BindingFlags.Static)!;
@@ -685,11 +636,9 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheReRunRungReallyStartsANEWPROCESS()
     {
-        // The out-of-process guarantee, and the only thing that makes the rung safe at all: an
-        // in-process re-run would re-enter fixtures that are disposing and write to a mailbox
-        // with nothing left to sweep it. Read in two steps because that is where the two
-        // mutations are - the live source could stop calling the driver, or the driver could
-        // stop starting a process.
+        // In this process the second run would go into fixtures that are being taken down, and write to a mailbox that
+        // nothing cleans up afterwards. Both steps are read: the live source calls the driver, and the driver starts a
+        // process.
         Type source = typeof(LiveStoreCountTripwire)
             .GetNestedTypes(BindingFlags.NonPublic)
             .Single(t => t.Name == "LiveRetrySource");
@@ -711,9 +660,8 @@ public sealed class TripwireReRunDriverTests
     [Fact]
     public void TheReRunChildIsNeverKilled()
     {
-        // Killing a live run mid-flight leaves tagged artifacts in a real mailbox with nothing
-        // left to sweep them - the exact hazard that kept this rung unimplemented. An abandoned
-        // child finishes its own teardown; the parent just stops waiting and reports no answer.
+        // A live run that is ended halfway leaves test mail in a real mailbox. Left alone it cleans up after itself;
+        // this run stops waiting and reports that there was no answer.
         MethodInfo launch = typeof(TripwireReRunDriver).GetMethod(
             "Launch", BindingFlags.NonPublic | BindingFlags.Static)!;
 
@@ -736,9 +684,8 @@ public sealed class TripwireReRunDriverTests
     }
 
     /// <summary>
-    /// A report carrying <paramref name="outcome"/>, built through the factory that produces it.
-    /// An outcome nobody has classified throws rather than defaulting, so a fourth enum value
-    /// fails <see cref="OnlyPassed_LetsARunFinishQuietly"/> instead of silently reading as a pass.
+    /// A report with <paramref name="outcome"/>, made the way the product makes it. It throws for an outcome it does
+    /// not know, so that a new one fails in <see cref="OnlyPassed_LetsARunFinishQuietly"/>.
     /// </summary>
     private static TripwireRetryReport ReportWith(TripwireRunOutcome outcome)
     {
@@ -767,10 +714,8 @@ public sealed class TripwireReRunDriverTests
     }
 
     /// <summary>
-    /// A census source that answers nothing and throws if asked. Used to prove that a
-    /// zero-retry policy asks for NOTHING rather than asking and ignoring the answer: a
-    /// silent extra census on a machine that is not supposed to take one would show up as
-    /// wasted minutes and as one more chance to convert a real loss into a pass.
+    /// A source that throws whatever it is asked. Without further counts a machine has to ask for nothing: one count
+    /// that is taken and ignored costs minutes, and one that is not ignored can let a real loss pass.
     /// </summary>
     private sealed class RefusingSource : ITripwireRetrySource
     {

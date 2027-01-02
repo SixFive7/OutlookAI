@@ -7,9 +7,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Every text the add-in draws can be read on what it stands on. Until 2026-12-28 the grey of all explanations in the
-/// light look came to 3.76 to 1, the links to 4.31 and 3.78, and the tabs of OutlookAI Settings that are not selected to 2.66;
-/// WCAG 2.1 asks for 4.5 to 1 for text of this size.
+/// Every text the add-in draws can be read on what it stands on. WCAG 2.1 asks for 4.5 to 1 for text of this size.
 /// </summary>
 [Trait("Category", "T1")]
 public sealed class ThemePaletteTests
@@ -41,9 +39,9 @@ public sealed class ThemePaletteTests
     }
 
     /// <summary>
-    /// A button that is switched off in the dark look, as nearly all of them are while Claude works, looks it and can still be
-    /// read: Windows Forms wrote its caption in a darker shade of the button, at about 1.6 to 1. WCAG 2.1 asks 3 to 1 of a
-    /// part that has to be seen, and nothing of one that is switched off.
+    /// Nearly every button is switched off while Claude works. In the dark look such a button looks it and can still be
+    /// read: Windows Forms by itself writes its caption in a darker shade of the button, at about 1.6 to 1. WCAG 2.1
+    /// asks 3 to 1 of a part that has to be seen, and nothing of one that is switched off.
     /// </summary>
     [Fact]
     public void AButtonThatIsSwitchedOffCanBeReadInTheDarkLook()

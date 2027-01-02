@@ -7,9 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Where a window stands on the monitors, and where it goes when a person cannot reach it: the rules behind every window
-/// OutlookAI opens (<see cref="WindowPlaces"/>). The desktop here has a wide primary monitor, one upright to its left - so
-/// with coordinates below zero - and one to its right, each with a taskbar 40 pixels high at the bottom.
+/// When a person can reach a window, and where it goes when nobody can (<see cref="WindowPlaces"/>, for every window
+/// OutlookAI opens). The desktop here has a wide primary monitor, an upright one to its left, so with coordinates below
+/// zero, and one to its right. Each has a taskbar 40 pixels high at the bottom.
 /// </summary>
 public sealed class WindowPlacesTests
 {
@@ -17,12 +17,14 @@ public sealed class WindowPlacesTests
     private static readonly MonitorArea Left = new(Rect(-1080, -400, 0, 1520), Rect(-1080, -400, 0, 1480), primary: false);
     private static readonly MonitorArea Right = new(Rect(1920, 0, 4480, 1440), Rect(1920, 0, 4480, 1400), primary: false);
 
-    /// <summary>The desktop, the primary monitor not the first one on purpose: the rules may not lean on the order.</summary>
+    /// <summary>The primary monitor is not the first one here, because the rules may not count on the order.</summary>
     private static readonly MonitorArea[] Desktop = { Left, Primary, Right };
 
     private static readonly MonitorArea[] PrimaryAlone = { Primary };
 
-    /// <summary>Where 3.1.0.325 left the windows it had moved out of sight, at the size Outlook gives a new mail on a test machine.</summary>
+    /// <summary>
+    /// Out of sight, where OutlookAI 3.1.0.325 put windows, at the size of a new mail on a test machine.
+    /// </summary>
     private static readonly NativeWindows.RECT Parked = Rect(-32000, -32000, -31232, -31481);
 
     [Theory]
@@ -75,7 +77,7 @@ public sealed class WindowPlacesTests
     [Fact]
     public void AWindowOnNoMonitor_GoesToTheMiddleOfThePrimaryOne_NotToTheNearest()
     {
-        // The nearest one to the parking place is whichever stands furthest left - not where a person expects a new mail.
+        // The monitor nearest to that place is the one furthest to the left, and nobody looks for a new mail there.
         AssertPlace(Rect(576, 260, 1344, 779), WindowPlaces.WithinReach(Parked, Desktop));
     }
 

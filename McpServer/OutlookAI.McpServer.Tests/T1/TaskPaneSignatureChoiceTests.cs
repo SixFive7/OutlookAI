@@ -6,29 +6,28 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Q225, Q226 and Q231, the maintainer's answer of 2026-12: the add-in's AI changes a signature only as part of
-/// what its task pane does to a mail - after the pane wrote or rewrote the body, or when "Select the best signature"
-/// is clicked - and nothing signature-related happens as a person opens, starts or edits a mail in Outlook by hand.
-/// Until then the pane looked for the compose window's document on a timer as it opened, and chose a new reply's or
-/// forward's signature there (Q162 (b)). And with the tick box on the AI's choice goes in whoever chose the signature
-/// that is there (Q248, the maintainer's words of 2026-12-21: "the signature may be changed. Even if the current version
-/// was chosen by an agent before"). The add-in is built only on the maintainer's workstation, through its
-/// scripts, never on the build VM, so this reads its source, as <c>EarlierPolicyRemovalTests</c> does; what the
-/// choice decides is <c>SignatureAutoChoiceTests</c>'s, and the pane itself is driven by T2 <c>LivePaneTests</c>.
+/// The pane's AI changes a signature only as part of what the pane does to a mail: after it wrote or rewrote the text,
+/// or when "Select the best signature" is clicked. Nothing happens to a signature while a person opens, starts or edits
+/// a mail by hand. With the box ticked, the AI's choice goes in whoever chose the signature that is there, an AI agent
+/// included.
+/// <para>
+/// The build VM cannot build the add-in, so this reads its source. What the choice decides is held by
+/// <c>SignatureAutoChoiceTests</c>, and the pane itself by the live <c>LivePaneTests</c>.
+/// </para>
 /// </summary>
 public sealed class TaskPaneSignatureChoiceTests
 {
     /// <summary>The pane's methods that read, choose or put a signature: every one runs inside a pane action.</summary>
     private static readonly string[] PaneActionMethods =
     {
-        "ProcessAction",                        // the edit buttons: reads the region, then the choice after the body
-        "ReadDraftVersion",                     // what an edit's request is given from the draft, read for every call
-        "ProcessSelectSignature",               // "Select the best signature"
-        "MayReplaceSignature",                  // whether that takes something of the person's own along
-        "ChooseSignatureAutomaticallyAsync",    // the AI's choice, asked by ProcessAction alone
-        "PutAutomaticSignature",                // puts that choice in
-        "ApplySignatureToDocument",             // puts the chosen signature in
-        "RememberSignature",                    // what the pane put
+        "ProcessAction", // the edit buttons: reads the region, then the choice after the body
+        "ReadDraftVersion", // what an edit's request is given from the draft, read for every call
+        "ProcessSelectSignature", // "Select the best signature"
+        "MayReplaceSignature", // whether that takes something of the person's own along
+        "ChooseSignatureAutomaticallyAsync", // the AI's choice, asked by ProcessAction alone
+        "PutAutomaticSignature", // puts that choice in
+        "ApplySignatureToDocument", // puts the chosen signature in
+        "RememberSignature", // what the pane put
     };
 
     private static readonly string[] SignatureCalls =
@@ -51,9 +50,9 @@ public sealed class TaskPaneSignatureChoiceTests
     {
         string source = PaneSource();
 
-        // The opening check and its timer are gone. The timers there are - found however "new Timer" is written, with its
-        // namespace or without and with parentheses or braces - are the running time's, the draft question's and the version
-        // line's, and the version line's is the only one that runs as the window opens.
+        // "new Timer" is found with its namespace or without, and with parentheses or braces. The timers are those of
+        // the running time, the question about the draft and the version line; only the last one runs as the window
+        // opens.
         Assert.DoesNotContain("OpeningSignature", source, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("IsNewItem", source, StringComparison.Ordinal);
         string[] timers = Regex.Matches(source, @"(\w+)\s*=\s*new\s+(?:\w+\s*\.\s*)*Timer\s*[({]").Select(m => m.Groups[1].Value).ToArray();
@@ -62,8 +61,7 @@ public sealed class TaskPaneSignatureChoiceTests
             new[] { "_versionTimer.Start(" },
             Regex.Matches(MethodText(source, "AITaskPane"), @"\w+\s*\.\s*(?:Start\s*\(|Enabled\s*=)").Select(m => m.Value));
 
-        // Neither the constructor, nor the reset for another mail, nor a tick of a timer calls anything that reads, chooses
-        // or puts one.
+        // Neither the constructor, nor the reset for another mail, nor a tick of a timer reads, chooses or puts one.
         string[] ticks = Regex.Matches(source, @"(\w+)\.Tick \+= \(s, ev\) => (\w+)\(\);").Select(m => m.Groups[2].Value).ToArray();
         Assert.Equal(new[] { "ShowProgress", "ResetDraftQuestion", "UpdateVersionLabel" }, ticks);
         Assert.Equal(timers.Length, IndexesOf(source, ".Tick +=").Count);
@@ -106,9 +104,8 @@ public sealed class TaskPaneSignatureChoiceTests
     [Fact]
     public void TheAIsChoice_GoesIn_WhoeverChoseTheSignatureThere()
     {
-        // Until Q248 the pane took a signature it had not put in itself for the account's default, read from the profile,
-        // so when the AI chose the default an agent's other signature stayed; and it chose only while its own window was
-        // visible, which since Q225 spared nothing but an agent's draft. Now one rule, Core's, decides once the AI answered.
+        // One rule in Core decides, once the AI has answered. By the account's default signature, or only in a visible
+        // window, another signature that an agent chose would stay.
         string source = PaneSource();
         string choice = MethodText(source, "ChooseSignatureAutomaticallyAsync");
 
@@ -122,7 +119,7 @@ public sealed class TaskPaneSignatureChoiceTests
         Assert.Contains("() => PutAutomaticSignature(chosen, before, candidates, said), stop)", choice, StringComparison.Ordinal);
         Assert.Equal(2, IndexesOf(source, "PutAutomaticSignature(").Count);
 
-        // And the same question is asked before the AI is: a signature that has to stay costs no request.
+        // The same question is asked before the AI is, so that a signature that has to stay costs no request.
         Assert.Contains("!SignatureAutoChoice.MayBeReplaced(region, before, _signatureNamePut, available.Usable))", choice, StringComparison.Ordinal);
         Assert.Single(IndexesOf(choice, "_signatureNamePut"));
         Assert.Single(IndexesOf(puts, "_signatureNamePut"));
@@ -132,9 +129,8 @@ public sealed class TaskPaneSignatureChoiceTests
     [Fact]
     public void SelectTheBestSignature_AsksBeforeItReplacesAPersonsOwnWords()
     {
-        // Until 2026-12-28 the button replaced the whole region, and with it a paragraph typed in front of the signature.
-        // It is asked before the request, with nothing but a refusal before it, and again of a region that changed while
-        // the AI chose.
+        // Words typed in front of the signature would go with it. So it is asked before the request, with nothing but a
+        // refusal before it, and again when that text changed while the AI chose.
         string source = PaneSource();
         string pressed = MethodText(source, "ProcessSelectSignature");
 

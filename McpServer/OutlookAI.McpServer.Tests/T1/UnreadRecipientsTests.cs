@@ -8,10 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the one read of a mail's recipients and of its attachments: whether it says that it is not all of
-/// them. Until 2026-12-28 both lists ended at the first member Outlook refused, with no sign of it, so a send
-/// could be shown with fewer people than the mail went to. What <c>send</c> does with it is in
-/// <see cref="SendWaysTests"/>.
+/// Reading a mail's recipients and its attachments, and whether that says when it is not all of them. A list that ends
+/// at the first one Outlook refuses, without a sign of it, would show fewer people than the mail goes to. What
+/// <c>send</c> does with it is in <see cref="SendWaysTests"/>.
 /// </summary>
 public sealed class UnreadRecipientsTests
 {
@@ -66,7 +65,7 @@ public sealed class UnreadRecipientsTests
         Assert.Empty(OutlookComSession.SnapshotAttachments(new FakeOutlookNote(), out bool attachmentsComplete));
         Assert.True(attachmentsComplete);
 
-        // No Class to read either: what cannot be told is not called complete.
+        // An object without a Class: what cannot be told is not called complete.
         Assert.Empty(MailRecipients.Read(new object(), out recipientsComplete));
         Assert.False(recipientsComplete);
         Assert.Empty(OutlookComSession.SnapshotAttachments(new object(), out attachmentsComplete));

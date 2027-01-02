@@ -9,28 +9,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The freshness sweep's sort-refusal telemetry, pinned where CI can reach it.
+/// <c>sweep.sortRefusedFolders</c> counts the folders that Outlook refused to sort in the check of new mail. It is the
+/// only sign that <c>Table.Sort</c> does not work in somebody's mailbox: without the sort, the cap on mails per folder
+/// cuts an arbitrary part of the new mail. Zero means healthy, and a counter that nobody fills is zero too, so every
+/// step from the decision to the answer is held here.
 /// <para>
-/// <c>sweep.sortRefusedFolders</c> is the counter that answers, from an ordinary run against a
-/// real profile, whether <c>Table.Sort</c> works at all - the defect fixed in <c>234ccff</c>
-/// had been live for the whole life of the feature and this number is how anyone would learn
-/// it had come back. It is read by comparing against zero, which is exactly the reading a
-/// counter nobody wired up also produces.
-/// </para>
-/// <para>
-/// A mutation pass over the fix left six survivors and five of them were this counter's own
-/// wiring: the refusal decision could be collapsed to <c>!sortApplied</c> or hard-coded false,
-/// the guard that increments the tally could be inverted at both sweep call sites, and either
-/// of the two hand-copied <see cref="ComSweepResult"/> argument lists could report 0 - all
-/// with the suite green, because every one of them sat inside a COM-driven method no
-/// mailbox-free test can enter. The decisions are now small pure methods and the two argument
-/// lists are one builder, so this file can hold them.
-/// </para>
-/// <para>
-/// TIER 1: pure. No COM, no Outlook, no mailbox. The builder and the sweep's own tally are
-/// private, so they are reached by reflection exactly as <c>TryOrderSweptTable</c> already is
-/// in <see cref="SweepSortMutationTests"/>, and a rename fails here loudly rather than
-/// silently skipping the checks.
+/// No Outlook is used. What is private in <see cref="OutlookComSession"/> is reached by reflection, and a new name
+/// there fails with a message that says so.
 /// </para>
 /// </summary>
 public sealed class SweepRefusalTelemetryTests
@@ -38,22 +23,14 @@ public sealed class SweepRefusalTelemetryTests
     // ============================================================ the refusal decision itself
 
     /// <summary>
-    /// The one distinction the counter is built on: Outlook would not CARRY the property is
-    /// not the same event as Outlook carried it and then refused to ORDER by it. Only the
-    /// second is a refusal, because only the second means Outlook was actually asked.
-    /// <para>
-    /// Both mutations that survived live here. Collapsing this to <c>!sortApplied</c> counts a
-    /// provider whose table has no such column at all - which is a capability gap, not a
-    /// refusal - and would make the number non-zero on healthy profiles, retiring the only
-    /// signal there is. Hard-coding it false empties the counter, which reads as the good news
-    /// it is supposed to be evidence of.
-    /// </para>
+    /// A refusal is a column that Outlook put on the table and then would not sort by. A table that does not take the
+    /// column was never asked to sort: counting it would give a number above zero in healthy mailboxes.
     /// </summary>
     [Theory]
-    [InlineData(true, false, true)]   // the column went on and Sort still threw: a refusal.
-    [InlineData(true, true, false)]   // sorted: nothing to report.
-    [InlineData(false, false, false)] // no column on any rung, so no sort was ever asked for.
-    [InlineData(false, true, false)]  // cannot happen - a sort needs its column - and is still not a refusal.
+    [InlineData(true, false, true)]   // the column went on, and the sort failed
+    [InlineData(true, true, false)]   // sorted
+    [InlineData(false, false, false)] // no column, so no sort was asked for
+    [InlineData(false, true, false)]  // cannot happen, because a sort needs its column
     public void ARefusal_IsAColumnThatWentOnAndASortThatDidNot(bool columnAdded, bool sortApplied, bool expected)
     {
         Assert.Equal(expected, OutlookComSession.SweepSortWasRefused(columnAdded, sortApplied));
@@ -62,9 +39,7 @@ public sealed class SweepRefusalTelemetryTests
     // ================================================================== counting the refusals
 
     /// <summary>
-    /// The counter rises on a refusal and on nothing else. Inverting this turns a healthy
-    /// profile's zero into "every folder refused" and a broken profile's evidence into a zero,
-    /// and both would be believed.
+    /// The counter goes up by a refusal and by nothing else.
     /// </summary>
     [Theory]
     [InlineData(0, false, 0)]
@@ -77,9 +52,8 @@ public sealed class SweepRefusalTelemetryTests
     }
 
     /// <summary>
-    /// And it counts FOLDERS, one per call, rather than latching or saturating: a sweep that
-    /// meets the refusal on every folder of every store is what tells the namespace-property
-    /// cause apart from a single awkward provider, and a flag could not say that.
+    /// It counts folders and is no yes or no: a refusal in every folder of every store has another cause than one in a
+    /// single folder.
     /// </summary>
     [Fact]
     public void TheCount_AccumulatesOverFolders()
@@ -94,8 +68,7 @@ public sealed class SweepRefusalTelemetryTests
     }
 
     /// <summary>
-    /// The two decisions composed the way both sweep walks compose them, so a folder is
-    /// counted for exactly the outcome the counter is documented to mean.
+    /// The two together, as the check uses them.
     /// </summary>
     [Theory]
     [InlineData(true, false, 1)]
@@ -111,9 +84,7 @@ public sealed class SweepRefusalTelemetryTests
     // ============================================================== the tally reaches the result
 
     /// <summary>
-    /// Every counter a sweep collects arrives on the result under its own name. Distinct
-    /// values throughout, so a mapping that crossed two wires fails rather than agreeing with
-    /// itself - which is what a table of ones would do.
+    /// Every counter reaches the result under its own name. All values differ, so that two that changed places fail.
     /// </summary>
     [Fact]
     public void TheBuilder_CarriesEveryCounterOffTheTally()
@@ -149,9 +120,9 @@ public sealed class SweepRefusalTelemetryTests
     }
 
     /// <summary>
-    /// A folder whose reading stopped before its end, at the cap or in time, is whole from its oldest mail read on, where Outlook sorted
-    /// it. Some mails of one it did not sort say nothing about which are missing: they are given back, and the folder was not read. It
-    /// says nothing of the folders beside it.
+    /// A folder whose reading stopped before its end, at the cap or in time, was read from its newest mail down to
+    /// where it stopped, if Outlook sorted it. In one that was not sorted nobody knows which mails are missing: the
+    /// mails read are given back, and the folder counts as not read. The folders beside it are not touched.
     /// </summary>
     [Fact]
     public void AFolderThatStoppedEarly_WasReadOnlyWhereItWasSorted()
@@ -176,10 +147,7 @@ public sealed class SweepRefusalTelemetryTests
     }
 
     /// <summary>
-    /// A profile that refused nothing reports nothing, which is the reading the whole counter
-    /// rests on: <c>sweep.sortRefusedFolders</c> is omitted at zero
-    /// (<c>MailService.ApplySweepCounters</c>), so a builder that always reported zero would be
-    /// indistinguishable from the fix working.
+    /// A count of zero stays zero. The answer leaves the field out then (<c>MailService.ApplySweepCounters</c>).
     /// </summary>
     [Fact]
     public void TheBuilder_ReportsZeroOnlyWhenTheTallyCountedNothing()
@@ -188,9 +156,7 @@ public sealed class SweepRefusalTelemetryTests
     }
 
     /// <summary>
-    /// The folder count is the list, not a number beside it. Both call sites passed
-    /// <c>sweptFolders.Count</c> by hand, and a count that can disagree with the labels the
-    /// advice sentences are built from is the same silent-cap defect one size smaller.
+    /// The number of folders is counted from the list, so the two cannot differ.
     /// </summary>
     [Fact]
     public void TheBuilder_CountsTheFolderLabelsItWasGiven()

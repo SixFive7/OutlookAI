@@ -5,7 +5,7 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>T1: Phase-2 WS-SQL builder additions - ConversationID equality (thread tool) and size ordering.</summary>
+/// <summary>Asking the index for a conversation by its ID, and for the largest mails first.</summary>
 [Trait("TimeZone", "Machine")]
 public sealed class WsSqlBuilderPhase2Tests
 {

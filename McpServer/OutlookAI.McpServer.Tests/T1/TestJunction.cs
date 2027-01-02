@@ -7,10 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Makes a directory junction for a test - a link Windows follows like a folder, and one any account
-/// may make, unlike a symbolic link. Through <c>cmd /c mklink /J</c>: one line, where the
-/// reparse-point API would take forty. Used by <see cref="AttachmentFileWriterDiskTests"/> and
-/// <c>T2.LiveSaveAttachmentFolderTests</c>, which point junctions out of the download folder.
+/// Makes a directory junction: a link that Windows follows like a folder, and that any account may make, unlike a
+/// symbolic link. <c>mklink /J</c> does in one line what the API takes forty for.
 /// </summary>
 internal static class TestJunction
 {
@@ -31,8 +29,8 @@ internal static class TestJunction
     }
 
     /// <summary>
-    /// Removes the junction <paramref name="link"/> itself - never what it leads to - when it is there.
-    /// Best-effort, for clean-up.
+    /// Removes the junction itself, when it is there, and never what it leads to. A failure is passed over, as this is
+    /// cleaning up.
     /// </summary>
     internal static void Remove(string link)
     {

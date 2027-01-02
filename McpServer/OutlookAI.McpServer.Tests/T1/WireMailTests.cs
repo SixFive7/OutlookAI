@@ -7,9 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The reader of a mail as it left Outlook (<see cref="MailOnTheWire"/>) and the rule a draft of the product's is held to
-/// (<see cref="DraftsOnTheWire.WhatIsWrong"/>), on mails of the two shapes Outlook sent on 2026-12-28: the one every mail
-/// program reads, and the one with a winmail.dat that only Outlook does.
+/// Reading a mail as it left Outlook (<see cref="MailOnTheWire"/>), and the rule for the product's drafts
+/// (<see cref="DraftsOnTheWire.WhatIsWrong"/>), on the two forms in which Outlook sends one: the form every mail
+/// program reads, and the one with a winmail.dat that only Outlook reads.
 /// </summary>
 public sealed class WireMailTests
 {
@@ -145,7 +145,9 @@ public sealed class WireMailTests
             + "Subject: [OutlookAI-McpTest] abc folded\r\n over two lines\r\nMIME-Version: 1.0\r\nContent-Type: " + contentType + "\r\n\r\n";
     }
 
-    /// <summary>A reply as Outlook sends one that carries no form of its own: plain text and HTML, and the signature's picture beside them.</summary>
+    /// <summary>
+    /// A reply in the form every mail program reads: plain text and HTML, and the signature's picture beside them.
+    /// </summary>
     private static string Normal()
     {
         return Headers("multipart/related;\r\n\tboundary=\"outer\"") + "This is a multipart message in MIME format.\r\n\r\n"

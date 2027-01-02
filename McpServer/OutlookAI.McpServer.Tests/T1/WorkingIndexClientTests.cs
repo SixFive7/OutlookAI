@@ -6,8 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// By which of its two ways the server asks the index. The choice was made once, by a question of its own, and a failure of
-/// that question was kept: a chat whose first search came while Windows Search was stopped had no search until it was closed.
+/// Which of its two ways the server asks the index by. A question that fails decides nothing: Windows Search may be
+/// stopped at that moment, and if that decided, a chat would have no search until it is closed.
 /// </summary>
 public sealed class WorkingIndexClientTests
 {
@@ -44,7 +44,7 @@ public sealed class WorkingIndexClientTests
     [Fact]
     public void BothWaysShareTheLimitOfTheQuestion()
     {
-        // outlook_health allows 4 s a question, and the question that chose had 60 s for the one way and 30 for the other.
+        // outlook_health allows 4 s for a question, so the second way gets only what the first one left.
         Way usual = new(IndexProviderKind.OleDb, fails: int.MaxValue, takesMs: 1_100), spare = new(IndexProviderKind.AdodbCom);
         WorkingIndexClient client = new(usual, spare);
 

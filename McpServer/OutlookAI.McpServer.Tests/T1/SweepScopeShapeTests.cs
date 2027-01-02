@@ -12,17 +12,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What the check of new mail says about where it looked.
-/// <para>
-/// GAP E2 - the default folder set is the arrival-path folders of each store and it does not descend. Stated as a token beside
-/// the sentence in <c>sweep.scope</c>, both rendered from ONE classifier so that they cannot describe different breadths. Mail a
-/// rule files elsewhere before the index has it is not lost any more: the numbers of mails differ and the search is refused
-/// until the index has it (<see cref="SearchAnswerOrRefusalTests"/>).
-/// </para>
+/// What a search says about where it looked for new mail: a word in <c>sweep.scopeShape</c> and a sentence in
+/// <c>sweep.scope</c>, both made from one decision, so that they cannot differ. Without a folder in the question it is
+/// the default folders of each store, without their subfolders. New mail that a rule put elsewhere before the index has
+/// it makes the numbers of mails differ, and the search is refused until the index has it
+/// (<see cref="SearchAnswerOrRefusalTests"/>).
 /// </summary>
 public sealed class SweepScopeShapeTests
 {
-    // ==================================================================== E2: the classifier
+    // ==================================================================== the decision
 
     [Theory]
     [InlineData(false, true, MailService.SweepScopeDefaultFolders)]
@@ -38,9 +36,8 @@ public sealed class SweepScopeShapeTests
     [Fact]
     public void WithoutAFolder_TheSubfolderFlagCannotWidenTheDefaultSet()
     {
-        // The default set is shallow by construction (SweepFolder, not SweepScopedFolderById), so
-        // include_subfolders means nothing there - and a shape that implied otherwise would
-        // be the E2 hole restated in a field.
+        // The default folders are always read without their subfolders, so include_subfolders changes nothing there,
+        // and the word must not say that it does.
         Assert.Equal(
             MailService.ClassifySweepScope(folderScoped: false, includeSubfolders: false),
             MailService.ClassifySweepScope(folderScoped: false, includeSubfolders: true));
@@ -49,9 +46,7 @@ public sealed class SweepScopeShapeTests
     [Fact]
     public void EveryDeclaredShape_HasItsOwnSentence_AndTheSentencesAreTheOnesCallersRead()
     {
-        // The prose is rendered FROM the token, so a token nobody wrote a sentence for would
-        // put an unexplained breadth in the payload. Read off the type so a new shape cannot
-        // ship untested.
+        // The words are read from the type, so that one added without a sentence fails here.
         foreach (string shape in AllSweepScopeShapes())
         {
             string sentence = MailService.DescribeSweepScope(shape);
@@ -59,8 +54,7 @@ public sealed class SweepScopeShapeTests
             Assert.DoesNotContain("unknown sweep scope", sentence, StringComparison.Ordinal);
         }
 
-        // Byte-for-byte what sweep.scope has always carried: this is a payload contract that
-        // shipped, and the token was added beside it rather than in place of it.
+        // An AI reads these sentences in the answer.
         Assert.Equal(
             MailService.DefaultSweepScopeDescription,
             MailService.DescribeSweepScope(MailService.SweepScopeDefaultFolders));
@@ -68,7 +62,7 @@ public sealed class SweepScopeShapeTests
         Assert.Equal("folder (no subfolders)", MailService.DescribeSweepScope(MailService.SweepScopeFolderOnly));
     }
 
-    // ================================================================ E2: through the tool
+    // ================================================================ through the tool
 
     [Theory]
     [Trait("TimeZone", "Machine")]

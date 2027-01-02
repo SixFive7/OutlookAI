@@ -10,21 +10,17 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The check that every test which can read the machine's time zone carries
-/// <c>[Trait("TimeZone", "Machine")]</c> (Q144, decided by the maintainer 2026-10-11). The build VM
-/// runs the suite in UTC (Q126 (a)); its runner then switches the VM to W. Europe Standard Time and
-/// runs the marked tests again, so a test that compares a local value with a UTC one meets a zone
-/// where the two differ. A test this check finds and nobody marked would never meet one.
+/// Every test that can read the time zone of the PC carries <c>[Trait("TimeZone", "Machine")]</c>. The build VM runs
+/// all tests in UTC, and the marked ones a second time in W. Europe Standard Time: only there do a local time and a UTC
+/// time differ, so that a test which compares them can fail. A test without the mark would never run there.
 /// <para>
-/// <see cref="MachineZoneReads"/> finds them: its remarks give the method and what it cannot see.
-/// The controls below prove each way the walk is said to follow, and each it is said not to count, on
-/// methods of <see cref="MachineZoneReadControls"/> that nothing ever runs.
+/// <see cref="MachineZoneReads"/> finds these tests, and says how and what it cannot see. The methods of
+/// <see cref="MachineZoneReadControls"/>, which nothing runs, show that it sees each way to read the zone, and takes
+/// nothing else for one.
 /// </para>
 /// <para>
-/// <b>The rule for a test that reads the zone</b> (AGENTS.md, "Tests run on the build VM"): mark
-/// it, and when you next touch it, rewrite it to set its own zone - as
-/// <see cref="ComDateValueTests"/> does with <see cref="ComDateValueTests.OddFixedZone"/> - and drop
-/// the marker once this check no longer finds it.
+/// Better than the mark is a test with a time zone of its own, as <see cref="ComDateValueTests"/> has with
+/// <see cref="ComDateValueTests.OddFixedZone"/>.
 /// </para>
 /// </summary>
 public sealed class TimeZoneMarkerTests
@@ -36,7 +32,7 @@ public sealed class TimeZoneMarkerTests
         _output = output;
     }
 
-    /// <summary>Each control, and whether the walk must find a read of the machine's zone in it.</summary>
+    /// <summary>Each control, and whether a read of the PC's time zone has to be found in it.</summary>
     public static TheoryData<string, bool> Controls => new()
     {
         { nameof(MachineZoneReadControls.ReadsTheClock), true },
@@ -60,9 +56,8 @@ public sealed class TimeZoneMarkerTests
     };
 
     /// <summary>
-    /// THE CHECK: every non-live test that can reach a read of the machine's time zone carries the
-    /// marker, on itself or on its class. A test that fails here names the chain that reaches the
-    /// read, so the fix is visible from the message: mark it, or give it a zone of its own.
+    /// Every test outside the live ones that can come to a read of the PC's time zone has the mark, on itself or on its
+    /// class. The message names the calls that lead there.
     /// </summary>
     [Fact]
     public void EveryTestThatCanReadTheMachinesZone_CarriesTheMarker()
@@ -97,9 +92,9 @@ public sealed class TimeZoneMarkerTests
     }
 
     /// <summary>
-    /// The survey is not green by finding nothing: it finds a test that reads
-    /// <see cref="TimeZoneInfo.Local"/> in its own body, and passes over one that names a zone of its
-    /// own - and it walked well beyond the tests themselves, into the product.
+    /// The check above is not green because it finds nothing: it finds a test that reads
+    /// <see cref="TimeZoneInfo.Local"/> itself, passes over one that names a zone of its own, and goes far into the
+    /// product.
     /// </summary>
     [Fact]
     public void TheSurvey_FindsAKnownReader_AndPassesOverAZoneExplicitTest()
@@ -121,7 +116,7 @@ public sealed class TimeZoneMarkerTests
         }
     }
 
-    /// <summary>Each way the walk follows, and each read it is said not to count, on a method nothing runs.</summary>
+    /// <summary>Each way to read the zone is seen, and nothing else is taken for one.</summary>
     [Theory]
     [MemberData(nameof(Controls))]
     public void TheWalk_SeesEachWayAControlReadsTheZone_AndNoMore(string control, bool reads)
@@ -137,9 +132,8 @@ public sealed class TimeZoneMarkerTests
     }
 
     /// <summary>
-    /// What xunit runs around a test is walked too: a static constructor of the test's class - a field
-    /// initializer every test in the class shares - and the member a <c>[MemberData]</c> names, which
-    /// builds the test's arguments.
+    /// What xunit runs around a test is followed too: the static constructor of its class, and the member that a
+    /// <c>[MemberData]</c> names, which makes the test's arguments.
     /// </summary>
     [Fact]
     public void WhatXunitRunsAroundATest_IsWalkedToo()
@@ -155,9 +149,8 @@ public sealed class TimeZoneMarkerTests
     }
 
     /// <summary>
-    /// Local-time formatting is a read when the format writes the machine's offset (<c>z</c>, quoted
-    /// or escaped excepted) or converts with it (<c>U</c>); <c>o</c> and <c>K</c> write it only for a
-    /// Local value and are not counted.
+    /// Writing a time reads the zone when the format writes the PC's offset (<c>z</c>, unless it is quoted or escaped)
+    /// or converts by it (<c>U</c>). <c>o</c> and <c>K</c> write the offset only of a local time, and do not count.
     /// </summary>
     [Theory]
     [InlineData("zzz", true)]
@@ -177,9 +170,8 @@ public sealed class TimeZoneMarkerTests
     }
 
     /// <summary>
-    /// The build-VM runner's second pass selects the tests by exactly this marker - the filter is in
-    /// the guest script, and a marker spelt differently from it would leave every marked test out of
-    /// the second pass while this check stayed green.
+    /// The script on the build VM selects the tests of the second run by this mark. Spelled otherwise there, none of
+    /// them would run, and the check above would stay green.
     /// </summary>
     [Fact]
     public void TheMarker_IsWhatTheBuildVmRunnersSecondPassSelects()
@@ -191,8 +183,8 @@ public sealed class TimeZoneMarkerTests
 }
 
 /// <summary>
-/// A class whose static field reads the machine's zone, so every test in a class like it would: the
-/// walk reaches the read only through the class's static constructor. Never constructed.
+/// A class whose static field reads the PC's time zone, so that every test in it would. Only its static constructor
+/// shows that. Never constructed.
 /// </summary>
 internal sealed class ZoneReadingClassControl
 {
@@ -203,28 +195,27 @@ internal sealed class ZoneReadingClassControl
     public override string ToString() => Today.Ticks.ToString(CultureInfo.InvariantCulture);
 }
 
-/// <summary>An interface of this assembly, so a read behind it is reached only through its implementation.</summary>
+/// <summary>An interface, so that a read behind it is found only through the class that has it.</summary>
 internal interface IZoneClockControl
 {
     DateTime Read();
 }
 
-/// <summary>The implementation the walk must follow the interface call into.</summary>
+/// <summary>The class behind the interface.</summary>
 internal sealed class LocalZoneClockControl : IZoneClockControl
 {
     public DateTime Read() => DateTime.Now;
 }
 
-/// <summary>A static field set from the machine's zone, read by a method that calls nothing.</summary>
+/// <summary>A static field set from the PC's time zone, read by a method that calls nothing.</summary>
 internal static class ZoneReadingStaticControl
 {
     internal static readonly DateTime Today = DateTime.Today;
 }
 
 /// <summary>
-/// The controls <see cref="TimeZoneMarkerTests"/> walks. NOTHING CALLS THEM: the tests find them by
-/// name through reflection, so no test reaches them through its own code - a test that called one
-/// would read the machine's zone itself, and need the marker.
+/// The methods that <see cref="TimeZoneMarkerTests"/> looks through. Nothing may call them: the tests find them by
+/// name, because a test that called one would read the zone itself and need the mark.
 /// </summary>
 internal static class MachineZoneReadControls
 {
@@ -253,7 +244,7 @@ internal static class MachineZoneReadControls
 
     internal static DateTime ThroughAnInterfaceImplementedHere(IZoneClockControl clock) => clock.Read();
 
-    /// <summary>The product overload that converts in the machine's zone (Q95).</summary>
+    /// <summary>The product's conversion in the time zone of the PC.</summary>
     internal static DateTime? ThroughTheProduct(DateTime? value) => ComDateValue.FromItemValue(value);
 
     internal static string FormatsTheOffset(DateTime value) => value.ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
@@ -266,7 +257,7 @@ internal static class MachineZoneReadControls
 
     internal static DateTime ConvertsInAZoneOfItsOwn(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, ComDateValueTests.OddFixedZone);
 
-    /// <summary>The same product conversion with a zone of the caller's own (Q95): no read of the machine's.</summary>
+    /// <summary>The same conversion in a zone that is given to it.</summary>
     internal static DateTime? ThroughTheProductInAZoneOfItsOwn(DateTime? value) => ComDateValue.FromItemValue(value, ComDateValueTests.OddFixedZone);
 
     internal static string FormatsRoundTrip(DateTime value) => value.ToString("o", CultureInfo.InvariantCulture);

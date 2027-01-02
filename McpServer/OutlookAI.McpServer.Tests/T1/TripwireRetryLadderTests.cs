@@ -7,19 +7,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what the count tripwire does about a SUSPECTED loss: re-census first, re-run only if
-/// it persists, both bounded, and every path says out loud what it did.
+/// What the check does with mail that seems to have gone: count again, and run the tests again only when the loss is
+/// still there, both a limited number of times. Every further look is a chance that a real loss passes, so the number
+/// of counts and of runs is held here, and the words of the report: nobody can judge a retry that the output does not
+/// show.
 /// <para>
-/// These tests exist because the retry is the dangerous half of the guard. The tripwire stands
-/// between the suite and the incident that once destroyed real mail, and <b>every retry is a
-/// chance to convert a real loss into a pass</b>. So the assertions are not only about the
-/// verdict: they pin the number of censuses actually taken, the number of re-runs, and the
-/// text the run reports - because a retry nobody can see in the output is the same thing as no
-/// guard at all.
-/// </para>
-/// <para>
-/// The census source is a fake. No COM, no Outlook, no mailbox, no wall clock: the ladder is a
-/// pure policy and this is the whole point of its shape.
+/// The counts come from a stand-in. No Outlook, no mailbox and no waiting.
 /// </para>
 /// </summary>
 public sealed class TripwireRetryLadderTests
@@ -28,7 +21,7 @@ public sealed class TripwireRetryLadderTests
     private const string LostFromArchive = "items-removed|other@example.test|Archive";
     private const string FolderGone = "folder-removed|other@example.test|2019";
 
-    /// <summary>One comparison's worth of failures, keyed the way the tripwire keys them.</summary>
+    /// <summary>What one comparison found, with the keys the check gives.</summary>
     private static TripwireVerdict Verdict(params string[] keys)
     {
         List<TripwireFailure> failures = keys
@@ -43,8 +36,7 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void ADeltaThatIsGoneOnTheFirstReCensus_PassesAndSaysItRetried()
     {
-        // Two censuses agree that nothing persisted, so the ladder stops there: the second
-        // re-census is never taken, and the fake would throw if it were.
+        // Nothing is missing at the second count, so there is no third. The stand-in throws when it is asked for one.
         FakeCensusSource source = new(Verdict());
 
         TripwireRetryReport report = TripwireRetryLadder.Resolve(
@@ -57,8 +49,7 @@ public sealed class TripwireRetryLadderTests
         Assert.False(report.SurvivedARecensus);
         Assert.False(report.BoundReached);
 
-        // ...and it is not a silent pass. A run that needed a second reading must never look
-        // like one that did not.
+        // A run that needed a second count must not look like one that did not.
         Assert.True(report.Entered);
         Assert.Equal("retry: 1 re-census(es), 0 re-run(s), verdict PASSED", report.Summary);
         Assert.Contains("RETRIED AND PASSED", report.Describe(), StringComparison.Ordinal);
@@ -71,9 +62,8 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void ADeltaThatSurvivesOneReCensusAndThenClears_ReadsAsAPassAndStillFailsTheRun()
     {
-        // The bounds are ceilings, not targets - but a reading that survived one census is no
-        // longer noise. The ladder's VERDICT is a pass and the RUN fails, which is the whole
-        // point of PassedWithASurvivedDelta: the items really were gone at two readings.
+        // What is still gone at a second count is no chance. The report says passed and the run fails all the same: the
+        // mails were gone twice.
         FakeCensusSource source = new(Verdict(LostFromInbox), Verdict());
 
         TripwireRetryReport report = TripwireRetryLadder.Resolve(
@@ -102,7 +92,7 @@ public sealed class TripwireRetryLadderTests
 
         TripwireRetryReport report = TripwireRetryLadder.Resolve(Verdict(LostFromInbox), source);
 
-        // Exactly two, then the re-run rung. Not three, not one.
+        // Two, and then the tests again.
         Assert.Equal(2, source.ReCensuses);
         Assert.Equal(new[] { 1, 2 }, source.ReCensusAttempts);
         Assert.Equal(1, source.ReRuns);
@@ -116,12 +106,9 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void TheCappedReRun_ClearsTheDeltaWhenItDoesNotReproduce_AndTheRunStillFails()
     {
-        // The one exoneration the ladder can actually make: a person's one-off deletion does
-        // not come back when the implicated tests run again, while a test that deletes does.
-        // THE MAINTAINER'S DECISION: it clears the ladder's verdict and not the run. This is
-        // the exact shape where a real loss could otherwise end green - the delta survived two
-        // censuses, so the items are gone, and the re-run only says the suite is not who took
-        // them.
+        // A mail that a person deleted does not go once more when the tests run again, and a test that deletes does it
+        // again. That clears the tests and not the run: the mails are gone, and the second run only says that the tests
+        // did not take them.
         FakeCensusSource source = new(Verdict(LostFromInbox), Verdict(LostFromInbox))
         {
             ReRunOutcome = TripwireReRunOutcome.NotReproduced,
@@ -139,7 +126,7 @@ public sealed class TripwireRetryLadderTests
             "retry: 2 re-census(es), 1 re-run(s), verdict PASSED WITH A SURVIVED DELTA (fails the run)",
             report.Summary);
 
-        // A pass that took a re-run to reach carries the whole record with it.
+        // A pass that took a second run says all that led to it.
         Assert.Contains(
             "re-run 1 of 1 over 2 implicated selection(s) (LiveMoveArchive, LivePhase4): not reproduced",
             report.Describe(),
@@ -172,8 +159,7 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void AReRunThatCouldNotBeCarriedOut_FailsRatherThanExonerating()
     {
-        // The live tier cannot start a second xunit run from inside its own teardown, so this
-        // is the branch it actually takes. An experiment nobody performed exonerates nothing.
+        // A second run that did not happen proves nothing.
         FakeCensusSource source = new(Verdict(LostFromInbox), Verdict(LostFromInbox))
         {
             ReRunOutcome = TripwireReRunOutcome.Inconclusive,
@@ -207,9 +193,8 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void TheBoundsAreTwoReCensusesThirtySecondsApartAndOneReRun()
     {
-        // Written as literals on purpose. Reading the constant back through itself would pass
-        // for any value, and these three numbers are the whole cost model: two censuses of
-        // ~16.9 s each is ~34 s of work against a tier run of about 27 minutes.
+        // Written out, because a constant compared with itself would always agree. Two more counts of about 17 s each
+        // are little beside a live run of some 27 minutes.
         Assert.Equal(2, TripwireRetryLadder.MaxReCensuses);
         Assert.Equal(30, TripwireRetryLadder.ReCensusGapSeconds);
         Assert.Equal(1, TripwireRetryLadder.MaxImplicatedReRuns);
@@ -222,7 +207,7 @@ public sealed class TripwireRetryLadderTests
 
         TripwireRetryLadder.Resolve(Verdict(LostFromInbox), source);
 
-        // Spent in full, and never over: the fake throws rather than answering a third census.
+        // All of them used, and not one more: the stand-in throws at a third count.
         Assert.Equal(2, source.ReCensuses);
         Assert.Equal(1, source.ReRuns);
         Assert.Equal(new[] { TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30) }, source.Waits);
@@ -231,8 +216,7 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void AFailureThatAppearsONLYDuringAReCensus_IsNamedButNeverConfirmed()
     {
-        // Confirmation is an INTERSECTION, so a delta seen once cannot fail the run however
-        // alarming it looks - but it must not vanish from the record either.
+        // Only what is missing at every count is confirmed. The rest is still named.
         FakeCensusSource source = new(Verdict(LostFromArchive));
 
         TripwireRetryReport report = TripwireRetryLadder.Resolve(Verdict(LostFromInbox), source);
@@ -244,8 +228,7 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void TwoFailureLinesWithTheSameKey_AreOneThingToConfirm()
     {
-        // The bound has to mean the same amount of work on every run, and a store that
-        // produced the same failure twice must not consume it twice over.
+        // A mailbox that gave the same line twice has lost one thing.
         TripwireVerdict suspected = new(
             new[]
             {
@@ -269,8 +252,7 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void ACleanVerdictIsNeverRetried()
     {
-        // Re-censusing a pass can only ever turn it into a failure, and it would spend the
-        // bounds on nothing.
+        // Counting again can only turn a pass into a failure.
         FakeCensusSource source = new();
 
         Assert.Throws<ArgumentException>(() => TripwireRetryLadder.Resolve(Verdict(), source));
@@ -294,10 +276,8 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void TheLiveTripwireReallyGoesThroughTheLadder_ReadOutOfTheCompiledIl()
     {
-        // The wiring itself sits behind a COM census no CI test can execute, so it is read
-        // out of the compiled method instead of trusted. A policy nothing calls is the same
-        // thing as no policy, and the failure would be silent: the run would simply report a
-        // suspected loss the way it did before this existed.
+        // The live check needs Outlook, so its compiled method is read. A policy that nobody asks for is none, and
+        // nothing would show it.
         MethodInfo verify = typeof(LiveStoreCountTripwire).GetMethod(
             "Verify",
             BindingFlags.NonPublic | BindingFlags.Static,
@@ -312,9 +292,8 @@ public sealed class TripwireRetryLadderTests
     }
 
     /// <summary>
-    /// Every method one method CALLS, resolved from its IL. <c>call</c> is 0x28 and
-    /// <c>callvirt</c> 0x6F, each followed by a 4-byte metadata token; the token is resolved
-    /// rather than pattern-matched, so a stray operand byte cannot pass for an instruction.
+    /// Every method that one method calls. <c>call</c> is 0x28 and <c>callvirt</c> 0x6F, each with a token of four
+    /// bytes after it. The token is looked up, so a byte that only looks like a call does not count.
     /// </summary>
     private static List<MethodBase> MethodsCalledBy(MethodInfo method)
     {
@@ -338,7 +317,7 @@ public sealed class TripwireRetryLadderTests
             }
             catch (ArgumentException)
             {
-                // Not a real call - the bytes happened to look like one.
+                // No call: the bytes only looked like one.
             }
         }
 
@@ -346,9 +325,8 @@ public sealed class TripwireRetryLadderTests
     }
 
     /// <summary>
-    /// A scripted census source. It answers with the verdicts it was given, in order, and
-    /// THROWS when the ladder asks for one more than it was scripted for - which turns a
-    /// ladder that lost its bound into a fast, named test failure instead of a hang.
+    /// Gives the counts it was made with, in turn, and throws when it is asked for one more: a check without a limit
+    /// then fails at once and does not hang.
     /// </summary>
     private sealed class FakeCensusSource : ITripwireRetrySource
     {

@@ -6,9 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <see cref="ToolFailure.Describe"/> - the tool's FATAL line naming the CAUSE of a failure, not
-/// only the wrapper the STA runner puts round it. On OAI-UNINDEXED, 2026-09-27, a probe ended in
-/// "FATAL: InvalidOperationException: corpus undated probe failed." with the cause dropped.
+/// The last line of the tool, FATAL, names the cause of a failure and not only the exception that Outlook's thread puts
+/// around it.
 /// </summary>
 public sealed class ToolFailureTests
 {
@@ -25,7 +24,7 @@ public sealed class ToolFailureTests
     [Fact]
     public void ALoneException_IsNamedAsItWasBefore_TheControl()
     {
-        // The control: an exception with no cause reads exactly like the line the tool always printed.
+        // An exception without a cause stands there alone.
         Assert.Equal("ArgumentException: --store <display name> is required.", ToolFailure.Describe(new ArgumentException("--store <display name> is required.")));
     }
 
@@ -36,7 +35,7 @@ public sealed class ToolFailureTests
         string text = ToolFailure.Describe(aggregate);
         Assert.Contains("<- caused by: NotSupportedException: first", text, StringComparison.Ordinal);
 
-        // The aggregate's own message already quotes every inner message; only the first is FOLLOWED.
+        // The message of an AggregateException quotes every one inside it; only the first is followed.
         Assert.DoesNotContain("TimeoutException", text, StringComparison.Ordinal);
     }
 

@@ -7,49 +7,20 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the two lines that join the sweep's sort-refusal DECISION to the counter the field reads,
-/// and the scan cursor's date fallback - the two mutants that survived the 2026-08-24 pass.
+/// The two walks over the folders of the check of new mail pass a refused sort to the counter as it is. Passed on the
+/// other way round, a healthy mailbox would report a refusal for every folder, and a mailbox where the sort fails would
+/// report none.
 /// <para>
-/// <b>What was already pinned, and why it was not enough.</b>
-/// <c>OutlookComSession.SweepSortWasRefused</c> (the refusal test) and
-/// <c>OutlookComSession.AddSortRefusal</c> (the counter) are pure, public and driven directly by
-/// <c>SweepRefusalTelemetryTests</c>. Re-running the mutation pass one line at a time on
-/// 2026-08-24 nevertheless left two mutants alive, and both live at a JOIN rather than in a
-/// decision:
-/// </para>
-/// <list type="number">
-/// <item>Inverting the argument at BOTH call sites -
-/// <c>AddSortRefusal(tally.SortRefused, !sortRefused)</c> - builds clean and leaves the whole
-/// suite green. The call sites are inside <c>SweepFoldersNewerThan</c> and
-/// <c>SweepScopedFolderById</c>, whose walks are <c>dynamic</c> COM against live Outlook folders, so no
-/// mailbox-free test can enter them.</item>
-/// </list>
-/// <para>
-/// <b>Why this reads the compiled IL, and what that is worth.</b> A stand-in harness for the whole
-/// of <c>SweepFolder</c> was considered and REFUSED on 2026-08-24, on the maintainer's reasoning
-/// that the more faithful the fake, the more you end up testing your model of Outlook rather than
-/// Outlook. The substitute this repository already uses for a join it cannot execute is to read
-/// the join out of the compiled method - the same instrument
-/// <c>TripwireReRunDriverTests</c> uses for the child-process launch. It proves ONE thing, and
-/// narrowly: the flag reaches the counter without being negated on the way. It does not prove the
-/// walk computes the flag correctly; <c>SweepRefusalTelemetryTests</c> owns that.
-/// </para>
-/// <para>
-/// <b>The detector self-tests, because a detector that silently stops detecting is worse than no
-/// detector.</b> <see cref="TheDetectorStillRecognisesTheExactMutationItExistsFor"/> compiles both
-/// shapes into this test class and asserts the reader fires on the negated one and not on the
-/// plain one. Same discipline as <c>LiveTierClockDriftTests</c>, and for the same reason.
-/// </para>
-/// <para>
-/// No COM, no Outlook, no mailbox: reflection over the already-built assembly only.
+/// The walks need the folders of a running Outlook, so the compiled method is read instead. That shows only that the
+/// value is not turned round on its way to the counter; that the value is right, and that the counter counts, is held
+/// by <see cref="SweepRefusalTelemetryTests"/>. One test gives the reader a method that does turn it round, so that a
+/// reader that sees nothing fails.
 /// </para>
 /// </summary>
 public sealed class SweepSortWiringTests
 {
     /// <summary>
-    /// The two COM walks that feed the counter. Named rather than discovered: a walk that stopped
-    /// calling <c>AddSortRefusal</c> at all is the same defect as one that negates it, and a
-    /// discovery-based list would simply stop looking at it.
+    /// The two walks. They stand here by name, so that one which stops counting fails too.
     /// </summary>
     private static readonly string[] SweepWalks = { "SweepFoldersNewerThan", "SweepScopedFolderById" };
 
@@ -67,11 +38,7 @@ public sealed class SweepSortWiringTests
     [Fact]
     public void NeitherSweepWalkNegatesTheFlagOnItsWayToTheCounter()
     {
-        // The surviving mutant, stated as an assertion. Inverted, a healthy profile's zero becomes
-        // "every folder refused the sort" and a genuinely refusing profile's evidence becomes a
-        // zero - and both readings would be believed, because sweep.sortRefusedFolders is the only
-        // witness there is. This is the number that settled, in 2026-08-23, that Table.Sort had
-        // never applied on any store for any user.
+        // sweep.sortRefusedFolders is the only sign of a sort that fails.
         foreach (string walk in SweepWalks)
         {
             Assert.All(
@@ -85,8 +52,8 @@ public sealed class SweepSortWiringTests
     [Fact]
     public void TheDetectorStillRecognisesTheExactMutationItExistsFor()
     {
-        // The control run. A pin that reads bytes has to prove it can still see the shape it was
-        // written for, or a compiler change turns it into a test that passes by looking at nothing.
+        // Another compiler could write the same thing in other instructions, and the test above would then pass without
+        // seeing anything.
         MethodInfo negated = typeof(SweepSortWiringTests).GetMethod(
             nameof(MutatedShape_CountsTheFlagNEGATED), BindingFlags.NonPublic | BindingFlags.Static)!;
         MethodInfo plain = typeof(SweepSortWiringTests).GetMethod(
@@ -105,13 +72,13 @@ public sealed class SweepSortWiringTests
             "the detector fires on the SHIPPED shape, so it would fail whatever the walks did.");
     }
 
-    /// <summary>The shape both sweep walks carry. Compiled, never called.</summary>
+    /// <summary>As both walks have it. Compiled, never called.</summary>
     private static int ShippedShape_CountsTheFlagAsItIs(int refusedSoFar, bool sortRefused)
     {
         return OutlookComSession.AddSortRefusal(refusedSoFar, sortRefused);
     }
 
-    /// <summary>The mutation that survived the whole suite on 2026-08-24. Compiled, never called.</summary>
+    /// <summary>The same turned round. Compiled, never called.</summary>
     private static int MutatedShape_CountsTheFlagNEGATED(int refusedSoFar, bool sortRefused)
     {
         return OutlookComSession.AddSortRefusal(refusedSoFar, !sortRefused);
@@ -120,18 +87,9 @@ public sealed class SweepSortWiringTests
     // ------------------------------------------------------------- the IL reader
 
     /// <summary>
-    /// Every compiled body that a source method's statements ended up in: the method itself, plus
-    /// the compiler-generated ones named after it.
-    /// <para>
-    /// Load-bearing, and it was found by the pin failing rather than by reading. The sweep walks
-    /// run inside <c>_runner.Run(() =&gt; { ... })</c> - a lambda on the STA pump - so the
-    /// statements that feed the counter are compiled into a display class named
-    /// <c>&lt;SweepFoldersNewerThan&gt;b__N</c> and the declared method contains no such call at
-    /// all. A pin that looked only at the declared method would have found nothing and said so
-    /// (<see cref="BothSweepWalksStillFeedTheRefusalCounter"/> is what catches that), but a pin
-    /// that only checked for the ABSENCE of a negation would have passed on an empty set - which
-    /// is the vacuous-guard shape this repository refuses elsewhere.
-    /// </para>
+    /// Every compiled method that holds statements of the method <paramref name="name"/>: itself, and those the
+    /// compiler made for the lambdas in it. The walks do their work in a lambda on Outlook's thread, so the method
+    /// itself has no call to the counter.
     /// </summary>
     private static IReadOnlyList<MethodInfo> Walk(string name)
     {
@@ -164,11 +122,9 @@ public sealed class SweepSortWiringTests
     }
 
     /// <summary>
-    /// Every <c>call</c> (0x28) across <paramref name="bodies"/> whose metadata token RESOLVES to
-    /// a method named <paramref name="callee"/> on <see cref="OutlookComSession"/>, as the body it
-    /// sits in and its byte offset. The token is resolved rather than pattern-matched, so a stray
-    /// operand byte that happens to read as 0x28 cannot pass for an instruction - the same reader
-    /// <c>TripwireReRunDriverTests.CalleesOf</c> uses.
+    /// Every <c>call</c> (0x28) in <paramref name="bodies"/> to <paramref name="callee"/> of
+    /// <see cref="OutlookComSession"/>, with its place. The token after it is looked up, so a byte that only looks like
+    /// a call does not count.
     /// </summary>
     private static List<(MethodInfo Method, int Offset)> CallsTo(
         IReadOnlyList<MethodInfo> bodies, string callee)
@@ -197,7 +153,7 @@ public sealed class SweepSortWiringTests
                 }
                 catch (ArgumentException)
                 {
-                    // Not a real call - the bytes happened to look like one.
+                    // No call: the bytes only looked like one.
                 }
             }
         }
@@ -206,16 +162,8 @@ public sealed class SweepSortWiringTests
     }
 
     /// <summary>
-    /// True when the three bytes before <paramref name="callOffset"/> are
-    /// <c>ldc.i4.0; ceq</c> - which is how C# compiles <c>!flag</c> (and <c>flag == false</c>)
-    /// on a <c>bool</c> local immediately before a call.
-    /// <para>
-    /// Deliberately narrow. It catches the mutation that was actually measured to survive and
-    /// nothing else: a caller that computed the inversion further away, or through a helper, would
-    /// pass this and is a different, far more visible edit.
-    /// <see cref="TheDetectorStillRecognisesTheExactMutationItExistsFor"/> is what keeps the claim
-    /// honest.
-    /// </para>
+    /// Whether the three bytes before the call are <c>ldc.i4.0; ceq</c>, which is how C# compiles <c>!flag</c> right
+    /// before a call. A value turned round further up, or in another method, is not seen.
     /// </summary>
     private static bool NegatedImmediatelyBefore(byte[] il, int callOffset)
     {

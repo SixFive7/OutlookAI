@@ -10,20 +10,21 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How far back a search over everything reads new mail from Outlook. Each store goes by the newest mail at its own place in
-/// the index, less a margin. A store without one gets the widest window, read off the wall clock: by the newest mail of the
-/// profile, the one store whose window cannot be measured would get the narrowest one of all.
+/// How far back a search over everything reads new mail from Outlook. Each store goes by the newest mail at its own
+/// place in the index, less a margin. A store without a place there gets the widest window, counted from now: by the
+/// newest mail of the profile, the one store about which the index says nothing would get the narrowest window.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class SweepWindowTests
 {
-    /// <summary><c>MailService.SweepSafetyMargin</c>, which is private and subtracted from every window.</summary>
+    /// <summary><c>MailService.SweepSafetyMargin</c>, which is private and taken off every window.</summary>
     private static readonly TimeSpan SafetyMargin = TimeSpan.FromMinutes(10);
 
     [Fact]
     public void AStoreWithoutAPlaceInTheIndex_IsReadBackFromTheWallClock_AndTheOtherFromItsNewestIndexedMail()
     {
-        // A place that only bears the other store's name is another store's, and its newest mail says nothing about this one.
+        // A place that only has the other store's name belongs to another store, and its newest mail says nothing about
+        // this one.
         SearchWorld world = new();
         SearchWorld.Mailbox alice = world.DataFile("alice@example.com"), archive = world.DataFile("Archive", indexed: false);
         world.PutIndexed(alice.Holding(world, "Inbox", 3), "the newest here", SearchWorld.Noon.AddHours(-1));

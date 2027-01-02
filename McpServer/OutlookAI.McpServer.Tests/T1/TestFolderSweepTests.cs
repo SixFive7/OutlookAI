@@ -7,8 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The sweep at a run's end looks for test folders every time, and says so when it could not look everywhere. Until 2026-12-28
-/// it looked for them only once it had found a tagged item, and a folder that would not open was passed over in silence.
+/// The clean-up at the end of a live run looks for test folders every time, also when it found no tagged item, and says
+/// so when it could not look everywhere.
 /// </summary>
 public sealed class TestFolderSweepTests
 {

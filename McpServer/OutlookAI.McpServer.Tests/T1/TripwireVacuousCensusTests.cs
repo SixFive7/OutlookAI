@@ -7,27 +7,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the refusal of a configuration the count tripwire can prove NOTHING from: no watched
-/// store that is both non-hub and denied every write.
+/// A live run does not start when the count of mails could prove nothing by any mailbox: each one watched is the hub,
+/// or one that tests may write to. The count would still run and print <c>0 failure(s)</c>, which could not have been
+/// anything else and reads like a proof.
 /// <para>
-/// <b>What changed on 2026-08-24, and why.</b> That state used to print
-/// <c>NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE</c> and carry on, on the argument that a
-/// smoke run over one PST is legitimate. The argument answers the wrong question. In that state
-/// the census still runs, still visits every folder, still identifies nothing and still prints
-/// <c>0 failure(s)</c> - a line produced by arithmetic that could not have reached any other
-/// answer, and which then appears in a run report indistinguishable from an earned one. A guard
-/// that cannot fail is worse than no guard: no guard leaves a hole somebody can see.
+/// No setting turns this refusal off. It would take as much typing as the one that solves it: naming a mailbox as
+/// bystander, for which an empty data file will do. The refusal says which of the two steps is needed.
 /// </para>
 /// <para>
-/// <b>There is deliberately no opt-out.</b> Any flag by which a machine declared "I accept a
-/// census that cannot fail" would be settable in the same file, with the same effort, as the
-/// declaration that actually fixes the problem - and it would buy the run nothing except the
-/// tripwire being off. The remedy is one settings key when the machine already has a second
-/// store, and one empty PST plus two keys when it does not; the refusal text says which.
-/// </para>
-/// <para>
-/// Synthetic store names only - no real mailbox identifier belongs in this PUBLIC repo (S6).
-/// Nothing here touches Outlook, a mailbox or a settings file.
+/// All mailbox names are made up. Nothing here touches Outlook, a mailbox or a settings file.
 /// </para>
 /// </summary>
 public sealed class TripwireVacuousCensusTests
@@ -55,15 +43,13 @@ public sealed class TripwireVacuousCensusTests
                 settings.BystanderStoreDisplayNames));
     }
 
-    // -------------------------------------------------------------- the refusal, both shapes
+    // -------------------------------------------------------------- the refusal
 
     [Fact]
     public void AHubWhoseOnlyCompanyIsTheIdentityGrantIsRefused()
     {
-        // The shape a PST machine actually lands in: two stores, and the second one is inside
-        // the identity-draft grant purely for being a non-hub primary. The census watches it and
-        // the suite may write to it, so a change there is not evidence of anything - which
-        // leaves the census with nothing at all it could fail on.
+        // What a test machine with two data files has by default: the second one is watched, but the identity tests may
+        // write to it, so a change there proves nothing.
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -82,8 +68,7 @@ public sealed class TripwireVacuousCensusTests
         Assert.Contains("REFUSING to run the live tier", message, StringComparison.Ordinal);
         Assert.Contains(NoFailableStore, message, StringComparison.Ordinal);
 
-        // The remedy for THIS shape is one settings key, and the message must say so rather
-        // than telling somebody who already has a second store to go and make one.
+        // One setting solves it here. Somebody who has a second mailbox is not told to make one.
         Assert.Contains("bystanderStoreDisplayNames", message, StringComparison.Ordinal);
         Assert.Contains(Identity, message, StringComparison.Ordinal);
         Assert.DoesNotContain("add a store to the Outlook profile", message, StringComparison.Ordinal);
@@ -102,8 +87,8 @@ public sealed class TripwireVacuousCensusTests
         string message = Refused(settings).Message;
         Assert.Contains(NoFailableStore, message, StringComparison.Ordinal);
 
-        // Whoever reads this is configuring a machine, not reading the source. All three steps,
-        // both settings keys by name, and the two documents that say the same thing at length.
+        // Who reads this is setting up a machine and has no source at hand: the steps, both settings by name, and where
+        // the rest stands.
         Assert.Contains("add a store to the Outlook profile", message, StringComparison.Ordinal);
         Assert.Contains("expectedStoreDisplayNames", message, StringComparison.Ordinal);
         Assert.Contains("bystanderStoreDisplayNames", message, StringComparison.Ordinal);
@@ -115,10 +100,7 @@ public sealed class TripwireVacuousCensusTests
     [Fact]
     public void TheRefusalSaysOutrightThatNothingTurnsItOff()
     {
-        // The decision, written where a future reader will look for it. A settings flag that
-        // suppressed this refusal would be exactly as much typing as the declaration that fixes
-        // the configuration, and would leave the tripwire off; if one is ever added, this line
-        // has to be removed first, deliberately.
+        // A setting that turned this off would take as much typing as the one that solves it, and leave the check off.
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -135,8 +117,7 @@ public sealed class TripwireVacuousCensusTests
     [Fact]
     public void DeclaringAStoreTheMachineAlreadyHasLiftsTheRefusal()
     {
-        // The one-line fix the message promises, executed. Same two stores as the refused case
-        // above; the only difference is the declaration.
+        // The mailboxes of the refused case above, with one named as bystander.
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -160,9 +141,7 @@ public sealed class TripwireVacuousCensusTests
     [Fact]
     public void AnEmptyDeclarationDoesNotLiftIt()
     {
-        // Guards the cheapest wrong fix: a bystanderStoreDisplayNames key present but blank,
-        // or full of whitespace, which reads as configured and denies nothing. A test guest - the
-        // only machine whose other primary the identity grant can still open (Q74).
+        // A key with nothing in it looks set and protects nothing.
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -177,12 +156,8 @@ public sealed class TripwireVacuousCensusTests
     [Fact]
     public void AProductionProfileWithADelegateMailboxIsNotRefused()
     {
-        // The regression that matters most: the maintainer's real profile must keep running. Its
-        // delegate/shared mailboxes are denied every write and already censused, so they are
-        // bystanders in fact and this refusal never reaches him. Since Q74 his other primaries are
-        // denied every write too (the profile is read-only), so they are policed beside them - and
-        // since 2026-10-03 the hub as well: on a read-only machine nothing exempts it
-        // (LiveStoreCountTripwire.ExemptHub; the workstation itself runs no live test since Q116 (a)).
+        // No mailbox of a Production profile may be written to and all are watched, the hub included, so it needs no
+        // bystander.
         LiveTestSettings settings = new()
         {
             TestHubStoreDisplayName = Hub,
@@ -223,10 +198,8 @@ public sealed class TripwireVacuousCensusTests
     [InlineData(false, false)]
     public void RefusalAndUsableAlwaysAgree(bool declareBystander, bool haveSecondStore)
     {
-        // Refusal() and Usable are two spellings of one decision, and a mutation that makes
-        // either of them unconditional shows up as a disagreement here rather than as a live
-        // tier that runs when it should not. On a test guest, where an undeclared second primary
-        // is still in the identity grant (on the read-only workstation nothing is).
+        // Refusal() and Usable are two ways to say one thing. If one of them stops depending on the settings, they
+        // differ here.
         List<string> stores = haveSecondStore
             ? new List<string> { Hub, Identity }
             : new List<string> { Hub };
@@ -250,10 +223,8 @@ public sealed class TripwireVacuousCensusTests
     [Fact]
     public void BothFaultsAtOnceAreReportedInOneMessage()
     {
-        // A machine being configured has both faults together often enough - here the hub is
-        // named as its own bystander, which contradicts the declaration AND leaves nothing
-        // policed. Finding the second fault only after a live run fixed the first costs another
-        // live run, so one message carries both.
+        // Here the hub is its own bystander: a contradiction, and nothing is left to prove anything by. One message
+        // names both, so that the second fault does not take another live run to find.
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -293,11 +264,9 @@ public sealed class TripwireVacuousCensusTests
     [Fact]
     public void TheLiveTripwireRefusesAVacuousConfigurationBeforeItAsksAboutOutlook()
     {
-        // Drives the real EnsureBaseline. Reachable from a runner with no Outlook and no
-        // settings file only because the soundness gate runs AHEAD of the health gate and ahead
-        // of every COM call, so this pins that ordering for the second refusal as well as the
-        // first. The liveness override is forced to Hung: if the ordering is ever reversed this
-        // fails on the preflight's message instead of reaching a real profile.
+        // The real EnsureBaseline. No Outlook is needed, because the settings are judged before Outlook is asked
+        // anything, and this holds that order too. The state of Outlook is forced to Hung, so that with another order
+        // the test fails there and never touches Outlook.
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,

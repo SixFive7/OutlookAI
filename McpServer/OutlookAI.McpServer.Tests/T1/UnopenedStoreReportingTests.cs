@@ -13,14 +13,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Question 243 (b), (c) and (d), decided 2026-11-30, from the service's side: a store Outlook cannot open is left out of
-/// what is worked with and told about where it matters - list_accounts, an unscoped search, list_folders, a store_id or
-/// folder ID nothing has, and outlook_health's own words - and a located search hit is re-opened in the store it was
-/// found in, with no second walk over the store list.
+/// A store that Outlook cannot open: it is left out of what the service works with, and told of where it matters, in
+/// list_accounts, in a search of every mailbox, in list_folders, at a store_id or folder ID that nothing has, and in
+/// outlook_health. A hit is read in the store it was found in, without going through the list of stores again.
 /// <para>
-/// No Outlook and no mailbox: the session is the shared stand-in, answering the store list the COM session now gives
-/// when a store would not open - that store under its label, with what it answered. Health's own store probe needs a
-/// running Outlook and is not reached here; what it says is pinned through the pure pieces it is built from.
+/// The session here is a stand-in that gives the list the COM session gives when a store does not open: that store
+/// under a label, with what it answered. Health asks for its stores only where Outlook runs, so here only its sentences
+/// are held.
 /// </para>
 /// </summary>
 public sealed class UnopenedStoreReportingTests
@@ -66,7 +65,7 @@ public sealed class UnopenedStoreReportingTests
         Assert.Null(alice.MailboxOfAccount);
     }
 
-    // ============================================================== store_id and folder ID refusals
+    // ============================================================== a store_id or folder ID nothing has
 
     [Fact]
     public void AStoreIdNoStoreHas_IsRefused_SayingItMayBeTheStoreThatWouldNotOpen()
@@ -85,8 +84,7 @@ public sealed class UnopenedStoreReportingTests
     [Fact]
     public void AStoreIdOfAStoreThatOpened_StillResolves_BesideAStoreThatWouldNot()
     {
-        // The bug's second half on master: one store that would not open made the store list throw, and in a server
-        // that had never listed its stores every store_id was refused. The list now arrives, and the IDs in it work.
+        // One store that does not open must not spoil the list of the others: the IDs in it work.
         IOutlookSession session = StandInSession.Create(Listing, s => s.Answering(
             nameof(IOutlookSession.ListFolders),
             _ => new ComFolderTree(Array.Empty<ComFolderInfo>())));
@@ -106,7 +104,7 @@ public sealed class UnopenedStoreReportingTests
         Assert.Contains("Store 2 (of 2) of the profile would not open", message, StringComparison.Ordinal);
         Assert.Contains("The folder may be in it", message, StringComparison.Ordinal);
 
-        // And says nothing of the kind while every store opened.
+        // Nothing of the kind is said where every store opened.
         Assert.DoesNotContain("would not open", MailService.DescribeFolderNotOpened("folder_id", "F123", "FolderNotFound", Listing.Take(1).ToList()), StringComparison.Ordinal);
     }
 
@@ -116,7 +114,7 @@ public sealed class UnopenedStoreReportingTests
     [Trait("TimeZone", "Machine")]
     public void ASearchOfEveryMailbox_IsRefusedForAStoreThatWouldNotOpen_AndOneOfAnotherMailboxIsNot()
     {
-        // It used to be left out, with a sentence that the answer was incomplete. It goes by its place now, so that it can be left out.
+        // It is named by its place in the profile, so that it can be left out of searches.
         SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
         world.PutIndexed(inbox, "invoice of alice", SearchWorld.Noon.AddDays(-2));
         world.Add(new SearchWorld.Mailbox(Listing[1], null, string.Empty, null));
@@ -170,7 +168,7 @@ public sealed class UnopenedStoreReportingTests
         Assert.Null(whole.Advice);
     }
 
-    // ============================================================== health's words
+    // ============================================================== what outlook_health says
 
     [Fact]
     public void HealthSays_DidNotAnswer_OnlyForAWaitItGaveUpOn()
@@ -183,10 +181,10 @@ public sealed class UnopenedStoreReportingTests
         Assert.DoesNotContain("did not answer", busy, StringComparison.Ordinal);
         Assert.Contains("'TryCreateNewDraft'", busy, StringComparison.Ordinal);
 
-        // Nor does it tell the agent to come back: every call waits for its turn by itself, search too.
+        // Nor does it tell the agent to come back: every call waits for its turn by itself, a search too.
         Assert.EndsWith("Nothing is wrong: a call that needs Outlook waits for its turn, search too.", busy, StringComparison.Ordinal);
 
-        // What master said for everything, a failure that answered at once included.
+        // An error that came at once is not told as no answer.
         string failed = MailService.DescribeStoreProbeFailure(new COMException("logon failed", unchecked((int)0x80040111)), 5000);
         Assert.DoesNotContain("did not answer", failed, StringComparison.Ordinal);
         Assert.DoesNotContain("may be busy", failed, StringComparison.Ordinal);
@@ -196,7 +194,7 @@ public sealed class UnopenedStoreReportingTests
         string unavailable = MailService.DescribeStoreProbeFailure(new OutlookUnavailableException("not attached"), 5000);
         Assert.StartsWith("Outlook is running but OutlookAI could not attach to it to read its store list (not attached)", unavailable, StringComparison.Ordinal);
 
-        // Anything else is said by its type and what it said, the same way the store_id refusal says it.
+        // Anything else is given by its type and its message, as the refusal of a store_id gives it.
         Assert.Equal(
             "Outlook is running but OutlookAI could not read its store list: InvalidOperationException: broken. A search is refused until that works.",
             MailService.DescribeStoreProbeFailure(new InvalidOperationException("broken."), 5000));
@@ -236,15 +234,15 @@ public sealed class UnopenedStoreReportingTests
             MailService.DescribeStoreListUnavailable(new OutlookUnavailableException("not attached.")));
     }
 
-    // ============================================================== a located hit (243 (c))
+    // ============================================================== a hit that was found
 
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void ALocatedHit_IsReopenedInTheStoreItWasFoundIn_NotLookedUpAgainByName()
     {
-        // The folder the hit was found in says which store it is, and the read uses that. The old code looked the store up
-        // again by its display name in the store list - a walk one store that would not open was enough to fail, and which
-        // fails outright here once the search is done.
+        // The folder the hit was found in says which store it is, and the read goes by that. Looked up by its name in
+        // the list of stores it would fail where one store does not open, and here, where that list is gone once the
+        // search is done.
         SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
         world.PutIndexed(inbox, "invoice of alice", SearchWorld.Noon.AddDays(-2));
         string? readIn = null;

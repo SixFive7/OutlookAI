@@ -7,19 +7,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the bystander tier: the count tripwire's value rests entirely on there being a store
-/// whose every change is evidence of a fault, and until this existed that property was an
-/// accident of which list a store did NOT appear in.
+/// A bystander is a mailbox that the live tests watch and never write to, so that every change in it is a fault. The
+/// count of mails before and after a run proves something only by such a mailbox. It has to stand in the list of
+/// expected mailboxes to be watched, and that list also lets the identity tests make and delete drafts. So these tests
+/// hold that the word "bystander" wins over every permission, and that a run whose settings contradict themselves does
+/// not start.
 /// <para>
-/// The defect these tests close: <c>LiveStoreWriteGuard</c> passed
-/// <c>expectedStoreDisplayNames</c> as the identity-draft grant, so every configured non-hub
-/// store had draft-create and delete - including the VM's bystander, which has to be in that
-/// list to be censused at all. "Nothing but the suite changes a mailbox here, so any decrease
-/// is a fault" was therefore false in the one place the guard depends on it.
-/// </para>
-/// <para>
-/// Synthetic store names only - no real mailbox identifier belongs in this PUBLIC repo (S6).
-/// Nothing here touches Outlook, a mailbox or a settings file.
+/// All mailbox names are made up. Nothing here touches Outlook, a mailbox or a settings file.
 /// </para>
 /// </summary>
 public sealed class TripwireBystanderStoreTests
@@ -29,7 +23,9 @@ public sealed class TripwireBystanderStoreTests
     private const string Bystander = "OutlookAI Bystander";
     private const string DelegateStore = "Someone Else";
 
-    /// <summary>The runbook's three-store VM layout: the bystander sits INSIDE the primary list.</summary>
+    /// <summary>
+    /// The settings of a test machine with three mailboxes. The bystander stands in the list of expected mailboxes too.
+    /// </summary>
     private static LiveTestSettings VmSettings()
     {
         return new LiveTestSettings
@@ -65,10 +61,8 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void TheBystanderDeclarationBeatsTheIdentityDraftGrant()
     {
-        // THE defect, in one assertion. The bystander is a non-hub entry of
-        // expectedStoreDisplayNames - it has to be, or the census never visits it - so it
-        // arrives at the allowlist already inside the identity grant. A declaration checked
-        // after that grant is a declaration that never applies to the store it was written for.
+        // It comes with the permission of the identity tests, because it stands in the list of expected mailboxes. The
+        // bystander has to be looked at first.
         StoreWriteAllowlist allowlist = new(
             Hub,
             identityDraftStores: new[] { Identity, Bystander },
@@ -78,7 +72,7 @@ public sealed class TripwireBystanderStoreTests
         Assert.False(allowlist.IsAllowed(Bystander, StoreWriteKind.Draft));
         Assert.False(allowlist.IsAllowed(Bystander, StoreWriteKind.Delete));
 
-        // ... and the grant still works for the store that is only in the grant.
+        // The permission still holds for the other one.
         Assert.True(allowlist.IsAllowed(Identity, StoreWriteKind.Draft));
         Assert.True(allowlist.IsAllowed(Identity, StoreWriteKind.Delete));
     }
@@ -129,10 +123,8 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void TheIdentityAccountsAreTheStoresTheAllowlistWouldActuallyLetADraftInto()
     {
-        // LivePhase4Fixture.IdentityAccounts is this call. Derived any other way - "the
-        // configured primaries that are not the hub", which is what it used to be - a denied
-        // store still ends up in the list and the test throws at the write guard mid-run
-        // instead of leaving that mailbox alone.
+        // LivePhase4Fixture.IdentityAccounts is this call. Taken from the settings alone, the list would hold a mailbox
+        // that may not be written to, and the test would end at the write guard in the middle of a run.
         StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(VmSettings());
 
         IReadOnlyList<string> accounts = allowlist.IdentityAccountsAmong(
@@ -144,12 +136,9 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void WithNoBystanderDeclaredTheIdentityAccountsAreUnchanged()
     {
-        // The grant is NOT narrowed by the bystander work: two live tests
-        // (LiveDraftTests.IdentityDrafts_..., LiveDraftOptionsTests.NewDraft_BusinessAccounts_...)
-        // create one tagged, never-displayed draft per business account and delete it, and a
-        // machine that declares no bystander keeps every non-hub primary in the grant. That
-        // machine is a test guest: since Q74 a Production profile - the read-only workstation -
-        // grants nothing at all (StoreWriteAllowlistTests pins that half).
+        // Two live tests make a draft, never shown, in every account but the hub, and delete it again. A test machine
+        // without a bystander allows that in each of them. A Production profile allows nothing at all
+        // (StoreWriteAllowlistTests).
         LiveTestSettings guest = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -213,9 +202,7 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void AWatchedStoreTheSuiteMayWriteToIsRefusedWhenItWasDeclaredABystander()
     {
-        // The pre-fix world, reconstructed: the allowlist built without the declaration, so
-        // the bystander keeps the draft+delete it got for being a non-hub primary. This is the
-        // assertion the whole change exists for, and it must FIRE.
+        // An allowlist made without the bystanders: it allows drafts and deletes there, and the check has to refuse.
         LiveTestSettings settings = VmSettings();
         StoreWriteAllowlist unfixed = new(
             settings.TestHubStoreDisplayName,
@@ -240,10 +227,8 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void TheHubDeclaredItsOwnBystanderIsRefusedRatherThanResolved()
     {
-        // IsAllowed answers for the hub first and cannot be told otherwise - denying the hub
-        // instead would fail a hundred tests far from the mistake. So this is the case the
-        // gate exists to catch, and it is why the gate asks the allowlist rather than
-        // restating the list it was built from.
+        // IsAllowed answers for the hub first, whatever else the settings say of it. So the check asks the allowlist
+        // what it allows, and does not go by the lists it was made from.
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -263,11 +248,8 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void TheHubDeclaredItsOwnBystander_IsStillRefused_OnAReadOnlyMachine()
     {
-        // Q74 made the allowlist refuse every write on the workstation, so "the allowlist still
-        // permits a write on a bystander" can no longer catch the hub named as its own bystander
-        // there. The contradiction does not go away with the writes - the census exempts the hub,
-        // so such a bystander is checked by nothing - so it is asked on its own. Control: without
-        // that second question this configuration came back Sound.
+        // Here no write is allowed anywhere, so "a write is allowed on a bystander" cannot show the contradiction. It
+        // is still one: the count leaves the hub out, so nothing would check this bystander.
         LiveTestSettings settings = new()
         {
             TestHubStoreDisplayName = Hub,
@@ -288,8 +270,7 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void ABystanderTheCensusDoesNotWatchIsRefused()
     {
-        // A declaration nothing censuses guarantees nothing. Fires if the bystanders ever fall
-        // out of WatchedStores, which is the other half of "watched and never written".
+        // A bystander that is not counted proves nothing.
         LiveTestSettings settings = VmSettings();
         StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(settings);
 
@@ -303,10 +284,8 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void ADelegateMailboxIsABystanderInFactWithoutBeingDeclared()
     {
-        // A Production profile needs no declaration: its delegate/shared mailboxes are already
-        // denied and already watched, which is the whole property. Since Q74 its other primaries
-        // are too - the read-only machine grants nothing - so they are policed beside them, the hub
-        // included since 2026-10-03 (LiveStoreCountTripwire.ExemptHub).
+        // A Production profile needs no bystander: no mailbox of it may be written to, the hub included, and all of
+        // them are watched.
         LiveTestSettings production = new()
         {
             TestHubStoreDisplayName = Hub,
@@ -328,14 +307,9 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void OnePstThatIsAlsoTheHubIsRefusedRatherThanWarnedAbout()
     {
-        // The configuration Docs/live-tier-on-the-vm.md section 1.3 tells a rebuilder to avoid.
-        // This USED to warn and proceed, on the argument that a one-store smoke run is
-        // legitimate. It refuses as of 2026-08-24: the run it would allow prints '0 failure(s)'
-        // by construction, and that line then reads as coverage. TripwireVacuousCensusTests
-        // owns the detail; this asserts the reversal where the old expectation lived, so nobody
-        // re-derives the warning from a stale sibling test.
-        // A machine that may write in its hub - Portable. On a read-only one the same layout is a
-        // census that CAN fail, because nothing exempts the hub there (ExchangeGuestProfileTests).
+        // A machine with one mailbox, which is also the hub. Its run could only ever print "0 failure(s)", and that
+        // would read as a proof. TripwireVacuousCensusTests has the rest. On a machine that may not write, the same
+        // settings can prove something, because the hub is counted there (ExchangeGuestProfileTests).
         LiveTestSettings settings = new()
         {
             MachineProfile = LiveMachineProfile.Portable,
@@ -369,9 +343,7 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void TheDeclarationSurvivesTheJsonRoundTrip()
     {
-        // The loader, not a hand-built object: a settings key nothing deserializes reads as
-        // configured and behaves as absent, which is how the JsonStringEnumConverter went
-        // missing for machineProfile.
+        // Read from text, because a key that nobody reads looks set and does nothing.
         LiveTestSettings settings = LiveTestSettings.Parse(
             """
             {
@@ -391,13 +363,9 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void TheLiveTripwireRefusesAContradictoryConfigurationBeforeItAsksAboutOutlook()
     {
-        // Drives the real EnsureBaseline, which is the line a mutation would delete. It is
-        // reachable here only because the soundness gate runs AHEAD of the health gate and
-        // ahead of every COM call - so this test also pins that ordering.
-        //
-        // The liveness override is forced to Hung for the duration: if the ordering is ever
-        // reversed this test fails on the preflight's message instead of touching Outlook,
-        // which is the outcome that must not be left to luck on a machine with a real profile.
+        // The real EnsureBaseline. No Outlook is needed, because the settings are judged before Outlook is asked
+        // anything, and this holds that order too. The state of Outlook is forced to Hung, so that with another order
+        // the test fails there and never touches Outlook.
         LiveTestSettings settings = VmSettings();
         settings.BystanderStoreDisplayNames.Add(Hub);
 

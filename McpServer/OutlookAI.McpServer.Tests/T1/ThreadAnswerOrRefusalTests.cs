@@ -13,10 +13,10 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <c>thread</c> gives the whole conversation or refuses (question 260), over a <see cref="SearchWorld"/>. It goes the way of a
-/// search, which <see cref="SearchAnswerOrRefusalTests"/> proves; these are about the members, and about what only thread has:
-/// Outlook's own conversation, which answers for one mailbox where the index cannot. A mail's subject is "mail" and the minutes
-/// after noon at which it came in.
+/// <c>thread</c> gives the whole conversation or refuses, over a <see cref="SearchWorld"/>. It goes the way of a
+/// search, which <see cref="SearchAnswerOrRefusalTests"/> proves. These are about the members, and about what only
+/// thread has: Outlook's own conversation, which answers for one mailbox where the index cannot. A mail's subject is
+/// "mail" and the minutes after noon at which it came in.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class ThreadAnswerOrRefusalTests
@@ -101,7 +101,8 @@ public sealed class ThreadAnswerOrRefusalTests
     [Fact]
     public void ARawEntryId_HasTheIndexAskedToo_SoAMemberInAnotherMailboxIsFound()
     {
-        // It used to be answered from Outlook's conversation alone, which stays in one mailbox, and nothing said so.
+        // Outlook's own conversation stays within one mailbox, so without the index the member in the other one would
+        // be missing, and nothing would say so.
         SearchWorld world = TwoMailboxes(out Folder alice, out Folder archive);
         Mail asked = Member(world, alice, 1);
         Member(world, archive, 2);
@@ -605,7 +606,7 @@ public sealed class ThreadAnswerOrRefusalTests
     [Fact]
     public void AConversationIdOfAnotherConversation_IsRefused_AndNotTakenForOneWithoutOtherMembers()
     {
-        // The index knows nothing under it, which used to read as: this conversation has no mails in other mailboxes.
+        // The index knows nothing under it. That must not read as a conversation without mails in other mailboxes.
         SearchWorld world = TwoMailboxes(out Folder alice, out Folder archive);
         Mail asked = Member(world, alice, 1);
         Member(world, archive, 2);
@@ -808,7 +809,8 @@ public sealed class ThreadAnswerOrRefusalTests
         AssertMembers(outcome, 1, 2, 3, 4, 5);
         Assert.False(outcome.Truncated);
 
-        // One of them alone, and it is not the topic the index gives for it: no other conversation for that.
+        // The one that stays has another subject than those the index gives. That does not make it another
+        // conversation.
         outcome = service.Thread(Talk, id, null, top: 1);
         AssertMembers(outcome, 5);
         Assert.True(outcome.Truncated);

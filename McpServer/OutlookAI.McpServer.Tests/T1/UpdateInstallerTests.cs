@@ -14,14 +14,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The installer an update downloads, once Outlook has closed: the script the updater leaves behind is run here for real by
-/// Windows PowerShell, with a program compiled for the test as the installer, another as Outlook, and a registry key and a
-/// mutex of the test's own. Until 2026-12-28 nobody deleted the file, 48 MB for each update, and setup was started beside an
-/// uninstall, or while Outlook was open again, which setup closes.
+/// The installer that an update downloads, once Outlook has closed. Windows PowerShell runs the updater's script here
+/// for real, with one program compiled for the test as the installer, another as Outlook, and a registry key and a
+/// mutex of the test's own. The script always deletes the installer, which is 48 MB. It starts it only when no setup or
+/// uninstall is at work and Outlook is not open again, because setup closes Outlook.
 /// </summary>
 public sealed class UpdateInstallerTests : IDisposable
 {
-    /// <summary>With its arguments in a file beside it, or as long as the file <c>go</c> stands there.</summary>
+    /// <summary>
+    /// A program that writes its arguments into a file beside it or, without any, runs as long as the file <c>go</c>
+    /// stands there.
+    /// </summary>
     private const string Source = """
         using System;
         using System.IO;
@@ -44,7 +47,7 @@ public sealed class UpdateInstallerTests : IDisposable
 
     public UpdateInstallerTests()
     {
-        // Apostrophes that a user's folder can have: PowerShell takes the typographic ones for the same character.
+        // A user's folder can have these apostrophes, and PowerShell takes the typographic ones for the plain one.
         _folder = Path.Combine(Path.GetTempPath(), "OutlookAI-UpdateInstallerTests-" + _id, "O'Brien \u2018a\u2019 \u201Ab\u201B");
         Directory.CreateDirectory(_folder);
         _installer = Path.Combine(_folder, UpdateInstaller.NewName());
@@ -83,7 +86,9 @@ public sealed class UpdateInstallerTests : IDisposable
 
     private Process StartOutlook() => Process.Start(new ProcessStartInfo(_outlook) { UseShellExecute = false, CreateNoWindow = true })!;
 
-    /// <summary>The script as the updater starts it, after one line that says Windows PowerShell has come up.</summary>
+    /// <summary>
+    /// The script as the updater starts it, after one line that shows that Windows PowerShell has started.
+    /// </summary>
     private Process StartScript()
     {
         string script = "Set-Content -LiteralPath '" + Regex.Replace(Up, "['\u2018-\u201B]", "$0$0") + "' -Value ''\n" + UpdateInstaller.Script(_installer, Path.GetFileNameWithoutExtension(_outlook), @"HKCU:\" + Key, MutexName);
@@ -140,8 +145,8 @@ public sealed class UpdateInstallerTests : IDisposable
     }
 
     /// <summary>
-    /// The installer waits for as long as Outlook stays open, and a person can install a release meanwhile. The updater's went
-    /// over it all the same: the same version once more, or an older one (found in the practice of 2026-12-29).
+    /// The script waits for as long as Outlook stays open, and a person can install a release meanwhile. The update
+    /// must not go over it with the same version or an older one.
     /// </summary>
     [Theory]
     [InlineData("3.10.0.1900")]
@@ -158,7 +163,9 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.False(File.Exists(_installer), "the installer stays behind");
     }
 
-    /// <summary>The key with the braces is Inno Setup's own form: the script's AppId, whose first brace is written twice there.</summary>
+    /// <summary>
+    /// Inno Setup names the key after the AppId in its script, where the first brace is written twice.
+    /// </summary>
     [Fact]
     public void TheInstalledVersionIsReadWhereSetupWritesIt()
     {
@@ -185,7 +192,7 @@ public sealed class UpdateInstallerTests : IDisposable
         Process script = StartScript();
         AssertItWaitsForOutlook(script);
 
-        // Only that one ends: the next is there before the script looks again.
+        // Only the first one ends, and the second runs before the script looks again.
         first.Kill();
         first.WaitForExit();
         using Process second = StartOutlook();
@@ -196,7 +203,9 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.False(File.Exists(_installer), "the installer stays behind");
     }
 
-    /// <summary>A download first deletes what earlier ones left, by this name form alone.</summary>
+    /// <summary>
+    /// A download first deletes the files that earlier ones left, and knows them by their name alone.
+    /// </summary>
     [Fact]
     public void ADownloadsNameIsKnownAgain_AndNobodyElsesFileHasIt()
     {
@@ -214,8 +223,9 @@ public sealed class UpdateInstallerTests : IDisposable
     }
 
     /// <summary>
-    /// An update that was refused left its installer, and the next one is made from it: with a program in the way that is
-    /// always open, every start of Outlook downloaded the same 48 MB. Inno Setup fills the version up with spaces.
+    /// An update that was refused, because a program had OutlookAI's files open, leaves its installer, and the next one
+    /// is made from it. Otherwise every start of Outlook would download the same 48 MB while that program stays open.
+    /// Inno Setup fills the version up with spaces.
     /// </summary>
     [Fact]
     public void TheInstallerThatARefusedUpdateLeftIsTakenForItsOwnReleaseAlone()
@@ -231,7 +241,7 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.False(UpdateInstaller.Installs(kept + ".gone", new Version(3, 2, 0, 1900)));
     }
 
-    /// <summary>The add-in is built only on the maintainer's workstation, so its half is read from its source.</summary>
+    /// <summary>The build VM cannot build the add-in, so its half is read from its source.</summary>
     [Fact]
     public void TheUpdaterDownloadsUnderThatName_RunsThatScript_AndShowsTheReleasesOwnNumber()
     {
@@ -242,12 +252,12 @@ public sealed class UpdateInstallerTests : IDisposable
         string refused = Body("private static bool CopyRefusedInstaller(");
 
         Assert.Matches(@"RemoveEarlierDownloads\(\);\s+tempPath = Path\.Combine\(Path\.GetTempPath\(\), UpdateInstaller\.NewName\(\)\);", check);
-        // Not whole, or changed since: then it is a download after all.
+        // A copy that is not whole, or was changed, is not used: then the installer is downloaded.
         Assert.Matches(@"if \(!CopyRefusedInstaller\(rv, tempPath\)\)\s*\{\s*using \(var downloadCts", check);
         Assert.Matches(@"File\.Copy\(UpdateInstaller\.RefusedCopy, target\);\s+return InstallerSignature\.Refusal\(target, ExpectedCertThumbprint\)\.Length == 0;", refused);
         Assert.Contains("Encoding.Unicode.GetBytes(UpdateInstaller.Script(tempPath))", check, StringComparison.Ordinal);
         Assert.Matches(@"if \(!UpdateInstaller\.IsName\(Path\.GetFileName\(file\)\)\)\s+continue;\s+try \{ File\.Delete\(file\); \}", remove);
-        // remoteVersion has a 0 for the fourth part, so "v3.2.0.0 ready" named no release there is.
+        // remoteVersion has a 0 as its fourth part, which is the number of no release.
         Assert.DoesNotContain("v{remoteVersion}", check, StringComparison.Ordinal);
         Assert.Equal(2, Regex.Matches(check, Regex.Escape("$\"") + @"[^""]*v\{rv\}").Count);
     }

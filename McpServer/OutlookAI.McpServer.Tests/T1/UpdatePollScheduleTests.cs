@@ -8,32 +8,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in updater's poll schedule: how long it waits before its first check, and how far
-/// it backs off while it cannot reach GitHub.
-///
-/// <para>
-/// WHY THIS IS TESTABLE AT ALL. <c>UpdateService</c> is an <c>HttpClient</c>, a
-/// <c>System.Threading.Timer</c> and Outlook's process lifetime, none of which this host has,
-/// and it is the add-in's, net48/VSTO, which no test can load. The schedule was split into
-/// <c>UpdatePollSchedule</c> precisely so the one part with a right answer could be pinned; it is
-/// Core's, in <c>AddIn\</c>, so what runs below is the code the add-in ships and not a
-/// re-implementation of it.
-/// </para>
-///
-/// <para>
-/// WHAT WOULD BE LOST WITHOUT IT. The old behaviour was a <c>TimeSpan.Zero</c> due time and no
-/// backoff: an offline machine asked GitHub 144 times a day, for ever. Both halves of the fix
-/// are numbers nobody can check by reading - a curve that is one doubling too shallow still
-/// looks like a backoff, and a cap two hours too high still looks bounded - and neither has a
-/// visible symptom on a healthy machine, which is every machine anyone tests on.
-/// </para>
+/// When the add-in looks for an update: how long it waits before the first check, and how the time between two checks
+/// grows while they fail. Without that growth a PC that is offline would ask GitHub 144 times a day. A wrong number
+/// here shows nowhere on a PC where the checks succeed.
 /// </summary>
 public sealed class UpdatePollScheduleTests
 {
     /// <summary>
-    /// The first check is delayed rather than fired inside add-in load, and the delay is a real
-    /// interval rather than a token one. The upper bound matters as much as the lower: this
-    /// delays every user's first update check, so it may not creep into minutes.
+    /// The first check does not run while Outlook starts, and it does not wait for minutes either, because every user
+    /// waits for it.
     /// </summary>
     [Fact]
     public void FirstCheckIsDelayedByAboutHalfAMinute()
@@ -45,10 +28,7 @@ public sealed class UpdatePollScheduleTests
             "the settle delay is a pause before the first check, not a second poll interval.");
     }
 
-    /// <summary>
-    /// A healthy machine polls at the base interval - the case that must not change, because
-    /// the tooltip, the README and <c>PollIntervalDescription</c> all describe it.
-    /// </summary>
+    /// <summary>What the tooltip, the README and <c>PollIntervalDescription</c> say.</summary>
     [Fact]
     public void SuccessPollsAtTheBaseInterval()
     {
@@ -58,8 +38,7 @@ public sealed class UpdatePollScheduleTests
     }
 
     /// <summary>
-    /// The tolerance window. A blip - a Wi-Fi handoff, a VPN reconnect, one GitHub 5xx - must
-    /// not slow the poll down at all, or a transient failure costs the user a late update.
+    /// A change of Wi-Fi, a VPN that reconnects or one error of GitHub's must not make an update come later.
     /// </summary>
     [Theory]
     [InlineData(1)]
@@ -71,10 +50,9 @@ public sealed class UpdatePollScheduleTests
     }
 
     /// <summary>
-    /// THE CURVE ITSELF, spelled out rather than recomputed from the constants - a test that
-    /// re-derives the answer from the same expression the code uses cannot fail. These are the
-    /// minutes an unreachable machine actually waits: 10, 10, 20, 40, 80, then the two-hour
-    /// ceiling for ever.
+    /// The minutes are written out and not computed from the constants, because a test that computes them as the code
+    /// does cannot fail. In all a PC that cannot reach GitHub waits 10, 10, 20, 40 and 80 minutes, and two hours each
+    /// time after that.
     /// </summary>
     [Theory]
     [InlineData(3, 20)]
@@ -89,10 +67,7 @@ public sealed class UpdatePollScheduleTests
         Assert.True(UpdatePollSchedule.IsBackingOff(failures));
     }
 
-    /// <summary>
-    /// Backoff starts at the third consecutive failure and not before - the threshold itself,
-    /// asserted at its two adjacent counts so moving it by one fails here.
-    /// </summary>
+    /// <summary>The third failure in a row, asked from both sides.</summary>
     [Fact]
     public void BackoffStartsAtTheThirdConsecutiveFailure()
     {
@@ -104,9 +79,8 @@ public sealed class UpdatePollScheduleTests
     }
 
     /// <summary>
-    /// The curve never goes backwards and never exceeds the ceiling, at any count. Monotonicity
-    /// is what makes "consecutive failures" a meaningful input at all, and the ceiling is the
-    /// bound on how long a machine that has quietly come back can sit unaware.
+    /// One more failure never makes the wait shorter, and it never goes over two hours, which is how long a PC that is
+    /// back can go without noticing.
     /// </summary>
     [Fact]
     public void TheCurveIsMonotonicAndBounded()
@@ -126,9 +100,8 @@ public sealed class UpdatePollScheduleTests
     }
 
     /// <summary>
-    /// A negative count decides a timer's due time, so it may not throw and it may not produce
-    /// a negative or zero interval - <c>Timer.Change</c> treats those as "fire immediately" or
-    /// throws, and either would turn a bookkeeping slip into a hot loop against GitHub.
+    /// The result sets a timer. Zero would mean at once, a check after a check without end, and <c>Timer.Change</c>
+    /// throws for a negative time.
     /// </summary>
     [Fact]
     public void ANegativeCountFallsBackToTheBaseInterval()
@@ -138,10 +111,7 @@ public sealed class UpdatePollScheduleTests
     }
 
     /// <summary>
-    /// THE ACTUAL POINT OF THE BACKOFF, stated as the quantity it was meant to change: how many
-    /// requests a permanently unreachable machine makes in a day. It was 144. The bound below is
-    /// deliberately loose - it is checking an order of magnitude, not the curve, which the cases
-    /// above already pin.
+    /// How many checks a day a PC makes that is always offline. Only the order of magnitude: the steps are held above.
     /// </summary>
     [Fact]
     public void AnOfflineMachineStopsHammeringTheServer()

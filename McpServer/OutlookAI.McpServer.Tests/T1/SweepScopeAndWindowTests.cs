@@ -23,13 +23,13 @@ public sealed class SweepScopeAndWindowTests
     private const string StoreA = "alice@example.com";
     private const string StoreB = "bob@example.com";
 
-    /// <summary>An archive-only data file: a store with none of the four arrival-path folders.</summary>
+    /// <summary>An archive: a data file without any of the default folders.</summary>
     private const string StoreC = "Archive Old.pst";
 
     /// <summary>The entry id each of the three goes by.</summary>
     private static string IdOf(string store) => "id of " + store;
 
-    // ============================================ (1) what the check tells of itself
+    // ============================================ what the check tells of itself
 
     /// <summary>
     /// A has its four folders read. B lacks one, has one that did not open and one whose mails did not list, and six mails that
@@ -68,7 +68,7 @@ public sealed class SweepScopeAndWindowTests
         Assert.Equal(6, info.Folders!.Count);
         Assert.Equal(new[] { StoreB + "/Inbox" }, info.ItemCappedFolders);
 
-        // Nothing to tell is left out, and no zero or empty list stands in its place.
+        // Nothing to tell is left out; no zero and no empty list stands in its place.
         SweepInfo nothing = Applied(new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 0));
         Assert.Null(nothing.FoldersAbsent);
         Assert.Null(nothing.Folders);
@@ -90,7 +90,7 @@ public sealed class SweepScopeAndWindowTests
         Assert.Equal(folders, info.FoldersSwept);
     }
 
-    // ====================================== (2) the frontier is measured over what is searched
+    // ============================================ how far back is measured over what is searched
 
     [Fact]
     public void AnUnscopedSearch_MeasuresTheFrontierOverTheWholeProfile()
@@ -110,11 +110,9 @@ public sealed class SweepScopeAndWindowTests
     [Fact]
     public void AFolderScopedSearch_MeasuresItOverTheSTORE_NotTheFolder()
     {
-        // Deliberate, and the reason is what the number IS: an ingestion frontier. A store
-        // indexes as its own subtree, so its newest item tracks how far ingestion has got;
-        // a quiet Archive folder's newest item is old because nothing ARRIVES there, which
-        // says nothing about the index - and scoping to it would widen that search's sweep
-        // window to years of already-indexed mail.
+        // The store and not the folder, because the newest mail in the index says how far the index has come. Nothing
+        // arrives in an old archive folder, so its newest mail is old, and the check would read years of mail that the
+        // index already has.
         string prefix = "mapi16://{S-1-5-21-1-2-3-1001}/" + StoreA + "($abcd1234)";
         FolderScopeResolution resolution =
             FolderPathScopes.OfPrimary(prefix, "Archive/2019", includeSubfolders: true);
@@ -133,14 +131,11 @@ public sealed class SweepScopeAndWindowTests
         Assert.Equal(root, MailService.StalenessScopeFor(resolution));
     }
 
-    // ============================================ (3) one window PER STORE, not one per search
+    // ============================================ how far back is measured for each mailbox by itself
 
-    // THE DEFECT: (2) fixed the frontier for a STORE-SCOPED search only. An unscoped search
-    // still opened ONE window from the profile-wide frontier - the newest instant ANY store
-    // ingested - so a store lagging by hours was swept back only as far as the busiest
-    // store's clock, and the rest of its gap sat in neither tier. Measured on this machine
-    // the same day: two catalog stores, frontiers 11 minutes apart. Half a fix reads as a
-    // whole one, so the half that had not landed was invisible.
+    // Each store is read from the newest mail the index has of it. One moment for all stores would be that of the
+    // busiest store: mail that came into another one since its own newest indexed mail would be found neither in the
+    // index nor by the check.
 
     private static readonly DateTime NowUtc = new(2026, 08, 18, 12, 00, 00, DateTimeKind.Utc);
 
@@ -159,17 +154,15 @@ public sealed class SweepScopeAndWindowTests
         Assert.Equal(NowUtc.AddMinutes(-11), OutlookComSession.WindowFor(resolved, StoreA, fallback));
         Assert.Equal(NowUtc.AddHours(-9), OutlookComSession.WindowFor(resolved, StoreB, fallback));
 
-        // The store nobody measured gets the WIDEST window, not the profile frontier: it is
-        // the one store whose gap is unknown, so the narrow window is the wrong guess.
+        // Nobody knows how far the index is with this store, so it gets the widest window.
         Assert.Equal(fallback, OutlookComSession.WindowFor(resolved, StoreC, fallback));
     }
 
     [Fact]
     public void AWindowMatchesItsStore_CaseInsensitively_BecauseEverythingElseDoes()
     {
-        // The map crosses a JSON boundary and comes back with an ORDINAL comparer whatever
-        // the sender used. A miss here is silent: the store just gets the fallback window and
-        // nothing in the payload says its own one was not applied.
+        // The dictionary comes out of JSON and no longer ignores capitals. A store that is not found gets the other
+        // window, and nothing in the answer says so.
         IReadOnlyDictionary<string, DateTime> resolved = OutlookComSession.NormalizeSweepWindows(
             new Dictionary<string, DateTime>(StringComparer.Ordinal) { ["Archive Old.PST"] = NowUtc.AddHours(-3) });
 
@@ -179,8 +172,7 @@ public sealed class SweepScopeAndWindowTests
     [Fact]
     public void TwoSpellingsOfOneStore_KeepTheEarlierWindow()
     {
-        // They cannot both be that store's frontier, and the wider window is the one that
-        // cannot hide mail.
+        // They cannot both be right, and the wider window cannot hide mail.
         IReadOnlyDictionary<string, DateTime> resolved = OutlookComSession.NormalizeSweepWindows(
             new Dictionary<string, DateTime>(StringComparer.Ordinal)
             {
@@ -194,10 +186,8 @@ public sealed class SweepScopeAndWindowTests
     [Fact]
     public void TheReportedWindow_IsTheWidestOneOpened_NotTheNarrowest()
     {
-        // One number over a per-store decision. The earliest is the honest one: the claim it
-        // supports - "the merged answer covers everything from here to now" - holds for every
-        // store, because a store swept from a LATER start has its index covering the span in
-        // front of that. The latest would understate coverage that was actually delivered.
+        // One moment stands for all stores. The earliest holds for each: a store read from a later moment has its mail
+        // before that in the index.
         Dictionary<string, DateTime> windows = new(StringComparer.OrdinalIgnoreCase)
         {
             [StoreA] = NowUtc.AddMinutes(-11),
@@ -206,18 +196,16 @@ public sealed class SweepScopeAndWindowTests
 
         Assert.Equal(NowUtc.AddHours(-9), MailService.WidestWindow(NowUtc.AddMinutes(-30), windows));
 
-        // The fallback counts too - it is the window an undiscovered store gets.
+        // It counts the window too of a store without a moment of its own.
         Assert.Equal(NowUtc.AddDays(-7), MailService.WidestWindow(NowUtc.AddDays(-7), windows));
     }
 
     [Fact]
     public void TheReportedWindow_CountsOnlyTheStoresTheSweepActuallyVisited()
     {
-        // Before the sweep runs, the fallback has to be assumed to apply to SOMEONE, so the
-        // planned widest window is 7 days on every unscoped search. On a fully catalogued
-        // profile it applies to no one, and reporting the plan would say "swept back 7 days"
-        // over a sweep that swept back eleven minutes. And the check read nothing of the third
-        // mailbox, which has the widest window of all: one it did not reach never counts as read.
+        // Before the check has run, the widest window has to count, because some store may need it. Told afterwards, it
+        // would say "seven days" of a check that read eleven minutes back. A mailbox the check did not reach does not
+        // count either, although its window is the widest here.
         Dictionary<string, DateTime> windows = new(StringComparer.OrdinalIgnoreCase)
         {
             [IdOf(StoreA)] = NowUtc.AddMinutes(-11),
@@ -230,7 +218,7 @@ public sealed class SweepScopeAndWindowTests
             NowUtc.AddHours(-9),
             MailService.WindowActuallyUsed(visited, NowUtc.AddDays(-7), windows));
 
-        // And a check that read no mailbox at all has no window to tell.
+        // A check that read no mailbox has no window to tell.
         ComSweepResult nothing = new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 0, foldersSkipped: 12);
         Assert.Null(MailService.WindowActuallyUsed(nothing, NowUtc.AddDays(-7), windows));
     }
@@ -238,8 +226,7 @@ public sealed class SweepScopeAndWindowTests
     [Fact]
     public void AStoreTheSweepVisitedWithNoWindowOfItsOwn_ReportsTheFallback()
     {
-        // Which is the whole point of the fallback being the widest span rather than the
-        // profile frontier: this is the store the index could not be asked about.
+        // This is a store that the index could not be asked about.
         ComSweepResult visited = new ComSweepResult(
             Array.Empty<ComMailBrief>(),
             foldersSwept: 4,

@@ -8,10 +8,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The signature of a saved draft in a format that stores no mark for it, told by its words (<see cref="UnmarkedSignature"/>;
-/// question 223, 2026-12-28): until then a new text took its place, and a new signature came in beside it. Where it stands
-/// is a pure function; that a write then leaves it is shown on a <see cref="FakeWordDocument"/>, and in Outlook by
-/// <c>T2/LivePlainTextDraftTests</c>.
+/// A saved draft in a format that stores no mark for its signature: the signature is known by its words
+/// (<see cref="UnmarkedSignature"/>). Otherwise a new text would take its place, and a new signature would come in
+/// beside it. Where it stands is decided from the text alone; that a write then leaves it is shown on a
+/// <see cref="FakeWordDocument"/>, and in Outlook by <c>T2/LivePlainTextDraftTests</c>.
 /// </summary>
 public sealed class UnmarkedSignatureTests
 {
@@ -51,8 +51,8 @@ public sealed class UnmarkedSignatureTests
     }
 
     /// <summary>
-    /// A signature file that holds a first name alone, and a mail somebody ended with that name: it is his text, and an update
-    /// that took it for the signature left it standing below the new text.
+    /// A signature that is only a first name, and a mail that ends with that name: the name is text of the mail. Taken
+    /// for the signature it would stay below the new text.
     /// </summary>
     [Fact]
     public void AFirstNameAtTheEnd_IsTextOfTheMail()
@@ -64,9 +64,8 @@ public sealed class UnmarkedSignatureTests
     }
 
     /// <summary>
-    /// A signature with a picture, and a draft with it as its mail left Outlook on 2026-12-28 (mail 47 of run
-    /// 20261228-083605-indexed-50bc5e0d3bf8): in plain text empty lines are all that is left of the picture. An update that
-    /// did not know it for a signature replaced it, 3 of 3.
+    /// A signature with a picture, in a draft as Outlook sends it in plain text: empty lines are all that is left of
+    /// the picture.
     /// </summary>
     [Fact]
     public void ASignatureWithAPicture_IsKnownInPlainText_WhereThePictureIsGone()
@@ -82,7 +81,7 @@ public sealed class UnmarkedSignatureTests
         Assert.Equal("The second.\r\rMet vriendelijke groet,\rJ. Voorbeeld\r\r\r", draft.Content.Text);
     }
 
-    /// <summary>With a signature above it and without, and whatever a person put between the two.</summary>
+    /// <summary>With a signature above the quote and without, and whatever a person put between the two.</summary>
     [Theory]
     [InlineData("The first text.||J. Voorbeeld||", "The second.||J. Voorbeeld||")]
     [InlineData("The first text.||J. Voorbeeld|", "The second.||J. Voorbeeld|")]
@@ -102,7 +101,7 @@ public sealed class UnmarkedSignatureTests
     [Fact]
     public void ASavedDraftsSignature_IsMarkedAtItsEnd_AndAMarkedOneIsLeftAlone()
     {
-        // A link above it, and one in it, take positions their text does not show.
+        // A link above it and one in it take positions that their text does not show.
         FakeWordDocument draft = FakeWordDocument.Draft("See {L https://www.example.com/ the page}.||Met vriendelijke groet,|J. Voorbeeld|{L https://www.example.com/ www.example.com}|");
 
         Assert.True(UnmarkedSignature.Mark(draft, () => Signatures));
@@ -114,8 +113,8 @@ public sealed class UnmarkedSignatureTests
     }
 
     /// <summary>
-    /// A signature with an RTF file and no other, which Outlook puts in a mail as any other: until 2026-12-29 nothing in a
-    /// draft was known by it. One with nothing to read, a picture alone, is left out.
+    /// Outlook puts a signature that only has an RTF file in a mail like any other. One with nothing to read, a picture
+    /// alone, is left out.
     /// </summary>
     [Fact]
     public void ASignatureThatIsOnlyAnRtf_IsKnownToo()

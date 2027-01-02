@@ -6,8 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Which of Word's drawings is the sign for a picture it did not get. The boxes are those of drawings by Office LTSC 2021 and
-/// 2024 (2026-12-30); what Word really draws is <c>LiveDraftFilesTests</c>' to say.
+/// Which of Word's drawings is the sign for a picture it did not get. The boxes are from drawings by Office LTSC 2021
+/// and 2024. What Word itself draws is for <c>LiveDraftFilesTests</c>.
 /// </summary>
 public sealed class WordDrawingTests
 {

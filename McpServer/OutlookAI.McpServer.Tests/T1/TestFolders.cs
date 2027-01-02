@@ -9,19 +9,18 @@ using OutlookAI.Core.Mapi;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Synthetic folder and store IDs for T1 stand-in sessions (Q131-Q136): every store name gets a
-/// deterministic PST-format root folder entry id - four zero flag bytes, a 16-byte provider UID drawn
-/// from the name, node id 0x8022 - and every folder path in it a deterministic folder entry id with
-/// its own node id. A stand-in answers <c>TryDescribeFolder</c> for any ID made here
-/// (<see cref="Describe"/>), so a test addresses a folder exactly as an agent does: by its ID. Every
-/// id is synthetic - live ids never enter the repository.
+/// Made-up ids of stores and folders for the stand-in sessions, always the same for the same name. A store's root
+/// folder has an id as in a PST: four zero bytes, 16 bytes of the provider drawn from the store's name, and the number
+/// 0x8022. Every folder in it has a number of its own. A stand-in answers <c>TryDescribeFolder</c> for every id made
+/// here (<see cref="Describe"/>), so that a test names a folder as an AI does: by its id. No id of a real mailbox
+/// stands here.
 /// </summary>
 internal static class TestFolders
 {
     private static readonly ConcurrentDictionary<string, (string Store, string[] Names)> Known =
         new(OutlookIds.OneFolder);
 
-    /// <summary>The 16-byte provider UID of a store name.</summary>
+    /// <summary>The 16 bytes of the provider, from a store's name.</summary>
     internal static byte[] Uid(string store)
     {
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes("store:" + store));
@@ -29,8 +28,8 @@ internal static class TestFolders
     }
 
     /// <summary>
-    /// A PST store's EntryID: the store provider's header (msspst.dll) and then the file's path in
-    /// UTF-16, with its terminator.
+    /// The EntryID of a PST store: the head of the provider (msspst.dll), and the file's path in UTF-16 with a zero at
+    /// its end.
     /// </summary>
     internal static byte[] PstStoreEntryId(string path)
     {
@@ -72,9 +71,8 @@ internal static class TestFolders
     internal static string FolderId(string store, string path) => OutlookIds.FolderIdFromEntryId(FolderEntryId(store, path))!;
 
     /// <summary>
-    /// A folder's entry id (hex) by its NAMES from the store's top down, for a folder a joined path
-    /// cannot say: a name that holds '/' (Outlook allows one - runbook section 8 item 26) or begins or
-    /// ends with a space. Its node id is drawn from the names, apart from every path-made one.
+    /// The same by the folder's names from the top of the store down, for one that a path cannot say: a name with a '/'
+    /// in it, which Outlook allows, or with a space at either end. It differs from every id made from a path.
     /// </summary>
     internal static string FolderEntryIdOfNames(string store, IReadOnlyList<string> names)
     {
@@ -90,12 +88,12 @@ internal static class TestFolders
         OutlookIds.FolderIdFromEntryId(FolderEntryIdOfNames(store, names))!;
 
     /// <summary>
-    /// The detail, given the root folder entry id of its store - the one it was made with, when it was made
-    /// with one (two stores of one name are told apart that way), else one drawn from its display name.
+    /// The store with a root folder: the one it was made with, which tells two stores of one name apart, or one made
+    /// from its name.
     /// </summary>
     internal static ComStoreDetail WithRoot(ComStoreDetail d)
     {
-        // A store that would not open (question 243) has no root to read: it keeps none, and keeps what it answered.
+        // A store that does not open has no root to read, and keeps what it answered.
         return new ComStoreDetail(
             d.DisplayName, d.StoreId, d.ExchangeStoreType, d.IsCachedExchange, d.NameUnreadable, d.FilePath,
             d.MappingSignatureHex, d.ExchangeProfileSectionHex, d.OwnName,
@@ -108,9 +106,9 @@ internal static class TestFolders
 
     /// <summary>
     /// A stand-in's answer to <c>TryDescribeFolder(folderEntryId, out error)</c> for a folder made by
-    /// <see cref="FolderEntryId"/> (its names: the path split on '/') or <see cref="FolderEntryIdOfNames"/>,
-    /// a mail folder nothing refuses. Sets the out slot; <c>FolderNotFound</c> for an id it never made. The store's name is
-    /// the one the ids were drawn from, or <paramref name="storeName"/>.
+    /// <see cref="FolderEntryId"/> or <see cref="FolderEntryIdOfNames"/>: a mail folder that nothing refuses. For any
+    /// other id the error is <c>FolderNotFound</c>. The store has the name its ids were made from, or
+    /// <paramref name="storeName"/>.
     /// </summary>
     internal static ComFolderDetail? Describe(
         object?[]? args, string? storeEntryId = null, bool? holdsMailToSend = false, string? storeName = null, string? refusedAsTarget = null)

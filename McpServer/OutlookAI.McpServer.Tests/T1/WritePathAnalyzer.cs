@@ -16,50 +16,43 @@ internal sealed record WritePathFinding(IReadOnlyList<string> Chain, string Reas
     public override string ToString() => string.Join(" -> ", Chain) + " :: " + Reason;
 }
 
-/// <summary>What one walk covered, so a pin can refuse to pass having walked nothing.</summary>
-/// <param name="MethodsWalked">Bodies of this assembly the walk read.</param>
-/// <param name="ProductCalls">Distinct product members the walk saw called, read-only or not.</param>
+/// <summary>What one walk covered, so that a test can fail when it covered nothing.</summary>
+/// <param name="MethodsWalked">The methods of this assembly it read.</param>
+/// <param name="ProductCalls">The members of the product it saw called, each once.</param>
 internal sealed record WritePathWalk(IReadOnlyList<WritePathFinding> Findings, int MethodsWalked, IReadOnlyCollection<string> ProductCalls);
 
 /// <summary>
-/// The static half of Q74 layer 1: can a live test - its body AND everything that runs for it, its
-/// class's constructor and teardown and its collection and class fixtures' - reach a write?
+/// Whether a live test can reach a write: in its own body, or in what xunit runs for it, which is its class's
+/// constructor and teardown and those of its fixtures.
 /// <para>
-/// <b>How.</b> A transitive walk over the compiled IL of THIS assembly, from the test method and every
-/// fixture member xunit runs around it: every <c>call</c>, <c>callvirt</c>, <c>newobj</c>, <c>ldftn</c>
-/// and <c>ldvirtftn</c> is followed - so lambdas, local functions, <c>Lazy</c> factories and async and
-/// iterator state machines are walked too - and an interface or virtual method declared here is followed
-/// into every implementation here. Each call that LEAVES this assembly is judged where it lands:
+/// It reads the compiled code of this assembly, from the test on, and follows every call, so also lambdas, local
+/// functions, <c>Lazy</c> factories and async and iterator methods. A call of an interface or virtual method that is
+/// declared here is followed into every implementation here. What it finds:
 /// </para>
 /// <list type="bullet">
-/// <item><b>The write guard</b> (<see cref="LiveStoreWriteGuard"/>, <see cref="StoreWriteAllowlist.Assert"/>)
-/// - every sanctioned mailbox write asks it first (mailbox-safety rules 1 and 3), so reaching it is
-/// reaching a write.</item>
-/// <item><b>A product method</b> (OutlookAI.Core, .McpServer, .ComHost, .RemediationTools) - allowed only
-/// when it is on <see cref="ReadOnlyProductApi"/>, a reviewed list of members that change nothing.
-/// Anything else - a write, or a member nobody has classified yet - is a finding. The walk deliberately
-/// stops at this boundary: inside the product a read and a write share helpers behind runtime flags,
-/// which no static walk can tell apart.</item>
-/// <item><b>An MCP tool named in this assembly's code</b> - a string literal that is a tool classified
-/// <see cref="McpToolEffect.Writes"/> in <see cref="McpToolWriteClassification"/>.</item>
-/// <item><b>A COM mutation through <c>dynamic</c></b> - a property SET on a late-bound object, or a
-/// late-bound call to a member that changes an item or the session (<see cref="MutatingComMembers"/>).</item>
-/// <item><b>A registry write</b> through <c>Microsoft.Win32</c>.</item>
+/// <item>The write guard (<see cref="LiveStoreWriteGuard"/>, <see cref="StoreWriteAllowlist.Assert"/>): every allowed
+/// write to a mailbox asks it first, so reaching it is reaching a write.</item>
+/// <item>A member of the product that is not on <see cref="ReadOnlyProductApi"/>, the list of those that change
+/// nothing. The walk stops there, because inside the product a read and a write share helpers, and only a value at run
+/// time tells them apart.</item>
+/// <item>The name of an MCP tool that <see cref="McpToolWriteClassification"/> has as
+/// <see cref="McpToolEffect.Writes"/>.</item>
+/// <item>A change to a COM object through <c>dynamic</c>: a property that is set, or a call of one of
+/// <see cref="MutatingComMembers"/>.</item>
+/// <item>A write to the registry through <c>Microsoft.Win32</c>.</item>
 /// </list>
 /// <para>
-/// <b>What it cannot see, said once:</b> a static constructor's body (a field initializer runs before
-/// any gate and is pinned elsewhere - <c>LiveRunOptInTests</c>); a delegate built in the product and
-/// invoked here; a framework interface dispatched to an implementation of ours that the walk never saw
-/// constructed (a type it DOES see constructed has its <c>Dispose</c> walked); reflection; and the bounded
-/// re-run's child process, which is a separate, itself-guarded live run and since Q74 A1 is reached by no
-/// declared machine profile. Layers 2 and 3 are the run-time gates behind every one of those.
+/// What it does not see: the body of a static constructor (<c>LiveRunOptInTests</c> holds that none runs before the
+/// opt-in), a delegate the product made that is called here, a call of an interface of .NET's into a type of ours that
+/// the walk never saw made, reflection, and what a process does that a test starts. Behind all of these stand the gates
+/// at run time.
 /// </para>
 /// </summary>
 internal static class WritePathAnalyzer
 {
     /// <summary>
-    /// Late-bound member names that change an Outlook item, folder or session when CALLED. Reviewed
-    /// against what the live tier's own read paths call: none of their late-bound calls is on this list.
+    /// The names of members that change an item, a folder or the session when they are called through <c>dynamic</c>.
+    /// None of them is called where the live tests only read.
     /// </summary>
     internal static readonly HashSet<string> MutatingComMembers = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -67,13 +60,11 @@ internal static class WritePathAnalyzer
         "SendAndReceive", "Reply", "ReplyAll", "Forward", "CreateItem", "MarkAsTask", "ClearTaskFlag",
         "ShowCategoriesDialog", "AddStore", "AddStoreEx", "RemoveStore",
 
-        // A FOLDER moved or copied (Folder.MoveTo / Folder.CopyTo) - added 2026-10-03 with the Q114
-        // test-folder move helper, the first late-bound MoveTo in this assembly.
+        // A folder, moved or copied.
         "MoveTo", "CopyTo",
 
-        // Contacts and contact groups: the picture, the members, a MAPI property written past the object model, and
-        // what else ContactItem and DistListItem have that changes the item, writes a file, makes another item or opens
-        // a window.
+        // Contacts and contact groups: the picture, the members, a property written through MAPI, and whatever else
+        // changes the item, writes a file, makes another item or opens a window.
         "AddPicture", "RemovePicture", "AddMember", "AddMembers", "RemoveMember", "RemoveMembers",
         "SetProperty", "SetProperties", "DeleteProperty", "DeleteProperties",
         "AddBusinessCard", "AddBusinessCardLogoPicture", "ResetBusinessCard", "SaveBusinessCardImage",
@@ -96,7 +87,7 @@ internal static class WritePathAnalyzer
         return Walk(roots);
     }
 
-    /// <summary>Walks from arbitrary roots - the controls in the T1 pin use this.</summary>
+    /// <summary>Walks from any methods, as the controls do.</summary>
     public static WritePathWalk Walk(IEnumerable<(MethodBase Root, string Label)> roots)
     {
         Dictionary<MethodBase, (MethodBase? Parent, string Label)> seen = new();
@@ -161,8 +152,8 @@ internal static class WritePathAnalyzer
                     return;
                 }
 
-                // A reviewed call whose callee returns first on a machine that refuses every write: not followed from
-                // that caller alone (ReadOnlyProductApi.GatedTestCalls).
+                // Not followed from this caller: a reviewed call whose callee returns first on a machine that refuses
+                // every write (ReadOnlyProductApi.GatedTestCalls).
                 if (ReadOnlyProductApi.GatedTestCalls.ContainsKey(Describe(caller) + "|" + Describe(target)))
                 {
                     return;
@@ -237,12 +228,10 @@ internal static class WritePathAnalyzer
     }
 
     /// <summary>
-    /// The CHECK ON THE LIST: walks INSIDE the product from <paramref name="starts"/> - direct calls,
-    /// lambdas, state machines, and interface or virtual dispatch to every product implementation -
-    /// and reports every write it can see there: an audit-log append (the product audits every write
-    /// it makes), a late-bound COM mutation, a registry write, or a file written, moved or
-    /// deleted. A member on <see cref="ReadOnlyProductApi"/> must reach none of them, so the list is a
-    /// claim the build re-checks rather than one it trusts.
+    /// Checks the list: walks inside the product from <paramref name="starts"/> and reports every write it sees there,
+    /// which is a line in the audit log (the product writes one for every change it makes), a change to a COM object
+    /// through <c>dynamic</c>, a write to the registry, or a file written, moved or deleted (<see cref="FileWrite"/>
+    /// says which of those it sees). A member on <see cref="ReadOnlyProductApi"/> may reach none of them.
     /// </summary>
     public static WritePathWalk WalkProduct(IEnumerable<(MethodBase Root, string Label)> starts)
     {
@@ -283,9 +272,9 @@ internal static class WritePathAnalyzer
                 string name = target.DeclaringType?.Assembly.GetName().Name ?? string.Empty;
                 if (ProductAssemblies.Contains(name))
                 {
-                    // A reviewed call into a product member that writes, keyed by the caller and the callee
-                    // ("...TrySave|SignatureManager.WriteFileSafely"): not followed from that caller, and followed - its
-                    // writes findings - from every other.
+                    // A reviewed call of a product member that writes, by caller and callee
+                    // ("...TrySave|SignatureManager.WriteFileSafely"). From every other caller it is followed, and its
+                    // writes are found.
                     if (ReadOnlyProductApi.InProductExemptions.ContainsKey(
                         ReadOnlyProductApi.SourceKeyOf(method) + "|" + target.DeclaringType!.Name + "." + target.Name))
                     {
@@ -313,11 +302,11 @@ internal static class WritePathAnalyzer
 
         static bool Exempt(MethodBase method, MethodBase target, IReadOnlyList<IlInstruction> body, int at)
         {
-            // Keyed by the source member and what it calls: a late-bound member's name, or - for a file or registry
-            // write - the framework member ("...TrySave|File.Replace", "...WriteValue|RegistryKey.SetValue"), so one
-            // exemption never covers another member's writes, nor another call of the same member. A property SET is
-            // named by the property with "set " before it ("...CreateConnection|set CommandTimeout"), and is exempt only
-            // on a COM object that is not Outlook's: ReadOnlyLiveTestTests.AnExemptedPropertySet_IsNeverOnOutlook.
+            // By the source member and what it calls: the name of a member called through dynamic, or the member of
+            // .NET that writes a file or the registry ("...TrySave|File.Replace"). So an exemption covers no other
+            // member and no other call. A property that is set has "set " before its name ("...CreateConnection|set
+            // CommandTimeout"), and is exempt only where the object is not Outlook's
+            // (ReadOnlyLiveTestTests.AnExemptedPropertySet_IsNeverOnOutlook).
             string called;
             if (target.DeclaringType?.FullName == "Microsoft.CSharp.RuntimeBinder.Binder")
             {
@@ -364,7 +353,11 @@ internal static class WritePathAnalyzer
         }
     }
 
-    /// <summary>A file written, moved, copied or deleted through <c>System.IO</c>.</summary>
+    /// <summary>
+    /// A file written, moved, copied or deleted through <c>File</c>, <c>Directory</c> or <c>FileInfo</c>. Not seen: a
+    /// <c>FileStream</c> or <c>StreamWriter</c> that writes, a folder that is made, and a file opened through Windows
+    /// itself.
+    /// </summary>
     private static string? FileWrite(MethodBase target)
     {
         string type = target.DeclaringType?.FullName ?? string.Empty;
@@ -380,7 +373,7 @@ internal static class WritePathAnalyzer
         return null;
     }
 
-    /// <summary>Product implementations of a product interface member or overrides of a product virtual one.</summary>
+    /// <summary>What a call of an interface or virtual member of the product can land in, in the product.</summary>
     private static IEnumerable<MethodBase> ProductImplementationsOf(MethodBase target)
     {
         if (target is not MethodInfo method || !(method.IsVirtual || method.IsAbstract))
@@ -448,8 +441,7 @@ internal static class WritePathAnalyzer
         .ToArray());
 
     /// <summary>
-    /// What xunit runs for one test: the method, its class's constructors and teardown, and every
-    /// collection and class fixture's constructors and teardown.
+    /// What xunit runs for one test: the method, its class's constructors and teardown, and those of each fixture.
     /// </summary>
     public static List<(MethodBase Root, string Label)> RootsOf(MethodInfo test)
     {
@@ -472,7 +464,7 @@ internal static class WritePathAnalyzer
         return roots;
     }
 
-    /// <summary>The collection fixtures of <paramref name="testClass"/>'s collection, and its class fixtures.</summary>
+    /// <summary>The fixtures of the class's collection, and those of the class itself.</summary>
     public static IEnumerable<Type> FixturesOf(Type testClass)
     {
         string? collection = testClass.GetCustomAttributesData()
@@ -508,7 +500,9 @@ internal static class WritePathAnalyzer
         return type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
     }
 
-    /// <summary>Dispose, DisposeAsync and IAsyncLifetime's two halves, wherever <paramref name="type"/> declares them.</summary>
+    /// <summary>
+    /// Dispose, DisposeAsync and the two methods of IAsyncLifetime, where a type of ours declares them.
+    /// </summary>
     private static IEnumerable<MethodBase> TeardownOf(Type type)
     {
         return type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
@@ -519,7 +513,9 @@ internal static class WritePathAnalyzer
                 || m.Name.EndsWith(".DisposeAsync", StringComparison.Ordinal));
     }
 
-    /// <summary>The compiler-generated MoveNext of an async or iterator method - where its body really is.</summary>
+    /// <summary>
+    /// The <c>MoveNext</c> that the compiler makes of an async or iterator method, which holds its body.
+    /// </summary>
     internal static IEnumerable<MethodBase> StateMachineOf(MethodBase method)
     {
         foreach (StateMachineAttribute attribute in method.GetCustomAttributes<StateMachineAttribute>())
@@ -534,9 +530,7 @@ internal static class WritePathAnalyzer
     }
 
     /// <summary>
-    /// Every implementation in this assembly of an interface member, or override of a virtual one,
-    /// declared in this assembly - so a call through <c>ITripwireRetrySource</c> is followed into the
-    /// live source as well as into whatever else implements it.
+    /// What a call of an interface or virtual member of this assembly can land in, in this assembly.
     /// </summary>
     internal static IEnumerable<MethodBase> ImplementationsOf(MethodBase target)
     {
@@ -575,7 +569,7 @@ internal static class WritePathAnalyzer
         }
     }
 
-    /// <summary>The write guard's entry points: reaching one is reaching a write.</summary>
+    /// <summary>The members of the write guard.</summary>
     private static string? WriteGuardCall(MethodBase target)
     {
         if (target.DeclaringType == typeof(LiveStoreWriteGuard)
@@ -592,7 +586,9 @@ internal static class WritePathAnalyzer
         return null;
     }
 
-    /// <summary>A write the framework makes for us: a late-bound COM mutation, or a registry write.</summary>
+    /// <summary>
+    /// A write through the framework: a change to a COM object through <c>dynamic</c>, or to the registry.
+    /// </summary>
     private static string? FrameworkWrite(MethodBase target, IReadOnlyList<IlInstruction> body, int at)
     {
         string type = target.DeclaringType?.FullName ?? string.Empty;
@@ -626,8 +622,8 @@ internal static class WritePathAnalyzer
     }
 
     /// <summary>
-    /// The member name a <c>Binder.InvokeMember</c> or <c>SetMember</c> call site binds: the last string
-    /// pushed before it that is not an argument NAME (those go straight into <c>CSharpArgumentInfo.Create</c>).
+    /// The name that a <c>Binder.InvokeMember</c> or <c>SetMember</c> is given: the last text before it that is not the
+    /// name of an argument, which goes to <c>CSharpArgumentInfo.Create</c>.
     /// </summary>
     private static string? BinderMemberName(IReadOnlyList<IlInstruction> body, int at)
     {
@@ -659,7 +655,7 @@ internal static class WritePathAnalyzer
     {
         string type = method.DeclaringType?.Name ?? "?";
 
-        // A compiler-generated host (state machine, display class) reads better as its source member.
+        // The compiler's own class for a lambda or an async method goes by the source's name.
         int open = type.IndexOf('<');
         int close = type.IndexOf('>');
         if (open >= 0 && close > open)

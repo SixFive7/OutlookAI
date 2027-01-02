@@ -7,10 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The path rules <see cref="WindowsFileNames"/> holds once for save_attachment and the draft tools
-/// (Q154): which paths are written in Windows' device namespace, which ':' names a stream, which names
-/// end in a dot or a space. Its device names are pinned beside save_attachment's tests
-/// (<see cref="AttachmentFileWriterTests"/>); what the draft tools make of all of it,
+/// The path rules that save_attachment and the draft tools share (<see cref="WindowsFileNames"/>): which paths are
+/// device paths, which ':' names a stream, and which names end in a dot or a space. The device names are in
+/// <see cref="AttachmentFileWriterTests"/>, and what the draft tools do with all of it is in
 /// <see cref="DraftAttachmentsTests"/>.
 /// </summary>
 public sealed class WindowsFileNamesTests
@@ -58,7 +57,7 @@ public sealed class WindowsFileNamesTests
     [InlineData(@"\\.\C:\x\offer.pdf")]
     public void AColonThatIsNotAFullPathsDrive_IsBeyondTheDrive(string path)
     {
-        // The last one is why the draft tools judge a device-namespace path without its prefix.
+        // The last one is why the draft tools take the prefix off a device path before they ask this.
         Assert.True(WindowsFileNames.HasColonBeyondTheDrive(path));
     }
 

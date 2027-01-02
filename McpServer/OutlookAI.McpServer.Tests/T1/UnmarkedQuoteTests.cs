@@ -6,15 +6,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The quoted mail Outlook marks nothing at, in a reply to a plain-text mail (<see cref="UnmarkedQuote"/>). Until 2026-12-28
-/// the AI pane's answer and the text of a draft tool took its place. Where the quote starts is a pure function; that the text
-/// then goes above it is shown on a <see cref="FakeWordDocument"/>.
+/// In a reply to a plain-text mail Outlook does not mark where the quoted mail begins (<see cref="UnmarkedQuote"/>).
+/// Without a mark of our own, the pane's answer or a tool's text would take its place. Where the quote starts is
+/// decided from the text alone; that the new text then goes above it is shown on a <see cref="FakeWordDocument"/>.
 /// </summary>
 public sealed class UnmarkedQuoteTests
 {
     private const string English = "-----Original Message-----\r\nFrom: A. Sender <a.sender@example.com> \r\nSent: Monday, 28 December 2026 10:00\r\nTo: B. Reader\r\nSubject: The question\r\n\r\nCould you say when?\r\n";
 
-    /// <summary>The same as the stand-in's drafts are written.</summary>
+    /// <summary>The same, in the way the stand-in's drafts are written.</summary>
     private static readonly string Quoted = English.Replace("\r\n", "|", StringComparison.Ordinal);
 
     // ------------------------------------------------------------------ the line above the quote
@@ -63,9 +63,9 @@ public sealed class UnmarkedQuoteTests
         ComposeDocument.WriteDraftText(reply, "On Tuesday.", DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true).Inserted;
 
     [Theory]
-    [InlineData("||", "On Tuesday.\r\r")]                     // the empty lines Outlook leaves above the quoted mail
+    [InlineData("||", "On Tuesday.\r\r")] // the empty lines Outlook leaves above the quoted mail
     [InlineData("On Monday, I think.||", "On Tuesday.\r\r")]
-    [InlineData("On Monday, I think.|", "On Tuesday.\r")]     // typed right above it, where an edit puts no empty line in
+    [InlineData("On Monday, I think.|", "On Tuesday.\r")] // typed right above it, where an edit puts no empty line in
     public void TheAnswer_TakesThePlaceOfTheDraft_AndNotOfTheQuotedMail(string draft, string written)
     {
         FakeWordDocument reply = FakeWordDocument.Draft(draft + Quoted);
@@ -117,7 +117,9 @@ public sealed class UnmarkedQuoteTests
 
     private const string Signature = "Kind regards,\rJane";
 
-    /// <summary>What Outlook may put above a quoted mail; only the first is known (<see cref="English"/>), so none is asked for.</summary>
+    /// <summary>
+    /// What Outlook can put above a quoted mail. Only the form of the first is known (<see cref="English"/>).
+    /// </summary>
     public static TheoryData<string> FreshQuotes { get; } = new()
     {
         Quoted,
@@ -127,7 +129,9 @@ public sealed class UnmarkedQuoteTests
         "See {L https://www.example.com/a/long/address the page}, please.|Could you say when?|",
     };
 
-    /// <summary>The steps of the mail server on a reply it has just made: the mark, the signature if there is one, the text.</summary>
+    /// <summary>
+    /// What the mail server does with a reply it has just made: the signature, if there is one, and the text.
+    /// </summary>
     private static void Compose(FakeWordDocument draft, bool signed, string text = "On Tuesday.")
     {
         if (signed)
@@ -189,7 +193,10 @@ public sealed class UnmarkedQuoteTests
         }
     }
 
-    /// <summary>A link in the signature takes positions its text does not show, and the quote still starts at its first line.</summary>
+    /// <summary>
+    /// A link in the signature takes positions that its text does not show, and the quote still starts at its first
+    /// line.
+    /// </summary>
     [Theory]
     [InlineData("J. Voorbeeld|")]
     [InlineData("J. Voorbeeld|{L https://www.example.com/a/long/address our site}||")]
@@ -210,21 +217,24 @@ public sealed class UnmarkedQuoteTests
     // ------------------------------------------------------------------ the mail that is answered was signed in Outlook too
 
     /// <summary>
-    /// The quoted mail, whose sender wrote in Outlook and answered a mail himself: Outlook sends both of its hidden marks
-    /// along in the HTML, and one over his signature or over what he quoted is not the draft's.
+    /// A quoted mail whose sender wrote in Outlook and answered a mail as well. Outlook sends its two hidden marks
+    /// along in the HTML, and the ones over the sender's signature and over what the sender quoted are not the draft's.
     /// </summary>
     private const string FromTheSender = "From: A. Sender|Sent: Monday||Could you say when?|";
     private const string SignedBySender = "Met groet,|A. Sender|";
     private const string QuotedBySender = "From: C. Third|Sent: Sunday||The first question.|";
 
-    /// <summary>A draft of a person above such a mail, with the marks where the test says: over the sender's signature always.</summary>
+    /// <summary>
+    /// A person's draft above such a mail. The sender's signature always has its mark; the others stand where the test
+    /// says.
+    /// </summary>
     private static FakeWordDocument AnswerToASignedMail(string draft, string? own = null, bool quoteMarked = true, bool onlySendersQuoteMarked = false)
     {
         FakeWordDocument reply = FakeWordDocument.Draft(draft + own + FromTheSender, SignedBySender, QuotedBySender);
         int quote = draft.Length + (own?.Length ?? 0);
         if (own != null)
         {
-            // A name marks one place in a document: Outlook's own signature has it, and the sender's no longer does.
+            // A mark's name stands at one place in a document, so Outlook's own signature takes it from the sender's.
             _ = reply.Bookmarks.Add(ComposeDocument.SignatureBookmark, reply.Range(draft.Length, quote));
         }
 
@@ -243,8 +253,8 @@ public sealed class UnmarkedQuoteTests
     private static readonly string AllOfTheSignedMail = (FromTheSender + SignedBySender + QuotedBySender).Replace('|', '\r');
 
     /// <summary>
-    /// Whichever marks come along: with Outlook's own at the start of the quoted mail (HTML), with none there (rich text), and
-    /// with only the one the sender's own answer had, deep in it.
+    /// Whichever marks came along: Outlook's own at the start of the quoted mail (HTML), none there (rich text), or
+    /// only the one of the sender's own answer, deep in it.
     /// </summary>
     [Theory]
     [InlineData(true, false)]
@@ -287,8 +297,8 @@ public sealed class UnmarkedQuoteTests
     }
 
     /// <summary>
-    /// update_draft on a reply a person started, and the add-in's pane in one that is open: nothing takes the sender's mark
-    /// away there, and each step leaves what it marks.
+    /// A reply that a person started, in update_draft or open beside the pane. The sender's mark is still there, and no
+    /// step changes what it stands over.
     /// </summary>
     [Fact]
     public void InAReplyAPersonStarted_TheSendersSignature_IsNeverTheDrafts()
@@ -326,7 +336,9 @@ public sealed class UnmarkedQuoteTests
         }
     }
 
-    /// <summary>OutlookAI put a signature in at the very start of the quoted mail until version 3.1.0.325, and such drafts are still there.</summary>
+    /// <summary>
+    /// OutlookAI 3.1.0.325 and older put a signature at the very start of the quoted mail, and such drafts still exist.
+    /// </summary>
     [Fact]
     public void ASignatureThatStartsWhereTheQuoteDoes_IsTheDrafts()
     {
@@ -339,7 +351,9 @@ public sealed class UnmarkedQuoteTests
         Assert.Equal(("On Monday.|" + FromTheSender).Replace('|', '\r') + "\r", reply.Content.Text);
     }
 
-    /// <summary>One rule for the server and the pane: nothing else in the product decides by the mark alone.</summary>
+    /// <summary>
+    /// The server and the pane go by one rule, and nothing else in the product decides by the mark alone.
+    /// </summary>
     [Fact]
     public void WhoseSignatureItIs_IsAskedInOnePlace()
     {
@@ -376,8 +390,8 @@ public sealed class UnmarkedQuoteTests
     }
 
     /// <summary>
-    /// The add-in is built only on the maintainer's workstation, never on the build VM, so this reads its source. Which drafts
-    /// get a mark, and that an HTML one gets none, is <see cref="UnmarkedDraftTests"/>.
+    /// The build VM cannot build the add-in, so this reads its source. Which drafts get a mark, and that an HTML one
+    /// gets none, is held by <see cref="UnmarkedDraftTests"/>.
     /// </summary>
     [Fact]
     public void ThePane_MarksTheQuoteWhereverItAsksForTheDocument()

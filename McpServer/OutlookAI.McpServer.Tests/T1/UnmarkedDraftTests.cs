@@ -7,10 +7,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What the pane does with a draft in which Outlook marked no signature or no quoted mail (<see cref="UnmarkedDraft"/>), which
-/// is what <c>update_draft</c> does with one. Until 2026-12-29 the pane put a second signature into a saved plain-text draft,
-/// and wrote over the mail that a reply begun on a phone or in a browser quotes. That Outlook stores a draft this way is shown
-/// by <c>T2/LivePaneTests</c>.
+/// What the pane does with a draft in which Outlook marked no signature or no quoted mail
+/// (<see cref="UnmarkedDraft"/>). Without these marks a saved plain-text draft would get a second signature, and the
+/// new text of a reply begun on a phone or in a browser would take the place of the mail it quotes. <c>update_draft</c>
+/// goes by the same rules. That Outlook stores drafts this way is shown by <c>T2/LivePaneTests</c>.
 /// </summary>
 public sealed class UnmarkedDraftTests : IDisposable
 {
@@ -22,7 +22,9 @@ public sealed class UnmarkedDraftTests : IDisposable
 
     private IReadOnlyCollection<string> Installed() => UnmarkedSignature.CharactersOf(SignatureCatalog.ListSignatures(_folder.Directory));
 
-    /// <summary>The assistant's plain-text reply, signed and saved; then a button of the pane, which chooses another signature.</summary>
+    /// <summary>
+    /// A plain-text reply that an AI signed and saved; then a button of the pane, which chooses another signature.
+    /// </summary>
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
@@ -42,7 +44,9 @@ public sealed class UnmarkedDraftTests : IDisposable
         Assert.EndsWith(Quoted.Replace('|', '\r') + "\r", reply.Content.Text, StringComparison.Ordinal);
     }
 
-    /// <summary>Outlook marks an HTML draft itself, and a mark of ours would be stored in it. A format it does not give is not guessed.</summary>
+    /// <summary>
+    /// Outlook marks an HTML draft itself, and a mark of ours would be stored in it. An unknown format is not guessed.
+    /// </summary>
     [Theory]
     [InlineData(2)]
     [InlineData(0)]
@@ -75,11 +79,11 @@ public sealed class UnmarkedDraftTests : IDisposable
 
         Assert.Equal(notTold, UnmarkedDraft.QuoteIsNotTold(document, draft));
 
-        // update_draft goes by the same.
+        // update_draft decides the same.
         StandInDraft stored = new() { BodyFormat = 2, HTMLBody = draft.Stored, Subject = title };
         Assert.Equal(notTold, OutlookAI.Core.Com.DraftBefore.Read(stored).QuotedByAnotherProgram);
 
-        // One that was never saved was begun here, and one Outlook marked shows where its quoted mail begins.
+        // A mail that was never saved was begun here, and one that Outlook marked shows where its quoted mail begins.
         Assert.False(UnmarkedDraft.QuoteIsNotTold(document, new StandInDraft { BodyFormat = 2, Stored = draft.Stored }));
         Assert.False(UnmarkedDraft.QuoteIsNotTold(FakeWordDocument.Draft("Mine||", null, "Quoted|"), draft));
         Assert.False(UnmarkedDraft.QuoteIsNotTold(document, null));
@@ -100,7 +104,9 @@ public sealed class UnmarkedDraftTests : IDisposable
         Assert.Equal(notTold, UnmarkedDraft.QuoteIsNotTold(document, draft));
     }
 
-    /// <summary>The pane marks a draft each time it takes its document, and asks both questions before Claude is asked anything.</summary>
+    /// <summary>
+    /// The pane marks a draft each time it takes its document, and refuses before Claude is asked anything.
+    /// </summary>
     [Fact]
     public void ThePane_MarksADraft_AndAsksBeforeTheAiIs()
     {

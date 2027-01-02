@@ -9,7 +9,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The Outbox and Drafts as a search reads them (question 260): whole, and from their table alone.
+/// The Outbox and Drafts, which a search reads whole, and from their table alone.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class WaitingMailTests
@@ -19,7 +19,7 @@ public sealed class WaitingMailTests
     private static readonly string Outbox = TestFolders.FolderEntryId(Store, "Outbox");
     private const string Categories = "urn:schemas-microsoft-com:office:office#Keywords";
 
-    /// <summary>A page as Outlook's table gives it, by the columns the product asks for.</summary>
+    /// <summary>A page of rows as Outlook's table gives it, with the columns the product asks for.</summary>
     private static List<ComMailBrief?> Page(params object?[][] rows) => PageOf(OutlookComSession.WholeSweptFolderKind, OutlookComSession.WaitingMailColumns, rows);
 
     /// <summary>The same from an Outlook that does not give one of them.</summary>
@@ -48,9 +48,9 @@ public sealed class WaitingMailTests
     }
 
     /// <summary>
-    /// A row in the order the columns are asked for: id, subject, class, size, last change, Sender's name and address, To, Cc, Bcc,
-    /// attachments, From's name and address, the beginning of the text, the categories, the place, the to-do title, the
-    /// conversation's ID and when it was made.
+    /// A row in the order of the columns: id, subject, class, size, last change, the name and address of Sender, To,
+    /// Cc, Bcc, attachments, the name and address of From, the beginning of the text, the categories, the place, the
+    /// title as a task, the conversation's ID and when it was made.
     /// </summary>
     private static object?[] Waiting(
         string? id, string? text = "See you tomorrow.", object? attachments = null, string subject = "Offer", object? to = null, object? from = null,
@@ -77,7 +77,7 @@ public sealed class WaitingMailTests
         Assert.Equal(Noon, mail.ReceivedTime);
         Assert.Equal((false, null), (mail.HasAttachments, mail.BodyTruncated));
 
-        // Everyone it goes to can be searched for: names as they stand, and addresses where the name is one.
+        // Everyone it goes to can be searched for: by name, and by address where the name is one.
         static bool? To(ComMailBrief mail, string who) => FreshMerge.MatchesRecipient(mail, SearchWords.Parse(who, "to"));
         Assert.True(To(mail, "Bob"));
         Assert.True(To(mail, "carol@example.com"));
@@ -85,15 +85,15 @@ public sealed class WaitingMailTests
         Assert.False(To(mail, "erin@example.com"));
         Assert.True(FreshMerge.MatchesWords(mail, SearchWords.Parse("tomorrow", "query"), SearchIn.Everywhere));
 
-        // And whoever it is sent for, and what the user filed it under.
+        // And so can the one it is sent for, and its categories.
         Assert.True(FreshMerge.MatchesSender(mail, SearchWords.Parse("desk", "from")));
         Assert.True(FreshMerge.MatchesWords(mail, SearchWords.Parse("travel later", "query"), SearchIn.Everywhere));
         Assert.Equal((true, true, true), Whole(mail));
     }
 
     /// <summary>
-    /// The ID comes as bytes and is written as Outlook's own <c>ConversationID</c> is. An Outlook that gives no such column, or
-    /// nothing in it, leaves it unknown and the mail otherwise as it is: a text that was read whole stays so.
+    /// The ID comes as bytes and is written as Outlook's own <c>ConversationID</c>. Where Outlook gives no such column,
+    /// or nothing in it, only the ID is unknown.
     /// </summary>
     [Fact]
     public void TheConversationOfAWaitingMail_ComesFromItsRow_OrIsNotKnown()
@@ -114,18 +114,19 @@ public sealed class WaitingMailTests
         List<ComMailBrief?> mails = Page(Waiting("AB01", cut), Waiting("AB03", null), Waiting(null), Waiting("AB04", cut[1..]));
         Assert.Equal(new bool?[] { true, true, null }, mails.OfType<ComMailBrief>().Select(m => m.BodyTruncated));
 
-        // A row without an id cannot be a mail to find, and is counted as one that was not read.
+        // A row without an id is no mail that can be found, and counts as not read.
         Assert.Null(mails[2]);
 
         // An empty text can stand in the mail's HTML alone.
         Assert.True(Assert.Single(Page(Waiting("AB08", string.Empty)))!.BodyTruncated);
 
-        // An Outlook that does not give the text: every mail's text is unknown. Nor the subject, or the categories: they are.
+        // Without the column of the text every mail's text is unknown, and without the subject or the categories those
+        // are.
         Assert.True(Assert.Single(PageWithout(OutlookComSession.WaitingMailText, Waiting("AB05")))!.BodyTruncated);
         Assert.Equal((true, true, false), Whole(Assert.Single(PageWithout("Subject", Waiting("AB05")))));
         Assert.Equal((true, true, false), Whole(Assert.Single(PageWithout(Categories, Waiting("AB05")))));
 
-        // Each of these was cut, or is not in the table: a long subject, a long list of names, the names of attachments.
+        // Cut off, or not in the table: a long subject, a long list of names, the names of attachments.
         Assert.Equal((true, true, false), Whole(Assert.Single(Page(Waiting("AB06", subject: cut)))));
         Assert.Equal((false, true, true), Whole(Assert.Single(Page(Waiting("AB07", to: cut)))));
         Assert.Equal((true, false, true), Whole(Assert.Single(Page(Waiting("AB02", attachments: true)))));
@@ -144,8 +145,8 @@ public sealed class WaitingMailTests
     private static readonly ComMailBrief FromAnotherFolder = Page(Waiting("AA99"))[0]!;
 
     /// <summary>
-    /// The product asks for the text in the way Outlook gives it, which is not by the name "Body" (the live test's finding), and a
-    /// text that Outlook cut off is known for one.
+    /// Outlook does not give the text by the name "Body", so the product asks for it by its property. A text that
+    /// Outlook cut off is known for one.
     /// </summary>
     [Fact]
     public void TheListOfTheOutbox_GivesTheBeginningOfEachText_AndACutOneIsKnownForOne()
@@ -160,8 +161,8 @@ public sealed class WaitingMailTests
     }
 
     /// <summary>
-    /// A column that Outlook refuses, when it is asked for or only with the rows, costs what it says and not the folder: each mail
-    /// is there, once, and what is not known of it reads as not known.
+    /// Outlook can refuse a column when it is asked for, or only with the rows. Then that column is unknown, and every
+    /// mail is still there, once.
     /// </summary>
     [Theory]
     [InlineData(OutlookComSession.WaitingMailText, true)]
@@ -184,7 +185,9 @@ public sealed class WaitingMailTests
         Assert.All(mails, m => Assert.Equal((true, true, column != Categories), Whole(m)));
     }
 
-    /// <summary>Without the ids there are no mails, and a folder that fails for another reason was not read: neither passes for an empty one.</summary>
+    /// <summary>
+    /// Without the ids, or where every row is refused, the folder was not read. It must not pass for an empty one.
+    /// </summary>
     [Fact]
     public void AListThatOutlookDoesNotGive_IsAFolderThatWasNotRead()
     {
@@ -194,8 +197,8 @@ public sealed class WaitingMailTests
     }
 
     /// <summary>
-    /// The names of the people are in the table and their addresses are not, and any word can stand in an address. So no search
-    /// of everything or of the people is told that the mail is no match.
+    /// The table has the names of the people and not their addresses, and any word can stand in an address. So for a
+    /// search of everything or of the recipients such a mail may be a match.
     /// </summary>
     [Fact]
     public void AMailInTheOutbox_IsInDoubt_WhereItsPeopleAreKnownByNameAlone()
@@ -228,14 +231,15 @@ public sealed class WaitingMailTests
             Assert.True(read.HasRead("ab02"));
             Assert.Equal(0, Read(Array.Empty<ComMailBrief>(), Outbox).CountReadWhole(Outbox));
 
-            // It stopped at its limit, when its time was up or at a row without an id, so there can be more: the folder goes by the index then.
+            // It stopped at its limit, at the end of its time or at a row without an id, so there can be more mails.
+            // The folder then goes by the index.
             Assert.Null(Read(waiting).CountReadWhole(Outbox));
         }
     }
 
     /// <summary>
-    /// A folder whose table does as Outlook's was seen to do (2026-12-29): it takes the column "Body" and refuses every row for it,
-    /// and cuts a text off at 255 characters. Public, and so are its parts, because the product binds to them late.
+    /// A folder whose table does as Outlook's: it takes the column "Body" and then refuses every row, and it cuts a
+    /// text off at 255 characters. It and its parts are public, because the product calls them late-bound.
     /// </summary>
     public sealed class StandInFolder
     {
