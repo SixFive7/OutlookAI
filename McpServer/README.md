@@ -240,7 +240,9 @@ nothing. In the RTF that `list_signatures` gives, a picture is a token,
 becomes a new one (`SignatureRtf`).
 
 A picture the HTML refers to has to be in the folder, for the references the call itself adds; what was broken before
-does not stand in the way of another change.
+does not stand in the way of another change. Nor may a call add anything that Outlook would get by itself with every mail
+the signature goes into, but for pictures on the web (`SignatureFetches`): a file on another computer, which is offered
+the person's sign-in, and Word's fields and objects that bring in files.
 
 Every refusal is decided before anything is written. A setting that Windows does not let be read refuses every change:
 what it forbids is not known. Before an `update` or a `delete` the files are copied to a folder

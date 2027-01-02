@@ -183,6 +183,8 @@ namespace OutlookAI.Core.Services
                 RequireRtfDocument(rtf);
             }
 
+            RequireNothingFetched("body_html", SignatureFetches.InHtml(html), Array.Empty<string>());
+            RequireNothingFetched("body_rtf", SignatureFetches.InRtf(rtf), Array.Empty<string>());
             if (html != null)
             {
                 references.RequireResolved(html, null);
@@ -322,6 +324,8 @@ namespace OutlookAI.Core.Services
             }
 
             WarnOfLinksLeftBehind(request.Replace, SignatureLinks.In(html, rtf), plan.Warnings);
+            RequireNothingFetched("body_html", SignatureFetches.InHtml(html), SignatureFetches.InHtml(htmlBefore?.Text));
+            RequireNothingFetched("body_rtf", SignatureFetches.InRtf(rtf), SignatureFetches.InRtf(rtfBefore));
 
             if (html != null)
             {
@@ -442,6 +446,20 @@ namespace OutlookAI.Core.Services
             return joined + " rendition";
         }
 
+        /// <summary>Refuses what a call adds of <see cref="SignatureFetches"/>; what the signature had already is its own affair.</summary>
+        private static void RequireNothingFetched(string parameter, IReadOnlyList<string> now, IReadOnlyList<string> before)
+        {
+            List<string> added = now.Except(before, StringComparer.Ordinal).ToList();
+            if (added.Count > 0)
+            {
+                throw new ArgumentException(
+                    parameter + " would make Outlook get " + string.Join(", ", added.Select(Short)) + " each time the signature goes into a mail. "
+                    + "Of an address without https: or http: it makes a file on the computer of that name, and some fields and objects of Word's "
+                    + "bring in files too. Give a picture its whole web address or add it with 'pictures', and leave out anything else of this "
+                    + "kind. Nothing was written.");
+            }
+        }
+
         private static void RequireRtfDocument(string rtf)
         {
             if (!rtf.TrimStart().StartsWith(@"{\rtf", StringComparison.Ordinal))
@@ -536,15 +554,6 @@ namespace OutlookAI.Core.Services
                     throw new ArgumentException(
                         "pictures: " + string.Join(", ", stillShown) + " is still shown by the HTML rendition. Remove its reference in "
                         + "the same call (replace, or body_html) or keep the picture. Nothing was written.");
-                }
-
-                List<string> hosts = Distinct(added.Where(SignatureHtml.IsHostAddress).Select(r => r.Value));
-                if (hosts.Count > 0)
-                {
-                    throw new ArgumentException(
-                        "body_html shows " + string.Join(", ", hosts) + ", an address without https: or http:. Outlook reads it as a file on "
-                        + "the computer of that name, not as a web picture. Write the whole address, or add the picture with 'pictures'. "
-                        + "Nothing was written.");
                 }
 
                 List<string> missing = Distinct(added.Select(r => r.FileName).Where(f => f != null && !_pictures.Contains(f)));

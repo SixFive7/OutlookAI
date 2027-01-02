@@ -1577,6 +1577,78 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Equal(new[] { "b.png" }, Directory.GetFiles(Path.Combine(Dir, "Pics_files")).Select(Path.GetFileName));
     }
 
+    /// <summary>
+    /// What Outlook would get by itself from another computer, or by a field of Word's, with every mail the signature goes into: an
+    /// AI can have it from a mail it read.
+    /// </summary>
+    [Theory]
+    [InlineData("<link rel=stylesheet href=\"//host.invalid/s.css\"><p>Jan</p>")]
+    [InlineData("<p style=\"background:url(&quot;\\\\host.invalid\\s\\p.png&quot;)\">Jan</p>")]
+    [InlineData("<html><head><style>p { background: u\\72l(/**/'file://host.invalid/s/p.png') }</style></head><body><p>Jan</p></body></html>")]
+    [InlineData("<html><head><style>@import \"//host.invalid/s.css\";</style></head><body><p>Jan</p></body></html>")]
+    [InlineData("<p>Jan</p><img src=\"%5C%5Chost.invalid%5Cs%5Cp.png\">")]
+    [InlineData("<p>Jan</p><v:imagedata src=\"cid:x\" o:href=\"file://host.invalid/s/p.png\"/>")]
+    [InlineData("<p>Jan <span style='mso-field-code:\" INCLUDETEXT \\0022C:\\\\\\\\notes.docx\\0022 \"'></span></p>")]
+    [InlineData("<p>Jan <!--[if supportFields]><span style='mso-element:field-begin'></span> INCLUDE<b>TEXT</b> &quot;C:\\\\notes.docx&quot; <span style='mso-element:field-separator'></span><![endif]-->x</p>")]
+    [InlineData("<p><span style='mso-element:field-begin'></span> INCLUDEPICTURE &quot;\\\\\\\\host.invalid\\\\s\\\\p.png&quot; \\d <span style='mso-element:field-end'></span>Jan</p>")]
+    public void Create_RefusesAnHtmlThatHasOutlookGetMoreThanPictures(string html)
+    {
+        ArgumentException refusal = Assert.Throws<ArgumentException>(
+            () => Manage(new ManageSignatureRequest { Action = "create", Name = "Gets", BodyHtml = html }));
+
+        Assert.Contains("body_html would make Outlook get ", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+    }
+
+    [Theory]
+    [InlineData(@"{\field{\*\fldinst INCLUDETEXT ""C:\\notes.docx""}{\fldrslt x}}")]
+    [InlineData(@"{\field{\*\fldinst {\b INCLUDE}{\i PICTURE} \\d ""\\\\\\\\host.invalid\\\\s\\\\p.png""}{\fldrslt x}}")]
+    [InlineData(@"{\field{\*\fldinst  \'44DEAUTO excel ""C:\\book.xlsx"" a1}{\fldrslt x}}")]
+    [InlineData(@"{\shp{\*\shpinst{\sp{\sn pibName}{\sv file://host.invalid/s/p.png}}}}")]
+    [InlineData(@"{\*\template \\\\host.invalid\\s\\t.dotm}")]
+    [InlineData(@"{\*\template https://host.invalid/t.dotm}")]
+    [InlineData(@"{\object\objautlink{\*\objclass Excel.Sheet.12}{\*\objdata 0105}{\result x}}")]
+    public void AnRtfThatHasOutlookGetMoreThanPictures_IsRefused_UnlessItWasThere(string part)
+    {
+        string rtf = @"{\rtf1\ansi " + part + @" Jan\par}";
+        ManageSignatureRequest Update(string body) => new ManageSignatureRequest { Action = "update", Name = "Gets", BodyRtf = body };
+
+        ArgumentException refusal = Assert.Throws<ArgumentException>(
+            () => Manage(new ManageSignatureRequest { Action = "create", Name = "New", BodyText = "Jan", BodyRtf = rtf }));
+        Assert.Contains("body_rtf would make Outlook get ", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+
+        _folder.Write("Gets.rtf", @"{\rtf1\ansi Jan\par}", Encoding.ASCII);
+        Assert.Throws<ArgumentException>(() => Manage(Update(rtf)));
+        Assert.Equal(@"{\rtf1\ansi Jan\par}", File.ReadAllText(Path.Combine(Dir, "Gets.rtf")));
+
+        // A person's own signature can have it, and that is no reason to refuse an edit of its text.
+        _folder.Write("Gets.rtf", rtf, Encoding.ASCII);
+        Manage(Update(rtf.Replace("Jan", "Piet", StringComparison.Ordinal)));
+        Assert.Contains("Piet", File.ReadAllText(Path.Combine(Dir, "Gets.rtf")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatASignatureMayShow_IsNotTakenForSomethingThatIsGot()
+    {
+        Manage(new ManageSignatureRequest
+        {
+            Action = "create",
+            Name = "Fine",
+            BodyHtml = "<html><head><style>p { background:url(https://example.com/b.png); }</style></head><body>"
+                + "<p>Jan, INCLUDETEXT \"C:\\notes.docx\", url(//host)</p><img src=\"https://example.com/p.png\"><img src=\"Fine_files/p.png\">"
+                + "<a href=\"\\\\server\\share\">our share</a>"
+                + "<span style='mso-element:field-begin'></span> INCLUDEPICTURE \"https://example.com/p.png\" \\* MERGEFORMAT \\d "
+                + "<span style='mso-element:field-separator'></span><span style='mso-element:field-end'></span>"
+                + "<span style='mso-field-code:\" PAGE \"'>1</span></body></html>",
+            BodyRtf = @"{\rtf1\ansi{\*\template C:\\Normal.dotm}{\field{\*\fldinst HYPERLINK ""file://server/share""}{\fldrslt our share}}"
+                + @"{\field{\*\fldinst INCLUDEPICTURE ""https://example.com/p.png"" \\* MERGEFORMAT \\d}{\fldrslt x}} Jan\par}",
+            Pictures = new[] { new SignaturePictureChange { File = "p.png", Path = _folder.Outside("p.png", TestPictures.Png(1, 1)) } },
+        });
+
+        Assert.True(File.Exists(Path.Combine(Dir, "Fine.htm")));
+    }
+
     /// <summary>A sentence that says "src=", and an attribute whose name only ends in it, show no picture.</summary>
     [Fact]
     public void Create_ASentenceAboutALogo_IsNoLogo()

@@ -315,6 +315,32 @@ namespace OutlookAI.Core.AddIn
             return Shown(ReadVisible(rtf, DocumentEncoding(rtf)));
         }
 
+        /// <summary>
+        /// The text behind each place where a control word stands, up to the end of its group: the instruction of a field behind
+        /// <c>\fldinst</c>, for one.
+        /// </summary>
+        internal static IEnumerable<string> TextsBehind(string rtf, string word)
+        {
+            Encoding ansi = DocumentEncoding(rtf);
+            int i = 0;
+            while (i < rtf.Length)
+            {
+                if (rtf[i] != '\\')
+                {
+                    i++;
+                    continue;
+                }
+
+                ControlToken token = ReadControl(rtf, i);
+                i = token.Word == "bin" && token.Parameter is int binary && binary > 0 ? Math.Min(rtf.Length, token.End + binary) : token.End;
+                if (token.Word == word)
+                {
+                    int end = FindGroupEnd(rtf, token.End, depth: 1);
+                    yield return Shown(ReadVisible(rtf.Substring(token.End, (end < 0 ? rtf.Length : end) - token.End), ansi));
+                }
+            }
+        }
+
         /// <summary>What a control word says that plain text cannot: how letters look, and that lines are a list or a table.</summary>
         private static readonly HashSet<string> FormattingWords = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -1062,10 +1088,12 @@ namespace OutlookAI.Core.AddIn
             return string.Equals(token.Word, word, StringComparison.Ordinal);
         }
 
-        /// <summary>The brace that closes the group opening at <paramref name="open"/>, or -1.</summary>
-        private static int FindGroupEnd(string rtf, int open)
+        /// <summary>
+        /// The brace that closes the group opening at <paramref name="open"/>, or -1. With a <paramref name="depth"/> of one it is
+        /// the group that place stands in.
+        /// </summary>
+        private static int FindGroupEnd(string rtf, int open, int depth = 0)
         {
-            int depth = 0;
             int i = open;
             while (i < rtf.Length)
             {

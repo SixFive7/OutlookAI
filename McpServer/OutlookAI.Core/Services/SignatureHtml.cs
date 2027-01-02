@@ -68,15 +68,6 @@ namespace OutlookAI.Core.Services
                 : null;
         }
 
-        /// <summary>
-        /// True for a picture by the address <c>//host/logo.png</c>: a browser reads it as a web address, Windows and Outlook
-        /// as a file on the computer 'host', which is asked for it and may be offered the person's sign-in.
-        /// </summary>
-        public static bool IsHostAddress(SignatureHtmlReference reference)
-        {
-            return reference.Attribute != "href" && reference.Value.Replace('\\', '/').StartsWith("//", StringComparison.Ordinal);
-        }
-
         /// <summary>True when a reference points at a local file outside the signature's own folder (a bare <c>logo.png</c>).</summary>
         public static bool IsStrayLocalReference(SignatureHtmlReference reference)
         {
@@ -86,8 +77,7 @@ namespace OutlookAI.Core.Services
             }
 
             string value = reference.Value;
-            return value.Length > 0 && value.IndexOf(':') < 0 && !value.StartsWith("#", StringComparison.Ordinal)
-                && !IsHostAddress(reference);
+            return value.Length > 0 && value.IndexOf(':') < 0 && !value.StartsWith("#", StringComparison.Ordinal);
         }
 
         /// <summary>
