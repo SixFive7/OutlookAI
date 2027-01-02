@@ -631,6 +631,7 @@ public sealed class SearchWordsTests
     [InlineData("\uD55C\uAE00", "\uD55C\uAE00")] // A Korean syllable stays one.
     [InlineData("\u2122 \u00BD", "\u2122 \u00BD")] // A sign is not a letter.
     [InlineData("\u26A0\uFE0F", "\u26A0")]
+    [InlineData("\uD801\uDC28\uD801", "\uD801\uDC00\uD801")] // A small letter of two characters, and half of the next.
     [InlineData("\uD83D", "\uD83D")] // Half a character, where a long body was cut.
     [InlineData(null, "")]
     public void TextIsComparedWithoutCapitalsAndAccents(string? text, string folded)
@@ -661,6 +662,8 @@ public sealed class SearchWordsTests
     [InlineData("re\u0301sume\u0301", "my r\u00E9sum\u00E9", true)]
     [InlineData("\u0928", "\u0939\u093F\u0928\u094D\u0926\u0940", false)] // Inside a word of Hindi, behind a vowel sign.
     [InlineData("\u91CE", "\uD842\uDFB7\u91CE\u5BB6", true)]
+    [InlineData("\uD801\uDC00", "\uD801\uDC28", true)] // A capital of two characters finds its small letter,
+    [InlineData("\uD801\uDC28", "\uD801\uDC00", true)] // and the other way round.
     [InlineData("brien", "'Brien' he said", true)] // A quote, with no letter before it.
     [InlineData("26", "of '26", true)]
     [InlineData("\"mr o'brien year end\"", "Mr O'Brien, year-end", true)] // Its apostrophe goes, the hyphen stays.

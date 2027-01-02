@@ -263,11 +263,19 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             StringBuilder folded = new StringBuilder(text!.Length);
-            foreach (char c in text)
+            for (int i = 0; i < text.Length; i++)
             {
+                char c = text[i];
                 if (c < 0x80)
                 {
                     folded.Append(char.ToUpperInvariant(c));
+                    continue;
+                }
+
+                if (char.IsSurrogatePair(text, i))
+                {
+                    // Some scripts that are written in pairs have capitals.
+                    folded.Append(text.Substring(i++, 2).ToUpperInvariant());
                     continue;
                 }
 
