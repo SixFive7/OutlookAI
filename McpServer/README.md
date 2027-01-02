@@ -1339,7 +1339,7 @@ OutlookAI keeps its entry in every AI app that **RegisterAI** knows and finds, a
 RegisterAI that knows one more app is all it takes to have OutlookAI in that app too.
 
 RegisterAI is a program of the same maker as OutlookAI, installed at `{app}\RegisterAI\RegisterAI.exe`;
-`Testbed/MEDIA.md` has its version and the apps it knows. It finds the apps, changes an entry through the app's own
+`Testbed/MEDIA.md` has its version. It finds the apps, changes an entry through the app's own
 command where there is one, and reads it back. The comment on `McpClientRegistrar` says what is its work and what is
 OutlookAI's, the one on `RegisterAiTool` how it is run.
 

@@ -216,7 +216,7 @@ public sealed class DraftEditTests
         string root = RepoPaths.RepoRoot();
         string[] places =
         {
-            "McpServer/OutlookAI.Core", "McpServer/OutlookAI.McpServer", "McpServer/OutlookAI.ComHost", "McpServer/OutlookAI.RemediationTools",
+            "McpServer/OutlookAI.Core", "McpServer/OutlookAI.Core.AddIn", "McpServer/OutlookAI.McpServer", "McpServer/OutlookAI.ComHost", "McpServer/OutlookAI.RemediationTools",
             "McpServer/OutlookAI.RuntimeSetup", "TaskPane", "Services", "Properties",
         };
         List<string> files = Directory.EnumerateFiles(root, "*.cs", SearchOption.TopDirectoryOnly).ToList();

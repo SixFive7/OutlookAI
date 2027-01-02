@@ -93,7 +93,7 @@ public sealed class TripwireReRunDriverTests
             }));
 
         ArgumentException inner = Assert.IsType<ArgumentException>(thrown.InnerException);
-        Assert.Contains("SURVIVED a re-census", inner.Message, StringComparison.Ordinal);
+        Assert.Contains("survived a re-census", inner.Message, StringComparison.Ordinal);
     }
 
     [Fact]

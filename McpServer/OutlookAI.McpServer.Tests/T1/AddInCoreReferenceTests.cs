@@ -59,9 +59,9 @@ public sealed class AddInCoreReferenceTests
         Assert.Empty(Load(Library).Descendants("ProjectReference"));
         Assert.Empty(CallsThatCouldHangOutlook(typeof(ComposeDocument).Assembly));
 
-        // OutlookAI.Core makes nine of them, so the search sees them where they are.
+        // OutlookAI.Core makes ten of them, so the search sees them where they are.
         Assert.Equal(
-            CouldHangOutlook.Except(new[] { "CoInitialize", "GetActiveObject", "GetTypeFromCLSID" }),
+            CouldHangOutlook.Except(new[] { "CoInitialize", "GetActiveObject" }),
             CallsThatCouldHangOutlook(typeof(OutlookComSession).Assembly).Order(StringComparer.Ordinal));
     }
 

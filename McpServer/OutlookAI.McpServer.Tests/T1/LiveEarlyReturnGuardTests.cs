@@ -114,7 +114,7 @@ public sealed class LiveEarlyReturnGuardTests
             LiveStaleIndexRowTests.NestedPathRemedy, portable.Add);
         string line = Assert.Single(portable, l => l.StartsWith("PROVED NOTHING:", StringComparison.Ordinal));
         Assert.Contains("the delegate leaf-name locator assertion iterated nothing", line, StringComparison.Ordinal);
-        Assert.Contains("lazily", line, StringComparison.Ordinal);
+        Assert.Contains("bit by bit", line, StringComparison.Ordinal);
         Assert.Contains("delegateNestedFolderProbe", line, StringComparison.Ordinal);
 
         List<string> production = new();

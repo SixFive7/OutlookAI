@@ -361,7 +361,7 @@ public sealed class McpClientReconcilerTests
     public void NoOtherCodeTurnsASwitchIntoAnArgument()
     {
         string root = RepoPaths.RepoRoot();
-        List<string> product = new[] { "McpServer/OutlookAI.Core", "McpServer/OutlookAI.McpServer", "McpServer/OutlookAI.RuntimeSetup", "Services", "TaskPane" }
+        List<string> product = new[] { "McpServer/OutlookAI.Core", "McpServer/OutlookAI.Core.AddIn", "McpServer/OutlookAI.McpServer", "McpServer/OutlookAI.RuntimeSetup", "Services", "TaskPane" }
             .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*.cs", SearchOption.AllDirectories))
             .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             .ToList();
