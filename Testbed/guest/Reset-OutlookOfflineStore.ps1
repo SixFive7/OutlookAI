@@ -28,9 +28,9 @@
     Where the data files are. Default %LOCALAPPDATA%\Microsoft\Outlook of the user running it.
 
 .PARAMETER ResetSearchIndex
-    With -Execute: after the renaming, have Windows Search build its catalog anew (stop the WSearch service, set
-    HKLM\SOFTWARE\Microsoft\Windows Search\SetupCompletedSuccessfully to 0, start it). Needs an elevated session, which
-    PowerShell Direct gives.
+    With -Execute: after the renaming, and also when no file is left to rename, have Windows Search build its catalog anew
+    (stop the WSearch service, set HKLM\SOFTWARE\Microsoft\Windows Search\SetupCompletedSuccessfully to 0, start it). Needs
+    an elevated session, which PowerShell Direct gives.
 
 .PARAMETER WaitForIndexRoots
     Wait, at most -TimeoutSeconds, until every store in indexedStoreDisplayNames of the staged live-test settings has exactly
@@ -74,6 +74,16 @@ $ErrorActionPreference = 'Stop'
 function Get-StoresToSetAside {
     param([string[]] $Names)
     return @($Names | Where-Object { $_ -and $_ -match '(?i)\.ost$' } | Sort-Object)
+}
+
+# What a run has to do. The index is reset also when no file is left to set aside: an earlier try may have set them aside and
+# then failed at the index.
+function Get-Work {
+    param([int] $Stores, [bool] $ResetIndex)
+    $work = @()
+    if ($Stores -gt 0) { $work += 'set aside' }
+    if ($ResetIndex) { $work += 'reset the index' }
+    return $work
 }
 
 function Get-SetAsideName {
@@ -144,6 +154,10 @@ if ($SelfTest) {
     $names = @('mailbox@example.invalid.ost', 'b@example.com.ost', 'archive.pst', 'old.ost.stale-20261008T120000Z', 'x.nst', '', 'UPPER.OST')
     Assert-SelfTestEqual 'only the .ost files are set aside, sorted' 'b@example.com.ost|mailbox@example.invalid.ost|UPPER.OST' ((Get-StoresToSetAside $names) -join '|')
     Assert-SelfTestEqual 'none in an empty folder' 0 @(Get-StoresToSetAside @()).Count
+    Assert-SelfTestEqual 'files and no reset asked: they are set aside' 'set aside' (@(Get-Work -Stores 2 -ResetIndex $false) -join ', ')
+    Assert-SelfTestEqual 'with a reset asked, both' 'set aside, reset the index' (@(Get-Work -Stores 2 -ResetIndex $true) -join ', ')
+    Assert-SelfTestEqual 'and the reset alone when a first try left no file to set aside' 'reset the index' (@(Get-Work -Stores 0 -ResetIndex $true) -join ', ')
+    Assert-SelfTestEqual 'nothing to do is nothing' 0 @(Get-Work -Stores 0 -ResetIndex $false).Count
     Assert-SelfTestEqual 'the aside name carries the UTC stamp' 'a.ost.stale-20261008T153000Z' (Get-SetAsideName 'a.ost' ([DateTime]::SpecifyKind([DateTime]::new(2026, 10, 8, 15, 30, 0), [DateTimeKind]::Utc)))
     $scope = 'mapi16://{S-1-5-21-1}/'
     Assert-SelfTestEqual 'an item URL gives its root' 'hub@example.invalid($9b7b502)' (Get-IndexRootName 'mapi16://{S-1-5-21-1}/hub@example.invalid($9b7b502)/0/Inbox/at=1' $scope)
@@ -197,11 +211,12 @@ if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -gt 0) {
     exit 4
 }
 if (-not $Folder) { $Folder = Join-Path $env:LOCALAPPDATA 'Microsoft\Outlook' }
-if (-not (Test-Path -LiteralPath $Folder)) { Write-Host "NOTHING: no folder $Folder"; exit 0 }
-
-$names = @(Get-ChildItem -LiteralPath $Folder -File | ForEach-Object { $_.Name })
+$names = @()
+if (Test-Path -LiteralPath $Folder) { $names = @(Get-ChildItem -LiteralPath $Folder -File | ForEach-Object { $_.Name }) }
 $targets = @(Get-StoresToSetAside $names)
-if ($targets.Count -eq 0) { Write-Host "NOTHING: no .ost in $Folder"; exit 0 }
+$work = @(Get-Work -Stores $targets.Count -ResetIndex ([bool]$ResetSearchIndex))
+if ($targets.Count -eq 0) { Write-Host "NOTHING to set aside: no .ost in $Folder" }
+if ($work.Count -eq 0) { exit 0 }
 $now = [DateTime]::UtcNow
 foreach ($name in $targets) {
     $aside = Get-SetAsideName $name $now
@@ -214,7 +229,7 @@ foreach ($name in $targets) {
         Write-Host ("WOULD SET ASIDE {0} ({1:N0} KB) -> {2}" -f $name, ($size / 1KB), $aside)
     }
 }
-if ($Execute -and $ResetSearchIndex) {
+if ($Execute -and $work -contains 'reset the index') {
     # Otherwise the roots of the files that were set aside stay in the catalog beside the new ones.
     Stop-Service -Name WSearch -Force
     Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows Search' -Name 'SetupCompletedSuccessfully' -Value 0 -Type DWord
@@ -222,5 +237,5 @@ if ($Execute -and $ResetSearchIndex) {
     Write-Host 'SEARCH-INDEX-RESET: Windows Search rebuilds its catalog from nothing'
 }
 if ($Execute) { Write-Host "DONE: $($targets.Count) data file(s) set aside; Outlook makes new ones and downloads the mailboxes at its next start." }
-else { Write-Host 'DRY RUN: -Execute to rename.' }
+else { Write-Host "DRY RUN: -Execute to $($work -join ', then ')." }
 exit 0
