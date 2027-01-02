@@ -82,9 +82,6 @@
 .PARAMETER SmtpPort
     The sink's SMTP port.
 
-.PARAMETER OfficeVersion
-    The version number in Office's registry paths. Every Outlook that OutlookAI supports uses 16.0.
-
 .PARAMETER LogPath
     Where -Execute and -Verify write their report.
 
@@ -130,7 +127,6 @@ param(
     [string] $SinkHost         = '127.0.0.1',
     [int]    $Pop3Port         = 110,
     [int]    $SmtpPort         = 25,
-    [string] $OfficeVersion    = '16.0',
     [string] $TemplatePath,
     [string] $LogPath          = 'C:\OutlookAI-Tier\new-tier-profile.log',
     [string[]] $ExpectedUser   = @('vmadmin'),
@@ -467,14 +463,9 @@ Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
 # ---- Paths and constants. Every registry path this script touches is named here, so that one place shows all of it.
 
-$setupKey    = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook\Setup"
-$outlookKey  = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook"
-# Outlook 2013 and later keep profiles under the Office key, older ones under the Windows Messaging Subsystem key. Read in
-# the wrong one, a profile that works looks as if it were not there.
-$profilesKeyModern = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook\Profiles"
-$profilesKeyLegacy = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows Messaging Subsystem\Profiles'
-$profilesKey = $profilesKeyLegacy
-if (Test-Path $profilesKeyModern) { $profilesKey = $profilesKeyModern }
+$outlookKey  = Get-OutlookKeyPath
+$setupKey    = "$outlookKey\Setup"
+$profilesKey = "$outlookKey\Profiles"
 
 # The account-manager subkey of a profile.
 $acctMgrSubkey = '9375CFF0413111d3B88A00104B2A6676'
@@ -486,8 +477,8 @@ $deliveryStoreValueName = '00180102'
 # are only read, to refuse a build that a policy would send elsewhere.
 $forcePstName = 'ForcePSTPath'
 $forcePstPolicyKeys = @(
-    "HKCU:\Software\Policies\Microsoft\Office\$OfficeVersion\Outlook",
-    "HKLM:\SOFTWARE\Policies\Microsoft\Office\$OfficeVersion\Outlook"
+    'HKCU:\Software\Policies\Microsoft\Office\16.0\Outlook',
+    'HKLM:\SOFTWARE\Policies\Microsoft\Office\16.0\Outlook'
 )
 
 $prfPath = Join-Path $WorkDir 'tier-profile.prf'
@@ -545,14 +536,6 @@ function Save-Log {
 }
 
 # ---- Reading the profile's registry values. Reads only and opens no store.
-
-function Get-ProfileNames {
-    if (-not (Test-Path -LiteralPath $profilesKey)) {
-        return @()
-    }
-    return @(Get-ChildItem -LiteralPath $profilesKey -ErrorAction SilentlyContinue |
-        ForEach-Object { $_.PSChildName })
-}
 
 function ConvertTo-ReadableText {
     param($Data)
@@ -712,14 +695,8 @@ function Get-StoredPasswordState {
 function Invoke-StoreSinkPassword {
     Write-ReportLine '== Store a POP3 password on every account that polls the sink =='
     Write-ReportLine ''
-    if ($Execute) {
-        $running = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue)
-        if ($running.Count -gt 0) {
-            throw ("OUTLOOK.EXE is running (pid " + (($running | ForEach-Object { $_.Id }) -join ', ') +
-                "). Outlook holds its account settings while it runs; write this with it closed. Quit it gracefully - never taskkill it (mailbox-safety rule 7).")
-        }
-    }
-    if ((Get-ProfileNames) -notcontains $ProfileName) {
+    if ($Execute) { Assert-OutlookNotRunning 'Outlook holds its account settings while it runs.' }
+    if ((Get-OutlookProfileName $profilesKey) -notcontains $ProfileName) {
         Fail 'the tier profile exists' "No profile named '$ProfileName' - there is no account to store a password on yet."
         return
     }
@@ -762,7 +739,7 @@ function Invoke-Verify {
     Write-ReportLine '== Verify: did Outlook honour the .prf? =='
     Write-ReportLine ''
 
-    $profiles = Get-ProfileNames
+    $profiles = Get-OutlookProfileName $profilesKey
     Write-ReportLine ("Profiles present: " + $(if ($profiles.Count -gt 0) { $profiles -join ', ' } else { '<none>' }))
     Write-ReportLine ''
 
@@ -902,7 +879,7 @@ function Get-RenderedPrf {
             "`nUse the default, tier-profile-forcepst.prf.")
     }
 
-    $map = @{
+    return Get-FilledPrf -Template $text -Values @{
         '{{PROFILE_NAME}}'      = $ProfileName
         '{{ACCOUNT_NAME}}'      = $AccountName
         '{{POP3_HOST}}'         = $SinkHost
@@ -913,20 +890,6 @@ function Get-RenderedPrf {
         '{{POP3_PORT}}'         = [string] $Pop3Port
         '{{SMTP_PORT}}'         = [string] $SmtpPort
     }
-    foreach ($k in $map.Keys) {
-        $text = $text.Replace($k, $map[$k])
-    }
-
-    $left = [regex]::Matches($text, '\{\{[A-Z0-9_]+\}\}')
-    if ($left.Count -gt 0) {
-        $names = @($left | ForEach-Object { $_.Value } | Sort-Object -Unique)
-        throw ("The template still holds unsubstituted tokens after rendering: " + ($names -join ', ') +
-            ". A token Outlook cannot parse is a value written silently wrong, so this refuses rather than shipping it.")
-    }
-
-    # ASCII with CRLF, without a byte order mark, as every published .prf is.
-    $normalised = ($text -replace "`r`n", "`n") -replace "`n", "`r`n"
-    return $normalised
 }
 
 function Show-NextSteps {
@@ -975,19 +938,9 @@ function Invoke-Execute {
 
     # -- the starting state -------------------------------------------------------------------
 
-    $running = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue)
-    if ($running.Count -gt 0) {
-        throw ("OUTLOOK.EXE is running (pid " + (($running | ForEach-Object { $_.Id }) -join ', ') +
-            "). A .prf is read at startup, so importing into a running Outlook does nothing visible now " +
-            "and something surprising later. Close Outlook and re-run. This script will not kill it.")
-    }
+    Assert-OutlookNotRunning 'A .prf is read when Outlook starts, so the import would come at some later start.'
 
-    if (-not (Test-Path -LiteralPath $outlookKey)) {
-        throw ("Not found: $outlookKey. Office $OfficeVersion does not look installed for this user. " +
-            "Pass -OfficeVersion if the guest has a different major version.")
-    }
-
-    $existing = Get-ProfileNames
+    $existing = Get-OutlookProfileName $profilesKey
     if ($existing -contains $ProfileName -and -not $Force) {
         throw ("A profile named '$ProfileName' already exists. This script expects a checkpoint where it does not. " +
             "Re-run with -Force to import over it - the template's OverwriteProfile=Yes + BackupProfile=No are " +

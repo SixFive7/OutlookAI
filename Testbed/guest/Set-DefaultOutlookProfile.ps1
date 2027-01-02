@@ -39,9 +39,6 @@
 .PARAMETER SelfTest
     Check the decisions, and exit. Reads no registry and runs on any machine.
 
-.PARAMETER LeavePromptAlone
-    Do not write PickLogonProfile.
-
 .PARAMETER ExpectedUser
     The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
 
@@ -59,7 +56,6 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'List')] [switch] $ListOnly,
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest,
     [Parameter(ParameterSetName = 'Set')] [switch] $CreateEmpty,
-    [Parameter(ParameterSetName = 'Set')] [switch] $LeavePromptAlone,
     [string[]] $ExpectedUser = @('vmadmin'),
     [switch] $Execute
 )
@@ -353,15 +349,6 @@ Write-Host "DefaultProfile   : $currentDefault"
 Write-Host "PickLogonProfile : $(Format-PromptSetting $currentPrompt)"
 Write-Host ''
 
-# The key in which Outlook before 2013 kept its profiles. Only reported, so that nobody takes it for the one that counts.
-$legacyProfilesKey = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows Messaging Subsystem\Profiles'
-if (Test-Path -LiteralPath $legacyProfilesKey) {
-    $legacyDefault = (Get-ItemProperty -Path $legacyProfilesKey -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
-    Write-Host "note: the pre-2013 profile hive also exists here, with DefaultProfile = '$legacyDefault'. It is"
-    Write-Host '      NOT written by this script, and Outlook 2013 and later do not read it.'
-    Write-Host ''
-}
-
 $profileNames = Get-OutlookProfileName -ProfilesKeyPath $profilesKeyPath
 foreach ($line in (Format-ProfileListing -ProfileNames $profileNames -CurrentDefault $currentDefault -ProfilesKeyPath $profilesKeyPath)) {
     Write-Host $line
@@ -399,7 +386,7 @@ if ($decision.Decision -eq 'InvalidName' -or $decision.Decision -eq 'NoProfiles'
 Write-Host ''
 Write-Host "would set default to : $($decision.ResolvedName)   [$($decision.Decision)]"
 Write-Host "  $($decision.Message)"
-if (-not $LeavePromptAlone) { Write-Host 'would set PickLogonProfile to 0 (always use this profile)' }
+Write-Host 'would set PickLogonProfile to 0 (always use this profile)'
 Write-Host ''
 
 if (-not $Execute) {
@@ -429,14 +416,12 @@ if ($profilesAfter -notcontains $decision.ResolvedName) {
     throw "DefaultProfile now names '$($decision.ResolvedName)' and $profilesKeyPath no longer has a subkey by that name. Do not start Outlook until that is resolved."
 }
 
-if (-not $LeavePromptAlone) {
-    Set-ItemProperty -Path $outlookKeyPath -Name 'PickLogonProfile' -Value 0 -Type DWord
-    $readBack = (Get-ItemProperty -Path $outlookKeyPath -Name 'PickLogonProfile' -ErrorAction SilentlyContinue).PickLogonProfile
-    if ($readBack -ne 0) {
-        throw "PickLogonProfile was set to 0 and reads back as '$readBack'. Outlook will prompt for a profile, and a prompting profile cannot be driven over COM."
-    }
-    Write-Host 'PickLogonProfile = 0 - Outlook will always use the default profile, no prompt.'
+Set-ItemProperty -Path $outlookKeyPath -Name 'PickLogonProfile' -Value 0 -Type DWord
+$readBack = (Get-ItemProperty -Path $outlookKeyPath -Name 'PickLogonProfile' -ErrorAction SilentlyContinue).PickLogonProfile
+if ($readBack -ne 0) {
+    throw "PickLogonProfile was set to 0 and reads back as '$readBack'. Outlook will prompt for a profile, and a prompting profile cannot be driven over COM."
 }
+Write-Host 'PickLogonProfile = 0 - Outlook will always use the default profile, no prompt.'
 
 Write-Host ''
 Write-Host 'Done. Outlook picks this up at its next start; a running Outlook would not have seen it,'

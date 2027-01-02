@@ -677,6 +677,19 @@ function Get-OutlookProfileName {
     return , $names
 }
 
+# The text of a .prf made from a template: every {{PLACE}} filled with its value. One that stays open is refused, because
+# Outlook would take it for a value. ASCII and CRLF, without a byte order mark: the form Outlook is known to import.
+function Get-FilledPrf {
+    param([string] $Template, [hashtable] $Values)
+
+    $text = $Template
+    foreach ($k in $Values.Keys) { $text = $text.Replace($k, [string]$Values[$k]) }
+    $open = @([regex]::Matches($text, '\{\{[A-Z0-9_]+\}\}') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    if ($open.Count -gt 0) { throw "The .prf template has places that no value was given for: $($open -join ', ')" }
+    if ($text -match '[^\x00-\x7F]') { throw 'The .prf would hold text that is not ASCII.' }
+    return (($text -replace "`r`n", "`n") -replace "`n", "`r`n")
+}
+
 # The ProfileName= in the text of a .prf. Outlook reads it from the [General] section, so only that one counts, and the first
 # there wins. $null when there is none.
 function Get-PrfProfileName {

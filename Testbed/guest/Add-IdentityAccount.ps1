@@ -139,7 +139,6 @@ param(
     [string] $MintRecordPath   = 'C:\OutlookAI-Tier\identity-mint.json',
     [string] $IdsPath          = 'C:\OutlookAI-Tier\identity-store-ids.json',
     [string] $TemplatePath,
-    [string] $OfficeVersion    = '16.0',
     [string[]] $ExpectedUser   = @('vmadmin'),
     [switch] $Execute,
     [switch] $SelfTest,
@@ -149,7 +148,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $TemplatePath) { $TemplatePath = Join-Path $PSScriptRoot 'identity-account.prf' }
 
-$OutlookKey   = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook"
+$OutlookKey   = "HKCU:\Software\Microsoft\Office\16.0\Outlook"
 $SetupKey     = "$OutlookKey\Setup"
 $ProfilesKey  = "$OutlookKey\Profiles"
 $AcctMgrName  = '9375CFF0413111d3B88A00104B2A6676'
@@ -177,20 +176,6 @@ $NonInboxPstNids = @{
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 # ---- Pure decisions: no registry, no COM, no files. -SelfTest drives every one of them. ----
-
-function Get-RenderedIdentityPrf {
-    param([string] $TemplateText, [hashtable] $Tokens)
-    $text = $TemplateText
-    foreach ($k in $Tokens.Keys) { $text = $text.Replace($k, [string]$Tokens[$k]) }
-    $left = [regex]::Matches($text, '\{\{[A-Z0-9_]+\}\}')
-    if ($left.Count -gt 0) {
-        throw ('The template still holds unsubstituted tokens: ' + ((@($left | ForEach-Object { $_.Value }) | Sort-Object -Unique) -join ', '))
-    }
-    # ASCII and CRLF, without a BOM: the form Outlook is known to import.
-    $text = ($text -replace "`r`n", "`n") -replace "`n", "`r`n"
-    if ($text -match '[^\x00-\x7F]') { throw 'The rendered .prf holds non-ASCII text.' }
-    return $text
-}
 
 function ConvertFrom-HexString {
     param([string] $Hex)
@@ -384,7 +369,7 @@ function Invoke-SelfTest {
     $tokens = @{ '{{PROFILE_NAME}}' = 'OutlookAI-Tier'; '{{ACCOUNT_NAME}}' = 'OutlookAI identity sink'; '{{POP3_HOST}}' = '127.0.0.1'; '{{SMTP_HOST}}' = '127.0.0.1'
                  '{{POP3_USER}}' = 'identity'; '{{EMAIL_ADDRESS}}' = 'identity@vm.invalid'; '{{DISPLAY_NAME}}' = 'OutlookAI Identity'; '{{POP3_PORT}}' = '110'; '{{SMTP_PORT}}' = '25' }
     $template = [IO.File]::ReadAllText($TemplatePath)
-    $prf = Get-RenderedIdentityPrf -TemplateText $template -Tokens $tokens
+    $prf = Get-FilledPrf -Template $template -Values $tokens
     # String.Contains and never -like: a .prf header stands in brackets, and -like reads those as a
     # character class.
     Assert-SelfTestTrue 'rendered .prf appends to the tier profile' ($prf.Contains("ProfileName=OutlookAI-Tier`r`n") -and $prf.Contains("OverwriteProfile=Append`r`n"))
@@ -393,7 +378,7 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'rendered .prf carries exactly one internet account, POP3' ($prf.Contains("Account1=I_Mail`r`n") -and -not $prf.Contains('Account2='))
     Assert-SelfTestTrue 'rendered .prf carries the identity address and is not the default account' ($prf.Contains("EmailAddress=identity@vm.invalid`r`n") -and $prf.Contains("DefaultAccount=FALSE`r`n"))
     Assert-SelfTestTrue 'rendered .prf is CRLF throughout' (-not ($prf -replace "`r`n", '').Contains("`n"))
-    $threw = $false; try { $null = Get-RenderedIdentityPrf -TemplateText 'X={{MISSING_TOKEN}}' -Tokens @{} } catch { $threw = $true }
+    $threw = $false; try { $null = Get-FilledPrf -Template 'X={{MISSING_TOKEN}}' -Values @{} } catch { $threw = $true }
     Assert-SelfTestTrue 'an unsubstituted token refuses' $threw
 
     $hex = '0000000038A1BB1005E5101AA1BB08002B2A56C200006D737073742E646C6C00000000004E495441F9BFB80100AA0037D96E00000000'
@@ -697,7 +682,7 @@ switch ($Phase) {
         if ($already.Count -gt 0) { throw "REFUSING: an account with Email '$EmailAddress' already exists ($($already[0].KeyName)). An Append import is not known to be idempotent; go on to CaptureStore / Bind / Verify instead." }
         $tokens = @{ '{{PROFILE_NAME}}' = $ProfileName; '{{ACCOUNT_NAME}}' = $AccountName; '{{POP3_HOST}}' = $SinkHost; '{{SMTP_HOST}}' = $SinkHost; '{{POP3_USER}}' = $Pop3User
                      '{{EMAIL_ADDRESS}}' = $EmailAddress; '{{DISPLAY_NAME}}' = $DisplayName; '{{POP3_PORT}}' = $Pop3Port; '{{SMTP_PORT}}' = $SmtpPort }
-        $prf = Get-RenderedIdentityPrf -TemplateText ([IO.File]::ReadAllText($TemplatePath)) -Tokens $tokens
+        $prf = Get-FilledPrf -Template ([IO.File]::ReadAllText($TemplatePath)) -Values $tokens
         Say "profile $ProfileName (default), account '$AccountName' <$EmailAddress>, POP3 $SinkHost`:$Pop3Port, SMTP $SinkHost`:$SmtpPort"
         Say "would write $RenderedPrf, set $SetupKey\ImportPRF to it, and delete First-Run and FirstRun"
         if (-not $Execute) { Say 'Dry run. Nothing written.'; return }
