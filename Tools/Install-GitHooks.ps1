@@ -24,8 +24,9 @@
     message that holds any; pre-push fails a push of a commit that did either. Each names the file,
     line and rule, never the value. `--no-verify` skips them, and AGENTS.md (Personal data) forbids it.
 
-    What it refuses: a hook of the same name that this script did not write, which it would replace;
-    and core.hooksPath set, because git would then run no hook from .git\hooks.
+    What it refuses: a hook of the same name that is not as this script writes it, one of its own that
+    somebody added to included, because it would replace it; and core.hooksPath set, because git would
+    then run no hook from .git\hooks.
 
     Exit codes: 0 done, or nothing to do; 4 refused; 3 not a git repository, or git failed.
 
@@ -37,7 +38,8 @@
     Install or update the hooks. Without it, nothing is written.
 
 .PARAMETER Uninstall
-    With -Execute, remove the hooks this script wrote and their folder, and nothing else.
+    With -Execute, remove the hooks this script wrote and the copies they run, and nothing else. The
+    copies stay while a hook that stays runs them.
 
 .PARAMETER SelfTest
     Install, update, refuse and uninstall in a temporary folder that stands in for .git\hooks. No git.
@@ -64,8 +66,8 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 }
 
 $HookNames = @('pre-commit', 'commit-msg', 'pre-push')
-# The line every hook this script writes carries. Its start tells this script's hooks from somebody else's,
-# so the start stays as it is and the sentence after it may change.
+# The second line of every hook this script writes. Its start is part of what tells this script's hooks from
+# somebody else's, so the start stays as it is and the sentence after it may change.
 $MarkerStart = '# outlookai-personal-data:'
 $Marker = "$MarkerStart written by Tools/Install-GitHooks.ps1; run it again to change this hook."
 $CopyFolder = 'outlookai-personal-data'
@@ -89,9 +91,10 @@ function Get-HookText([string] $Name) {
     return (($lines -join "`n") + "`n")
 }
 
+# Whether a hook is the three lines this script writes and nothing more: one that somebody added to is theirs.
 function Test-OurHook([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
-    return ([System.IO.File]::ReadAllText($Path).Contains("`n$MarkerStart"))
+    return ([System.IO.File]::ReadAllText($Path) -cmatch "\A#!/bin/sh\n$([regex]::Escape($MarkerStart))[^\n]*\nexec powershell\.exe [^\n]*/$CopyFolder/check-personal-data\.ps1`"[^\n]*\n\z")
 }
 
 function Test-SameBytes([string] $A, [string] $B) {
@@ -112,7 +115,7 @@ function Get-InstallPlan([string] $HooksDir, [string] $SourceRoot, [bool] $Hooks
     foreach ($name in $HookNames) {
         $path = Join-Path $HooksDir $name
         if ((Test-Path -LiteralPath $path) -and -not (Test-OurHook $path)) {
-            $refusals += "$path exists and this script did not write it; it is left alone. Remove or rename it, or merge it with this one by hand."
+            $refusals += "$path exists and is not as this script writes it; it is left alone. Rename it, and run this again."
             continue
         }
         if ((Test-Path -LiteralPath $path) -and ([System.IO.File]::ReadAllText($path) -ceq (Get-HookText $name))) { $current += "hook $name" }
@@ -141,7 +144,8 @@ function Invoke-InstallPlan($Plan) {
     }
 }
 
-# What -Uninstall -Execute removes: this script's hooks and its folder. Somebody else's hook stays.
+# What -Uninstall -Execute removes: this script's hooks, and the copies they run unless a hook that stays
+# names their folder. Somebody else's hook stays, and so does any other file in that folder.
 function Get-UninstallPlan([string] $HooksDir) {
     $remove = @()
     $kept = @()
@@ -151,12 +155,15 @@ function Get-UninstallPlan([string] $HooksDir) {
         if (Test-OurHook $path) { $remove += $path } else { $kept += $path }
     }
     $folder = Join-Path $HooksDir $CopyFolder
-    if (Test-Path -LiteralPath $folder) { $remove += $folder }
-    return [pscustomobject]@{ Remove = @($remove); Kept = @($kept) }
+    if (@($kept | Where-Object { [System.IO.File]::ReadAllText($_).Contains($CopyFolder) }).Count -eq 0) {
+        $remove += @($CheckFiles | ForEach-Object { Join-Path $folder (Split-Path -Leaf $_) } | Where-Object { Test-Path -LiteralPath $_ })
+    }
+    return [pscustomobject]@{ Remove = @($remove); Kept = @($kept); Folder = $folder }
 }
 
 function Invoke-UninstallPlan($Plan) {
-    foreach ($p in $Plan.Remove) { Remove-Item -LiteralPath $p -Recurse -Force }
+    foreach ($p in $Plan.Remove) { Remove-Item -LiteralPath $p -Force }
+    if ((Test-Path -LiteralPath $Plan.Folder) -and @(Get-ChildItem -LiteralPath $Plan.Folder -Force).Count -eq 0) { Remove-Item -LiteralPath $Plan.Folder -Force }
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -213,12 +220,24 @@ function Invoke-SelfTest {
         $foreign = Get-InstallPlan $hooks $source $false
         Assert-SelfTestEqual 'somebody else''s hook is named and left alone' $true (@($foreign.Refusals).Count -eq 1 -and $foreign.Refusals[0].Contains('commit-msg'))
         Assert-SelfTestEqual 'and not in the actions' 0 @($foreign.Actions | Where-Object { $_.Name -eq 'commit-msg' }).Count
+        $added = (Get-HookText 'commit-msg').Replace($Marker, "$MarkerStart local copy`n./own-check.sh || exit 1")
+        [System.IO.File]::WriteAllText((Join-Path $hooks 'commit-msg'), $added)
+        $foreign = Get-InstallPlan $hooks $source $false
+        Assert-SelfTestEqual 'nor is a hook of ours replaced that somebody added a check to' '1 0' "$(@($foreign.Refusals).Count) $(@($foreign.Actions | Where-Object { $_.Name -eq 'commit-msg' }).Count)"
 
         Write-Host ''
         Write-Host '== uninstall =='
         $un = Get-UninstallPlan $hooks
-        Assert-SelfTestEqual 'uninstall removes our two hooks and the copies, keeps the other' '3 1' "$($un.Remove.Count) $($un.Kept.Count)"
+        Assert-SelfTestEqual 'uninstall removes our two hooks; the third, which runs the copies, stays with them' '2 1' "$($un.Remove.Count) $($un.Kept.Count)"
         Invoke-UninstallPlan $un
+        Assert-SelfTestEqual 'and its text is as somebody wrote it' $added ([System.IO.File]::ReadAllText((Join-Path $hooks 'commit-msg')))
+        Assert-SelfTestEqual 'and the copies are there' 2 @(Get-ChildItem -LiteralPath (Join-Path $hooks $CopyFolder)).Count
+        [System.IO.File]::WriteAllText((Join-Path $hooks 'commit-msg'), "#!/bin/sh`necho somebody else's hook`n")
+        [System.IO.File]::WriteAllText((Join-Path $hooks "$CopyFolder\own-note.txt"), 'mine')
+        Invoke-UninstallPlan (Get-UninstallPlan $hooks)
+        Assert-SelfTestEqual 'with no hook left that runs them the copies go, and a file somebody put beside them stays' 'own-note.txt' (@(Get-ChildItem -LiteralPath (Join-Path $hooks $CopyFolder) | ForEach-Object { $_.Name }) -join ' ')
+        Remove-Item -LiteralPath (Join-Path $hooks "$CopyFolder\own-note.txt")
+        Invoke-UninstallPlan (Get-UninstallPlan $hooks)
         Assert-SelfTestEqual 'what is left: the other hook and the sample' 'commit-msg pre-commit.sample' (@(Get-ChildItem -LiteralPath $hooks | ForEach-Object { $_.Name } | Sort-Object) -join ' ')
     }
     finally {
@@ -256,7 +275,7 @@ Write-Host "Hooks folder: $hooksDir (git's common directory: every worktree of t
 if ($Uninstall) {
     $un = Get-UninstallPlan $hooksDir
     foreach ($p in $un.Remove) { Write-Host "  remove $p" }
-    foreach ($p in $un.Kept) { Write-Host "  keep   $p (not written by this script)" }
+    foreach ($p in $un.Kept) { Write-Host "  keep   $p (not as this script writes it)" }
     if ($un.Remove.Count -eq 0) { Write-Host 'Nothing of ours is installed.'; exit 0 }
     if (-not $Execute) { Write-Host 'Dry run: nothing removed. -Uninstall -Execute removes the above.'; exit 0 }
     Invoke-UninstallPlan $un
