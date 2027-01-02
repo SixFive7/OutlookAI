@@ -717,7 +717,12 @@ at `user_direction` as a way around the question it has just put.
 
 **A call for a draft that went out is answered from the audit log, and Outlook is not asked** (`already_sent`). The mail
 can wait in the Outbox, and a program that opens it there can keep it from being sent. For the same reason a draft that
-turns out to wait there is not read further.
+turns out to wait there is not read further. The server also keeps what it sent itself, for when the line of a send could
+not be written.
+
+**One call at a time sends a draft**, over all servers on the PC (`ProcessClaim`): two AI apps can have the same draft
+and the same yes. The call that has the claim looks at the record once more before it sends, and holds the claim until
+the outcome is in the log. Another one is refused with `being_sent` and told to call again.
 
 ### The writing rules
 

@@ -105,10 +105,10 @@ namespace OutlookAI.Core.Services
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
 
-            // Before anything else, and before Outlook is asked: a draft with a "send" line went out, whatever the item reads
+            // Before anything else, and before Outlook is asked: a draft that is known to be sent went out, whatever the item reads
             // as now. So a repeat cannot send it again, not even before Outlook marks it as submitted. And a mail that still
             // waits in the Outbox is not opened, because a program that touches it can keep it from being sent.
-            SendHistoryEntry? earlier = _sendHistory.Latest(entryId);
+            SendHistoryEntry? earlier = EarlierSend(entryId);
             if (earlier?.WasSent == true)
             {
                 return AlreadySent(entryId, hitId, earlier, null);
@@ -154,7 +154,7 @@ namespace OutlookAI.Core.Services
             // The log has a draft under the id it reads, which can be written in another way than the one that was given.
             if (found != null && !string.Equals(found.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
             {
-                earlier = _sendHistory.Latest(found.EntryId) ?? earlier;
+                earlier = EarlierSend(found.EntryId) ?? earlier;
                 if (earlier?.WasSent == true)
                 {
                     return AlreadySent(found.EntryId, hitId, earlier, found);
@@ -277,6 +277,15 @@ namespace OutlookAI.Core.Services
             string approvedBy = codeApproved && direction != null ? "confirm_token+user_direction"
                 : codeApproved ? "confirm_token"
                 : "user_direction";
+
+            // One send of a draft at a time, until its outcome is in the log. Another call can have sent it since the look above, and
+            // the draft can go on reading as unsent for a moment.
+            using ProcessClaim? claim = ClaimTheSend(state);
+            if (EarlierSend(state.EntryId) is SendHistoryEntry meanwhile && meanwhile.WasSent)
+            {
+                return AlreadySent(state.EntryId, hitId, meanwhile, state);
+            }
+
             AuditSendStarted(state, hitId, onBehalfOf, approvedBy, direction, codeSetAside);
 
             // One call to Outlook: compare the content, set and check the account, send.
@@ -308,9 +317,10 @@ namespace OutlookAI.Core.Services
             }
 
             attempt.WentThrough(heldBackAs);
-            _sentHere[sent.EntryIdAtSend] = sent;
             DateTime now = DateTime.UtcNow;
             DateTime? deliverAfter = SendNotices.DeliverAfter(state, now);
+            _sentHere[sent.EntryIdAtSend] =
+                (sent, new SendHistoryEntry(SendHistory.Sent, now, sent.StoreDisplayName, sent.AccountSmtp, deliverAfter));
             AuditSend(sent, hitId, approvedBy, direction, codeSetAside, deliverAfter);
             IReadOnlyList<RecipientView> sentRecipients = CapRecipients(sent.Recipients, out int sentTotal, out bool sentTruncated);
             return new SendOutcome
@@ -504,8 +514,34 @@ namespace OutlookAI.Core.Services
         internal static string UtcText(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
 
         /// <summary>What this server sent, by the id of its draft, so that a repeated call hears of it without Outlook.</summary>
-        private readonly ConcurrentDictionary<string, ComSendResult> _sentHere =
-            new ConcurrentDictionary<string, ComSendResult>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, (ComSendResult Mail, SendHistoryEntry Record)> _sentHere =
+            new ConcurrentDictionary<string, (ComSendResult, SendHistoryEntry)>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// What is known of an earlier send of this draft, or null: what this server sent itself, also when the line of it could
+        /// not be written, and otherwise what the audit log has.
+        /// </summary>
+        private SendHistoryEntry? EarlierSend(string entryId) =>
+            _sentHere.TryGetValue(entryId, out (ComSendResult Mail, SendHistoryEntry Record) own) ? own.Record : _sendHistory.Latest(entryId);
+
+        /// <summary>
+        /// The claim on sending this draft, over every server on this PC: two AI apps can have the same draft and the same yes.
+        /// Refuses while another call has it. Null when no claim can be made, which stops no mail.
+        /// </summary>
+        private static ProcessClaim? ClaimTheSend(ComSendableDraftState state)
+        {
+            try
+            {
+                return ProcessClaim.Take(ProcessClaim.NameFor("Send", Audit.AuditLog.EffectiveLogPath + "." + state.EntryId), TimeSpan.Zero)
+                    ?? throw RefuseSend("being_sent", state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp,
+                        "Another call is sending this draft at this moment, so this one sent nothing. Call send again with the SAME id: if the "
+                        + "mail went out, that call says so and sends nothing.");
+            }
+            catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
+            {
+                return null;
+            }
+        }
 
         /// <summary>
         /// The answer to a call for a draft that an earlier one sent: when it went, as the audit log has it, and what it was
@@ -513,7 +549,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private SendOutcome AlreadySent(string entryId, string? hitId, SendHistoryEntry earlier, ComSendableDraftState? state)
         {
-            _sentHere.TryGetValue(entryId, out ComSendResult? sent);
+            ComSendResult? sent = _sentHere.TryGetValue(entryId, out (ComSendResult Mail, SendHistoryEntry Record) own) ? own.Mail : null;
             string? store = sent?.StoreDisplayName ?? state?.StoreDisplayName ?? earlier.Store;
             string? account = sent?.AccountSmtp ?? state?.ResolvedAccountSmtp ?? earlier.Account;
             AuditSendNotDone(entryId, store, account, hitId, "already_sent");
