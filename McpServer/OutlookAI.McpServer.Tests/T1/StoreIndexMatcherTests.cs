@@ -78,7 +78,7 @@ public sealed class StoreIndexMatcherTests
 
         Assert.Equal(StoreIndexMatchKind.None, match.Kind);
         Assert.Null(match.Root);
-        Assert.Contains("the index store of its name (Outlook Data File($", match.Note, StringComparison.Ordinal);
+        Assert.Contains("The index store of its name (Outlook Data File($", match.Note, StringComparison.Ordinal);
         Assert.Contains("carries another hash", match.Note, StringComparison.Ordinal);
 
         // Control: the same store, indexed, is tied to its own, and the other root stays unclaimed.
@@ -106,7 +106,7 @@ public sealed class StoreIndexMatcherTests
             Assert.Equal(StoreIndexMatchKind.Ambiguous, m.Kind);
             Assert.Null(m.Root);
             Assert.Same(shared, Assert.Single(m.Contested));
-            Assert.Contains("cannot tell this store apart from", m.Note, StringComparison.Ordinal);
+            Assert.Contains("The index cannot tell this store apart from", m.Note, StringComparison.Ordinal);
         });
         Assert.Equal(new[] { "Archive B" }, map.Stores[0].SharedWith);
         Assert.Equal(new[] { "Archive A" }, map.Stores[1].SharedWith);
@@ -183,7 +183,7 @@ public sealed class StoreIndexMatcherTests
         var noId = new StoreIndexIdentity("Archive", 3, Array.Empty<StoreHashCandidate>(), filePath: @"C:\Archive.pst", ownName: "Archive");
         StoreIndexMatch noIdMatch = StoreIndexMatcher.Match(new[] { noId }, new[] { root }).Stores[0];
         Assert.Equal(StoreIndexMatchKind.None, noIdMatch.Kind);
-        Assert.Contains("store ID would not read", noIdMatch.Note, StringComparison.Ordinal);
+        Assert.Contains("Outlook did not give its store ID", noIdMatch.Note, StringComparison.Ordinal);
         Assert.True(StoreIndexMatcher.Match(new[] { noId }, new[] { root }).CannotTell(noIdMatch)); // the place of its name may be its own
 
         StoreIndexIdentity noName = TestFolders.PstStore("Archive", @"C:\Archive.pst", ownName: "");
@@ -191,7 +191,7 @@ public sealed class StoreIndexMatcherTests
         StoreIndexMap noNameMap = StoreIndexMatcher.Match(new[] { noName }, new[] { IndexRootOf("Archive", @"C:\Archive.pst") });
         StoreIndexMatch noNameMatch = noNameMap.Stores[0];
         Assert.Equal(StoreIndexMatchKind.None, noNameMatch.Kind);
-        Assert.Contains("own name (its root folder's) would not read", noNameMatch.Note, StringComparison.Ordinal);
+        Assert.Contains("Outlook did not give its own name", noNameMatch.Note, StringComparison.Ordinal);
         Assert.True(noNameMap.CannotTell(noNameMatch)); // and so may the place of its hash
 
         // Control: with nothing in the index that fits what did read, neither is there.
@@ -216,7 +216,7 @@ public sealed class StoreIndexMatcherTests
     public void AnImapOrOutlookComOst_IsMatchedByNameAndHash_LikeAPst_AndNeverByNameAlone()
     {
         // Outlook reports an IMAP or Outlook.com store as olNotExchange, like a PST, but keeps it in an .ost. The same rule holds
-        // for it. What its hash is made of is documented and was not measured, and its note says so.
+        // for it. Windows Search may file one elsewhere, and its note says so.
         string path = @"C:\Users\a\AppData\Local\Microsoft\Outlook\bob@example.com.ost";
         var ost = new StoreIndexIdentity("bob@example.com", 3,
             StoreHash.Candidates(Hex(TestFolders.PstStoreEntryId(path)), false, false, null, null, null), filePath: path, ownName: "bob@example.com");
@@ -225,7 +225,7 @@ public sealed class StoreIndexMatcherTests
         StoreScopeInfo byNameOnly = TestFolders.IndexRoot("bob@example.com", 0x0BADF00D);
         StoreIndexMatch untied = StoreIndexMatcher.Match(new[] { ost }, new[] { byNameOnly }).Stores[0];
         Assert.Equal(StoreIndexMatchKind.None, untied.Kind);
-        Assert.Contains("documented, not measured", untied.Note, StringComparison.Ordinal);
+        Assert.Contains("at a place that OutlookAI does not know", untied.Note, StringComparison.Ordinal);
 
         // The name the profile shows is no name of its own here: only an Exchange mailbox was seen to stand under that.
         var renamed = new StoreIndexIdentity("shown as", 3, ost.Candidates, filePath: path, ownName: "bob@example.com");
@@ -237,11 +237,11 @@ public sealed class StoreIndexMatcherTests
         Assert.Equal(StoreIndexMatchKind.NameAndHash, tied.Kind);
         Assert.Same(own, tied.Root);
 
-        // The note of a PST says nothing of measuring.
+        // That is not said of a PST.
         string pstPath = Path.ChangeExtension(path, ".PST");
         StoreIndexIdentity pst = TestFolders.PstStore("bob@example.com", pstPath);
         Assert.True(pst.IsPstFile);
-        Assert.DoesNotContain("not measured", StoreIndexMatcher.Match(new[] { pst }, new[] { byNameOnly }).Stores[0].Note ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain("does not know", StoreIndexMatcher.Match(new[] { pst }, new[] { byNameOnly }).Stores[0].Note ?? string.Empty, StringComparison.Ordinal);
     }
 
     // ============================================================ Exchange
@@ -282,7 +282,7 @@ public sealed class StoreIndexMatcherTests
         Assert.Empty(map.Tied);
         Assert.Equal(new[] { sameName, sameHash }, map.Unclaimed);
         Assert.Contains("hash only under another name (the name before($", untied.Note, StringComparison.Ordinal);
-        Assert.Contains("the index store of its name (" + sameName.StoreSegment + ") carries another hash", untied.Note, StringComparison.Ordinal);
+        Assert.Contains("The index store of its name (" + sameName.StoreSegment + ") carries another hash", untied.Note, StringComparison.Ordinal);
         Assert.False(map.CannotTell(untied)); // it was read, so the place of its name is known to be another's
     }
 
@@ -298,7 +298,7 @@ public sealed class StoreIndexMatcherTests
         StoreIndexMatch both = MatchOf(mailbox, shown, top);
         Assert.Equal(StoreIndexMatchKind.Ambiguous, both.Kind);
         Assert.Equal(new[] { shown, top }, both.Contested);
-        Assert.Contains("more than one index store carries this store's own name and hash", both.Note, StringComparison.Ordinal);
+        Assert.Contains("More than one index store carries this store's own name and hash", both.Note, StringComparison.Ordinal);
 
         // A label in place of a name that would not read is no name.
         Assert.Equal(StoreIndexMatchKind.None, MatchOf(Exchange(Address, nameUnreadable: true), shown).Kind);
@@ -313,7 +313,7 @@ public sealed class StoreIndexMatcherTests
 
         StoreIndexMatch untied = Assert.Single(map.Stores);
         Assert.Equal(StoreIndexMatchKind.None, untied.Kind);
-        Assert.Contains("its mapping signature, of which the index makes an Exchange mailbox's hash, would not read", untied.Note, StringComparison.Ordinal);
+        Assert.Contains("Outlook did not give what the index makes an Exchange mailbox's hash of", untied.Note, StringComparison.Ordinal);
         Assert.Contains("(" + byName.StoreSegment + ") may be its own or another store's", untied.Note, StringComparison.Ordinal);
         Assert.True(map.CannotTell(untied));
 
@@ -347,12 +347,33 @@ public sealed class StoreIndexMatcherTests
     }
 
     [Fact]
-    public void PublicFolders_AreHeldToTheRule_AndTheNoteSaysThatTheirsWasNotMeasured()
+    public void PublicFolders_AreHeldToTheRule_AndTheNoteSaysThatNoSearchCoversThem()
     {
         StoreIndexIdentity folders = new("Public Folders", 2, StoreHash.Candidates("00112233", true, true, null, Signature, null));
         StoreScopeInfo own = TestFolders.IndexRoot("Public Folders", StoreHash.Compute(Convert.FromHexString(Signature), publicStore: true));
         Assert.Same(own, MatchOf(folders, own).Root);
-        Assert.Contains("the index files public folders was not measured", MatchOf(folders, TestFolders.IndexRoot("Public Folders", HashOf(Signature))).Note, StringComparison.Ordinal);
+        Assert.Contains("no search covers them", MatchOf(folders, TestFolders.IndexRoot("Public Folders", HashOf(Signature))).Note, StringComparison.Ordinal);
+    }
+
+    /// <summary>A person or an AI reads it. How the matching was made, and how sure its maker was of it, is no fault of this PC.</summary>
+    [Fact]
+    public void ANote_SaysWhatItMeansForASearch_AndNothingOfHowTheMatchingWasMade()
+    {
+        string path = @"C:\Data\box.ost";
+        StoreIndexIdentity[] untied =
+        {
+            new("Public Folders", 2, StoreHash.Candidates("00112233", true, true, null, Signature, null)),
+            new("No id", 3, Array.Empty<StoreHashCandidate>(), filePath: path, ownName: "No id"),
+            new("Box", 3, StoreHash.Candidates(Hex(TestFolders.PstStoreEntryId(path)), false, false, null, null, null), filePath: path, ownName: "Box"),
+            Exchange(Address, signature: null),
+            Exchange("bob@example.com"),
+        };
+        StoreIndexMap map = StoreIndexMatcher.Match(untied, new[] { TestFolders.IndexRoot("Box", 1), TestFolders.IndexRoot(Address, 2), TestFolders.IndexRoot("bob@example.com", 3), TestFolders.IndexRoot("old", HashOf(Signature)) });
+        Assert.All(map.Stores, m => Assert.Contains("search", m.Note, StringComparison.Ordinal));
+        foreach (string inside in new[] { "measured", "documented", "hash input", "mapping signature", "attributed" })
+        {
+            Assert.All(map.Stores, m => Assert.DoesNotContain(inside, m.Note, StringComparison.Ordinal));
+        }
     }
 
     [Fact]

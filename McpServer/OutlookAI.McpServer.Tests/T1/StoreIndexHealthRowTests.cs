@@ -58,7 +58,7 @@ public sealed class StoreIndexHealthRowTests
         Assert.Equal(("nameAndHash", "mappingSignature", AliceRoot.StoreSegment), (alice.MatchedBy, alice.MatchedInput, alice.IndexStore));
         StoreStaleness bob = MailService.DescribeStoreMatch(map.Stores[3]);
         Assert.Equal(("none", (string?)null, (string?)null), (bob.MatchedBy, bob.MatchedInput, bob.IndexStore));
-        Assert.Contains("the index store of its name (bob@example.com($13579bdf)) carries another hash", bob.MatchNote, StringComparison.Ordinal);
+        Assert.Contains("The index store of its name (bob@example.com($13579bdf)) carries another hash", bob.MatchNote, StringComparison.Ordinal);
 
         StoreStaleness ann = MailService.DescribeStoreMatch(map.Stores[4]);
         Assert.Equal(("delegateFolder", (string?)null), (ann.MatchedBy, ann.IndexStore));

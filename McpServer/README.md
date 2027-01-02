@@ -1983,7 +1983,7 @@ which it was:
 | `matchedBy` | Meaning |
 |---|---|
 | `nameAndHash` | Tied. `matchedInput` names what the hash was made of |
-| `none` | No index store has both. `matchNote` names the near misses: this hash under another name, which a rename leaves until the index files the store again; or this name with another hash, which is another store's, or this one's from before its file was moved or made anew |
+| `none` | No index store has both. `matchNote` says what that means for a search and names the near misses: this hash under another name, which a rename leaves until the index files the store again; or this name with another hash, which is another store's, or this one's from before its file was moved or made anew |
 | `ambiguous` | The name and the hash are another store's of this profile too, or more than one index store has them. A search of it is refused, and `problems` says so |
 | `delegateFolder` | A shared mailbox, looked for below the accounts that are tied |
 | `secondView` | A second entry of a mailbox that has a row of its own (`Com/StoreTwins.cs`). `matchNote` names that one, and `inLocalIndex` is that one's |

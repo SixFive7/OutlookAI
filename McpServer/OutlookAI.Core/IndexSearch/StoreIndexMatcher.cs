@@ -445,36 +445,42 @@ namespace OutlookAI.Core.IndexSearch
         private static string Segments(IEnumerable<StoreScopeInfo> roots)
             => string.Join(", ", roots.Select(r => r.StoreSegment).Distinct(StringComparer.Ordinal));
 
+        /// <summary>What a store that stands for two, or has two, means for a search, and what helps.</summary>
         private static string DescribeAmbiguity(IReadOnlyList<StoreScopeInfo> roots, IReadOnlyList<int> mine, IReadOnlyList<string> sharedWith)
         {
             string segments = Segments(mine.Select(r => roots[r]));
             if (sharedWith.Count > 0)
             {
-                return "the index cannot tell this store apart from "
+                return "The index cannot tell this store apart from "
                     + string.Join(", ", sharedWith.Select(n => "'" + n + "'"))
                     + ": the index store " + segments
-                    + " carries the name and hash of both, so its mail cannot be attributed to either. "
-                    + "Renaming one of them (its data file name in Outlook) files it apart";
+                    + " carries the name and hash of both. So a search that covers either is refused while it holds mail. "
+                    + "Renaming one of them (its data file name in Outlook) files it apart.";
             }
 
-            return "more than one index store carries this store's own name and hash (" + segments
-                + "), so the index cannot say which holds its mail";
+            return "More than one index store carries this store's own name and hash (" + segments
+                + "), and nothing says which holds its mail. So a search that covers it is refused while it holds mail.";
         }
 
         /// <summary>
-        /// Why a store is tied to nothing, when there is more to say than that it is not in the index. Null for a PST of which neither the
-        /// name nor the hash is there.
+        /// Why a store is tied to nothing and what that means for a search, when there is more to say than that it is not in the index. Null
+        /// for a PST of which neither the name nor the hash is there.
         /// </summary>
         private static string? DescribeUntied(StoreIndexIdentity store, IReadOnlyList<StoreScopeInfo> roots)
         {
+            if (store.ExchangeStoreType == StoreTypes.PublicFolders)
+            {
+                return "Outlook reads public folders from their server. The index does not have them, and no search covers them.";
+            }
+
             var parts = new List<string>();
             if (store.Candidates.Count == 0)
             {
-                parts.Add("its store ID would not read, so its hash cannot be computed");
+                parts.Add("Outlook did not give its store ID, by which its place is found.");
             }
             else if (store.NamesInIndex.Count == 0)
             {
-                parts.Add("its own name (its root folder's) would not read, so it cannot be matched by name and hash");
+                parts.Add("Outlook did not give its own name, that of its top folder, by which its place is found.");
             }
             else
             {
@@ -482,37 +488,34 @@ namespace OutlookAI.Core.IndexSearch
                 string nameElsewhere = Segments(roots.Where(r => HashHit(store, r) == null && NamesAgree(store, r)));
                 if (hashElsewhere.Length > 0)
                 {
-                    parts.Add("the index carries this store's hash only under another name (" + hashElsewhere
-                        + ") - what a rename leaves until the index files the store again - and that is not used");
+                    parts.Add("The index has its hash only under another name (" + hashElsewhere
+                        + "), as after a rename until Windows Search files the store again. That place is not used.");
                 }
 
                 if (nameElsewhere.Length > 0)
                 {
-                    parts.Add("the index store of its name (" + nameElsewhere + (store.HashIsKnown
-                        ? ") carries another hash - another store's (another profile's, or this one's before its file was moved or made anew)"
-                            + " - and is not used"
-                        : ") may be its own or another store's, and is not used"));
+                    parts.Add("The index store of its name (" + nameElsewhere + (store.HashIsKnown
+                        ? ") carries another hash and is not used: it is another store's, perhaps of another Outlook profile, or this one's from before its "
+                            + "file was moved or made anew."
+                        : ") may be its own or another store's, and is not used."));
                 }
             }
 
-            if (store.ExchangeStoreType == StoreTypes.PublicFolders)
+            if (store.ExchangeStoreType != StoreTypes.NotExchange)
             {
-                parts.Add("under which name and hash the index files public folders was not measured");
-            }
-            else if (store.ExchangeStoreType == StoreTypes.NotExchange)
-            {
-                if (!store.IsPstFile)
+                if (!store.HashIsKnown)
                 {
-                    parts.Add("no index store carries its own name with its hash; for a store that is not a .pst file the hash "
-                        + "input (its entry ID) is documented, not measured");
+                    parts.Add("Outlook did not give what the index makes an Exchange mailbox's hash of.");
                 }
             }
-            else if (!store.HashIsKnown)
+            else if (!store.IsPstFile)
             {
-                parts.Add("its mapping signature, of which the index makes an Exchange mailbox's hash, would not read");
+                parts.Add("Windows Search may have filed this kind of account at a place that OutlookAI does not know.");
             }
 
-            return parts.Count == 0 ? null : string.Join("; ", parts);
+            return parts.Count == 0
+                ? null
+                : "No place in the index is known to be this store's, so a search that covers it is refused while it holds mail. " + string.Join(" ", parts);
         }
     }
 }
