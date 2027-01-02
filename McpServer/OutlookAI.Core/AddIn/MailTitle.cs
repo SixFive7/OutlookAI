@@ -25,15 +25,12 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The bytes of the index of a mail that begins a thread; every reply and forward adds five ([MS-OXOMSG] 2.2.1.3).</summary>
         private const int FirstIndexLength = 22;
 
-        /// <summary>The mail's title; empty for none.</summary>
-        /// <param name="item">The MailItem.</param>
         public static string Read(object item)
         {
             return (string?)((dynamic)item).Subject ?? "";
         }
 
         /// <summary>The mail's title, as the person has it in the box when they are typing it.</summary>
-        /// <param name="item">The MailItem.</param>
         /// <param name="window">The mail's window; see <see cref="NativeWindows.TitleBeingTyped"/>.</param>
         public static string Read(object item, IntPtr window)
         {
@@ -41,8 +38,6 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>Gives the mail another title, and leaves a reply or a forward in its thread.</summary>
-        /// <param name="item">The MailItem.</param>
-        /// <param name="title">The title.</param>
         public static void Set(object item, string title)
         {
             _ = Set(item, title, (string?)((dynamic)item).ConversationTopic, (string?)((dynamic)item).ConversationIndex);
@@ -52,8 +47,6 @@ namespace OutlookAI.Core.AddIn
         /// Gives the mail another title and puts back the thread it had. False when a part of that did not work, and null
         /// when the mail begins its own thread, by its index, and there is nothing to put back.
         /// </summary>
-        /// <param name="item">The MailItem.</param>
-        /// <param name="title">The title.</param>
         /// <param name="topic">Its ConversationTopic before.</param>
         /// <param name="index">Its ConversationIndex before, in hexadecimal.</param>
         /// <param name="answers">Whether it is known to be a reply or a forward, whatever its index says.</param>

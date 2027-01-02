@@ -6,16 +6,12 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// A mail item's recipients, read once, the one way Core and the add-in read them (the code-sharing
-    /// refactor's stage S4, survey groups A08 and S04): the kind, the display name, and the SMTP address
-    /// where Outlook knows one. Until then the task pane read <c>Recipient.Address</c>, which for an
-    /// Exchange recipient is the X.500 address, and OutlookComSession read the same loop twice.
+    /// A mail item's recipients: the kind, the name, and the SMTP address where Outlook knows one.
     /// </summary>
     public static class MailRecipients
     {
         /// <summary>
-        /// PR_SMTP_ADDRESS, read through the recipient's PropertyAccessor: the SMTP address of a recipient
-        /// whose <c>Address</c> is an Exchange (X.500) one.
+        /// PR_SMTP_ADDRESS: the SMTP address of a recipient whose <c>Address</c> is an Exchange (X.500) one.
         /// </summary>
         public const string SmtpAddressProperty = "http://schemas.microsoft.com/mapi/proptag/0x39FE001F";
 
@@ -23,11 +19,10 @@ namespace OutlookAI.Core.AddIn
         public static List<ComRecipientInfo> Read(object item) => Read(item, out _);
 
         /// <summary>
-        /// The recipients of <paramref name="item"/>, in Outlook's order, and whether they are all of them. A
-        /// recipient whose type cannot be read counts as "to"; one whose SMTP address cannot be read keeps its
-        /// <c>Address</c>; one Outlook refuses is left out, and the rest are still read. Every reference is released.
+        /// The recipients of <paramref name="item"/>, in Outlook's order, and whether they are all of them. A recipient whose type
+        /// cannot be read counts as "to"; one whose SMTP address cannot be read keeps its <c>Address</c>; one Outlook refuses is
+        /// left out.
         /// </summary>
-        /// <param name="item">The mail item.</param>
         /// <param name="complete">
         /// Whether Outlook gave its count and, for each one it counted, a name or an address. An item that is
         /// no mail and has no recipients list at all, a contact or a delivery report, is complete with none.
@@ -136,10 +131,8 @@ namespace OutlookAI.Core.AddIn
         }
     }
 
-    /// <summary>One recipient of a mail item (COM-free data).</summary>
     public sealed class ComRecipientInfo
     {
-        /// <summary>Creates a recipient snapshot.</summary>
         public ComRecipientInfo(string kind, string? name, string? address)
         {
             Kind = kind;
@@ -150,10 +143,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>"to", "cc" or "bcc".</summary>
         public string Kind { get; }
 
-        /// <summary>Display name.</summary>
         public string? Name { get; }
 
-        /// <summary>SMTP address when resolvable, otherwise the raw provider address.</summary>
+        /// <summary>The SMTP address, or, where Outlook does not know it, the address as it gives it.</summary>
         public string? Address { get; }
     }
 }

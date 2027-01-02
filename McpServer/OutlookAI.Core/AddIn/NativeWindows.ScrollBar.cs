@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace OutlookAI.Core.AddIn
 {
-    // The part of NativeWindows only Core's code compiles, as NativeWindows.Tooltips.cs is.
+    // Only Core compiles this part: the testbed's scripts compile NativeWindows.cs alone.
     public static partial class NativeWindows
     {
         private const int VerticalBar = 1;

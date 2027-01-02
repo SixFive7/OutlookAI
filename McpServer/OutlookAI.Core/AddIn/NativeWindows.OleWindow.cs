@@ -6,15 +6,13 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The part of <see cref="NativeWindows"/> only Core's code compiles: from an Outlook Explorer or Inspector to
-    /// its window, through the OLE window interface. Not C# 5, and not needed by the testbed's scripts, which
-    /// compile NativeWindows.cs alone.
+    /// The part of <see cref="NativeWindows"/> that leads from an Outlook Explorer or Inspector to its window, through the OLE
+    /// window interface. Only Core compiles it: the testbed's scripts compile NativeWindows.cs alone.
     /// </summary>
     public static partial class NativeWindows
     {
         /// <summary>
-        /// The window of an Outlook Explorer or Inspector, through <see cref="IOleWindow"/>; zero when Outlook will
-        /// not say. It reads the window only - nothing is shown, activated or created.
+        /// The window of an Outlook Explorer or Inspector; zero when Outlook will not say. Nothing is shown, activated or created.
         /// </summary>
         public static IntPtr WindowOf(object? outlookWindowObject)
         {
@@ -43,7 +41,6 @@ namespace OutlookAI.Core.AddIn
         [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         public interface IOleWindow
         {
-            /// <summary>The window.</summary>
             [PreserveSig]
             int GetWindow(out IntPtr phwnd);
 

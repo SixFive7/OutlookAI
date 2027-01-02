@@ -6,14 +6,13 @@ using System.Text;
 
 namespace OutlookAI.Core.AddIn
 {
-    // The part of NativeWindows only Core's code compiles - the testbed's scripts compile NativeWindows.cs
-    // alone, in C# 5 - like NativeWindows.OleWindow.cs.
+    // Only Core compiles this part: the testbed's scripts compile NativeWindows.cs alone.
     public static partial class NativeWindows
     {
         /// <summary>How the class of the boxes above a mail's text begins; read from Outlook LTSC 2024, where it is RichEdit20WPT.</summary>
         private const string MailBoxClassPrefix = "RichEdit20W";
 
-        /// <summary>The number of the title's box among the controls of a mail's window, read from Outlook LTSC 2024 on 2026-12-28.</summary>
+        /// <summary>The number of the title's box among the controls of a mail's window, read from Outlook LTSC 2024.</summary>
         internal const int TitleBoxId = 4101;
 
         /// <summary><c>GetAncestor</c>: the window the control is in, its own owner left out.</summary>
@@ -21,8 +20,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The text in the title's box of <paramref name="window"/> while the person is typing there; null at any other time.
-        /// Outlook gives the mail that title only when the box loses the keyboard or the mail is saved (measured 2026-12-28),
-        /// so until then the mail's own Subject is the title from before. Only the thread of the window can ask.
+        /// Outlook gives the mail that title only when the box loses the keyboard or the mail is saved: until then the mail's own
+        /// Subject is the title from before. Only the thread of the window can ask.
         /// </summary>
         /// <param name="window">The mail's window.</param>
         public static string? TitleBeingTyped(IntPtr window)
