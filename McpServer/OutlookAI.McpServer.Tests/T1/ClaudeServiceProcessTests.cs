@@ -32,7 +32,7 @@ public sealed class ClaudeServiceProcessTests
         Assert.DoesNotContain("Process.Start(", code, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(code, "ClaudeConversation.AskOnce("));
         Assert.Equal(1, Occurrences(code, "session.Ask("));
-        string choice = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static async Task<string> SelectSignatureAsync(", "        ", ServiceType));
+        string choice = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static async Task<ClaudeRun> SelectSignatureAsync(", "        ", ServiceType));
         Assert.Contains("ClaudeConversation.AskOnce(ClaudePath, ClaudeWorkFolder.Prepare(), ModelToSend,", choice, StringComparison.Ordinal);
         string session = SourceText.CodeOnly(SourceText.MemberBody(lines, "internal static DraftSession NewSession(", "        ", ServiceType));
         Assert.Contains("new DraftSession(ClaudePath, ClaudeWorkFolder.Prepare, PictureDrawing.Draw)", session, StringComparison.Ordinal);
@@ -40,13 +40,16 @@ public sealed class ClaudeServiceProcessTests
 
     /// <summary>
     /// "Draft new email" gives Claude no picture and no attachment, and neither does a request while the person has the
-    /// switch off. The switch is read once for a request, so turning it meanwhile changes nothing for the later rounds.
+    /// switch off. The switch is read again each time the draft is read and before every message, so a no holds from the
+    /// moment it is given.
     /// </summary>
     [Fact]
     public void ANewEmailAndASwitchThatIsOff_ReadNoFilesOfTheDraft()
     {
         string pane = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
-        Assert.Contains("DraftSession.RequestGetsFiles(ClaudeService.GiveDraftFiles, startsOver)", pane, StringComparison.Ordinal);
+        Assert.Contains("withFiles = !startsOver && MayHaveFiles();", pane, StringComparison.Ordinal);
+        Assert.Contains("withFiles = withFiles && MayHaveFiles();", pane, StringComparison.Ordinal);
+        Assert.Contains("ClaudeService.EditAsync(session, actionLabel, round, MayHaveFiles, stop, progress,", pane, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(pane, "ClaudeService.GiveDraftFiles"));
         Assert.Equal(1, Occurrences(pane, "ReadDraftVersion(doc, selection, withFiles ? session : null)"));
         Assert.Matches(@"if \(!withFiles\)\s*first = DraftRound\.First\(ReadDraftVersion\(doc, selection, null\), startsOver\);", pane);
@@ -57,6 +60,19 @@ public sealed class ClaudeServiceProcessTests
         // Files are read ahead only for a request that gets files.
         Assert.Equal(1, Occurrences(pane, ".ReadFilesAhead("));
         Assert.True(pane.IndexOf("if (first == null)", StringComparison.Ordinal) < pane.IndexOf(".ReadFilesAhead(", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The pane of a main window goes from one inline reply to the next. What it showed of the mail before, its log included,
+    /// goes with that mail.
+    /// </summary>
+    [Fact]
+    public void WhenThePaneGoesToAnotherMail_TheLogOfTheOneBeforeGoes()
+    {
+        const string paneType = "TaskPane/AITaskPane";
+        string reset = SourceText.CodeOnly(SourceText.MemberBody(
+            SourceText.Lines(SourceText.OfType(paneType)), "public void ResetForNewEmail(", "        ", paneType));
+        Assert.Contains("_debugLog.Clear();", reset, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -76,12 +92,16 @@ public sealed class ClaudeServiceProcessTests
         Assert.True(asks >= 0 && asks < clears && clears < click.IndexOf("startsOver: true);", StringComparison.Ordinal), click);
         Assert.Equal(1, Occurrences(string.Join("\n", pane), "startsOver: true"));
 
+        // A draft that Word does not give for a moment is not an empty one: nothing may be cleared then.
+        string may = SourceText.CodeOnly(SourceText.MemberBody(pane, "private bool MayReplaceDraft(", "        ", paneType));
+        Assert.Matches(@"if \(doc == null\)\s*\{\s*ShowStatus\(NoMailText, true\);\s*return false;\s*\}", may);
+
         string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", paneType));
         Assert.Contains("first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver);", action, StringComparison.Ordinal);
         Assert.Contains("first = DraftRound.First(draft, startsOver);", action, StringComparison.Ordinal);
         Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(session, actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,\s*isFree: MailIsFree,", action);
         string ask = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task<string> AskForDraftAsync(", "        ", paneType));
-        Assert.Contains("ClaudeService.EditAsync(session, actionLabel, round, stop, progress, ", ask, StringComparison.Ordinal);
+        Assert.Contains("ClaudeService.EditAsync(session, actionLabel, round, MayHaveFiles, stop, progress, ", ask, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -97,7 +117,7 @@ public sealed class ClaudeServiceProcessTests
         Assert.Equal(1, Occurrences(pane, "put: (round, answer) => PutAnswerIntoDraft("));
         Assert.Equal(2, Occurrences(pane, "PutAnswerIntoDraft("));
         Assert.Equal(2, Occurrences(pane, "WriteAnswerToDocument("));
-        Assert.Matches(@"read = \(\) =>\s*\{\s*selection\?\.ReadAgain\(doc\);\s*return ReadDraftVersion\(doc, selection, withFiles \? session : null\);\s*\};", pane);
+        Assert.Matches(@"read = \(\) =>\s*\{\s*selection\?\.ReadAgain\(doc\);\s*withFiles = withFiles && MayHaveFiles\(\);\s*return ReadDraftVersion\(doc, selection, withFiles \? session : null\);\s*\};", pane);
         Assert.Equal(1, Occurrences(pane, "read: read,"));
 
         // Whether an answer can go in is asked before Claude is, and a new draft is written as one.

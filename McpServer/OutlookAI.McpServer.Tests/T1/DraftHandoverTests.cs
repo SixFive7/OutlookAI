@@ -46,7 +46,7 @@ public sealed class DraftHandoverTests
             "1 picture, offerte.pdf and notitie.txt go to Claude. Only by name: alles.zip (2.0 KB, not a kind of file that Claude takes).",
             parcel.Sentence());
         Assert.Equal("Claude got only the name of alles.zip (2.0 KB, not a kind of file that Claude takes).", parcel.Notice());
-        Assert.Equal("", parcel.Next.Pack(new[] { Picture(1, 1), Name("alles.zip", "z") }).Notice());
+        Assert.Equal("", parcel.Next.Told().Pack(new[] { Picture(1, 1), Name("alles.zip", "z") }).Notice());
         Assert.True(parcel.Fits);
         Assert.True(parcel.Next.HasAny);
     }
@@ -139,7 +139,27 @@ public sealed class DraftHandoverTests
         Assert.Equal("3 pictures go to Claude.", parcel.Sentence());
 
         DraftParcel later = Pack(parcel.Next, Picture(1, 1), Picture(2, 2));
-        Assert.Equal("Unchanged since the last time: picture:2. Under another name, but the same: picture:1 (you know it as picture:1).", later.Rest());
+        Assert.Equal("Unchanged since the last time: picture:1, picture:2. Removed: picture:3.", later.Rest());
+
+        // One that came under a third name is another matter.
+        Assert.Equal(
+            "Unchanged since the last time: picture:2. Under another name, but the same: picture:4 (you know it as picture:1).",
+            Pack(parcel.Next, Picture(2, 2), Picture(4, 1)).Rest());
+    }
+
+    /// <summary>The same bytes can be a note and a table: each keeps its own kind and size, also where only its name goes.</summary>
+    [Fact]
+    public void TheSameContentAsTwoKindsOfFile_IsToldAsBoth()
+    {
+        DraftFile note = DraftFile.OfText("a.txt", 9, "one,two", "TXT file");
+        DraftFile table = DraftFile.OfText("a.csv", 20, "one,two", "CSV file");
+
+        string said = Said(Pack(DraftHandover.Nothing, note, table));
+
+        Assert.Contains("\na.txt (attachment, TXT file, 9 B) and a.csv (attachment, CSV file, 20 B) (the same):\n", said, StringComparison.Ordinal);
+        Assert.Contains(
+            "\na.txt and b.txt (the same, attachment, TXT file, 9 B):\n",
+            Said(Pack(DraftHandover.Nothing, note, DraftFile.OfText("b.txt", 9, "one,two", "TXT file"))), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -161,12 +181,32 @@ public sealed class DraftHandoverTests
         Assert.Matches(@"^Unchanged since the last time: a+\.\.\., a+\.\.\. \(2\), a+\.\.\. \(3\)\.$", Pack(parcel.Next, files).Rest());
     }
 
+    /// <summary>To the person once an answer came with it: one that was stopped or went wrong told nobody.</summary>
     [Fact]
-    public void AFileOfWhichOnlyTheNameWent_IsToldOnce()
+    public void AFileOfWhichOnlyTheNameWent_IsToldUntilThePersonKnows()
     {
-        DraftParcel parcel = Pack(Pack(DraftHandover.Nothing, Name("alles.zip", "z")).Next, Name("alles.zip", "z"));
+        DraftHandover had = Pack(DraftHandover.Nothing, Name("alles.zip", "z")).Next;
+        DraftParcel parcel = Pack(had, Name("alles.zip", "z"));
+        Assert.Equal("Unchanged since the last time: alles.zip.", parcel.Rest());
+        Assert.Equal("Only by name: alles.zip (2.0 KB, not a kind of file that Claude takes).", parcel.Sentence());
+
+        parcel = Pack(had.Told(), Name("alles.zip", "z"));
         Assert.Equal("Unchanged since the last time: alles.zip.", parcel.Rest());
         Assert.Equal("", parcel.Sentence());
+
+        // Another file with the same content is one the person has not heard of.
+        Assert.Equal(
+            "Claude got only the name of kopie.zip (2.0 KB, not a kind of file that Claude takes).", Pack(had.Told(), Name("alles.zip", "z"), Name("kopie.zip", "z")).Notice());
+    }
+
+    /// <summary>A picture in the text has another number once one is put in above it, and is still the one the person heard of.</summary>
+    [Fact]
+    public void APictureOfWhichOnlyTheNameWent_IsNotToldAgainUnderAnotherNumber()
+    {
+        static DraftFile Web(string name) => DraftFile.ByName(name, true, 0, "web", "picture", DraftFileReader.OnTheWeb);
+
+        DraftHandover had = Pack(DraftHandover.Nothing, Web("picture:1")).Next.Told();
+        Assert.Equal("", Pack(had, Picture(1, 1), Web("picture:2")).Notice());
     }
 
     /// <summary>Base64 characters: 24 MiB for all that a conversation holds.</summary>
@@ -235,7 +275,7 @@ public sealed class DraftHandoverTests
         DraftParcel parcel = DraftHandover.Nothing.Pack(new[] { a, Picture(1, 2) }, new Dictionary<string, string> { [a.Key] = DraftHandover.TooMuch });
         Assert.Equal("1 picture goes to Claude. Only by name: a.pdf (3 B, more than Claude takes at once).", parcel.Sentence());
 
-        DraftParcel again = parcel.Next.Pack(new[] { a, Picture(1, 2) }, new Dictionary<string, string> { [a.Key] = DraftHandover.TooMuch });
+        DraftParcel again = parcel.Next.Told().Pack(new[] { a, Picture(1, 2) }, new Dictionary<string, string> { [a.Key] = DraftHandover.TooMuch });
         Assert.Equal("1 picture was already sent.", again.Sentence());
 
         DraftParcel now = Pack(parcel.Next, a, Picture(1, 2));

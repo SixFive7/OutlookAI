@@ -173,6 +173,32 @@ public sealed class TuningReconcilerTests
         Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
     }
 
+    /// <summary>
+    /// What a person chose did not come, which is not "nothing chosen": the default does not take its place, neither in the
+    /// store nor in Outlook's settings, and the next run does what they chose.
+    /// </summary>
+    [Theory]
+    [InlineData("caching.user.SyncWindowSetting", 12)]
+    [InlineData("caching.user.CacheOthersMail", 0)]
+    public void AChoiceThatCannotBeRead_IsNotReplacedByTheDefault(string id, int chosen)
+    {
+        var store = new FakeRegistry();
+        store.Set(TuningReconciler.DesiredKeyPath, id, chosen);
+        string name = id.Substring("caching.user.".Length);
+        store.RefusesRead = (key, value) => key == TuningReconciler.DesiredKeyPath && value == id ? new UnauthorizedAccessException("denied") : null;
+
+        TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
+
+        Assert.Contains("UnauthorizedAccessException", result.Problem);
+        store.RefusesRead = (_, _) => null;
+        Assert.Equal(chosen, store.TryReadNumber(TuningReconciler.DesiredKeyPath, id));
+        Assert.Null(store.TryReadNumber(UserCachedModeKey, name));
+        Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
+
+        Assert.Null(TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now).Problem);
+        Assert.Equal(chosen, store.TryReadNumber(UserCachedModeKey, name));
+    }
+
     // ===== a value that a policy sets is left alone =====
 
     [Theory]

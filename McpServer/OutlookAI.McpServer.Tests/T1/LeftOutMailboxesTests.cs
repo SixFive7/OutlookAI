@@ -150,6 +150,18 @@ public sealed class LeftOutMailboxesTests
         Assert.Single(list.Read());
     }
 
+    /// <summary>A list that cannot be read looks like an empty one, and "not in it any more" is not known then.</summary>
+    [Fact]
+    public void WhereNothingCanBeReadOrDeleted_TakingBackIsNotClaimed()
+    {
+        FakeRegistry registry = new();
+        LeftOutMailboxesRegistry list = new(registry);
+        list.LeaveOut(Mark());
+        registry.RefusesWrite = registry.RefusesRead = (_, _) => new UnauthorizedAccessException("Access is denied.");
+
+        Assert.False(list.TakeBackNow(Id));
+    }
+
     [Fact]
     public void APersonWhoTakesOneBack_IsToldYes_AlsoWhenASearchWasFirst()
     {

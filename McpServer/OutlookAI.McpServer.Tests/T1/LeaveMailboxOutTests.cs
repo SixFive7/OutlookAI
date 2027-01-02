@@ -555,6 +555,8 @@ public sealed class LeaveMailboxOutTests
         public void LeaveOut(LeftOutMailbox mailbox) => throw new UnauthorizedAccessException("Access is denied.");
 
         public bool TakeBack(string storeEntryId) => false;
+
+        public bool TakeBackNow(string storeEntryId) => false;
     }
 
     [Fact]

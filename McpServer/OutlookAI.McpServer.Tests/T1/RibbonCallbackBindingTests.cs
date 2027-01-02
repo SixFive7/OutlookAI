@@ -94,10 +94,11 @@ public sealed class RibbonCallbackBindingTests
         Assert.Matches(@"finally\s*\{\s*ReleaseCom\(item\);\s*\}", Callback("ThisAddIn", "private void Explorer_InlineResponse("));
         Assert.Matches(@"finally\s*\{\s*ReleaseCom\(item\);\s*\}", Callback("ThisAddIn", "private bool ShowTaskPaneForInspector("));
 
-        // A pane that Outlook does not take goes at once: it listens to events that would keep it until Outlook closes.
+        // A pane that Outlook does not take, or that does not come up, goes at once: it listens to events that would keep it until
+        // Outlook closes, and half made it would count as the window's pane at the next look.
         Assert.Single(Regex.Matches(SourceText.CodeOnly(SourceText.OfType("ThisAddIn")), @"new AITaskPane\("));
         Assert.Matches(
-            @"pane = CustomTaskPanes\.Add\([^;]*;\s*\}\s*catch\s*\{\s*control\.Dispose\(\);\s*throw;\s*\}",
+            @"(?s)try\s*\{\s*CustomTaskPane pane = CustomTaskPanes\.Add\(.*pane\.Visible = true;\s*return control;\s*\}\s*catch\s*\{\s*RemovePaneForWindow\(window\);\s*control\.Dispose\(\);\s*throw;\s*\}",
             Callback("ThisAddIn", "private AITaskPane MakePane("));
     }
 

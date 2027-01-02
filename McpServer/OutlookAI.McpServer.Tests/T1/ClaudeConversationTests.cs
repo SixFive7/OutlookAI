@@ -151,13 +151,33 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
     public void StopStopsTheAnswer_AndTheConversationGoesOn(string mode)
     {
         using ClaudeConversation conversation = New();
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        ClaudeRun stopped = Begin(conversation, mode, stop.Token);
+        using var stop = new CancellationTokenSource();
+
+        // At its first sign of life, so the message has gone: one that is stopped before that is not sent.
+        ClaudeRun stopped = conversation.Begin("opus", Words(mode), Long, stop.Token, _ => stop.Cancel());
         Assert.True(stopped.Stopped);
         Assert.Equal(ClaudeProgressText.Stopped, stopped.Answer.Error);
 
         Assert.True(conversation.IsOpen("opus"));
         Assert.Equal("answer 2", GoOn(conversation, "two").Answer.Text);
+        Assert.Single(_stub.Processes());
+    }
+
+    /// <summary>A request that is stopped before its message goes sends nothing, to a Claude Code that is there or a new one.</summary>
+    [Fact]
+    public void AMessageThatIsStoppedBeforeItGoes_IsNotSent()
+    {
+        using var stop = new CancellationTokenSource();
+        using ClaudeConversation conversation = New();
+        Begin(conversation, "one");
+        stop.Cancel();
+
+        Assert.True(GoOn(conversation, "two", stop.Token).Stopped);
+        Assert.False(conversation.IsOpen("opus"), "its caller counts on what the message would have brought");
+        Assert.True(Begin(conversation, "three", stop.Token).Stopped);
+        Assert.True(ClaudeConversation.AskOnce(_stub.Executable, _stub.EmptyFolder(), "opus", "four", Long, stop.Token, null).Stopped);
+
+        Assert.Equal(new[] { "one" }, _stub.Messages());
         Assert.Single(_stub.Processes());
     }
 
@@ -322,8 +342,9 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
 
     private DraftConversation New() => new(_stub.Executable, _stub.EmptyFolder);
 
-    private ClaudeRun Ask(DraftConversation conversation, string words, IReadOnlyList<DraftFile>? files, string model = "opus", CancellationToken stop = default) =>
-        conversation.Ask(model, files, first => (first ? "ALL " : "") + words, TimeSpan.FromMinutes(5), stop, null, _pane.Add);
+    private ClaudeRun Ask(
+        DraftConversation conversation, string words, IReadOnlyList<DraftFile>? files, string model = "opus", CancellationToken stop = default, Action<string?>? progress = null) =>
+        conversation.Ask(model, () => files, first => (first ? "ALL " : "") + words, TimeSpan.FromMinutes(5), stop, progress, _pane.Add);
 
     [Fact]
     public void ALaterPressBringsOnlyWhatIsNew_AndTheRequestIsToldWhetherItIsTheFirst()
@@ -338,6 +359,21 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
         Assert.Equal(new[] { 1, 0, 1 }, _stub.Files());
         Assert.Equal(new[] { "offerte.pdf goes to Claude.", "offerte.pdf was already sent.", "prijs.pdf goes to Claude. offerte.pdf was already sent." }, _pane);
         Assert.Single(_stub.Processes());
+    }
+
+    /// <summary>Two mails are open and ask at the same time: each answer brings its own warning, about the model it was asked of.</summary>
+    [Fact]
+    public void AWarningAboutTheModel_GoesWithTheAnswerItIsAbout()
+    {
+        using DraftConversation one = New();
+        using DraftConversation other = New();
+        ClaudeRun warned = Ask(one, "MODE:another-model", null, model: "opus");
+        ClaudeRun plain = Ask(other, "two", null, model: "sonnet");
+
+        Assert.Equal(("answer 1", "answer 1"), (warned.Answer.Text, plain.Answer.Text));
+        Assert.Contains("(opus)", warned.ModelWarning, StringComparison.Ordinal);
+        Assert.EndsWith("It said: Switched to another model", warned.ModelWarning, StringComparison.Ordinal);
+        Assert.Null(plain.ModelWarning);
     }
 
     [Fact]
@@ -396,6 +432,7 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
         Assert.Equal(new[] { 3, 2 }, _stub.Files());
         Assert.Equal("klein.pdf and midden.pdf go to Claude. Only by name: groot.pdf (100 B, more than Claude takes at once).", _pane[^1]);
 
+        conversation.Told();
         _pane.Clear();
         Assert.Equal("answer 2", Ask(conversation, "two", files).Answer.Text);
         Assert.Equal("klein.pdf and midden.pdf were already sent.", Assert.Single(_pane));
@@ -422,6 +459,7 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
         Assert.Equal("Claude could not read kapot.pdf, so this answer does without it.", run.FileNotice);
 
         Assert.Equal("Claude got only the name of kapot.pdf (100 B, Claude did not take it).", Ask(conversation, "two", files).FileNotice);
+        conversation.Told();
         Assert.Null(Ask(conversation, "three", files).FileNotice);
         Assert.Equal("Only by name: kapot.pdf (100 B, Claude did not take it).", _pane[1]);
         Assert.Equal(new[] { 1, 0, 0 }, _stub.Files());
@@ -447,8 +485,8 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
     {
         using DraftConversation conversation = New();
         DraftFile[] files = { Pdf("offerte.pdf", 1) };
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        Assert.True(Ask(conversation, "MODE:slow", files, stop: stop.Token).Stopped);
+        using var stop = new CancellationTokenSource();
+        Assert.True(Ask(conversation, "MODE:slow", files, stop: stop.Token, progress: _ => stop.Cancel()).Stopped);
         Ask(conversation, "two", files);
         Assert.Equal(new[] { 1, 0 }, _stub.Files());
         Assert.Single(_stub.Processes());
@@ -552,6 +590,8 @@ public sealed class ConversationStub : StubProgram
                         Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":400,\"result\":\"API Error: 400\"}");
                         continue;
                     }
+                    if (words.Contains("MODE:another-model"))
+                        Talk.Say("{\"type\":\"system\",\"subtype\":\"model_fallback\",\"content\":\"Switched to another model\"}");
                     if (words.Contains("MODE:removed"))
                         Talk.Say("{\"type\":\"assistant\",\"is_api_error_message\":true,\"api_error\":\"media_removed\",\"api_error_params\":{\"media\":\"document\"}}");
                     Talk.Say("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"answer " + answers + "\"}");

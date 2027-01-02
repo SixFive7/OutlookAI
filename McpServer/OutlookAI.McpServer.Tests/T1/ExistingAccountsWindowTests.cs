@@ -23,14 +23,15 @@ public sealed class ExistingAccountsWindowTests
     [Fact]
     public void NothingIsStoredOrWritten_BeforeTheQuestionIsAnswered()
     {
-        int asked = Choice.IndexOf("if (MayTakeMailOffThisPc(period, sharedFolders))", StringComparison.Ordinal);
+        int asked = Choice.IndexOf("if (MayTakeMailOffThisPc(period, sharedFolders, out IReadOnlyList<ExistingAccount> asked))", StringComparison.Ordinal);
         Assert.True(asked > 0);
         foreach (string change in new[] { "OutlookTuningService.SetCachedModeChoice(", "SetExistingAccounts(", "OutlookTuningService.ReconcileFromUi(" })
         {
             Assert.InRange(Choice.IndexOf(change, StringComparison.Ordinal), asked, Choice.Length);
         }
 
-        Assert.Matches(@"if \(MayTakeMailOffThisPc\(period, sharedFolders\)\)\s*SetExistingAccounts\(period, sharedFolders\);", Button);
+        Assert.Matches(@"if \(MayTakeMailOffThisPc\(period, sharedFolders, out IReadOnlyList<ExistingAccount> asked\)\)\s*SetExistingAccounts\(asked, period, sharedFolders\);", Button);
+        Assert.Contains("SetExistingAccounts(asked, period, sharedFolders);", Choice, StringComparison.Ordinal);
 
         // After a No the list goes back to what holds.
         Assert.EndsWith("\n            RefreshFromState();", Choice.TrimEnd(), StringComparison.Ordinal);

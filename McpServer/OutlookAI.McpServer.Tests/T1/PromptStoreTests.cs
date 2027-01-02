@@ -595,7 +595,7 @@ public sealed class PromptStoreTests
     // ===== Failure paths =====
 
     [Fact]
-    public void AFailedWrite_IsReported_AndDoesNotRaiseChanged()
+    public void AFailedWrite_IsReported_AndRaisesChanged_BecausePartOfItCanBeStored()
     {
         (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
         int raised = 0;
@@ -609,7 +609,56 @@ public sealed class PromptStoreTests
         Assert.False(store.SetSection(PromptSection.Preamble, "You are terse."));
         Assert.False(store.SetSection(PromptSection.Preamble, PromptDefaults.Preamble));
         Assert.False(store.RestoreDefaultButtons());
-        Assert.Equal(0, raised);
+        Assert.Equal(4, raised);
+    }
+
+    /// <summary>One button's prompt is stored and the next one is refused: every open pane hears of it, and shows what is stored.</summary>
+    [Fact]
+    public void ASaveThatFailsHalfway_IsHeardToo()
+    {
+        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        List<PromptButton> buttons = Defaults();
+        buttons[0] = new PromptButton(buttons[0].Name, "Mine.");
+        buttons[1] = new PromptButton(buttons[1].Name, "Mine too.");
+        IList<string> shown = Array.Empty<string>();
+        store.Changed += (sender, e) => shown = store.GetButtons().Select(b => b.Prompt).ToList();
+        registry.RefusesWrite = (_, name) => name == buttons[1].Name ? new UnauthorizedAccessException("denied") : null;
+
+        Assert.False(store.SaveButtons(buttons).Succeeded);
+
+        Assert.Equal(store.GetButtons().Select(b => b.Prompt), shown);
+        Assert.Equal("Mine.", shown[0]);
+    }
+
+    /// <summary>What stands in the place of a text that did not read would be stored over it.</summary>
+    [Fact]
+    public void WhoStoresThemAgain_HearsThatSomethingDidNotRead()
+    {
+        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        registry.Seed(Prompts, "Revise", "Mine.");
+        Assert.Equal("Mine.", store.ReadButtons()[1].Prompt);
+        Assert.Equal(store.GetButtons().Select(b => b.Prompt), store.ReadButtons().Select(b => b.Prompt));
+        Assert.Equal(PromptDefaults.Preamble, store.ReadSection(PromptSection.Preamble));
+
+        registry.RefusesRead = (_, name) => name == "Revise" || name == nameof(PromptSection.Preamble) ? new UnauthorizedAccessException("denied") : null;
+        Assert.Throws<UnauthorizedAccessException>(() => store.ReadButtons());
+        Assert.Throws<UnauthorizedAccessException>(() => store.ReadSection(PromptSection.Preamble));
+        Assert.Equal(PaneOrder, store.GetButtons().Select(b => b.Name).ToArray());
+    }
+
+    /// <summary>The settings window reads the prompts once, and where that fails it stores nothing, whatever was done in it.</summary>
+    [Fact]
+    public void TheSettingsWindow_StoresNothing_WhereThePromptsDidNotRead()
+    {
+        const string type = "TaskPane/SettingsDialog";
+        string[] window = SourceText.Lines(SourceText.OfType(type));
+        string code = SourceText.CodeOnly(string.Join('\n', window));
+
+        Assert.Contains("buttons = PromptStore.ReadButtons();", code, StringComparison.Ordinal);
+        Assert.Contains("Sections.Select(PromptStore.ReadSection)", code, StringComparison.Ordinal);
+        int asked = code.IndexOf("if (_promptsNotRead)", StringComparison.Ordinal);
+        Assert.InRange(asked, 1, code.IndexOf("PromptStore.SaveButtons(", StringComparison.Ordinal));
+        Assert.InRange(asked, 1, code.IndexOf("PromptStore.SetSection(", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -512,6 +512,44 @@ public sealed class DraftWriteTests
         Assert.Equal(0, document.Changes);
     }
 
+    /// <summary>
+    /// Where Outlook does not give the size of a picture, its whole name in the text is its number, and that is no more certain
+    /// than a number alone. The message names what a person can do.
+    /// </summary>
+    [Theory]
+    [InlineData("[[picture:2]]")]
+    [InlineData("picture:2")]
+    public void APictureWithoutASize_IsNotTakenOutByItsNumber(string name)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Text|{P}|{P}|", Signature);
+
+        (bool inserted, string? error, _) = Write(document, "New", options: Remove(name));
+
+        Assert.False(inserted);
+        Assert.StartsWith("the draft holds more than one picture, so the number in " + name + " may be another one's than you mean. Outlook does not say", error, StringComparison.Ordinal);
+        Assert.EndsWith("It holds [[picture:1]], [[picture:2]]", error, StringComparison.Ordinal);
+        Assert.Equal(0, document.Changes);
+    }
+
+    /// <summary>
+    /// A mail can be about how a picture is taken out of a mail: the words for it that stood in the draft are text, and the
+    /// answer that repeats them takes nothing out.
+    /// </summary>
+    [Theory]
+    [InlineData("Example: [[remove picture:1]]|{P 90x90}|", "Example: [[remove picture:1]]\n[[picture:1 90x90]]", "Example: [[remove picture:1]]\n/\nName\nFirm\n\n", 0)]
+    [InlineData("Example|{P 90x90}|", "Example\n[[remove picture:1]]", "Example\nName\nFirm\n\n", 1)]
+    public void ARemovalThatStoodInTheDraft_IsText(string draft, string answer, string expected, int gone)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft(draft, Signature);
+        DraftAnswer read = DraftAnswer.Read(answer, ComposeDocument.ReadDraftText(document), null);
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, read.Text, options: read.Options);
+
+        Assert.True(inserted, error);
+        Assert.Equal(gone, report.Removed.Count);
+        Assert.Equal(expected, document.Formatted);
+    }
+
     [Theory]
     [InlineData("table:2")]
     [InlineData("[[table:2]]")]

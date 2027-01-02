@@ -190,7 +190,7 @@ public sealed class DraftFileScanTests
         Assert.True(_scan.ReadAhead(document, mail), "the next request reads ahead again");
     }
 
-    /// <summary>Logos are read together, photos one at a time; and what was read ahead is not read again.</summary>
+    /// <summary>Logos are read together and so are small attachments, photos one at a time; and what was read ahead is not read again.</summary>
     [Fact]
     public void ReadAheadGoesInSteps_AndLeavesNothingForTheReadItself()
     {
@@ -202,7 +202,7 @@ public sealed class DraftFileScanTests
             Assert.InRange(++steps, 1, 20);
         }
 
-        Assert.Equal(1 + 2 + 2 + 2, steps);
+        Assert.Equal(1 + 2 + 2 + 1, steps);
         Assert.Equal(2, mail.Read);
         int asked = document.Slow.Count;
         Assert.Equal(9, Read(document, mail).Length);
@@ -438,6 +438,37 @@ public sealed class DraftFileScanTests
         IReadOnlyList<DraftSource> now = _scan.Read(document, mail);
         Assert.Equal("20 euro", Encoding.ASCII.GetString(now[0].Content!.ToArray()));
         Assert.False(DraftSource.AreTheSame(first, now));
+    }
+
+    /// <summary>Two attached files of the same name and size, in a mail where Outlook gives neither a number, are two files.</summary>
+    [Fact]
+    public void TwoAttachmentsThatLookAlike_EachGoWithTheirOwnContent()
+    {
+        var mail = new FakeMailWithFiles(new FakeAttachment("prices.txt", "10 euro"), new FakeAttachment("prices.txt", "20 euro"));
+        string[] both = { "prices.txt [TXT file]: 10 euro", "prices.txt [TXT file]: 20 euro" };
+        Assert.Equal(both, Read(FakeWordDocument.Draft("Text|"), mail));
+        while (_scan.ReadAhead(FakeWordDocument.Draft("Text|"), mail))
+        {
+        }
+
+        Assert.Equal(both, Read(FakeWordDocument.Draft("Text|"), mail));
+    }
+
+    /// <summary>A request that was stopped leaves what it read ahead, and the person changes the draft before the next one.</summary>
+    [Fact]
+    public void WhatAStoppedRequestReadAhead_IsReadAgainForTheNext()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("{C 400x300}|");
+        var mail = new FakeMailWithFiles(new FakeAttachment("prices.txt", "10 euro"));
+        while (_scan.ReadAhead(document, mail))
+        {
+        }
+
+        document.Edits[1] = 1;
+        mail.Attachments.Clear();
+        mail.Attachments.Add(new FakeAttachment("prices.txt", "20 euro"));
+        _scan.Begin();
+        Assert.Equal(new[] { "chart:1 (chart): drawing of 1, edit 1", "prices.txt [TXT file]: 20 euro" }, Read(document, mail));
     }
 
     /// <summary>One that is too large to go as it is, is read once as long as it has the same name, size, number and time.</summary>

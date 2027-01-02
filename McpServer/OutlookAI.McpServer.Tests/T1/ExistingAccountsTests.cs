@@ -107,6 +107,36 @@ public sealed class ExistingAccountsTests
         }
     }
 
+    /// <summary>What OutlookAI cannot read of an account may be more than was picked, and setting it would take that off this PC.</summary>
+    [Fact]
+    public void AnAccountWhoseSettingsDoNotRead_IsAskedAboutToo()
+    {
+        _registry.Add("Work", 9, FakeProfileAccountRegistry.Exchange("dan@example.com"));
+        IReadOnlyList<ExistingAccount> accounts = Accounts().Read()!;
+
+        string question = ExistingAccounts.QuestionBefore(accounts, Year, false)!;
+        Assert.Contains("dan@example.com: mail older than 1 year.", question, StringComparison.Ordinal);
+        Assert.Contains("dan@example.com: the shared folders it opens.", question, StringComparison.Ordinal);
+        Assert.Null(ExistingAccounts.QuestionBefore(accounts, OfflinePeriods.All, true));
+    }
+
+    /// <summary>
+    /// The accounts did not read when the question before the change was due, so nobody was asked. They read again now, and are
+    /// left alone all the same.
+    /// </summary>
+    [Fact]
+    public void WhenNobodyCouldBeAsked_NothingIsSet()
+    {
+        Add(Ann, 0);
+
+        ExistingAccountsChange change = Accounts().Set(null, Year, null);
+
+        Assert.False(change.Changed);
+        Assert.Contains("could not be read", Assert.Single(change.NotDone), StringComparison.Ordinal);
+        Assert.Empty(_work.Writes);
+        Assert.True(Accounts().Set(Accounts().Read(), Year, null).Changed);
+    }
+
     [Theory]
     [InlineData(12, 0, 0, 0, false)] // a year to All
     [InlineData(12, 0, 12, 0, false)] // the same

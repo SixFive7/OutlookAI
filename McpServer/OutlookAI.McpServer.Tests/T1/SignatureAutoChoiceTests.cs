@@ -35,9 +35,36 @@ public sealed class SignatureAutoChoiceTests
     [InlineData(1, true)]
     [InlineData(2, true)]
     [InlineData(0, false)]
-    public void TheTickBox_IsOnUnlessUnticked(int? stored, bool expected)
+    [InlineData("0", false)]   // what somebody else put there is no yes
+    public void ATickBox_IsOnUnlessUnticked(object? stored, bool expected)
     {
-        Assert.Equal(expected, SignatureAutoChoice.IsOn(stored));
+        FakeRegistry registry = new();
+        if (stored != null)
+        {
+            registry.Set(@"Software\OutlookAI", "Box", stored);
+        }
+
+        Assert.Equal(expected, registry.ReadSwitch(@"Software\OutlookAI", "Box"));
+        Assert.Equal(expected, registry.TryReadSwitch(@"Software\OutlookAI", "Box"));
+    }
+
+    [Fact]
+    public void ATickBoxThatCannotBeRead_IsNoYes()
+    {
+        FakeRegistry registry = new() { RefusesRead = (_, _) => new UnauthorizedAccessException("Access is denied.") };
+
+        Assert.Null(registry.TryReadSwitch(@"Software\OutlookAI", "Box"));
+        Assert.Throws<UnauthorizedAccessException>(() => registry.ReadSwitch(@"Software\OutlookAI", "Box"));
+    }
+
+    /// <summary>The pane reads its switches where a refusal is told from a yes, each time it is about to act on one.</summary>
+    [Fact]
+    public void ThePaneReadsItsSwitches_WhereARefusalIsNoYes()
+    {
+        string service = SourceText.CodeOnly(SourceText.OfType("Services/ClaudeServices"));
+
+        Assert.Contains("WindowsRegistry.Live.TryReadSwitch(AppKeyPath, DraftSession.FilesSettingValueName);", service, StringComparison.Ordinal);
+        Assert.Contains("WindowsRegistry.Live.TryReadSwitch(AppKeyPath, SignatureAutoChoice.SettingValueName) == true;", service, StringComparison.Ordinal);
     }
 
     // ===== A signature a person changed =====
@@ -283,6 +310,21 @@ public sealed class SignatureAutoChoiceTests
         {
             Assert.All(candidates, chosen => Assert.False(SignatureAutoChoice.GoesIn(chosen, region, region, null, candidates), what + ", " + chosen.Name));
         }
+    }
+
+    /// <summary>An accent and a vowel sign are part of a word, however the text writes them.</summary>
+    [Theory]
+    [InlineData("\u0930\u093E\u092E", "\u0930\u093E\u092E", true)] // two names in Hindi that differ in their vowel signs only
+    [InlineData("\u0930\u093E\u092E", "\u0930\u0940\u092E", false)]
+    [InlineData("Andr\u00e9", "Andre\u0301", true)]
+    [InlineData("M\u0300", "M", false)] // no one letter stands for these two
+    public void TwoWordsThatDifferInASign_AreTwoWords(string file, string region, bool replaced)
+    {
+        using TempSignatureFolder folder = new();
+        folder.Write("Name.htm", "<html><body><p>" + file + "</p></body></html>", Encoding.Unicode);
+        folder.Write("EN.htm", "<html><body><p>Kind regards,</p><p>Jane</p></body></html>", Encoding.ASCII);
+
+        Assert.Equal(replaced, SignatureAutoChoice.MayBeReplaced(region, region, null, SignatureCatalog.ListSignatures(folder.Directory)));
     }
 
     [Fact]

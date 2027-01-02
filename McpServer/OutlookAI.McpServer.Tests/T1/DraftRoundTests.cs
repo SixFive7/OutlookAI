@@ -470,9 +470,24 @@ public sealed class DraftRoundTests
     [InlineData("[[picture:1 9x9]]\r[[picture:2 90x90]]", "[[picture:1 90x90]]", "")]
     [InlineData("[[table:1 holding: a b | c]]", "[[table:1 holding: a new b | c]]", "[[table:1 holding: a new b | c]]")]
     [InlineData("Old.", "Old.[[picture:1 9x9]]", "[[picture:1 9x9]]")]
+    [InlineData("Hi Ann, the price is secret, see you Friday.", "Hello Ann, the price is secret, see you Monday.", "Hello\nMonday.")]
+    [InlineData("The price is secret.", "Yes: The price is not secret.", "Yes:\nnot")]
+    [InlineData("The price is secret.", "price secret.", "")]
+    [InlineData("One two is old.", "Uno dos is old.", "Uno dos")]
     public void WhatWasTyped_IsToldFromWhatStoodThere(string before, string now, string typed)
     {
         Assert.Equal(typed, DraftChange.Typed(before, now));
+    }
+
+    /// <summary>A line of thousands of words is not compared word for word, and what stood in it does not go all the same.</summary>
+    [Fact]
+    public void OfALineThatIsTooLongToCompare_OnlyNewWordsAreTyped()
+    {
+        string stood = string.Join(' ', Enumerable.Range(1, 1500).Select(i => "old" + i));
+
+        string typed = DraftChange.Typed("first " + stood + " last", "begin " + stood + " end");
+
+        Assert.Equal(new[] { "begin", "end" }, typed.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Fact]
@@ -560,6 +575,7 @@ public sealed class DraftRoundTests
         { "one of two that are the same", With(File("a.pdf", 1), File("a.pdf", 1)), With(File("a.pdf", 1)) },
         { "another picture of the same size", With(Picture("picture:1", 1)), With(Picture("picture:1", 2)) },
         { "more of a picture cut off", With(Picture("picture:1", 1)), With(Picture("picture:1", 1, 0.5)) },
+        { "two pictures that changed places", With(Picture("picture:1", 1), Picture("picture:2", 2)), With(Picture("picture:1", 2), Picture("picture:2", 1)) },
     };
 
     /// <summary>The text says nothing of these, so the AI is told that they changed and its message says which there are now.</summary>

@@ -73,10 +73,17 @@ public sealed class WordPicturesTests
 
     [Theory]
     [InlineData("rect", true)]
-    [InlineData("roundRect", true)]
+    [InlineData("roundRect", false)]
+    [InlineData("snip1Rect", false)]
     [InlineData("ellipse", false)]
     public void OneInAnotherForm_IsLeftToWord(string shape, bool itsFile) =>
         Assert.Equal(itsFile, WordPictures.Read(Xml(Inline("rId4", shape: shape), ("rId4", "image1.jpg", Bytes(1)))).Single() != null);
+
+    [Fact]
+    public void OneWithSoftEdges_IsLeftToWord() =>
+        Assert.Null(WordPictures.Read(Xml(
+            Inline("rId4").Replace("</a:prstGeom>", "</a:prstGeom><a:effectLst><a:softEdge rad=\"635000\"/></a:effectLst>", StringComparison.Ordinal),
+            ("rId4", "image1.jpg", Bytes(1)))).Single());
 
     [Fact]
     public void OneInOtherColours_AndOneThatIsOnlyLinked_AreLeftToWord()

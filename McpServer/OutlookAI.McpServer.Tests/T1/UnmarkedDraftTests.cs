@@ -89,6 +89,22 @@ public sealed class UnmarkedDraftTests : IDisposable
         Assert.False(UnmarkedDraft.QuoteIsNotTold(document, null));
     }
 
+    /// <summary>
+    /// Outlook did not give the draft as it is stored. One that answers a mail, by its title, is then not written over: the mail it
+    /// answers may stand in it unmarked. A new mail is.
+    /// </summary>
+    [Theory]
+    [InlineData("Re: The question", true)]
+    [InlineData("Fw: The question", true)]
+    [InlineData("The question", false)]
+    [InlineData(null, false)]
+    public void AReplyWhoseStoredTextDoesNotRead_IsNotTold(string? title, bool notTold)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Mine||Quoted|");
+
+        Assert.Equal(notTold, UnmarkedDraft.QuoteIsNotTold(document, new StandInDraft { BodyFormat = 2, EntryID = "A1", Stored = null, Subject = title }));
+    }
+
     [Theory]
     [InlineData("Mine||On Monday, A. Sender wrote:|> Could you say when?|>|> A.|", true)]
     [InlineData("Mine||" + Quoted, false)] // Outlook's own, which is marked

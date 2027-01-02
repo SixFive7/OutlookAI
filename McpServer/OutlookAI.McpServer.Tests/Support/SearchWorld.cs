@@ -1182,4 +1182,10 @@ internal sealed class LeftOutInMemory : ILeftOutMailboxes
         AskedToTakeBack++;
         return Marks.RemoveAll(m => m.StoreEntryId == storeEntryId) > 0 && !AnotherServerWasFirst;
     }
+
+    public bool TakeBackNow(string storeEntryId)
+    {
+        _ = TakeBack(storeEntryId);
+        return true;
+    }
 }

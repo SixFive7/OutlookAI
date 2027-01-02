@@ -137,7 +137,7 @@ public sealed class DraftRewriteTests
         Assert.Equal(new[] { "[[drawing:1 80x40]]" }, report.Removed);
         Assert.True(document.Undo(1));
         Assert.True(ComposeDocument.WriteDraftText(
-            document, "New", DraftTextLayout.Paragraphs, DraftWriteOptions.StartOver(Array.Empty<string>()), out report).Inserted);
+            document, "New", DraftTextLayout.Paragraphs, DraftWriteOptions.StartOver(Array.Empty<string>(), Array.Empty<string>()), out report).Inserted);
         Assert.Equal("New\nName\n\n", document.Formatted);
         Assert.Equal(new[] { "[[drawing:1 80x40]]" }, report.Removed);
     }
@@ -454,6 +454,8 @@ public sealed class DraftRewriteTests
     [InlineData("{o1}one two|", 0, 3, "one", "first", "o1 first two\nName\n\n")]
     [InlineData("{o1}one two|", 4, 7, "two", "second", "o1 one second\nName\n\n")]
     [InlineData("{o1}one two|", 0, 7, "- one two", "one, two", "one, two\nName\n\n")]
+    [InlineData("We need milk and eggs today|", 8, 21, "milk and eggs", "- milk\n- eggs", "We need \no1 milk\no1 eggs\n today\nName\n\n")]
+    [InlineData("We need milk today|", 8, 12, "milk", "**milk**", "We need <b>milk</b> today\nName\n\n")]
     public void ASelectedPartOfALine_LeavesTheRestAsItIs(string draft, int start, int end, string read, string answer, string expected)
     {
         FakeWordDocument document = FakeWordDocument.Draft(draft, "Name|");

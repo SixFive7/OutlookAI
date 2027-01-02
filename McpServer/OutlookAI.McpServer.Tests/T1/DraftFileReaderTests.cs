@@ -211,6 +211,31 @@ public sealed class OfficeTextTests
             Text("a.docx", file));
     }
 
+    /// <summary>Word hides a text by its run, by the run's style, by the paragraph's, or by a style those are based on.</summary>
+    [Theory]
+    [InlineData("<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>geheim</w:t></w:r>", "")]
+    [InlineData("<w:p><w:r><w:rPr><w:rStyle w:val=\"Hidden\"/></w:rPr><w:t>geheim</w:t></w:r>", "")]
+    [InlineData("<w:p><w:r><w:rPr><w:rStyle w:val=\"OnHidden\"/></w:rPr><w:t>geheim</w:t></w:r>", "")]
+    [InlineData("<w:p><w:r><w:rPr><w:rStyle w:val=\"ShownOnHidden\"/></w:rPr><w:t>te zien</w:t></w:r>", "te zien")]
+    [InlineData("<w:p><w:r><w:rPr><w:rStyle w:val=\"Hidden\"/><w:vanish w:val=\"0\"/></w:rPr><w:t>te zien</w:t></w:r>", "te zien")]
+    [InlineData("<w:p><w:r><w:rPr><w:vanish w:val=\"false\"/></w:rPr><w:t>te zien</w:t></w:r>", "te zien")]
+    [InlineData("<w:p><w:pPr><w:pStyle w:val=\"HiddenLine\"/></w:pPr><w:r><w:t>geheim</w:t></w:r>", "")]
+    [InlineData("<w:p><w:pPr><w:pStyle w:val=\"Plain\"/></w:pPr><w:r><w:t>te zien</w:t></w:r>", "te zien")]
+    public void Word_WhatIsHidden_ByItselfOrByAStyle_StaysHome(string line, string shown)
+    {
+        byte[] file = Package("word/document.xml",
+            ("word/document.xml", Word("<w:p>" + Run("Voor") + "</w:p>" + line + "</w:p><w:p>" + Run("Na") + "</w:p>")),
+            ("word/_rels/document.xml.rels", Relations(("s", "styles", "styles.xml"))),
+            ("word/styles.xml", "<w:styles xmlns:w=\"w\">"
+                + "<w:style w:type=\"paragraph\" w:styleId=\"Plain\"><w:rPr><w:b/></w:rPr></w:style>"
+                + "<w:style w:type=\"character\" w:styleId=\"OnHidden\"><w:basedOn w:val=\"Hidden\"/></w:style>"
+                + "<w:style w:type=\"character\" w:styleId=\"ShownOnHidden\"><w:basedOn w:val=\"Hidden\"/><w:rPr><w:vanish w:val=\"0\"/></w:rPr></w:style>"
+                + "<w:style w:type=\"character\" w:styleId=\"Hidden\"><w:rPr><w:vanish/></w:rPr></w:style>"
+                + "<w:style w:type=\"paragraph\" w:styleId=\"HiddenLine\"><w:basedOn w:val=\"Plain\"/><w:rPr><w:vanish/></w:rPr></w:style></w:styles>"));
+
+        Assert.Equal("Voor" + (shown.Length == 0 ? "" : "\n" + shown) + "\nNa", Text("a.docx", file).Replace("\n\n", "\n", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void PowerPoint_TheSlidesInTheirOrder_WithTablesAndNotes()
     {
@@ -250,6 +275,21 @@ public sealed class OfficeTextTests
         Assert.Equal(
             "## Sheet \"Prijzen\"\n1 | Artikel | Prijs\n3 |  | € 1,234.50 | 2026-12-28 | TRUE | #N/A | 0.3\n4 | in de cel | =A1+1 | [column AB] ver weg\nComment at B3: excl. btw\n\n## Sheet \"Oud\" (hidden)",
             Text("a.xlsx", file));
+    }
+
+    /// <summary>A cell with no more than a format is a column all the same, and a formula without a result is told as the formula.</summary>
+    [Theory]
+    [InlineData("<c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"0\"/><c r=\"C1\"><v>3</v></c>", "1 | 1 |  | 3")]
+    [InlineData("<c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"0\"/>", "1 | 1")]
+    [InlineData("<c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1+1</f><v/></c>", "1 | 1 | =A1+1")]
+    [InlineData("<c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1+1</f><v></v></c>", "1 | 1 | =A1+1")]
+    public void Excel_ARowKeepsItsColumns(string cells, string shown)
+    {
+        byte[] file = Package("xl/workbook.xml",
+            ("xl/workbook.xml", "<workbook xmlns=\"x\" xmlns:r=\"r\"><sheets><sheet name=\"Prijzen\" sheetId=\"1\" r:id=\"s1\"/></sheets></workbook>"),
+            ("xl/_rels/workbook.xml.rels", Relations(("s1", "worksheet", "worksheets/sheet1.xml"))),
+            ("xl/worksheets/sheet1.xml", "<worksheet xmlns=\"x\"><sheetData><row r=\"1\">" + cells + "</row></sheetData></worksheet>"));
+        Assert.Equal(shown, Text("a.xlsx", file).Split('\n')[1]);
     }
 
     [Fact]
@@ -316,6 +356,17 @@ public sealed class OfficeTextTests
     }
 
     [Fact]
+    public void LongTextsInAttributes_StopToo_BecauseTheyAreKept()
+    {
+        string kept = new('a', 500000);
+        byte[] Linking(int times) => Package("word/document.xml",
+            ("word/document.xml", Word("<w:p>" + Run("x") + "</w:p>")),
+            ("word/_rels/document.xml.rels", Relations(Enumerable.Range(0, times).Select(i => ("r" + i, "hyperlink", i + kept)).ToArray())));
+        Assert.Equal("x", Text("a.docx", Linking(3)));
+        Assert.Equal(DraftFileReader.TooMuchText, Read("a.docx", Linking(25)).OnlyName);
+    }
+
+    [Fact]
     public void ManyDifferentNames_StopToo_BecauseTheReaderKeepsThem()
     {
         string xml = Word(string.Concat(Enumerable.Range(0, 200000).Select(i => "<n" + i + "/>")));
@@ -356,7 +407,12 @@ public sealed class SheetNumberTests
     [InlineData("dd-mm-yyyy", "-5", "-5")]
     [InlineData("dd-mm-yyyy", "1", "1900-01-01")]
     [InlineData("dd-mm-yyyy", "61", "1900-03-01")]
+    [InlineData("dd-mm-yyyy", "59", "1900-02-28")]
+    [InlineData("dd-mm-yyyy", "60", "1900-02-29")]
     [InlineData("0.00", "geen getal", "geen getal")]
+    [InlineData("[>=100]0;0.0", "12.34", "12.34")]
+    [InlineData("[>=100]0;[<10]0.00;0.0", "12.34", "12.34")]
+    [InlineData("0;[<-100]-0.0;0.00", "12.34", "12.34")]
     public void AFormatShowsANumber(string code, string value, string shown)
     {
         Assert.Equal(shown, SheetNumber.Of(code).Show(value, from1904: false));
@@ -368,8 +424,20 @@ public sealed class SheetNumberTests
         Assert.Equal("1,234.50", SheetNumber.BuiltIn(4).Show("1234.5", false));
         Assert.Equal("2026-12-28", SheetNumber.BuiltIn(14).Show("46384", false));
         Assert.Equal("2026-12-28", SheetNumber.BuiltIn(14).Show("44922", true));
+        Assert.Equal("1904-01-01", SheetNumber.BuiltIn(14).Show("0", true));
         Assert.Equal("1234.5", SheetNumber.BuiltIn(49).Show("1234.5", false));
     }
+
+    /// <summary>Excel has more of them in the languages of East Asia, and a file does not say which it was made in.</summary>
+    [Theory]
+    [InlineData(32, "12:00")]
+    [InlineData(33, "12:00:00")]
+    [InlineData(34, "2026-12-28 12:00")]
+    [InlineData(35, "2026-12-28 12:00")]
+    [InlineData(55, "2026-12-28 12:00")]
+    [InlineData(56, "2026-12-28 12:00")]
+    public void TheNumbersOfEastAsianFormats_AreATimeOrADate(int id, string shown) =>
+        Assert.Equal(shown, SheetNumber.BuiltIn(id).Show("46384.5", false));
 }
 
 /// <summary>
