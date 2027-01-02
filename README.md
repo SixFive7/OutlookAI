@@ -4,7 +4,7 @@
 
 OutlookAI brings Claude to classic Outlook on Windows. It has two parts:
 
-- **The AI Assistant pane**, beside every mail you write. It writes a mail, rewrites it or makes it shorter on your instruction, and puts in the signature that suits it. It works through Claude Code on your own Claude Pro or Max subscription: no API key, no bill per request.
+- **The AI Assistant pane**, beside every mail you write. It writes a mail, rewrites it or makes it shorter on your instruction, and puts in the signature that suits it. It works through Claude Code on your own Claude Pro or Max subscription, without an API key.
 - **A mail server on your PC for AI apps** such as Claude Code and Codex. With it they search and read your mail, prepare drafts, file mail and keep your contacts.
 
 **To start:** check the [Requirements](#requirements), then follow [Getting Started](#getting-started). Before you do, read [What Leaves Your PC](#what-leaves-your-pc) and [What AI Apps May Do](#what-ai-apps-may-do).
@@ -187,14 +187,14 @@ The mail server is a program on your PC that gives AI apps tools for your mail, 
 | **Know what it did** | Reads OutlookAI's log of every change, by any AI app on this PC |
 | **Find out what is wrong** | Checks Outlook, Windows Search, the settings and the AI apps in one call |
 
-**What a search promises.** A search finds every matching mail that is on this PC, or it gives no answer and says what is wrong and what helps. What Windows Search is about to take in, it waits for. Two things remain:
+**What a search promises.** A search finds every matching mail that is on this PC, or it gives no answer and says what is wrong and what helps. What Windows Search is about to take in, it waits for. When it could not search all the text of a mail, such as one that waits in the Outbox, the answer says so. Two things remain:
 
 - Some mail can be on the server and not on this PC: in an IMAP or Outlook.com mailbox, in one that Outlook is not connected to, and in an Exchange mailbox that is still downloading. The first search there says so, and your assistant can then search what is here. With a 32-bit Outlook OutlookAI cannot ask an Exchange server how much mail it holds.
-- When Windows' own reader crashes on an attachment, its words can be missing without a sign, in Outlook's own search box too.
+- Words can be missing without a sign, in Outlook's own search box too: those of an attachment on which Windows' own reader crashed, and two words that it joined because the HTML of a mail has no space between them.
 
-**Repairing the search.** When a search gives no answer, your assistant says why and offers what helps. It does that only after your yes: move mail that Windows cannot read to a folder "Not searchable", restart Windows Search, have an account keep all its mail on this PC, or leave a mailbox out of searches. Every answer then names the mailbox that was left out, and it takes part again by itself once it can be searched.
+**Repairing the search.** When a search gives no answer, your assistant says why and offers what helps. It does that only after your yes, or when you told it beforehand to repair without asking: move mail that Windows cannot read to a folder "Not searchable", restart Windows Search, have an account keep all its mail on this PC, or leave a mailbox out of searches. Every answer then names the mailbox that was left out, and it takes part again by itself once it can be searched.
 
-**Every draft is checked.** OutlookAI opens a saved draft again and compares it with what was asked: text, signature, quoted mail, title, recipients and attachments. When something differs, your assistant gets an error that names it. Do not type in Outlook itself while an assistant makes a draft: for up to a second your keys can go into that draft, where OutlookAI takes them out again. Your keys in other programs are not touched.
+**Every draft is checked.** OutlookAI opens a saved draft again and looks whether all the text is there, the signature, the quoted mail and the title, and the right number of recipients and attachments. When something differs, your assistant gets an error that names it. Whether the addresses, the amounts and the words are right, you check before you send. Do not type in Outlook itself while an assistant makes a draft: for up to a second your keys can go into that draft, where OutlookAI takes them out again. Your keys in other programs are not touched.
 
 ### What AI Apps May Do
 
@@ -206,9 +206,9 @@ What the tools cannot do, whatever an assistant wants:
 
 - delete a mail, or change one that you received or sent. They can only move it, and not to Deleted Items;
 - change or delete a folder, or quit Outlook;
-- leave no trace. Every draft, move, send, saved attachment and change to a contact or a signature has a line in `%LOCALAPPDATA%\OutlookAI\audit.log`. It holds no title and no text of a mail. The free text in it is your own words that let a send or a repair go ahead, and what a repair came to.
+- leave no trace. Every draft, move, send, saved attachment and change to a contact or a signature has a line in `%LOCALAPPDATA%\OutlookAI\audit.log`; only of a change that was cut off half way, by a crash for example, it can be missing. The log holds no title and no text of a mail. The free text in it is your own words that let a send or a repair go ahead, and what a repair came to.
 
-What you can get back: a mail that was moved; a contact as it was before a change, for 90 days and while OutlookAI is installed; and the files of a signature as they were before every change, in `%LOCALAPPDATA%\OutlookAI\signature-backups`.
+What you can get back: a mail that was moved; a contact as it was before a change, for 90 days and while OutlookAI is installed, unless it was changed again since; and the files of a signature as they were before every change, in `%LOCALAPPDATA%\OutlookAI\signature-backups`.
 
 ### Which AI Apps Have It
 
