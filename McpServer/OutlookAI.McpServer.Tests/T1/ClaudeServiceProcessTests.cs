@@ -46,10 +46,10 @@ public sealed class ClaudeServiceProcessTests
     public void ANewEmailAndASwitchThatIsOff_ReadNoFilesOfTheDraft()
     {
         string pane = SourceText.CodeOnly(SourceText.OfType("TaskPane/AITaskPane"));
-        Assert.Contains("withFiles = !freshDraft && ClaudeService.GiveDraftFiles;", pane, StringComparison.Ordinal);
+        Assert.Contains("DraftSession.RequestGetsFiles(ClaudeService.GiveDraftFiles, startsOver)", pane, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(pane, "ClaudeService.GiveDraftFiles"));
         Assert.Equal(1, Occurrences(pane, "ReadDraftVersion(doc, selection, withFiles ? session : null)"));
-        Assert.Matches(@"if \(!withFiles\)\s*first = DraftRound\.First\(ReadDraftVersion\(doc, selection, null\), startsOver: freshDraft\);", pane);
+        Assert.Matches(@"if \(!withFiles\)\s*first = DraftRound\.First\(ReadDraftVersion\(doc, selection, null\), startsOver\);", pane);
         Assert.Equal(3, Occurrences(pane, "ReadDraftVersion("));
         Assert.Contains("filesFor == null ? null : WithTheMail(item => filesFor.ReadFiles(doc, item))", pane, StringComparison.Ordinal);
         Assert.Equal(1, Occurrences(pane, ".ReadFiles("));
@@ -73,12 +73,12 @@ public sealed class ClaudeServiceProcessTests
         string click = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async void btnDraft_Click(", "        ", paneType));
         int asks = click.IndexOf("if (!MayReplaceDraft())", StringComparison.Ordinal);
         int clears = click.IndexOf("EndSession();", StringComparison.Ordinal);
-        int marks = click.IndexOf("_freshDraft = true;", StringComparison.Ordinal);
-        Assert.True(asks >= 0 && asks < clears && clears < marks && marks < click.IndexOf("await ProcessAction(", StringComparison.Ordinal), click);
+        Assert.True(asks >= 0 && asks < clears && clears < click.IndexOf("startsOver: true);", StringComparison.Ordinal), click);
+        Assert.Equal(1, Occurrences(string.Join("\n", pane), "startsOver: true"));
 
         string action = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task ProcessAction(", "        ", paneType));
-        Assert.Contains("first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver: freshDraft);", action, StringComparison.Ordinal);
-        Assert.Contains("withFiles = !freshDraft && ", action, StringComparison.Ordinal); // so the other First, which says false, is no new draft's
+        Assert.Contains("first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver);", action, StringComparison.Ordinal);
+        Assert.Contains("first = DraftRound.First(draft, startsOver);", action, StringComparison.Ordinal);
         Assert.Matches(@"DraftRound\.RunAsync\(\s*first,\s*ask: round => AskForDraftAsync\(session, actionLabel, round, stop, progress\),\s*onOutlooksThread: InvokeOnUI,\s*isFree: MailIsFree,", action);
         string ask = SourceText.CodeOnly(SourceText.MemberBody(pane, "private async Task<string> AskForDraftAsync(", "        ", paneType));
         Assert.Contains("ClaudeService.EditAsync(session, actionLabel, round, stop, progress, ", ask, StringComparison.Ordinal);
@@ -101,7 +101,7 @@ public sealed class ClaudeServiceProcessTests
         Assert.Equal(1, Occurrences(pane, "read: read,"));
 
         // Whether an answer can go in is asked before Claude is, and a new draft is written as one.
-        Assert.True(pane.IndexOf("ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft)", StringComparison.Ordinal)
+        Assert.True(pane.IndexOf("ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver)", StringComparison.Ordinal)
             < pane.IndexOf("DraftRound.RunAsync(", StringComparison.Ordinal));
         Assert.Matches(@"round\.StartsOver\s*\? DraftAnswer\.ReadNew\(answer, sent: round\.Draft\.Text, request\)", pane);
     }

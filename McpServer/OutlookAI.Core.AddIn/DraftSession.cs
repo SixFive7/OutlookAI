@@ -55,6 +55,15 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
+        /// Whether a request gets the pictures and attachments: an edit does while the box is ticked, and a new email never, because
+        /// what stood in the draft is not what it is about.
+        /// </summary>
+        public static bool RequestGetsFiles(bool switchedOn, bool startsOver)
+        {
+            return switchedOn && !startsOver;
+        }
+
+        /// <summary>
         /// Reads the pictures and attachments of the open draft, for <see cref="DraftVersion.Files"/>: on Outlook's own
         /// thread, and only what is new since it was last read. Nothing in the draft changes by it.
         /// </summary>

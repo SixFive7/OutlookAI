@@ -260,7 +260,6 @@ namespace OutlookAI.TaskPane
             txtPrompt.Text = "";
             lblStatus.Visible = false;
             EndSession();
-            _freshDraft = false;
             RefreshSignatureAvailability();
             // Another mail: what the pane put in the last one says nothing about this one.
             _signatureRegionWhenPut = null;
@@ -310,8 +309,7 @@ namespace OutlookAI.TaskPane
                     return;
                 // A new email starts over: Claude is to know nothing of what was asked and answered before.
                 EndSession();
-                _freshDraft = true;
-                await ProcessAction(DraftPrompt.LabelFor(txtPrompt.Text));
+                await ProcessAction(DraftPrompt.LabelFor(txtPrompt.Text), startsOver: true);
             }
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }

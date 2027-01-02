@@ -111,6 +111,16 @@ public sealed class DraftSessionTests : IClassFixture<ConversationStub>
         Assert.Equal(on, DraftSession.GivesFiles(stored));
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    public void AnEditGetsFilesWhileTheSwitchIsOn_AndANewEmailNever(bool switchedOn, bool startsOver, bool gets)
+    {
+        Assert.Equal(gets, DraftSession.RequestGetsFiles(switchedOn, startsOver));
+    }
+
     [Fact]
     public void ARequestThatIsStopped_ReadsNoMoreFiles()
     {

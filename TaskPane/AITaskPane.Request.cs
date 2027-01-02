@@ -47,20 +47,19 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private DraftSession _session;
 
-        private bool _freshDraft;
         private bool _isProcessing;
 
         /// <summary>
         /// Runs one edit. <paramref name="actionLabel"/> is the whole instruction, and what the next request is told was asked, so
         /// that a prompt edited later cannot change that. With <paramref name="selectionOnly"/> the answer takes the place of the
         /// selected text and nothing else in the mail changes, its signature neither. An edit gives Claude the pictures and
-        /// attachments of the draft too, unless the person switched that off; a new email starts from nothing.
+        /// attachments of the draft too, unless the person switched that off; a new email (<paramref name="startsOver"/>) starts
+        /// from nothing.
         /// </summary>
-        private async Task ProcessAction(string actionLabel, bool selectionOnly = false)
+        private async Task ProcessAction(string actionLabel, bool selectionOnly = false, bool startsOver = false)
         {
             DraftSelection selection = null;
             DraftSession session = null;
-            bool freshDraft = false;
             bool withFiles = false;
             DraftRound first = null;
             string said = null;
@@ -68,10 +67,7 @@ namespace OutlookAI.TaskPane
                 "ProcessAction(" + actionLabel + ")",
                 ready: () =>
                 {
-                    // Taken once and first: left set by an early return, it would empty the draft at the next edit.
-                    freshDraft = _freshDraft;
-                    _freshDraft = false;
-                    withFiles = !freshDraft && ClaudeService.GiveDraftFiles;
+                    withFiles = DraftSession.RequestGetsFiles(ClaudeService.GiveDraftFiles, startsOver);
                     session = _session ?? (_session = ClaudeService.NewSession());
                     _requestNotice = null;
                     ShowStatus("Processing...", false);
@@ -96,7 +92,7 @@ namespace OutlookAI.TaskPane
                         return false;
                     }
 
-                    string whyNot = selection == null ? ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver: freshDraft) : null;
+                    string whyNot = selection == null ? ComposeDocument.WhyNoAnswerGoesIn(doc, startsOver) : null;
                     if (whyNot != null)
                     {
                         // Said now, and not after the minutes an answer takes.
@@ -106,7 +102,7 @@ namespace OutlookAI.TaskPane
 
                     // With its pictures and attachments it takes longer, and is read under the running clock and Stop.
                     if (!withFiles)
-                        first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver: freshDraft);
+                        first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver);
                     return true;
                 },
                 // One request to the person, however many calls it takes: one Stop, one running time. The answer goes in when nobody
@@ -125,7 +121,7 @@ namespace OutlookAI.TaskPane
                             InvokeOnUI, MailIsFree, () => WithTheMail(item => session.ReadFilesAhead(doc, item)), read, stop);
                         if (draft == null)
                             return false;
-                        first = DraftRound.First(draft, startsOver: false);
+                        first = DraftRound.First(draft, startsOver);
                     }
 
                     return await DraftRound.RunAsync(
