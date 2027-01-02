@@ -243,8 +243,8 @@ namespace OutlookAI.TaskPane
             detail.Controls.Add(_lblButtonState, 0, 4);
             detail.Controls.Add(_btnResetButton, 0, 5);
 
-            // Asks the grid where the editor landed, which is not always where it was put (PromptEditorRow). An assert, because
-            // in a release a window with a small editor is better than one that does not open.
+            // GetRow gives the row that was asked for, also when the grid moved the editor to another one. So this does not see
+            // a row that was put in above the editor.
             Debug.Assert(detail.GetRow(_txtPrompt) == PromptEditorRow,
                 "The prompt editor is not in PromptEditorRow, so the row set to fill the window "
                 + "is not the editor's row. The editor will stop expanding.");
