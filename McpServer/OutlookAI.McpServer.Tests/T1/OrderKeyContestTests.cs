@@ -113,7 +113,7 @@ public sealed class OrderKeyContestTests
     {
         IndexHit attachment = IndexRowMapper.Map(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
-            ["System.ItemUrl"] = MessageUrlPrefix + "with-attachment/at=1:report.txt",
+            ["System.ItemUrl"] = "mapi16://{SID}/bystander@vm.invalid($ab12)/0/Inbox/" + EntryIdCodecTests.SyntheticEncodedTail() + "/at=1:report.txt",
             ["System.Kind"] = new[] { "document" },
             ["System.Message.DateReceived"] = Noon,
         });

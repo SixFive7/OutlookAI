@@ -283,7 +283,7 @@ public sealed class LiveAttachmentNameEncodingTests
                         + "WHERE SCOPE='" + IndexSearchService.CurrentUserMapiRoot() + "' AND CONTAINS(System.Search.Contents, '\""
                         + tokenRoot + i.ToString(CultureInfo.InvariantCulture) + "\"')";
                     IReadOnlyDictionary<string, object?>? row = poll.Rows(sql, 10)?
-                        .FirstOrDefault(r => IndexRowFilter.IsAttachmentRow(IndexRows.Text(r, "System.ItemUrl")));
+                        .FirstOrDefault(r => IndexRows.IsAttachment(IndexRows.Text(r, "System.ItemUrl")));
                     if (row != null)
                     {
                         found[i] = row;

@@ -24,9 +24,6 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>How the address of everything in Outlook begins; any other address is a file on the disk.</summary>
         public const string MapiUrlPrefix = "mapi16://";
 
-        /// <summary>What an attachment's address has behind its mail's: <c>&lt;mail&gt;/at=...</c>.</summary>
-        public const string AttachmentMarker = "/at=";
-
         /// <summary>The kind of an ordinary mail. Only <see cref="KindFilter.MailKindOnly"/> asks for it.</summary>
         public const string EmailKind = Mapi.MailItemAdmission.EmailKind;
 
@@ -51,15 +48,6 @@ namespace OutlookAI.Core.IndexSearch
             return itemUrl != null && itemUrl.StartsWith(MapiUrlPrefix, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>
-        /// Whether <paramref name="itemUrl"/> is the address of an attachment. By the text alone, so that an address
-        /// <c>MapiItemUrl.TryParse</c> cannot read is not taken for an item.
-        /// </summary>
-        public static bool IsAttachmentRow(string? itemUrl)
-        {
-            return itemUrl != null && itemUrl.IndexOf(AttachmentMarker, StringComparison.Ordinal) >= 0;
-        }
-
         /// <summary>The kind of a folder's own row.</summary>
         public const string FolderKind = "folder";
 
@@ -80,7 +68,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(hit));
             }
 
-            return !IsAttachmentRow(hit.ItemUrl) && hit.EntryIdHex == null && HasKind(hit.Kinds, FolderKind);
+            return !hit.IsAttachmentHit && hit.EntryIdHex == null && HasKind(hit.Kinds, FolderKind);
         }
 
         private static bool HasKind(IReadOnlyList<string>? kinds, string kind)
@@ -114,7 +102,7 @@ namespace OutlookAI.Core.IndexSearch
                 return false;
             }
 
-            bool attachment = IsAttachmentRow(hit.ItemUrl);
+            bool attachment = hit.IsAttachmentHit;
             switch (kinds)
             {
                 case KindFilter.MailKindOnly:

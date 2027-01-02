@@ -11,10 +11,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class IndexRowFilterTests
 {
-    private const string MessageUrl =
-        "mapi16://{SID}/alice@example.com($ab12)/0/Inbox/\uD5B4\uD5B4\uD5B4";
+    private static readonly string MessageUrl = "mapi16://{SID}/alice@example.com($ab12)/0/Inbox/" + EntryIdCodecTests.SyntheticEncodedTail();
 
-    private const string AttachmentUrl = MessageUrl + "/at=1:photo.jpg";
+    private static readonly string AttachmentUrl = MessageUrl + "/at=1:photo.jpg";
 
     private static IndexHit Hit(string url, params string[] kinds)
     {
@@ -168,13 +167,20 @@ public sealed class IndexRowFilterTests
         Assert.True(IndexRowFilter.Keep(contact, KindFilter.MessagesOnly));
     }
 
+    /// <summary>An attachment stands behind its mail. A folder's name can begin the same way, and then mail stands behind it.</summary>
     [Fact]
-    public void AttachmentDetectionIsAUrlTest_NotAParseResult()
+    public void AFolderWhoseNameBeginsAsAnAttachmentDoes_HoldsMail()
     {
-        // An attachment's address that cannot be read is still an attachment's, not a mail's.
-        Assert.True(IndexRowFilter.IsAttachmentRow("mapi16://x/0/Inbox/notavalidid/at=9:x.png"));
-        Assert.False(IndexRowFilter.IsAttachmentRow(MessageUrl));
-        Assert.False(IndexRowFilter.IsAttachmentRow(null));
+        string folder = HubRoot + "/0/at=home";
+        string mail = folder + "/" + EntryIdCodecTests.SyntheticEncodedTail();
+        foreach (KindFilter asked in new[] { KindFilter.MessagesOnly, KindFilter.MessagesAndAttachments, KindFilter.MailKindOnly })
+        {
+            Assert.True(IndexRowFilter.Keep(Hit(mail, "email"), asked));
+            Assert.False(IndexRowFilter.Keep(Hit(folder, "folder"), asked));
+        }
+
+        Assert.False(IndexRowFilter.Keep(Hit(mail + "/at=1:photo.jpg", "picture"), KindFilter.MessagesOnly));
+        Assert.True(IndexRowFilter.Keep(Hit(mail + "/at=1:photo.jpg", "picture"), KindFilter.MessagesAndAttachments));
     }
 
     [Fact]

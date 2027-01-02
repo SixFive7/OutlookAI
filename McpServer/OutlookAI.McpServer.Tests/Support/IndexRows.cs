@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using OutlookAI.Core.Mapi;
+
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
@@ -43,6 +45,9 @@ internal static class IndexRows
     {
         return row.TryGetValue(column, out object? value) && value is string s ? s : null;
     }
+
+    /// <summary>Whether this is the address of an attachment, and not of the mail it is in.</summary>
+    public static bool IsAttachment(string? url) => MapiItemUrl.TryParse(url, out MapiItemUrl? parsed) && parsed!.IsAttachment;
 
     /// <summary>The scope a statement's first <c>SCOPE='...'</c> clause names, or null when it names none.</summary>
     public static string? ScopeOf(string sql)
