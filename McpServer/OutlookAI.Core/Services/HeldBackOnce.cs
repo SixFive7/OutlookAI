@@ -81,6 +81,7 @@ namespace OutlookAI.Core.Services
             private readonly HeldBackOnce _calls;
             private readonly string? _code;
             private readonly CancellationToken _caller;
+            private readonly List<Hold> _took = new List<Hold>();
 
             internal Attempt(HeldBackOnce calls, string? code, CancellationToken caller)
             {
@@ -113,6 +114,7 @@ namespace OutlookAI.Core.Services
                     }
 
                     hold.TakenBy = this;
+                    _took.Add(hold);
                     return null;
                 }
             }
@@ -134,7 +136,7 @@ namespace OutlookAI.Core.Services
             {
                 lock (_calls._holds)
                 {
-                    foreach (Hold hold in _calls._holds.Values.Where(h => h.TakenBy == this))
+                    foreach (Hold hold in _took.Where(h => h.TakenBy == this))
                     {
                         hold.TakenBy = null;
                     }

@@ -69,23 +69,20 @@ namespace OutlookAI.Core.Services
             foreach ((ComContactFolder folder, IReadOnlyList<ComContactRow> rows) in list.Folders)
             {
                 List<ContactRowView> onPage = new List<ContactRowView>();
-                foreach (ComContactRow row in rows)
+                for (int i = Math.Max(0, offset - place); i < rows.Count && nextOffset == null; i++)
                 {
-                    int at = place++;
-                    if (at < offset || nextOffset != null)
-                    {
-                        continue;
-                    }
-
+                    ComContactRow row = rows[i];
                     chars += row.Values.Sum(v => v.Key.Length + CharsInAnswer(v.Value) + 6) + 70 + (everyFolder || onPage.Count > 0 ? 0 : CharsOf(folder));
-                    if (chars > ContactAnswerChars && at > offset)
+                    if (chars > ContactAnswerChars && place + i > offset)
                     {
-                        nextOffset = at;
-                        continue;
+                        nextOffset = place + i;
+                        break;
                     }
 
                     onPage.Add(ToContactRowView(row, folder));
                 }
+
+                place += rows.Count;
 
                 if (everyFolder || onPage.Count > 0)
                 {
