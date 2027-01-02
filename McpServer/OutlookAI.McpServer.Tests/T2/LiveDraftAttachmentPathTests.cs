@@ -12,19 +12,17 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The draft tools refuse the attachment paths Outlook crashed on or would not attach on the test
-/// guests, before Outlook is asked anything, and still attach ordinary files. Measured 2026-11-18
-/// (runbook section 4.11): a <c>\\?\</c> path crashed OUTLOOK.EXE inside <c>Attachments.Add</c> four
-/// times out of four, whatever the file was called; Outlook refused a file called <c>CON.txt</c>, an
-/// alternate data stream and a 304-character path; it attached the right file from <c>\\.\C:\...</c>
-/// and <c>\??\C:\...</c>. The spellings themselves are T1's (<c>DraftAttachmentsTests</c>); this is the
-/// real Outlook: a refused call leaves no draft and the same OUTLOOK.EXE running, and a path at the
-/// longest length allowed attaches.
+/// The draft tools refuse the attachment paths that crash Outlook or that it does not attach, before Outlook is asked
+/// anything, and still attach ordinary files. Seen with Outlook 16.0.17932: a <c>\\?\</c> path crashes OUTLOOK.EXE inside
+/// <c>Attachments.Add</c>, whatever the file is called; a file called <c>CON.txt</c>, an alternate data stream and a path
+/// of 304 characters are not attached; <c>\\.\C:\...</c> and <c>\??\C:\...</c> attach the right file. How each spelling
+/// is judged is T1's (<c>DraftAttachmentsTests</c>). Here the real Outlook shows that a refused call leaves no draft and
+/// the same OUTLOOK.EXE running, and that a path of the longest length allowed attaches.
 /// <para>
-/// SAFETY: the one draft is made in the hub with new_draft, addressed to the hub itself (Q110), tagged
-/// with this run's marker (S2, S3), revised with update_draft and removed through
-/// <see cref="LiveDraftCleanup"/>; nothing is sent. Every file carries the marker, lies in the temporary
-/// folder and is removed by its own path. No path that crashed Outlook reaches it: that is the claim.
+/// Safety: the one draft is made in the hub with new_draft, addressed to the hub itself, tagged with this run's marker,
+/// revised with update_draft and removed through <see cref="LiveDraftCleanup"/>; nothing is sent. Every file carries the
+/// marker, lies in the temporary folder and is removed by its own path. No path that crashes Outlook reaches it: that is
+/// what is tested.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase4)]
@@ -72,7 +70,7 @@ public sealed class LiveDraftAttachmentPathTests
             int[] outlookBefore = OutlookProcessIds();
             Assert.NotEmpty(outlookBefore);
 
-            // Each beside an ordinary file, so the whole set is refused - and nothing is made.
+            // Each beside an ordinary file: the whole set is refused, and nothing is made.
             string[] refused =
             {
                 @"\\?\" + plain, @"\\?\" + con, @"\\?\" + trail, @"\\?\" + over,
@@ -109,7 +107,7 @@ public sealed class LiveDraftAttachmentPathTests
             _output.WriteLine("new_draft attached " + attached.Length.ToString(CultureInfo.InvariantCulture)
                 + " files: ordinary path, \\\\.\\, \\??\\, and a path of " + atTheLimit.Length.ToString(CultureInfo.InvariantCulture) + " characters");
 
-            // update_draft holds the same line, and the draft keeps what it had.
+            // update_draft refuses it too, and the draft keeps what it had.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
             ArgumentException update = Assert.Throws<ArgumentException>(
                 () => Service.UpdateDraft(draft.EntryId, attachments: new[] { @"\\?\" + plain }, display: false));

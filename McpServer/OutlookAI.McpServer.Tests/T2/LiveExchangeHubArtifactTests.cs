@@ -8,27 +8,15 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2, read-only, cached Exchange only: the zero-artifact half of the Exchange VM's read-only run -
-/// that the hub, a REAL mailbox (Q108), holds no item carrying either of the testbed's subject tags in
-/// any folder the artifact sweep covers.
+/// The hub of a cached Exchange account, a mailbox on a real server, holds no item with either of the testbed's subject
+/// tags in any folder the artifact sweep covers. Read-only: it counts and never purges. A leftover found here fails the
+/// run, and the tested sweep of a write run removes it, never this test and never a person by hand.
 /// <para>
-/// <b>Why it exists (2026-10-03).</b> On a test guest the zero-artifact proof is the last step of the
-/// write tests' own sweep, which counts and then purges. The Exchange VM runs only <c>Writes=Nothing</c>
-/// tests until the maintainer approves its Phase 2 write-safety design, so nothing there ever asked the
-/// question at all - and it is the one machine where a leftover would sit in real mail. This counts,
-/// and never purges: a leftover found here fails the run and is removed afterwards by the tested sweep
-/// on an approved write run, never by this test and never by hand (AGENTS.md, Mailbox Safety rule 1).
+/// The folders are the sweep's own set (<see cref="LiveOutlookTestMailer.HubSweepFolderIdsWithArchive"/>) and the match
+/// is the sweep's own subject restriction, once per tag: <see cref="LiveOutlookTestMailer.SubjectTag"/> for what the live
+/// tests make and <see cref="CorpusPlan.SubjectTag"/> for corpus items, which must never be in a real mailbox either.
 /// </para>
-/// <para>
-/// The folders are the sweep's own set - Drafts, Inbox, Sent Items, the archive folder, Outbox, the Sync
-/// Issues subtree (Conflicts, Local Failures, Server Failures) and Deleted Items - and the match is the
-/// same server-side subject restriction the sweep uses, once per tag: <see cref="LiveOutlookTestMailer.SubjectTag"/>
-/// for live-tier artifacts and <see cref="CorpusPlan.SubjectTag"/> for corpus items, which must never be
-/// in a real mailbox either.
-/// </para>
-/// <para>
-/// Content-free (S4): counts only - never a subject, a sender or a folder's name.
-/// </para>
+/// <para>It prints counts only, never a subject, a sender or a folder's name.</para>
 /// </summary>
 [Collection(LiveCollections.Phase1)]
 [Trait("Category", "Live")]
@@ -54,9 +42,8 @@ public sealed class LiveExchangeHubArtifactTests
         int liveTier = LiveOutlookTestMailer.CountTaggedArtifacts(
             hub, Fragment(LiveOutlookTestMailer.SubjectTag), LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
 
-        // On the Exchange VM's test account (2026-10-08) the hub is WRITTEN during the run, so a tagged item
-        // there may be this run's own, mid-run, or a recorded earlier run's that this run's sweep takes back.
-        // What must be zero is the rest: tagged items of no recorded run.
+        // Where the hub is the writable test account, a tagged item there may be this run's own, or a recorded earlier
+        // run's that this run's sweep takes back. What must be zero is the rest: tagged items of no recorded run.
         if (LiveArtifactSweep.SweepsByRecordedMarkers(_fixture.Settings))
         {
             int ours = 0;
@@ -65,7 +52,7 @@ public sealed class LiveExchangeHubArtifactTests
                 ours += LiveOutlookTestMailer.CountTaggedArtifacts(hub, marker, LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
             }
 
-            // And Junk Email, where Exchange Online may file a self-sent test mail - read, never purged here.
+            // Junk Email, where Exchange Online may file a mail the account sent itself. Read, never purged here.
             int junk = LiveOutlookTestMailer.CountTaggedArtifacts(hub, Fragment(LiveOutlookTestMailer.SubjectTag), new[] { 23 });
             int ourJunk = 0;
             foreach (string marker in new[] { LiveRunMarker.Current }.Concat(LiveRunMarker.Prior))
@@ -88,8 +75,8 @@ public sealed class LiveExchangeHubArtifactTests
             + LiveOutlookTestMailer.HubSweepFolderIdsWithArchive.Length.ToString(CultureInfo.InvariantCulture)
             + " folders the sweep covers");
 
-        // Where they are, by the folder's olDefaultFolders number - a count per folder, nothing else -
-        // so a leftover can be reported precisely without anybody opening the mailbox to look.
+        // Where they are, as a count per default folder number and nothing else, so that a leftover can be reported
+        // precisely without anybody opening the mailbox to look.
         if (liveTier + corpus > 0)
         {
             foreach (int folderId in LiveOutlookTestMailer.HubSweepFolderIdsWithArchive)

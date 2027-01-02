@@ -12,9 +12,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// A mailbox's folders from its own table against the same folders asked of Outlook one by one (question 260): the same folders, with the
-/// same numbers, in a fraction of the time. In the helper, as the server asks. Read-only. On the Exchange machine one of the mailboxes
-/// is real, so the output calls them by number and names no folder of theirs.
+/// A mailbox's folders from its own table against the same folders asked of Outlook one by one: the same folders, with
+/// the same numbers, in a fraction of the time. Asked through the helper, as the server asks, and read-only. On the
+/// Exchange machine one of the mailboxes is real, so the output calls them by number and names no folder of theirs.
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
@@ -223,7 +223,7 @@ internal static class FolderTableComparison
             }
         }
 
-        // Outlook does not list every folder below "Sync Issues", which a search leaves out: the copy of a shared mailbox had three more there (2026-12-31).
+        // Outlook does not list every folder below "Sync Issues", and a search leaves those out.
         found.AddRange(listed.Where(f => !first.ContainsKey(f.Key) && !last.ContainsKey(f.Key) && !f.Value.IsSyncIssues)
             .Select(f => $"{(mayBeNamed ? "'" + f.Value.Path + "'" : "a folder")} with {f.Value.Items} items is in the table alone (for mail: {f.Value.IsMailFolder})"));
         return found;

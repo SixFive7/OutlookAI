@@ -9,27 +9,20 @@ using static OutlookAI.McpServer.Tests.T2.LiveDraftChecks;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Soak-fix batch A live acceptance.
+/// Where the draft tools put their text beside a signature, and what their options do.
 /// <para>
-/// <b>A1 signature placement</b> - the per-account matrix the field report asked for.
-/// The defect: the agent body ended up INSIDE the recreated <c>_MailAutoSig</c> bookmark
-/// (the saved HTML opened with <c>&lt;a name="_MailAutoSig"&gt;</c> wrapped around the
-/// agent text), because the body was written at Range(0,0) while the signature bookmark
-/// started at 0 - Word absorbs text inserted at a bookmark's start. The contract pinned
-/// here: the agent body comes FIRST, the account's own HTML signature follows INTACT,
-/// and the signature anchor opens AFTER the body. Run on the hub (no configured
-/// signature - body only, no bogus injection) and on both business accounts under the
-/// standing identity-draft grant (Q-it2-3a): one tagged, never-displayed draft each,
-/// deleted in-test, assertions content-free (S4 - only positions, booleans and
-/// agent-authored markers).
+/// The signature: the text comes first, the account's own HTML signature follows whole, and the signature's bookmark
+/// (<c>_MailAutoSig</c>) opens after the text. Word takes what is written at the start of a bookmark into it, so a text
+/// written at the very start of the mail would end up in the signature. Held on the hub, which has no signature of its
+/// own, and on each business account with one tagged draft that is never displayed and is deleted in the test. What is
+/// printed is positions, booleans and the test's own markers, never a mail's content.
 /// </para>
 /// <para>
-/// <b>A2/A3/A4</b> - cc/bcc APPEND to Outlook's own recipient list with unresolvable
-/// addresses reported instead of dropped, a subject override that keeps the draft
-/// threaded (ConversationIndex still extends the source and the source conversation
-/// topic is carried over), and the importance / read-receipt round trip.
+/// The options: Cc and Bcc are added to the recipients Outlook puts in itself, and an address that cannot be resolved is
+/// reported, not dropped. A subject of the caller's keeps the draft in its conversation: its ConversationIndex still
+/// extends the source's, and it keeps the source's topic. Importance and read receipt come back from the saved draft.
 /// </para>
-/// All artifacts carry tag + run marker and are deleted through the tested helpers (S3).
+/// Every item carries the tag and the run's marker and is deleted through the tested helpers.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -63,13 +56,9 @@ public sealed class LiveDraftOptionsTests
             string html = RequireHtmlBody(outcome.EntryId, Hub);
             int bodyAt = RequireIndexOf(html, bodyMarker, "agent body");
 
-            // No configured signature on the hub: nothing may be injected and no
-            // signature region may be invented.
             Assert.False(outcome.SignatureInjected, "the hub has no configured signature - nothing may be injected");
             Assert.DoesNotContain("_MailAutoSig", html, StringComparison.Ordinal);
 
-            // The body is real content of the message, not spliced in ahead of Outlook's
-            // own document container.
             AssertBodyInsideWordSection(html, bodyAt);
             _output.WriteLine($"A1[hub/default]: injected=false bodyAt={bodyAt} noSignatureRegion=true");
         }
@@ -97,11 +86,10 @@ public sealed class LiveDraftOptionsTests
 
             string html = RequireHtmlBody(outcome.EntryId, Hub);
 
-            // Word's spell/grammar spans split the signature's sentence in the saved
-            // HTML, so the needle is a contiguous fragment of it, not the whole marker.
+            // Word's spelling marks split the signature's sentence in the saved HTML, so one word of it is looked for.
             AssertBodyAboveIntactSignature(html, bodyMarker, "testhandtekening", "hub/override");
 
-            // Q222 (a): the text above the signature in the draft's own Normal style, as typed text is.
+            // The text above the signature is in the draft's own Normal style, as typed text is.
             (IReadOnlyList<WordParagraphLook> look, WordStyleFacts normal) = LiveOutlookTestMailer.ReadDraftLayout(Hub, outcome.EntryId, Marker);
             QuotedDraftLayout.AssertTextInTheNormalStyle(look, normal, bodyMarker, sig.BodyMarker, "new mail with a signature", _output.WriteLine);
         }
@@ -118,9 +106,8 @@ public sealed class LiveDraftOptionsTests
     [Trait("Requires", "LocalSignatures")]
     public void NewDraft_Hub_SignatureWithAFontOfItsOwn_TheTextAboveItIsInTheNormalStyle()
     {
-        // Q222 (a): a person's signature often sets its own font. Text written right above its first line - a new mail's
-        // body goes in where the signature starts - must still be in the draft's Normal font and size, and the signature's
-        // first line keep its own.
+        // A person's signature often sets its own font. Text written right above its first line, where a new mail's body
+        // goes, must still be in the draft's Normal font and size, and the signature's first line keep its own.
         using TestSignature sig = TestSignature.Create(Marker, "F", styled: true);
         string bodyMarker = "Q222FONT" + Marker;
         DraftOutcome outcome = CreateNewDraft(Hub, "q222-styled-signature", bodyMarker, sig.Name);
@@ -146,12 +133,9 @@ public sealed class LiveDraftOptionsTests
     [Trait("Requires", "LocalSignatures")]
     public void NewDraft_BusinessAccounts_BodyAboveTheirOwnIntactHtmlSignature()
     {
-        // Q-it2-3a identity grant: ONE tagged, never-displayed draft per business
-        // account, deleted immediately; output stays content-free (S4).
-        //
-        // The account list announces itself: a machine whose configured primaries are all
-        // declared BYSTANDERS has none, and this loop would otherwise run zero times and
-        // report the A1 contract as verified (see IdentityDraftCoverage).
+        // One tagged draft per business account, never displayed and deleted at once; nothing of its content is printed.
+        // On a machine whose every configured account is a declared bystander there is no such account, and this loop
+        // runs zero times: IdentityAccounts says so, because the test then proves nothing.
         foreach (string account in _fixture.IdentityAccounts(
             _output.WriteLine, "the A1 signature-placement matrix on the business accounts"))
         {
@@ -168,9 +152,8 @@ public sealed class LiveDraftOptionsTests
                 int bodyAt = RequireIndexOf(html, bodyMarker, "agent body");
                 int anchorAt = RequireIndexOf(html, "_MailAutoSig", "signature region");
 
-                // THE A1 CONTRACT: the signature region opens AFTER the agent body - the
-                // body is never inside it - and the injected signature is real HTML, not
-                // a flattened text blob.
+                // The signature's bookmark opens after the text, so the text is not in it, and the signature is real HTML
+                // and not flattened text.
                 Assert.True(bodyAt < anchorAt, $"agent body must precede the signature region (body@{bodyAt} sig@{anchorAt})");
                 AssertBodyInsideWordSection(html, bodyAt);
                 Assert.True(
@@ -181,11 +164,8 @@ public sealed class LiveDraftOptionsTests
                     .Any(i => i.EntryId != null && string.Equals(i.EntryId, outcome.EntryId, StringComparison.OrdinalIgnoreCase));
                 Assert.False(inspectorSeen, "identity draft must never get an Inspector");
 
-                // Soak fix 21 - the same zero-byte contract as LiveSignatureTests, but on
-                // the REAL account signatures, which is where it was reported: a signature
-                // with a company logo must be echoed by the draft tool as an attachment
-                // with REAL bytes. Conditional because not every configured signature has
-                // an image; when one does, the echo is a contract, never an observation.
+                // A signature with a picture, a company logo say, comes back from the draft tool as an attachment with
+                // its real size, not with zero bytes. Not every configured signature has a picture.
                 bool hasInlineImage = html.IndexOf("src=\"cid:", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (hasInlineImage)
                 {
@@ -219,7 +199,7 @@ public sealed class LiveDraftOptionsTests
         ComDraftInfo seedInfo = RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
         Assert.False(string.IsNullOrEmpty(seedInfo.ConversationIndex), "seed must carry a ConversationIndex");
 
-        // Where mail reaches the internet (the Exchange VM), the hub's own plus addresses (2026-10-08).
+        // Where mail reaches the internet (the Exchange VM), these are the hub's own plus addresses.
         string ccAddress = LiveRecipientGuard.AddressFor("cc-" + Marker);
         string bccAddress = LiveRecipientGuard.AddressFor("bcc-" + Marker);
         string unresolvable = "not a valid address " + Marker;
@@ -227,8 +207,8 @@ public sealed class LiveDraftOptionsTests
         var draftIds = new List<string>();
         try
         {
-            // --- A2: reply-all keeps its OWN recipients; cc/bcc are appended; the
-            //         unresolvable address is reported, not dropped.
+            // Reply-all keeps its own recipients, Cc and Bcc are added, and the address that cannot be resolved is
+            // reported, not dropped.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "replyall_draft");
             DraftOutcome replyAll = Service.ReplyDraft(
                 seed.EntryId, "Batch-A options " + Marker, replyAll: true, display: false, signature: null,
@@ -236,8 +216,9 @@ public sealed class LiveDraftOptionsTests
                 subject: null, importance: "high", requestReadReceipt: true);
             draftIds.Add(replyAll.EntryId);
 
-            // The A3 baseline and the A3 override are made here too: the test opens the product's drafts through its own
-            // session only once the product has made all three (stream K2, question 8 (b)).
+            // The other two drafts are made here too: the test opens the product's drafts through its own session only
+            // once the product has made all three. Opening one in between can make Outlook crash at the product's next
+            // draft.
             DraftOutcome plain = Service.ReplyDraft(seed.EntryId, "Plain " + Marker, replyAll: false, display: false);
             draftIds.Add(plain.EntryId);
             DraftOutcome renamed = Service.ReplyDraft(
@@ -256,7 +237,7 @@ public sealed class LiveDraftOptionsTests
             Assert.Contains(unresolvable, replyAll.UnresolvedRecipients!);
             Assert.DoesNotContain(ccAddress, replyAll.UnresolvedRecipients!);
 
-            // --- A4: importance + read receipt round-trip through the saved item.
+            // Importance and read receipt, as the saved draft has them.
             Assert.Equal("high", replyAll.Importance);
             Assert.True(replyAll.ReadReceiptRequested);
             Assert.Equal(2, info.Importance);
@@ -265,47 +246,41 @@ public sealed class LiveDraftOptionsTests
                 $"A2/A4: recipientKinds={string.Join("|", info.Recipients.Select(r => r.Kind))} "
                 + $"unresolved={replyAll.UnresolvedRecipients!.Count} importance={info.Importance} receipt={info.ReadReceiptRequested}");
 
-            // --- A3 baseline: without an override the derived subject stays RE: ... and
-            //     the draft threads with the seed.
+            // Without a subject of the caller's the reply is in the seed's conversation.
             ComDraftInfo plainInfo = RequireMailInfo(plain.EntryId, hubStoreId);
             Assert.Null(plain.ConversationTopicPreserved);
             Assert.StartsWith(seedInfo.ConversationIndex!, plainInfo.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(seedInfo.ConversationTopic, plainInfo.ConversationTopic);
 
-            // --- A3: the subject override replaces the subject AND keeps the thread.
-            //     Outlook REGENERATES the conversation index when Subject is assigned;
-            //     the shipped fix restores the Reply()-produced child index and the
-            //     source topic through the PropertyAccessor.
+            // A subject of the caller's replaces the subject and keeps the conversation. Outlook makes a new conversation
+            // index when Subject is set; OutlookAI puts back the one that Reply() made, and the source's topic, through
+            // the PropertyAccessor.
             ComDraftInfo renamedInfo = RequireMailInfo(renamed.EntryId, hubStoreId);
             Assert.Equal(overriddenSubject, renamedInfo.Subject);
             Assert.True(renamed.ConversationTopicPreserved, "the subject override must preserve the conversation grouping");
             Assert.Equal(seedInfo.ConversationTopic, renamedInfo.ConversationTopic);
 
-            // The Phase-4 threading assertion must stay green WITH the override.
             Assert.StartsWith(seedInfo.ConversationIndex!, renamedInfo.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
             Assert.True(
                 renamedInfo.ConversationIndex!.Length > seedInfo.ConversationIndex!.Length,
                 "the renamed draft's ConversationIndex must still be a CHILD of the source's");
 
-            // Diagnostic (2026-10-03): on the first guest live run - a PST - the renamed draft's
-            // ConversationId differed from the seed's while its topic and index both held. Whether
-            // a PLAIN reply keeps the seed's id there says whether that is the override path's doing
-            // or how a PST computes the id at all. Ids and index lengths only (S4).
+            // Printed for the reader of a failure of AssertRenamedConversationId below: ids and index lengths, no
+            // content.
             _output.WriteLine(
                 $"A3 conversation ids: seed={seedInfo.ConversationId ?? "-"} plain={plainInfo.ConversationId ?? "-"} "
                 + $"renamed={renamedInfo.ConversationId ?? "-"} (index len seed={seedInfo.ConversationIndex!.Length} "
                 + $"plain={plainInfo.ConversationIndex?.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"} "
                 + $"renamed={renamedInfo.ConversationIndex!.Length})");
 
-            // Which of MS-OXOMSG's two derivations each id came from: the GUID in the index header
-            // (bytes 6-21) or a hash of the topic. Ids, index headers and booleans only (S4).
+            // Which of MS-OXOMSG's two ways made each id: the GUID in the index header (bytes 6 to 21), or a hash of the
+            // topic.
             _output.WriteLine(
                 $"A3 id from index GUID: seed={IdIsIndexGuid(seedInfo)} plain={IdIsIndexGuid(plainInfo)} renamed={IdIsIndexGuid(renamedInfo)}; "
                 + $"index headers seed={IndexHeader(seedInfo)} plain={IndexHeader(plainInfo)} renamed={IndexHeader(renamedInfo)}");
 
-            // Q-coordinator job 3 (2026-10-03): is the renamed reply's id a HASH of a string - the new
-            // subject, or the topic it keeps? MD5 over each candidate, UTF-16LE and UTF-8, as written and
-            // upper-cased. Which candidate matched, by label only (S4).
+            // Which text the renamed reply's id is an MD5 hash of: each candidate in UTF-16LE and UTF-8, as written and
+            // in capitals. Only the label of the one that matched is printed.
             _output.WriteLine(
                 "A3 renamed id is a hash of: "
                 + ConversationIdHashes.Describe(
@@ -361,8 +336,8 @@ public sealed class LiveDraftOptionsTests
                 subject: overriddenSubject, importance: "low", requestReadReceipt: null);
             draftId = forward.EntryId;
 
-            // The product's read first, its last call on the forward: the test opens the draft through its own session
-            // only after it (stream K2, question 8 (b) - a second open between OutlookAI's calls sets off the crash).
+            // The product's read comes first, as its last call on the forward: the test opens the draft through its own
+            // session only after it. A second open between OutlookAI's calls can make Outlook crash.
             ReadOutcome read = Service.Read(forward.EntryId, maxBodyChars: 100000);
 
             ComDraftInfo info = RequireMailInfo(forward.EntryId, hubStoreId);
@@ -373,13 +348,12 @@ public sealed class LiveDraftOptionsTests
             Assert.Equal(0, info.Importance);
             Assert.Null(forward.ReadReceiptRequested);
 
-            // Threading + the forwarded content survive the rename.
+            // The conversation and the forwarded content survive the new subject.
             Assert.True(forward.ConversationTopicPreserved, "forward subject override must preserve grouping");
             Assert.Equal(seedInfo.ConversationTopic, info.ConversationTopic);
             Assert.StartsWith(seedInfo.ConversationIndex!, info.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
 
-            // The conversation id, by the same decision as the renamed reply's (2026-10-03). Which
-            // derivation it came from, by label only (S4).
+            // Which of the two ways made the conversation id, by label only.
             _output.WriteLine(
                 $"A3[forward] id from index GUID: seed={IdIsIndexGuid(seedInfo)} forward={IdIsIndexGuid(info)}; forward id is a hash of: "
                 + ConversationIdHashes.Describe(
@@ -436,15 +410,12 @@ public sealed class LiveDraftOptionsTests
     }
 
     /// <summary>
-    /// What a derived draft renamed by a subject override promises about its conversation id - DECIDED
-    /// 2026-10-03 (coordinator job 3, on the maintainer's behalf; QUESTIONS.md decision log), from what
-    /// the first guest runs measured. In a local data file Outlook gives a renamed reply the id it
-    /// DERIVES FROM THE TOPIC - MD5 over the upper-cased topic in UTF-16LE - where the original and a
-    /// plain reply carry the GUID of their conversation index, and it refuses a write to the id. The
-    /// override keeps that topic and the index thread (asserted by the callers), so on a non-Exchange
-    /// store the promise is exactly that: the id is the KEPT TOPIC's, not the original's. On Exchange
-    /// it stays what it always was - the original's id. A store whose type cannot be read is held to
-    /// the Exchange promise, the stricter one.
+    /// What a reply or a forward with a subject of the caller's promises about its conversation id. In a local data file
+    /// Outlook makes that id from the topic, an MD5 hash of the topic in capitals in UTF-16LE, where the original and a
+    /// plain reply carry the GUID of their conversation index, and it refuses a write to the id. The draft keeps the
+    /// topic and the index, as the callers assert, so there the id is that of the kept topic and not the original's. On
+    /// Exchange it is the original's id. A store whose type cannot be read is held to what Exchange promises, which is
+    /// stricter.
     /// </summary>
     private string AssertRenamedConversationId(ComDraftInfo seedInfo, ComDraftInfo renamedInfo)
     {
@@ -474,8 +445,8 @@ public sealed class LiveDraftOptionsTests
         LiveDraftChecks.RequireMailInfo(_fixture.VerifySession, entryId, storeId);
 
     /// <summary>
-    /// The 22-byte header of a ConversationIndex as hex (reserved byte, FILETIME bytes, GUID), or
-    /// "-": an opaque id, never content (S4). Diagnostic only.
+    /// The 22-byte header of a ConversationIndex as hex (a reserved byte, FILETIME bytes, a GUID), or "-": an id, never
+    /// content. For the output only.
     /// </summary>
     private static string IndexHeader(ComDraftInfo info)
     {
@@ -484,9 +455,9 @@ public sealed class LiveDraftOptionsTests
     }
 
     /// <summary>
-    /// Whether the ConversationId is the GUID in the index header (bytes 6-21) - MS-OXOMSG's
-    /// derivation when PR_CONVERSATION_INDEX_TRACKING is set - rather than a hash of the topic.
-    /// "?" when either is missing. Diagnostic only.
+    /// Whether the ConversationId is the GUID in the index header (bytes 6 to 21), as MS-OXOMSG makes it when
+    /// PR_CONVERSATION_INDEX_TRACKING is set, and not a hash of the topic. "?" when either is missing. For the output
+    /// only.
     /// </summary>
     private static string IdIsIndexGuid(ComDraftInfo info)
     {

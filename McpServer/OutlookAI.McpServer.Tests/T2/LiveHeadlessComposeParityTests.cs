@@ -11,22 +11,13 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Soak fix 22 (D49) - THE HEADLESS PARITY CONTRACT.
+/// A draft composed while Outlook has no visible window is as good as one composed with a window, and composing it puts
+/// nothing on the user's screen.
 /// <para>
-/// D48 measured the whole D44-D47 compose model going inert while Outlook is window-less:
-/// <c>bodyPlacement="html"</c>, an explicit signature override silently DROPPED, the
-/// signature's images never embedded, the recipient echo empty, and <c>update_draft</c>
-/// failing outright. None of that was ever asserted anywhere, which is exactly why it
-/// shipped: every draft assertion in this project ran against whatever window state the
-/// suite happened to be in.
-/// </para>
-/// <para>
-/// This suite states the contract that replaces the assumption: <b>a draft composed with
-/// NO visible Outlook window must be indistinguishable from one composed with a window,
-/// and composing it must not put anything on the user's screen.</b> It is deliberately
-/// state-agnostic - it asserts the same capabilities whatever state it finds Outlook in,
-/// and additionally proves the promotion actually fired when it finds Outlook headless -
-/// because a test that only holds in ONE window state is precisely the gap D48 fell into.
+/// Without Word in the compose the answer still looks like a draft, and less is in it: the body is spliced into the HTML,
+/// a signature that was asked for is left out, its images are not embedded, the recipients come back empty and
+/// <c>update_draft</c> fails. So this asserts the same of whatever state it finds Outlook in, and prints that state,
+/// because a test that holds in one window state says nothing of the other.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase4)]
@@ -49,9 +40,8 @@ public sealed class LiveHeadlessComposeParityTests
     private string Marker => _fixture.RunMarker;
 
     /// <summary>
-    /// A single space-free word that occurs ONLY in the test signature's own content.
-    /// Word's HTML serializer hard-wraps at ~78 columns, so a multi-word marker can be
-    /// split across a newline and become unfindable in the raw markup.
+    /// A word of the test signature's own text, and nowhere else. Without a space: Word breaks the lines of its HTML at
+    /// about 78 columns, so a phrase can be split over two lines and not be found in the markup.
     /// </summary>
     private const string SignatureToken = "testhandtekening";
 
@@ -71,10 +61,7 @@ public sealed class LiveHeadlessComposeParityTests
 
         using TestSignature sig = TestSignature.Create(Marker);
         string subject = _fixture.TaggedSubject("headless-parity");
-        // NOTE: search tokens carry NO SPACES. Word's HTML serializer hard-wraps its
-        // output at ~78 columns, so any multi-word phrase can be split across a newline
-        // and is unfindable in the raw markup - a trap that has nothing to do with the
-        // behaviour under test.
+        // The tokens to look for have no spaces either, for the same reason.
         string heading = "Kwartaalrapportage" + Marker;
         string cell = "CELL" + Marker;
         string bodyHtml =
@@ -86,35 +73,28 @@ public sealed class LiveHeadlessComposeParityTests
         DraftOutcome outcome = Service.NewDraft(
             Hub, Hub, cc: null, subject, body: null, display: false, signature: sig.Name, bodyHtml: bodyHtml);
 
-        // ---- 1. The tool's own answer must not admit a degraded composition ----------
+        // 1. The tool's own answer reports nothing missing.
         Assert.Equal("wordEditor", outcome.BodyPlacement);
         Assert.Null(outcome.ComposeSurfaceError);
         Assert.Null(outcome.ComposeSurfaceAdvice);
         Assert.Equal("html", outcome.BodyFormat);
 
-        // The D48 headline: an explicit override was DROPPED headless, and the account
-        // default was used instead, with signatureError="NoWordEditor".
         Assert.True(outcome.SignatureApplied, $"signature override must apply (error: {outcome.SignatureError ?? "-"})");
         Assert.Null(outcome.SignatureError);
 
-        // ...and the recipient echo came back empty headless.
         Assert.NotNull(outcome.Recipients);
         Assert.NotEmpty(outcome.Recipients!);
 
-        // When Outlook is window-less, THAT is the state D48 measured as inert - so the
-        // precondition is asserted rather than hoped for: every capability above was just
-        // proven with nothing on the user's screen. Whether this particular draft needed
-        // a promotion is reported, not required: the promotion's effect outlives the
-        // inspector that triggered it, so a later compose in the same process can find
-        // the editor already available. The capability asserts are the contract.
+        // With no window at the start, everything above was shown with nothing on the user's screen. Whether this draft
+        // had to have its window activated is printed and not asserted: the effect outlives the window that had it, so a
+        // later draft in the same Outlook can find Word there already.
         if (headlessAtStart == true)
         {
             Assert.True(visibleBefore == 0, $"Outlook was window-less at the start, and {visibleBefore} user-visible window(s) were counted{windowsAtStart}");
         }
 
-        // ---- 2. The RAW stored HTML - the only place these defects are visible --------
-        // Read through the product's own read tool, which returns the stored HTMLBody whole: the draft is updated below,
-        // and between the product's calls the test opens it only through the product (stream K2, question 8 (b)).
+        // 2. The stored HTML, the only place where these faults show. Read through the product's own read tool: the draft
+        // is updated below, and Outlook can crash when another program opens a signed draft between the product's calls.
         string html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, outcome.EntryId);
 
         int wordSectionAt = html.IndexOf("WordSection1", StringComparison.OrdinalIgnoreCase);
@@ -126,25 +106,25 @@ public sealed class LiveHeadlessComposeParityTests
             $"headlessAtStart={headlessAtStart} promoted={outcome.ComposeSurfacePromoted} "
             + $"wordSection@{wordSectionAt} body@{bodyAt} sigAnchor@{sigAnchorAt} sigContent@{sigContentAt} len={html.Length}");
 
-        // HTML bodies must be REAL markup, not escaped text, and not a bare <div> splice.
+        // An HTML body is real markup, not escaped text, and not a bare div put into the page.
         Assert.Contains("<h1", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("<table", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(cell, html, StringComparison.Ordinal);
         Assert.DoesNotContain("&lt;h1", html, StringComparison.OrdinalIgnoreCase);
 
-        // Inside Outlook's own message container (the A1(ii) defect is the body landing
-        // after <body> and therefore OUTSIDE WordSection1, losing the message style).
+        // Inside Outlook's own message container. A body put right after the body tag is outside it and loses the
+        // message's style.
         Assert.True(wordSectionAt >= 0, "Outlook's WordSection1 container must be present");
         Assert.True(bodyAt > wordSectionAt, $"body must sit inside WordSection1 (wordSection@{wordSectionAt} body@{bodyAt})");
 
-        // Body ABOVE the signature region, and the region still marked - the A1(i) defect
-        // is the marker ending up wrapped around the whole message.
+        // The body above the signature, and the signature's marker still around the signature alone, not around the whole
+        // message.
         Assert.True(bodyAt >= 0, "the agent body must be present");
         Assert.True(sigAnchorAt > bodyAt, $"the signature anchor must follow the body (body@{bodyAt} anchor@{sigAnchorAt})");
         Assert.True(sigContentAt > sigAnchorAt, $"signature content must follow its anchor (anchor@{sigAnchorAt} content@{sigContentAt})");
 
-        // D47/D48 image quality: a real inline attachment, a cid: that matches it, no
-        // file:/// link and no local profile path leaking into what a recipient receives.
+        // A real inline attachment, a cid: that leads to it, no link to a file and no path of this PC in what a recipient
+        // gets.
         Assert.Contains("src=\"cid:", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("src=\"file:///", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("C:\\Users", html, StringComparison.OrdinalIgnoreCase);
@@ -155,7 +135,7 @@ public sealed class LiveHeadlessComposeParityTests
             image.SizeBytes > 0,
             $"the embedded signature image must echo real bytes, got {image.SizeBytes?.ToString() ?? "null"}");
 
-        // ---- 3. update_draft, which headless used to refuse with com_failure ----------
+        // 3. update_draft.
         string revisedHeading = "HerzieneRapportage" + Marker;
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
         UpdateDraftOutcome updated = Service.UpdateDraft(
@@ -164,28 +144,27 @@ public sealed class LiveHeadlessComposeParityTests
         Assert.Equal("updated", updated.Status);
         Assert.Equal("wordEditor", updated.BodyPlacement);
 
-        // The product's last call on the draft, its read; the test's own reads come after it (question 8 (b)).
+        // The product's last call on the draft, its read. The test's own reads come after it.
         Assert.NotEmpty(Service.Read(updated.EntryId, maxBodyChars: 0).Attachments!);
 
         string after = RequireHtmlBody(updated.EntryId);
         Assert.Contains(revisedHeading, after, StringComparison.Ordinal);
         Assert.DoesNotContain(heading, after, StringComparison.Ordinal);
 
-        // The signature and its embedded image survive the revision byte-for-byte (D47).
+        // The signature and its embedded image survive the change.
         Assert.Contains(SignatureToken, after, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("src=\"cid:", after, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("src=\"file:///", after, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<v:rect", after, StringComparison.OrdinalIgnoreCase);
         Assert.Null(updated.InlineImagesDropped);
 
-        // An ordinary message, with no custom form in it: Outlook sends one that has one as a winmail.dat. Read once the
-        // product is done with the draft (question 8 (b)), so after the update too: an update that saved a form into it
-        // fails here as well.
+        // An ordinary message, with no custom form in it: one that has a form leaves Outlook as a winmail.dat. Read after
+        // the update, so a form that an update saved is found too.
         MailFormFacts facts = LiveOutlookTestMailer.ReadFormFacts(Hub, updated.EntryId, Marker);
         Assert.Equal("IPM.Note", facts.MessageClass, ignoreCase: true);
         Assert.True(facts.Form.NoneThere, "the draft is not shown to be free of a custom form after new_draft and update_draft: " + facts.Form);
 
-        // ---- 4. D33: composing must leave the user's screen exactly as it was ---------
+        // 4. The user's screen is as it was.
         int visibleAfter = ComposeSurface.CountUserVisibleWindows();
         string windows = UserVisibleWindows.Describe(windowsBefore, UserVisibleWindows.Take(), visibleBefore, visibleAfter);
         _output.WriteLine(windows);
@@ -207,14 +186,13 @@ public sealed class LiveHeadlessComposeParityTests
         IReadOnlyList<UserVisibleWindows.Window> windowsBefore = UserVisibleWindows.Take();
         _output.WriteLine(UserVisibleWindows.List("at the start", windowsBefore, visibleBefore));
         string subject = _fixture.TaggedSubject("headless-parity-text");
-        string agentText = "PlatteTekstHeadless" + Marker; // space-free: Word hard-wraps its HTML
+        string agentText = "PlatteTekstHeadless" + Marker; // no space: Word breaks the lines of its HTML
 
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome outcome = Service.NewDraft(Hub, Hub, cc: null, subject, agentText, display: false);
 
-        // The point of this second case: the degradation channel must stay SILENT when
-        // nothing degraded. A permanently-populated advice field would be noise, and an
-        // agent would learn to ignore it - which is how the D48 defect stayed invisible.
+        // Nothing is reported as missing when nothing is missing. Advice that always stands there is advice an agent
+        // learns to ignore.
         Assert.Equal("wordEditor", outcome.BodyPlacement);
         Assert.Null(outcome.ComposeSurfaceError);
         Assert.Null(outcome.ComposeSurfaceAdvice);

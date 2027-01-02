@@ -12,40 +12,30 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live proof and permanent pin for FOLDER names holding the five characters Microsoft documents
-/// as percent-encoded in a Windows Search MAPI URL - <c>% / \ * ?</c> (<see cref="MapiUrlSegment"/>;
-/// the Q99 finding in <c>TODO.md</c>, 2026-10-03).
+/// Folder names holding the five characters that are percent-encoded in a Windows Search MAPI URL, <c>% / \ * ?</c>
+/// (<see cref="MapiUrlSegment"/>), and folder names with a space or a <c>/</c> at either end.
 /// <para>
-/// <b>What it measures, every run, before it asserts anything.</b> For each character: whether
-/// Outlook accepts it in a folder name at all (the folder is made through the product's own
-/// <c>move_mail</c> with <c>create_folder</c>, and the one name the product cannot express - one
-/// holding <c>/</c> - through <see cref="LiveOutlookTestMailer.FileTaggedItemInNewTestFolder"/>);
-/// how the index spells the folder in an item's URL and in <c>System.ItemFolderPathDisplay</c> and
-/// <c>System.ItemPathDisplay</c>; the folder's own index row; which statement shapes find the item
-/// - the raw-name scope the product used to build, the encoded one, and both spellings of the
-/// display path; and what the product does end to end - an index-only folder search, recursive and
-/// not, the folder the hit reports, and how <c>read</c> located it. One nested folder puts two
-/// encoded segments in one path, and one name merely LOOKS like an escape (<c>%2A</c>), which only
-/// a one-pass encoder and decoder get right.
+/// For each character the first test prints what Outlook and the index do with it before it asserts anything: whether
+/// Outlook takes it in a folder name at all; how the index spells the folder in an item's URL, in
+/// <c>System.ItemFolderPathDisplay</c> and in <c>System.ItemPathDisplay</c>; the folder's own row; and which statement
+/// shapes find the item. One nested folder puts two encoded segments in one path, and one name only looks like an escape
+/// (<c>%2A</c>), which only a one-pass encoder and decoder get right.
 /// </para>
 /// <para>
-/// <b>What it asserts.</b> For every name Outlook accepted: the URL spells it exactly as
-/// <see cref="MapiUrlSegment.EncodePath"/> does; a folder-scoped search through the product finds
-/// the item in the index tier, recursive and not, and reports the folder by its real name; and <c>read</c> opens it by the URL route. A name Outlook
-/// refuses is reported, not failed - that is Outlook's property - but a run in which no name with
-/// one of the characters got as far as the index proves nothing and fails.
+/// It asserts, for every name Outlook took: the URL spells it exactly as <see cref="MapiUrlSegment.EncodePath"/> does; a
+/// search of the folder finds the item in the index, with and without subfolders, and reports the folder by its real
+/// name; and <c>read</c> opens the hit by its id or by the URL's own folder path. A name Outlook refuses is reported, not
+/// failed, but a run in which no such name got as far as the index proves nothing and fails.
 /// </para>
 /// <para>
-/// <b>Edge names</b> (two more tests, carried over from the Q99 follow-up's review onto folder IDs):
-/// a folder whose name begins or ends with <c>/</c> or a space, or holds <c>//</c>, and a trailing-space
-/// folder inside a trailing-space folder - each searched by its ID through the index, and printed by
-/// every tool that prints a folder, with its ID beside it.
+/// The edge names have two tests of their own: a folder whose name begins or ends with <c>/</c> or a space, or holds
+/// <c>//</c>, and a folder with a trailing space inside another one. Each is searched by its ID through the index, and
+/// printed by every tool that prints a folder, with its ID beside it.
 /// </para>
 /// <para>
-/// SAFETY: every write targets the hub (S2), every item carries the tag and this run's marker (S3),
-/// every folder carries <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/> and is made inside
-/// this test's own parent folder, and all of it is removed through the tested helpers; the index is
-/// only read.
+/// Safety: every write goes to the hub, every item carries the tag and this run's marker, and every folder carries
+/// <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/> and is made inside this test's own parent folder. All of it
+/// is removed through the tested helpers, and the index is only read.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
@@ -53,9 +43,8 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class LiveFolderNameEncodingTests
 {
     /// <summary>
-    /// How long the run waits for the index to take every seeded item in its new folder. A
-    /// CEILING: on the indexed guest the hub's own population is in the index within seconds
-    /// (<c>Docs/live-tier-on-the-vm.md</c> section 4.2d, 16 s).
+    /// How long the run waits for the index to take every seeded item in its new folder. A ceiling: on the indexed guest
+    /// it takes seconds.
     /// </summary>
     private const int IndexWaitSeconds = 300;
 
@@ -63,8 +52,8 @@ public sealed class LiveFolderNameEncodingTests
     private const int IndexPollSeconds = 3;
 
     /// <summary>
-    /// Per-statement bound for the wait's polls, far below the client default: a lost poll costs
-    /// one poll (<see cref="SeededCrawlPoll"/> says why that is the right trade for a poll loop).
+    /// Bound per statement for the wait's polls, far below the client's default: a lost poll costs one poll
+    /// (<see cref="SeededCrawlPoll"/> says why that is right for a poll loop).
     /// </summary>
     private const int StatementTimeoutSeconds = 15;
 
@@ -83,7 +72,7 @@ public sealed class LiveFolderNameEncodingTests
 
     private MailService Service => _fixture.Service;
 
-    /// <summary>This test's own parent folder - no special character, so it is addressable plainly.</summary>
+    /// <summary>This test's own parent folder. It has no special character, so its plain name is its address.</summary>
     private static string Parent => LiveOutlookTestMailer.TestFolderNamePrefix + "-Enc";
 
     [Fact]
@@ -141,15 +130,11 @@ public sealed class LiveFolderNameEncodingTests
     // ------------------------------------------------------------------ edge names: '/' or a space at either end, '//'
 
     /// <summary>
-    /// The index half of the edge names (the Q99 follow-up's review, runbook section 8 item 30, carried
-    /// over onto folder IDs): a folder whose name begins or ends with <c>/</c> or a space, or holds
-    /// <c>//</c>, and a trailing-space folder inside a trailing-space folder. Outlook keeps every one of
-    /// those names (measured 2026-10-03) and the index keeps them in the URL and the display path, but
-    /// it matches no SCOPE that ends with a space, so the product scopes such a folder by its separator,
-    /// or by its parent narrowed by its display path - a parent whose own name ends with a space keeping
-    /// its separator too (re-review N4, whose live case was written and never run). Each folder is
-    /// searched by its ID, index tier only, with and without subfolders, and the route that found the
-    /// folder (its own index row, or Outlook) is recorded.
+    /// The index half of the edge names. Outlook keeps every one of them, and the index keeps them in the URL and the
+    /// display path, but it matches no SCOPE that ends with a space. So the product scopes such a folder by its
+    /// separator, or by its parent narrowed by its display path, and a parent whose own name ends with a space keeps its
+    /// separator too. Each folder is searched by its ID, in the index only, with and without subfolders, and how the
+    /// folder was found (its own index row, or Outlook) is printed.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -170,8 +155,8 @@ public sealed class LiveFolderNameEncodingTests
             string? hubPrefix = WaitForIndex(client, runTerm, cases, EdgeParent);
             if (hubPrefix != null)
             {
-                // The folders' own rows - what a folder ID of a mail file is searched by first (Q132) - for
-                // the record: whether a row's URL keeps a name's edge space or '/'.
+                // The folders' own rows, by which a folder ID of a mail file is searched first, for the record: whether a
+                // row's URL keeps a name's edge space or '/'.
                 ListDirectory(client, hubPrefix + "/0/" + EdgeParent);
                 EdgeCase? nested = cases.FirstOrDefault(c => c.Names.Count > 2 && c.Placed);
                 if (nested != null)
@@ -225,17 +210,17 @@ public sealed class LiveFolderNameEncodingTests
     }
 
     /// <summary>
-    /// The Outlook half of the edge names, which needs no index and so runs on both guests: whether
-    /// Outlook keeps each name, and whether every tool that prints a folder prints it as its names joined
-    /// by <c>/</c> - list_folders, find_folder (by its name), read and a move's
-    /// <c>fromFolder</c> and <c>toFolder</c> - with its own ID beside it. The move goes out to the parent
-    /// and comes back by the <c>fromFolderId</c> it printed, the undo every move promises. A search of
-    /// the folder finds the draft where the index holds the hub, and a hit read from Outlook is held to
-    /// the same print; without an index that search is refused, which is asserted.
-    /// find_folder must offer each folder as an EXACT match of its own name, edge spaces included (it
-    /// trimmed the name until 2026-12-15, and offered the three space names as partial matches), and
-    /// create_folder asked for a name the parent already has must refuse, naming that folder's ID, for
-    /// every case whose name the live tier's create_folder makes.
+    /// The Outlook half of the edge names. It needs no index and so runs on both guests: whether Outlook keeps each name,
+    /// and whether every tool that prints a folder prints its names joined by <c>/</c>, with its own ID beside it:
+    /// list_folders, find_folder, read, and a move's <c>fromFolder</c> and <c>toFolder</c>. The move goes out to the
+    /// parent and comes back by the <c>fromFolderId</c> it printed, the undo every move promises. A search of the folder
+    /// finds the draft where the index holds the hub, and a hit read from Outlook is held to the same print; without an
+    /// index that search is refused, which is asserted.
+    /// <para>
+    /// find_folder must offer each folder as an exact match of its own name, edge spaces included. And create_folder
+    /// asked for a name the parent already has must refuse and name that folder's ID, for every case whose name the live
+    /// tests' create_folder makes.
+    /// </para>
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -265,9 +250,9 @@ public sealed class LiveFolderNameEncodingTests
 
                 c.SearchHit = FindHit(c);
 
-                // The name again under the same parent: refused, naming the folder that is there. Only for the
-                // names the live tier's create_folder makes (they start with the test-folder prefix); a second
-                // folder, were one made, carries the prefix and goes with the cleanup.
+                // The name again under the same parent: refused, naming the folder that is there. Only for the names the
+                // live tests' create_folder makes, which start with the test-folder prefix; a second folder, were one
+                // made, carries the prefix and goes with the cleanup.
                 if (c.ParentFolderId != null && c.KeptName != null
                     && c.KeptName.StartsWith(LiveOutlookTestMailer.TestFolderNamePrefix, StringComparison.Ordinal))
                 {
@@ -354,12 +339,11 @@ public sealed class LiveFolderNameEncodingTests
         AssertHubClean();
     }
 
-    /// <summary>The edge cases' own parent - no special character in its name, so it is made plainly.</summary>
+    /// <summary>The edge cases' own parent. It has no special character in its name, so it is made plainly.</summary>
     private static string EdgeParent => LiveOutlookTestMailer.TestFolderNamePrefix + "-Edge";
 
     /// <summary>
-    /// The five names of the review's measurement (runbook section 8 item 30) and the nested case of its
-    /// re-review (N4), each inside <see cref="EdgeParent"/>, each carrying the test-folder prefix.
+    /// Five edge names and the nested case, each inside <see cref="EdgeParent"/>, each carrying the test-folder prefix.
     /// </summary>
     private static List<EdgeCase> BuildEdgeCases(string runTerm)
     {
@@ -376,12 +360,11 @@ public sealed class LiveFolderNameEncodingTests
     }
 
     /// <summary>
-    /// One tagged draft per case, filed into the case's folder. A folder whose name starts with the
-    /// test-folder prefix is made by the product's own create_folder, by its parent's ID, and the draft
-    /// moved in by move_mail; a name that begins with '/' or a space - which the live tier's create_folder
-    /// wrapper does not make, since it makes only names that START with the prefix - is made by
-    /// <see cref="LiveOutlookTestMailer.FileTaggedItemInNewTestFolder"/>. Outlook refusing a name is
-    /// recorded, and the draft stays in Drafts, where the tagged sweep removes it.
+    /// One tagged draft per case, filed into the case's folder. A folder whose name starts with the test-folder prefix is
+    /// made by the product's own create_folder, by its parent's ID, and the draft moved in by move_mail. The live tests'
+    /// create_folder makes no other name, so one that begins with '/' or a space is made by
+    /// <see cref="LiveOutlookTestMailer.FileTaggedItemInNewTestFolder"/>. Outlook refusing a name is recorded, and the
+    /// draft stays in Drafts, where the tagged sweep removes it.
     /// </summary>
     private void SeedEdgeCases(List<EdgeCase> cases, string runTerm, List<string> entryIds)
     {
@@ -503,10 +486,10 @@ public sealed class LiveFolderNameEncodingTests
     // ------------------------------------------------------------------ the cases
 
     /// <summary>
-    /// One folder per character, one name mixing three of them, one name that only LOOKS like an
-    /// escape, a nested folder - two encoded segments in one path - and the name only the helper
-    /// can make. Every folder name carries the test-folder prefix, so the cleanup finds it at any
-    /// depth; the percent folder comes before the nested one, which is made inside it.
+    /// One folder per character, one name mixing three of them, one name that only looks like an escape, a nested folder
+    /// with two encoded segments in one path, and one name holding <c>/</c>, which the helper makes. Every folder name
+    /// carries the test-folder prefix, so the cleanup finds it at any depth; the percent folder comes before the nested
+    /// one, which is made inside it.
     /// </summary>
     private static List<EncodingCase> BuildCases(string runTerm)
     {
@@ -526,15 +509,13 @@ public sealed class LiveFolderNameEncodingTests
     }
 
     /// <summary>
-    /// A tagged draft, filed into the case's folder - by <c>move_mail</c> with
-    /// <c>create_folder</c>, the product's own folder-creating write, or for a name holding
-    /// <c>/</c> by the helper. Outlook refusing the name is recorded and the draft stays in
-    /// Drafts, where the tagged sweep removes it.
+    /// A tagged draft, filed into the case's folder by create_folder and move_mail, or by the helper for a name holding
+    /// <c>/</c>. Outlook refusing the name is recorded, and the draft stays in Drafts, where the tagged sweep removes it.
     /// </summary>
     private void Seed(EncodingCase c, string runTerm, List<string> entryIds)
     {
-        // The run's term finds every seed in one statement; the case's own term, last in the
-        // subject, tells them apart and is what each search asks for.
+        // The run's term finds every seed in one statement; the case's own term, last in the subject, tells them apart
+        // and is what each search asks for.
         c.Subject = _fixture.TaggedSubject("folder-name encoding " + runTerm + " " + c.Term);
         DraftOutcome draft = Service.NewDraft(
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: c.Subject,
@@ -578,8 +559,8 @@ public sealed class LiveFolderNameEncodingTests
     }
 
     /// <summary>
-    /// The name Outlook gave each folder, read back through <c>list_folders</c>: a name Outlook
-    /// silently changed is a different measurement from one it kept.
+    /// Whether <c>list_folders</c> shows each folder under the name it was asked to get: a name Outlook silently changed
+    /// is another measurement than one it kept.
     /// </summary>
     private void ReadBackFolderNames(List<EncodingCase> cases)
     {
@@ -597,10 +578,9 @@ public sealed class LiveFolderNameEncodingTests
     // ------------------------------------------------------------------ the index
 
     /// <summary>
-    /// Polls the user's MAPI root for this run's items until each placed one has a row in its new
-    /// folder under <paramref name="parent"/> (not the Drafts row it had first), or the budget is spent.
-    /// Returns the hub's store prefix as the index spells it, read off the first such row, or null when
-    /// none arrived.
+    /// Polls the user's MAPI root for this run's items until each placed one has a row in its new folder under
+    /// <paramref name="parent"/> (not the Drafts row it had first), or the time is up. Returns the hub's store prefix as
+    /// the index spells it, read off the first such row, or null when none arrived.
     /// </summary>
     private string? WaitForIndex(IIndexClient client, string runTerm, IReadOnlyList<FolderCase> cases, string parent)
     {
@@ -666,9 +646,9 @@ public sealed class LiveFolderNameEncodingTests
     }
 
     /// <summary>
-    /// The folders' OWN rows: a shallow listing of this test's parent folder, and of the percent
-    /// folder for the nested one - at the URL the parent listing measured, not at a spelling
-    /// assumed here. Reported only; the item rows carry the assertions.
+    /// The folders' own rows: a listing of this test's parent folder, and of the percent folder for the nested one, at
+    /// the URL the parent's listing gave and not at a spelling assumed here. Printed only; the item rows carry the
+    /// assertions.
     /// </summary>
     private void ReportFolderRows(IIndexClient client, string hubPrefix, List<EncodingCase> cases)
     {
@@ -716,10 +696,9 @@ public sealed class LiveFolderNameEncodingTests
     }
 
     /// <summary>
-    /// The statement shapes, each run straight against the index with the case's own term: the
-    /// raw-name scope the product used to build (recursive, and with its folder-path equality),
-    /// the encoded scope, the encoded scope with the display path spelled as NAMES and as the
-    /// URL spells it, and the product's own resolution as it now stands.
+    /// The statement shapes, each run straight against the index with the case's own term: the scope with the raw name
+    /// (with subfolders, and with its folder path), the encoded scope, the encoded scope with the display path spelled as
+    /// names and as the URL spells it, and the scope the product builds. Printed only.
     /// </summary>
     private void MeasureStatements(IndexSearchService index, string hubPrefix, EncodingCase c)
     {
@@ -774,12 +753,9 @@ public sealed class LiveFolderNameEncodingTests
     // ------------------------------------------------------------------ the product
 
     /// <summary>
-    /// The product end to end, index tier only - the sweep would find a just-filed item whatever
-    /// the scope, which is exactly how a wrong scope stayed invisible: a folder search, recursive
-    /// and not, the folder the hit reports, and how <c>read</c> located it.
-    /// A name holding <c>/</c> could not be asked for while folders were named by path - every path split
-    /// on it - so its item is searched for through its parent too; since Q131-Q136 the folder is named by
-    /// its ID like any other, and the direct request must find it.
+    /// The product end to end, from the index alone: a folder search, with and without subfolders, the folder the hit
+    /// reports, and how <c>read</c> located it. A name holding <c>/</c> has no path of its own, because a path splits on
+    /// it, so its item is searched for through its parent and by the folder's own ID.
     /// </summary>
     private void SearchThroughTheProduct(EncodingCase c)
     {
@@ -806,9 +782,9 @@ public sealed class LiveFolderNameEncodingTests
         ProbeFolder(c.Term, c.Subject, folder, () => LiveIds.FolderId(Service, Hub, folder), includeSubfolders);
 
     /// <summary>
-    /// One index-only folder search by the folder's ID: whether the item came back, as what, how the
-    /// folder was found (its own index row, or Outlook), and how read located the hit.
-    /// <paramref name="folder"/> is the folder's path, for the record only.
+    /// One search of a folder by its ID, in the index only: whether the item came back, as what, how the folder was found
+    /// (its own index row, or Outlook), and how read located the hit. <paramref name="folder"/> is the folder's path, for
+    /// the record only.
     /// </summary>
     private ProductProbe ProbeFolder(string term, string subject, string folder, Func<string> folderId, bool includeSubfolders)
     {
@@ -883,7 +859,6 @@ public sealed class LiveFolderNameEncodingTests
             }
             else
             {
-                // Q131-Q136: a folder whose own name holds '/' is searched by its ID like any other.
                 Check(problems, c, "by its own ID", c.DirectRequestOfASlashName, reportedFolder);
             }
 
@@ -918,7 +893,8 @@ public sealed class LiveFolderNameEncodingTests
             problems.Add(c.Label + ": " + shape + " hit was located via '" + probe.LocatedVia + "', neither by its id nor by the URL's own folder path");
         }
 
-        // A data file opens a hit by its id. Exchange does not, and the folder names in the address are the only way there.
+        // A data file opens a hit by its id. Exchange does not, and there the folder names in the address are the only
+        // way.
         Assert.True(MapiItemUrl.TryParse(c.ItemUrl, out MapiItemUrl? address));
         int found = _fixture.VerifySession.FindMails(Hub, null, address!.FolderSegments, new ComMailMarks(c.Subject, null, null, null, null), out string? error).Count;
         if (found != 1)
@@ -934,8 +910,8 @@ public sealed class LiveFolderNameEncodingTests
     private void AssertHubClean() => _fixture.AssertHubClean(_output.WriteLine);
 
     /// <summary>
-    /// One product search: whether the item came back, as what, how read located it, and how the search
-    /// found the folder in the index (<see cref="SearchScopeInfo.FolderFoundVia"/>).
+    /// One product search: whether the item came back, as what, how read located it, and how the search found the folder
+    /// in the index (<see cref="SearchScopeInfo.FolderFoundVia"/>).
     /// </summary>
     private sealed record ProductProbe(
         string Folder, bool IncludeSubfolders, bool Found, string? HitFolder, string? Source, string? LocatedVia,
@@ -984,8 +960,8 @@ public sealed class LiveFolderNameEncodingTests
         public TimeSpan? IndexedAfter { get; set; }
 
         /// <summary>
-        /// The folder path exactly as the index spells it in the item's URL: everything between
-        /// <c>/0/</c> and the encoded EntryID.
+        /// The folder path exactly as the index spells it in the item's URL: everything between <c>/0/</c> and the
+        /// encoded EntryID.
         /// </summary>
         public string? UrlFolderSpelling
         {
@@ -1003,10 +979,7 @@ public sealed class LiveFolderNameEncodingTests
         }
     }
 
-    /// <summary>
-    /// One folder with an edge name, and everything the two edge tests read about it. Its names from
-    /// the store's top down, the last as Outlook kept it, joined by '/' are how every tool should print it.
-    /// </summary>
+    /// <summary>One folder with an edge name, and everything the two edge tests read about it.</summary>
     private sealed class EdgeCase : FolderCase
     {
         public EdgeCase(string label, IReadOnlyList<string> names, string term)
@@ -1094,10 +1067,10 @@ public sealed class LiveFolderNameEncodingTests
         /// <summary>Folder names from the store root down, as Outlook is asked to name them.</summary>
         public IReadOnlyList<string> Segments { get; }
 
-        /// <summary>A name holding '/' cannot be a product folder path; the helper makes it.</summary>
+        /// <summary>A name holding '/' splits a path in two, so the helper makes it.</summary>
         public bool NeedsHelper => Segments.Any(s => s.IndexOf('/') >= 0);
 
-        /// <summary>The path an agent would pass as <c>folder</c>.</summary>
+        /// <summary>The folder's path, its names joined by <c>/</c>.</summary>
         public string ProductPath => string.Join("/", Segments);
 
         public string? ActualLeafName { get; set; }

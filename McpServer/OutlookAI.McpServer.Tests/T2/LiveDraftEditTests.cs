@@ -12,9 +12,10 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// An AI edit of a draft in Outlook's own compose window (question 262): what a person put in the draft stays, one Ctrl+Z
-/// brings back all of it, an edit of the selection touches nothing else, an edit that fails halfway is taken back, and
-/// <c>update_draft</c> takes out only what it put in itself or what it is told to. Each reading goes to the output as well.
+/// An AI edit of a draft in Outlook's own compose window: what a person put in the draft stays, one Ctrl+Z brings back
+/// all of it, an edit of the selection touches nothing else, an edit that fails halfway is taken back, and
+/// <c>update_draft</c> takes out only what it put in itself or what it is told to. Each reading goes to the output as
+/// well.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -306,8 +307,8 @@ public sealed class LiveDraftEditTests
     }
 
     /// <summary>
-    /// <c>update_draft</c> on a draft somebody has open (question 223) that holds a table and a picture of theirs: the text goes
-    /// round them in that window, a signature comes in the same step, one undo brings all of it back, and the saved draft has
+    /// <c>update_draft</c> on a draft somebody has open that holds a table and a picture of theirs: the text goes round
+    /// them in that window, a signature comes in the same step, one undo brings all of it back, and the saved draft has
     /// what the window shows.
     /// </summary>
     [Fact]
@@ -629,8 +630,8 @@ public sealed class LiveDraftEditTests
 
     /// <summary>
     /// Presses Ctrl+Z in the draft's window, its text having the keyboard, and waits for <paramref name="before"/>. For a
-    /// while after an Office object went in, Outlook answers no undo, and the key does nothing at all then (2026-12-28, for
-    /// longer than 30 seconds on a busy machine): it is pressed again, as a person would, while the draft stands unchanged.
+    /// while after an Office object went in, more than 30 seconds on a busy machine, Outlook answers no undo and the key
+    /// does nothing. So it is pressed again, as a person would, while the draft stands unchanged.
     /// </summary>
     private void PressCtrlZ(DraftOutcome draft, string before, string after)
     {

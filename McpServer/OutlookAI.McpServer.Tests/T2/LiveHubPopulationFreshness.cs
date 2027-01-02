@@ -9,38 +9,34 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <param name="CorpusId">The population's corpus id.</param>
 /// <param name="Store">The store it was built into - the hub.</param>
 /// <param name="AnchorUtc">The anchor it was last built against.</param>
-/// <param name="NewestDatedUtc">Its newest DATED item's received instant - one minute before the anchor, by the plan.</param>
+/// <param name="NewestDatedUtc">When its newest dated item was received: one minute before the anchor, by the plan.</param>
 public sealed record HubPopulationFact(string CorpusId, string Store, DateTime AnchorUtc, DateTime NewestDatedUtc);
 
 /// <summary>
 /// Whether the hub's generated population is young enough for
-/// <c>LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier</c> to mean anything - the fail-closed
-/// half of the per-run hub rebuild the maintainer decided on 2026-09-24 (option (a), "not something a
-/// human must remember").
+/// <c>LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier</c> to mean anything, and a refusal that names the
+/// repair when it is not.
 /// <para>
-/// <b>Why age decides it.</b> The frontier test asserts the index frontier is not in the future. A
-/// product that read the index's local time as UTC would shift the frontier forward by the machine's
-/// UTC offset - into the future, and so caught, ONLY while the true frontier is younger than that
-/// offset less the test's own five minutes of tolerance. On a W. Europe guest that is 55 minutes in
-/// winter. A hub population built weeks ago puts the frontier weeks old, and the misreading passes.
-/// The rebuild script (<c>Testbed/guest/Reset-HubPopulation.ps1</c>) makes the hub fresh; this is what
-/// turns forgetting it into a red test that names the script, the same way the corpus builder refuses
-/// while <c>ImportPRF</c> is set rather than trusting anyone to clear it.
+/// That test asserts that the index frontier is not in the future. A product that read the index's local time as UTC
+/// would shift the frontier forward by the machine's UTC offset, and the test sees that only while the true frontier is
+/// younger than that offset less the test's own five minutes of tolerance. On a W. Europe guest that is 55 minutes in
+/// winter. With a hub built weeks ago the frontier is weeks old, and the misreading passes.
+/// <c>Testbed/guest/Reset-HubPopulation.ps1</c> makes the hub fresh.
 /// </para>
-/// <para>Pure: manifest lines and a clock in, a verdict out. T1 pins every branch.</para>
+/// <para>It decides from the manifest's lines and a clock alone, so T1 holds every branch.</para>
 /// </summary>
 public static class LiveHubPopulationFreshness
 {
     /// <summary>
-    /// How far in the future the frontier test lets the frontier sit before it calls it wrong - its own
-    /// <c>ClockUtc.AddMinutes(5)</c>, restated here because the margin below is derived from it.
+    /// How far in the future the frontier test lets the frontier be before it calls it wrong: its own
+    /// <c>ClockUtc.AddMinutes(5)</c>, repeated here because the margin below comes from it.
     /// </summary>
     public static readonly TimeSpan FrontierFutureTolerance = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// What a refusal adds for the two Outlook guests, whose clocks are frozen (Q130 (a), decided 2026-10-03):
-    /// there no run rebuilds the hub - the frozen checkpoint holds it - so a hub that reads stale or future means
-    /// the guest's clock left the frozen instant, and the repair is the restore, not the rebuild.
+    /// What a refusal adds for the two Outlook guests, whose clocks are frozen. There the frozen checkpoint holds the hub
+    /// and no run rebuilds it, so a hub that looks too old or in the future means that the guest's clock left the frozen
+    /// instant. The repair is the restore, not the rebuild.
     /// </summary>
     public const string FrozenGuestAdvice =
         " On a FROZEN Outlook guest (Testbed/testbed.json frozenClocks) the hub is never rebuilt for a run, so this means "
@@ -49,9 +45,9 @@ public static class LiveHubPopulationFreshness
         + "the clock moved).";
 
     /// <summary>
-    /// Reads a hub population's manifest header and refuses anything else: another population's, the
-    /// measurement corpus's, or one whose shape this generator would not reproduce - an old format, or
-    /// a store name that does not match. Returns what its age is judged on.
+    /// Reads a hub population's manifest header and returns what its age is judged on. It refuses anything else: the
+    /// manifest of another population or of the measurement corpus, and one this generator would not make the same again,
+    /// by its format or its store's name.
     /// </summary>
     public static HubPopulationFact Read(IEnumerable<string> manifestLines)
     {
@@ -62,9 +58,9 @@ public static class LiveHubPopulationFreshness
             ?? throw new InvalidOperationException(
                 $"The hub population manifest records an anchor that is not a UTC instant ('{header.AnchorUtc}').");
 
-        // The indexed guest's hub carries undated CONTACTS (Q98 (f)), or since D62 (b) all three non-mail
-        // kinds, which its shape key says; the newest DATED item - what the age is judged on - is the same
-        // with them or without: the all-kinds appointments and tasks are dated OLDER than every mail item.
+        // The indexed guest's hub holds undated contacts too, or all three kinds that are not mail, as its shape key
+        // says. The newest dated item, by which the age goes, is the same with them: the appointments and tasks are dated
+        // older than every mail.
         var options = new CorpusPlanOptions(header.CorpusId, header.Seed, anchor)
         {
             Population = CorpusPopulationKind.Hub,
@@ -87,9 +83,9 @@ public static class LiveHubPopulationFreshness
     }
 
     /// <summary>
-    /// The oldest the hub's newest item may be for the frontier test to catch a local-time misreading
-    /// on a machine at <paramref name="utcOffset"/>: the offset's size less the test's tolerance. Zero
-    /// or less means that machine cannot tell local time from UTC at all.
+    /// The oldest the hub's newest item may be for the frontier test to see a local-time misreading on a machine at
+    /// <paramref name="utcOffset"/>: the offset's size less the test's tolerance. At zero or less that machine cannot
+    /// tell local time from UTC at all.
     /// </summary>
     public static TimeSpan DiscriminatingAge(TimeSpan utcOffset) => utcOffset.Duration() - FrontierFutureTolerance;
 

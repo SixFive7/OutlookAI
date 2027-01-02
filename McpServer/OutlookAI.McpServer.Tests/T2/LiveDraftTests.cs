@@ -8,16 +8,12 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-4 T2 live acceptance. Full draft matrix on the
-/// designated test hub (S2): new_draft lands in the hub's Drafts with the hub identity
-/// and signature state recorded; reply/replyall/forward derive from a self-sent seed
-/// (D20) with ConversationIndex EXTENDING the original, quoted history present and
-/// agent text above the quote; ONE display case opens an Inspector and takes the S5
-/// screenshot (agent-authored content only), then the Inspector is closed via the
-/// Phase-3 helper. Identity-only checks create one tagged, never-displayed draft in
-/// each business account (Q-it2-3a), property-asserted content-free (S4) and deleted
-/// immediately. Every artifact carries tag + run marker and is deleted after assert
-/// (S3); each test ends by proving 0 marker artifacts remain in the folders it touched.
+/// The draft tools in the hub, the test mailbox. A new draft lands in the hub's Drafts with the hub's account on it. A
+/// reply, a reply to all and a forward of a mail the hub sent itself extend its ConversationIndex, hold the quoted mail
+/// and have the agent's text above it. One draft is displayed, and its window is pictured and closed. One tagged draft in
+/// each business account, never displayed, lands in that account's own Drafts; nothing of its content is printed, and it
+/// is deleted at once. Every item carries the tag and the run's marker and is deleted after its checks, and each test
+/// ends by showing that none is left in the folders it touched.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -60,12 +56,12 @@ public sealed class LiveDraftTests
             Assert.True(outcome.AccountResolved, "SendUsingAccount must be pinned from the Account object");
             Assert.False(outcome.Displayed);
 
-            // The product's read first: the test opens the draft through its own session only after the product's last
-            // call on it (stream K2, question 8 (b) - a second open between OutlookAI's calls sets off the Outlook crash).
+            // The product's read comes first: the test opens the draft through its own session only after the product's
+            // last call on it. A second open between OutlookAI's calls can make Outlook crash.
             ReadOutcome read = Service.Read(outcome.EntryId);
             Assert.Contains(agentBody.Substring(0, 30), read.Body, StringComparison.Ordinal);
 
-            // Persisted state through the INDEPENDENT session (the acceptance asserts).
+            // As it was saved, read through the test's own session.
             ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, hubStoreId);
             Assert.Equal(hubDrafts.EntryId, reopened.ParentFolderEntryId, ignoreCase: true);
             string? persistedAccount = reopened.SendUsingAccountSmtp ?? outcome.Account;
@@ -73,8 +69,7 @@ public sealed class LiveDraftTests
             _output.WriteLine(
                 $"new_draft: inHubDrafts=true accountPersisted={reopened.SendUsingAccountSmtp != null} account={persistedAccount}");
 
-            // Signature findings (empirical primary; config probe for names - S4: names
-            // only, never signature content of any account).
+            // Which signatures the hub's account has in the registry: names only, never the text of one.
             SignaturesOutcome listing = Service.ListSignatures();
             (string? newSig, string? replySig, string? profile) = SignatureConfigProbe.AssignedSignatures(listing, Hub);
             _output.WriteLine(
@@ -86,7 +81,6 @@ public sealed class LiveDraftTests
                 Assert.True(read.BodyTotalChars > agentBody.Length, "injected signature must add body text");
             }
 
-            // Recipient echo: the single To recipient is the hub itself.
             Assert.NotNull(outcome.Recipients);
             Assert.Contains(outcome.Recipients!, r => r.Address != null
                 && r.Address.IndexOf(Hub, StringComparison.OrdinalIgnoreCase) >= 0);
@@ -113,7 +107,7 @@ public sealed class LiveDraftTests
         string seedSubject = _fixture.TaggedSubject("seed");
         string seedBody = "Seed body for derived drafts.\r\nUnique quote token: " + quoteToken + "\r\nEnd of seed.";
 
-        // D20 grant: hub -> itself; the reply target is the ARRIVED Inbox copy.
+        // The hub writes to itself, and the reply answers the copy that arrived in the Inbox.
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, seedBody, attachmentPath: null);
         ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
         _output.WriteLine($"seed arrived: folderKind={seed.FolderKind} afterSeconds={(DateTime.UtcNow - sentUtc).TotalSeconds:F1}");
@@ -125,17 +119,14 @@ public sealed class LiveDraftTests
         try
         {
             // All three drafts first, then the checks of each: the test opens the product's drafts through its own
-            // session only once the product has made them all (stream K2, question 8 (b) - on 2026-12-15 a suite run
-            // crashed Outlook at the product's forward, right after the test had read its reply directly; runbook 4.15).
-            // --- reply_draft
+            // session only once the product has made them all. Opening one in between can make Outlook crash at the
+            // product's next draft.
             DraftOutcome reply = Service.ReplyDraft(seed.EntryId, "Reply agent text " + Marker, replyAll: false, display: false);
             draftIds.Add(reply.EntryId);
 
-            // --- replyall_draft
             DraftOutcome replyAll = Service.ReplyDraft(seed.EntryId, "ReplyAll agent text " + Marker, replyAll: true, display: false);
             draftIds.Add(replyAll.EntryId);
 
-            // --- forward_draft
             DraftOutcome forward = Service.ForwardDraft(seed.EntryId, "Forward agent text " + Marker, to: Hub, display: false);
             draftIds.Add(forward.EntryId);
 
@@ -182,13 +173,12 @@ public sealed class LiveDraftTests
     }
 
     /// <summary>
-    /// THE ONE TEST OF THE PROMOTED READ (the coordinator's direction of 2026-11-20). Since that day every reader of a
-    /// draft's layout reads the editor directly, its inspector never activated (runbook 4.15): re-opening the product's
-    /// drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs. The product still
-    /// promotes the first draft of every Outlook that has no window, so this keeps the promotion,
-    /// <c>ComposeSurface.PromoteForWordEditor</c>, exercised in a windowed one, once: one reply of the product's, read
-    /// directly and then through the promotion, and the two reads must see the same paragraphs, the agent's text above
-    /// the quoted header block in both. A derived draft made after it in the same Outlook may meet the crash.
+    /// The one test that reads a draft's layout through <c>ComposeSurface.PromoteForWordEditor</c>, which activates the
+    /// draft's window and hides it again, as the product does when an Outlook refuses a draft's editor. One reply of the
+    /// product's, read directly and then that way, shows the same paragraphs, with the agent's text above the quoted
+    /// header block in both. Every other reader of the tests reads the editor directly: a window activated on a draft of
+    /// the product's can make Outlook crash at a reply or a forward made after it, and one made after this test may meet
+    /// that.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -244,14 +234,12 @@ public sealed class LiveDraftTests
         string subject = _fixture.TaggedSubject("display-case");
         string agentBody = "Display-case draft, agent-authored content only. " + Marker;
 
-        // Displaying and then closing an Inspector on an Outlook that has NO other window
-        // makes the instance EXIT (D43 idle-self-exit hazard), which kills the rest of the
-        // live tier with RPC_S_SERVER_UNAVAILABLE. Give it a hub-scoped Explorer first
-        // (S5-safe) so the close can never be the last window.
+        // An Outlook with no other window exits when the displayed draft's window closes, and every live test after this
+        // one would fail with RPC_S_SERVER_UNAVAILABLE. So Outlook gets a main window first, which shows the hub's
+        // folder.
         Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
 
-        // The .Display() case (D4 default behavior; S5: the window shows only
-        // agent-authored content plus the hub's own signature).
+        // The window shows only the test's own text and the hub's own signature.
         DraftOutcome outcome = Service.NewDraft(LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, subject, agentBody, display: true);
         try
         {
@@ -261,9 +249,8 @@ public sealed class LiveDraftTests
             Assert.True(inspector != null, "no Inspector appeared for the displayed draft within 15 s");
             _output.WriteLine($"display case: inspector entryIdMatches=true itemClass={inspector!.ItemClass}");
 
-            // S5 evidence is best-effort: if Outlook will not take the foreground the
-            // helper refuses rather than capturing whatever sits on top (soak fix 19).
-            // The contract under test is the displayed Inspector, asserted above.
+            // The picture is extra evidence. If Outlook does not come to the foreground, the helper refuses, because it
+            // would picture whatever lies on top. What is tested is the displayed window, asserted above.
             try
             {
                 string path = ScreenCapture.CaptureOutlookWindowByCaptionFragment(
@@ -281,8 +268,8 @@ public sealed class LiveDraftTests
         }
         finally
         {
-            // Close the window the test opened (Phase-3 helper; olDiscard - the saved
-            // draft itself is untouched), then delete the draft.
+            // Closes the window the test opened without saving, which leaves the saved draft as it is, then deletes the
+            // draft.
             bool closed = _fixture.VerifySession.TryCloseInspectorByEntryId(outcome.EntryId, out string? closeError);
             _output.WriteLine($"inspector close requested: ok={closed} err={closeError ?? "-"}");
             CleanupDraft(Hub, outcome.EntryId);
@@ -302,14 +289,10 @@ public sealed class LiveDraftTests
     [Trait("Requires", "IdentityAccount")]
     public void IdentityDrafts_BusinessAccounts_RightStore_NeverDisplayed_DeletedImmediately()
     {
-        // Q-it2-3a: ONE tagged identity-verification draft per business account -
-        // created, property-asserted CONTENT-FREE (S4: only booleans/ids in output),
-        // deleted immediately, never displayed.
-        //
-        // The account list announces itself: on a machine whose configured primaries are all
-        // declared BYSTANDERS - the documented three-store VM layout - it is EMPTY, and this
-        // loop would otherwise run zero times and report green. It refuses on a Production
-        // profile and prints PROVED NOTHING on a Portable one (see IdentityDraftCoverage).
+        // One tagged draft per business account: made, checked with only booleans and ids in the output, never displayed
+        // and deleted at once. On a machine whose every configured account is a declared bystander the list is empty, and
+        // this loop runs zero times. IdentityAccounts then refuses on a Production profile and prints PROVED NOTHING on a
+        // Portable one.
         foreach (string account in _fixture.IdentityAccounts(
             _output.WriteLine, "the per-account identity draft"))
         {
@@ -334,8 +317,8 @@ public sealed class LiveDraftTests
                 Assert.True(accountMatches, "identity must resolve to the requested account");
                 Assert.True(inOwnDrafts, "identity draft must land in that account's own Drafts folder");
 
-                // Never displayed: no Inspector for the EntryID and no visible Outlook
-                // window carrying the run marker in its caption.
+                // Never displayed: no window for its EntryID, and no visible window of Outlook's with the run's marker in
+                // its caption.
                 bool inspectorSeen = _fixture.VerifySession.GetOpenInspectors()
                     .Any(i => i.EntryId != null && string.Equals(i.EntryId, outcome.EntryId, StringComparison.OrdinalIgnoreCase));
                 Assert.False(inspectorSeen, "identity draft must never get an Inspector");
@@ -343,7 +326,7 @@ public sealed class LiveDraftTests
                     ScreenCapture.AnyVisibleOutlookWindowWithCaptionFragment(Marker),
                     "no visible Outlook window may show the identity draft");
 
-                // Content-free output (S4): booleans + account identifier only.
+                // Nothing of the draft's content: booleans and the account's name.
                 _output.WriteLine(
                     $"identity[{account}]: accountResolved={outcome.AccountResolved} accountMatches={accountMatches} "
                     + $"inOwnDrafts={inOwnDrafts} signatureInjected={outcome.SignatureInjected} displayed=false");
@@ -358,8 +341,8 @@ public sealed class LiveDraftTests
                     CleanupDraft(account, outcome.EntryId);
                 }
 
-                // Purge pass: remove the just-deleted draft from that store's Deleted
-                // Items so nothing tagged remains anywhere in the business store.
+                // The deleted draft is in that store's Deleted Items now. This takes it out of there too, so nothing
+                // tagged stays in the business account.
                 LiveOutlookTestMailer.DeleteTaggedArtifacts(account, Marker);
             }
 
@@ -377,8 +360,7 @@ public sealed class LiveDraftTests
     [Trait("Requires", "Transport")]
     public void ArtifactSweep_AllThreeAccounts_ZeroTaggedRemain()
     {
-        // S3 post-suite proof (also run explicitly after the full suite), shared with LiveSendTests:
-        // LiveArtifactSweep says what it covers and why.
+        // LiveArtifactSweep says what this covers and why. LiveSendTests runs it too.
         LiveArtifactSweep.ProveNoTaggedArtifactRemains(_fixture.Settings, _output.WriteLine);
     }
 
@@ -398,8 +380,8 @@ public sealed class LiveDraftTests
         Assert.Equal(Hub, outcome.Store, ignoreCase: true);
         Assert.False(outcome.Displayed);
 
-        // Quoted history present + agent text ABOVE the quote - through the product's read, its last call on the draft:
-        // the test opens the draft through its own session only after it (stream K2, question 8 (b)).
+        // The quoted mail is there, and the agent's text stands above it. Through the product's read, its last call on
+        // the draft: the test opens the draft through its own session only after it.
         ReadOutcome read = Service.Read(outcome.EntryId, maxBodyChars: 100000);
         int agentIndex = read.Body.IndexOf(agentText, StringComparison.Ordinal);
         int quoteIndex = read.Body.IndexOf(quoteToken, StringComparison.Ordinal);
@@ -409,21 +391,19 @@ public sealed class LiveDraftTests
 
         ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, hubStoreId);
 
-        // ACCEPTANCE: the draft's ConversationIndex EXTENDS the original's (child-of).
+        // The draft's ConversationIndex extends the original's, so it is an answer to it.
         Assert.False(string.IsNullOrEmpty(reopened.ConversationIndex), expectedKind + ": draft must carry a ConversationIndex");
         Assert.StartsWith(seedInfo.ConversationIndex!, reopened.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
         Assert.True(
             reopened.ConversationIndex!.Length > seedInfo.ConversationIndex!.Length,
             expectedKind + ": ConversationIndex must be LONGER than the original (child entry appended)");
 
-        // Placement: the hub store's Drafts folder.
         Assert.Equal(hubDrafts.EntryId, reopened.ParentFolderEntryId, ignoreCase: true);
         string? persistedAccount = reopened.SendUsingAccountSmtp ?? outcome.Account;
         Assert.Equal(Hub, persistedAccount, ignoreCase: true);
 
-        // Q209 (a): above the quoted message's header block, not inside it under its separator line - read off Word's
-        // own layout, where that line is the block's top border. With no signature (the hub has no default), this is
-        // the case the 2026-11-17 measurement did not cover.
+        // Above the quoted mail's header block, and not inside it under its separator line. Read off Word's own layout,
+        // where that line is the top border of the block.
         QuotedDraftLayout.AssertTextAboveTheHeaderBlock(
             LiveOutlookTestMailer.ReadDraftLook(Hub, outcome.EntryId, Marker), agentText, signatureText: null, expectedKind, _output.WriteLine);
 
@@ -443,11 +423,10 @@ public sealed class LiveDraftTests
     }
 
     /// <summary>
-    /// A store's default folder, which since Q84 is looked up WITHOUT being created: on a PST the
-    /// old lookup made a missing folder instead of reporting it. So the two new answers mean
-    /// different things, and the failure says which - <c>DefaultFolderAbsent</c> is the store's
-    /// own designation saying it has no such folder, <c>DefaultFolderUnreadable</c> is a store
-    /// that would not say, which on a PST points at the Q84 resolver rather than at the store.
+    /// A store's default folder, looked up without making it: in a data file, Outlook's own lookup makes a folder that is
+    /// missing. The failure says which of two it is: <c>DefaultFolderAbsent</c> is the store saying that it has no such
+    /// folder, and <c>DefaultFolderUnreadable</c> is a store that would not say, which in a data file points at the
+    /// lookup and not at the store.
     /// </summary>
     private ComDefaultFolderInfo RequireDefaultFolder(string store, int folderId)
     {

@@ -14,33 +14,28 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live measurement and permanent pin of what a FOLDER's id is and what it survives (Q114 and
-/// Q115, 2026-10-03). The maintainer decided that tools will address folders only by a unique id,
-/// with names kept for display; these tests pin the facts that decision rests on, on whatever
-/// store the run's hub is - a PST on the test guests, an Exchange mailbox on the Exchange guest.
+/// What a folder's id is and what it survives, on whatever store the run's hub is: a PST on the test guests, an Exchange
+/// mailbox on the Exchange guest. The tools address a folder only by its id, and its name is for display, so they rest on
+/// these facts.
 /// <list type="bullet">
-/// <item><see cref="FolderId_SurvivesRenameAndMoveWithinItsStore_AndARecreatedFolderGetsANewOne"/>:
-/// the id's layout (<see cref="FolderEntryIdLayout"/>), that <c>GetFolderFromID</c> opens it with
-/// and without the store id and from either case of hex, and what a rename, a move within the
-/// store, a soft delete and a delete-and-recreate under the same name each do to it.</item>
-/// <item><see cref="IndexRows_CarryTheirOwnNodeId_SoAPstFolderIdFindsItsScopeWithoutOutlook"/>: what the
-/// search index keeps that could turn a folder id into an index scope without Outlook (Q115) - every
-/// property the property system can name, read off a folder's own row and an item row. Measured: no
-/// row holds a folder's whole id, but every row holds its OWN node id in <c>System.ProviderItemID</c>
-/// (<c>N</c> + ten decimal digits), so a PST folder id's scope is found from the index alone - the root
-/// by the store UID in its items' URLs, the folder's row by its node id - which this test does end to
-/// end and compares with the scope built from the folder's names.</item>
-/// <item><see cref="IndexRefilesAFolderRenameAndMove_WithinTheCeiling"/>: how long the index takes
-/// to file a folder's items, and the folder's own row, under its new path after a rename and after a
-/// move, and whether the old and new paths overlap or leave a gap - what bounds how stale an id-to-scope
-/// lookup can be, and whether a folder's row keeps its node id through both.</item>
+/// <item><see cref="FolderId_SurvivesRenameAndMoveWithinItsStore_AndARecreatedFolderGetsANewOne"/>: the id's layout
+/// (<see cref="FolderEntryIdLayout"/>), that <c>GetFolderFromID</c> opens it with and without the store id and from
+/// either case of hex, and what a rename, a move within the store, a soft delete and a new folder under the same name
+/// each do to it.</item>
+/// <item><see cref="IndexRows_CarryTheirOwnNodeId_SoAPstFolderIdFindsItsScopeWithoutOutlook"/>: what the search index
+/// keeps that turns a folder id into an index scope without Outlook. No row holds a folder's whole id, but every row
+/// holds its own node id in <c>System.ProviderItemID</c> (<c>N</c> and ten decimal digits). So a PST folder's scope is
+/// found from the index alone: the root by the store UID in its items' URLs, the folder's row by its node id. The test
+/// does that end to end and compares the result with the scope built from the folder's names.</item>
+/// <item><see cref="IndexRefilesAFolderRenameAndMove_WithinTheCeiling"/>: how long the index takes to file a folder's
+/// items, and the folder's own row, under its new path after a rename and after a move, and whether the two paths overlap
+/// or leave a gap. That bounds how stale a lookup by id can be.</item>
 /// </list>
 /// <para>
-/// SAFETY: every write targets the hub (S2), every item carries the tag and this run's marker (S3),
-/// every folder carries <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/>, folders are created
-/// only through the product's own <c>move_mail</c> and renamed, moved and deleted only through the
-/// tested helpers, which refuse anything that is not a test folder; all of it is removed through the
-/// tested sweeps. The index and every other store are only read.
+/// Safety: every write goes to the hub, every item carries the tag and this run's marker, and every folder carries
+/// <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/>. Folders are made only through the product's own tools, and
+/// renamed, moved and deleted only through the tested helpers, which refuse anything that is not a test folder. All of it
+/// is removed through the tested sweeps. The index and every other store are only read.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
@@ -120,8 +115,8 @@ public sealed class LiveFolderIdentityTests
                     FolderEntryIdLayout.SameBytes(layout.ProviderUidHex, store.Properties["PR_RECORD_KEY"]),
                     "a PST folder id's provider UID is not its store's PR_RECORD_KEY");
 
-                // A PST folder's own record key is its node id alone - store-scoped, so every PST's Inbox
-                // shares it (MAPI: "the scope of a record key for folders and messages is the message store").
+                // A PST folder's own record key is its node id alone. Its scope is the store, so every PST's Inbox has
+                // the same one.
                 Assert.True(
                     FolderEntryIdLayout.SameBytes(layout.FolderPartHex, a0.Properties["PR_RECORD_KEY"]),
                     "a PST folder's PR_RECORD_KEY is not its node id");
@@ -131,10 +126,10 @@ public sealed class LiveFolderIdentityTests
             }
             else if (layout.Kind == FolderEntryIdKind.ExchangeFolder)
             {
-                // Reported, for the Exchange guest: which store property each part of the 46-byte id comes
-                // from ([MS-OXCDATA] 2.2.4.1 - the mailbox GUID at 4..19, the FID's database GUID at 22..37),
-                // whether every folder of the mailbox shares one database GUID, and whether the source key
-                // is the FID part. A compact id that leaves the per-store parts out rests on these.
+                // Reported, for the Exchange guest: which store property each part of the 46-byte id comes from
+                // ([MS-OXCDATA] 2.2.4.1: the mailbox GUID at 4..19, the FID's database GUID at 22..37), whether every
+                // folder of the mailbox shares one database GUID, and whether the source key is the FID part. The short
+                // folder ID leaves the per-store parts out, and rests on these.
                 string databaseGuid = Convert.ToHexString(layout.Bytes, 22, 16);
                 foreach (KeyValuePair<string, string?> p in store.Properties)
                 {
@@ -190,8 +185,9 @@ public sealed class LiveFolderIdentityTests
             Describe("soft-deleted", a3);
             Assert.True(FolderEntryIdLayout.SameBytes(a3.ParentEntryId, deletedItems), "the deleted folder's parent is not Deleted Items");
 
-            // Recreated under the original name and parent: a new folder, so a new id. On Exchange, Outlook can put a folder back that was renamed,
-            // moved and deleted within seconds, likely as its server still had it (2026-12-30). Then no new one was made: it is deleted again, twice at most.
+            // Recreated under the original name and parent: a new folder, so a new id. Exchange can put back a folder
+            // that was renamed, moved and deleted within seconds. Then no new one was made, and it is deleted again,
+            // twice at most.
             string idAgain;
             for (int back = 0; ; back++)
             {
@@ -305,8 +301,8 @@ public sealed class LiveFolderIdentityTests
                 {
                     Assert.Equal(layout.PstProviderItemId, folderProviderItemId);
 
-                    // End to end, with NO Outlook call: the folder id alone -> its store's index root (by the
-                    // store UID its items' URLs carry) -> its own row (by System.ProviderItemID) -> the scope.
+                    // End to end, with no Outlook call: the folder id alone, its store's index root (by the store UID its
+                    // items' URLs carry), its own row (by System.ProviderItemID), the scope.
                     Stopwatch mapping = Stopwatch.StartNew();
                     string? mapped = FolderScopeFromIndexOnly(client, folder.EntryId, out string how);
                     mapping.Stop();
@@ -350,8 +346,8 @@ public sealed class LiveFolderIdentityTests
                 }
             }
 
-            // The largest top-level folder too - Corpus A's hold tens of thousands of items - for what the
-            // node-id lookup costs at production scale. Only its scope is mapped; its rows are not read.
+            // The largest top-level folder too, which on a guest with a corpus holds tens of thousands of items, for what
+            // the node-id lookup costs at that size. Only its scope is looked up; its rows are not read.
             FolderListing? largest = listing
                 .Where(f => f.Depth == 1 && f.ItemCount > MaxItemsPerFolder && Plain(f.Name))
                 .OrderByDescending(f => f.ItemCount)
@@ -411,7 +407,7 @@ public sealed class LiveFolderIdentityTests
             string urlRenamed = hubPrefix + "/0/" + parent + "/" + renamedX;
             string urlMoved = hubPrefix + "/0/" + parent + "/" + nameY + "/" + renamedX;
 
-            // The folder's own row, and the node id it carries: what an id-to-scope lookup reads (Q115).
+            // The folder's own row, and the node id it carries: what a lookup by id reads.
             FolderEntryIdLayout? layoutX = FolderEntryIdLayout.Parse(idX);
             string? pid = layoutX?.PstProviderItemId;
             string? rowBefore = pid == null ? null : UrlByProviderItemId(client, hubPrefix!, pid);
@@ -537,17 +533,16 @@ public sealed class LiveFolderIdentityTests
 
     private void AssertHubClean() => _fixture.AssertHubClean(_output.WriteLine);
 
-    // ------------------------------------------------------------------ 4. the folder ID the tools take (Q131-Q136)
+    // ------------------------------------------------------------------ 4. the folder ID the tools take
 
     [Fact]
     [Trait("Requires", "MailAccount")]
     public void AFolderId_IsFoundMadeAndMovedInto_ThroughTheTools_AndSurvivesARename()
     {
-        // Every step through the PRODUCT's tools, as an agent takes them: find_folder finds nothing,
-        // create_folder makes a parent and inside it a folder whose name holds '/', find_folder finds that
-        // one by its name, move_mail files a tagged draft into it by its ID, search by the same ID finds the
-        // draft - and after the folder is renamed (tested helper) the same ID still opens it, still takes
-        // mail and is still searched.
+        // Every step through the product's tools, as an agent takes them: find_folder finds nothing, create_folder makes
+        // a parent and inside it a folder whose name holds '/', find_folder finds that one by its name, move_mail files a
+        // tagged draft into it by its ID, and a search by the same ID finds the draft. After the tested helper renames
+        // the folder, the same ID still finds it and is still searched.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
         string parentName = Prefix + "-Fid";
         string childName = Prefix + "-Fid a/b";
@@ -604,10 +599,10 @@ public sealed class LiveFolderIdentityTests
     [Trait("Requires", "MailAccount")]
     public void AFolderId_IsFoundThroughItsOwnIndexRow_AndWithoutOutlookTheSearchIsRefused()
     {
-        // Q132 (i): a local data file's folder is found by its own index row, with no walk of Outlook's folders; an
-        // Exchange folder is asked of Outlook (measured: the index keeps nothing its ID leads to). The same decision had
-        // a folder searched while Outlook is closed. Since question 260 no search is: only Outlook can say how many mails
-        // the index should hold, so without it - for one service whose gateway refuses every call - the search is refused.
+        // A data file's folder is found by its own index row, with no walk of Outlook's folders. An Exchange folder is
+        // asked of Outlook, because the index keeps nothing its ID leads to. Without Outlook every search is refused,
+        // because only Outlook can say how many mails the index should hold; here one service's gateway refuses every
+        // call.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
         List<string> entryIds = new();
         try
@@ -651,7 +646,7 @@ public sealed class LiveFolderIdentityTests
     }
 
     /// <summary>
-    /// That a search of one folder by its ID, through the full product, finds the mail in it and names the folder. On the
+    /// A search of one folder by its ID, through the full product, finds the mail in it and names the folder. On the
     /// guest without an index that search is refused, which is asserted instead.
     /// </summary>
     private void AssertSearchedById(string folderId, string subject, string when)
@@ -751,9 +746,9 @@ public sealed class LiveFolderIdentityTests
     }
 
     /// <summary>
-    /// Every property the index will return for the row at <paramref name="rowUrl"/>, read through
-    /// statements listing <paramref name="directoryUrl"/>; a column the index refuses is dropped. Null
-    /// when the row is not under that directory.
+    /// Every property the index will return for the row at <paramref name="rowUrl"/>, read through statements listing
+    /// <paramref name="directoryUrl"/>; a column the index refuses is dropped. Null when the row is not under that
+    /// directory.
     /// </summary>
     private Dictionary<string, object?>? ReadRow(
         IIndexClient client, string directoryUrl, string rowUrl, IReadOnlyList<string> properties, out int valuesRead)
@@ -806,7 +801,7 @@ public sealed class LiveFolderIdentityTests
         return found ? values : null;
     }
 
-    /// <summary>The properties of a row that hold the folder's whole id in any spelling - reported, not asserted.</summary>
+    /// <summary>The properties of a row that hold the folder's whole id in any spelling. Reported, not asserted.</summary>
     private static string Carriers(Dictionary<string, object?> row, byte[] folderId)
     {
         List<string> carriers = row.Where(p => FolderEntryIdLayout.ValueCarries(p.Value, folderId)).Select(p => p.Key).ToList();
@@ -814,12 +809,12 @@ public sealed class LiveFolderIdentityTests
     }
 
     /// <summary>
-    /// A PST folder id's index scope, found WITHOUT Outlook (Q115) - through the PRODUCT's own route since
-    /// Q132 (i) shipped it (<see cref="IndexSearchService.FindStoreRootsByProviderUid"/>, then
-    /// <see cref="IndexSearchService.FindRowUrlsByProviderItemId"/>), so this measurement times and checks
-    /// what a search does: the root whose item URLs carry the id's store UID (bytes 4..19), then the one
-    /// row under it whose <c>System.ProviderItemID</c> is the id's node id. Null when the id is not a PST
-    /// id or nothing single matches - never a guess by name.
+    /// A PST folder id's index scope, found without Outlook by the product's own route
+    /// (<see cref="IndexSearchService.FindStoreRootsByProviderUid"/>, then
+    /// <see cref="IndexSearchService.FindRowUrlsByProviderItemId"/>), so that this times and checks what a search does:
+    /// the root whose item URLs carry the id's store UID (bytes 4..19), then the one row under it whose
+    /// <c>System.ProviderItemID</c> is the id's node id. Null when the id is not a PST id or nothing single matches,
+    /// never a guess by name.
     /// </summary>
     private string? FolderScopeFromIndexOnly(IIndexClient client, string folderEntryIdHex, out string how)
     {
@@ -902,8 +897,8 @@ public sealed class LiveFolderIdentityTests
     }
 
     /// <summary>
-    /// When the item's row left the old path, reached the new one, whether the two ever overlapped or both
-    /// stood empty - and, for a PST folder, when its own row (found by its node id) showed the new path.
+    /// When the item's row left the old path and reached the new one, whether both ever held it or neither did, and for a
+    /// PST folder when its own row, found by its node id, showed the new path.
     /// </summary>
     private Timeline Follow(IIndexClient client, string term, string oldUrl, string newUrl, string hubPrefix, string? pid)
     {
@@ -1036,8 +1031,8 @@ public sealed class LiveFolderIdentityTests
     }
 
     /// <summary>
-    /// The canonical name of every property the Windows property system describes - the column names a
-    /// SystemIndex statement may select. Read through <c>PSEnumeratePropertyDescriptions</c>.
+    /// The canonical name of every property the Windows property system describes: the column names a SystemIndex
+    /// statement may select.
     /// </summary>
     private static class PropertySystemCatalog
     {

@@ -6,11 +6,9 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The read-only folder probes the folder-scope live tests share: a store's whole folder tree, a
-/// row count for one index query, and a delegate mailbox's index root. Split out of
-/// <see cref="LiveFolderScopeTests"/> when its two delegate tests moved to
-/// <see cref="LiveDelegateFolderScopeTests"/> (Q74 B1), so the two classes cannot come to probe
-/// the same thing two ways. Every member only reads.
+/// The read-only folder probes the live tests of a folder's search share: a store's whole folder tree, a row count for
+/// one index query, and a delegate mailbox's index root. <see cref="LiveFolderScopeTests"/> and
+/// <see cref="LiveDelegateFolderScopeTests"/> both ask through here, so they probe the same thing in one way.
 /// </summary>
 internal static class LiveFolderProbe
 {
@@ -45,9 +43,8 @@ internal static class LiveFolderProbe
     }
 
     /// <summary>
-    /// The delegate mailbox's index root (<c>&lt;host&gt;/1/&lt;delegate&gt;</c>), discovered by
-    /// probing every host store - delegate mailboxes hang off a HOST account, which is exactly the
-    /// fact the naive display-name construction gets wrong.
+    /// The delegate mailbox's index root (<c>&lt;host&gt;/1/&lt;delegate&gt;</c>), found by asking under every store: a
+    /// delegate mailbox stands below the account that opens it, not under its own name.
     /// </summary>
     public static string ResolveDelegateRootScope(IndexSearchService index, string delegateStore)
     {

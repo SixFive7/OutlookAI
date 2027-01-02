@@ -10,19 +10,13 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live acceptance for soak fix 15 - folder scope across both tiers.
-/// <list type="number">
-/// <item><b>THE DELEGATE DEFECT (read-only)</b> - moved to
-/// <see cref="LiveDelegateFolderScopeTests"/> on 2026-10-03 (Q74 B1): those two tests can only run
-/// on the read-only workstation, and this class's collection fixture writes.</item>
-/// <item><b>include_subfolders (hub writes).</b> Recursion and narrowing hold in the
-/// freshness sweep.</item>
-/// <item><b>Escaping, and never a silent nothing.</b> An apostrophe in a folder name is
-/// searchable instead of throwing; an ID no folder has is refused; and a mailbox the index does
-/// not hold is refused with the reason (question 260).</item>
-/// </list>
-/// SAFETY: every write targets the hub (S2), carries the run tag + marker (S3) and is removed
-/// through the TESTED allowlist helpers.
+/// A search of one folder, in the index and in the sweep that reads Outlook. Without subfolders it narrows; an apostrophe
+/// in a folder's name is searched like any other character; an ID no folder has is refused; and a mailbox the index does
+/// not hold is refused with the reason, never answered with nothing. <see cref="LiveDelegateFolderScopeTests"/> has the
+/// same of a shared mailbox.
+/// <para>
+/// Safety: every write goes to the hub, carries the run's tag and marker, and is removed through the tested helpers.
+/// </para>
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
 [Trait("Category", "Live")]
@@ -43,7 +37,7 @@ public sealed class LiveFolderScopeTests
 
     private MailService Service => _fixture.Service;
 
-    // ============================================ 2. primary-store narrowing (read-only)
+    // ============================================ 1. narrowing in a primary store (read-only)
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -51,28 +45,23 @@ public sealed class LiveFolderScopeTests
     [Trait("Requires", "GeneratedPopulation")]
     public void PrimaryStore_ExcludeSubfolders_NarrowsExactly_AndCostsNothing()
     {
-        // A primary-store folder WITH children: recursive must return strictly more than
-        // non-recursive, and the difference must be the children's own populations. The store
-        // is the first non-hub entry of the INDEXED list - the list of stores the index tier
-        // measures - because this is an index measurement; the watched list can name stores
-        // with no index scope at all.
+        // A primary store's folder with children: with subfolders it must return more rows than without. The store is the
+        // first of the indexed stores that is not the hub. Only those have a place in the index; the watched list can
+        // name stores that have none.
         string store = _fixture.Settings.RequireIndexedStores()
             .First(s => !string.Equals(s, Hub, StringComparison.OrdinalIgnoreCase));
 
         IReadOnlyList<FolderView> tree = FolderTree(store);
         IndexSearchService index = IndexSearchService.CreateDefault(out _);
 
-        // The unordered 2000-row sample first, then the targeted per-address discovery for a store
-        // the sample missed, then the index's store-root listing - the same three steps every live
-        // discovery takes (LiveIndexScopes). The sample alone finds a store only when it dominates
-        // the index; a small store beside a big one is found by the mail addressed to it.
+        // The sample alone finds a store only when it is large in the index; LiveIndexScopes finds a small one beside it
+        // too.
         StoreScopeInfo scope = LiveIndexScopes.Find(index, store)
             ?? throw new InvalidOperationException($"store scope for '{store}' not discovered");
 
-        // A MAIL folder with populated children. Item counts alone would happily select
-        // Contacts or Calendar, whose items are not email rows - so a candidate counts
-        // only once its recursive scope actually returns rows AND the narrowed one
-        // returns fewer. Smallest first: the assertion needs no big drain.
+        // A mail folder whose children hold mail. Item counts alone would also pick Contacts or Calendar, whose items are
+        // not mail rows, so a candidate counts only once the search with subfolders returns rows and the one without
+        // returns fewer. Smallest first, so that nothing large has to be read.
         FolderView? parent = null;
         FolderScopeResolution? recursive = null;
         FolderScopeResolution? shallow = null;
@@ -130,19 +119,19 @@ public sealed class LiveFolderScopeTests
             $"non-recursive scope did not narrow ({shallowRows} vs {recursiveRows})");
         Assert.True(shallowRows > 0, "non-recursive scope returned nothing at all");
 
-        // Attachment rows survive the narrowing - the reason DIRECTORY= is not used.
+        // Attachment rows survive the narrowing, which a DIRECTORY= scope would lose.
         int shallowDocs = DrainCount(index, new IndexQuery
         {
             Scope = shallow.Scope, FolderPathsAnyOf = shallow.FolderPaths, Admits = h => h.IsAttachmentHit, Top = 5000,
         });
         _output.WriteLine($"[{store}] '{parent.Path}' attachment-content rows inside the narrowed scope: {shallowDocs}");
 
-        // Free, not merely affordable (measured -26 to +3 ms across all shapes).
+        // The narrowing costs nothing: between -26 and +3 ms in measurements of every shape.
         Assert.True(shallowMs <= recursiveMs + 250,
             $"the non-recursive predicate cost {shallowMs - recursiveMs} ms more than the recursive scope");
     }
 
-    // ================================== 3. include_subfolders end to end (hub writes only)
+    // ================================== 2. include_subfolders end to end (writes in the hub only)
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -151,8 +140,8 @@ public sealed class LiveFolderScopeTests
     {
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
 
-        // The CHILD carries the test-folder prefix too: cleanup matches folders by name,
-        // so an unprefixed child would survive its parent's removal and strand the tree.
+        // The child carries the test-folder prefix too: the cleanup matches folders by name, so a child without it would
+        // survive its parent's removal.
         string parentFolder = _fixture.TestFolderName;
         string childFolder = parentFolder + "/" + _fixture.TestFolderName + "-Nested";
         string probeTerm = "sfxnest" + Marker;
@@ -160,8 +149,8 @@ public sealed class LiveFolderScopeTests
         string? entryId = null;
         try
         {
-            // A DRAFT seed keeps this test independent of mail delivery, and of index
-            // latency where the sweep reads the folder it is in: Outlook is asked directly.
+            // A draft needs no mail delivery, and the sweep reads the folder it is in from Outlook, so the index may be
+            // behind.
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
                 body: "Folder-scope subtree probe " + probeTerm + " (soak fix 15).", display: false);
@@ -176,7 +165,7 @@ public sealed class LiveFolderScopeTests
             Assert.Equal(childFolderId, movedItem.ToFolderId);
             _output.WriteLine($"seed filed into '{childFolder}' (made with create_folder, moved by its ID)");
 
-            // --- FRESHNESS SWEEP tier: the flag decides what it walks.
+            // The sweep: the flag decides what it walks.
             SearchOutcome shallowSweep = FolderSearch(parentFolder, includeSubfolders: false, probeTerm);
             Assert.Equal("folder (no subfolders)", shallowSweep.Sweep!.Scope);
             Assert.Equal(1, shallowSweep.Sweep.FoldersSwept);
@@ -188,19 +177,14 @@ public sealed class LiveFolderScopeTests
                 $"the recursive sweep did not walk the subtree (swept {recursiveSweep.Sweep.FoldersSwept})");
             HitSummary live = Assert.Single(recursiveSweep.Hits, h => h.Subject == seedSubject);
 
-            // The contract under test is the SCOPE (C6): the recursive query walks the
-            // subtree and returns the seed, the shallow one does not. WHICH tier supplies
-            // the row is a race - Windows Search sometimes indexes the seed before this
-            // line runs, and then the merged hit is legitimately sourced "index". Pinning
-            // "live" pinned the race, and lost it nondeterministically under full-suite
-            // load. Either source proves the scope; the shallow asserts above and below
-            // are what prove the subfolder flag is honored and cache-keyed.
+            // What is tested is the scope: the search with subfolders returns the seed and the one without does not.
+            // Which of the two supplies the row is a race, because Windows Search sometimes has the seed before this line
+            // runs, so either source is right.
             Assert.True(
                 live.Source is "live" or "index",
                 $"unexpected hit source '{live.Source}' for the seeded subfolder item");
 
-            // And the reverse direction: the recursive entry must not answer the shallow
-            // query it now precedes in the cache.
+            // And the other way round: an answer with subfolders must not reach into the next one without.
             SearchOutcome shallowAgain = FolderSearch(parentFolder, includeSubfolders: false, probeTerm);
             Assert.Equal(1, shallowAgain.Sweep!.FoldersSwept);
             Assert.DoesNotContain(shallowAgain.Hits, h => h.Subject == seedSubject);
@@ -221,7 +205,7 @@ public sealed class LiveFolderScopeTests
         AssertHubClean();
     }
 
-    // ==================================== 4. escaping, and never a silent nothing
+    // ==================================== 3. escaping, and never a silent nothing
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -230,8 +214,6 @@ public sealed class LiveFolderScopeTests
     {
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
 
-        // ValidateScope used to THROW on any scope containing an apostrophe, so this
-        // whole shape was un-searchable by hard exception.
         string folder = _fixture.TestFolderName + "-O'Brien";
         string probeTerm = "sfxquote" + Marker;
         string seedSubject = _fixture.TaggedSubject("apostrophe seed " + probeTerm);
@@ -256,8 +238,8 @@ public sealed class LiveFolderScopeTests
                 SnippetChars = 0,
             });
 
-            // The index tier emitted a valid statement (no exception) and the sweep found
-            // the item live, which is the freshness contract for a just-created item.
+            // The index took the statement, and the item just made is found, by the sweep while the index does not have
+            // it yet.
             Assert.NotNull(outcome.Sweep);
             Assert.True(outcome.Sweep!.Performed);
             Assert.Contains(outcome.Hits, h => h.Subject == seedSubject);
@@ -274,9 +256,9 @@ public sealed class LiveFolderScopeTests
     }
 
     /// <summary>
-    /// The rule of question 260 on both guests: a search finds a mail that was filed a moment ago, or it is refused with the
-    /// reason. A mailbox the index does not hold is refused for whatever is searched in it, also for a word no mail has:
-    /// "nothing found" would claim what nobody looked at. <c>read</c> and Outlook's own conversation work there all the same.
+    /// On both guests a search finds a mail that was filed a moment ago, or it is refused with the reason. A mailbox the
+    /// index does not hold is refused for whatever is searched in it, also for a word no mail has: "nothing found" would
+    /// claim what nobody looked at. <c>read</c> and Outlook's own conversation work there all the same.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -336,9 +318,7 @@ public sealed class LiveFolderScopeTests
     [Trait("Requires", "MailAccount")]
     public void AFolderIdNoFolderHas_IsRefused_NotAnsweredAsAnEmptyResult()
     {
-        // Q131-Q136: a folder is named by its ID, so "a path that resolves to nothing" cannot be asked
-        // any more; the nearest question is an ID no folder has, and it must be refused, never answered
-        // as an empty folder - nor may a NAME be taken for one.
+        // An ID no folder has is refused, never answered as an empty folder, and a name is not taken for an ID.
         ArgumentException unknown = Assert.Throws<ArgumentException>(() => Service.Search(new SearchRequest
         {
             Query = "sfxabsent" + Marker,
@@ -361,7 +341,7 @@ public sealed class LiveFolderScopeTests
         Assert.Contains("find_folder", byName.Message, StringComparison.Ordinal);
         _output.WriteLine("an unknown folder ID and a folder name are both refused, each with the pointer to find_folder");
 
-        // A REAL folder that holds no match answers, and is empty.
+        // A real folder that holds no match answers, and is empty.
         SearchOutcome realFolder = Service.SearchWhenReady(new SearchRequest
         {
             Query = "sfxabsent" + Marker,

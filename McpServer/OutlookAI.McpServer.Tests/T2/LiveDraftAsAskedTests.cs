@@ -14,12 +14,13 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// A saved draft is the draft that was asked for (question 223 (a), 2026-12-28): one that reads back differently is an error
-/// that names what differs (<see cref="DraftReadBack"/>); keys a person types in Outlook at that moment stay his; a draft that is open is changed in its window, which stays open with what a person typed
-/// there; and an update that fails leaves that window as it was. No draft shows a window that was not asked for, the first in
-/// an Outlook with no window included (<see cref="ComposeSurface.LoadWordUnseen"/>). T1 pins the comparisons and the order of
-/// the steps; only Outlook can show that it stores, types and shows as they expect.
-/// <para>In the lifecycle collection because it ends Outlook. Every draft is a tagged one in the hub (S2, S3).</para>
+/// A saved draft is the draft that was asked for. One that reads back differently is an error that names what differs
+/// (<see cref="DraftReadBack"/>). Keys a person types in Outlook at that moment stay theirs. A draft that is open is
+/// changed in its window, which stays open with what the person typed there, and an update that fails leaves that window
+/// as it was. No draft shows a window that was not asked for, not even the first one in an Outlook with no window
+/// (<see cref="ComposeSurface.LoadWordUnseen"/>). T1 holds the comparisons and the order of the steps; only Outlook can
+/// show that it stores, types and shows as they expect.
+/// <para>In the lifecycle collection because it ends Outlook. Every draft is a tagged one in the hub.</para>
 /// </summary>
 [Collection(LiveCollections.Lifecycle)]
 [Trait("Category", "Live")]
@@ -56,8 +57,8 @@ public sealed class LiveDraftAsAskedTests
     private readonly ITestOutputHelper _output;
 
     /// <summary>
-    /// Whether this test read or changed a draft's text in its window itself. Outlook crashes now and then in a later draft of
-    /// the product's when somebody else's program looked into a signed one (runbook 4.15), so the tests after this one get
+    /// Whether this test itself read or changed a draft's text in its window. When another program than OutlookAI had the
+    /// text of a signed draft, Outlook can crash in a later draft of the product's, so the tests after this one get
     /// another Outlook.
     /// </summary>
     private bool _lookedIntoAWindow;
@@ -152,9 +153,9 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// The same while a person works in Outlook's main window, where an editor is seldom refused: once the draft's window is
-    /// hidden again, the main window has the keyboard. Until 2026-12-31 the window nobody saw kept it, and what was typed
-    /// went nowhere (runbook section 4.27).
+    /// The same while a person works in Outlook's main window, where an editor is seldom refused: once the draft's window
+    /// is hidden again, the main window has the keyboard. If the hidden window kept it, what the person types next would
+    /// go nowhere.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -373,9 +374,9 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// A draft the person has open belongs to him: the recipient, the subject and the text he typed there and did not save
-    /// yet stay, and the draft is not called wrong for them. The first
-    /// recipient is typed key by key into the To line of the window, as only a person's is.
+    /// A draft the person has open belongs to them: the recipient, the subject and the text they typed there and did not
+    /// save yet stay, and the draft is not called wrong for them. One recipient is typed key by key into the To line of
+    /// the window, as only a person's is.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -394,7 +395,7 @@ public sealed class LiveDraftAsAskedTests
             Assert.True(TypedInTheWindow(open, " typed once", "Zelf getypt. "), "no window shows the draft");
             TypeInTheToLine(open);
 
-            // A new text takes the place of his, as it always did; his recipient and his subject stay.
+            // A new text takes the place of theirs; their recipient and their subject stay.
             string revised = Token("new", "revised");
             UpdateDraftOutcome updated = Service.UpdateDraft(open, body: "Herzien " + revised, display: true);
             _output.WriteLine("the draft has: " + string.Join("; ", updated.Recipients!.Select(r => r.Kind + (IsTyped(r) ? " (typed)" : string.Empty))));
@@ -403,7 +404,7 @@ public sealed class LiveDraftAsAskedTests
             Assert.EndsWith(" typed once", updated.Subject, StringComparison.Ordinal);
             AssertInOrder("new", LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, open), revised, SignatureWord);
 
-            // The signature alone: his text stays too.
+            // The signature alone: their text stays too.
             Assert.True(TypedInTheWindow(open, " and twice", "Nogmaals zelfgetypt" + _fixture.RunMarker + ". "), "no window shows the draft");
             updated = Service.UpdateDraft(open, signature: "none", display: true);
             Assert.EndsWith(" typed once and twice", updated.Subject, StringComparison.Ordinal);
@@ -426,8 +427,9 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// What a person types in the text of the draft's window is in no stored draft yet. So the draft is not thrown away then,
-    /// a send shows the text he sees and says that he changed it, and with that saved the draft may go, its window with it.
+    /// What a person types in the text of the draft's window is in no stored draft yet. So the draft is not thrown away
+    /// then, and a send shows the text they see and says that they changed it. With that saved the draft may go, and its
+    /// window with it.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -557,10 +559,10 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// An update that is refused because the person types on takes back what it wrote, and never the update before it: the
-    /// window holds the text of right before the call, or, when that cannot be reached, what the refused call wrote, and the
-    /// message says which. The keys come so fast that one falls in every gap of the call. Until 2026-12-31 the undoing went on
-    /// below the refused update, so that the window showed the text of before the one that was saved, or of before both.
+    /// An update that is refused because the person types on takes back what it wrote, and never the update before it:
+    /// the window holds the text of right before the call, or, when that cannot be reached, what the refused call wrote,
+    /// and the message says which. The keys come so fast that one falls in every gap of the call. An undo that went on
+    /// below the refused update would show a text from before the one that was saved.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -744,10 +746,10 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// A draft that is open is changed in its window: the window stays, shows the change at once and is saved, whether the
-    /// caller asked to show the draft or not. Beside it stands an Outlook with a window of its own or one with none, where
-    /// closing the draft's window ended Outlook (runbook 4.17). In the end the window is closed without saving, so what is
-    /// read then is what the update itself saved.
+    /// A draft that is open is changed in its window: the window stays, shows the change at once and is saved, whether
+    /// the caller asked to show the draft or not. Beside it stands an Outlook with a window of its own or one with none,
+    /// which ends when the draft's window is closed. In the end the window is closed without saving, so what is read then
+    /// is what the update itself saved.
     /// </summary>
     [Theory]
     [Trait("Requires", "MailAccount")]
@@ -899,9 +901,9 @@ public sealed class LiveDraftAsAskedTests
         Assert.True(LiveOutlookTestMailer.WorkInReadingPane(Hub, _fixture.RunMarker, work), "the reply must stand in the reading pane");
 
     /// <summary>
-    /// What the person typed in the draft's open window since it was last saved is nowhere else, so an update that is refused
-    /// leaves the window as it was, and the next one that is not refused saves what he typed. The draft is a reply that was
-    /// started in another mail program, whose quoted mail Word does not show.
+    /// What the person typed in the draft's open window and did not save is nowhere else, so an update that is refused
+    /// leaves the window as it was, and the next one that is not refused saves what they typed. The draft is a reply that
+    /// was started in another mail program, whose quoted mail Word does not show.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -1109,8 +1111,8 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// One call with a person in a program of his own, and Outlook's windows watched from outside: none may show, not for a
-    /// frame. For how long the keyboard was not his is reported, not asserted.
+    /// One call with a person in a program of their own, and Outlook's windows watched from outside: none may show, not
+    /// for a frame. For how long the keyboard was not theirs is reported, not asserted.
     /// </summary>
     private void Watched(Q149ForegroundHolder person, string step, Action call)
     {
@@ -1272,13 +1274,15 @@ public sealed class LiveDraftAsAskedTests
         LiveOutlookRestart.StartWithNoWindow(Service, step, _output.WriteLine);
     }
 
-    /// <summary>Leaves an Outlook with its window, as the tests after this one find it, and none of this collection's items (S3).</summary>
+    /// <summary>
+    /// Leaves an Outlook with its window, as the tests after this one find it, and none of this collection's items.
+    /// </summary>
     private void CleanUp()
     {
         try
         {
-            // An Outlook that ended during the test is started again here, which nobody does with a person at the keyboard, and
-            // the keys a test typed count as one's.
+            // This can start an Outlook that ended during the test. Nobody does that with a person at the keyboard, and
+            // the keys a test typed count as a person's.
             LiveOutlookRestart.WaitUntilNobodyIsAtTheKeyboard();
             if (_lookedIntoAWindow)
             {

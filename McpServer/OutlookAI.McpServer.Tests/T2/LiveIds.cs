@@ -6,15 +6,15 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The IDs a live test addresses stores and folders by (Q131-Q136), looked up the way an agent looks
-/// them up - through list_accounts, list_folders and create_folder - never built from names. Every
-/// lookup is by the product's own read-only tools; the one write, <see cref="EnsureTestFolder"/>,
-/// creates only folders carrying <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/>, through the
-/// product's own create_folder, and refuses any other name.
+/// The IDs a live test addresses stores and folders by, looked up as an agent looks them up, through list_accounts,
+/// list_folders, find_folder and create_folder, and never built from names. All of it only reads, except
+/// <see cref="EnsureTestFolder"/> and <see cref="CreateTestFolder"/>: those make only folders carrying
+/// <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/>, through the product's own create_folder, and refuse any
+/// other name.
 /// </summary>
 internal static class LiveIds
 {
-    /// <summary>A store's StoreID as a verifying session reads it, by its display name; one copy for the fixtures (Q154).</summary>
+    /// <summary>A store's StoreID as a verifying session reads it, by its display name.</summary>
     internal static string StoreIdOf(OutlookComSession session, string storeDisplayName)
     {
         return session.GetStores()
@@ -22,14 +22,17 @@ internal static class LiveIds
             ?? throw new InvalidOperationException("Store not found by display name.");
     }
 
-    /// <summary>The storeId of the ONE store list_accounts shows under <paramref name="storeDisplayName"/>; fails on none or several.</summary>
+    /// <summary>
+    /// The storeId of the one store list_accounts shows under <paramref name="storeDisplayName"/>; fails on none or
+    /// several.
+    /// </summary>
     internal static string StoreId(MailService service, string storeDisplayName)
     {
         StoreView store = Store(service, storeDisplayName);
         return store.StoreId ?? throw new InvalidOperationException("list_accounts shows no storeId for '" + storeDisplayName + "'.");
     }
 
-    /// <summary>The rootFolderId of that store - parent_id for a top-level create_folder.</summary>
+    /// <summary>The rootFolderId of that store: the parent_id for a create_folder at the top.</summary>
     internal static string RootFolderId(MailService service, string storeDisplayName)
     {
         StoreView store = Store(service, storeDisplayName);
@@ -52,8 +55,8 @@ internal static class LiveIds
     }
 
     /// <summary>
-    /// The folderId of the ONE folder of the store whose own name is <paramref name="name"/>, as find_folder
-    /// offers it (an exact match); fails on none or several - a test names a folder it knows to be unique.
+    /// The folderId of the one folder of the store whose own name is <paramref name="name"/>, as find_folder offers it
+    /// (an exact match); fails on none or several, because a test names a folder it knows to be the only one.
     /// </summary>
     internal static string FolderIdByName(MailService service, string storeDisplayName, string name)
     {
@@ -76,12 +79,10 @@ internal static class LiveIds
     }
 
     /// <summary>
-    /// The folderId of the test folder at <paramref name="path"/> in the store, each missing part made
-    /// with create_folder - the product's own folder-creating write since Q134 (i). Every part it MAKES
-    /// must carry <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/> (parts that exist already, such as
-    /// Inbox, are only passed through); a name without it is refused before anything is created. Each
-    /// part is ONE name: a '/' inside a test folder's name is not expressible here, and
-    /// <see cref="CreateTestFolder"/> takes such a name directly.
+    /// The folderId of the test folder at <paramref name="path"/> in the store, each missing part made with
+    /// create_folder. Every part it makes must carry <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/>; a name
+    /// without it is refused and not made. Parts that are there already, such as Inbox, are only passed through. Each
+    /// part is one name: for a name that holds a '/' use <see cref="CreateTestFolder"/>.
     /// </summary>
     internal static string EnsureTestFolder(MailService service, string storeDisplayName, string path)
     {
@@ -99,8 +100,8 @@ internal static class LiveIds
     }
 
     /// <summary>
-    /// create_folder for a TEST folder: the name must carry <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/>,
-    /// or nothing is asked of the product at all.
+    /// create_folder for a test folder: the name must carry <see cref="LiveOutlookTestMailer.TestFolderNamePrefix"/>, or
+    /// nothing is asked of the product at all.
     /// </summary>
     internal static CreateFolderOutcome CreateTestFolder(MailService service, string storeDisplayName, string parentId, string name)
     {
@@ -148,9 +149,9 @@ internal static class LiveIds
     }
 
     /// <summary>
-    /// The stores list_accounts showed, by display name, for the rest of the run: a store's ID does not change
-    /// while it stays attached, and list_accounts probes the index once per store, which a test asking for IDs
-    /// inside a loop would otherwise pay on every call.
+    /// The stores list_accounts showed, by display name, for the rest of the run. A store's ID does not change while it
+    /// stays attached, and list_accounts asks the index once per store, which a test asking for IDs in a loop would pay
+    /// on every call.
     /// </summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, StoreView> Stores =
         new(StringComparer.OrdinalIgnoreCase);

@@ -8,14 +8,13 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What a live run on the Exchange VM's test account may do to ONE item, decided from the item itself
-/// (2026-10-08, the Phase 2 write-safety design): it must sit in the hub, its subject must carry the tag
-/// AND this run's marker (<see cref="LiveRunMarker"/>), and - where the operation addresses mail, a reply,
-/// a reply-all or a send - its sender and every recipient must be the hub. An item that is not this run's
-/// is refused, so no untagged item and no other run's item is ever touched, whatever a test passes.
+/// What a live run on the Exchange VM's test account may do to one item, decided from the item itself: it must be in the
+/// hub, its subject must carry the tag and this run's marker (<see cref="LiveRunMarker"/>), and where the operation
+/// addresses mail (a reply, a reply-all or a send) its sender and every recipient must be the hub. Anything else is
+/// refused, so no untagged item and no other run's item is touched, whatever a test passes.
 /// <para>
-/// Shared by the in-process guard (<see cref="LiveGuardedOutlookSession"/>) and the test-side MCP client's
-/// gate (<see cref="StdioHubOnlyGate"/>), which both read the item through the product's own session.
+/// Shared by the in-process guard (<see cref="LiveGuardedOutlookSession"/>) and the gate of the tests' own MCP client
+/// (<see cref="StdioHubOnlyGate"/>), which both read the item through the product's own session.
 /// </para>
 /// </summary>
 public sealed class LiveRunItemCheck
@@ -23,7 +22,7 @@ public sealed class LiveRunItemCheck
     /// <summary>Builds the check for one run.</summary>
     /// <param name="hubStoreDisplayName">The hub: the one store whose items may be touched.</param>
     /// <param name="runMarker">This run's marker; every item touched must carry it.</param>
-    /// <param name="recipients">The addresses mail may go to - the hub's.</param>
+    /// <param name="recipients">The addresses mail may go to: the hub's.</param>
     public LiveRunItemCheck(string hubStoreDisplayName, string runMarker, RecipientAllowlist recipients)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hubStoreDisplayName);
@@ -46,8 +45,8 @@ public sealed class LiveRunItemCheck
     public const string Refused = "NOT THIS RUN'S ITEM";
 
     /// <summary>
-    /// The check for this process, or null where none is armed (every machine but the Exchange VM's test
-    /// account).
+    /// The check for this process, or null where there is none: on every machine but the Exchange VM with its test
+    /// account.
     /// </summary>
     public static LiveRunItemCheck? Current => CurrentCheck.Value;
 
@@ -79,25 +78,25 @@ public sealed class LiveRunItemCheck
     }
 
     /// <summary>
-    /// The refusal for touching the item <paramref name="entryId"/>, or null. Read through
-    /// <paramref name="session"/> (the product's own reader); content-free - the subject is matched, never
-    /// shown. An item that cannot be read at all is passed: the operation that follows cannot find it
-    /// either, and fails on its own (the negative tests that hand a deleted or bogus id rely on that).
+    /// The refusal for touching the item <paramref name="entryId"/>, or null. Read through the product's own reader; the
+    /// subject is matched and never shown. An item that cannot be read is let through: the operation that follows cannot
+    /// find it either and fails by itself, which the tests that hand in a deleted or made-up id rely on.
     /// </summary>
     /// <param name="session">The product's session.</param>
     /// <param name="entryId">The item.</param>
     /// <param name="storeId">Its store, when known.</param>
     /// <param name="operation">What was about to happen.</param>
-    /// <param name="addressesMail">True for a reply, a reply-all and a send: sender and recipients must be the hub.</param>
+    /// <param name="addressesMail">True for a reply, a reply-all and a send: sender and recipients must be the
+    /// hub.</param>
     public string? RefusalForItem(IOutlookSession session, string entryId, string? storeId, string operation, bool addressesMail)
     {
         ArgumentNullException.ThrowIfNull(session);
         ComItemDetail? item = session.TryReadItem(entryId, storeId, false, false, out _);
         if (item == null && storeId == null && HubStoreId(session) is { } hubStoreId)
         {
-            // An EntryID handed in without its store opens against the DEFAULT store, and the hub is not
-            // that one here (the real mailbox is the profile's first account): ask the hub as well, so an item of
-            // the hub is judged rather than passed for want of a store.
+            // An EntryID without its store opens in the default store, and that is not the hub here: the real mailbox is
+            // the profile's first account. So the hub is asked as well, and an item of the hub is judged, not passed for
+            // want of a store.
             item = session.TryReadItem(entryId, hubStoreId, false, false, out _);
         }
 
@@ -119,7 +118,9 @@ public sealed class LiveRunItemCheck
             .FirstOrDefault(d => string.Equals(d.DisplayName, HubStoreDisplayName, StringComparison.OrdinalIgnoreCase))?.StoreId;
     }
 
-    /// <summary>The decision of <see cref="RefusalForItem"/> over what was read. Pure: T1 drives it.</summary>
+    /// <summary>
+    /// The decision of <see cref="RefusalForItem"/> over what was read. It reads nothing itself, so T1 can drive it.
+    /// </summary>
     public string? RefusalForReading(
         string? storeDisplayName,
         string? subject,
@@ -156,13 +157,17 @@ public sealed class LiveRunItemCheck
     /// <summary>The fields of a contact or a contact group that may carry the tag and the marker, together in one of them.</summary>
     private static readonly string[] ContactTexts = { "FullName", "Suffix", "CompanyName", ContactFields.GroupName, "Body" };
 
-    /// <summary>The days Outlook makes an appointment of. Whose calendar gets it is not measured, and the default mailbox here is a real one.</summary>
+    /// <summary>
+    /// The days Outlook makes an appointment of. In whose calendar is not measured, and the default mailbox here is a
+    /// real one.
+    /// </summary>
     private static readonly string[] ContactDays = { "Birthday", "Anniversary" };
 
     /// <summary>
-    /// The refusal for touching the contact <paramref name="entryId"/>, or null: it must sit in the hub, be this run's and
-    /// have no birthday or anniversary - as it is, and as <paramref name="changes"/> would leave it. A contact that does not
-    /// exist is passed, as <see cref="RefusalForItem"/> does; one that cannot be read for any other reason is refused.
+    /// The refusal for touching the contact <paramref name="entryId"/>, or null: it must be in the hub, be this run's and
+    /// have no birthday or anniversary, as it is and as <paramref name="changes"/> would leave it. A contact that does
+    /// not exist is let through, as <see cref="RefusalForItem"/> does; one that cannot be read for any other reason is
+    /// refused.
     /// </summary>
     public string? RefusalForContactItem(
         IOutlookSession session, string entryId, string? storeId, IReadOnlyDictionary<string, string>? changes, string operation)
@@ -187,7 +192,7 @@ public sealed class LiveRunItemCheck
             ?? (changes == null ? null : RefusalForContact(store, AfterChange(values, changes), operation));
     }
 
-    /// <summary>The decision over a contact's mailbox and values. Pure: T1 drives it.</summary>
+    /// <summary>The decision over a contact's mailbox and values. It reads nothing itself, so T1 can drive it.</summary>
     public string? RefusalForContact(string? storeDisplayName, IReadOnlyDictionary<string, string> values, string operation)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -254,16 +259,16 @@ public sealed class LiveRunItemCheck
 }
 
 /// <summary>
-/// The product's <see cref="IOutlookSession"/>, with every write it can make on the Exchange VM's test
-/// account checked first (2026-10-08): a draft must be addressed to the hub and nobody else, carry the tag
-/// and the run's marker, and come from the hub's account; a reply or a reply-all only to this run's own
-/// hub-to-hub mail; an update, a discard, a move or a display only of this run's own items; a send only of
-/// a draft whose every recipient - read off the draft itself, the moment before - is the hub; a contact is
-/// written only in the hub, with the tag and the marker and without a birthday or an anniversary. Every read
-/// passes straight through. A refusal throws <see cref="InvalidOperationException"/> before the write.
+/// The product's <see cref="IOutlookSession"/>, with every write it can make on the Exchange VM's test account checked
+/// first. A draft must be addressed to the hub and nobody else, carry the tag and the run's marker, and come from the
+/// hub's account. A reply or a reply-all answers only this run's own mail from the hub to the hub. An update, a discard,
+/// a move or a display touches only this run's own items. A send goes only when every recipient, read off the draft
+/// itself the moment before, is the hub. A contact is written only in the hub, with the tag and the marker and without a
+/// birthday or an anniversary. Every read passes straight through. A refusal throws
+/// <see cref="InvalidOperationException"/> before the write.
 /// <para>
-/// Installed by <see cref="LiveMailServices"/>, the one place the live fixtures get their
-/// <see cref="MailService"/> from, so no in-process test reaches the product without it on that machine.
+/// <see cref="LiveMailServices"/> puts it in place, and that is where the live fixtures get their
+/// <see cref="MailService"/>, so no in-process test reaches the product without it on that machine.
 /// </para>
 /// </summary>
 public sealed class LiveGuardedOutlookSession : IOutlookSession
@@ -297,8 +302,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     }
 
     /// <summary>
-    /// Refuses unless the folder is the hub's: it is opened (read-only) first, and its store must be the hub - by its
-    /// display name, as every other hub check here is made.
+    /// Refuses unless the folder is the hub's: it is opened first, only to read, and its store must have the hub's
+    /// display name.
     /// </summary>
     private void RefuseFolderOutsideTheHub(string folderEntryId, string rule)
     {
@@ -575,8 +580,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
             _ => "forward_draft",
         };
 
-        // A reply goes to the source's sender, a reply-all to its sender and recipients: both are mail
-        // addressed by the SOURCE, so the source must be this run's own hub-to-hub mail.
+        // A reply goes to the source's sender, a reply-all to its sender and recipients. The source decides who gets the
+        // mail, so it must be this run's own, from the hub to the hub.
         RefuseItem(sourceEntryIdHex, sourceStoreId, operation, addressesMail: kind != ComDerivedDraftKind.Forward);
         RefuseRecipients(operation, toRecipients, options?.CcRecipients, options?.BccRecipients);
         if (options?.SubjectOverride != null)
@@ -587,14 +592,14 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         ComDraftCreateResult? created = _inner.TryCreateDerivedDraft(
             sourceEntryIdHex, sourceStoreId, kind, toRecipients, body, display, signatureOverride, options, out savedDraftEntryId, out error);
 
-        // What Outlook actually put on the draft, read back: the rule is about the draft, not the arguments.
+        // What Outlook put on the draft, read back: the rule is about the draft, not the arguments.
         if (savedDraftEntryId != null)
         {
             ComDraftInfo? draft = _inner.TryGetMailInfo(savedDraftEntryId, null, out _);
             if (draft != null)
             {
-                // An entry Outlook could not resolve has no address - its name is what the test gave, and a
-                // name carrying the run's marker resolves to nobody. The draft is judged again before any send.
+                // A recipient Outlook could not resolve has no address, only the name the test gave, and a name that
+                // carries the run's marker resolves to nobody. The draft is judged again before any send.
                 Refuse(_check.Recipients.RefusalForItem(
                     draft.Recipients.Select(r => string.IsNullOrWhiteSpace(r.Address) ? r.Name : r.Address),
                     operation + " (the saved draft)",
@@ -652,8 +657,7 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     /// <inheritdoc/>
     public ComSendResult? TrySendDraft(string entryIdHex, string? storeId, string expectedContentHash, string? sentOnBehalfOfName, out string? error)
     {
-        // The draft as it stands now, the moment before it goes: its own recipients decide, not what a
-        // test once asked for.
+        // The draft as it is now, the moment before it goes: its own recipients decide, not what a test once asked for.
         ComSendableDraftState? state = _inner.TryGetSendableDraftState(entryIdHex, storeId, out _);
         if (state == null && storeId == null && _check.HubStoreId(_inner) is { } hubStoreId)
         {
@@ -676,8 +680,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
 }
 
 /// <summary>
-/// An <see cref="IComGateway"/> whose every operation runs on a <see cref="LiveGuardedOutlookSession"/>.
-/// Everything else - the connection, its loss, the diagnostics - is the inner gateway's.
+/// An <see cref="IComGateway"/> whose every operation runs on a <see cref="LiveGuardedOutlookSession"/>. The connection,
+/// its loss and the diagnostics are the inner gateway's.
 /// </summary>
 public sealed class LiveGuardedGateway : IComGateway
 {
@@ -737,12 +741,12 @@ public sealed class LiveGuardedGateway : IComGateway
 
 /// <summary>
 /// Where every live fixture gets its <see cref="MailService"/>: the product's own, over a
-/// <see cref="LiveGuardedGateway"/> wherever <see cref="LiveRunItemCheck.Current"/> is armed (the Exchange
-/// VM's test account), and exactly <see cref="MailService.CreateDefault"/> everywhere else.
+/// <see cref="LiveGuardedGateway"/> where <see cref="LiveRunItemCheck.Current"/> has a check (the Exchange VM with its
+/// test account), and as the product makes it everywhere else.
 /// </summary>
 public static class LiveMailServices
 {
-    /// <summary>The default service, guarded where this machine arms the check.</summary>
+    /// <summary>The default service, guarded on a machine that has a check.</summary>
     /// <param name="index">An index client of the test's own, or null for the product's.</param>
     public static MailService CreateDefault(IIndexClient? index = null)
     {

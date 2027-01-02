@@ -9,9 +9,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Runs a live test's questions over a helper of its own, as the server asks them, and has that helper end as it ends with the server: by
-/// itself and in order, with Outlook in the process it was in. A program that switched MAPI off at its end crashed there
-/// (measured 2026-12-28).
+/// Runs a live test's questions over a helper of its own, as the server asks them, and has that helper end as it ends
+/// with the server: by itself and in order, with the same Outlook processes running as before. A program that switches
+/// MAPI off as it ends can crash there.
 /// </summary>
 internal static class LiveHelperProcess
 {

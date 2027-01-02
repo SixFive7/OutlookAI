@@ -7,13 +7,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What the draft suites check about a draft, through the verifying session (Q154): its mail facts and its
-/// HTML, read or the test fails; where the agent's body sits in Outlook's own HTML; and an inspector that
-/// opens or closes. The one copy of what <c>LiveDraftTests</c>, <c>LiveDraftOptionsTests</c>,
-/// <c>LiveHtmlDraftTests</c>, <c>LiveUpdateDiscardTests</c>, <c>LiveSignatureTests</c>,
-/// <c>LiveHeadlessComposeParityTests</c> and <c>LiveShowMeTests</c> each kept; a suite whose check needs its
-/// fixture's session binds it in one line. Everything here reads; nothing writes. A check between the product's
-/// calls on a draft reads its HTML through the product (<see cref="RequireHtmlBodyThroughTheProduct"/>).
+/// What the live draft tests check about a draft: its mail facts and its HTML, read or the test fails; where the text
+/// stands in Outlook's own HTML; and a window that opens or closes. Everything here reads; nothing writes. A check
+/// between the product's calls on a draft reads its HTML through the product
+/// (<see cref="RequireHtmlBodyThroughTheProduct"/>).
 /// </summary>
 internal static class LiveDraftChecks
 {
@@ -35,11 +32,9 @@ internal static class LiveDraftChecks
 
     /// <summary>
     /// The draft's HTML body through the product's own read tool (<c>include_html</c>), whole, or the test fails: the
-    /// same stored <c>HTMLBody</c> <see cref="RequireHtmlBody"/> reads, for a check between the product's calls on the
-    /// draft. There the test reads only through the product, as an agent would, and opens the draft through its own
-    /// session only after the product's last call on it (stream K2, question 8 (b), decided by the coordinator on
-    /// 2026-12-16): a second open of a signed draft between OutlookAI's calls set off the Outlook crash in 8 of 8 hunts,
-    /// in OutlookAI's own update_draft (runbook 4.15).
+    /// same stored <c>HTMLBody</c> that <see cref="RequireHtmlBody"/> reads. For a check between the product's calls on a
+    /// draft. A test that opens a signed draft through its own session between those calls can make Outlook crash in the
+    /// next one, so it does that only after the product's last call on the draft.
     /// </summary>
     public static string RequireHtmlBodyThroughTheProduct(MailService service, string entryId)
     {
@@ -58,9 +53,8 @@ internal static class LiveDraftChecks
     }
 
     /// <summary>
-    /// The body must live INSIDE Outlook's own document container, not be spliced in
-    /// straight after &lt;body&gt; (which is what the retired HTMLBody string surgery did
-    /// and why the agent text did not inherit the message style).
+    /// The text stands inside Outlook's own document container. Put straight after &lt;body&gt;, it would not have the
+    /// message's style.
     /// </summary>
     public static void AssertBodyInsideWordSection(string html, int bodyAt)
     {
@@ -70,9 +64,8 @@ internal static class LiveDraftChecks
     }
 
     /// <summary>
-    /// The A1 contract on the RAW HTML: agent body first, then the signature region
-    /// anchor, then the signature's own content - and the body is NOT inside the
-    /// signature bookmark (the exact shape of the reported defect).
+    /// In the raw HTML the text comes first, then the bookmark of the signature, then the signature's own content. Text
+    /// inside that bookmark would be replaced together with the signature.
     /// </summary>
     public static void AssertBodyAboveIntactSignature(
         string html, string bodyMarker, string signatureMarker, string label, Action<string> output)
@@ -84,8 +77,8 @@ internal static class LiveDraftChecks
         Assert.True(bodyAt < anchorAt, $"{label}: agent body must precede the signature region (body@{bodyAt} sig@{anchorAt})");
         Assert.True(bodyAt < signatureAt, $"{label}: agent body must precede the signature content");
 
-        // The signature keeps its own HTML: the image resource of the test signature
-        // survives as a real <img> element rather than being flattened to text.
+        // The signature keeps its own HTML: the test signature's picture is still an <img> element, not flattened to
+        // text.
         Assert.Contains("<img", html, StringComparison.OrdinalIgnoreCase);
         AssertBodyInsideWordSection(html, bodyAt);
         output($"[{label}]: bodyAt={bodyAt} signatureAnchorAt={anchorAt} signatureContentAt={signatureAt} imgPreserved=true");

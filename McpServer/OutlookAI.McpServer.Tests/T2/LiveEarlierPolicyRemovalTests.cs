@@ -8,16 +8,17 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The settings an earlier OutlookAI locked unlock by themselves when Outlook starts (question 293), in a real Outlook with the add-in
-/// on, on the Exchange VM. The test account's own settings say three days and no shared folders, so that unlocking alone would take
-/// older mail off the PC; it is all still there after the unlock, a restart and five minutes.
+/// The settings an earlier OutlookAI locked unlock by themselves when Outlook starts, in a real Outlook with the add-in
+/// on, on the Exchange VM. The test account's own settings say three days and no shared folders, so that unlocking alone
+/// would take older mail off the PC; it is all still there after the unlock, a restart and five minutes.
 /// <para>
 /// <b>The real mailbox is never open in Outlook here, and its settings are not there to be changed.</b> The runner
-/// (<c>Invoke-LiveTierOnGuest.ps1 -EarlierPolicy</c>, runbook section 4.24) makes an Outlook profile with the test account alone,
-/// takes the VM's own profile away, copies the new one, so that the add-in has two profiles to go through, writes the policy, and turns
-/// the add-in off, which this test turns on. It goes back to its checkpoint on every path, so nothing is put back here. Nothing in a
-/// mailbox is written, so the older mail is what the test account holds already: with nobody else's mailbox in the profile, the count
-/// tripwire has only the test account to watch, and it refuses a run that may write there.
+/// (<c>Invoke-LiveTierOnGuest.ps1 -EarlierPolicy</c>) makes an Outlook profile with the test account alone, takes the
+/// VM's own profile away, copies the new one, so that the add-in has two profiles to go through, writes the policy, and
+/// turns the add-in off, which this test turns on. It goes back to its checkpoint on every path, so nothing is put back
+/// here. Nothing in a mailbox is written, so the older mail is what the test account holds already: with nobody else's
+/// mailbox in the profile, the count tripwire has only the test account to watch, and it refuses a run that may write
+/// there.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
@@ -30,8 +31,8 @@ public sealed class LiveEarlierPolicyRemovalTests
     private static readonly string Policy = CachedModeSettings.Keys().GroupPolicy;
 
     /// <summary>
-    /// How long Outlook gets to take mail off the PC, with room to spare: an account set to three days had lost its older mail here
-    /// within a minute, the restart included (T2/LiveOlderMailTests, 2026-12-29).
+    /// How long Outlook gets to take mail off the PC, with room to spare: an account set to three days loses its older
+    /// mail within a minute, the restart included.
     /// </summary>
     private static readonly TimeSpan ToDropMail = TimeSpan.FromMinutes(5);
 

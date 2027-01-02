@@ -10,19 +10,14 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// D33 live proof (soak-fix batch 2026-07-23): NO tool outside the show-me set and
-/// draft display=true may create an Outlook window. Strategy: count VISIBLE Outlook
-/// top-level windows of class rctrl_renwnd32 (Explorer + Inspector share it; the
-/// class filter keeps Outlook-owned toasts/reminder dialogs from flaking the delta),
-/// run every COM-touching non-show-me operation, and assert the count NEVER grows.
-/// Delta-based, so it holds both against a headless autostarted Outlook (count 0) and
-/// a user session with open windows.
+/// No tool may create an Outlook window, except the ones that exist to show something and a draft with display=true.
+/// Every other operation that reaches Outlook runs here, and the number of visible Outlook windows may not grow over it.
+/// The count takes the window class of Outlook's own windows (rctrl_renwnd32), which leaves out its toasts and reminders.
+/// It compares before with after, so it holds for an Outlook without a window and for one a person has open.
 /// <para>
-/// <b>The read and thread checks say when they could not run (Q101, 2026-10-03).</b> They need
-/// a hub hit that still opens, and a conversation on it; without one they used to log a line, or
-/// nothing, and the test passed on the rest. Each now goes through
-/// <see cref="LivePopulationCoverage"/>: a refusal on a Production profile, a <c>PROVED NOTHING:</c>
-/// line on a Portable one. Pinned by <c>T1/LiveEarlyReturnGuardTests</c>.
+/// The read and thread checks need a hub hit that still opens, and a conversation on it. Without one
+/// <see cref="LivePopulationCoverage"/> says so: a refusal on a Production profile, a <c>PROVED NOTHING:</c> line on a
+/// Portable one. <c>T1/LiveEarlyReturnGuardTests</c> holds that.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Lifecycle)]
@@ -66,15 +61,12 @@ public sealed class LiveHeadlessGuaranteeTests
         MailService service = _fixture.Service;
         string hub = _fixture.Hub;
 
-        // First COM op establishes the session (D17 autostart when Outlook is off -
-        // itself a non-show-me path that must produce no window).
+        // The first call connects, and starts Outlook when it is off. That too may show no window.
         AccountsOutcome accounts = service.ListAccounts();
         Assert.True(accounts.Accounts.Count > 0);
 
-        // Rolling per-op baselines: each op is judged on the window count right before
-        // it, so user activity BETWEEN ops (this suite runs on a live daily-use
-        // machine) cannot flake the delta - only growth DURING one of our operations
-        // fails, which is exactly the D33 violation shape.
+        // Each operation is judged on the count right before it, so a window a person opens between two of them does not
+        // fail the test. Only growth during one of them does.
         int baseline = CountVisibleOutlookWindows();
         _output.WriteLine($"baseline visible Outlook windows: {baseline}");
 
@@ -95,10 +87,8 @@ public sealed class LiveHeadlessGuaranteeTests
             return Array.Empty<HitSummary>();
         });
 
-        // Any hub hit will do - but an index row can outlive the item it names (the
-        // documented test-tier interference rule: rows of deleted test artifacts survive
-        // the delete, and the hub is where every test writes). That is a locate failure,
-        // not a window-delta failure, so walk the hits until one opens.
+        // Any hub hit will do. An index row can outlive the item it names, and the hub is where every test writes, so the
+        // hits are tried until one opens.
         ReadOutcome? read = null;
         foreach (HitSummary candidate in hits)
         {
@@ -114,11 +104,6 @@ public sealed class LiveHeadlessGuaranteeTests
             }
         }
 
-        // Q101 - the Q57 pattern for the two checks above that need a population: a hub hit that
-        // opens, and a conversation on it. Each used to end in a log line, or - the thread check,
-        // when the item carried no conversation id - in nothing at all, and the test then passed on
-        // the draft check below. Now a refusal on a Production profile and a PROVED NOTHING line on a
-        // Portable one; the draft check still runs on Portable either way.
         _output.WriteLine($"hub search: {hits.Count} hit(s), {(read == null ? "none" : "one")} opened as a live item.");
         IReadOnlyList<ReadOutcome> opened = LivePopulationCoverage.Require(
             _fixture.Settings,
@@ -143,8 +128,8 @@ public sealed class LiveHeadlessGuaranteeTests
             }
         }
 
-        // Draft with display:false - the signature GetInspector touch must stay a
-        // HIDDEN inspector (Phase-4 fact 5) and no window may become visible.
+        // A draft with display:false takes its signature from a window Outlook keeps hidden; no window may become
+        // visible.
         string subject = $"{LiveOutlookTestMailer.SubjectTag} headless-guarantee {_fixture.RunMarker}";
         DraftOutcome draft = AssertNoNewWindow(baseline, "new_draft display:false", () => service.NewDraft(
             LiveStoreWriteGuard.Writable(hub, StoreWriteKind.Draft, "new_draft"), hub, cc: null, subject,
@@ -155,15 +140,11 @@ public sealed class LiveHeadlessGuaranteeTests
             // The one read that needs no search, so that read is checked on every guest.
             AssertNoNewWindow(baseline, "read (the draft)", () => service.Read(draft.EntryId, maxBodyChars: 500, includeHeaders: false));
 
-            // Deterministic since the SnapshotDraft store fallback (this batch): the
-            // Parent.Store probe can transiently null on a fresh Outlook.
             Assert.Equal(hub, draft.Store, ignoreCase: true);
         }
         finally
         {
-            // Stable-zero loop, not a one-shot: a just-saved draft can materialize in
-            // the folder seconds after a single delete pass (Phase-4 fact 6 - this
-            // exact lag left a stray draft in the first full-suite run of this batch).
+            // Until it stays at zero, not once: a draft just saved can appear in the folder seconds after a delete pass.
             LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(
                 hub, _fixture.RunMarker, window: TimeSpan.FromSeconds(60), stableFor: TimeSpan.FromSeconds(10));
         }

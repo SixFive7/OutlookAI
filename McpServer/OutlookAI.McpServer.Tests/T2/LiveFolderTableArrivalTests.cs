@@ -11,12 +11,12 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The table of a mailbox's folders while its numbers change (question 260): the check rests on them, so a number that stands behind
-/// Outlook's own would let a mail that is missing go unseen. Mails arrive in the hub's Inbox, are moved and are deleted, and all the while
-/// the table is held against what Outlook says of those folders right before it and right after it. So is what the mailbox says of its
-/// default folders alone, by which the check of new mail skips the ones without an item. Both are asked without a pause, so of a mailbox
-/// that stays open the whole time, as it does between two searches. The Outbox is judged by itself
-/// (<see cref="FolderTableComparison.MailWentThrough"/>).
+/// The table of a mailbox's folders while its numbers change. The check of a search rests on those numbers, so one that
+/// lags behind Outlook's own would let a missing mail go unseen. Mails arrive in the hub's Inbox, are moved and are
+/// deleted, and all the while the table is held against what Outlook says of those folders right before it and right
+/// after it. So is what the mailbox says of its default folders alone, by which the check of new mail skips the ones
+/// without an item. Both are asked without a pause, so of a mailbox that stays open the whole time, as it does between
+/// two searches. The Outbox is judged by itself (<see cref="FolderTableComparison.MailWentThrough"/>).
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
 [Trait("Category", "Live")]

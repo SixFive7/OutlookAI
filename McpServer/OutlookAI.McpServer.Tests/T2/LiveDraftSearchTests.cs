@@ -10,13 +10,12 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2: a draft is found by what stands in it now (question 260). Windows Search reads a draft some time after it was made or
-/// changed, and no number of mails shows that, so a search takes the drafts from Outlook: the beginning of each text from the list
-/// of the folder, and the draft itself where that does not settle it. Until 2026-12-29 Outlook refused that list as soon as the
-/// folder held a draft, and no live test had asked.
+/// A draft is found by what stands in it now. Windows Search reads a draft some time after it was made or changed, and no
+/// number of mails shows that, so a search takes the drafts from Outlook: the beginning of each text from the list of the
+/// folder, and the draft itself where that does not settle it.
 /// <para>
-/// Writes: two tagged drafts in the hub, made, changed and removed by the tested helpers. Nothing is sent. Logging is these
-/// drafts' numbers alone (S4).
+/// Writes: two tagged drafts in the hub, made, changed and removed by the tested helpers. Nothing is sent. What is
+/// printed is these drafts' numbers alone.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]

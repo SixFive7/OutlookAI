@@ -10,16 +10,15 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2, read-only, cached Exchange only: that a cached Exchange mailbox stands in the index under a name and a hash the
-/// product knows (Q113 (b)), read the one way the product itself reports it - <c>outlook_health</c>'s
-/// <c>index.perStore</c> rows (<c>McpServer/README.md</c>, load-bearing fact 16). No PST guest can show it.
+/// A cached Exchange mailbox stands in the index under a name and a hash the product knows, as the product itself reports
+/// it in <c>outlook_health</c>'s <c>index.perStore</c> rows. Read-only, and only a cached Exchange account can show it.
 /// <para>
-/// The hash was measured here from 2026-10-03 on: the profile's <c>PR_MAPPING_SIGNATURE</c>. The name was the one Outlook shows
-/// (runs of 2026-12-16 and 2026-12-28). Since then the product ties such a mailbox by the two together or not at all, so the
-/// hub's row has to say so. Two things were not measured, and the lines this test prints do: whether that name is
-/// always its top folder's too, and whether the index holds a shared mailbox's mail where the product looks for it.
+/// The hash is the profile's <c>PR_MAPPING_SIGNATURE</c>, and the name is the one Outlook shows. The product ties such a
+/// mailbox by the two together or not at all, so the hub's row has to say so. The printed lines answer two things the
+/// test does not assert: whether that name is always its top folder's too, and whether the index holds a shared mailbox's
+/// mail where the product looks for it.
 /// </para>
-/// <para>Content-free (S4): one line per store of the profile, with its kind and yes or no, and no name.</para>
+/// <para>It prints one line per store of the profile, with its kind and yes or no, and no name.</para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]

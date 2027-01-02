@@ -8,15 +8,13 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2, read-only, cached Exchange only: folders addressed by ID (Q131-Q136) on a real Exchange mailbox,
-/// which the change could reach only through T1 and the measurement of 2026-11-17 (Q132) before it ran on
-/// the Exchange VM. Every folder of the test account carries a 66-character folder ID of kind X that reads
-/// back to an Exchange entry id; find_folder finds the Inbox by its name under the same ID; a search scoped
-/// to that ID takes the Exchange folder path and answers; and an Exchange-shaped ID no folder has is
+/// Folders addressed by ID on a real Exchange mailbox, read-only, on a cached Exchange account. Every folder of the test
+/// account has a 66-character folder ID of kind X that reads back to an Exchange entry id; find_folder finds the Inbox by
+/// its name under the same ID; a search scoped to that ID answers; and an Exchange-shaped ID that no folder has is
 /// refused, never answered as an empty folder.
 /// <para>
-/// Nothing is created, moved or written. create_folder's refusals, and the refusal while Outlook does not
-/// answer, stay with T1: reaching either here would take a write tool or a stopped Outlook.
+/// Nothing is created, moved or written. create_folder's refusals, and the refusal while Outlook does not answer, are
+/// T1's: reaching either here would take a write tool or a stopped Outlook.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
@@ -59,10 +57,9 @@ public sealed class LiveExchangeFolderIdTests
     [Trait("Writes", "Nothing")]
     public void EveryStoreOfTheProfile_HasThe28CharacterStoreId_AnExchangeStoreOutlookDoesNotCacheToo()
     {
-        // Option (b) of the uncached Exchange store's ID (2026-11-18): every store's top folder is read, so every
-        // store gets S and the provider UID, 28 characters - the online entry Exchange automapped included, which
-        // used to get T and its whole StoreID. That entry is the test account's mailbox seen twice, so its ID is the
-        // account's own; the mailbox is listed and resolved once, through the cached entry.
+        // Every store's top folder is read, so every store has S and the provider UID, 28 characters, as its ID; the
+        // online entry Exchange adds by itself (automapping) has one too. That entry is the test account's mailbox seen
+        // twice, so its ID is the account's own, and the mailbox is listed and resolved once, through the cached entry.
         IReadOnlyList<StoreView> stores = Service.ListAccounts().Stores;
         Assert.NotEmpty(stores);
         foreach (StoreView store in stores)

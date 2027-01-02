@@ -9,16 +9,13 @@ using OutlookAI.McpServer.Tests.T1;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Fresh-mode proof: a mail sent
-/// from the test hub to itself via COM must be findable through search within
-/// seconds - even before the Windows Search index has caught up - because the COM
-/// gap-sweep covers items newer than the index frontier. The round trip continues into
-/// read + save_attachment + content grep, and every artifact is deleted afterwards
-/// (S3: tag + unique marker double-match, this run's items only).
+/// A mail the hub sends itself is found by a search within seconds of its arrival, also before Windows Search has it,
+/// because the sweep reads from Outlook what is newer than the index. The mail is then read, its attachment saved and its
+/// text looked through, and everything is deleted again, by the tag and this run's marker together.
 /// <para>
-/// Since question 260 the search is refused for the seconds in which it cannot show that it
-/// has every mail, so a poll asks as every live test does (<see cref="LiveSearches"/>). The
-/// guest without an index refuses every search of the hub, so this belongs with the index.
+/// A search is refused for the seconds in which it cannot show that it has every mail, so each poll asks as every live
+/// test does (<see cref="LiveSearches"/>). The guest without an index refuses every search of the hub, so this test needs
+/// the index.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
@@ -67,8 +64,8 @@ public sealed class LiveFreshModeTests
             int polls = 0;
             while (overall.Elapsed < ArrivalTimeout)
             {
-                // A local sink delivers only when Outlook is asked to fetch (2026-10-03): the
-                // one SendAndReceive at send time can fetch before the submission is stored.
+                // A local sink delivers only when Outlook is asked to fetch, and the one SendAndReceive at the send can
+                // fetch before the sink has the mail.
                 LiveInboxArrival.NudgeIfDue(polls++);
 
                 SearchOutcome outcome = _fixture.Service.SearchWhenReady(new SearchRequest
@@ -94,8 +91,7 @@ public sealed class LiveFreshModeTests
                 sentCopySeen |= matches.Any(m =>
                     string.Equals(m.FolderKind, "sent", StringComparison.OrdinalIgnoreCase));
 
-                // ACCEPTANCE (doc row): the ARRIVED (inbox) copy is findable within
-                // seconds, even before the index catches up.
+                // What must be found is the copy that arrived in the Inbox.
                 HitSummary? inboxMatch = matches.FirstOrDefault(m =>
                     string.Equals(m.FolderKind, "inbox", StringComparison.OrdinalIgnoreCase)
                     || (m.Source == "index"
@@ -114,13 +110,13 @@ public sealed class LiveFreshModeTests
             overall.Stop();
             Assert.True(inboxFind != null, $"the arrived mail was not found within {ArrivalTimeout.TotalSeconds:F0} s, sentCopySeen={sentCopySeen}");
 
-            // Which of the two had it is a race between Windows Search and this loop: Outlook, read by the sweep, or
-            // an index that was quicker (OutlookAI-Indexed, 2026-10-03, within the second of the send).
+            // Which of the two had it is a race between Windows Search and this loop: Outlook, read by the sweep, or the
+            // index, which on a quiet guest can have the mail within a second of the send.
             _output.WriteLine($"fresh-mode proof: inbox copy found after {inboxFindMs} ms, source={inboxFind!.Source} sentCopySeen={sentCopySeen}");
 
             HitSummary inboxCopy = inboxFind!;
 
-            // Round trip continues: read the arrived mail, save its attachment, grep it.
+            // The arrived mail is read, and its attachment saved and looked through.
             ReadOutcome read = _fixture.Service.Read(inboxCopy.Id, maxBodyChars: 5000);
             Assert.Contains(marker, read.Body, StringComparison.OrdinalIgnoreCase);
             Assert.True(read.Attachments.Count >= 1, "the test mail carries one attachment");
@@ -145,8 +141,7 @@ public sealed class LiveFreshModeTests
         {
             ScratchFiles.TryDeleteFile(attachmentPath);
 
-            // S3 cleanup: delete ONLY this run's artifacts (tag + marker double match)
-            // from Inbox, Sent Items and Deleted Items of the test hub.
+            // Deletes only what this run made, by the tag and the marker together.
             if (sentAtUtc != DateTime.MinValue)
             {
                 int deleted = TryCleanup(hub, marker);
@@ -163,10 +158,8 @@ public sealed class LiveFreshModeTests
             return false;
         }
 
-        // Localized OUTBOUND-folder names in this profile's languages: Sent Items AND
-        // the Outbox. A self-send can linger in the Outbox long enough for the index to
-        // pick that copy up (observed 2026-07-27); that row is the outgoing copy, never
-        // the arrival, so it must not satisfy the inbox-arrival acceptance.
+        // The names of Sent Items and the Outbox in this profile's languages. A mail the hub sends itself can stay in the
+        // Outbox long enough for the index to take that copy. Its row is the mail going out, not the one that arrived.
         return folder.Contains("Sent", StringComparison.OrdinalIgnoreCase)
             || folder.Contains("Verzonden", StringComparison.OrdinalIgnoreCase)
             || folder.Contains("Outbox", StringComparison.OrdinalIgnoreCase)
@@ -175,8 +168,8 @@ public sealed class LiveFreshModeTests
 
     private int TryCleanup(string hub, string marker)
     {
-        // The inbox copy can lag the search visibility by a moment; retry briefly so the
-        // run never leaves artifacts behind (S3).
+        // The Inbox copy can be a moment behind what the search shows, so this tries again for a while and leaves nothing
+        // behind.
         int total = 0;
         for (int attempt = 0; attempt < 10; attempt++)
         {

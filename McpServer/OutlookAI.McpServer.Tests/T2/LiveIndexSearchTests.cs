@@ -7,10 +7,8 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live tier: reproduces the queries of the first probes
-/// through the IndexSearch module against the real SystemIndex. Read-only. Logging is
-/// content-free for business stores (S4): counts, ids, timings, booleans - never
-/// subjects/bodies.
+/// The product's index queries against the real Windows Search index: what they return, and in under two seconds.
+/// Read-only. The output holds counts, ids, times and yes or no, never a subject or a body.
 /// </summary>
 [Collection(LiveCollections.Phase1)]
 [Trait("Category", "Live")]
@@ -28,8 +26,8 @@ public sealed class LiveIndexSearchTests
     }
 
     /// <summary>
-    /// The stores the index tier measures - the settings' INDEXED list, never the watched one, and
-    /// refused rather than empty (see <see cref="LiveTestSettings.RequireIndexedStores"/>).
+    /// The stores the index tests measure: the settings' list of indexed stores, never the watched one, and a refusal
+    /// when it is empty (<see cref="LiveTestSettings.RequireIndexedStores"/>).
     /// </summary>
     private List<string> Indexed => _fixture.Settings.RequireIndexedStores().ToList();
 
@@ -41,8 +39,7 @@ public sealed class LiveIndexSearchTests
     {
         _output.WriteLine(_fixture.ProviderReport);
 
-        // The fallback would still be a pass functionally, but the chosen path must be
-        // recorded either way. OleDb is the expected primary.
+        // OLE DB is the way the index is read; which one was taken is printed.
         Assert.False(string.IsNullOrWhiteSpace(_fixture.ProviderReport));
         Assert.Equal(IndexProviderKind.OleDb, _fixture.Service.Provider);
     }
@@ -94,7 +91,7 @@ public sealed class LiveIndexSearchTests
     [Trait("Requires", "ProbePopulation")]
     public void ProbeParity_McpShapedQuery_ScopeKindContainsOrderBy()
     {
-        // The first probes' shape: store scope + kind + CONTAINS + ORDER BY DESC, TOP 25.
+        // A store, a kind, a word and the newest first, 25 at most.
         int totalHits = 0;
         foreach (string storeName in Indexed)
         {
@@ -131,9 +128,8 @@ public sealed class LiveIndexSearchTests
     [Trait("Requires", "GeneratedPopulation")]
     public void ProbeParity_DateRangeQuery_HitsUnder2s()
     {
-        // The 30 days before the declared corpus's anchor, not before now (Q130 (b), decided
-        // 2026-10-03): the same big-store rows on every run, whatever the clock says. With no corpus
-        // declared it is still the last 30 days of the clock (LiveDataWindow; T1/LiveDataWindowTests).
+        // The 30 days before the declared corpus's anchor and not before now, so that every run reads the same rows. With
+        // no corpus declared it is the last 30 days (LiveDataWindow; T1/LiveDataWindowTests).
         LiveDateWindow window = LiveDataWindow.Before(_fixture.Settings.Corpus, 30, DateTime.UtcNow);
         IndexSearchResult result = _fixture.Service.Search(new IndexQuery
         {
@@ -154,10 +150,9 @@ public sealed class LiveIndexSearchTests
     [Trait("Writes", "Nothing")]
     public void FilterShapes_ReadAndAttachmentFlags_WorkUnder2s()
     {
-        // The CONTENT half reads the first indexed store - the hub on a guest, whose population
-        // carries attachments and unread mail. The LATENCY half is timed on the LARGEST indexed
-        // store (decided 2026-09-24): on a few-dozen-item hub a two-second bound is met by
-        // construction, and T1/LatencyTargetTests fails if this ever goes back to timing it there.
+        // What the filters return is read from the first indexed store, which on a guest is the hub, with attachments and
+        // unread mail in it. How long they take is timed on the largest one, because a few dozen mails answer within two
+        // seconds whatever the query does. T1/LatencyTargetTests holds it there.
         StoreScopeInfo scope = _fixture.GetScope(Indexed[0]);
 
         IndexSearchResult unread = _fixture.Service.Search(new IndexQuery
@@ -197,11 +192,8 @@ public sealed class LiveIndexSearchTests
         AssertTimedOnTheLargestStore(unreadTimed, timed, "unread filter");
         AssertTimedOnTheLargestStore(withAttachmentsTimed, timed, "has-attachments filter");
 
-        // The only assertion in this test that says anything about the FILTER rather than about how
-        // long it took - and an empty hit list satisfies Assert.All without examining a single row,
-        // so on a store with no attachment-bearing indexed mail the has-attachments shape was never
-        // checked at all and the test still reported green. Found by the 2026-08-23 VM coverage
-        // analysis (section 8 item 4) and fixed with the same idiom as the other three.
+        // The only assertion here about the filter itself. Over an empty list it would pass without looking at a row, so
+        // a store without such a mail is reported.
         Assert.All(
             LivePopulationCoverage.Require(
                 _fixture.Settings,
@@ -222,7 +214,7 @@ public sealed class LiveIndexSearchTests
     [Trait("Requires", "GeneratedPopulation")]
     public void SenderFilter_PerColumnContains_IndexBackedUnder2s()
     {
-        // Any sender address seen in recent mail of the first store; asserted content-free.
+        // Any sender address in the recent mail of the first store. The output does not show it.
         StoreScopeInfo scope = _fixture.GetScope(Indexed[0]);
         IndexSearchResult recent = _fixture.Service.Search(new IndexQuery
         {
@@ -265,10 +257,9 @@ public sealed class LiveIndexSearchTests
         _output.WriteLine($"senderFiltered rows={filtered!.Hits.Count} ms={filtered.ElapsedMilliseconds}");
         Assert.True(filtered.Hits.Count > 0, "sender-filtered query returned no rows");
 
-        // The LATENCY half: the same per-column CONTAINS, timed on the LARGEST indexed store
-        // (decided 2026-09-24; T1/LatencyTargetTests holds it there). It may match nothing there -
-        // the measurement corpus has no senders - and a shape that matches nothing over a large
-        // store is exactly the one that pays for a scan if the predicate is not index-backed.
+        // The time, on the largest indexed store (T1/LatencyTargetTests holds it there). It may find nothing there,
+        // because the measurement corpus has no senders, and a query that finds nothing in a large store is the one that
+        // pays for a full scan when the index does not serve it.
         StoreScopeInfo largestScope = _fixture.LargestIndexedScope;
         IndexSearchResult timed = _fixture.Service.Search(new IndexQuery
         {
@@ -281,10 +272,9 @@ public sealed class LiveIndexSearchTests
     }
 
     /// <summary>
-    /// The ONE way the filter-shape tests assert a latency bound, and it refuses to be handed anything
-    /// but the largest indexed store's scope - decided 2026-09-24 (<see cref="LiveLatencyTarget"/>).
-    /// T1/LatencyTargetTests pins, from the IL, that those tests time through here and never call
-    /// <c>Assert.InRange</c> themselves, so timing one on the first store again cannot happen quietly.
+    /// The one way the filter tests assert a time, and it takes no scope but the largest indexed store's
+    /// (<see cref="LiveLatencyTarget"/>). T1/LatencyTargetTests reads from the compiled code that they time through here
+    /// and never call <c>Assert.InRange</c> themselves.
     /// </summary>
     private void AssertTimedOnTheLargestStore(IndexSearchResult result, StoreScopeInfo timedOn, string what)
     {
@@ -333,16 +323,13 @@ public sealed class LiveIndexSearchTests
         _output.WriteLine($"newestIndexedUtc={report.NewestIndexedReceivedUtc:O} ageMinutes={report.Age!.Value.TotalMinutes:F1}");
 
         Assert.True(report.NewestIndexedReceivedUtc!.Value.Year >= 2020, "frontier implausibly old");
-        // Allow small clock skew but the frontier must not sit in the future.
+        // A small clock difference is allowed, but the frontier may not be in the future.
         Assert.True(report.NewestIndexedReceivedUtc.Value <= report.ClockUtc.AddMinutes(5), "frontier lies in the future");
 
-        // The "not in the future" half catches a product that reads the index's local time as UTC ONLY
-        // while the real frontier is younger than this machine's UTC offset. On a test guest the hub's
-        // generated population is what makes it that young - rebuilt against the moment the run starts,
-        // by Testbed/guest/Reset-HubPopulation.ps1 (decided 2026-09-24) - so a guest that declares one
-        // must have run that step: a stale hub FAILS here with the remedy rather than passing having
-        // measured nothing. And a frontier OLDER than the population's own newest item is the other
-        // direction of the same misreading - or an index that has not taken the rebuilt hub in yet.
+        // That sees a product that reads the index's local time as UTC only while the real frontier is younger than this
+        // machine's UTC offset. On a test guest the hub's generated population makes it that young, so a guest that
+        // declares one fails here with the repair when the hub is too old. And a frontier older than the population's own
+        // newest item is the same misreading the other way, or an index that has not taken in the rebuilt hub yet.
         string? manifest = _fixture.Settings.HubPopulationManifestPath;
         TimeSpan offset = TimeZoneInfo.Local.GetUtcOffset(report.ClockUtc);
         if (manifest != null)
@@ -360,8 +347,8 @@ public sealed class LiveIndexSearchTests
             return;
         }
 
-        // No generated hub declared - the maintainer's machine, whose hub is real mail. Nothing to
-        // rebuild, but the same limit applies and is said out loud rather than assumed away.
+        // No generated hub is declared, so the hub is real mail and there is nothing to rebuild. The same limit applies,
+        // and is reported.
         TimeSpan margin = LiveHubPopulationFreshness.DiscriminatingAge(offset);
         LivePopulationCoverage.Require(
             _fixture.Settings,

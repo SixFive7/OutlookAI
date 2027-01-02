@@ -17,15 +17,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// What the product's drafts look like when they leave Outlook, many times over and in the states a person has: with
 /// Outlook's window open and without one, sent by the product and from Outlook's own window after something was typed
 /// there, revised by update_draft, and with a file attached. The regular check is one of each
-/// (<see cref="LiveDraftsLeaveAsNormalMailTests"/>); this gives the numbers behind it, and holds the reader and the
-/// product's own look at a saved draft to two controls that must go wrong.
+/// (<see cref="LiveDraftsLeaveAsNormalMailTests"/>); this gives the numbers behind it, and runs on request alone.
 /// <para>
-/// Its first run, on 2026-12-28 at commit 98f8b854, found that Outlook's "Message" page, which OutlookAI then added to a
-/// draft so that an edit was kept without a window, makes the mail leave as plain text with a winmail.dat - 72 of 72, and
-/// nothing set on the draft afterwards undid it.
+/// Two controls must go wrong, to show that the reader and the product's own look at a saved draft see a fault. One of
+/// them is a draft with Outlook's "Message" page in it: the page keeps an edit without a window, and makes the mail leave
+/// as plain text with a winmail.dat, which nothing set on the draft afterwards undoes.
 /// </para>
 /// The rows, the raw mails and saved copies of some drafts go to the test's output. Nothing is sent to anyone but the hub
-/// itself (Q110), and every item carries the tag and the run's marker.
+/// itself, and every item carries the tag and the run's marker.
 /// </summary>
 [Collection(LiveCollections.ComposeSurface)]
 [Trait("Category", "Live")]
@@ -120,10 +119,10 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
-    /// A reply, a reply to all and a forward of a plain-text and of a rich-text mail keep the mail they quote, below their text
-    /// and their signature. Outlook marks no quoted mail in a plain-text draft, so until 2026-12-28 the text took its place (23
-    /// of 23 read here). What Outlook puts in such a draft itself, and what it keeps of its marks when the draft is saved, goes
-    /// to the output: nobody had looked at a rich-text one.
+    /// A reply, a reply to all and a forward of a plain-text and of a rich-text mail keep the mail they quote, below
+    /// their text and their signature. Outlook marks no quoted mail in a plain-text draft, so the product has to find
+    /// where it starts, or its text takes the place of that mail. What Outlook puts in such a draft itself, and what it
+    /// keeps of its marks when the draft is saved, goes to the output.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -180,9 +179,9 @@ public sealed class LiveDraftOnTheWireTests
 
     /// <summary>
     /// A reply to a mail somebody wrote as Outlook rich text, and a forward of one, leave Outlook in the form in which a
-    /// person's own do that OutlookAI had no hand in, and hold the text, the signature and the quoted mail. Of 22 drafts of
-    /// the product 19 left with a winmail.dat (run 20261228-105600, commit 89613bc2), which Outlook decides; so the same ones
-    /// made and sent by hand come first here. They answer a rich-text mail among the sent mails, and one that was received.
+    /// person's own do that OutlookAI had no hand in, and hold the text, the signature and the quoted mail. Most leave
+    /// with a winmail.dat, which Outlook decides; so the same ones made and sent by hand come first here. They answer a
+    /// rich-text mail among the sent mails, and one that was received.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
@@ -502,9 +501,10 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
-    /// The rule every draft is held to (<see cref="DraftsOnTheWire.WhatIsWrong"/>), and for a rich-text one what is ours of it:
-    /// the text, the signature and the quoted mail, each once and in that order, and no word of OutlookAI's own. That it left
-    /// with a winmail.dat, as 19 of 22 did, is Outlook's doing (<see cref="AReplyOrForwardOfARichTextMail_LeavesInTheFormAPersonsOwnDoes"/>).
+    /// The rule every draft is held to (<see cref="DraftsOnTheWire.WhatIsWrong"/>), and for a rich-text one what is ours
+    /// of it: the text, the signature and the quoted mail, each once and in that order, and no word of OutlookAI's own.
+    /// That most of those leave with a winmail.dat is Outlook's doing
+    /// (<see cref="AReplyOrForwardOfARichTextMail_LeavesInTheFormAPersonsOwnDoes"/>).
     /// </summary>
     private static string? WhatIsWrong(MailOnTheWire left, string kind, string token, bool signed)
     {
@@ -695,9 +695,10 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
-    /// The product's own steps on a saved draft - the editor read directly, signature, text, pictures embedded - but closed
-    /// without <see cref="DraftEdit.MarkChanged"/>, and with <paramref name="page"/> after adding Outlook's "Message" page, as
-    /// OutlookAI did until 2026-12-28. Gives what the product's look at the saved draft says of it.
+    /// The product's own steps on a saved draft (the editor read directly, signature, text, pictures embedded), but
+    /// closed without <see cref="DraftEdit.MarkChanged"/>, and with <paramref name="page"/> after adding Outlook's
+    /// "Message" page, which the product never puts in a draft it keeps. Gives what the product's look at the saved draft
+    /// says of it.
     /// </summary>
     private bool WriteThroughWord(string entryId, string kind, string token, bool page)
     {
@@ -916,7 +917,10 @@ public sealed class LiveDraftOnTheWireTests
         return null;
     }
 
-    /// <summary>READ-ONLY: of the eight newest items of a hub folder, the first with exactly this subject that the run has not recorded yet.</summary>
+    /// <summary>
+    /// Of the eight newest items of a hub folder, the first with exactly this subject that the run has not recorded yet.
+    /// It only reads.
+    /// </summary>
     private string? Newest(int folder, string by, string subject)
     {
         Q149Drafts.Refuse(Q149ProbeGuards.RefuseSubject(subject, Run.Marker));
@@ -978,9 +982,10 @@ public sealed class LiveDraftOnTheWireTests
     }
 
     /// <summary>
-    /// READ-ONLY: what an item of this run holds that could decide how it leaves - its class, its body's format, its
-    /// attachments, and every named property of Outlook's common set from 0x8500 to 0x85FF that is there, by id and
-    /// type. With <paramref name="export"/> a copy of it saved as a file goes to the output, for a reading of every property.
+    /// What an item of this run holds that could decide how it leaves: its class, its body's format, its attachments, and
+    /// every named property of Outlook's common set from 0x8500 to 0x85FF that is there, by id and type. It only reads
+    /// the item. With <paramref name="export"/> a copy of it saved as a file goes to the output, for a reading of every
+    /// property.
     /// </summary>
     private SortedDictionary<string, string> Facts(string entryId, string? export)
     {

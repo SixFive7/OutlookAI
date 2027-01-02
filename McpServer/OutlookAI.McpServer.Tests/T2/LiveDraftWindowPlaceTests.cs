@@ -11,32 +11,30 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Every window OutlookAI opens for a person opens on a monitor, and none of Outlook's windows is left on no monitor: the
-/// maintainer's report of 2026-12-21, on release 3.1.0.325, <i>"I can see it in the taskbar, but the position is off-screen.
-/// So I always have to do right click move to get it back on screen."</i> And his rule for the fix: a window of Outlook's that
-/// has a taskbar button may never stand off the screen, not even for a while.
+/// Every window OutlookAI opens for a person opens on a monitor, and none of Outlook's windows is left on no monitor. A
+/// window off the screen is in the taskbar and nowhere else, and a person gets it back only through its Move command. So
+/// a window of Outlook's that has a taskbar button may not stand there for a moment either.
 /// <para>
-/// <b>What was wrong.</b> Outlook hides the window of a closed mail and opens the next mail in it, where it stands. The
-/// editor's promotion moved every hidden window of Outlook to (-32000,-32000) and moved none back, so the next draft - or a
-/// mail the person opened himself - showed on no monitor (runbook section 4.17, measured with release 3.1.0.325's own
-/// server). The promotion moves no window now (<see cref="ComposeSurface"/>), and every window OutlookAI opens goes through
-/// <see cref="OpenedWindows"/>, which first brings back what stands on no monitor and then holds what opened to within
-/// reach. T1 <c>WindowPlacesTests</c> and <c>OpenedWindowsTests</c> pin the rules; only Outlook can show that they hold.
+/// Outlook hides the window of a closed mail and opens the next mail in it, where it stands. OutlookAI itself moves no
+/// window (<see cref="ComposeSurface"/>), but versions up to 3.1.0.325 left Outlook's hidden windows off the screen. So
+/// every window OutlookAI opens goes through <see cref="OpenedWindows"/>, which first brings back what stands on no
+/// monitor and then holds what opened to within reach. T1 <c>WindowPlacesTests</c> and <c>OpenedWindowsTests</c> hold the
+/// rules; only Outlook can show that they work.
 /// </para>
 /// <para>
-/// <b>Two Outlooks.</b> One with its window, as a person starts it, in which the test puts Outlook's hidden windows where
-/// release 3.1.0.325 left them before each call, and once the draft's own open window - the state the maintainer met. And
-/// one OutlookAI started with no window, where the first draft loads Word unseen and the person opens a mail of his own right
-/// after it, in a window Outlook kept; then his close of the last window ends that Outlook, as Office LTSC 2024 ends
-/// it, and the next draft starts it again. After every call the test reads each of Outlook's windows from outside
-/// (<see cref="OutlookWindowReadings"/>), hidden ones too, and a watch (<see cref="Q149WindowWatch"/>) sees every show and
-/// move while the call runs: a window shown on no monitor for a moment fails the test as surely as one left there.
+/// Two Outlooks. One with its window, as a person starts it, in which the test puts Outlook's hidden windows off the
+/// screen before each call, and once the draft's own open window. And one OutlookAI started with no window, where the
+/// first draft loads Word unseen and the person opens a mail of their own right after it, in a window Outlook kept.
+/// Closing the last window then ends that Outlook, as Office LTSC 2024 does, and the next draft starts it again. After
+/// every call the test reads each of Outlook's windows from outside (<see cref="OutlookWindowReadings"/>), hidden ones
+/// too, and a watch (<see cref="Q149WindowWatch"/>) sees every show and move while the call runs: a window shown on no
+/// monitor for a moment fails the test too.
 /// </para>
 /// <para>
-/// It writes drafts in the hub alone, tagged with this collection's marker, through the product and the tested mailer, and
-/// deletes them before it ends; every window it opened it closes as a person closes one (WM_CLOSE). Outlook is ended by the
-/// shared stop (<see cref="LiveOutlookRestart"/>) or by that close. That is why it sits in the Lifecycle collection,
-/// which runs last because it bounces Outlook.
+/// It writes drafts in the hub alone, tagged with this collection's marker, through the product and the tested mailer,
+/// and deletes them before it ends; every window it opened it closes as a person closes one (WM_CLOSE). Outlook is ended
+/// by the shared stop (<see cref="LiveOutlookRestart"/>) or by that close. That is why it is in the Lifecycle collection,
+/// which runs last.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Lifecycle)]
@@ -56,8 +54,8 @@ public sealed class LiveDraftWindowPlaceTests
     private const int SwShowNoActivate = 4;
 
     /// <summary>
-    /// How long a start waits for Outlook's window. Generous: a slow start is not what this test is about, and the guests'
-    /// Outlook took up to 585 s to show its window while the host was saturated (runbook section 4.5).
+    /// How long a start waits for Outlook's window. Long, because a slow start is not what this test is about: on an
+    /// overloaded host, Outlook on a test machine has taken 585 s to show its window.
     /// </summary>
     private static readonly TimeSpan WindowBudget = TimeSpan.FromMinutes(10);
 
@@ -103,7 +101,7 @@ public sealed class LiveDraftWindowPlaceTests
                 shows: true,
                 () => Service.OpenInOutlook(draft.EntryId));
 
-            // The state the maintainer met: the draft open, in the taskbar, on no monitor.
+            // The draft open, in the taskbar, on no monitor.
             IntPtr shown = Assert.Single(Frames("windowed-draft"), f => f.Visible && f.Tagged).Handle;
             Q149Native.Park(shown);
             Assert.True(OutlookWindowReadings.ShownOnNoMonitor(shown), "the test could not put the draft's window where release 3.1.0.325 left it");
@@ -118,8 +116,9 @@ public sealed class LiveDraftWindowPlaceTests
                 () => Service.UpdateDraft(draft.EntryId, body: "The third text.", display: true));
             ThePersonCloses("windowed-draft");
 
-            // Outlook's own windows minimized: Windows keeps a minimized window at the corner the old parking used, and it is
-            // the person's to restore - the draft opens on a monitor all the same, and his windows stay as he left them.
+            // Outlook's own windows minimized. Windows keeps a minimized window at the corner the hidden ones are moved
+            // to here, and it is the person's to restore: the draft opens on a monitor all the same, and OutlookAI leaves
+            // those windows alone.
             minimized.AddRange(OutlookWindowReadings.Take(_fixture.RunMarker).Where(f => f.Visible && !f.Minimized && f.Kind == "main").Select(f => f.Handle));
             Assert.True(minimized.Count > 0, "Outlook shows no main window to minimize");
             foreach (IntPtr window in minimized)
@@ -132,8 +131,8 @@ public sealed class LiveDraftWindowPlaceTests
             ParkTheHiddenWindows();
             Step("new_draft, shown, Outlook's own windows minimized", "windowed-second", shows: true, () => _ = NewDraft("windowed-second", display: true));
 
-            // OutlookAI moves no minimized window (T1 OpenedWindowsTests); whether Outlook restores one as it shows a draft is
-            // Outlook's own, and Step has held every window that is not minimized to a monitor.
+            // T1 OpenedWindowsTests holds that OutlookAI moves no minimized window. Whether Outlook restores one as it
+            // shows a draft is Outlook's own, and Step has held every window that is not minimized to a monitor.
             _output.WriteLine(minimized.Count(NativeWindows.IsIconic).ToString(CultureInfo.InvariantCulture) + " of "
                 + minimized.Count.ToString(CultureInfo.InvariantCulture) + " of Outlook's own windows still minimized after the draft showed");
             ThePersonCloses("windowed-second");
@@ -184,7 +183,7 @@ public sealed class LiveDraftWindowPlaceTests
                 () => Service.UpdateDraft(draft.EntryId, body: "The second text.", display: true));
             ThePersonCloses("windowless-draft");
 
-            // His close of the last window: Office LTSC 2024 ends Outlook there, though OutlookAI holds it (runbook section 4.17).
+            // The person's close of the last window: Office LTSC 2024 ends Outlook there, though OutlookAI holds it.
             bool ended = ThePersonCloses("windowless-own");
             LiveOutlookRestart.StartWithNoWindow(
                 Service,
@@ -252,8 +251,8 @@ public sealed class LiveDraftWindowPlaceTests
     }
 
     /// <summary>
-    /// A tagged draft the tested mailer saves with no window, which no tool opens: what the person opens himself, by Outlook's
-    /// own <c>Display()</c>, the call a double-click makes.
+    /// A tagged draft the tested mailer saves with no window, which no tool opens: what the person opens themselves, by
+    /// Outlook's own <c>Display()</c>, the call a double-click makes.
     /// </summary>
     private string SaveAMailOfThePersonsOwn(string label)
     {
@@ -304,7 +303,9 @@ public sealed class LiveDraftWindowPlaceTests
         return ended;
     }
 
-    /// <summary>Moves every hidden window of Outlook's to where release 3.1.0.325 left them, as it moved them: position only.</summary>
+    /// <summary>
+    /// Moves every hidden window of Outlook's off the screen, its position only, as versions up to 3.1.0.325 did.
+    /// </summary>
     private void ParkTheHiddenWindows()
     {
         List<OutlookWindowReadings.Frame> hidden = OutlookWindowReadings.Take(_fixture.RunMarker).Where(f => !f.Visible).ToList();
@@ -316,7 +317,7 @@ public sealed class LiveDraftWindowPlaceTests
         _output.WriteLine(hidden.Count.ToString(CultureInfo.InvariantCulture) + " hidden window(s) of Outlook's moved where release 3.1.0.325 left them");
     }
 
-    /// <summary>Closes every window this test may have left open, then deletes this collection's tagged items (S3).</summary>
+    /// <summary>Closes every window this test may have left open, then deletes this collection's tagged items.</summary>
     private void CleanUp()
     {
         try
@@ -334,7 +335,8 @@ public sealed class LiveDraftWindowPlaceTests
 
             if (LiveOutlookRestart.OutlookProcessCount() == 0)
             {
-                // The person's close ended Outlook: started as the runner starts it, for the sweep and the tests after this one.
+                // The person's close ended Outlook: started as the runner starts it, for the clean-up and the tests after
+                // this one.
                 LiveOutlookRestart.StartWindowed(Scenario, _output.WriteLine, WindowBudget);
             }
         }

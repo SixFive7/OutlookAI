@@ -6,12 +6,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Phase-7 health tool against the real machine (rides the Phase-2 fixture: one
-/// MailService, Outlook started once per S7/D17 and never stopped). Asserts the
-/// concrete healthy-machine expectations: classic Outlook build present, all account
-/// stores reachable, index provider live, WSearch automatic + indexer running, audit
-/// writable, tuning managed by the Phase-6 add-in state (S4: assertions are
-/// content-free - counts, flags and version strings only).
+/// outlook_health on a healthy machine says so, in every block: classic Outlook 16 running and connected, every store of
+/// the profile reachable, the index read through its provider and Windows Search automatic with its indexer running, the
+/// audit log writable, and the add-in's settings in place. Counts, flags and version strings only, and nothing of any
+/// mail.
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
@@ -31,13 +29,12 @@ public sealed class LiveHealthTests
     [Trait("Requires", "AddInRegistry")]
     public void Health_OnThisMachine_ReportsOkWithFullDetail()
     {
-        // Ensure the COM session exists so Outlook is definitely up (the fixture may
-        // run this test first; ListAccounts attaches/starts per D17).
+        // Connected first, so that Outlook is up whichever test the fixture runs first.
         _ = _fixture.Service.ListAccounts();
 
         HealthOutcome report = _fixture.Service.Health();
 
-        // Outlook block: running, classic 16.x build, mutex free, session connected.
+        // Outlook: running, a 16.x build, no installer at work, connected.
         Assert.True(report.Outlook.Running);
         Assert.NotNull(report.Outlook.Version);
         Assert.StartsWith("16.", report.Outlook.Version, StringComparison.Ordinal);
@@ -52,25 +49,24 @@ public sealed class LiveHealthTests
             Assert.Contains(expected, report.Outlook.Stores!, StringComparer.OrdinalIgnoreCase);
         }
 
-        // Index block: live provider (not the unavailable marker), staleness populated,
-        // WSearch service automatic with the indexer process up.
+        // The index: read through a provider, with an age, and Windows Search automatic with its indexer running.
         Assert.DoesNotContain("unavailable", report.Index.Provider, StringComparison.OrdinalIgnoreCase);
         Assert.NotNull(report.Index.NewestIndexedUtc);
         Assert.NotNull(report.Index.AgeMinutes);
         Assert.Equal("automatic", report.Index.WSearchStartMode);
         Assert.True(report.Index.IndexerProcessRunning);
 
-        // Audit block: writable at the shared-state path.
+        // The audit log: writable, at its own path.
         Assert.True(report.Audit.Writable);
         Assert.EndsWith("audit.log", report.Audit.Path, StringComparison.OrdinalIgnoreCase);
         Assert.Null(report.Audit.Error);
 
-        // Tuning block: Phase 6 initialized the registry state on this machine.
+        // The add-in has written its settings on this machine.
         Assert.True(report.Tuning.Managed);
         Assert.True(report.Tuning.Enabled);
         Assert.NotNull(report.Tuning.LastReconcileUtc);
 
-        // Whole-machine verdict.
+        // The verdict over all of it.
         Assert.True(report.Status == "ok",
             "expected status=ok, got '" + report.Status + "' with problems: "
             + string.Join(" | ", report.Problems ?? Array.Empty<string>()));

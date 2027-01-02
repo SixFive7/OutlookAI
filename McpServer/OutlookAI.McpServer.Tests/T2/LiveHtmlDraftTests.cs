@@ -9,21 +9,18 @@ using static OutlookAI.McpServer.Tests.T2.LiveDraftChecks;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Soak-fix batch B live acceptance (B1 + B2) - the blocker from the field
-/// report: an agent could not produce a formatted formal letter.
+/// A draft takes a formatted letter as HTML, and a read gives it back.
 /// <para>
-/// <b>B1</b> pins that <c>body_html</c> arrives as REAL HTML inside the DRAFT REGION:
-/// headings, bold, a bulleted list, a table and a link survive as markup in the SAVED
-/// <c>HTMLBody</c>, they sit inside Outlook's own WordSection1 container, and the
-/// signature region and (for replies) the quoted original are intact and BELOW the body.
-/// The plain-text path must be byte-for-byte the behavior batch A shipped.
+/// <c>body_html</c> arrives as real HTML: headings, bold, a bulleted list, a table and a link are markup in the saved
+/// <c>HTMLBody</c>, inside Outlook's own WordSection1 container, and the signature and a reply's quoted original are
+/// whole and below the body. A body given as plain text stays plain.
 /// </para>
 /// <para>
-/// <b>B2</b> pins that <c>read include_html=true</c> hands that same HTML back for a
-/// freshly created draft addressed by its EntryID - no search finds it first - with true totals and truncation flags.
+/// <c>read include_html=true</c> gives that same HTML back for a draft just made, by its EntryID and with no search
+/// first, with true totals and truncation flags.
 /// </para>
-/// Everything runs in the hub store only, tagged with the run marker, deleted through the
-/// tested helpers (S3); the one screenshot shows agent-authored content only (S5).
+/// Everything is written in the hub only, tagged with the run marker and deleted through the tested helpers. The one
+/// screenshot shows only what the test wrote.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -45,10 +42,8 @@ public sealed class LiveHtmlDraftTests
     private string Marker => _fixture.RunMarker;
 
     /// <summary>
-    /// The formal-letter shape the field report could not produce. It deliberately
-    /// carries non-ASCII text and a currency symbol: the HTML reaches Word through a
-    /// temporary file, so the wrong encoding there would silently mojibake every accented
-    /// character in a Dutch or German letter.
+    /// A formal letter, with accents and a currency symbol in it: the HTML reaches Word through a temporary file, and a
+    /// wrong encoding there would garble every accented character of a Dutch or German letter without an error.
     /// </summary>
     private string RichLetterHtml(string token)
     {
@@ -63,13 +58,11 @@ public sealed class LiveHtmlDraftTests
     }
 
     /// <summary>
-    /// Non-ASCII may be stored literally or as a numeric/named entity depending on the
-    /// charset Outlook settles on - any of those means it survived; mojibake does not.
+    /// An accented character may be stored as itself or as an entity, by the charset Outlook chooses. Any of those means
+    /// it survived; garbled text does not.
     /// </summary>
     private void AssertNonAsciiSurvived(string html, string label)
     {
-        // Escapes, not literals: the assertion must not depend on how this source file
-        // happens to be decoded by the compiler.
         string[] accentForms = ["vóór", "v&oacute;&oacute;r", "v&#243;&#243;r"];
         string[] euroForms = ["€", "&euro;", "&#8364;"];
 
@@ -80,7 +73,7 @@ public sealed class LiveHtmlDraftTests
             euroForms.Any(f => html.IndexOf(f, StringComparison.Ordinal) >= 0),
             label + ": the euro sign must survive the temp-file round trip");
 
-        // The classic UTF-8-read-as-Windows-1252 signature.
+        // What UTF-8 looks like when it is read as Windows-1252.
         Assert.DoesNotContain("Ã³", html, StringComparison.Ordinal);
         _output.WriteLine($"[{label}]: non-ASCII preserved (no mojibake)");
     }
@@ -107,8 +100,7 @@ public sealed class LiveHtmlDraftTests
 
             string html = RequireHtmlBody(outcome.EntryId);
 
-            // Every construct the field report asked for, as REAL markup - not escaped
-            // text and not wrapped in <pre>.
+            // Everything in the letter as real markup: not escaped text, and not wrapped in a pre tag.
             Assert.DoesNotContain("&lt;h1", html, StringComparison.OrdinalIgnoreCase);
             AssertRendered(html, "<h1", "heading 1");
             AssertRendered(html, "<h2", "heading 2");
@@ -116,9 +108,8 @@ public sealed class LiveHtmlDraftTests
             AssertRendered(html, "<td", "table cell");
             AssertRendered(html, "href=\"https://example.com/terms\"", "link");
 
-            // Word renders <strong>/<ul><li> through its own HTML converter, so the tag
-            // NAMES may differ in the saved markup - what must hold is that the structure
-            // is real: bold formatting and a genuine list, never literal tag text.
+            // Word writes bold and lists through its own HTML converter, so the names of the tags may differ in what is
+            // saved. What must hold is that there is bold and a real list, and no tag as text.
             Assert.True(
                 html.IndexOf("<strong", StringComparison.OrdinalIgnoreCase) >= 0
                 || html.IndexOf("<b>", StringComparison.OrdinalIgnoreCase) >= 0
@@ -211,8 +202,7 @@ public sealed class LiveHtmlDraftTests
             string html = RequireHtmlBody(outcome.EntryId);
             AssertBodyAboveIntactSignature(html, token, "testhandtekening", "b1-text");
 
-            // The batch-A contract: plain text stays plain - no agent-supplied structure
-            // appears just because the HTML path now exists.
+            // Plain text stays plain: no structure the agent did not give.
             Assert.DoesNotContain("<h1", html, StringComparison.OrdinalIgnoreCase);
             _output.WriteLine("B1: plain-text path unchanged (body above the intact signature, no injected structure)");
         }
@@ -248,8 +238,8 @@ public sealed class LiveHtmlDraftTests
             string html = RequireHtmlBody(outcome.EntryId);
             Assert.DoesNotContain("alert(1)", html, StringComparison.Ordinal);
 
-            // The forged id could have redrawn the signature boundary - the signature
-            // region must still be exactly one real region, below the body.
+            // An id forged in the body could move the signature's edge. There must still be one real signature, below the
+            // body.
             AssertBodyAboveIntactSignature(html, token, "testhandtekening", "b1-malformed");
             _output.WriteLine($"B1: malformed input repaired; adjustments={outcome.HtmlAdjustments!.Count}");
         }
@@ -274,9 +264,8 @@ public sealed class LiveHtmlDraftTests
             bodyHtml: RichLetterHtml(token));
         try
         {
-            // By the EntryID the draft tool gave, without a search before it.
-            // The DEFAULT html budget must be big enough to carry a real draft past
-            // Outlook's ~40 KB leading stylesheet - that is the whole point of the option.
+            // By the EntryID the draft tool gave, without a search before it. The default limit must be large enough for
+            // a real draft behind Outlook's stylesheet of about 40 KB, which comes first.
             ReadOutcome full = Service.Read(outcome.EntryId, includeHtml: true);
 
             Assert.Equal("directEntryId", full.LocatedVia);
@@ -288,29 +277,27 @@ public sealed class LiveHtmlDraftTests
             AssertRendered(full.BodyHtml!, "<h1", "heading 1");
             Assert.Contains(token, full.BodyHtml!, StringComparison.Ordinal);
 
-            // The plain-text rendering hides exactly this - the reason include_html exists.
+            // The plain text hides exactly this, and that is what include_html is for.
             Assert.DoesNotContain("<table", full.Body, StringComparison.OrdinalIgnoreCase);
 
-            // Payload discipline: the HTML budget is its own knob, and the true total is
-            // reported whether or not the window cut it.
+            // The HTML has a limit of its own, and the true total is given whether or not that limit cut it.
             ReadOutcome capped = Service.Read(outcome.EntryId, includeHtml: true, maxHtmlChars: 200);
             Assert.True(capped.BodyHtmlTruncated);
             Assert.Equal(200, capped.BodyHtml!.Length);
             Assert.Equal(full.BodyHtmlTotalChars, capped.BodyHtmlTotalChars);
 
-            // The text budget must NOT govern the HTML (the defect this knob fixes).
+            // The limit for the text does not go for the HTML.
             ReadOutcome tinyText = Service.Read(outcome.EntryId, maxBodyChars: 100, includeHtml: true);
             Assert.False(tinyText.BodyHtmlTruncated);
             Assert.Contains(token, tinyText.BodyHtml!, StringComparison.Ordinal);
 
-            // A continuation read serves the TEXT body from the cache without touching
-            // COM for it - the HTML must still come back rather than fall through the
-            // cache shortcut.
+            // A read that goes on further down takes the text from what the server kept, without Outlook. The HTML must
+            // come back then too.
             ReadOutcome paged = Service.Read(outcome.EntryId, maxBodyChars: 50, bodyOffset: 20, includeHtml: true);
             Assert.NotNull(paged.BodyHtml);
             Assert.Equal(full.BodyHtmlTotalChars, paged.BodyHtmlTotalChars);
 
-            // Default stays off: no HTML unless it was asked for.
+            // No HTML unless it was asked for.
             ReadOutcome plain = Service.Read(outcome.EntryId);
             Assert.Null(plain.BodyHtml);
             Assert.Null(plain.BodyHtmlTotalChars);
@@ -335,14 +322,11 @@ public sealed class LiveHtmlDraftTests
     {
         string token = "B1SHOT" + Marker;
 
-        // Make sure Outlook owns a normal window BEFORE this test opens one. Displaying
-        // and then closing an Inspector on an Outlook that has NO other window makes the
-        // instance EXIT (the D43 idle-self-exit hazard, live-proven again here: the next
-        // test in the collection then died on RPC_S_SERVER_UNAVAILABLE 0x800706BA). The
-        // Explorer is scoped to the hub store, which S5 allows.
+        // Outlook must have a window of its own before this test opens one: an Outlook whose last window closes can end,
+        // and the next test then fails with RPC_S_SERVER_UNAVAILABLE (0x800706BA). This window shows the hub alone.
         _fixture.Service.GotoFolder(storeId: LiveIds.StoreId(_fixture.Service, Hub));
 
-        // S5: hub store, and every visible character is agent-authored.
+        // The hub, and nothing in the window that the test did not write.
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome outcome = Service.NewDraft(
             Hub, Hub, cc: null, _fixture.TaggedSubject("b1-render"), body: null, display: true,
@@ -355,9 +339,8 @@ public sealed class LiveHtmlDraftTests
                 WaitForInspector(outcome.EntryId, TimeSpan.FromSeconds(20)),
                 "no Inspector appeared for the displayed HTML draft within 20 s");
 
-            // S5 evidence is best-effort (soak fix 19): a lost foreground race means no
-            // file, never a file of someone else's window. The rendering itself is
-            // asserted against the raw HTMLBody elsewhere in this class.
+            // The picture is extra: when another window comes to the front there is no file, and never a file of somebody
+            // else's window. The other tests here check the HTML itself.
             try
             {
                 string path = ScreenCapture.CaptureOutlookWindowByCaptionFragment(
@@ -380,9 +363,8 @@ public sealed class LiveHtmlDraftTests
             CleanupDraft(outcome.EntryId);
         }
 
-        // Outlook must have SURVIVED the close - the rest of the tier depends on it. A
-        // dead instance surfaces here as RPC_S_SERVER_UNAVAILABLE, naming the real cause
-        // instead of failing whichever test happens to run next.
+        // Outlook must have survived the close, because the tests after this one need it. An Outlook that ended shows
+        // here as RPC_S_SERVER_UNAVAILABLE, and not in whichever test runs next.
         Assert.NotNull(_fixture.VerifySession.GetOpenInspectors());
         AssertNoTaggedArtifactsRemain();
     }

@@ -9,11 +9,11 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The format of a draft in Outlook's own compose window when the pane's AI edits it (question 262): the AI reads bold,
-/// italics, links and lists, what its answer says of them becomes Outlook's own, what it repeats keeps the colours it never
-/// saw, a line that goes or comes leaves its neighbours their paragraph, and one undo takes all of it back. The three
-/// tests below it hold what the unit tests' stand-in only supposes of Word: the empty line above a table and what stands
-/// behind Shift+Enter, the document's last paragraph mark, and a reply without a signature. Each reading goes to the
+/// The format of a draft in Outlook's own compose window when the pane's AI edits it: the AI reads bold, italics, links
+/// and lists, what its answer says of them becomes Outlook's own, what it repeats keeps the colours it never saw, a line
+/// that goes or comes leaves its neighbours their paragraph, and one undo takes all of it back. The other tests hold what
+/// the unit tests' stand-in only supposes of Word: the empty line above a table and what stands behind Shift+Enter, two
+/// tables that touch, the document's last paragraph mark, and a reply without a signature. Each reading goes to the
 /// output as well.
 /// </summary>
 [Collection(LiveCollections.Phase4)]

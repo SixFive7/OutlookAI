@@ -9,11 +9,11 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// A draft the product made leaves Outlook as a mail every mail program can read. The regular tests read a draft in
-/// Outlook, and a mail that left as plain text with a winmail.dat looks whole there, on both ends: that is how OutlookAI
-/// came to send such mails without one test failing (2026-11-18 to 2026-12-28, in no release). So here each of the
-/// four kinds is made and sent by the product, to the hub itself, and read raw from the guest's own mail server. The reply
-/// and the forward answer a mail signed in Outlook, and leave with all that its sender wrote and signed.
+/// A draft the product made leaves Outlook as a mail every mail program can read. A mail that left as plain text with a
+/// winmail.dat looks whole in Outlook, on both ends, so a test that reads a draft there does not see that fault. So here
+/// each of the four kinds is made and sent by the product, to the hub itself, and read raw from the guest's own mail
+/// server. The reply and the forward answer a mail signed in Outlook, and leave with all that its sender wrote and
+/// signed.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
