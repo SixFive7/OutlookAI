@@ -389,7 +389,7 @@ public sealed class OutlookEndWatch
     /// Whether an end is reported: any exit code but 0, and one that could not be read. An Outlook that exits with 0 closed
     /// cleanly, and wrote what it held: one the suite stopped, one started through COM that closed when its last client let
     /// go, or a second OUTLOOK.EXE that handed its command to the running one. A crash was seen to end with 1, 0xE0000002, or
-    /// 0xFF from the hunt's debugger. The exit code alone decides, whoever asked Outlook to end: until 2026-12-29 an end
+    /// 0xFF from a debugger. The exit code alone decides, whoever asked Outlook to end: until 2026-12-29 an end
     /// through the suite's stop was left out whatever its code, and an Outlook that crashed as the stop closed its window
     /// (run 20261229-085148-indexed-44e9dd5757ab) went unreported.
     /// </summary>

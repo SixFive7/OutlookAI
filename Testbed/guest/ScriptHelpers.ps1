@@ -358,9 +358,9 @@ function ConvertFrom-TrxText {
     return [pscustomobject]@{ Counts = $counts; Declared = $declared; Failed = $failed; Skipped = $skipped; NotDone = $notDone.ToArray() }
 }
 
-# Several TRX files as one result - a hunting run's rounds, the two halves of the suite on the build VM: the counts
+# Several TRX files as one result - the two halves of the suite on the build VM: the counts
 # summed, each failed or skipped test, and each that did not do its work, named with the label of its file
-# ("[live-r03-typed] <test>") when that has one, the files' own counters summed when every file has them. Pure.
+# ("[<label>] <test>") when that has one, the files' own counters summed when every file has them. Pure.
 function Merge-TrxResults {
     param([object[]] $Files)    # each: Label, Result (ConvertFrom-TrxText's)
     $counts = [ordered]@{ total = 0; passed = 0; failed = 0; skipped = 0; other = 0 }

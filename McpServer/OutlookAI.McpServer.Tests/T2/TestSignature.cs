@@ -77,8 +77,7 @@ internal sealed class TestSignature : IDisposable
     /// gives its first line a font, size and colour of its own (<see cref="StyledFirstLineFont"/>, 9 pt,
     /// red), as a person's signature often has: what Q222 (a)'s check needs to see whether the text
     /// written above a signature takes the signature's font. <paramref name="withPicture"/> false leaves the
-    /// picture out - no <c>_files</c> folder, no <c>img</c> - for the crash hunt's arm that asks whether the
-    /// picture is what sets the crash off (runbook 4.15, <c>HuntPlan.SignatureWithoutPictureVariable</c>).
+    /// picture out: no <c>_files</c> folder, no <c>img</c>.
     /// <paramref name="withLink"/> adds a line with a link (<see cref="LinkText"/>), as real signatures often have, and
     /// Word holds as a field once the signature is in a draft. <paramref name="pictureSide"/> is the width and height of its
     /// picture in pixels: a logo a person can see, where one pixel could be taken for a tracking picture.

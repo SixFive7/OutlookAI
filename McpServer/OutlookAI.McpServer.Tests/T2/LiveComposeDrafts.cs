@@ -16,9 +16,6 @@ namespace OutlookAI.McpServer.Tests.T2;
 public sealed class Q149Run
 {
     private readonly ConcurrentDictionary<string, byte> _created = new(StringComparer.OrdinalIgnoreCase);
-    private readonly object _loopDraftsLock = new();
-    private readonly List<string> _loopDrafts = new();
-    private readonly HashSet<string> _loopDraftSet = new(StringComparer.OrdinalIgnoreCase);
     private readonly Action<string> _write;
 
     public Q149Run(LiveTestSettings settings, string marker, Action<string> write)
@@ -57,44 +54,6 @@ public sealed class Q149Run
             _created[entryId!] = 0;
             LiveArtifactLedger.Record(Hub, entryId, Marker, "Q149Run.Allow");
         }
-    }
-
-    /// <summary>
-    /// The EntryIDs of the drafts the hunt's loop made, each once, in the order it made them - held in memory for the
-    /// teardown's look after a crash at which of them the store still has (stream K2, question 7 (a), point 6), and
-    /// written nowhere. Not an allowlist: nothing changes or deletes an item because it is here, and the loop deletes
-    /// each draft by its EntryID, the tag and the marker as soon as it is done with it. Each is in the ledger too
-    /// (<see cref="RecordLoopDraft"/>), whose sweep at the run's end removes one the store still holds by its EntryID, the
-    /// tag and this run's marker (question 9 (a)).
-    /// </summary>
-    public IReadOnlyList<string> LoopDrafts
-    {
-        get
-        {
-            lock (_loopDraftsLock)
-            {
-                return _loopDrafts.ToList();
-            }
-        }
-    }
-
-    /// <summary>Records a draft the hunt's loop made (<see cref="LoopDrafts"/>); an update that kept its draft's EntryID adds nothing.</summary>
-    public void RecordLoopDraft(string? entryId)
-    {
-        if (string.IsNullOrWhiteSpace(entryId))
-        {
-            return;
-        }
-
-        lock (_loopDraftsLock)
-        {
-            if (_loopDraftSet.Add(entryId!))
-            {
-                _loopDrafts.Add(entryId!);
-            }
-        }
-
-        LiveArtifactLedger.Record(Hub, entryId, Marker, "Q149Run.RecordLoopDraft");
     }
 
     /// <summary>Writes one attempt line, to the test output and the console capture both.</summary>
@@ -203,38 +162,6 @@ internal static class Q149Drafts
             finally
             {
                 Q149Com.Release(store);
-            }
-        });
-    }
-
-    /// <summary>
-    /// READ-ONLY, through <paramref name="client"/>: how many items the hub's Deleted Items holds, and how many
-    /// inspectors Outlook has open - the hunt's readings (<c>LiveHuntDerivedDraftTests.Readings</c>). Counts only:
-    /// nothing of any item is read.
-    /// </summary>
-    internal static (int DeletedItems, int Inspectors) HubDeletedItemsAndInspectors(Q149Run run, Q149OutlookClient client)
-    {
-        return client.Run<(int DeletedItems, int Inspectors)>((app, ns) =>
-        {
-            dynamic? inspectors = null;
-            dynamic? store = null;
-            dynamic? deletedItems = null;
-            dynamic? items = null;
-            try
-            {
-                inspectors = app.Inspectors;
-                int open = (int)inspectors.Count;
-                store = FindStore(ns, run.Hub) ?? throw new InvalidOperationException("Q149: the hub store is not in the profile.");
-                deletedItems = store.GetDefaultFolder(3); // olFolderDeletedItems: every mail store has one
-                items = deletedItems.Items;
-                return ((int)items.Count, open);
-            }
-            finally
-            {
-                Q149Com.Release(items);
-                Q149Com.Release(deletedItems);
-                Q149Com.Release(store);
-                Q149Com.Release(inspectors);
             }
         });
     }
@@ -861,43 +788,10 @@ internal static class Q149Editor
     /// <para>
     /// Not promoted since 2026-11-20 (the coordinator's direction, runbook 4.15): re-opening the product's drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs - a
     /// loop of the product's drafts doing that and nothing else crashed Outlook on its 121st - and this reader did it
-    /// between the product's drafts in the typed-text tests. <see cref="ReadLookOfPromoted"/> keeps the promoted read
-    /// for the hunt that reproduces the crash. T1 <c>DraftReadPromotionTests</c> holds this reader to the direct read.
+    /// between the product's drafts in the typed-text tests. T1 <c>DraftReadPromotionTests</c> holds this reader to the direct read.
     /// </para>
     /// </summary>
-    internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(Q149Run run, Q149OutlookClient client, string entryId, string storeId, bool readLayout = true)
-    {
-        return ReadLookThrough(run, client, entryId, storeId, readLayout, inspector =>
-        {
-            Q149EditorRead read = ReadEditor(inspector, ComposeSurface.DirectReadBudgetMilliseconds, DirectReadIntervalMs);
-            return (read.Document, read.Ok ? null : "NoWordEditor, read directly with the inspector never activated: " + DescribeRead(read));
-        });
-    }
-
-    /// <summary>
-    /// <see cref="ReadLookOf"/> with the editor had through the product's promotion,
-    /// <see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/>: the inspector activated and its window
-    /// hidden again.
-    /// <para>
-    /// PROMOTED ON PURPOSE, for the crash hunt's <c>-HuntPromoteAfter</c> alone (<c>LiveHuntDerivedDraftTests</c>):
-    /// re-opening the product's drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs (runbook 4.15), and the hunt reproduces it with this.
-    /// </para>
-    /// </summary>
-    internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOfPromoted(Q149Run run, Q149OutlookClient client, string entryId, string storeId, bool readLayout = true)
-    {
-        return ReadLookThrough(run, client, entryId, storeId, readLayout, inspector =>
-        {
-            object? document = ComposeSurface.PromoteForWordEditor(inspector, out string? error);
-            return (document, document == null ? error ?? "NoWordEditor" : null);
-        });
-    }
-
-    /// <summary>
-    /// The two readers' one body: the item opened by EntryID and refused unless it is this run's, its inspector,
-    /// the editor <paramref name="editor"/> has from it, the layout, and the inspector closed discarding.
-    /// </summary>
-    private static (List<WordParagraphLook>? Look, string? Failure) ReadLookThrough(
-        Q149Run run, Q149OutlookClient client, string entryId, string storeId, bool readLayout, Func<object, (object? Document, string? Failure)> editor)
+    internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(Q149Run run, Q149OutlookClient client, string entryId, string storeId)
     {
         return client.Run<(List<WordParagraphLook>?, string?)>((app, ns) =>
         {
@@ -909,14 +803,14 @@ internal static class Q149Editor
                 item = ns.GetItemFromID(entryId, storeId);
                 Q149Drafts.Refuse(Q149ProbeGuards.RefuseSubject((string?)item.Subject, run.Marker));
                 inspector = item.GetInspector;
-                (document, string? error) = editor(inspector!);
+                Q149EditorRead read = ReadEditor(inspector!, ComposeSurface.DirectReadBudgetMilliseconds, DirectReadIntervalMs);
+                document = read.Document;
                 if (document == null)
                 {
-                    return (null, error ?? "NoWordEditor");
+                    return (null, "NoWordEditor, read directly with the inspector never activated: " + DescribeRead(read));
                 }
 
-                // The hunt's layout ablation (HuntAblation.Layout): the item opened as ever, its paragraphs never walked.
-                return readLayout ? (ReadLook(document), null) : (null, "layout not read (ablation)");
+                return (ReadLook(document), null);
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {

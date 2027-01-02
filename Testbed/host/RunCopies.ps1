@@ -51,7 +51,7 @@
     A BUILD TREE IS A REGISTERED GIT WORKTREE, and somebody may have worked in it. One that holds a change
     no commit has, a file git ignores outside the builds' own bin and obj, or a repository of its own, and
     one somebody locked, is left and reported. A commit that no branch, tag or remote branch holds is first
-    saved in the run's folder, as commit.bundle or released-commit.bundle: a branch that was rebased since
+    saved in the run's folder, as commit.bundle: a branch that was rebased since
     the run has no other trace of it. Then the files go, and git worktree remove takes its registration -
     its own and no other, so never git worktree prune, which drops that of any worktree it cannot find.
 
@@ -67,11 +67,10 @@ $RunCopyPaths = @(
     'feed\Source.zip', 'feed\NuGet.zip', 'feed\added.zip', 'feed\source', 'feed\package-cache', 'feed\nuget-offline', 'feed\feed-check',
     'payload\McpServer.zip', 'payload\Tools.zip', 'payload\staging',
     'livetier\Source.zip', 'livetier\NuGet.zip', 'livetier\source', 'livetier\package-cache', 'livetier\nuget-offline', 'livetier\feed-check',
-    'released\McpServer.zip', 'released\ReleasedServer.zip', 'released\staging',
     'addin\Source.zip', 'addin\AddIn.zip', 'addin\source', 'addin\stage', 'addin\installer'
 )
 # Its build trees, each a registered git worktree, and the bundle a commit of it is saved in.
-$RunTreePaths = [ordered]@{ 'tree' = 'commit.bundle'; 'released-tree' = 'released-commit.bundle' }
+$RunTreePaths = [ordered]@{ 'tree' = 'commit.bundle' }
 # Where a checkout's runs are, and what a run's folder is called (New-RunId, New-RunDirectory).
 $RunRoots = @('.work\build-vm-runs', '.work\guest-live-runs')
 $RunFolderPattern = '^\d{8}-\d{6}-[A-Za-z0-9._-]+$'

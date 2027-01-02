@@ -17,17 +17,11 @@ internal static class TestInput
     /// <summary>The left Windows key (VK_LWIN).</summary>
     internal const ushort WindowsKey = 0x5B;
 
-    /// <summary>The left Shift key (VK_LSHIFT).</summary>
-    internal const ushort ShiftKey = 0xA0;
-
     /// <summary>The left arrow key (VK_LEFT).</summary>
     internal const ushort LeftArrow = 0x25;
 
     /// <summary>The Tab key (VK_TAB).</summary>
     internal const ushort TabKey = 0x09;
-
-    /// <summary>The Escape key (VK_ESCAPE).</summary>
-    internal const ushort EscapeKey = 0x1B;
 
     private const uint Mouse = 0;
     private const uint Keyboard = 1;

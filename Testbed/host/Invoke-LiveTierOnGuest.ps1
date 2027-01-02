@@ -222,13 +222,11 @@
     (LoadBehavior 3), off for the run - LoadBehavior 0, written before Outlook starts, so no Outlook of the run
     loads it; the restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it hooks
     every inspector and puts its task pane on each one that is activated, so this is what tells its share of a
-    measurement from Outlook's. A frozen-clock guest only, and refused with -WithAddIn. The summary says so, and
-    each round of a hunting run says whether OUTLOOK.EXE has the .NET runtime the add-in needs. Until 2026-12-21
-    a hunting run's alone and called -HuntWithoutAddIn, which still works.
+    measurement from Outlook's. A frozen-clock guest only, and refused with -WithAddIn. The summary says so.
 
 .PARAMETER VstoRuntimePath
     With -WithAddIn: the staged vstor_redist.exe (Testbed/MEDIA.md). Default: .work\media\vstor_redist.exe
-    of the main checkout, else its Redist\vstor_redist.exe.
+    of the main checkout.
 
 .PARAMETER SearchServiceRequests
     Before the suite, starts guest\Serve-SearchServiceRequests.ps1 -Start on the guest, elevated: a task of the guest's
@@ -244,133 +242,11 @@
     the restore at REST brings back whole. Name those tests alone: they write NOT RUN beside other tests.
     e.g. -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
 
-.PARAMETER ReleasedServer
-    A released version's tag (or any commit), e.g. v3.1.0.325: its MCP server is built beside the tested commit's,
-    for the target framework that tree names, put on the guest in its own folder, and named to the suite in
-    OUTLOOKAI_LIVE_RELEASED_SERVER - so a test can drive the server a user reports a fault in, on the same Outlook as
-    the tested commit's (T2 LiveWindowPlaceMeasurementTests, 2026-12-21). Every other test keeps to the tested
-    commit's. Not with -HuntFirstChance, and never on the Exchange VM: a released server has only the write guards of
-    its own time.
-
 .PARAMETER ProveCrashDumps
     After arming the crash dumps, proves them once in the run's own conditions - session 1, NOT
     elevated, as Outlook runs: guest\Set-OutlookCrashDumps.ps1 -Prove crashes a throwaway probe
     program (never Outlook) and waits for its full dump. Recorded in the summary; a failed proof does
     not stop the run. Once per guest is enough - runbook section 4.6.
-
-.PARAMETER HuntFirstChance
-    THE HUNT for the crash of OUTLOOK.EXE in mso40uiwin32client.dll that left no dump twice on 2026-11-18
-    (runbook section 4.15; the coordinator's decision of that day). A debugger - guest\Watch-OutlookFirstChance.ps1,
-    THIS checkout's copy - is attached to every OUTLOOK.EXE of the suite's session and writes one full dump at the
-    first first-chance access violation in that module, and one at any second-chance exception; and the suite repeats
-    the tests the two crashes struck in, each leg in a dotnet test of its own, until -HuntRounds rounds, -HuntMinutes
-    minutes or a dump. Off by default: no other run ever has a debugger attached, and this one is refused on the
-    Exchange VM, with a filter, or with a signature step. The dumps land in dumps\<guest>\ beside the WER evidence,
-    the debugger's log in results\<guest>\first-chance.log.
-
-.PARAMETER HuntRounds
-    With -HuntFirstChance: at most this many rounds, every leg once each (default 20).
-
-.PARAMETER HuntMinutes
-    With -HuntFirstChance: no round starts after this many minutes of the suite (default 60).
-
-.PARAMETER HuntVariant
-    With -HuntFirstChance: what each round runs (the coordinator's direction of 2026-11-18, option (b); runbook
-    section 4.15). Legs, the default, runs the tests the crashes struck in, as before. LegsOtherFolder runs them too,
-    each round after a step that moves the main window to the Calendar. Every other value runs one leg a
-    round, T2.LiveHuntDerivedDraftTests, which makes derived drafts in a loop for -HuntLegMinutes or until Outlook ends,
-    one attempt line a draft: ProductLoop, the control - the product's reply_draft and forward_draft in the windowed
-    Outlook; OtherFolder - the same with the main window on the Calendar; NoWindow - the same in an Outlook COM started,
-    with no window; NoFormPage - the direct route made by the object model, without the "Message" form page the product
-    added until 2026-12-28; BareCreators - Reply() or Forward() and the result released unsaved; PersonTyping - the
-    product's drafts beside a compose window a line is typed into before each; ColdStarts - Outlook ended gracefully and started with no window
-    again and again, the product's reply and forward in each: the one place the product promotes, its first draft in an
-    Outlook with no window (Q208 B), and the derived draft after it; AgentLoop - the product's drafts the way an agent
-    makes them, reply_draft, update_draft of that reply and forward_draft by turns, in the windowed Outlook (the
-    coordinator's direction of 2026-12-15).
-
-.PARAMETER HuntLegMinutes
-    With a -HuntVariant other than Legs: the minutes of one leg, one dotnet test of the loop (default 10, at most
-    -HuntMinutes).
-
-.PARAMETER HuntShowEach
-    With a -HuntVariant other than Legs: every draft of the loop comes after a compose window shown and closed - a
-    reply or forward the object model made, opened in an inspector and promoted the product's own way (parked,
-    activated, hidden), closed discarding - as the typed-text tests read every draft before the product makes the
-    next. The loops without it, which make no window, never crashed (2026-11-18); every hunted crash struck after such
-    windows.
-
-.PARAMETER HuntTypeEach
-    -HuntShowEach with the window displayed on screen and typed into at Outlook's insertion point - Display and Word's
-    Selection.TypeText, as the typed-text tests do - before it is closed discarding. The promoted windows of
-    -HuntShowEach never crashed (2026-11-18); the typed-text tests, which display and type, did.
-
-.PARAMETER HuntPromoteAfter
-    With a -HuntVariant whose loop saves drafts - the product's, or NoFormPage's: each draft, as soon as it is made, is
-    re-opened by its EntryID, promoted the product's own way (parked, activated, hidden) and closed discarding - what
-    the typed-text tests do to read every draft of the product's. With -HuntTypeEach it is their sequence in a loop.
-
-.PARAMETER HuntReadAfter
-    With a -HuntVariant whose loop saves drafts - the product's, or NoFormPage's: each draft, and each draft AgentLoop's
-    update_draft revised, is re-opened by its EntryID as soon as it is made, its editor read directly with the inspector
-    never activated and Word's layout walked, and closed discarding - the way the live tests have read drafts since
-    2026-11-20, never promoted. Not with -HuntPromoteAfter. A suite run crashed Outlook that way on 2026-12-15 with
-    nothing promoted, as far as it recorded (runbook section 4.15).
-
-.PARAMETER HuntSignature
-    With a -HuntVariant whose loop makes the product's drafts: the loop makes the leg's test signature - through the
-    tested helper, prefixed OutlookAI-McpTest- - and names it on every one of the product's drafts: reply_draft,
-    forward_draft and AgentLoop's update_draft, which with the signature the draft already carries replaces that
-    region. Each attempt line says whether the product applied it and whether the direct read found it; a signature
-    missing in a leg's first cycle stops that leg. The suite run that crashed Outlook on 2026-12-15 crashed in the test
-    of a reply and a forward with a signature (runbook section 4.15); the hub has no default signature on the test
-    guests, so without this the loop's drafts carry none. With ColdStarts it names the signature on each start's reply,
-    the draft the product promotes, and on its forward, and takes whether each was signed from the product's answer
-    alone: a person's account usually has a default signature, which the product inserts through the same code.
-
-.PARAMETER HuntUpdateBodyOnly
-    With -HuntSignature and -HuntVariant AgentLoop: the cycle's update_draft changes only the body and names no
-    signature, so the reply and the forward insert the test signature and the update keeps the one the reply has - what
-    update_draft's description tells an agent to do. Without it the update names the signature too, and the product
-    inserts it again; both crashes of 2026-12-15 with a signature struck at such an update (runbook section 4.15).
-
-.PARAMETER HuntSignatureWithoutPicture
-    With -HuntSignature: the leg's test signature is made without its picture - the same text and name, no 1x1 PNG and
-    no img - so Word inserts no picture and the product embeds none.
-
-.PARAMETER HuntKeepReplyOpen
-    With -HuntDisplayEach and -HuntVariant AgentLoop: the compose window the product displayed on the cycle's reply stays
-    open through the cycle's update_draft of that reply, and every window on the draft is closed after the update - the
-    tools' default flow, where an agent's update comes while the draft it just made is still on screen. Without it the
-    loop closes each window before its next call, as a person who closed it would (runbook section 4.15).
-
-.PARAMETER HuntOpenInOutlook
-    With -HuntKeepReplyOpen: the cycle's reply is made with display off and shown by the product's own open_in_outlook -
-    a window opened by the item's EntryID, by a call of its own - and that window stays open through the cycle's
-    update_draft. The update and the forward keep display on.
-
-.PARAMETER HuntReleaseAfterClose
-    With -HuntTypeEach: the typed window's Word document is kept until the window is closed and released after it, as
-    the typed-text tests release theirs and as the product's own compose does. Without it the loop releases the
-    document first and closes the window after, as the product's promotion read does.
-
-.PARAMETER HuntDisplayEach
-    With a -HuntVariant whose loop makes the product's drafts: each is made with display on - the draft tools' default,
-    which opens it in a compose window for the person to review - and the loop closes that window as the person would,
-    discarding nothing the product saved, before the next draft.
-
-.PARAMETER HuntAblate
-    With -HuntVariant Legs or LegsOtherFolder: the typed-text tests leave one of their steps out (the coordinator's
-    direction of 2026-11-18, after the variants) - new: no new mail beside the reply and the forward; layout: Word's
-    paragraphs never walked, in the typed window or in the product's drafts re-opened after; signature: the product's
-    second draft of each kind without the test signature, which is never made; source: the tests of a leg share one
-    source mail. T2.HuntPlan.ParseAblation reads it.
-
-.PARAMETER HuntTraceClr
-    With -HuntFirstChance: the .NET runtime's own exception events are traced on the guest for the suite - an ETW
-    session for Microsoft-Windows-DotNETRuntime's Exception keyword, started elevated before the suite, and at its end
-    the runtime's rundown, which names every method each .NET process has compiled - and tracerpt's XML of both is
-    fetched into results\<guest>\clr-events.xml. Windows' own logman and tracerpt; nothing is installed.
 
 .PARAMETER SignatureSettings
     GroupPolicy (Q200 (a)), Preference (Q201), PreferenceNoOwnNew (Q201, the hub's own default for
@@ -460,30 +336,11 @@ param(
     [Parameter(ParameterSetName = 'Run')] [switch] $RestOnGreen,
     [Parameter(ParameterSetName = 'Run')] [switch] $SkipHubReset,
     [Parameter(ParameterSetName = 'Run')] [switch] $ProveCrashDumps,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntFirstChance,
-    [Parameter(ParameterSetName = 'Run')] [int] $HuntRounds = 20,
-    [Parameter(ParameterSetName = 'Run')] [int] $HuntMinutes = 60,
-    [Parameter(ParameterSetName = 'Run')] [ValidateSet('Legs', 'LegsOtherFolder', 'ProductLoop', 'OtherFolder', 'NoWindow', 'NoFormPage', 'BareCreators', 'PersonTyping', 'ColdStarts', 'AgentLoop')] [string] $HuntVariant = 'Legs',
-    [Parameter(ParameterSetName = 'Run')] [int] $HuntLegMinutes = 10,
-    [Parameter(ParameterSetName = 'Run')] [ValidateSet('', 'new', 'layout', 'signature', 'source')] [string] $HuntAblate = '',
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntTraceClr,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntPromoteAfter,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntReadAfter,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntSignature,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntUpdateBodyOnly,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntSignatureWithoutPicture,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntKeepReplyOpen,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntOpenInOutlook,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntReleaseAfterClose,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntDisplayEach,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntShowEach,
-    [Parameter(ParameterSetName = 'Run')] [switch] $HuntTypeEach,
     [Parameter(ParameterSetName = 'Run')] [switch] $WithAddIn,
-    [Parameter(ParameterSetName = 'Run')] [Alias('HuntWithoutAddIn')] [switch] $WithoutAddIn,
+    [Parameter(ParameterSetName = 'Run')] [switch] $WithoutAddIn,
     [Parameter(ParameterSetName = 'Run')] [switch] $SearchServiceRequests,
     [Parameter(ParameterSetName = 'Run')] [switch] $SearchRepairs,
     [Parameter(ParameterSetName = 'Run')] [string] $VstoRuntimePath,
-    [Parameter(ParameterSetName = 'Run')] [string] $ReleasedServer = '',
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] $SignatureSettings,
     [Parameter(ParameterSetName = 'Run')] [ValidateSet('ExpandString', 'String')] [string] $SignatureValueKind = 'ExpandString',
     [Parameter(ParameterSetName = 'Run')] [switch] $SignatureDialog,
@@ -558,37 +415,6 @@ $OfflinePeriodScript = 'Measure-OfflineWindow.ps1'
 $KeepsAllMail = '0,0'
 # These four are THIS checkout's on the guest, whatever commit is tested.
 $OwnGuestScripts = @($CrashDumpScript, $ClockHoldScript, $WindowsUpdatesScript, $OfflinePeriodScript)
-# THE HUNT (-HuntFirstChance; decided 2026-11-18, runbook section 4.15): the debugger, THIS checkout's copy, the module
-# whose first first-chance access violation it dumps, and the legs of each round - the tests the two crashes of that
-# day struck in, as suffixes of the guest's derived filter. Each leg runs in a dotnet test of its own: the Q149 gate
-# runs the typed-text tests only when their collection is selected alone. Stream U's crash struck in the reply with a
-# signature (its run's TRX: the crash at 17:07:41.9, inside that test's 17:07:35-17:08:00), the forward beside it in
-# the same collection failed after it; K2's in the typed-text test's reply.
-$FirstChanceScript = 'Watch-OutlookFirstChance.ps1'
-$HuntModule = 'mso40uiwin32client.dll'
-$HuntLegs = [ordered]@{
-    typed  = '&FullyQualifiedName~OutlookAI.McpServer.Tests.T2.LiveQ149TypedTextTests'
-    drafts = '&(FullyQualifiedName~OutlookAI.McpServer.Tests.T2.LiveSignatureTests.ReplyDraft_WithSignature_InsertsAboveQuote_ThenUpdateSwapsItForAnother_ThenNoneRemovesIt|FullyQualifiedName~OutlookAI.McpServer.Tests.T2.LiveDraftOptionsTests.ForwardDraft_CcBccAppend_AndSubjectOverrideKeepsTheForwardedContent)'
-}
-# The hunt's variants (-HuntVariant; the coordinator's direction of 2026-11-18, option (b)): every one but Legs runs one
-# leg a round, the loop of T2.LiveHuntDerivedDraftTests, told its variant and its minutes by these two variables - which
-# no other run sets, so the loop makes nothing anywhere else (T2.HuntPlan; T1.HuntPlanTests holds both sides to one list).
-$HuntVariantVariable = 'OUTLOOKAI_HUNT_VARIANT'
-$HuntLegMinutesVariable = 'OUTLOOKAI_HUNT_LEG_MINUTES'
-$HuntShowEachVariable = 'OUTLOOKAI_HUNT_SHOW_EACH'
-$HuntAblateVariable = 'OUTLOOKAI_HUNT_ABLATE'
-$HuntPromoteAfterVariable = 'OUTLOOKAI_HUNT_PROMOTE_AFTER'
-$HuntReadAfterVariable = 'OUTLOOKAI_HUNT_READ_AFTER'
-$HuntSignatureVariable = 'OUTLOOKAI_HUNT_SIGNATURE'
-$HuntUpdateBodyOnlyVariable = 'OUTLOOKAI_HUNT_UPDATE_BODY_ONLY'
-$HuntSignatureWithoutPictureVariable = 'OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE'
-$HuntKeepReplyOpenVariable = 'OUTLOOKAI_HUNT_KEEP_REPLY_OPEN'
-$HuntOpenInOutlookVariable = 'OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK'
-$HuntReleaseAfterCloseVariable = 'OUTLOOKAI_HUNT_RELEASE_AFTER_CLOSE'
-$HuntDisplayVariable = 'OUTLOOKAI_HUNT_DISPLAY'
-# -HuntTraceClr: the ETW session's name on the guest (its rundown session's is the same with Rundown after it).
-$ClrTraceSession = 'OutlookAIHuntClr'
-$HuntLoopLeg = '&FullyQualifiedName~OutlookAI.McpServer.Tests.T2.LiveHuntDerivedDraftTests'
 # -WithoutAddIn: the key Install-OutlookAIAddIn.ps1 registers the add-in under, for the user Outlook runs as.
 $AddInRegistryKey = 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI'
 # The -SignatureSettings step (Q200 (a), Q201): the guest script that makes the setting before Outlook starts, the
@@ -602,16 +428,10 @@ $SignatureDialogTest = "$($SignatureSettingsTest)_TheSignaturesDialog"
 # Its reading of Outlook's own Signatures dialog, in the guest task before the suite (Q156, 2026-11-18).
 $SignatureDialogScript = 'Measure-SignatureDialog.ps1'
 $SignatureDialogVariable = 'OUTLOOKAI_LIVE_SIGNATURE_DIALOG'
-# -ReleasedServer: where the suite finds the released server's exe and which release it is
-# (T2/LiveWindowPlaceMeasurementTests reads both), and its folder on the guest, beside the tested commit's 'server'.
-$ReleasedServerVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER'
 # -SearchServiceRequests: the guest script that serves them, staged with the rest of the commit's guest scripts.
 $SearchRequestsScript = 'Serve-SearchServiceRequests.ps1'
 # -SearchRepairs: what the repairs of a search need of a guest beside it, made before the suite starts.
 $SearchRepairsScript = 'Set-SearchRepairTestState.ps1'
-$ReleasedServerRefVariable = 'OUTLOOKAI_LIVE_RELEASED_SERVER_REF'
-$ReleasedServerFolder = 'released-server'
-$ReleasedServerProject = 'McpServer/OutlookAI.McpServer/OutlookAI.McpServer.csproj'
 $SignatureDialogReading = 'signature-dialog.json'
 $GuestScriptsArchive = 'GuestScripts.zip'
 # The SDK a run's commit installs when its guest lacks it, and the SDK its verification looks for:
@@ -711,7 +531,7 @@ function Get-DumpHeadline {
 }
 
 # Which dumps of a run are spare: a later dump of a crash whose earlier dump is kept. As name -> the name of
-# the one kept. One crash under the hunt's debugger leaves three full dumps of about 1 GB each: the debugger's at
+# the one kept. One crash under a debugger leaves three full dumps of about 1 GB each: the debugger's at
 # the first chance, the debugger's at the second, and Windows Error Reporting's own. THE FIRST IS THE ONE WORTH
 # KEEPING (2026-12-26): it holds the process as it was at the fault, before any handler ran. The other two are the
 # same process seconds later, after Windows had unwound the fault: in the crash of run 20261216-050234 the first says
@@ -756,54 +576,6 @@ function Merge-CrashCount {
     return [Math]::Max($Events, $outlook)
 }
 
-# Why a hunting run (-HuntFirstChance) cannot be had as asked - '' when it can. The hunt runs its own tests, on an
-# Outlook test guest only - never the Exchange VM, whose Outlook holds a real mailbox that a full dump would hold too -
-# and its rounds and minutes are bounded, inside the run's own time limit. Pure.
-function Get-HuntRefusal {
-    param([bool] $Hunt, [bool] $Exchange, [string] $Filter, [string] $FilterSuffix, [string] $SignatureSettings, [bool] $SignatureDialog, [int] $Rounds, [int] $Minutes, [int] $RunTimeoutMinutes, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $WithoutAddIn = $false, [bool] $WithAddIn = $false, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $TraceClr = $false, [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false, [bool] $OpenInOutlook = $false)
-    if ($WithoutAddIn -and $WithAddIn) { return '-WithoutAddIn turns the add-in off and -WithAddIn installs it: give one.' }
-    if (-not $Hunt) {
-        if ($Variant -and $Variant -ne 'Legs') { return "-HuntVariant $Variant is a hunting run's: give -HuntFirstChance with it." }
-        if ($ShowEach) { return "-HuntShowEach is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
-        if ($Ablate) { return "-HuntAblate is a hunting run's: give -HuntFirstChance with it." }
-        if ($TraceClr) { return "-HuntTraceClr is a hunting run's: give -HuntFirstChance with it." }
-        if ($PromoteAfter) { return "-HuntPromoteAfter is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
-        if ($ReleaseAfterClose) { return "-HuntReleaseAfterClose is a hunting run's: give -HuntFirstChance, a -HuntVariant and -HuntShowEach -HuntTypeEach with it." }
-        if ($DisplayEach) { return "-HuntDisplayEach is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
-        if ($ReadAfter) { return "-HuntReadAfter is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
-        if ($Signature) { return "-HuntSignature is a hunting run's: give -HuntFirstChance and a -HuntVariant with it." }
-        if ($UpdateBodyOnly) { return "-HuntUpdateBodyOnly is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop and -HuntSignature with it." }
-        if ($SignatureWithoutPicture) { return "-HuntSignatureWithoutPicture is a hunting run's: give -HuntFirstChance, a -HuntVariant and -HuntSignature with it." }
-        if ($KeepReplyOpen) { return "-HuntKeepReplyOpen is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop and -HuntDisplayEach with it." }
-        if ($OpenInOutlook) { return "-HuntOpenInOutlook is a hunting run's: give -HuntFirstChance, -HuntVariant AgentLoop, -HuntDisplayEach and -HuntKeepReplyOpen with it." }
-        return ''
-    }
-    if ($DisplayEach -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'AgentLoop')) { return "-HuntDisplayEach displays the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
-    if ($PromoteAfter -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'NoFormPage', 'AgentLoop')) { return "-HuntPromoteAfter re-opens the loop's drafts: give a -HuntVariant whose loop saves them, not $Variant." }
-    if ($ReadAfter -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'NoFormPage', 'AgentLoop')) { return "-HuntReadAfter re-opens the loop's drafts: give a -HuntVariant whose loop saves them, not $Variant." }
-    if ($ReadAfter -and $PromoteAfter) { return '-HuntReadAfter reads each draft directly and -HuntPromoteAfter promotes it: give one.' }
-    if ($Signature -and $Variant -notin @('ProductLoop', 'OtherFolder', 'NoWindow', 'PersonTyping', 'ColdStarts', 'AgentLoop')) { return "-HuntSignature names the test signature on the product's drafts: give a -HuntVariant whose loop makes them, not $Variant." }
-    if ($UpdateBodyOnly -and $Variant -ne 'AgentLoop') { return "-HuntUpdateBodyOnly changes AgentLoop's update_draft: give -HuntVariant AgentLoop, not $Variant." }
-    if ($UpdateBodyOnly -and -not $Signature) { return '-HuntUpdateBodyOnly leaves the test signature out of the update: give -HuntSignature with it.' }
-    if ($SignatureWithoutPicture -and -not $Signature) { return '-HuntSignatureWithoutPicture makes the test signature without its picture: give -HuntSignature with it.' }
-    if ($KeepReplyOpen -and $Variant -ne 'AgentLoop') { return "-HuntKeepReplyOpen keeps the reply's window open through AgentLoop's update_draft: give -HuntVariant AgentLoop, not $Variant." }
-    if ($KeepReplyOpen -and -not $DisplayEach) { return '-HuntKeepReplyOpen keeps open the window -HuntDisplayEach opens: give -HuntDisplayEach with it.' }
-    if ($OpenInOutlook -and -not $KeepReplyOpen) { return '-HuntOpenInOutlook opens the reply in the window -HuntKeepReplyOpen keeps through its update: give -HuntKeepReplyOpen with it.' }
-    if ($Ablate -and (Test-HuntLoopVariant $Variant)) { return "-HuntAblate leaves a step out of the typed-text tests: give -HuntVariant Legs or LegsOtherFolder, not $Variant." }
-    if ($TypeEach -and -not $ShowEach) { return '-HuntTypeEach types into the window -HuntShowEach shows: give both.' }
-    if ($ReleaseAfterClose -and -not $TypeEach) { return '-HuntReleaseAfterClose releases the Word document of the window -HuntTypeEach types into: give -HuntShowEach -HuntTypeEach with it.' }
-    if ($ShowEach -and $Variant -eq 'ColdStarts') { return '-HuntShowEach shows a window before each draft: ColdStarts makes its drafts in an Outlook with no window.' }
-    if ($ShowEach -and -not (Test-HuntLoopVariant $Variant)) { return '-HuntShowEach shows a window before each draft of a loop: give a -HuntVariant other than Legs and LegsOtherFolder, whose typed-text tests show their own.' }
-    if ($Exchange) { return '-HuntFirstChance attaches a debugger to Outlook and writes its whole memory to a dump: never on the Exchange VM, whose Outlook holds a real mailbox.' }
-    if ($Filter -or $FilterSuffix) { return '-HuntFirstChance runs its own tests, the ones the crashes of 2026-11-18 struck in: give no -Filter or -FilterSuffix.' }
-    if ($SignatureSettings -or $SignatureDialog) { return '-HuntFirstChance and a signature step together are two runs: give one.' }
-    if ($Rounds -lt 1 -or $Rounds -gt 100) { return "-HuntRounds must be 1 to 100, not $Rounds." }
-    $most = $RunTimeoutMinutes - 15
-    if ($Minutes -lt 1 -or $Minutes -gt $most) { return "-HuntMinutes must be 1 to $most - inside the run's time limit of $RunTimeoutMinutes minutes, with room for the build and the stop - not $Minutes." }
-    if ((Test-HuntLoopVariant $Variant) -and ($LegMinutes -lt 1 -or $LegMinutes -gt $Minutes)) { return "-HuntLegMinutes must be 1 to -HuntMinutes ($Minutes), not $LegMinutes." }
-    return ''
-}
-
 # The guest task that turns OutlookAI's add-in off for a -WithoutAddIn run: LoadBehavior 0 under the key the
 # installer registers it under, read back - "ADDIN-OFF 0 (was 3)" - or "ADDIN-OFF none" when there is no such key,
 # which the run takes for a failure: every Outlook guest's checkpoint holds the add-in installed. Pure.
@@ -812,25 +584,11 @@ function Get-AddInOffScript {
     return "`$k = '$Key'; if (-not (Test-Path -LiteralPath `$k)) { 'ADDIN-OFF none: no key' } else { `$was = (Get-ItemProperty -LiteralPath `$k).LoadBehavior; Set-ItemProperty -LiteralPath `$k -Name LoadBehavior -Value 0 -Type DWord; 'ADDIN-OFF {0} (was {1})' -f (Get-ItemProperty -LiteralPath `$k).LoadBehavior, `$was }"
 }
 
-# -HuntTraceClr's guest tasks, elevated in session 0. The start: an ETW session for Microsoft-Windows-DotNETRuntime's
-# Exception keyword (0x8000) at Informational, writing clr.etl into the run's folder - "CLR-TRACE-START 0" when logman
-# started it. The stop: the runtime's rundown (Loader, JIT and EndRundown at Verbose: every compiled method, to name the
-# frames) for ten seconds, both sessions stopped, and tracerpt's XML of both - "CLR-TRACE-STOP <exit> <bytes>". Pure.
-function Get-ClrTraceStartScript {
-    param([string] $GuestRunDir, [string] $Session)
-    return "New-Item -ItemType Directory -Force -Path '$GuestRunDir' | Out-Null; & logman stop $Session -ets *> `$null; & logman start $Session -p 'Microsoft-Windows-DotNETRuntime' 0x8000 0x4 -o '$GuestRunDir\clr.etl' -ets; `"CLR-TRACE-START `$LASTEXITCODE`""
-}
-
-function Get-ClrTraceStopScript {
-    param([string] $GuestRunDir, [string] $Session)
-    return "& logman start ${Session}Rundown -p 'Microsoft-Windows-DotNETRuntimeRundown' 0x118 0x5 -o '$GuestRunDir\clr-rundown.etl' -ets; Start-Sleep -Seconds 10; & logman stop ${Session}Rundown -ets; & logman stop $Session -ets; & tracerpt '$GuestRunDir\clr.etl' '$GuestRunDir\clr-rundown.etl' -o '$GuestRunDir\clr-events.xml' -of XML -y *> `$null; `$x = `$LASTEXITCODE; `"CLR-TRACE-STOP `$x `$((Get-Item -LiteralPath '$GuestRunDir\clr-events.xml' -ErrorAction SilentlyContinue).Length)`""
-}
-
 # A SUITE THAT DOES NOT END (2026-12-29). Register-InteractiveTask.ps1 stops waiting at the run's limit and leaves the
 # work running. That day a test hung, its test host held VSTest's log open, and its guest stood another half hour
 # while the results were fetched in vain. So the suite's own processes are ended first: the test host and the OutlookAI
 # helpers, by name - never Outlook. dotnet test then sees its host gone, writes the TRX file of the tests that ended,
-# and ends with its task; when it does not within -Seconds, as in a hunting run, which starts its next round, the task
+# and ends with its task; when it does not within -Seconds, the task
 # is stopped and dotnet with it. Before that a picture of the screen (-Picture), and what stood there.
 # Session 0 text for the guest: only the picture needs session 1, through a task of its own. Pure.
 function Get-SuiteStopScript {
@@ -875,124 +633,6 @@ function Get-HungTest {
     return " - it was in $($line.Groups[2].Value), since $($line.Groups[1].Value) by the guest's clock"
 }
 
-# The legs of each round of a hunting run, by -HuntVariant: Legs, the tests the crashes struck in ($HuntLegs); any other
-# variant, the one loop leg. Each a suffix of the guest's derived filter. Pure.
-function Get-HuntLegs {
-    param([string] $Variant)
-    if (-not $Variant -or $Variant -eq 'Legs') { return $HuntLegs }
-    if ($Variant -eq 'LegsOtherFolder') { return [ordered]@{ calendar = $HuntLoopLeg; typed = $HuntLegs['typed']; drafts = $HuntLegs['drafts'] } }
-    return [ordered]@{ loop = $HuntLoopLeg }
-}
-
-# The variant the hunting test is told for a runner's -HuntVariant: none for Legs, whose legs are not the test's;
-# CalendarOnly for LegsOtherFolder, the step before its legs (T2.HuntPlan.CalendarStep); the loop's own name else. Pure.
-function Get-HuntTestVariant {
-    param([string] $Variant)
-    switch ($Variant) {
-        'Legs' { return '' }
-        'LegsOtherFolder' { return 'CalendarOnly' }
-        default { return $Variant }
-    }
-}
-
-# Whether a runner's -HuntVariant runs the loop: every one but the two that run the tests the crashes struck in. Pure.
-function Test-HuntLoopVariant {
-    param([string] $Variant)
-    return [bool]($Variant -and $Variant -ne 'Legs' -and $Variant -ne 'LegsOtherFolder')
-}
-
-# The suite's script for a hunting run. The debugger is started through the shell (Start-Process), so it inherits
-# nothing of the suite's task - its output pipe least of all (2026-11-18) - and is stopped through its stop file, after
-# which it detaches. Each round runs every leg in a dotnet test of its own, the first one building; each leg's TRX
-# file is named for its round and leg. The rounds end at -HuntRounds, at -HuntMinutes, or at the first dump the
-# debugger wrote. Pure.
-function Get-HuntSuiteScript {
-    param([string] $OptIn, [string] $GuestRunDir, [string] $GuestRoot, [System.Collections.IDictionary] $Filters, [int] $Rounds, [int] $Minutes, [string] $Module, [string] $DumpDir, [string] $ScriptName, [string] $Variant = 'Legs', [int] $LegMinutes = 10, [bool] $ShowEach = $false, [bool] $TypeEach = $false, [string] $Ablate = '', [bool] $PromoteAfter = $false, [bool] $ReleaseAfterClose = $false, [bool] $DisplayEach = $false, [bool] $ReadAfter = $false, [bool] $Signature = $false, [bool] $UpdateBodyOnly = $false, [bool] $SignatureWithoutPicture = $false, [bool] $KeepReplyOpen = $false, [bool] $OpenInOutlook = $false)
-    $legLines = (@($Filters.Keys) | ForEach-Object { "`$legs += ,@('$_', '$($Filters[$_])')" }) -join "`r`n"
-    $variantLines = ''
-    $testVariant = Get-HuntTestVariant $Variant
-    if ($testVariant) { $variantLines = "`$env:$HuntVariantVariable = '$testVariant'`r`n`$env:$HuntLegMinutesVariable = '$LegMinutes'`r`n`$env:$HuntShowEachVariable = '$(if ($TypeEach) { 'typed' } else { [int]$ShowEach })'`r`n" }
-    if ($Ablate) { $variantLines += "`$env:$HuntAblateVariable = '$Ablate'`r`n" }
-    if ($PromoteAfter) { $variantLines += "`$env:$HuntPromoteAfterVariable = '1'`r`n" }
-    if ($ReleaseAfterClose) { $variantLines += "`$env:$HuntReleaseAfterCloseVariable = '1'`r`n" }
-    if ($DisplayEach) { $variantLines += "`$env:$HuntDisplayVariable = '1'`r`n" }
-    if ($ReadAfter) { $variantLines += "`$env:$HuntReadAfterVariable = '1'`r`n" }
-    if ($Signature) { $variantLines += "`$env:$HuntSignatureVariable = '1'`r`n" }
-    if ($UpdateBodyOnly) { $variantLines += "`$env:$HuntUpdateBodyOnlyVariable = '1'`r`n" }
-    if ($SignatureWithoutPicture) { $variantLines += "`$env:$HuntSignatureWithoutPictureVariable = '1'`r`n" }
-    if ($KeepReplyOpen) { $variantLines += "`$env:$HuntKeepReplyOpenVariable = '1'`r`n" }
-    if ($OpenInOutlook) { $variantLines += "`$env:$HuntOpenInOutlookVariable = '1'`r`n" }
-    return @"
-$variantLines`$env:OUTLOOKAI_LIVE_OPT_IN = '$OptIn'
-`$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'; `$env:UseSharedCompilation = 'false'
-New-Item -ItemType Directory -Force -Path '$GuestRunDir', '$GuestRunDir\diag' | Out-Null
-`$c2r = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue
-foreach (`$n in 'VersionToReport', 'ClientVersionToReport', 'ProductReleaseIds', 'Platform', 'AudienceData', 'UpdateChannel', 'CDNBaseUrl', 'UpdatesEnabled') { Add-Content -LiteralPath '$GuestRunDir\console.txt' -Value ('HUNT-OFFICE {0} = {1}' -f `$n, `$(if (`$null -ne `$c2r) { `$c2r.`$n } else { '(no Click-to-Run configuration)' })) }
-`$m = Get-ChildItem -LiteralPath 'C:\Program Files\Microsoft Office\root' -Recurse -Filter '$Module' -ErrorAction SilentlyContinue | Select-Object -First 1
-if (`$null -ne `$m) { Add-Content -LiteralPath '$GuestRunDir\console.txt' -Value ('HUNT-OFFICE module {0}, {1} bytes, written {2:o}, SHA-256 {3}' -f `$m.FullName, `$m.Length, `$m.LastWriteTimeUtc, (Get-FileHash -LiteralPath `$m.FullName -Algorithm SHA256).Hash) }
-else { Add-Content -LiteralPath '$GuestRunDir\console.txt' -Value 'HUNT-OFFICE module $Module not found under Office''s root' }
-Set-Location '$GuestRoot\src'
-`$stop = '$GuestRunDir\first-chance.stop'
-`$watch = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', '$GuestRoot\$ScriptName', '-DumpFolder', '$DumpDir', '-StopFile', `$stop, '-Log', '$GuestRunDir\first-chance.log', '-Module', '$Module', '-MaxMinutes', '$($Minutes + 30)') -WindowStyle Hidden -PassThru
-Start-Sleep -Seconds 5
-`$legs = @()
-$legLines
-`$clock = [System.Diagnostics.Stopwatch]::StartNew()
-`$exit = 0
-`$built = `$false
-`$done = 0
-while (`$done -lt $Rounds -and `$clock.Elapsed.TotalMinutes -lt $Minutes) {
-    `$round = `$done + 1
-    foreach (`$p in @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)) { `$clr = 'unread'; try { `$clr = [string](@(`$p.Modules | Where-Object { `$_.ModuleName -eq 'clr.dll' }).Count -gt 0) } catch { }; Add-Content -LiteralPath '$GuestRunDir\console.txt' -Value ('HUNT-OUTLOOK round {0} pid {1} clr {2}' -f `$round, `$p.Id, `$clr) }
-    foreach (`$leg in `$legs) {
-        `$testArgs = @('test', 'McpServer\OutlookAI.McpServer.Tests\OutlookAI.McpServer.Tests.csproj', '-c', 'Release', '--filter', `$leg[1], '--logger', ('trx;LogFileName=live-r{0:D2}-{1}.trx' -f `$round, `$leg[0]), '--logger', 'console;verbosity=detailed', '--results-directory', '$GuestRunDir', '--diag', ('$GuestRunDir\diag\vstest-r{0:D2}-{1}.log' -f `$round, `$leg[0]))
-        if (`$built) { `$testArgs += '--no-build' }
-        & dotnet @testArgs *>> '$GuestRunDir\console.txt'
-        if (`$LASTEXITCODE -ne 0) { `$exit = `$LASTEXITCODE }
-        `$built = `$true
-    }
-    `$done = `$round
-    Add-Content -LiteralPath '$GuestRunDir\console.txt' -Value "HUNT-ROUND `$done"
-    if (@(Get-ChildItem -LiteralPath '$DumpDir' -Filter '*chance.dmp' -ErrorAction SilentlyContinue).Count -gt 0) { Add-Content -LiteralPath '$GuestRunDir\console.txt' -Value 'HUNT-DUMP the debugger wrote a dump - the hunt stops'; break }
-}
-New-Item -ItemType File -Force -Path `$stop | Out-Null
-if (`$null -ne `$watch) { `$null = `$watch.WaitForExit(120000) }
-Add-Content -LiteralPath '$GuestRunDir\console.txt' -Value "HUNT-ROUNDS `$done"
-exit `$exit
-"@
-}
-
-# The .NET exceptions every OUTLOOK.EXE of a hunting run threw, from the debugger's log: each process's last line
-# ("exceptions by code: ... 0xE0434352x<n>"), 0xE0434352 being how a .NET throw reaches a native debugger. On the
-# Outlook guests only OutlookAI's add-in runs .NET code inside Outlook, so it is the add-in's count: about two a compose
-# window with its pane, until its ribbon callback was fixed (072e163, runbook section 4.15). Null when the log holds no
-# process's last line. Pure.
-function Get-HuntClrExceptionCount {
-    param([AllowEmptyString()] [string] $LogText)
-    $total = 0
-    $seen = 0
-    foreach ($m in [regex]::Matches([string]$LogText, 'pid \d+: (?:exited with 0x[0-9A-Fa-f]+|detached); \d+ debug event\(s\); exceptions by code:(?<codes>[^\r\n]*)')) {
-        $seen++
-        $c = [regex]::Match($m.Groups['codes'].Value, '0xE0434352x(?<n>\d+)')
-        if ($c.Success) { $total += [int]$c.Groups['n'].Value }
-    }
-    if ($seen -eq 0) { return $null }
-    return $total
-}
-
-# Office's build as a hunting run's guest read it - the HUNT-OFFICE lines of its console: the Click-to-Run values
-# by name, and the hunted module's file under 'module'; null when there are none. Recorded since 2026-11-18, when the
-# question became whether a later build of the channel fixes the crash (runbook section 4.15). Pure.
-function Read-HuntOffice {
-    param([string] $Text)
-    $office = [ordered]@{}
-    foreach ($m in [regex]::Matches([string]$Text, '(?m)^HUNT-OFFICE (\w+) = (.*?)\s*$')) { $office[$m.Groups[1].Value] = $m.Groups[2].Value }
-    $module = [regex]::Match([string]$Text, '(?m)^HUNT-OFFICE module (.*?)\s*$')
-    if ($module.Success) { $office['module'] = $module.Groups[1].Value }
-    if ($office.Count -eq 0) { return $null }
-    return $office
-}
-
 # The files of WER's own reports of an OUTLOOK.EXE crash that the guest copied beside the dumps -
 # "WERFILE <bytes> <file name>" lines among whatever else the call printed - as objects; each name is the
 # report folder's, a dot, and the file's. Kept since 2026-11-18: two crashes in mso40uiwin32client.dll that
@@ -1026,23 +666,6 @@ function Get-SignatureDialogLines {
     $log = "$GuestRunDir\signature-dialog.log"
     return "try { & '$GuestRoot\$SignatureDialogScript' -OutPath '$reading' *> '$log' } catch { [System.IO.File]::AppendAllText('$log', 'SIGNATURE-DIALOG-THREW: ' + `$_.Exception.Message) }`r`n" +
         "`$env:$SignatureDialogVariable = '$reading'`r`n"
-}
-
-# Why a run may not have a released server beside the tested commit's, or '' when it may (or when none was asked for).
-function Get-ReleasedServerRefusal {
-    param([string] $Released, [bool] $Exchange, [bool] $Hunt)
-    if (-not $Released) { return '' }
-    if ($Released -notmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*$') { return "-ReleasedServer takes a tag or a commit, not '$Released'." }
-    if ($Exchange) { return '-ReleasedServer on the Exchange VM: a released server has only the write guards of its own time, and the mailboxes there are real.' }
-    if ($Hunt) { return '-ReleasedServer with -HuntFirstChance: the hunt runs its own tests, and none of them drives a released server.' }
-    return ''
-}
-
-# The lines that name the released server to the suite, or '' without one.
-function Get-ReleasedServerLines {
-    param([string] $Released, [string] $GuestRoot)
-    if (-not $Released) { return '' }
-    return "`$env:$ReleasedServerVariable = '$GuestRoot\$ReleasedServerFolder\OutlookAI.McpServer.exe'`r`n`$env:$ReleasedServerRefVariable = '$Released'`r`n"
 }
 
 # Whether the guest's SDK checks have to run a second time, from a session of their own. Pure, on what
@@ -1079,13 +702,6 @@ function New-FlatArchive([string[]] $Files, [string] $Path) {
     $zip = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
     try { foreach ($file in $Files) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, [System.IO.Path]::GetFileName($file)) } }
     finally { $zip.Dispose() }
-}
-
-# The one target framework a project file names, or '' - a released server is published for its own.
-function Get-TargetFramework([string] $ProjectText) {
-    $m = [regex]::Match($ProjectText, '<TargetFramework>\s*([^<;\s]+)\s*</TargetFramework>')
-    if (-not $m.Success) { return '' }
-    return $m.Groups[1].Value
 }
 
 # Why a run may not take the -SignatureSettings step, or '' when it may (or when it was not asked for). The step
@@ -1618,21 +1234,13 @@ function Get-PriorRunMarkers {
     return $started.ToArray()
 }
 
-# console.txt as text (stream K2, question 9 (a)). A whole run's file is one '*>' of dotnet test's output:
-# UTF-16LE with its BOM, read as that. A hunt's is two encodings at once - lines Add-Content writes in the ANSI
-# code page, and dotnet test's output appended with '*>>' in UTF-16LE without a BOM - and read as UTF-8 it had
-# a NUL between every two letters of the suite's lines, so no regex below matched one: every hunt's summary
-# said NOT PROVEN although its sweep had run and left nothing. A file without a BOM therefore loses every NUL
-# byte and is read as UTF-8, which leaves every ASCII character of either encoding as it was - the only
-# characters the readers match. Pure.
+# console.txt as text: one '*>' of dotnet test's output, which is UTF-16LE with its BOM, or UTF-8. Pure.
 function ConvertFrom-ConsoleBytes {
     param([byte[]] $Bytes)
     if ($null -eq $Bytes -or $Bytes.Length -eq 0) { return '' }
     if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) { return [System.Text.Encoding]::Unicode.GetString($Bytes, 2, $Bytes.Length - 2) }
     if ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) { return [System.Text.Encoding]::UTF8.GetString($Bytes, 3, $Bytes.Length - 3) }
-    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
-    $kept = $latin1.GetString($Bytes).Replace([string][char]0, '')
-    return [System.Text.Encoding]::UTF8.GetString($latin1.GetBytes($kept))
+    return [System.Text.Encoding]::UTF8.GetString($Bytes)
 }
 
 # What the suite's console says about its own safety proofs. xUnit writes each output line twice -
@@ -2136,19 +1744,6 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'they are ready before the source is archived, which leaves them alone' $true ($feedAt -gt 0 -and $sourceAt -gt $feedAt)
     Assert-SelfTestEqual 'and the guest gets the copy the store proved' $true $runner.Contains("(Join-Path `$runDir 'livetier\NuGet.zip')")
 
-    Write-Host '== a released server beside the tested commit''s (-ReleasedServer, 2026-12-21) =='
-    Assert-SelfTestEqual 'no released server asked for, nothing refused and nothing told the suite' '|' "$(Get-ReleasedServerRefusal '' $true $true)|$(Get-ReleasedServerLines '' 'C:\G')"
-    Assert-SelfTestEqual 'a tag is taken on an Outlook guest' '' (Get-ReleasedServerRefusal 'v3.1.0.325' $false $false)
-    Assert-SelfTestEqual 'never on the Exchange VM' $true (Get-ReleasedServerRefusal 'v3.1.0.325' $true $false).Contains('mailboxes there are real')
-    Assert-SelfTestEqual 'nor in a hunt' $true (Get-ReleasedServerRefusal 'v3.1.0.325' $false $true).Contains('-HuntFirstChance')
-    Assert-SelfTestEqual 'and nothing that is not a ref reaches the guest''s script' $true (Get-ReleasedServerRefusal "v3'; calc" $false $false).Contains('a tag or a commit')
-    $releasedLines = Get-ReleasedServerLines 'v3.1.0.325' 'C:\G'
-    Assert-SelfTestEqual 'the suite is told where the released server is' $true $releasedLines.Contains("`$env:$ReleasedServerVariable = 'C:\G\$ReleasedServerFolder\OutlookAI.McpServer.exe'")
-    Assert-SelfTestEqual 'and which release it is' $true $releasedLines.Contains("`$env:$ReleasedServerRefVariable = 'v3.1.0.325'")
-    $releasedCs = Get-TypeSource (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.McpServer.Tests\T2\LiveWindowPlaceMeasurementTests.cs')
-    Assert-SelfTestEqual 'the suite reads both from the variables this sets' $true ($releasedCs.Contains("`"$ReleasedServerVariable`"") -and $releasedCs.Contains("`"$ReleasedServerRefVariable`""))
-    Assert-SelfTestEqual 'a project''s own target framework is read' 'net10.0-windows' (Get-TargetFramework "<Project><PropertyGroup><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup></Project>")
-    Assert-SelfTestEqual 'a project that names several, or none, gives none' '|' "$(Get-TargetFramework '<TargetFrameworks>net48;net10.0-windows</TargetFrameworks>')|$(Get-TargetFramework '<Project />')"
     $hostStart = [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 3, 21, 0, 0), [DateTimeKind]::Utc)
     Assert-SelfTestEqual 'crash events are searched from the GUEST''s clock - a frozen guest''s is hours behind the host''s' '2026-10-03T14:50:00.0000000Z' (Get-CrashEventsSince -GuestRunStartUtc '2026-10-03T14:51:00.0000000Z' -HostRunStartUtc $hostStart)
     Assert-SelfTestEqual 'and from the host''s only when the guest''s could not be read' '2026-10-03T20:59:00.0000000Z' (Get-CrashEventsSince -GuestRunStartUtc '' -HostRunStartUtc $hostStart)
@@ -2570,7 +2165,7 @@ function Invoke-SelfTest {
     $alone = 'NOT RUN: the measurement runs only in a run that selects it alone.'
     $gone = 'PROVED NOTHING: driving the pane iterated nothing - here.'
     $workXml = (& $resultXml 'N.T2.Pass.Works' 'Passed' "looked at 3 stores`nnothing NOT RUN here") +
-        (& $resultXml 'N.T2.Window.Waits(cell: &quot;a.b&quot;)' 'Passed' "q149 08:15:02.123: NOT RUN: no released server on this machine (a).") +
+        (& $resultXml 'N.T2.Window.Waits(cell: &quot;a.b&quot;)' 'Passed' "q149 08:15:02.123: NOT RUN: nothing to drive on this machine (a).") +
         (& $resultXml 'N.T2.Pane.Rewrites' 'Passed' "3 drafts made`n$gone") + (& $resultXml 'N.T2.Pane.Stops' 'Passed' "  $gone") +
         (& $resultXml 'N.T3.Both.Says' 'Passed' "$gone`n$alone") + (& $resultXml 'N.T2.Pane.Fails' 'Failed' $gone)
     foreach ($i in 1..7) { $workXml += (& $resultXml "N.T2.Measure.Cell(n: $i)" 'Passed' $alone) }
@@ -2582,15 +2177,13 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'below it each reason stands once, with how many gave it and which: many by class, few by name, a line of nobody''s as it is' @(
         '', 'NOT RUN - 9 passed test(s) did none of their work, and said why',
         '  8 x the measurement runs only in a run that selects it alone.', '      Measure (7), Both',
-        '  1 x no released server on this machine (a).', '      Window.Waits',
+        '  1 x nothing to drive on this machine (a).', '      Window.Waits',
         '', 'PROVED NOTHING - 2 passed test(s) found nothing to check, in all or in part',
         '  2 x driving the pane iterated nothing - here.', '      Pane.Rewrites, Pane.Stops',
         '  no passed test''s own: a fixture saw no store.') $workLines
     Assert-SelfTestEqual 'nothing to say is nothing said' 0 @(Format-SuiteWorkLines $green @()).Count
     Assert-SelfTestEqual 'and without a TRX file the console''s lines still stand' 'suite      no TRX file|3|PROVED NOTHING - 0 passed test(s) found nothing to check, in all or in part' "$(Format-SuiteLine $null $null)|$(@(Format-SuiteWorkLines $null @($gone)).Count)|$(@(Format-SuiteWorkLines $null @($gone))[1])"
     Assert-SelfTestEqual 'and it is no part of the verdict: the same run without a failure passes' 'PASS' (Get-LiveVerdict '' '' ([pscustomobject]@{ Counts = @{ total = 1; passed = 1; failed = 0; skipped = 0; other = 0 }; Failed = @(); Skipped = @(); NotDone = @([pscustomobject]@{ name = 'N.T2.Measure.Cell'; kind = 'NOT RUN'; said = $alone }) }) $null -1 0 $true).Verdict
-    $workRound = Merge-TrxResults @([pscustomobject]@{ Label = 'live-r01-typed'; Result = $workTrx }, [pscustomobject]@{ Label = 'live-r02-typed'; Result = $green })
-    Assert-SelfTestEqual 'a hunting run adds up its rounds, and names a test the same' '2|9|2|[live-r01-typed] N.T2.Window.Waits(cell: "a.b")|Window.Waits' "$((Get-SuiteWork $workRound).DidTheirWork)|$((Get-SuiteWork $workRound).NotRun.Count)|$((Get-SuiteWork $workRound).ProvedNothing.Count)|$((Get-SuiteWork $workRound).NotRun[0].name)|$(Format-TestNames @((Get-SuiteWork $workRound).NotRun[0].name))"
     $workJson = (New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $workTrx $null -1 1 $true) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Indexed' -Filter 'f' -Narrowed $true -Trx $workTrx -Console $null -Crashes -1 -SuiteExit 1 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd') | ConvertTo-Json -Depth 8
     $workBack = $workJson | ConvertFrom-Json
     Assert-SelfTestEqual 'summary.json has the counts, and every name with its reason' "12|1|9|2|N.T2.Pane.Rewrites|$gone" "$($workBack.suite.passed)|$($workBack.suite.passedAndDidTheirWork)|$($workBack.notRun.count)|$($workBack.provedNothing.count)|$(@($workBack.provedNothing.tests)[0].name)|$(@($workBack.provedNothing.tests)[0].said)"
@@ -2619,21 +2212,13 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no sweep is unknown, not zero' @('False', 'True') @($silent.SweepRan, ($null -eq $silent.ArtifactsLeft))
     Assert-SelfTestEqual 'no census is unknown, not zero' $true ($null -eq $silent.Tripwire)
 
-    Write-Host '== console.txt in two encodings at once (stream K2, question 9 (a)) =='
-    $ansi = [System.Text.Encoding]::ASCII
+    Write-Host '== console.txt as text =='
     $utf16 = [System.Text.Encoding]::Unicode
-    $huntLines = 'artifact sweep: 1 store(s) - 1 swept, 0 counted and left alone' + "`r`n" + 'sweep[tier@vm.invalid]: taggedArtifacts=0' + "`r`n"
-    [byte[]] $mixed = $ansi.GetBytes("HUNT-OFFICE Platform = x64`r`n") + $utf16.GetBytes($huntLines) + $ansi.GetBytes("HUNT-ROUND 1`r`nHUNT-ROUNDS 1`r`n")
-    Assert-SelfTestEqual 'read as UTF-8, as before, the suite''s lines of a hunt''s console match nothing' $false (Read-ConsoleFacts ([System.Text.Encoding]::UTF8.GetString($mixed))).SweepRan
-    $mixedText = ConvertFrom-ConsoleBytes $mixed
-    $mixedFacts = Read-ConsoleFacts $mixedText
-    Assert-SelfTestEqual 'decoded, the sweep and its count are read' @('True', '0') @($mixedFacts.SweepRan, $mixedFacts.ArtifactsLeft)
-    Assert-SelfTestEqual 'and the ANSI lines around them still are' @('1', 'True') @([regex]::Matches($mixedText, '(?m)^HUNT-ROUNDS (\d+)')[0].Groups[1].Value, $mixedText.Contains('HUNT-OFFICE Platform = x64'))
     [byte[]] $whole = [byte[]](0xFF, 0xFE) + $utf16.GetBytes('sweep[tier@vm.invalid]: taggedArtifacts=0' + "`r`n" + 'caf' + [char]0xE9 + "`r`n")
     Assert-SelfTestEqual 'a whole run''s file, UTF-16 with its BOM, is read as that, every character kept' @('0', 'True') @((Read-ConsoleFacts (ConvertFrom-ConsoleBytes $whole)).ArtifactsLeft, (ConvertFrom-ConsoleBytes $whole).Contains('caf' + [char]0xE9))
     Assert-SelfTestEqual 'a UTF-8 file with its BOM is read as that' 'sweep[a]: taggedArtifacts=3' (ConvertFrom-ConsoleBytes ([byte[]](0xEF, 0xBB, 0xBF) + [System.Text.Encoding]::UTF8.GetBytes('sweep[a]: taggedArtifacts=3')))
     Assert-SelfTestEqual 'nothing is empty' '' (ConvertFrom-ConsoleBytes ([byte[]]@()))
-    Assert-SelfTestEqual 'the run reads its console through the decoder, for the facts, the rounds and the Office lines' $true ($runCode.Contains('$consoleText = ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName)); $consoleFacts = Read-ConsoleFacts $consoleText') -and $runCode.Contains("[regex]::Matches(`$consoleText, '(?m)^HUNT-ROUNDS") -and $runCode.Contains('$huntOffice = Read-HuntOffice $consoleText'))
+    Assert-SelfTestEqual 'the run reads its console through the decoder' $true $runCode.Contains('$consoleFacts = Read-ConsoleFacts (ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName)))')
 
     Write-Host '== the artifact ledger''s lines (stream K2, question 9 (a)) =='
     $ledgerClean = Read-ConsoleFacts ((@(
@@ -2737,7 +2322,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the clock is held after the restore and once the script is staged, before anything else on the guest' $true ($holdAt -gt $runCode.IndexOf('Restore-Guest $Checkpoint') -and $holdAt -gt $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -and $runCode.IndexOf("`$o = Invoke-Guest 'scripts' ") -gt 0 -and $holdAt -lt $runCode.IndexOf("Invoke-Guest 'swap'"))
     Assert-SelfTestEqual 'on a frozen guest only, and before the frozen-clock guard and the suite' $true ($runCode.Substring(0, $holdAt).TrimEnd().EndsWith('if ($startIsFrozen) {') -and $holdAt -lt $runCode.IndexOf("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify -Checkpoint `$Checkpoint"))
     Assert-SelfTestEqual 'a clock not held stops the run before the tests, as staging that failed' $true ($runCode.Contains('if (-not $clockHold.Held) { throw "the guest''s hourly clock check is still on'))
-    Assert-SelfTestEqual 'and the guest gets THIS checkout''s script, whatever commit is tested' $true ($OwnGuestScripts -contains $ClockHoldScript -and $runCode.Contains('Where-Object { $OwnGuestScripts -notcontains $_.Name -and $_.Name -ne $FirstChanceScript }') -and $runCode.Contains('$OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) }'))
+    Assert-SelfTestEqual 'and the guest gets THIS checkout''s script, whatever commit is tested' $true ($OwnGuestScripts -contains $ClockHoldScript -and $runCode.Contains('Where-Object { $OwnGuestScripts -notcontains $_.Name }') -and $runCode.Contains('$OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) }'))
     Assert-SelfTestEqual 'summary.json records it' $true ($runCode.Contains("`$summary['clockHold'] = [ordered]@{ held = [bool]`$clockHold.Held; state = `$clockHold.Text }"))
 
     Write-Host '== summary.json =='
@@ -2820,120 +2405,22 @@ STACK      the faulting thread
     $fetchAt = $runCode.IndexOf('if ($suiteStarted) { Save-CrashDumps }')
     Assert-SelfTestEqual 'the dumps are fetched before the guest rests - the restore wipes them' $true ($fetchAt -gt 0 -and $fetchAt -lt $runCode.IndexOf('Restore-Guest $restOn'))
 
-    Write-Host '== the hunt (-HuntFirstChance, 2026-11-18) =='
-    $paramAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null).ParamBlock.Parameters
-    $huntSwitch = @($paramAst | Where-Object { $_.Name.VariablePath.UserPath -eq 'HuntFirstChance' })
-    Assert-SelfTestEqual 'the hunt is a switch, off unless given - no other run has a debugger attached' 'switch|True' "$($huntSwitch[0].StaticType.Name.ToLowerInvariant() -replace 'switchparameter','switch')|$($null -eq $huntSwitch[0].DefaultValue)"
-    Assert-SelfTestEqual 'its module is mso40uiwin32client.dll, the one both crashes of 2026-11-18 named' 'mso40uiwin32client.dll' $HuntModule
-    $catcher = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$FirstChanceScript"))
-    Assert-SelfTestEqual 'and the debugger''s own default is the same module' $true $catcher.Contains("[string]   `$Module = '$HuntModule'")
-    Assert-SelfTestEqual 'it hunts the tests the crashes struck in: the typed-text tests, then the reply with a signature and the forward' 'typed|drafts' (@($HuntLegs.Keys) -join '|')
-    Assert-SelfTestEqual 'every leg narrows the derived filter' $true (@($HuntLegs.Values | Where-Object { -not $_.StartsWith('&') }).Count -eq 0)
-    Assert-SelfTestEqual 'a run without the switch is no hunt' '' (Get-HuntRefusal $false $true 'Category=Live' '&x' 'GroupPolicy' $true 0 0 120)
-    Assert-SelfTestEqual 'never on the Exchange VM' $true ((Get-HuntRefusal $true $true '' '' '' $false 20 60 120) -match 'Exchange VM')
-    Assert-SelfTestEqual 'never with a filter of its own' $true ((Get-HuntRefusal $true $false '' '&FullyQualifiedName~X' '' $false 20 60 120) -match 'own tests')
-    Assert-SelfTestEqual 'never with a signature step' $true ((Get-HuntRefusal $true $false '' '' 'GroupPolicy' $false 20 60 120) -match 'two runs')
-    Assert-SelfTestEqual 'its rounds and minutes are bounded, inside the run''s time limit' '1|1|1|' "$([int][bool](Get-HuntRefusal $true $false '' '' '' $false 0 60 120))|$([int][bool](Get-HuntRefusal $true $false '' '' '' $false 20 106 120))|$([int][bool](Get-HuntRefusal $true $false '' '' '' $false 20 0 120))|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120)"
-    $hunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ typed = 'F&A'; drafts = 'F&(B|C)' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript
-    $err = $null
-    [void][System.Management.Automation.Language.Parser]::ParseInput($hunt, [ref]$null, [ref]$err)
-    Assert-SelfTestEqual 'the hunt''s suite script parses' 0 @($err).Count
-    Assert-SelfTestEqual 'it starts the debugger through the shell, hidden, with the module, its stop file and its log' $true ($hunt.Contains("Start-Process -FilePath 'powershell.exe'") -and $hunt.Contains('-WindowStyle Hidden') -and $hunt.Contains("'-Module', 'mso40uiwin32client.dll'") -and $hunt.Contains("`$stop = 'C:\r\first-chance.stop'") -and $hunt.Contains("'-Log', 'C:\r\first-chance.log'"))
-    Assert-SelfTestEqual 'every leg runs in a dotnet test of its own, its TRX file named for the round and leg' $true ($hunt.Contains("`$legs += ,@('typed', 'F&A')") -and $hunt.Contains("`$legs += ,@('drafts', 'F&(B|C)')") -and $hunt.Contains("'trx;LogFileName=live-r{0:D2}-{1}.trx' -f `$round, `$leg[0]"))
-    Assert-SelfTestEqual 'the rounds stop at the cap, the minutes or the first dump, and the debugger is stopped after' $true ($hunt.Contains('while ($done -lt 20 -and $clock.Elapsed.TotalMinutes -lt 60)') -and $hunt.Contains("Get-ChildItem -LiteralPath 'C:\d' -Filter '*chance.dmp'") -and $hunt.IndexOf('New-Item -ItemType File -Force -Path $stop') -gt $hunt.IndexOf('while ('))
+    # No build on the guest leaves a compiler server running into the next run, whose swap renames the tree: the SDK's
+    # check, which builds the suite at staging, and the run itself.
     $ordinaryAt = $runCode.IndexOf('$liveScript = @"')
     $ordinaryEnd = $runCode.IndexOf('"@', [Math]::Max(0, $ordinaryAt))
-    Assert-SelfTestEqual 'an ordinary run''s suite script starts no debugger' $true ($ordinaryAt -gt 0 -and $ordinaryEnd -gt $ordinaryAt -and -not $runCode.Substring($ordinaryAt, $ordinaryEnd - $ordinaryAt).Contains('FirstChance'))
-    # No build on the guest leaves a compiler server running into the next run, whose swap renames the tree
-    # (stream K2, 2026-12-16): the SDK's check, which builds the suite at staging, an ordinary run and a hunt.
     $noCompilerServer = "`$env:UseSharedCompilation = 'false'"
     $sdkCheck = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-DotnetSdk.ps1'))
     $ordinaryScript = $(if ($ordinaryAt -gt 0 -and $ordinaryEnd -gt $ordinaryAt) { $runCode.Substring($ordinaryAt, $ordinaryEnd - $ordinaryAt) } else { '' })
-    Assert-SelfTestEqual 'a guest''s builds start no compiler server: the SDK''s check, an ordinary run and a hunt' @($true, $true, $true) @(($sdkCheck.Contains("`$env:MSBUILDDISABLENODEREUSE = '1'") -and $sdkCheck.Contains($noCompilerServer)), $ordinaryScript.Contains($noCompilerServer), $hunt.Contains($noCompilerServer))
-    Assert-SelfTestEqual 'and the debugger reaches the guest only in a hunting run' $true ($runCode.Contains('if ($HuntFirstChance) { $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$FirstChanceScript")) }') -and $runCode.Contains('$_.Name -ne $FirstChanceScript'))
-    $r1 = [pscustomobject]@{ Counts = [ordered]@{ total = 2; passed = 1; failed = 1; skipped = 0; other = 0 }; Declared = [ordered]@{ total = 2; passed = 1; failed = 1; notExecuted = 0 }; Failed = @([pscustomobject]@{ name = 'T.A'; message = 'boom' }); Skipped = @() }
-    $r2 = [pscustomobject]@{ Counts = [ordered]@{ total = 3; passed = 2; failed = 0; skipped = 1; other = 0 }; Declared = $null; Failed = @(); Skipped = @('T.C') }
-    $m = Merge-TrxResults @([pscustomobject]@{ Label = 'live-r01-typed'; Result = $r1 }, [pscustomobject]@{ Label = 'live-r01-drafts'; Result = $r2 })
-    Assert-SelfTestEqual 'a hunting run''s TRX files are one result: counts summed, each test named with its file' '5|3|1|1|[live-r01-typed] T.A|[live-r01-drafts] T.C|True' "$($m.Counts['total'])|$($m.Counts['passed'])|$($m.Counts['failed'])|$($m.Counts['skipped'])|$($m.Failed[0].name)|$($m.Skipped[0])|$($null -eq $m.Declared)"
+    Assert-SelfTestEqual 'a guest''s builds start no compiler server: the SDK''s check and the run' @($true, $true) @(($sdkCheck.Contains("`$env:MSBUILDDISABLENODEREUSE = '1'") -and $sdkCheck.Contains($noCompilerServer)), $ordinaryScript.Contains($noCompilerServer))
 
-    Write-Host '== the hunt''s variants (-HuntVariant, 2026-11-18, option (b)) =='
-    $variantParam = @($paramAst | Where-Object { $_.Name.VariablePath.UserPath -eq 'HuntVariant' })
-    Assert-SelfTestEqual 'the variant is Legs unless given - the tests the crashes struck in, as before' 'Legs' ([string]$variantParam[0].DefaultValue.Value)
-    Assert-SelfTestEqual 'Legs runs those legs, and every other variant the one loop leg' 'typed|drafts|loop' "$(@((Get-HuntLegs 'Legs').Keys) -join '|')|$(@((Get-HuntLegs 'NoWindow').Keys) -join '|')"
-    Assert-SelfTestEqual 'LegsOtherFolder runs the calendar step before the tests the crashes struck in' 'calendar|typed|drafts' (@((Get-HuntLegs 'LegsOtherFolder').Keys) -join '|')
-    Assert-SelfTestEqual 'and tells the hunting test the step, CalendarOnly; Legs tells it nothing; a loop its own name' 'CalendarOnly||NoWindow' "$(Get-HuntTestVariant 'LegsOtherFolder')|$(Get-HuntTestVariant 'Legs')|$(Get-HuntTestVariant 'NoWindow')"
-    $folderHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ calendar = 'F&L'; typed = 'F&A'; drafts = 'F&(B|C)' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'LegsOtherFolder' -LegMinutes 1
-    Assert-SelfTestEqual 'whose suite script names the step to the test and runs the step first each round' $true ($folderHunt.StartsWith("`$env:OUTLOOKAI_HUNT_VARIANT = 'CalendarOnly'`r`n") -and $folderHunt.IndexOf("`$legs += ,@('calendar'") -lt $folderHunt.IndexOf("`$legs += ,@('typed'"))
-    Assert-SelfTestEqual 'the loop leg is the hunting test''s class' '&FullyQualifiedName~OutlookAI.McpServer.Tests.T2.LiveHuntDerivedDraftTests' ((Get-HuntLegs 'BareCreators')['loop'])
-    Assert-SelfTestEqual 'a variant without the hunt is refused' $true ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'NoWindow' 10) -match 'give -HuntFirstChance')
-    Assert-SelfTestEqual 'a leg is 1 to -HuntMinutes minutes' '1|1|' "$([int][bool](Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ProductLoop' 0))|$([int][bool](Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ProductLoop' 61))|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ProductLoop' 60)"
-    $loopHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'NoFormPage' -LegMinutes 12
-    $err = $null
-    [void][System.Management.Automation.Language.Parser]::ParseInput($loopHunt, [ref]$null, [ref]$err)
-    Assert-SelfTestEqual 'a variant''s suite script parses' 0 @($err).Count
-    Assert-SelfTestEqual 'it names the variant and its leg minutes to the test before anything runs' $true ($loopHunt.StartsWith("`$env:OUTLOOKAI_HUNT_VARIANT = 'NoFormPage'`r`n`$env:OUTLOOKAI_HUNT_LEG_MINUTES = '12'`r`n`$env:OUTLOOKAI_HUNT_SHOW_EACH = '0'`r`n") -and $loopHunt.Contains("`$legs += ,@('loop', 'F&L')"))
-    $shownHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'ProductLoop' -LegMinutes 10 -ShowEach $true
-    Assert-SelfTestEqual 'the hunt''s minutes are counted on a stopwatch, not the guest''s clock, which can jump (2026-11-18)' $true ($hunt.Contains('$clock = [System.Diagnostics.Stopwatch]::StartNew()') -and -not $hunt.Contains('(Get-Date)'))
-    $typedHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'ProductLoop' -LegMinutes 10 -ShowEach $true -TypeEach $true
-    Assert-SelfTestEqual '-HuntTypeEach tells it to type into the window it shows, and needs -HuntShowEach' 'typed|both' "$(if ($typedHunt.Contains("`$env:OUTLOOKAI_HUNT_SHOW_EACH = 'typed'`r`n")) { 'typed' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ProductLoop' 10 $false $false $false $true) -match 'give both') { 'both' })"
-    $ablateHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ typed = 'F&A'; drafts = 'F&(B|C)' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'Legs' -LegMinutes 10 -Ablate 'layout'
-    Assert-SelfTestEqual '-HuntAblate names the step the typed-text tests leave out, on the legs only' 'layout|loop|hunt' "$(if ($ablateHunt.StartsWith("`$env:OUTLOOKAI_HUNT_ABLATE = 'layout'`r`n")) { 'layout' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ProductLoop' 10 $false $false $false $false 'layout') -match 'Legs or LegsOtherFolder') { 'loop' })|$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false 'layout') -match 'give -HuntFirstChance') { 'hunt' })"
-    $promoteHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'ProductLoop' -LegMinutes 10 -ShowEach $true -TypeEach $true -PromoteAfter $true
-    Assert-SelfTestEqual '-HuntPromoteAfter tells the loop to re-open and promote the product''s drafts, on a loop that makes them' 'promote|bare' "$(if ($promoteHunt.Contains("`$env:OUTLOOKAI_HUNT_PROMOTE_AFTER = '1'`r`n")) { 'promote' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'BareCreators' 10 $false $false $false $false '' $false $true) -match 'saves them') { 'bare' })"
-    $lateHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'ProductLoop' -LegMinutes 10 -ShowEach $true -TypeEach $true -ReleaseAfterClose $true
-    Assert-SelfTestEqual '-HuntReleaseAfterClose tells the loop to release the typed window''s document after its close, and needs -HuntTypeEach' 'late|typed|hunt' "$(if ($lateHunt.Contains("`$env:OUTLOOKAI_HUNT_RELEASE_AFTER_CLOSE = '1'`r`n")) { 'late' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ProductLoop' 10 $false $false $true $false '' $false $false $true) -match 'give -HuntShowEach -HuntTypeEach') { 'typed' })|$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $true) -match 'a hunting run') { 'hunt' })"
-    $displayHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'ProductLoop' -LegMinutes 10 -DisplayEach $true
-    Assert-SelfTestEqual '-HuntDisplayEach tells the loop to display the product''s drafts and close them, on a loop that makes them' 'display|direct|hunt' "$(if ($displayHunt.Contains("`$env:OUTLOOKAI_HUNT_DISPLAY = '1'`r`n")) { 'display' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'NoFormPage' 10 $false $false $false $false '' $false $false $false $true) -match 'makes them') { 'direct' })|$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $true) -match 'a hunting run') { 'hunt' })"
-    Assert-SelfTestEqual 'ColdStarts is a loop variant, refusing a window before each draft and the re-opening of its drafts' 'loop|shown|promote' "$(if (Test-HuntLoopVariant 'ColdStarts') { 'loop' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $true $false) -match 'no window') { 'shown' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $false $false '' $false $true) -match 'saves them') { 'promote' })"
-    $readHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 10 -ReadAfter $true
-    $err3 = $null
-    [void][System.Management.Automation.Language.Parser]::ParseInput($readHunt, [ref]$null, [ref]$err3)
-    Assert-SelfTestEqual '-HuntReadAfter tells the loop to re-open and read its drafts directly, and AgentLoop is a loop the test is told' '0|read|AgentLoop|loop' "$(@($err3).Count)|$(if ($readHunt.Contains("`$env:OUTLOOKAI_HUNT_READ_AFTER = '1'`r`n")) { 'read' })|$(if ($readHunt.StartsWith("`$env:OUTLOOKAI_HUNT_VARIANT = 'AgentLoop'`r`n")) { 'AgentLoop' })|$(@((Get-HuntLegs 'AgentLoop').Keys) -join '|')"
-    Assert-SelfTestEqual '-HuntReadAfter is a hunting run''s, on a loop that saves drafts, and never beside -HuntPromoteAfter' 'hunt|bare|one|' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $false $true) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'BareCreators' 10 $false $false $false $false '' $false $false $false $false $true) -match 'saves them') { 'bare' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $true $false $false $true) -match 'give one') { 'one' })|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $false $false $false $true)"
-    $sigHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -ReadAfter $true -Signature $true
-    $err4 = $null
-    [void][System.Management.Automation.Language.Parser]::ParseInput($sigHunt, [ref]$null, [ref]$err4)
-    Assert-SelfTestEqual '-HuntSignature tells the loop to name the test signature on its drafts, beside the direct read' '0|signature|read' "$(@($err4).Count)|$(if ($sigHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE = '1'`r`n")) { 'signature' })|$(if ($sigHunt.Contains("`$env:OUTLOOKAI_HUNT_READ_AFTER = '1'`r`n")) { 'read' })"
-    Assert-SelfTestEqual '-HuntSignature is a hunting run''s, on a loop of the product''s drafts, ColdStarts among them' 'hunt|noformpage||' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'NoFormPage' 10 $false $false $false $false '' $false $false $false $false $false $true) -match 'makes them') { 'noformpage' })|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ColdStarts' 10 $false $false $false $false '' $false $false $false $false $false $true)|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'AgentLoop' 10 $false $false $false $false '' $false $false $false $false $true $true)"
-    $agentHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 20 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -Signature $true -UpdateBodyOnly $true -SignatureWithoutPicture $true
-    $err5 = $null
-    [void][System.Management.Automation.Language.Parser]::ParseInput($agentHunt, [ref]$null, [ref]$err5)
-    Assert-SelfTestEqual '-HuntUpdateBodyOnly and -HuntSignatureWithoutPicture tell the loop to leave the signature out of the update and the picture out of the signature, with no read' '0|body|picture|signature|' "$(@($err5).Count)|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_UPDATE_BODY_ONLY = '1'`r`n")) { 'body' })|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE_NO_PICTURE = '1'`r`n")) { 'picture' })|$(if ($agentHunt.Contains("`$env:OUTLOOKAI_HUNT_SIGNATURE = '1'`r`n")) { 'signature' })|$(if ($agentHunt.Contains('OUTLOOKAI_HUNT_READ_AFTER')) { 'read' })"
-    Assert-SelfTestEqual '-HuntUpdateBodyOnly is a hunting run''s, on AgentLoop beside -HuntSignature; -HuntSignatureWithoutPicture is a hunting run''s beside -HuntSignature' 'hunt|loop|signature|picture|hunt|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -UpdateBodyOnly $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'ProductLoop' -Signature $true -UpdateBodyOnly $true) -match 'give -HuntVariant AgentLoop') { 'loop' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -UpdateBodyOnly $true) -match 'give -HuntSignature with it') { 'signature' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -SignatureWithoutPicture $true) -match 'give -HuntSignature with it') { 'picture' })|$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -SignatureWithoutPicture $true) -match 'a hunting run') { 'hunt' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 20 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -Signature $true -UpdateBodyOnly $true -SignatureWithoutPicture $true)"
-    $keepHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 3 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true
-    $err6 = $null
-    [void][System.Management.Automation.Language.Parser]::ParseInput($keepHunt, [ref]$null, [ref]$err6)
-    Assert-SelfTestEqual '-HuntKeepReplyOpen tells the loop to keep the reply''s window open through its update, beside the display' '0|keep|display|' "$(@($err6).Count)|$(if ($keepHunt.Contains("`$env:OUTLOOKAI_HUNT_KEEP_REPLY_OPEN = '1'`r`n")) { 'keep' })|$(if ($keepHunt.Contains("`$env:OUTLOOKAI_HUNT_DISPLAY = '1'`r`n")) { 'display' })|$(if ($keepHunt.Contains('OUTLOOKAI_HUNT_READ_AFTER')) { 'read' })"
-    Assert-SelfTestEqual '-HuntKeepReplyOpen is a hunting run''s, on AgentLoop beside -HuntDisplayEach' 'hunt|loop|display|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -KeepReplyOpen $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'ProductLoop' -DisplayEach $true -KeepReplyOpen $true) -match 'give -HuntVariant AgentLoop') { 'loop' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -KeepReplyOpen $true) -match 'give -HuntDisplayEach with it') { 'display' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true)"
-    $openHunt = Get-HuntSuiteScript -OptIn 'OAI-INDEXED' -GuestRunDir 'C:\r' -GuestRoot 'C:\g' -Filters ([ordered]@{ loop = 'F&L' }) -Rounds 3 -Minutes 60 -Module 'mso40uiwin32client.dll' -DumpDir 'C:\d' -ScriptName $FirstChanceScript -Variant 'AgentLoop' -LegMinutes 20 -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true -OpenInOutlook $true
-    $err7 = $null
-    [void][System.Management.Automation.Language.Parser]::ParseInput($openHunt, [ref]$null, [ref]$err7)
-    Assert-SelfTestEqual '-HuntOpenInOutlook tells the loop to open the reply through open_in_outlook, beside keeping it open' '0|open|keep|' "$(@($err7).Count)|$(if ($openHunt.Contains("`$env:OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK = '1'`r`n")) { 'open' })|$(if ($openHunt.Contains("`$env:OUTLOOKAI_HUNT_KEEP_REPLY_OPEN = '1'`r`n")) { 'keep' })|$(if ($keepHunt.Contains('OUTLOOKAI_HUNT_OPEN_IN_OUTLOOK')) { 'leaked' })"
-    Assert-SelfTestEqual '-HuntOpenInOutlook is a hunting run''s, beside -HuntKeepReplyOpen' 'hunt|keep|' "$(if ((Get-HuntRefusal -Hunt $false -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -OpenInOutlook $true) -match 'a hunting run') { 'hunt' })|$(if ((Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -OpenInOutlook $true) -match 'give -HuntKeepReplyOpen with it') { 'keep' })|$(Get-HuntRefusal -Hunt $true -Exchange $false -Filter '' -FilterSuffix '' -SignatureSettings '' -SignatureDialog $false -Rounds 3 -Minutes 60 -RunTimeoutMinutes 120 -Variant 'AgentLoop' -DisplayEach $true -Signature $true -UpdateBodyOnly $true -KeepReplyOpen $true -OpenInOutlook $true)"
-    Assert-SelfTestEqual 'the run hands -HuntOpenInOutlook to the refusal last, and to the suite script by name' @($true, $true) @($runCode.Contains('([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)' + "`n" + 'if ($huntRefusal)'), $runCode.Contains('-KeepReplyOpen ([bool]$HuntKeepReplyOpen) -OpenInOutlook ([bool]$HuntOpenInOutlook)'))
-    Assert-SelfTestEqual 'a hunt with -WithAddIn names the tested commit''s add-in, not the checkpoint''s' $true ($runCode.Contains('$huntAddIn = "the tested commit''s, $($sha.Substring(0, 12)), installed over the checkpoint''s (ADDIN-READY)"'))
-    $traceStart = Get-ClrTraceStartScript 'C:\r' 'S'
-    $traceStop = Get-ClrTraceStopScript 'C:\r' 'S'
-    $err1 = $null; $err2 = $null
-    [void][System.Management.Automation.Language.Parser]::ParseInput($traceStart, [ref]$null, [ref]$err1)
-    [void][System.Management.Automation.Language.Parser]::ParseInput($traceStop, [ref]$null, [ref]$err2)
-    Assert-SelfTestEqual '-HuntTraceClr''s guest tasks parse, trace the runtime''s Exception keyword and its rundown, and make tracerpt''s XML' '0|0|True|True|True' "$(@($err1).Count)|$(@($err2).Count)|$($traceStart.Contains("logman start S -p 'Microsoft-Windows-DotNETRuntime' 0x8000 0x4 -o 'C:\r\clr.etl' -ets"))|$($traceStop.Contains("logman start SRundown -p 'Microsoft-Windows-DotNETRuntimeRundown' 0x118 0x5"))|$($traceStop.Contains("tracerpt 'C:\r\clr.etl' 'C:\r\clr-rundown.etl' -o 'C:\r\clr-events.xml' -of XML -y"))"
-    $traceAt = $runCode.IndexOf("Invoke-Guest 'clr-trace-start'")
-    Assert-SelfTestEqual 'the trace starts before the suite and stops after it, and its XML is fetched' $true ($traceAt -gt 0 -and $traceAt -lt $runCode.IndexOf("Invoke-Guest 'live'") -and $runCode.IndexOf("Invoke-Guest 'clr-trace-stop'") -gt $runCode.IndexOf("Invoke-Guest 'live'") -and $runCode.Contains("'first-chance.log', 'clr-events.xml'"))
-    Assert-SelfTestEqual 'and -HuntShowEach tells it to show a window before each draft' $true ($shownHunt.Contains("`$env:OUTLOOKAI_HUNT_SHOW_EACH = '1'`r`n"))
-    Assert-SelfTestEqual '-HuntShowEach is a loop''s, in a hunting run' 'hunt|loop|' "$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'ProductLoop' 10 $false $false $true) -match 'give -HuntFirstChance') { 'hunt' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $false $false $true) -match 'other than Legs') { 'loop' })|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'ProductLoop' 10 $false $false $true)"
-    Assert-SelfTestEqual 'and Legs names none - its tests are not the loop''s' $false ($hunt.Contains('OUTLOOKAI_HUNT_VARIANT'))
-    Assert-SelfTestEqual 'every hunting run records Office''s build and the hunted module''s file before the debugger starts' $true ($hunt.Contains("'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration'") -and $hunt.Contains("-Filter 'mso40uiwin32client.dll'") -and $hunt.IndexOf('HUNT-OFFICE') -gt 0 -and $hunt.IndexOf('HUNT-OFFICE') -lt $hunt.IndexOf('Start-Process'))
-    $office = Read-HuntOffice "x`r`nHUNT-OFFICE VersionToReport = 16.0.17932.20996`r`nHUNT-OFFICE UpdatesEnabled = False`r`nHUNT-OFFICE module C:\m.dll, 5 bytes, written 2026-09-12T00:00:00.0000000Z, SHA-256 AB`r`n"
-    Assert-SelfTestEqual 'the summary reads Office''s build back' '16.0.17932.20996|False|C:\m.dll, 5 bytes, written 2026-09-12T00:00:00.0000000Z, SHA-256 AB' "$($office['VersionToReport'])|$($office['UpdatesEnabled'])|$($office['module'])"
-    Assert-SelfTestEqual 'and a console with no such line is no record' $true ($null -eq (Read-HuntOffice 'nothing here'))
-    $fcLog = "2026-10-03T17:51:48.931Z  pid 7248: attached`r`n2026-10-03T17:52:39.817Z  pid 7132: exited with 0x00000000; 90 debug event(s); exceptions by code: 0x80000003x1 0xE06D7363x2`r`n2026-10-03T18:03:14.298Z  pid 7248: detached; 12152 debug event(s); exceptions by code: 0x80000003x1 0xE06D7363x3 0xE0434352x893`r`n2026-10-03T18:03:14.298Z  watch ended`r`n"
-    Assert-SelfTestEqual 'the summary counts the .NET exceptions every Outlook threw, from the debugger''s log' '893|0|0|none' "$(Get-HuntClrExceptionCount $fcLog)|$(Get-HuntClrExceptionCount ($fcLog -replace ' 0xE0434352x893', ''))|$(Get-HuntClrExceptionCount 'pid 1: exited with 0x00000000; 9 debug event(s); exceptions by code: none')|$(if ($null -eq (Get-HuntClrExceptionCount 'watch ended')) { 'none' })"
+    Write-Host '== a run without OutlookAI''s own add-in (-WithoutAddIn) =='
+    $paramAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null).ParamBlock.Parameters
     $addInSwitch = @($paramAst | Where-Object { $_.Name.VariablePath.UserPath -eq 'WithoutAddIn' })
-    Assert-SelfTestEqual 'the add-in stays as the checkpoint holds it unless -WithoutAddIn is given, by that name or by its first' 'switch|True|HuntWithoutAddIn' "$($addInSwitch[0].StaticType.Name.ToLowerInvariant() -replace 'switchparameter','switch')|$($null -eq $addInSwitch[0].DefaultValue)|$(@($addInSwitch[0].Attributes | Where-Object { $_.TypeName.Name -eq 'Alias' })[0].PositionalArguments[0].Value)"
-    Assert-SelfTestEqual '-WithoutAddIn is any run''s, but not one that installs the add-in' '||both|both' "$(Get-HuntRefusal $false $false '' '&FullyQualifiedName~X' '' $false 20 60 120 'Legs' 10 $true $false)|$(Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $true $false)|$(if ((Get-HuntRefusal $false $false '' '' '' $false 20 60 120 'Legs' 10 $true $true) -match 'give one') { 'both' })|$(if ((Get-HuntRefusal $true $false '' '' '' $false 20 60 120 'Legs' 10 $true $true) -match 'give one') { 'both' })"
+    Assert-SelfTestEqual 'the add-in stays as the checkpoint holds it unless -WithoutAddIn is given' 'switch|True' "$($addInSwitch[0].StaticType.Name.ToLowerInvariant() -replace 'switchparameter','switch')|$($null -eq $addInSwitch[0].DefaultValue)"
+    Assert-SelfTestEqual 'and never beside -WithAddIn, which installs one' $true $runCode.Contains('if ($WithoutAddIn -and $WithAddIn) { Stop-Refused')
     Assert-SelfTestEqual 'a guest whose start is not frozen turns no add-in off: refused before the run, and thrown once the guest of a -Kind run is taken' @($true, $true) @($runCode.Contains('if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused'), $runCode.Contains('if ($WithoutAddIn -and ($facts.Exchange -or -not $startIsFrozen)) { throw'))
-    Assert-SelfTestEqual 'the summary says when the add-in was off, a hunting run''s in its own line' $true ($runCode.Contains('if ($WithoutAddIn -and -not $HuntFirstChance) { $lines.Add("add-in     OutlookAI''s own $huntAddIn") }'))
+    Assert-SelfTestEqual 'the summary says when the add-in was off' $true ($runCode.Contains('if ($WithoutAddIn) { $lines.Add("add-in     OutlookAI''s own $addInState") }'))
     $off = Get-AddInOffScript 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI'
     $err = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($off, [ref]$null, [ref]$err)
@@ -2941,7 +2428,6 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'the key is the one Install-OutlookAIAddIn.ps1 registers' $true ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-OutlookAIAddIn.ps1')).Contains('HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI') -and $AddInRegistryKey -eq 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI')
     $offAt = $runCode.IndexOf("            if (`$WithoutAddIn) {`n")
     Assert-SelfTestEqual 'the add-in goes off in the frozen start''s prepare, before the Outlook it hands the suite starts' $true ($offAt -gt 0 -and $offAt -lt $runCode.IndexOf("Invoke-Guest 'start-outlook' `"& '`$GuestRoot\Start-OutlookUnelevated.ps1' -Profile '`$TierProfileName'"))
-    Assert-SelfTestEqual 'each round says whether OUTLOOK.EXE holds the .NET runtime the add-in needs' $true ($hunt.Contains("HUNT-OUTLOOK round {0} pid {1} clr {2}") -and $hunt.IndexOf('HUNT-OUTLOOK') -gt $hunt.IndexOf('$round = $done + 1'))
 
     Write-Host '== the guest''s clock around every guest call (stream K, 2026-11-18) =='
     $sample = "noise`r`nGUEST-CLOCK-BEFORE 2026-10-03T19:46:53.1234567Z W. Europe Standard Time`r`nSDK-EXECUTE-EXIT 0`r`nGUEST-CLOCK-AFTER 2026-10-03T19:47:53.6234567Z W. Europe Standard Time  `r`n"
@@ -3187,19 +2673,7 @@ if ($WithAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen)))
 # again once taken.
 $stepRefusal = Get-SignatureSettingsRefusal $SignatureSettings ([bool]$facts.Exchange) ($startIsFrozen -or [bool]$Kind) $GreenCheckpoint $Filter ([bool]$SignatureDialog)
 if ($stepRefusal) { Stop-Refused $stepRefusal }
-$huntRefusal = Get-HuntRefusal ([bool]$HuntFirstChance) ([bool]$facts.Exchange) $Filter $FilterSuffix $SignatureSettings ([bool]$SignatureDialog) $HuntRounds $HuntMinutes $RunTimeoutMinutes $HuntVariant $HuntLegMinutes ([bool]$WithoutAddIn) ([bool]$WithAddIn) ([bool]$HuntShowEach) ([bool]$HuntTypeEach) $HuntAblate ([bool]$HuntTraceClr) ([bool]$HuntPromoteAfter) ([bool]$HuntReleaseAfterClose) ([bool]$HuntDisplayEach) ([bool]$HuntReadAfter) ([bool]$HuntSignature) ([bool]$HuntUpdateBodyOnly) ([bool]$HuntSignatureWithoutPicture) ([bool]$HuntKeepReplyOpen) ([bool]$HuntOpenInOutlook)
-if ($huntRefusal) { Stop-Refused $huntRefusal }
-$releasedRefusal = Get-ReleasedServerRefusal $ReleasedServer ([bool]$facts.Exchange) ([bool]$HuntFirstChance)
-if ($releasedRefusal) { Stop-Refused $releasedRefusal }
-# A hunting run runs its own tests (Get-HuntSuiteScript): narrowed, and every leg's filter the guest's derived one with
-# the leg's suffix.
-$huntFilters = $null
-if ($HuntFirstChance) {
-    $narrowed = $true
-    $huntFilters = [ordered]@{}
-    $legs = Get-HuntLegs $HuntVariant
-    foreach ($leg in $legs.Keys) { $huntFilters[$leg] = $runFilter + $legs[$leg] }
-}
+if ($WithoutAddIn -and $WithAddIn) { Stop-Refused '-WithoutAddIn turns the add-in off and -WithAddIn installs it: give one.' }
 if (-not $RepoPath) { $RepoPath = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 $repo = [System.IO.Path]::GetFullPath($RepoPath)
 if (-not $CredentialRepoRoot) {
@@ -3211,22 +2685,13 @@ $credentialFile = Join-Path $CredentialRepoRoot 'McpServer\OutlookAI.McpServer.T
 if (-not (Test-Path -LiteralPath $credentialFile)) { Stop-Refused "no guest credential at $credentialFile. It lives in the main checkout only (gitignored); pass -CredentialRepoRoot." }
 if (-not $SdkInstallerPath) { $SdkInstallerPath = Join-Path $CredentialRepoRoot ".work\media\$SdkInstallerName" }
 $installsAddIn = $WithAddIn -or $EarlierPolicy
-if ($installsAddIn -and -not $VstoRuntimePath) {
-    $VstoRuntimePath = @((Join-Path $CredentialRepoRoot '.work\media\vstor_redist.exe'), (Join-Path $CredentialRepoRoot 'Redist\vstor_redist.exe')) |
-        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $VstoRuntimePath) { Stop-Refused "the tested commit's add-in needs the staged vstor_redist.exe (Testbed/MEDIA.md): not at .work\media\ or Redist\ of $CredentialRepoRoot - name it with -VstoRuntimePath" }
-}
+if (-not $VstoRuntimePath) { $VstoRuntimePath = Join-Path $CredentialRepoRoot '.work\media\vstor_redist.exe' }
 if ($installsAddIn -and -not (Test-Path -LiteralPath $VstoRuntimePath)) { Stop-Refused "no VSTO runtime at $VstoRuntimePath (Testbed/MEDIA.md); pass -VstoRuntimePath." }
 if (-not (Test-Path -LiteralPath $SdkInstallerPath)) { Stop-Refused "no SDK installer at $SdkInstallerPath (Testbed/MEDIA.md); pass -SdkInstallerPath." }
 
 $sha = (@(Invoke-NativeCommand { & git -C $repo rev-parse --verify "$Ref^{commit}" 2>&1 }) | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { Stop-Refused "git could not resolve '$Ref' to a commit in $repo - $sha" }
 $subject = (@(Invoke-NativeCommand { & git -C $repo log -1 --format=%s $sha 2>&1 }) | Out-String).Trim()
-$releasedSha = $null
-if ($ReleasedServer) {
-    $releasedSha = (@(Invoke-NativeCommand { & git -C $repo rev-parse --verify "$ReleasedServer^{commit}" 2>&1 }) | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $releasedSha -notmatch '^[0-9a-f]{40}$') { Stop-Refused "git could not resolve -ReleasedServer '$ReleasedServer' to a commit in $repo - $releasedSha" }
-}
 # Stream K2, question 9 (a): whether the commit under test has the artifact ledger, whose sweep by EntryID PROVEN then
 # takes, and a whole run must show (Get-ArtifactProof, Get-LiveVerdict). An older commit is judged as before.
 Invoke-NativeCommand { & git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs" 2>&1 } | Out-Null
@@ -3274,7 +2739,6 @@ if ($startIsFrozen) { Say "  clock     FROZEN - '$Checkpoint' has time sync off:
 Say "  revision  $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { Say "  NOTE      $dirtyCount uncommitted change(s) in $repo are NOT in this run - it tests the commit. Commit first to test them." }
 Say "  filter    $runFilter"
-if ($ReleasedServer) { Say "  released  the server of $ReleasedServer ($($releasedSha.Substring(0, 12))) is staged beside it" }
 if ($facts.Exchange) { Say "  marker    $runMarker; earlier runs whose marker it sweeps by too: $($priorMarkers.Count) - ledger $ledgerPath" }
 Say "  results   $runDir"
 # The copies earlier runs left, in every checkout of the repository, before this one makes its own.
@@ -3304,11 +2768,7 @@ $licenceNarrowed = $false
 $script:dumpsBefore = @()
 $script:dumpsFound = @()
 $script:werFound = @()
-$huntRoundsRun = -1
-$huntOffice = $null
-$huntAddIn = 'as the checkpoint holds it'
-$huntClrTrace = $null
-$huntClrExceptions = $null
+$addInState = 'as the checkpoint holds it'
 $suiteStarted = $false
 # The suite's build on the guest while it runs beside the prepare (Start-GuestCall), else $null.
 $suiteBuild = $null
@@ -3322,7 +2782,6 @@ $suiteExit = $null
 $touched = $false
 $credential = $null
 $tree = Join-Path $runDir 'tree'
-$releasedTree = Join-Path $runDir 'released-tree'
 $guestRunDir = Join-Path $GuestRunsRoot $runId
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 
@@ -3445,14 +2904,14 @@ function Install-GuestAddIn {
 function Disable-GuestAddIn {
     $o = Invoke-Guest 'addin-off' (Get-AddInOffScript $AddInRegistryKey) 120
     if ($o -notmatch 'ADDIN-OFF 0 ') { throw 'OutlookAI''s add-in could not be turned off for this run - guest\addin-off.log' }
-    $script:huntAddIn = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
-    Say "add-in     OutlookAI's own turned off for this run - $script:huntAddIn; the checkpoint's value comes back at REST"
+    $script:addInState = 'off: ' + ([regex]::Match($o, 'ADDIN-OFF [^\r\n]*').Value)
+    Say "add-in     OutlookAI's own turned off for this run - $script:addInState; the checkpoint's value comes back at REST"
 }
 # What the tests wrote, from the guest: the TRX and the console first of all.
 $resultsDir = Join-Path $runDir 'results'
 function Copy-RunResults {
     # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-    & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'suite-stopped.png', 'first-chance.log', 'clr-events.xml' -Destination $resultsDir -Force *>> (Join-Path $runDir 'fetch.log')
+    & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath $guestRunDir -Include '*.trx', 'console.txt', 'signature-dialog.*', 'suite-stopped.png' -Destination $resultsDir -Force *>> (Join-Path $runDir 'fetch.log')
     $script:fetched = $true
 }
 # Sets Outlook's data files on the guest aside. New ones are new stores to Windows Search, and the old files' roots would
@@ -3670,29 +3129,15 @@ try {
             & (Join-Path $PSScriptRoot 'Publish-AddInPayload.ps1') -RepoRoot $tree -Ref HEAD -OutDir (Join-Path $runDir 'addin') -VstoRuntimePath $VstoRuntimePath *> (Join-Path $runDir 'publish-addin.log')
             if ($LASTEXITCODE -ne 0) { throw "Publish-AddInPayload.ps1 failed ($LASTEXITCODE) - publish-addin.log" }
         }
-        if ($ReleasedServer) {
-            # The released server a test drives beside the tested commit's: a tree of its own, published as that one is, for
-            # the framework its project names. Zipped under its own name, since both reach the guest in one folder.
-            Invoke-NativeCommand { & git -C $repo worktree add --detach $releasedTree $releasedSha 2>&1 } | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "git worktree add failed for $ReleasedServer ($LASTEXITCODE)" }
-            $releasedFramework = Get-TargetFramework ([System.IO.File]::ReadAllText((Join-Path $releasedTree $ReleasedServerProject)))
-            if (-not $releasedFramework) { throw "$ReleasedServerProject of $ReleasedServer names no single target framework" }
-            # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
-            & (Join-Path $PSScriptRoot 'Publish-GuestPayload.ps1') -RepoRoot $releasedTree -OutDir (Join-Path $runDir 'released') -Only McpServer -Framework $releasedFramework *> (Join-Path $runDir 'publish-released.log')
-            if ($LASTEXITCODE -ne 0) { throw "Publish-GuestPayload.ps1 failed for $ReleasedServer ($LASTEXITCODE) - publish-released.log" }
-            Move-Item -LiteralPath (Join-Path $runDir 'released\McpServer.zip') -Destination (Join-Path $runDir 'released\ReleasedServer.zip')
-        }
         # The commit's guest scripts - but $OwnGuestScripts are THIS checkout's, whatever commit is
         # tested, so an older commit (a bisection) is dumped the same way. In one archive, made here while the run
         # holds no guest: one by one they were 47 copies with the guest held.
-        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $OwnGuestScripts -notcontains $_.Name -and $_.Name -ne $FirstChanceScript } | ForEach-Object { $_.FullName })
+        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $OwnGuestScripts -notcontains $_.Name } | ForEach-Object { $_.FullName })
         $guestScripts += @($OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) })
         # And the commit's Core window calls, NativeWindows.cs, which the guest scripts that look at windows compile
         # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource; Q171 (c)).
         $nativeWindows = Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'
         if (Test-Path -LiteralPath $nativeWindows) { $guestScripts += $nativeWindows }
-        # The hunt's debugger, THIS checkout's too - and on the guest at all only in a hunting run.
-        if ($HuntFirstChance) { $guestScripts += [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$FirstChanceScript")) }
         New-FlatArchive $guestScripts (Join-Path $runDir "payload\$GuestScriptsArchive")
         # A clone's settings are its source's (Get-GuestFacts): its stores, corpus and sink are copies.
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
@@ -3811,7 +3256,6 @@ try {
         }
         $files = @((Join-Path $runDir "payload\$GuestScriptsArchive"), (Join-Path $runDir 'payload\McpServer.zip'), (Join-Path $runDir 'payload\Tools.zip'), (Join-Path $runDir 'livetier\Source.zip'), (Join-Path $runDir 'livetier\NuGet.zip'), (Join-Path $runDir 'live-test-settings.json'))
         if ($installsAddIn) { $files += (Join-Path $runDir 'addin\AddIn.zip') }
-        if ($ReleasedServer) { $files += (Join-Path $runDir 'released\ReleasedServer.zip') }
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -Session (Get-GuestSession) -Path $files -Destination $GuestPayloadDir *> (Join-Path $runDir 'copy.log')
         if ($installsAddIn) {
@@ -3850,7 +3294,6 @@ if (Test-Path -LiteralPath '$GuestPayloadDir\AddIn.zip') { if (Test-Path -Litera
     # The installer's first read, here where the guest does nothing else: beside the build of the suite it took 191 s
     # (2026-12-29), and 3 to 19 s in the eight runs before that, which built the suite first. Later reads are quick.
     `$read = [System.Diagnostics.Stopwatch]::StartNew(); Get-ChildItem -LiteralPath '$GuestRoot\addin' -Filter '*.exe' | Get-FileHash | Out-Null; "INSTALLER-READ `$([int]`$read.Elapsed.TotalSeconds) s" }
-if (Test-Path -LiteralPath '$GuestPayloadDir\ReleasedServer.zip') { if (Test-Path -LiteralPath '$GuestRoot\$ReleasedServerFolder') { Remove-Item -LiteralPath '$GuestRoot\$ReleasedServerFolder' -Recurse -Force }; [System.IO.Compression.ZipFile]::ExtractToDirectory('$GuestPayloadDir\ReleasedServer.zip', '$GuestRoot\$ReleasedServerFolder') }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent '$GuestSettingsPath') | Out-Null
 Copy-Item -LiteralPath '$GuestPayloadDir\live-test-settings.json' -Destination '$GuestSettingsPath' -Force
 if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*')) { 'SDK-THERE' }
@@ -3945,7 +3388,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 }
                 if ($EarlierPolicy) {
                     Disable-GuestAddIn
-                    $huntAddIn = "the tested commit's, $($sha.Substring(0, 12)), off until the test turns it on"
+                    $addInState = "the tested commit's, $($sha.Substring(0, 12)), off until the test turns it on"
                     Confirm-NoMailTaker 'before the policy is written'
                     # Elevated, because Windows lets only an administrator make that key; the user may change it afterwards,
                     # as on a PC where the earlier OutlookAI could write it.
@@ -4029,7 +3472,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 $o = Invoke-Guest 'addin-marker' "Set-Content -LiteralPath '$GuestRoot\src\.tested-addin' -Value '$sha' -Encoding ascii; 'ADDIN-MARKED'" 120 -Session0
                 if ($o -notmatch 'ADDIN-MARKED') { throw 'the tested add-in could not be marked for the tests - guest\addin-marker.log' }
                 Say "add-in     the tested commit's, installed over the checkpoint's: ADDIN-READY"
-                $huntAddIn = "the tested commit's, $($sha.Substring(0, 12)), installed over the checkpoint's (ADDIN-READY)"
+                $addInState = "the tested commit's, $($sha.Substring(0, 12)), installed over the checkpoint's (ADDIN-READY)"
             }
             if ($SignatureSettings) {
                 # Q200 (a), Q201: the setting, its test signatures and the hub's own defaults, made elevated while
@@ -4099,7 +3542,6 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
     $markerLines = ''
     if ($SignatureSettings) { $markerLines = "`$env:$SignatureSettingsVariable = '$SignatureSettings'`r`n" }
     $dialogLines = Get-SignatureDialogLines $SignatureSettings $GuestRoot $guestRunDir ([bool]$SignatureDialog)
-    $markerLines += Get-ReleasedServerLines $ReleasedServer $GuestRoot
     if ($facts.Exchange) {
         # The ledger read again: this run may have waited for the guest behind another, which wrote its marker since.
         if (Test-Path -LiteralPath $ledgerPath) { $priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker) }
@@ -4107,11 +3549,6 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
         # Recorded BEFORE the suite starts: a run that dies half-way still leaves its marker for the next one.
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null ([DateTime]::UtcNow)) -Encoding UTF8
     }
-    if ($HuntFirstChance) {
-        $liveScript = Get-HuntSuiteScript -OptIn $facts.ComputerName -GuestRunDir $guestRunDir -GuestRoot $GuestRoot -Filters $huntFilters -Rounds $HuntRounds -Minutes $HuntMinutes -Module $HuntModule -DumpDir $GuestDumpDir -ScriptName $FirstChanceScript -Variant $HuntVariant -LegMinutes $HuntLegMinutes -ShowEach ([bool]$HuntShowEach) -TypeEach ([bool]$HuntTypeEach) -Ablate $HuntAblate -PromoteAfter ([bool]$HuntPromoteAfter) -ReleaseAfterClose ([bool]$HuntReleaseAfterClose) -DisplayEach ([bool]$HuntDisplayEach) -ReadAfter ([bool]$HuntReadAfter) -Signature ([bool]$HuntSignature) -UpdateBodyOnly ([bool]$HuntUpdateBodyOnly) -SignatureWithoutPicture ([bool]$HuntSignatureWithoutPicture) -KeepReplyOpen ([bool]$HuntKeepReplyOpen) -OpenInOutlook ([bool]$HuntOpenInOutlook)
-        Say "hunt: a debugger on every OUTLOOK.EXE, dumping the first first-chance access violation in $HuntModule; variant $HuntVariant, at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes minute(s)$(if (Test-HuntLoopVariant $HuntVariant) { ", $HuntLegMinutes a leg" })"
-    }
-    else {
     $liveScript = @"
 $markerLines`$env:OUTLOOKAI_LIVE_OPT_IN = '$($facts.ComputerName)'
 `$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; `$env:DOTNET_NOLOGO = '1'; `$env:MSBUILDDISABLENODEREUSE = '1'; `$env:UseSharedCompilation = 'false'
@@ -4120,12 +3557,6 @@ $($dialogLines)Set-Location '$GuestRoot\src'
 & dotnet test McpServer\OutlookAI.McpServer.Tests\OutlookAI.McpServer.Tests.csproj -c Release --no-build --filter "$runFilter" --logger "trx;LogFileName=live.trx" --logger "console;verbosity=detailed" --results-directory '$guestRunDir' --diag '$guestRunDir\diag\vstest.log' *> '$guestRunDir\console.txt'
 exit `$LASTEXITCODE
 "@
-    }
-    if ($HuntFirstChance -and $HuntTraceClr) {
-        $o = Invoke-Guest 'clr-trace-start' (Get-ClrTraceStartScript $guestRunDir $ClrTraceSession) 120 -Session0
-        $huntClrTrace = $(if ($o -match 'CLR-TRACE-START 0') { 'traced' } else { 'not started - guest\clr-trace-start.log' })
-        Say "hunt: the .NET runtime's exception events $huntClrTrace"
-    }
     $runStartUtc = [DateTime]::UtcNow
     # The GUEST's clock at the start, for the crash events below, which carry the guest's time: on a
     # frozen guest (Q130 (a)) the host's clock is hours or days ahead of it, and filtering the guest's
@@ -4149,12 +3580,6 @@ exit `$LASTEXITCODE
         catch { Say "  that failed, and what is still in use is fetched as it stands: $($_.Exception.Message)" }
     }
     else { Say "suite finished, exit $suiteExit ($($timings['suite']))" }
-    if ($HuntFirstChance -and $HuntTraceClr -and $huntClrTrace -eq 'traced') {
-        $o = Invoke-Guest 'clr-trace-stop' (Get-ClrTraceStopScript $guestRunDir $ClrTraceSession) 900 -Session0
-        $cm = [regex]::Match($o, 'CLR-TRACE-STOP (-?\d+) (\d*)')
-        $huntClrTrace = $(if ($cm.Success -and $cm.Groups[2].Value) { "traced: clr-events.xml, $($cm.Groups[2].Value) bytes" } else { 'traced, but tracerpt made no XML - guest\clr-trace-stop.log' })
-        Say "hunt: the .NET runtime's exception events $huntClrTrace"
-    }
 
     # ---- FETCH: results, console, logs, crash events - all but the logs again over a new connection when one fails, while
     # the lease lasts (TestbedPool.ps1's Invoke-WhileLeased): the tests are done, and only this brings them back.
@@ -4168,23 +3593,9 @@ exit `$LASTEXITCODE
     catch { Say "VSTest's logs did not all come back: $($_.Exception.Message)" }
     Select-String -LiteralPath (Join-Path $runDir 'fetch.log') -Pattern '^  (IN USE|LEFT OUT): ' -ErrorAction SilentlyContinue | ForEach-Object { Say "fetched:$($_.Line)" }
     $trxFile = Get-ChildItem -LiteralPath $resultsDir -Filter '*.trx' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($HuntFirstChance) {
-        $trxFiles = @(Get-ChildItem -LiteralPath $resultsDir -Filter '*.trx' -Recurse -ErrorAction SilentlyContinue | Sort-Object Name)
-        if ($trxFiles.Count -gt 0) { $trx = Merge-TrxResults @($trxFiles | ForEach-Object { [pscustomobject]@{ Label = $_.BaseName; Result = (ConvertFrom-TrxText ([System.IO.File]::ReadAllText($_.FullName))) } }) }
-    }
-    elseif ($trxFile) { $trx = ConvertFrom-TrxText ([System.IO.File]::ReadAllText($trxFile.FullName)) }
+    if ($trxFile) { $trx = ConvertFrom-TrxText ([System.IO.File]::ReadAllText($trxFile.FullName)) }
     $consoleFile = Get-ChildItem -LiteralPath $resultsDir -Filter 'console.txt' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    $consoleText = $null
-    if ($consoleFile) { $consoleText = ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName)); $consoleFacts = Read-ConsoleFacts $consoleText }
-    if ($HuntFirstChance -and $consoleFile) {
-        $hr = @([regex]::Matches($consoleText, '(?m)^HUNT-ROUNDS (\d+)'))
-        if ($hr.Count -gt 0) { $huntRoundsRun = [int]$hr[$hr.Count - 1].Groups[1].Value }
-        $huntOffice = Read-HuntOffice $consoleText
-    }
-    if ($HuntFirstChance) {
-        $firstChanceLog = Get-ChildItem -LiteralPath $resultsDir -Filter 'first-chance.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($firstChanceLog) { $huntClrExceptions = Get-HuntClrExceptionCount ([System.IO.File]::ReadAllText($firstChanceLog.FullName)) }
-    }
+    if ($consoleFile) { $consoleFacts = Read-ConsoleFacts (ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName))) }
     $since = Get-CrashEventsSince -GuestRunStartUtc $guestRunStartUtc -HostRunStartUtc $runStartUtc
     # Event 1001 too, whole: WER's report of each crash - its kind and where it filed it - which is how a crash
     # that left an Application Error event and no dump can be told apart (2026-11-18, runbook section 4.15).
@@ -4300,9 +3711,8 @@ $timings['total'] = Format-Seconds ((Get-Date) - $started).TotalSeconds
 $summary = New-LiveRunSummary -RunId $runId -Verdict $verdict -Revision $revision -Guest $facts.Name -Filter $runFilter -Narrowed $narrowed -Trx $trx -Console $consoleFacts -Crashes $crashes -SuiteExit $suiteExit -Checkpoints $checkpointActions -Timings $timings -Results $runDir -CrashDumps $crashDumpState -HasLedger $hasLedger
 if ($facts.Exchange) { $summary['runMarker'] = [ordered]@{ marker = $runMarker; earlierRuns = $priorMarkers.Count; ledger = $ledgerPath; clean = $ledgerOutcome } }
 $summary['outlookStart'] = $outlookStart
-$summary['addIn'] = $huntAddIn
+$summary['addIn'] = $addInState
 $summary['signatureSettings'] = $signatureSettingsState
-$summary['releasedServer'] = $(if ($ReleasedServer) { [ordered]@{ ref = $ReleasedServer; sha = $releasedSha } } else { $null })
 $summary['indexRoots'] = $indexRoots
 $summary['sharedCache'] = $sharedCache
 if ($facts.Exchange) { $summary['officeLicence'] = New-OfficeLicenceJson $officeLicence $licenceNarrowed }
@@ -4312,9 +3722,6 @@ if ($facts.Exchange) {
 }
 $summary['clockHold'] = $null
 if ($null -ne $clockHold) { $summary['clockHold'] = [ordered]@{ held = [bool]$clockHold.Held; state = $clockHold.Text } }
-$huntDumps = @(@($crashDumpState['files']) | Where-Object { [string]$_['name'] -match 'chance\.dmp$' } | ForEach-Object { [string]$_['name'] })
-if ($HuntFirstChance) { $summary['hunt'] = [ordered]@{ module = $HuntModule; variant = $HuntVariant; showEach = [bool]$HuntShowEach; typeEach = [bool]$HuntTypeEach; legMinutes = $(if (Test-HuntLoopVariant $HuntVariant) { $HuntLegMinutes } else { $null }); legs = $huntFilters; roundsAsked = $HuntRounds; minutes = $HuntMinutes; roundsRun = $huntRoundsRun; dumps = $huntDumps; office = $huntOffice; addIn = $huntAddIn; ablate = $(if ($HuntAblate) { $HuntAblate } else { $null }); clrTrace = $huntClrTrace; log = "results\$($facts.Name)\first-chance.log" } }
-if ($HuntFirstChance) { $summary['hunt']['clrExceptions'] = $huntClrExceptions }
 # ToArray(), never @(...): @() of a List[object] given to an [object[]] parameter fails with "Argument
 # types do not match" under Windows PowerShell 5.1 and PowerShell 7.7 alike (measured 2026-11-18).
 $summary['guestClock'] = New-GuestClockSummaryJson $guestClockRecords.ToArray()
@@ -4336,7 +3743,6 @@ if ($facts.Exchange) { $lines.Add("marker     $runMarker (ledger clean=$ledgerOu
 $rev = "revision   $($sha.Substring(0, 12)) - $subject"
 if ($dirtyCount -gt 0) { $rev += " ($dirtyCount uncommitted change(s) NOT included)" }
 $lines.Add($rev)
-if ($ReleasedServer) { $lines.Add("released   the server of $ReleasedServer ($($releasedSha.Substring(0, 12))), staged beside it") }
 $lines.Add((Format-SuiteLine $trx $suiteExit))
 if ($null -ne $consoleFacts) {
     $artifactText = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Text
@@ -4361,14 +3767,8 @@ if ([int]$crashDumpState['werReports'] -gt 0 -or $werList.Count -gt 0) {
     if ($werList.Count -gt 0) { $werText += ", $(@($werList | Where-Object { $_['fetched'] }).Count) of $($werList.Count) file(s) fetched to wer\$($facts.Name)\" }
 }
 $lines.Add("outlook    crashes during the run: $crashText; crash dumps: $dumpText$werText")
-if ($HuntFirstChance) {
-    $roundsText = 'not read'
-    if ($huntRoundsRun -ge 0) { $roundsText = [string]$huntRoundsRun }
-    $lines.Add("hunt       variant $HuntVariant$(if ($HuntTypeEach) { ', a window shown and typed into before each draft' } elseif ($HuntShowEach) { ', a window shown before each draft' })$(if ($HuntReleaseAfterClose) { ', its Word document released after the window closed' })$(if ($HuntDisplayEach) { ", each of the product's drafts displayed, as the tools' default is, and closed" })$(if ($HuntPromoteAfter) { ", each of the product's drafts re-opened and promoted after" })$(if ($HuntReadAfter) { ", each draft re-opened and read directly after, never promoted" })$(if ($HuntSignature) { ", the leg's test signature named on each of the product's drafts" })$(if ($HuntUpdateBodyOnly) { ", AgentLoop's update changing only the body and naming no signature" })$(if ($HuntSignatureWithoutPicture) { ', the test signature without its picture' })$(if ($HuntKeepReplyOpen) { ", the reply's window left open through its update" })$(if ($HuntOpenInOutlook) { ", the reply made with display off and that window opened by the product's open_in_outlook" })$(if ($HuntAblate) { ", the typed-text tests without their $HuntAblate step" })$(if ($huntClrTrace) { ", the .NET runtime's exceptions $huntClrTrace" }), OutlookAI's add-in $huntAddIn, $roundsText of at most $HuntRounds round(s) of $(@($huntFilters.Keys) -join ' and ') in $HuntMinutes min, a debugger on every OUTLOOK.EXE: $($huntDumps.Count) first- or second-chance dump(s) in $HuntModule's hunt (results\$($facts.Name)\first-chance.log); .NET exceptions thrown in Outlook, the add-in's: $(if ($null -eq $huntClrExceptions) { 'not read' } else { $huntClrExceptions })")
-    if ($null -ne $huntOffice) { $lines.Add("office     $($huntOffice['VersionToReport']) $($huntOffice['ProductReleaseIds']) $($huntOffice['Platform']), $($huntOffice['AudienceData']), updates enabled: $($huntOffice['UpdatesEnabled']); $($huntOffice['module'])") }
-}
 $lines.Add((Format-OutlookStartLine $outlookStart))
-if ($WithoutAddIn -and -not $HuntFirstChance) { $lines.Add("add-in     OutlookAI's own $huntAddIn") }
+if ($WithoutAddIn) { $lines.Add("add-in     OutlookAI's own $addInState") }
 if ($null -ne $signatureSettingsState) { $lines.Add("signature  $($signatureSettingsState['scenario']), values $($signatureSettingsState['valueKind']), made before Outlook started: $(if ($signatureSettingsState['set']) { 'SET' } else { 'NOT SET' }) ($($signatureSettingsState['log']))") }
 if ($sharedCache) { $lines.Add("shared     $sharedCache") }
 if ($indexRoots) { $lines.Add("index      $indexRoots") }

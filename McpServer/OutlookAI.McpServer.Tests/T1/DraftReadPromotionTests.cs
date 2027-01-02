@@ -17,8 +17,8 @@ public sealed class DraftReadPromotionTests
 
     /// <summary>
     /// Every member of the live tests that may promote an inspector, by class: the readers of Outlook's own signature
-    /// engine, which were measured through promoted windows; the one test of the promoted read and the hunt's
-    /// reproduction of the crash; the hunt's shown windows; and the windowless cells that measure the promotion itself.
+    /// engine, which were measured through promoted windows; the one test of the promoted read; and the windowless cells
+    /// that measure the promotion itself.
     /// A new one needs its reason beside it, under the marker, and its place here.
     /// </summary>
     private static readonly (string Class, string Member)[] KeptPromotions =
@@ -26,14 +26,11 @@ public sealed class DraftReadPromotionTests
         ("LiveOutlookTestMailer", "ReadSignatureEngine"),
         ("LiveOutlookTestMailer", "ReadOutlookOwnSignature"),
         ("LiveOutlookTestMailer", "ReadDraftLookPromoted"),
-        ("LiveComposeDrafts", "ReadLookOfPromoted"),
-        ("LiveHuntDerivedDraftTests", "ShowAndClose"),
         ("LiveQ149WindowlessComposeTests", "PromoteOnce"),
     };
 
     [Theory]
     [InlineData("LiveComposeDrafts", "internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(")]
-    [InlineData("LiveComposeDrafts", "private static (List<WordParagraphLook>? Look, string? Failure) ReadLookThrough(")]
     [InlineData("LiveOutlookTestMailer", "public static IReadOnlyList<WordParagraphLook> ReadDraftLook(")]
     [InlineData("LiveOutlookTestMailer", "public static (IReadOnlyList<WordParagraphLook> Look, WordStyleFacts Normal) ReadDraftLayout(")]
     [InlineData("LiveOutlookTestMailer", "private static object DraftEditorReadDirectly(")]

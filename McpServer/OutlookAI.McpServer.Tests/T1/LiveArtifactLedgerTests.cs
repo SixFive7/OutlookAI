@@ -219,7 +219,7 @@ public sealed class LiveArtifactLedgerTests
 
     [Theory]
     [InlineData(1)] // the crashes of 2026-12-21
-    [InlineData(0xFF)] // the hunt's debugger
+    [InlineData(0xFF)] // a debugger's
     [InlineData(unchecked((int)0xE0000002))] // the crashes of 2026-12-28
     [InlineData(unchecked((int)0xC0000005))]
     public void AnyOtherEnd_IsReportedOnce_WithItsExitCode(int code)
@@ -393,7 +393,6 @@ public sealed class LiveArtifactLedgerTests
 
         string[] compose = SourceText.Lines(SourceText.LiveSource("LiveComposeDrafts"));
         Assert.Contains("LiveArtifactLedger.Record(Hub, entryId, Marker, \"Q149Run.Allow\");", SourceText.MemberBody(compose, "public void Allow(", "    ", "LiveComposeDrafts"), StringComparison.Ordinal);
-        Assert.Contains("LiveArtifactLedger.Record(Hub, entryId, Marker, \"Q149Run.RecordLoopDraft\");", SourceText.MemberBody(compose, "public void RecordLoopDraft(", "    ", "LiveComposeDrafts"), StringComparison.Ordinal);
     }
 
     [Fact]

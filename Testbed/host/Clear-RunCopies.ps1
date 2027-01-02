@@ -96,7 +96,7 @@ function Invoke-SelfTest {
     }
     $keeps = @(
         'run.log', 'summary.txt', 'request.json', 'publish-guest.log', 'live-test-settings.json', 'guest\staging.log', 'vm\run.log', 'vm\trx\suite.trx', 'feed\publish.log',
-        'payload\publish-McpServer.log', 'livetier\restore-OutlookAI.Core.log', 'livetier\feedcheck-OutlookAI.Core.log', 'released\publish-McpServer.log', 'addin\msbuild.log', 'addin\iscc.out.txt',
+        'payload\publish-McpServer.log', 'livetier\restore-OutlookAI.Core.log', 'livetier\feedcheck-OutlookAI.Core.log', 'addin\msbuild.log', 'addin\iscc.out.txt',
         'results\OutlookAI-Indexed\live.trx', 'results\OutlookAI-Indexed\window.png', 'results\OutlookAI-Indexed\source\Source.zip', 'dumps\OutlookAI-Indexed\OUTLOOK.EXE.1.dmp', 'dumps\OutlookAI-Indexed\OUTLOOK.EXE.1.dmp.txt',
         'wer\OutlookAI-Indexed\a.Report.wer'
     )

@@ -3,7 +3,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
-using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
@@ -11,8 +10,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// Where Outlook's own windows stand, read from outside it: each frame's rectangle, its show state and its restored
-/// place, and the monitor each lies on - hidden frames too, because Outlook keeps some and uses them again. And the two
-/// places Outlook keeps in the registry, for the next message window and the next main window it opens.
+/// place, and the monitor each lies on - hidden frames too, because Outlook keeps some and uses them again.
 /// <para>
 /// Nothing here asks Outlook's object model, so a reading can be taken between two calls of the product's: a test opens
 /// a draft itself only after the product's last call on it (runbook section 4.15). A title is reduced to the window's
@@ -23,16 +21,6 @@ internal static class OutlookWindowReadings
 {
     /// <summary>The class of Outlook's own frames: its main window and every message window alike.</summary>
     internal const string FrameClass = "rctrl_renwnd32";
-
-    /// <summary>The registry key (under Outlook's own) that keeps a message window's last place.</summary>
-    internal const string MessageWindow = "Message";
-
-    /// <summary>The registry key (under Outlook's own) that keeps the main window's last place.</summary>
-    internal const string MainWindow = "Office Explorer";
-
-    private const string OutlookKey = @"Software\Microsoft\Office\16.0\Outlook\";
-
-    private const string PlaceValue = "Frame";
 
     /// <summary>One of Outlook's frames, as read.</summary>
     internal sealed record Frame(
@@ -49,15 +37,12 @@ internal static class OutlookWindowReadings
         NativeWindows.RECT Normal,
         int NormalMonitor)
     {
-        /// <summary>True when the frame stands exactly where the product parked a window until 2026-12-21.</summary>
-        public bool AtTheParkingPlace => Rect.Left == Q149Native.ParkX && Rect.Top == Q149Native.ParkY;
-
         /// <summary>One line: the handle, what it is, whether it shows, where it stands and on which monitor (0: none).</summary>
-        public string Describe(ISet<IntPtr>? known = null)
+        public string Describe()
         {
             return string.Create(
                 CultureInfo.InvariantCulture,
-                $"0x{Handle.ToInt64():X} {Kind}{(Tagged ? " tagged" : string.Empty)}{(known == null ? string.Empty : known.Contains(Handle) ? " was-there" : " NEW")} "
+                $"0x{Handle.ToInt64():X} {Kind}{(Tagged ? " tagged" : string.Empty)} "
                 + $"{(Visible ? "visible" : "hidden")}{(Minimized ? " minimized" : string.Empty)}{(Cloaked ? " cloaked" : string.Empty)} "
                 + $"rect={Text(Rect)} monitor={Monitor} reachable={Reachable} show={ShowCommand} normal={Text(Normal)} normalMonitor={NormalMonitor}");
         }
@@ -131,57 +116,6 @@ internal static class OutlookWindowReadings
                 CultureInfo.InvariantCulture,
                 $"{i + 1}: {Text(m.Bounds)} free {Text(m.Work)}{(m.Primary ? " primary" : string.Empty)}"))
             .ToArray();
-    }
-
-    /// <summary>The place Outlook keeps for its next window of this kind, as one line; null when it keeps none.</summary>
-    internal static string? DescribeStoredPlace(string window)
-    {
-        byte[]? raw = StoredPlace(window);
-        if (raw == null)
-        {
-            return null;
-        }
-
-        // A 4-byte number of Outlook's own, then a WINDOWPLACEMENT.
-        int size = Marshal.SizeOf<NativeWindows.WINDOWPLACEMENT>();
-        if (raw.Length < 4 + size || BitConverter.ToInt32(raw, 4) != size)
-        {
-            return "unreadable (" + raw.Length.ToString(CultureInfo.InvariantCulture) + " bytes)";
-        }
-
-        NativeWindows.WINDOWPLACEMENT placement = MemoryMarshal.Read<NativeWindows.WINDOWPLACEMENT>(raw.AsSpan(4, size));
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"show={placement.ShowCommand} normal={Text(placement.NormalPosition)} monitor={NumberOf(placement.NormalPosition, WindowPlaces.Monitors())}");
-    }
-
-    /// <summary>The bytes Outlook keeps for its next window of this kind; null when it keeps none.</summary>
-    internal static byte[]? StoredPlace(string window)
-    {
-        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(OutlookKey + window);
-        return key?.GetValue(PlaceValue) as byte[];
-    }
-
-    /// <summary>
-    /// Puts the place Outlook keeps for its next window of this kind back as it was - only while no Outlook runs, which
-    /// would write its own over it. A test guest's own setting, and its checkpoint takes it back in any case.
-    /// </summary>
-    internal static void PutStoredPlaceBack(string window, byte[]? place)
-    {
-        if (LiveOutlookRestart.OutlookProcessCount() > 0)
-        {
-            throw new InvalidOperationException("Outlook runs; the place it keeps for its next window is not written under it.");
-        }
-
-        using RegistryKey key = Registry.CurrentUser.CreateSubKey(OutlookKey + window);
-        if (place == null)
-        {
-            key.DeleteValue(PlaceValue, throwOnMissingValue: false);
-        }
-        else
-        {
-            key.SetValue(PlaceValue, place, RegistryValueKind.Binary);
-        }
     }
 
     /// <summary>"(left,top)-(right,bottom)".</summary>

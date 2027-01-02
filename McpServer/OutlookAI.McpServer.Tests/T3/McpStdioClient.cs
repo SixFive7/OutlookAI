@@ -147,10 +147,6 @@ public sealed class McpStdioClient : IAsyncDisposable
     /// Code starts the server in the session's project folder, which is what
     /// <c>ServerWorkingDirectoryCiTests</c> does.
     /// </param>
-    /// <param name="exePath">
-    /// Another server than the one built with these tests: a released one the live runner staged, which
-    /// <c>LiveWindowPlaceMeasurementTests</c> compares this commit's with.
-    /// </param>
     /// <summary>
     /// The MCP revision this client speaks, and the one every T3 assertion is written
     /// against. Sent in <c>initialize</c> and compared against what the server answers.
@@ -161,13 +157,11 @@ public sealed class McpStdioClient : IAsyncDisposable
         TimeSpan? timeout = null,
         IReadOnlyDictionary<string, string>? environment = null,
         string? outlookReachingTools = null,
-        string? workingDirectory = null,
-        string? exePath = null)
+        string? workingDirectory = null)
     {
-        exePath ??= ServerExePath;
-        if (!File.Exists(exePath))
+        if (!File.Exists(ServerExePath))
         {
-            throw new InvalidOperationException($"Server exe not found at '{exePath}' - build OutlookAI.McpServer first.");
+            throw new InvalidOperationException($"Server exe not found at '{ServerExePath}' - build OutlookAI.McpServer first.");
         }
 
         // Before the process exists, so a posture that cannot be decided never leaves a server
@@ -176,14 +170,14 @@ public sealed class McpStdioClient : IAsyncDisposable
 
         var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(180));
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        var psi = new ProcessStartInfo(exePath)
+        var psi = new ProcessStartInfo(ServerExePath)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = workingDirectory ?? Path.GetDirectoryName(exePath)!,
+            WorkingDirectory = workingDirectory ?? Path.GetDirectoryName(ServerExePath)!,
             StandardInputEncoding = utf8NoBom,
             StandardOutputEncoding = utf8NoBom,
             StandardErrorEncoding = utf8NoBom,
