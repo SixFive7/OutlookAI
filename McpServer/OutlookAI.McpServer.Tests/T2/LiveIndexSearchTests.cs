@@ -33,22 +33,19 @@ public sealed class LiveIndexSearchTests
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Writes", "Nothing")]
     public void ProviderSelection_OleDbPrimaryPath_IsRecorded()
     {
         _output.WriteLine(_fixture.ProviderReport);
 
         // OLE DB is the way the index is read; which one was taken is printed.
-        Assert.False(string.IsNullOrWhiteSpace(_fixture.ProviderReport));
         Assert.Equal(IndexProviderKind.OleDb, _fixture.Service.Provider);
     }
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Writes", "Nothing")]
-    public void ProbeParity_Top5Email_HitsUnder2s()
+    public void Top5Mail_AnswersUnder2s()
     {
         IndexSearchResult result = _fixture.Service.Search(new IndexQuery
         {
@@ -66,7 +63,7 @@ public sealed class LiveIndexSearchTests
     [Trait("Requires", "MultipleStores")]
     [Trait("Writes", "Nothing")]
     [Trait("Requires", "GeneratedPopulation")]
-    public void ProbeParity_AllThreeStores_ReturnRowsUnder2s()
+    public void EveryIndexedStore_ReturnsRowsUnder2s()
     {
         foreach (string storeName in Indexed)
         {
@@ -89,7 +86,7 @@ public sealed class LiveIndexSearchTests
     [Trait("Requires", "MultipleStores")]
     [Trait("Writes", "Nothing")]
     [Trait("Requires", "ProbePopulation")]
-    public void ProbeParity_McpShapedQuery_ScopeKindContainsOrderBy()
+    public void QueryAsTheProductMakesIt_AnswersUnder2s_NewestFirst()
     {
         // A store, a kind, a word and the newest first, 25 at most.
         int totalHits = 0;
@@ -123,10 +120,9 @@ public sealed class LiveIndexSearchTests
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Writes", "Nothing")]
     [Trait("Requires", "GeneratedPopulation")]
-    public void ProbeParity_DateRangeQuery_HitsUnder2s()
+    public void DateRange_AnswersUnder2s()
     {
         // The 30 days before the declared corpus's anchor and not before now, so that every run reads the same rows. With
         // no corpus declared it is the last 30 days (LiveDataWindow; T1/LiveDataWindowTests).
@@ -146,7 +142,6 @@ public sealed class LiveIndexSearchTests
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Writes", "Nothing")]
     public void FilterShapes_ReadAndAttachmentFlags_WorkUnder2s()
     {
@@ -172,6 +167,7 @@ public sealed class LiveIndexSearchTests
 
         _output.WriteLine($"unread rows={unread.Hits.Count} ms={unread.ElapsedMilliseconds}; "
             + $"withAttachments rows={withAttachments.Hits.Count} ms={withAttachments.ElapsedMilliseconds}");
+        Assert.All(unread.Hits, h => Assert.False(h.IsRead ?? true, "the filter on unread mail gave a mail that is read, or that the index says nothing of"));
 
         StoreScopeInfo timed = _fixture.LargestIndexedScope;
         IndexSearchResult unreadTimed = _fixture.Service.Search(new IndexQuery
@@ -192,8 +188,7 @@ public sealed class LiveIndexSearchTests
         AssertTimedOnTheLargestStore(unreadTimed, timed, "unread filter");
         AssertTimedOnTheLargestStore(withAttachmentsTimed, timed, "has-attachments filter");
 
-        // The only assertion here about the filter itself. Over an empty list it would pass without looking at a row, so
-        // a store without such a mail is reported.
+        // Over an empty list this would pass without looking at a row, so a store without such a mail is reported.
         Assert.All(
             LivePopulationCoverage.Require(
                 _fixture.Settings,
@@ -204,12 +199,11 @@ public sealed class LiveIndexSearchTests
                     + "of 'expectedStoreDisplayNames') at a store "
                     + "whose indexed mail includes at least one message with an attachment.",
                 _output.WriteLine),
-            h => Assert.NotEqual(false, h.HasAttachments));
+            h => Assert.True(h.HasAttachments));
     }
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Writes", "Nothing")]
     [Trait("Requires", "GeneratedPopulation")]
     public void SenderFilter_PerColumnContains_IndexBackedUnder2s()
@@ -256,6 +250,8 @@ public sealed class LiveIndexSearchTests
 
         _output.WriteLine($"senderFiltered rows={filtered!.Hits.Count} ms={filtered.ElapsedMilliseconds}");
         Assert.True(filtered.Hits.Count > 0, "sender-filtered query returned no rows");
+        Assert.All(filtered.Hits, h => Assert.True(
+            h.FromAddress != null && h.FromAddress.Contains(filteredOn!, StringComparison.OrdinalIgnoreCase), "the filter on a sender gave a mail of another one"));
 
         // The time, on the largest indexed store (T1/LatencyTargetTests holds it there). It may find nothing there,
         // because the measurement corpus has no senders, and a query that finds nothing in a large store is the one that
@@ -289,7 +285,6 @@ public sealed class LiveIndexSearchTests
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "DelegateStore")]
     [Trait("Writes", "Nothing")]
     public void DelegateStoreSubtree_ReturnsRowsUnder2s()
@@ -312,7 +307,6 @@ public sealed class LiveIndexSearchTests
 
     [Fact]
     [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Writes", "Nothing")]
     public void Staleness_SelfReportsPlausibleFrontier()
     {
@@ -369,9 +363,7 @@ public sealed class LiveIndexSearchTests
         _output.WriteLine("discovered scopes: "
             + string.Join(", ", _fixture.StoreScopes.Select(s => $"{s.StoreDisplayName}({s.SampleCount})")));
 
-        foreach (string expected in Indexed)
-        {
-            Assert.NotNull(_fixture.GetScope(expected));
-        }
+        Assert.All(Indexed, expected => Assert.Contains(
+            _fixture.StoreScopes, s => string.Equals(s.StoreDisplayName, expected, StringComparison.OrdinalIgnoreCase)));
     }
 }

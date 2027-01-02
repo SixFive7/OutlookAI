@@ -157,7 +157,7 @@ public sealed class LiveDataWindowTests
     [Fact]
     public void TheDateRangeTest_TakesItsWindowFromTheData_AndComputesNoneOfItsOwn()
     {
-        MethodInfo test = typeof(LiveIndexSearchTests).GetMethod(nameof(LiveIndexSearchTests.ProbeParity_DateRangeQuery_HitsUnder2s))!;
+        MethodInfo test = typeof(LiveIndexSearchTests).GetMethod(nameof(LiveIndexSearchTests.DateRange_AnswersUnder2s))!;
         IReadOnlyList<MethodBase> calls = IlReader.Read(test).Where(i => i.Method != null).Select(i => i.Method!).ToList();
 
         Assert.Contains(calls, m => m.DeclaringType == typeof(LiveDataWindow) && m.Name == nameof(LiveDataWindow.Before));

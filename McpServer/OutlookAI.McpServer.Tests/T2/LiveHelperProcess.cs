@@ -17,7 +17,7 @@ internal static class LiveHelperProcess
 {
     internal static void Run(ITestOutputHelper output, Action<RemoteComGateway> work)
     {
-        int[] before = Outlooks();
+        IReadOnlyList<int> before = LiveOutlookRestart.OutlookProcessIds();
         Assert.NotEmpty(before); // the helper would start one
         Process helper;
         using (RemoteComGateway outlook = new())
@@ -37,19 +37,6 @@ internal static class LiveHelperProcess
             Assert.Equal(0, helper.ExitCode);
         }
 
-        Assert.Equal(before, Outlooks());
-    }
-
-    private static int[] Outlooks()
-    {
-        Process[] running = OutlookProcesses.InThisSession();
-        try
-        {
-            return running.Select(p => p.Id).Order().ToArray();
-        }
-        finally
-        {
-            Array.ForEach(running, p => p.Dispose());
-        }
+        Assert.Equal(before, LiveOutlookRestart.OutlookProcessIds());
     }
 }

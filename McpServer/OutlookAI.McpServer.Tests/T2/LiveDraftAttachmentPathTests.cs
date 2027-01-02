@@ -48,23 +48,23 @@ public sealed class LiveDraftAttachmentPathTests
     [Trait("Requires", "MailAccount")]
     public void DraftTools_RefuseThePathsOutlookCannotTake_BeforeOutlookIsAsked_AndStillAttachOrdinaryFiles()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-p2-" + Marker);
+        string folder = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-path-" + Marker);
         string con = Path.Combine(folder, "CON.txt");
-        string trail = Path.Combine(folder, "p2-trail.txt. . .");
-        string refusedLabel = "p2 refused " + Guid.NewGuid().ToString("N").Substring(0, 8);
+        string trail = Path.Combine(folder, "path-trail.txt. . .");
+        string refusedLabel = "path refused " + Guid.NewGuid().ToString("N").Substring(0, 8);
         DraftOutcome? draft = null;
         Directory.CreateDirectory(folder);
         try
         {
-            string plain = Write(Path.Combine(folder, "p2-plain.txt"), "p2 plain file " + Marker);
-            string dotted = Write(Path.Combine(folder, "p2-dot-path.txt"), "p2 file attached through \\\\.\\ " + Marker);
-            string nt = Write(Path.Combine(folder, "p2-nt-path.txt"), "p2 file attached through \\??\\ " + Marker);
-            string atTheLimit = WriteWithPathLength(folder, "p2-limit", WindowsFileNames.MaxPathChars);
-            string over = WriteWithPathLength(folder, "p2-over", WindowsFileNames.MaxPathChars + 1);
+            string plain = Write(Path.Combine(folder, "path-plain.txt"), "path plain file " + Marker);
+            string dotted = Write(Path.Combine(folder, "path-dot-path.txt"), "path file attached through \\\\.\\ " + Marker);
+            string nt = Write(Path.Combine(folder, "path-nt-path.txt"), "path file attached through \\??\\ " + Marker);
+            string atTheLimit = WriteWithPathLength(folder, "path-limit", WindowsFileNames.MaxPathChars);
+            string over = WriteWithPathLength(folder, "path-over", WindowsFileNames.MaxPathChars + 1);
             string stream = plain + ":p2stream";
-            File.WriteAllText(stream, "p2 alternate data stream " + Marker);
-            File.WriteAllText(@"\\?\" + con, "p2 file called CON.txt " + Marker);
-            File.WriteAllText(@"\\?\" + trail, "p2 file whose name ends in dots and spaces " + Marker);
+            File.WriteAllText(stream, "path alternate data stream " + Marker);
+            File.WriteAllText(@"\\?\" + con, "path file called CON.txt " + Marker);
+            File.WriteAllText(@"\\?\" + trail, "path file whose name ends in dots and spaces " + Marker);
 
             _ = Service.ListAccounts();
             IReadOnlyList<int> outlookBefore = LiveOutlookRestart.OutlookProcessIds();
@@ -80,7 +80,7 @@ public sealed class LiveDraftAttachmentPathTests
             foreach (string path in refused)
             {
                 ArgumentException ex = Assert.Throws<ArgumentException>(() => Service.NewDraft(
-                    Hub, Hub, cc: null, _fixture.TaggedSubject(refusedLabel), "p2 refused attachment " + Marker,
+                    Hub, Hub, cc: null, _fixture.TaggedSubject(refusedLabel), "path refused attachment " + Marker,
                     display: false, attachments: new[] { plain, path }));
                 Assert.Contains("1 unusable entry: '" + path + "': ", ex.Message, StringComparison.Ordinal);
                 Assert.Contains("no draft was changed", ex.Message, StringComparison.Ordinal);
@@ -93,7 +93,7 @@ public sealed class LiveDraftAttachmentPathTests
             // Ordinary files still attach: by their ordinary path, through \\.\ and \??\, and at the longest path allowed.
             string[] attached = { plain, @"\\.\" + dotted, @"\??\" + nt, atTheLimit };
             draft = Service.NewDraft(
-                Hub, Hub, cc: null, _fixture.TaggedSubject("p2 attached"), "p2 attachment paths " + Marker,
+                Hub, Hub, cc: null, _fixture.TaggedSubject("path attached"), "path attachment paths " + Marker,
                 display: false, attachments: attached);
 
             Assert.NotNull(draft.Attachments);
@@ -146,7 +146,7 @@ public sealed class LiveDraftAttachmentPathTests
         Assert.InRange(filler, 0, 200);
         string path = Path.Combine(folder, label + "-" + Marker + new string('n', filler) + ".txt");
         Assert.Equal(length, path.Length);
-        return Write(path, "p2 file whose path is " + length.ToString(CultureInfo.InvariantCulture) + " characters " + Marker);
+        return Write(path, "path file whose path is " + length.ToString(CultureInfo.InvariantCulture) + " characters " + Marker);
     }
 
     /// <summary>Every OUTLOOK.EXE that ran before is running still: nothing handed to Outlook ended it.</summary>

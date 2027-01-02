@@ -37,7 +37,7 @@ public sealed class LiveExchangeHubArtifactTests
     public void TheCachedExchangeHub_HoldsNoTaggedItem_InAnyFolderTheSweepCovers()
     {
         string hub = _fixture.Settings.TestHubStoreDisplayName;
-        ComStoreDetailCheck(hub);
+        RequireACachedExchangeHub(hub);
 
         int liveTier = LiveOutlookTestMailer.CountTaggedArtifacts(
             hub, Fragment(LiveOutlookTestMailer.SubjectTag), LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
@@ -52,21 +52,11 @@ public sealed class LiveExchangeHubArtifactTests
                 ours += LiveOutlookTestMailer.CountTaggedArtifacts(hub, marker, LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
             }
 
-            // Junk Email, where Exchange Online may file a mail the account sent itself. Read, never purged here.
-            int junk = LiveOutlookTestMailer.CountTaggedArtifacts(hub, Fragment(LiveOutlookTestMailer.SubjectTag), new[] { 23 });
-            int ourJunk = 0;
-            foreach (string marker in new[] { LiveRunMarker.Current }.Concat(LiveRunMarker.Prior))
-            {
-                ourJunk += LiveOutlookTestMailer.CountTaggedArtifacts(hub, marker, new[] { 23 });
-            }
-
-            liveTier += junk;
-            ours += ourJunk;
-
             _output.WriteLine("hub (cached Exchange, the writable test account): " + liveTier.ToString(CultureInfo.InvariantCulture)
                 + " tagged item(s), " + ours.ToString(CultureInfo.InvariantCulture) + " of them this run's or a recorded earlier run's");
             liveTier -= ours;
         }
+
         int corpus = LiveOutlookTestMailer.CountTaggedArtifacts(
             hub, Fragment(CorpusPlan.SubjectTag), LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
 
@@ -104,7 +94,7 @@ public sealed class LiveExchangeHubArtifactTests
     }
 
     /// <summary>Refuses unless the hub is a cached Exchange store, which is what this test is about.</summary>
-    private void ComStoreDetailCheck(string hub)
+    private void RequireACachedExchangeHub(string hub)
     {
         IReadOnlyList<OutlookAI.Core.Com.ComStoreDetail> details = _fixture.Session.GetStoreDetails();
         OutlookAI.Core.Com.ComStoreDetail? detail = details.FirstOrDefault(

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Runtime.InteropServices;
-using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -11,9 +9,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
 /// No tool may create an Outlook window, except the ones that exist to show something and a draft with display=true.
-/// Every other operation that reaches Outlook runs here, and the number of visible Outlook windows may not grow over it.
-/// The count takes the window class of Outlook's own windows (rctrl_renwnd32), which leaves out its toasts and reminders.
-/// It compares before with after, so it holds for an Outlook without a window and for one a person has open.
+/// Every other operation that reaches Outlook runs here: no window of Outlook's may show while it runs, not even for a
+/// moment, and it may leave none behind. Only windows of the class of Outlook's own count (rctrl_renwnd32), which leaves out
+/// its toasts and reminders. One that stood there already does not count, so this holds for an Outlook without a window and
+/// for one a person has open.
 /// <para>
 /// The read and thread checks need a hub hit that still opens, and a conversation on it. Without one
 /// <see cref="LivePopulationCoverage"/> says so: a refusal on a Production profile, a <c>PROVED NOTHING:</c> line on a
@@ -65,18 +64,13 @@ public sealed class LiveHeadlessGuaranteeTests
         AccountsOutcome accounts = service.ListAccounts();
         Assert.True(accounts.Accounts.Count > 0);
 
-        // Each operation is judged on the count right before it, so a window a person opens between two of them does not
-        // fail the test. Only growth during one of them does.
-        int baseline = CountVisibleOutlookWindows();
-        _output.WriteLine($"baseline visible Outlook windows: {baseline}");
-
-        AssertNoNewWindow(baseline, "list_accounts (repeat)", () => service.ListAccounts());
-        AssertNoNewWindow(baseline, "list_folders", () => service.ListFolders(LiveIds.StoreId(service, hub)));
-        AssertNoNewWindow(baseline, "outlook_health", () => service.Health());
-        AssertNoNewWindow(baseline, "list_signatures", () => service.ListSignatures());
+        AssertNoNewWindow("list_accounts (repeat)", () => service.ListAccounts());
+        AssertNoNewWindow("list_folders", () => service.ListFolders(LiveIds.StoreId(service, hub)));
+        AssertNoNewWindow("outlook_health", () => service.Health());
+        AssertNoNewWindow("list_signatures", () => service.ListSignatures());
 
         SearchRequest newest = new() { StoreId = LiveIds.StoreId(service, hub), Top = 3, SnippetChars = 0 };
-        IReadOnlyList<HitSummary> hits = AssertNoNewWindow(baseline, "search (hub-scoped, always-fresh)", () =>
+        IReadOnlyList<HitSummary> hits = AssertNoNewWindow("search (hub-scoped, always-fresh)", () =>
         {
             if (LiveSearches.IndexHoldsTheHub(_fixture.Settings))
             {
@@ -95,7 +89,7 @@ public sealed class LiveHeadlessGuaranteeTests
             try
             {
                 read = AssertNoNewWindow(
-                    baseline, "read", () => service.Read(candidate.Id, maxBodyChars: 500, includeHeaders: false));
+                    "read", () => service.Read(candidate.Id, maxBodyChars: 500, includeHeaders: false));
                 break;
             }
             catch (InvalidOperationException ex)
@@ -123,7 +117,7 @@ public sealed class LiveHeadlessGuaranteeTests
                 _output.WriteLine);
             if (conversations.Count > 0)
             {
-                AssertNoNewWindow(baseline, "thread", () => LiveSearches.WhenReady(
+                AssertNoNewWindow("thread", () => LiveSearches.WhenReady(
                     code => service.Thread(conversations[0], id: null, storeId: LiveIds.StoreId(service, hub), top: 5, heldBackCode: code), Thread.Sleep));
             }
         }
@@ -131,14 +125,14 @@ public sealed class LiveHeadlessGuaranteeTests
         // A draft with display:false takes its signature from a window Outlook keeps hidden; no window may become
         // visible.
         string subject = $"{LiveOutlookTestMailer.SubjectTag} headless-guarantee {_fixture.RunMarker}";
-        DraftOutcome draft = AssertNoNewWindow(baseline, "new_draft display:false", () => service.NewDraft(
+        DraftOutcome draft = AssertNoNewWindow("new_draft display:false", () => service.NewDraft(
             LiveStoreWriteGuard.Writable(hub, StoreWriteKind.Draft, "new_draft"), hub, cc: null, subject,
             "Agent-authored body of the window-delta check. " + _fixture.RunMarker, display: false));
         Assert.False(draft.Displayed);
         try
         {
             // The one read that needs no search, so that read is checked on every guest.
-            AssertNoNewWindow(baseline, "read (the draft)", () => service.Read(draft.EntryId, maxBodyChars: 500, includeHeaders: false));
+            AssertNoNewWindow("read (the draft)", () => service.Read(draft.EntryId, maxBodyChars: 500, includeHeaders: false));
 
             Assert.Equal(hub, draft.Store, ignoreCase: true);
         }
@@ -149,61 +143,27 @@ public sealed class LiveHeadlessGuaranteeTests
                 hub, _fixture.RunMarker, window: TimeSpan.FromSeconds(60), stableFor: TimeSpan.FromSeconds(10));
         }
 
-        _output.WriteLine("all non-show-me operations left the visible window count unchanged");
+        _output.WriteLine("no operation that shows nothing showed a window or left one");
     }
 
-    private T AssertNoNewWindow<T>(int _, string label, Func<T> operation)
+    private T AssertNoNewWindow<T>(string label, Func<T> operation)
     {
-        int before = CountVisibleOutlookWindows();
-        T result = operation();
-        int after = CountVisibleOutlookWindows();
-        _output.WriteLine($"{label}: visible windows {before} -> {after}");
-        Assert.True(after <= before,
-            $"'{label}' grew the visible Outlook window count {before} -> {after}");
+        int before = WindowProbe.VisibleOutlookWindows().Count;
+        T result;
+        int shown;
+        using (Q149WindowWatch watch = new(Assert.Single(LiveOutlookRestart.OutlookProcessIds())))
+        {
+            result = operation();
+
+            // A window shown at the very end reaches the watch a moment later.
+            Thread.Sleep(300);
+            shown = watch.ShownClasses.Count(c => string.Equals(c, "rctrl_renwnd32", StringComparison.Ordinal));
+        }
+
+        int after = WindowProbe.VisibleOutlookWindows().Count;
+        _output.WriteLine($"{label}: visible windows {before} -> {after}, {shown} shown while it ran");
+        Assert.True(shown == 0, $"'{label}' showed {shown} window(s) of Outlook while it ran");
+        Assert.True(after <= before, $"'{label}' grew the visible Outlook window count {before} -> {after}");
         return result;
-    }
-
-    // ------------------------------------------------------------------ window probe
-
-    private static int CountVisibleOutlookWindows()
-    {
-        HashSet<int> outlookPids = new();
-        foreach (System.Diagnostics.Process p in System.Diagnostics.Process.GetProcessesByName("OUTLOOK"))
-        {
-            using (p)
-            {
-                outlookPids.Add(p.Id);
-            }
-        }
-
-        if (outlookPids.Count == 0)
-        {
-            return 0;
-        }
-
-        int count = 0;
-        NativeWindows.EnumWindows((hwnd, _) =>
-        {
-            if (!NativeWindows.IsWindowVisible(hwnd))
-            {
-                return true;
-            }
-
-            NativeWindows.GetWindowThreadProcessId(hwnd, out uint pid);
-            if (!outlookPids.Contains((int)pid))
-            {
-                return true;
-            }
-
-            StringBuilder className = new(64);
-            _ = NativeWindows.GetClassNameW(hwnd, className, className.Capacity);
-            if (string.Equals(className.ToString(), "rctrl_renwnd32", StringComparison.Ordinal))
-            {
-                count++;
-            }
-
-            return true;
-        }, IntPtr.Zero);
-        return count;
     }
 }

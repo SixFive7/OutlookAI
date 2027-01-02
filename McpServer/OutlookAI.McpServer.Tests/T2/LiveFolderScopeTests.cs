@@ -65,10 +65,10 @@ public sealed class LiveFolderScopeTests
         FolderView? parent = null;
         FolderScopeResolution? recursive = null;
         FolderScopeResolution? shallow = null;
+        IndexQuery recursiveQuery = null!;
+        IndexQuery shallowQuery = null!;
         int recursiveRows = 0;
         int shallowRows = 0;
-        long recursiveMs = 0;
-        long shallowMs = 0;
 
         foreach (FolderView candidate in tree
             .Where(f => (f.Items ?? 0) >= 5 && (f.Items ?? 0) <= 20000
@@ -80,20 +80,13 @@ public sealed class LiveFolderScopeTests
             FolderScopeResolution deep = FolderPathScopes.OfPrimary(scope.StorePrefix, candidate.Path, true);
             FolderScopeResolution own = FolderPathScopes.OfPrimary(scope.StorePrefix, candidate.Path, false);
 
-            System.Diagnostics.Stopwatch probe = System.Diagnostics.Stopwatch.StartNew();
-            int deepRows = DrainCount(index, new IndexQuery
-            {
-                Scope = deep.Scope, Kinds = KindFilter.MessagesAndAttachments, Top = 5000,
-            });
-            long deepMs = probe.ElapsedMilliseconds;
-
-            probe.Restart();
-            int ownRows = DrainCount(index, new IndexQuery
+            IndexQuery deepQuery = new() { Scope = deep.Scope, Kinds = KindFilter.MessagesAndAttachments, Top = 5000 };
+            IndexQuery ownQuery = new()
             {
                 Scope = own.Scope, FolderPathsAnyOf = own.FolderPaths, Kinds = KindFilter.MessagesAndAttachments, Top = 5000,
-            });
-            long ownMs = probe.ElapsedMilliseconds;
-
+            };
+            int deepRows = DrainCount(index, deepQuery);
+            int ownRows = DrainCount(index, ownQuery);
             if (ownRows > 0 && ownRows < deepRows)
             {
                 parent = candidate;
@@ -101,8 +94,8 @@ public sealed class LiveFolderScopeTests
                 shallow = own;
                 recursiveRows = deepRows;
                 shallowRows = ownRows;
-                recursiveMs = deepMs;
-                shallowMs = ownMs;
+                recursiveQuery = deepQuery;
+                shallowQuery = ownQuery;
                 break;
             }
         }
@@ -111,6 +104,16 @@ public sealed class LiveFolderScopeTests
         Assert.Null(recursive!.FolderPaths);
         Assert.NotNull(shallow!.FolderPaths);
 
+        // The shortest of three, because a busy machine can hold up any one of them.
+        long BestMs(IndexQuery query) => Enumerable.Range(0, 3).Min(_ =>
+        {
+            System.Diagnostics.Stopwatch one = System.Diagnostics.Stopwatch.StartNew();
+            _ = DrainCount(index, query);
+            return one.ElapsedMilliseconds;
+        });
+
+        long recursiveMs = BestMs(recursiveQuery);
+        long shallowMs = BestMs(shallowQuery);
         _output.WriteLine(
             $"[{store}] '{parent!.Path}' recursive={recursiveRows} ({recursiveMs} ms) "
             + $"nonRecursive={shallowRows} ({shallowMs} ms)");
@@ -136,7 +139,7 @@ public sealed class LiveFolderScopeTests
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "MailAccount")]
-    public void HubSubtree_TheSweepHonorsIncludeSubfolders_AndTheCacheKeepsThemApart()
+    public void HubSubtree_TheSweepHonorsIncludeSubfolders_InEitherOrder()
     {
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
 

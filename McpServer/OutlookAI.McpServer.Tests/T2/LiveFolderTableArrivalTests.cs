@@ -52,17 +52,17 @@ public sealed class LiveFolderTableArrivalTests
                 watch.Stage = "a mail is sent and arrives";
                 DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, subject, "Folder table seed.", attachmentPath: null);
                 ComMailBrief mail = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc);
-                Thread.Sleep(2000);
+                watch.SeeIt();
 
                 watch.Stage = "it is moved";
                 MoveItemView moved = Assert.Single(_fixture.Service.MoveMail(new[] { mail.EntryId }, drafts).Items);
                 Assert.True(moved.Ok, moved.Error);
                 Assert.NotEqual(0, DefaultFolders.Read(profile, question, new[] { SpecialFolders.OlFolderDrafts }, MapiQuestions.TimeLimitMs)[0].Values.Single().Items);
-                Thread.Sleep(2000);
+                watch.SeeIt();
 
                 watch.Stage = "it is deleted";
                 Assert.True(LiveOutlookTestMailer.DeleteItemByEntryId(Hub, moved.NewEntryId!, _fixture.RunMarker));
-                Thread.Sleep(2000);
+                watch.SeeIt();
             }
 
             (IReadOnlyList<string> lines, int changes, int filled, int compared, IReadOnlyList<string> behind) = watch.End();
@@ -113,6 +113,23 @@ public sealed class LiveFolderTableArrivalTests
 
         /// <summary>What the test is doing, for the output.</summary>
         internal volatile string Stage = "before the first mail";
+
+        /// <summary>
+        /// Gives the watch two seconds, and longer when it has not looked once from beginning to end by then: two steps that fall
+        /// between two looks are one change to it.
+        /// </summary>
+        internal void SeeIt()
+        {
+            // The look that is under way may have begun before the step.
+            int seen = Volatile.Read(ref _compared) + 2;
+            LiveWaitBudget wait = LiveWaitBudget.OfSeconds(120);
+            Thread.Sleep(2000);
+            while (Volatile.Read(ref _compared) < seen && !_reading.IsCompleted)
+            {
+                Assert.True(wait.HasTimeLeft, "the watch did not look at the mailbox twice in 120 s");
+                Thread.Sleep(100);
+            }
+        }
 
         internal (IReadOnlyList<string> Lines, int Changes, int Filled, int Compared, IReadOnlyList<string> Behind) End()
         {

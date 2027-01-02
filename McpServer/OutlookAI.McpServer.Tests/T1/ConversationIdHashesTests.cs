@@ -5,31 +5,14 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>
-/// Which text a ConversationId is a hash of, as the live draft tests read it (<see cref="ConversationIdHashes"/>).
-/// Held here, because the live test only prints what it finds.
-/// </summary>
+/// <summary>The ConversationID that Outlook makes from a topic (<see cref="ConversationIdHashes"/>).</summary>
 public sealed class ConversationIdHashesTests
 {
     [Fact]
-    public void Md5Hex_IsTheStandardDigest_UpperCaseHex()
+    public void AnIdFromATopic_IsTheMd5OfItsCapitalsInUtf16()
     {
-        // RFC 1321's own test vector: MD5("abc").
-        Assert.Equal("900150983CD24FB0D6963F7D28E17F72", ConversationIdHashes.Md5Hex("abc", "utf8"));
-        Assert.Equal(ConversationIdHashes.Md5Hex("ABC", "utf8"), ConversationIdHashes.Md5Hex("abc", "utf8-upper"));
-        Assert.NotEqual(ConversationIdHashes.Md5Hex("abc", "utf8"), ConversationIdHashes.Md5Hex("abc", "utf16"));
-    }
-
-    [Fact]
-    public void Describe_NamesEveryCandidateAndVariantThatMatches_AndNothingElse()
-    {
-        string id = ConversationIdHashes.Md5Hex("[OutlookAI-McpTest] renamed", "utf16-upper");
-
-        Assert.Equal(
-            "newSubject/utf16-upper",
-            ConversationIdHashes.Describe(id, ("newSubject", "[OutlookAI-McpTest] renamed"), ("keptTopic", "[OutlookAI-McpTest] seed")));
-        Assert.Equal("none", ConversationIdHashes.Describe(id, ("keptTopic", "[OutlookAI-McpTest] seed")));
-        Assert.Equal("-", ConversationIdHashes.Describe(null, ("newSubject", "x")));
-        Assert.Equal("none", ConversationIdHashes.Describe(id, ("missing", null)));
+        // The MD5 of the six bytes of "ABC" in UTF-16LE.
+        Assert.Equal("716774B53A92B98525BBA179A159CC71", ConversationIdHashes.OfTopic("ABC"));
+        Assert.Equal(ConversationIdHashes.OfTopic("ABC"), ConversationIdHashes.OfTopic("abc"));
     }
 }

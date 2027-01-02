@@ -31,13 +31,12 @@ public sealed class LiveDraftFormatTests
         + "Open the plan here first\nLast line";
 
     private readonly LivePhase4Fixture _fixture;
-    private readonly ITestOutputHelper _output;
-    private readonly List<string> _wrong = new();
+    private readonly DraftsInTheirWindow _drafts;
 
     public LiveDraftFormatTests(LivePhase4Fixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
-        _output = output;
+        _drafts = new DraftsInTheirWindow(fixture, output, nameof(LiveDraftFormatTests), "FORMAT");
     }
 
     private MailService Service => _fixture.Service;
@@ -49,74 +48,69 @@ public sealed class LiveDraftFormatTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AnAnswersFormat_BecomesOutlooksOwn_AndWhatItRepeatsKeepsWhatItHad()
     {
         using TestSignature signature = TestSignature.Create(Marker);
-        DraftOutcome draft = Service.NewDraft(
-            LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("draft-format"),
-            body: null, display: true, signature: signature.Name, bodyHtml: Drafted);
-        try
-        {
-            In(draft, document =>
+        _drafts.With(
+            () => Service.NewDraft(
+                LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("draft-format"),
+                body: null, display: true, signature: signature.Name, bodyHtml: Drafted),
+            draft =>
             {
-                // By hand, because body_html takes a link to a file out. The AI is not shown one either.
-                (int start, int end) = OpenDraftDocument.Find(document, "the plan here");
-                Say("a link to a file: " + On(document, start, end, range => _ = range.Hyperlinks.Add(range, "file:///C:/x/plan.docx")));
-                Reads(document, AsRead, "the draft");
-                string before = OpenDraftDocument.Whole(document);
-                string look = Look(document);
-
-                Answers(document, AsRead);
-                Check(OpenDraftDocument.Whole(document) == before && Look(document) == look, "an answer that repeats the draft changes nothing");
-
-                Answers(document, AsRead
-                    .Replace("words stay", "words *really* stay", StringComparison.Ordinal)
-                    .Replace("- Second", "- Second one\n    - Deeper\n- **Third**", StringComparison.Ordinal)
-                    .Replace("2. Two", "2. Two\n3. Three", StringComparison.Ordinal)
-                    .Replace("c=2).", "c=2) and [the other](https://example.com/b#part).", StringComparison.Ordinal)
-                    .Replace("here first", "here now", StringComparison.Ordinal)
-                    + "\nTo do:\n1. Eins\n2. Zwei\n\nBye");
-                string after = Look(document);
-                foreach (string line in look.Split('\n').Where(l => l.StartsWith("red ", StringComparison.Ordinal) || l.StartsWith("green ", StringComparison.Ordinal)))
+                In(draft, document =>
                 {
-                    Check(after.Contains(line, StringComparison.Ordinal), "a color the AI is not shown stays: " + line);
-                }
+                    // By hand, because body_html takes a link to a file out. The AI is not shown one either.
+                    (int start, int end) = OpenDraftDocument.Find(document, "the plan here");
+                    Say("a link to a file: " + On(document, start, end, range => _ = range.Hyperlinks.Add(range, "file:///C:/x/plan.docx")));
+                    Reads(document, AsRead, "the draft");
+                    string before = OpenDraftDocument.Whole(document);
+                    string look = Look(document);
 
-                Check(after.Contains("list \"3.\"", StringComparison.Ordinal), "an item added to a numbered list counts on");
-                Answers(document, ComposeDocument.ReadDraftText(document));
-                Check(LinkAt(document, "plan") == LinkAt(document, "here") && LinkAt(document, "plan").Contains("plan.docx", StringComparison.Ordinal), "a link to a file stays: " + LinkAt(document, "plan"));
-                Check((bool)((dynamic)document).Undo(1), "something to undo");
-                Check(OpenDraftDocument.Whole(document) == before && Look(document) == look,
-                    "one undo takes the text and its format back, and the answer that repeated the draft made no step of its own");
+                    Answers(document, AsRead);
+                    Check(OpenDraftDocument.Whole(document) == before && Look(document) == look, "an answer that repeats the draft changes nothing");
 
-                Answers(document, AsRead.Replace("\nLast line", string.Empty, StringComparison.Ordinal));
-                Check(OpenDraftDocument.Whole(document) != before && LookOf(document, "plan") is var plan && look.Contains(plan, StringComparison.Ordinal), "the line above one that goes keeps its paragraph");
-                Check((bool)((dynamic)document).Undo(1), "something to undo");
+                    Answers(document, AsRead
+                        .Replace("words stay", "words *really* stay", StringComparison.Ordinal)
+                        .Replace("- Second", "- Second one\n    - Deeper\n- **Third**", StringComparison.Ordinal)
+                        .Replace("2. Two", "2. Two\n3. Three", StringComparison.Ordinal)
+                        .Replace("c=2).", "c=2) and [the other](https://example.com/b#part).", StringComparison.Ordinal)
+                        .Replace("here first", "here now", StringComparison.Ordinal)
+                        + "\nTo do:\n1. Eins\n2. Zwei\n\nBye");
+                    string after = Look(document);
+                    foreach (string line in look.Split('\n').Where(l => l.StartsWith("red ", StringComparison.Ordinal) || l.StartsWith("green ", StringComparison.Ordinal)))
+                    {
+                        Check(after.Contains(line, StringComparison.Ordinal), "a color the AI is not shown stays: " + line);
+                    }
 
-                Answers(document, "Dear all,\nFirst, second, one and two are done.\n- See our page\n- Open the plan here first\n- Last line");
-                Check((bool)((dynamic)document).Undo(1), "something to undo");
-                Check(OpenDraftDocument.Whole(document) == before && Look(document) == look, "one undo takes the lists' end back");
-                Answers(document, AsRead.Replace("- Second", "- Second\n- **Third**", StringComparison.Ordinal));
+                    Check(after.Contains("list \"3.\"", StringComparison.Ordinal), "an item added to a numbered list counts on");
+                    Answers(document, ComposeDocument.ReadDraftText(document));
+                    Check(LinkAt(document, "plan") == LinkAt(document, "here") && LinkAt(document, "plan").Contains("plan.docx", StringComparison.Ordinal), "a link to a file stays: " + LinkAt(document, "plan"));
+                    Check((bool)((dynamic)document).Undo(1), "something to undo");
+                    Check(OpenDraftDocument.Whole(document) == before && Look(document) == look,
+                        "one undo takes the text and its format back, and the answer that repeated the draft made no step of its own");
+
+                    Answers(document, AsRead.Replace("\nLast line", string.Empty, StringComparison.Ordinal));
+                    Check(OpenDraftDocument.Whole(document) != before && LookOf(document, "plan") is var plan && look.Contains(plan, StringComparison.Ordinal), "the line above one that goes keeps its paragraph");
+                    Check((bool)((dynamic)document).Undo(1), "something to undo");
+
+                    Answers(document, "Dear all,\nFirst, second, one and two are done.\n- See our page\n- Open the plan here first\n- Last line");
+                    Check((bool)((dynamic)document).Undo(1), "something to undo");
+                    Check(OpenDraftDocument.Whole(document) == before && Look(document) == look, "one undo takes the lists' end back");
+                    Answers(document, AsRead.Replace("- Second", "- Second\n- **Third**", StringComparison.Ordinal));
+                });
+                string html = string.Empty;
+                In(draft, document => { }, saveAndClose: true);
+                html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, draft.EntryId);
+                Say("HTML " + OpenDraftDocument.Escaped(html[Math.Max(0, html.IndexOf("<body", StringComparison.OrdinalIgnoreCase))..]));
+                Check(html.Contains("https://example.com/a?b=1&amp;c=2", StringComparison.Ordinal), "the link is in the saved mail");
             });
-            string html = string.Empty;
-            In(draft, document => { }, saveAndClose: true);
-            html = LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, draft.EntryId);
-            Say("HTML " + OpenDraftDocument.Escaped(html[Math.Max(0, html.IndexOf("<body", StringComparison.OrdinalIgnoreCase))..]));
-            Check(html.Contains("https://example.com/a?b=1&amp;c=2", StringComparison.Ordinal), "the link is in the saved mail");
-        }
-        finally
-        {
-            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-        }
-
-        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
-        Assert.True(_wrong.Count == 0, "not as it should be:\n" + string.Join("\n", _wrong));
     }
 
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AnEmptyLineAboveATable_AndWhatStandsBehindShiftEnter_StayAsTheyWere()
     {
         const string Html = "<p>Dear all,</p><table border=\"1\"><tr><td>a</td><td>b</td></tr></table><p>Mail anna@example.com on Monday</p>"
@@ -162,6 +156,7 @@ public sealed class LiveDraftFormatTests
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void TextBetweenTwoTablesThatTouched_IsThereToSee()
     {
         foreach (DraftTextLayout layout in new[] { DraftTextLayout.Paragraphs, DraftTextLayout.LineBreaks })
@@ -190,6 +185,7 @@ public sealed class LiveDraftFormatTests
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void WithoutASignature_TheLastLineCanGo_AndTheOneAboveItKeepsItsLook()
     {
         Edits(
@@ -239,6 +235,7 @@ public sealed class LiveDraftFormatTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AReplyWithoutASignature_GetsNoEmptyParagraphAboveTheQuotedMail()
     {
         string subject = _fixture.TaggedSubject("draft-reply-seed");
@@ -337,27 +334,7 @@ public sealed class LiveDraftFormatTests
     }
 
     /// <summary>Makes a draft, has <paramref name="work"/> done in its open window, and takes it away again.</summary>
-    private void Edits(Func<DraftOutcome> make, Action<object> work)
-    {
-        DraftOutcome? draft = null;
-        try
-        {
-            draft = make();
-            In(draft, work);
-        }
-        finally
-        {
-            if (draft != null)
-            {
-                LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
-            }
-
-            LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-        }
-
-        Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
-        Assert.True(_wrong.Count == 0, "not as it should be:\n" + string.Join("\n", _wrong));
-    }
+    private void Edits(Func<DraftOutcome> make, Action<object> work) => _drafts.With(make, draft => _drafts.In(draft, work));
 
     /// <summary>Takes out what stands there. Word deletes the next character when there is nothing.</summary>
     private static string Delete(object document, int start, int end) =>
@@ -379,8 +356,7 @@ public sealed class LiveDraftFormatTests
         }
     });
 
-    private void In(DraftOutcome draft, Action<object> work, bool saveAndClose = false) =>
-        Assert.True(LiveOutlookTestMailer.WorkInOpenDraft(Hub, draft.EntryId, Marker, work, saveAndClose), "no open window shows the draft");
+    private void In(DraftOutcome draft, Action<object> work, bool saveAndClose = false) => _drafts.In(draft, work, saveAndClose);
 
     /// <summary>Puts an answer in as the pane does, and reads it back as the AI would at the next request.</summary>
     private void Answers(object document, string answer)
@@ -471,14 +447,7 @@ public sealed class LiveDraftFormatTests
         }
     });
 
-    private void Check(bool right, string what)
-    {
-        if (!right)
-        {
-            _wrong.Add(what);
-            Say("WRONG: " + what);
-        }
-    }
+    private void Check(bool right, string what) => _drafts.Check(right, what);
 
-    private void Say(string line) => _output.WriteLine("FORMAT " + line);
+    private void Say(string line) => _drafts.Say(line);
 }

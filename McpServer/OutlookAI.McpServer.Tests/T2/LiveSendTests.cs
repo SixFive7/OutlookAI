@@ -422,7 +422,7 @@ public sealed class LiveSendTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "MultipleStores")]
-    public void ArtifactSweep_AllThreeAccounts_ZeroTaggedRemain()
+    public void NoTaggedArtifactRemains_InAnyMailbox()
     {
         // What this covers and why stands in LiveArtifactSweep.
         LiveArtifactSweep.ProveNoTaggedArtifactRemains(_fixture.Settings, _output.WriteLine);

@@ -41,6 +41,7 @@ public sealed class LiveDraftFilesTests
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void EveryPictureAndAttachmentIsRead_WhereverItStands_AndTheDraftIsAsItWas()
     {
         string folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-read-" + Marker)).FullName;
@@ -150,6 +151,7 @@ public sealed class LiveDraftFilesTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "Transport")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void APictureThatOutlookDidNotFetch_GoesByName()
     {
         string subject = _fixture.TaggedSubject("draft-files-web");
@@ -194,6 +196,7 @@ public sealed class LiveDraftFilesTests
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void ALinkedPictureThatIsGone_GoesByName_AndAsItselfOnceItIsBack()
     {
         using PictureWeb web = new(SampleFiles.Scene(240, 160, ImageFormat.Png));

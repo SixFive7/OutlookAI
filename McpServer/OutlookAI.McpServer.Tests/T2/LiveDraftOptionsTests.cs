@@ -45,7 +45,6 @@ public sealed class LiveDraftOptionsTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "LocalSignatures")]
     public void NewDraft_Hub_NoConfiguredSignature_BodyOnly_NoBogusInjection()
     {
@@ -72,7 +71,6 @@ public sealed class LiveDraftOptionsTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "LocalSignatures")]
     public void NewDraft_Hub_SignatureOverride_BodyAboveTheSignature_OutsideTheSignatureBookmark()
     {
@@ -187,7 +185,6 @@ public sealed class LiveDraftOptionsTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "Transport")]
     public void DerivedDrafts_CcBccAppend_SubjectOverrideKeepsThreading_ImportanceAndReceiptRoundTrip()
     {
@@ -265,33 +262,6 @@ public sealed class LiveDraftOptionsTests
                 renamedInfo.ConversationIndex!.Length > seedInfo.ConversationIndex!.Length,
                 "the renamed draft's ConversationIndex must still be a CHILD of the source's");
 
-            // Printed for the reader of a failure of AssertRenamedConversationId below: ids and index lengths, no
-            // content.
-            _output.WriteLine(
-                $"conversation ids: seed={seedInfo.ConversationId ?? "-"} plain={plainInfo.ConversationId ?? "-"} "
-                + $"renamed={renamedInfo.ConversationId ?? "-"} (index len seed={seedInfo.ConversationIndex!.Length} "
-                + $"plain={plainInfo.ConversationIndex?.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"} "
-                + $"renamed={renamedInfo.ConversationIndex!.Length})");
-
-            // Which of MS-OXOMSG's two ways made each id: the GUID in the index header (bytes 6 to 21), or a hash of the
-            // topic.
-            _output.WriteLine(
-                $"conversation id from index GUID: seed={IdIsIndexGuid(seedInfo)} plain={IdIsIndexGuid(plainInfo)} renamed={IdIsIndexGuid(renamedInfo)}; "
-                + $"index headers seed={IndexHeader(seedInfo)} plain={IndexHeader(plainInfo)} renamed={IndexHeader(renamedInfo)}");
-
-            // Which text the renamed reply's id is an MD5 hash of: each candidate in UTF-16LE and UTF-8, as written and
-            // in capitals. Only the label of the one that matched is printed.
-            _output.WriteLine(
-                "renamed id is a hash of: "
-                + ConversationIdHashes.Describe(
-                    renamedInfo.ConversationId,
-                    ("newSubject", overriddenSubject),
-                    ("renamedSubjectAsStored", renamedInfo.Subject),
-                    ("keptTopic", renamedInfo.ConversationTopic),
-                    ("seedTopic", seedInfo.ConversationTopic))
-                + "; seed id is a hash of: "
-                + ConversationIdHashes.Describe(seedInfo.ConversationId, ("seedTopic", seedInfo.ConversationTopic)));
-
             string idPromise = AssertRenamedConversationId(seedInfo, renamedInfo);
             _output.WriteLine(
                 $"renamed reply: subjectOverridden=true topicPreserved=true indexExtends=true "
@@ -312,7 +282,6 @@ public sealed class LiveDraftOptionsTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "Transport")]
     public void ForwardDraft_CcBccAppend_AndSubjectOverrideKeepsTheForwardedContent()
     {
@@ -353,13 +322,6 @@ public sealed class LiveDraftOptionsTests
             Assert.Equal(seedInfo.ConversationTopic, info.ConversationTopic);
             Assert.StartsWith(seedInfo.ConversationIndex!, info.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
 
-            // Which of the two ways made the conversation id, by label only.
-            _output.WriteLine(
-                $"forward: conversation id from index GUID: seed={IdIsIndexGuid(seedInfo)} forward={IdIsIndexGuid(info)}; forward id is a hash of: "
-                + ConversationIdHashes.Describe(
-                    info.ConversationId,
-                    ("newSubject", overriddenSubject),
-                    ("keptTopic", info.ConversationTopic)));
             string idPromise = AssertRenamedConversationId(seedInfo, info);
 
             int agentAt = read.Body.IndexOf(agentText, StringComparison.Ordinal);
@@ -455,7 +417,7 @@ public sealed class LiveDraftOptionsTests
     /// </summary>
     private string AssertRenamedConversationId(ComDraftInfo seedInfo, ComDraftInfo renamedInfo)
     {
-        if (IsExchangeStore(Hub))
+        if (LiveDraftChecks.IsExchangeStore(_fixture.VerifySession, Hub))
         {
             Assert.Equal(seedInfo.ConversationId, renamedInfo.ConversationId);
             return "conversationIdSame=true";
@@ -463,49 +425,14 @@ public sealed class LiveDraftOptionsTests
 
         Assert.False(string.IsNullOrEmpty(renamedInfo.ConversationTopic), "the renamed draft must carry its kept topic");
         Assert.Equal(
-            ConversationIdHashes.Md5Hex(renamedInfo.ConversationTopic!, "utf16-upper"),
+            ConversationIdHashes.OfTopic(renamedInfo.ConversationTopic!),
             renamedInfo.ConversationId,
             ignoreCase: true);
         return "conversationId=keptTopicHash (non-Exchange store)";
     }
 
-    /// <summary>True when the named store is an Exchange store (ExchangeStoreType other than olNotExchange); an unreadable type counts as Exchange.</summary>
-    private bool IsExchangeStore(string storeDisplayName)
-    {
-        ComStoreDetail? detail = _fixture.VerifySession.GetStoreDetails()
-            .FirstOrDefault(s => string.Equals(s.DisplayName, storeDisplayName, StringComparison.OrdinalIgnoreCase));
-        return detail?.ExchangeStoreType is not int type || OutlookAI.Core.Com.SpecialFolders.IsExchangeStore(type);
-    }
-
     private ComDraftInfo RequireMailInfo(string entryId, string? storeId) =>
         LiveDraftChecks.RequireMailInfo(_fixture.VerifySession, entryId, storeId);
-
-    /// <summary>
-    /// The 22-byte header of a ConversationIndex as hex (a reserved byte, FILETIME bytes, a GUID), or "-": an id, never
-    /// content. For the output only.
-    /// </summary>
-    private static string IndexHeader(ComDraftInfo info)
-    {
-        string? index = info.ConversationIndex;
-        return index != null && index.Length >= 44 ? index.Substring(0, 44) : "-";
-    }
-
-    /// <summary>
-    /// Whether the ConversationId is the GUID in the index header (bytes 6 to 21), as MS-OXOMSG makes it when
-    /// PR_CONVERSATION_INDEX_TRACKING is set, and not a hash of the topic. "?" when either is missing. For the output
-    /// only.
-    /// </summary>
-    private static string IdIsIndexGuid(ComDraftInfo info)
-    {
-        string? index = info.ConversationIndex;
-        string? id = info.ConversationId;
-        if (index == null || index.Length < 44 || string.IsNullOrEmpty(id))
-        {
-            return "?";
-        }
-
-        return string.Equals(index.Substring(12, 32), id, StringComparison.OrdinalIgnoreCase) ? "yes" : "no";
-    }
 
     private void CleanupDraft(string store, string entryId) => LiveDraftCleanup.DeleteDraft(store, Marker, entryId);
 }

@@ -99,7 +99,9 @@ public sealed class LiveExchangeFolderIdTests
             Top = 5,
             SnippetChars = 0,
         });
-        Assert.NotNull(scoped);
+        Assert.Empty(scoped.Hits);
+        Assert.Equal(inbox, scoped.Scope?.FolderId);
+        Assert.Equal("Inbox", scoped.Scope!.Folder);
 
         ArgumentException unknown = Assert.Throws<ArgumentException>(() => Service.Search(new SearchRequest
         {
@@ -109,7 +111,7 @@ public sealed class LiveExchangeFolderIdTests
             SnippetChars = 0,
         }));
         Assert.Contains("No folder in this Outlook profile has the ID", unknown.Message, StringComparison.Ordinal);
-        _output.WriteLine("search: scoped to the Inbox's Exchange folder ID it answered (" + scoped.Hits.Count
-            + " hit(s) for a term nothing carries); an Exchange-shaped ID no folder has was refused");
+        _output.WriteLine("search: scoped to the Inbox's Exchange folder ID it answered, with no hit for a term nothing carries; "
+            + "an Exchange-shaped ID no folder has was refused");
     }
 }

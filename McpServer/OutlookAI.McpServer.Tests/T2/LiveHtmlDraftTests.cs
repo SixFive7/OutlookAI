@@ -316,7 +316,6 @@ public sealed class LiveHtmlDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "Transport")]
     [Trait("Requires", "InteractiveDesktop")]
     public void NewDraft_BodyHtml_DisplayCase_ScreenshotOfTheRenderedLetter_ThenClosed()
     {

@@ -31,13 +31,12 @@ public sealed partial class LiveDraftEditTests
     private const ushort ZKey = 0x5A;
 
     private readonly LivePhase4Fixture _fixture;
-    private readonly ITestOutputHelper _output;
-    private readonly List<string> _wrong = new();
+    private readonly DraftsInTheirWindow _drafts;
 
     public LiveDraftEditTests(LivePhase4Fixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
-        _output = output;
+        _drafts = new DraftsInTheirWindow(fixture, output, nameof(LiveDraftEditTests), "EDIT");
     }
 
     private MailService Service => _fixture.Service;
@@ -49,6 +48,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AnEditInTheComposeWindow_KeepsWhatIsInTheDraft_AndOneCtrlZBringsAllOfItBack()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -92,6 +92,7 @@ public sealed partial class LiveDraftEditTests
     [InlineData("chart")]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AnEditOfADraftWithAnOfficeObjectOrAChart_KeepsIt_AndOneCtrlZBringsAllOfItBack(string kind)
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -114,6 +115,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AnEditThatFailsHalfway_IsTakenBack()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -147,6 +149,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AnEditOfTheSelection_TouchesNothingElse()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -212,6 +215,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void TextAboveATableTheDraftStartsWith_GoesAboveIt_AndSoItDoesInASelection()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -240,6 +244,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AnEquation_StaysOneThing_AndGoesWhenItIsNamed()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -279,6 +284,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void ARefusedUpdate_LeavesTheOpenWindowAndWhatWasTypedInIt()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -314,6 +320,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AnUpdateInTheOpenWindow_WritesAroundWhatStandsThere_AsOneUndoStep()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -351,6 +358,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void UpdateDraft_TakesOutItsOwnTableAndWhatItIsTold_AndNothingElse()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -404,6 +412,7 @@ public sealed partial class LiveDraftEditTests
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AFloatingDrawing_StaysWithItsLine_AndGoesWhenItIsNamed()
     {
         WithDraft("floating", "none", "<p>Line one</p><p>Line two</p><p>Line three</p>", draft =>
@@ -468,6 +477,7 @@ public sealed partial class LiveDraftEditTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void AFloatingPicture_GoesByTheNameItHadUnseen_AlsoInItsWindow()
     {
         using TestSignature signature = TestSignature.Create(Marker);
@@ -556,6 +566,7 @@ public sealed partial class LiveDraftEditTests
     [InlineData("Excel.Sheet.12")]
     [InlineData("chart")]
     [Trait("Requires", "MailAccount")]
+    [Trait("Requires", "InteractiveDesktop")]
     public void UpdateDraft_OfAMailWithAnOfficeObjectOrAChart_KeepsIt(string kind)
     {
         WithDraft("object-" + kind, "none", "<p>Line one</p><p>Line two</p>", draft =>
@@ -572,34 +583,11 @@ public sealed partial class LiveDraftEditTests
 
     // ------------------------------------------------------------------ the drafts and their window
 
-    private void WithDraft(string label, string signature, string html, Action<DraftOutcome> work)
-    {
-        DraftOutcome draft = Service.NewDraft(
+    private void WithDraft(string label, string signature, string html, Action<DraftOutcome> work) => _drafts.With(
+        () => Service.NewDraft(
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, _fixture.TaggedSubject("draft-" + label),
-            body: null, display: true, signature: signature, bodyHtml: html);
-        bool outermost = _depth++ == 0;
-        try
-        {
-            work(draft);
-        }
-        finally
-        {
-            _depth--;
-            LiveOutlookTestMailer.CloseOpenDraftDiscarding(Hub, draft.EntryId, Marker);
-            if (outermost)
-            {
-                LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(Hub, Marker);
-            }
-        }
-
-        if (outermost)
-        {
-            Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
-            Assert.True(_wrong.Count == 0, "not as it should be:\n" + string.Join("\n", _wrong));
-        }
-    }
-
-    private int _depth;
+            body: null, display: true, signature: signature, bodyHtml: html),
+        work);
 
     /// <summary>
     /// Whether the mail shows <paramref name="words"/>. Word breaks its lines of HTML at any space, and puts a tag of its own
@@ -610,23 +598,7 @@ public sealed partial class LiveDraftEditTests
 
     private static string End(string html) => OpenDraftDocument.Escaped(html[Math.Max(0, html.Length - 2500)..]);
 
-    private void In(DraftOutcome draft, Action<object> work, bool saveAndClose = false)
-    {
-        Assert.True(
-            LiveOutlookTestMailer.WorkInOpenDraft(Hub, draft.EntryId, Marker, document =>
-            {
-                try
-                {
-                    work(document);
-                }
-                catch (Exception ex) when (ex is COMException or RuntimeBinderException or ArgumentException or InvalidCastException)
-                {
-                    _wrong.Add("Outlook refused a step: 0x" + ex.HResult.ToString("X8", CultureInfo.InvariantCulture) + " " + ex.Message.Trim()
-                        + " at " + (ex.StackTrace?.Split('\n').FirstOrDefault(l => l.Contains(nameof(LiveDraftEditTests), StringComparison.Ordinal))?.Trim() ?? "?"));
-                }
-            }, saveAndClose),
-            "no open window shows the draft");
-    }
+    private void In(DraftOutcome draft, Action<object> work, bool saveAndClose = false) => _drafts.In(draft, work, saveAndClose);
 
     /// <summary>
     /// Presses Ctrl+Z in the draft's window, its text having the keyboard, and waits for <paramref name="before"/>. For a
@@ -654,7 +626,7 @@ public sealed partial class LiveDraftEditTests
                 Thread.Sleep(500);
                 if (TestWin32.GetForegroundWindow() != open.Window || !TestInput.Press(ControlKey, ZKey))
                 {
-                    _wrong.Add("the draft's window did not get the keyboard, so Ctrl+Z was not pressed after " + after);
+                    _drafts.Wrong("the draft's window did not get the keyboard, so Ctrl+Z was not pressed after " + after);
                     return;
                 }
 
@@ -907,14 +879,7 @@ public sealed partial class LiveDraftEditTests
         System.Text.RegularExpressions.Regex.Matches(html, "<td.*?</td>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             .Count(cell => HtmlToText.Convert(cell.Value).Trim() == text);
 
-    private void Check(bool right, string what)
-    {
-        if (!right)
-        {
-            _wrong.Add(what);
-            Say("WRONG: " + what);
-        }
-    }
+    private void Check(bool right, string what) => _drafts.Check(right, what);
 
     /// <summary>What a mail's HTML holds of a picture, a table and an Office object, as one line.</summary>
     private static string CountHtml(string html)
@@ -925,5 +890,5 @@ public sealed partial class LiveDraftEditTests
             + $"<o:OLEObject {Count("<o:OLEObject")}, <v:shape {Count("<v:shape ")}, <v:rect {Count("<v:rect")}";
     }
 
-    private void Say(string line) => _output.WriteLine("EDIT " + line);
+    private void Say(string line) => _drafts.Say(line);
 }

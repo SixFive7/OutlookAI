@@ -22,6 +22,14 @@ internal static class LiveDraftChecks
         return info!;
     }
 
+    /// <summary>Whether the store is an Exchange mailbox. One whose type cannot be read counts as one.</summary>
+    public static bool IsExchangeStore(OutlookComSession session, string storeDisplayName)
+    {
+        ComStoreDetail? detail = session.GetStoreDetails()
+            .FirstOrDefault(s => string.Equals(s.DisplayName, storeDisplayName, StringComparison.OrdinalIgnoreCase));
+        return detail?.ExchangeStoreType is not int type || SpecialFolders.IsExchangeStore(type);
+    }
+
     /// <summary>The draft's HTML body, or the test fails saying why it could not be read.</summary>
     public static string RequireHtmlBody(OutlookComSession session, string entryId, string storeId)
     {

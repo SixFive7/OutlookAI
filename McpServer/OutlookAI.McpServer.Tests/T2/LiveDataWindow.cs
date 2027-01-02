@@ -15,7 +15,7 @@ public sealed record LiveDateWindow(DateTime OnOrAfterUtc, DateTime? BeforeUtc, 
 /// Ties a live test's window of dates to the mail on the machine when that is a corpus with a fixed anchor, and to the clock
 /// when it is not.
 /// <para>
-/// <c>LiveIndexSearchTests.ProbeParity_DateRangeQuery_HitsUnder2s</c> times a query over dates. With a window by the clock
+/// <c>LiveIndexSearchTests.DateRange_AnswersUnder2s</c> times a query over dates. With a window by the clock
 /// it would match the corpus's mail only while that is younger than the window, and after that still pass, on a few dozen
 /// other rows, and time nothing. Tied to the anchor it asks for the same rows every time: the 30 days before it hold 24,596
 /// of the indexed guest's corpus (<c>Testbed/testbed.json</c>, <c>selectedByWindowDays</c>).

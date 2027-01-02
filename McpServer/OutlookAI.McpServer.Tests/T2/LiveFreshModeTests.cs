@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Diagnostics;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -22,9 +22,6 @@ namespace OutlookAI.McpServer.Tests.T2;
 [Trait("Category", "Live")]
 public sealed class LiveFreshModeTests
 {
-    private static readonly TimeSpan ArrivalTimeout = TimeSpan.FromSeconds(120);
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
-
     private readonly LivePhase2Fixture _fixture;
     private readonly ITestOutputHelper _output;
 
@@ -37,11 +34,15 @@ public sealed class LiveFreshModeTests
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "Transport")]
-    public void FreshSearch_FindsSelfSentMail_BeforeIndexCatchesUp_ThenCleansUp()
+    public void FreshSearch_FindsAMailTheIndexDoesNotHave_AndReadsIt()
     {
         string hub = _fixture.Settings.TestHubStoreDisplayName;
         string marker = "oaimcp" + LiveRunMarker.Current + Guid.NewGuid().ToString("N")[..8];
         string subject = $"{LiveOutlookTestMailer.SubjectTag} fresh-proof {marker}";
+        // Windows Search can have the mail within a second of the send, and then it is the index that finds it. Here the index
+        // never has it, so only the look in Outlook can.
+        using MailService service = LiveMailServices.CreateDefault(new IndexWithoutTheMail(marker));
+
         string attachmentPath = Path.Combine(Path.GetTempPath(), $"OutlookAI-fresh-{marker}.txt");
         File.WriteAllText(attachmentPath, $"OutlookAI fresh-mode attachment payload. marker={marker}\n");
 
@@ -55,23 +56,22 @@ public sealed class LiveFreshModeTests
                 attachmentPath);
             _output.WriteLine($"sent at {sentAtUtc:O}");
 
-            Stopwatch overall = Stopwatch.StartNew();
+            LiveWaitBudget wait = LiveWaitBudget.OfSeconds(LiveInboxArrival.DeadlineSecondsHere);
             HitSummary? inboxFind = null;
-            long inboxFindMs = -1;
             bool sentCopySeen = false;
             int lastLoggedMatches = -1;
 
             int polls = 0;
-            while (overall.Elapsed < ArrivalTimeout)
+            while (inboxFind == null && wait.HasTimeLeft)
             {
                 // A local sink delivers only when Outlook is asked to fetch, and the one SendAndReceive at the send can
                 // fetch before the sink has the mail.
                 LiveInboxArrival.NudgeIfDue(polls++);
 
-                SearchOutcome outcome = _fixture.Service.SearchWhenReady(new SearchRequest
+                SearchOutcome outcome = service.SearchWhenReady(new SearchRequest
                 {
                     Query = marker,
-                    StoreId = LiveIds.StoreId(_fixture.Service, hub),
+                    StoreId = LiveIds.StoreId(service, hub),
                     Top = 10,
                 });
 
@@ -82,7 +82,7 @@ public sealed class LiveFreshModeTests
                 if (matches.Count != lastLoggedMatches)
                 {
                     lastLoggedMatches = matches.Count;
-                    _output.WriteLine($"t+{overall.ElapsedMilliseconds}ms matches={matches.Count} "
+                    _output.WriteLine($"t+{wait.Elapsed.TotalMilliseconds:F0}ms matches={matches.Count} "
                         + $"[{string.Join("; ", matches.Select(m => $"{m.Source}/{m.FolderKind ?? m.Folder}"))}] "
                         + $"sweep: folders={outcome.Sweep?.FoldersSwept} seen={outcome.Sweep?.ItemsSeen} dups={outcome.Sweep?.Duplicates} "
                         + $"gapStart={outcome.Sweep?.GapStartUtc:HH:mm:ss}");
@@ -92,39 +92,28 @@ public sealed class LiveFreshModeTests
                     string.Equals(m.FolderKind, "sent", StringComparison.OrdinalIgnoreCase));
 
                 // What must be found is the copy that arrived in the Inbox.
-                HitSummary? inboxMatch = matches.FirstOrDefault(m =>
-                    string.Equals(m.FolderKind, "inbox", StringComparison.OrdinalIgnoreCase)
-                    || (m.Source == "index"
-                        && !ContainsOutboundFolder(m.Folder)
-                        && !ContainsOutboundFolder(m.FolderKind)));
-                if (inboxMatch != null && inboxFind == null)
+                inboxFind = matches.FirstOrDefault(m => string.Equals(m.FolderKind, "inbox", StringComparison.OrdinalIgnoreCase));
+                if (inboxFind == null)
                 {
-                    inboxFind = inboxMatch;
-                    inboxFindMs = overall.ElapsedMilliseconds;
-                    break;
+                    Thread.Sleep(LiveInboxArrival.PollIntervalMs);
                 }
-
-                Thread.Sleep(PollInterval);
             }
 
-            overall.Stop();
-            Assert.True(inboxFind != null, $"the arrived mail was not found within {ArrivalTimeout.TotalSeconds:F0} s, sentCopySeen={sentCopySeen}");
-
-            // Which of the two had it is a race between Windows Search and this loop: Outlook, read by the sweep, or the
-            // index, which on a quiet guest can have the mail within a second of the send.
-            _output.WriteLine($"fresh-mode proof: inbox copy found after {inboxFindMs} ms, source={inboxFind!.Source} sentCopySeen={sentCopySeen}");
-
-            HitSummary inboxCopy = inboxFind!;
+            Assert.True(
+                inboxFind != null,
+                $"the arrived mail was not found within {LiveInboxArrival.DeadlineSecondsHere} s, sentCopySeen={sentCopySeen}");
+            Assert.NotEqual("index", inboxFind!.Source);
+            _output.WriteLine($"inbox copy found after {wait.Elapsed.TotalMilliseconds:F0} ms, source={inboxFind.Source} sentCopySeen={sentCopySeen}");
 
             // The arrived mail is read, and its attachment saved and looked through.
-            ReadOutcome read = _fixture.Service.Read(inboxCopy.Id, maxBodyChars: 5000);
+            ReadOutcome read = service.Read(inboxFind.Id, maxBodyChars: 5000);
             Assert.Contains(marker, read.Body, StringComparison.OrdinalIgnoreCase);
             Assert.True(read.Attachments.Count >= 1, "the test mail carries one attachment");
             _output.WriteLine($"read ok: folder set={read.Folder != null} attachments={read.Attachments.Count} bodyChars={read.BodyTotalChars}");
 
             AttachmentView attachment = read.Attachments.First(a =>
                 a.FileName != null && a.FileName.Contains("OutlookAI-fresh", StringComparison.OrdinalIgnoreCase));
-            SaveAttachmentOutcome saved = _fixture.Service.SaveAttachment(inboxCopy.Id, attachment.Index);
+            SaveAttachmentOutcome saved = service.SaveAttachment(inboxFind.Id, attachment.Index);
             try
             {
                 Assert.True(File.Exists(saved.SavedPath));
@@ -151,21 +140,6 @@ public sealed class LiveFreshModeTests
         }
     }
 
-    private static bool ContainsOutboundFolder(string? folder)
-    {
-        if (folder == null)
-        {
-            return false;
-        }
-
-        // The names of Sent Items and the Outbox in this profile's languages. A mail the hub sends itself can stay in the
-        // Outbox long enough for the index to take that copy. Its row is the mail going out, not the one that arrived.
-        return folder.Contains("Sent", StringComparison.OrdinalIgnoreCase)
-            || folder.Contains("Verzonden", StringComparison.OrdinalIgnoreCase)
-            || folder.Contains("Outbox", StringComparison.OrdinalIgnoreCase)
-            || folder.Contains("Postvak UIT", StringComparison.OrdinalIgnoreCase);
-    }
-
     private int TryCleanup(string hub, string marker)
     {
         // The Inbox copy can be a moment behind what the search shows, so this tries again for a while and leaves nothing
@@ -185,5 +159,26 @@ public sealed class LiveFreshModeTests
         }
 
         return total;
+    }
+
+    /// <summary>The machine's search index without the rows that name one mail of this test.</summary>
+    private sealed class IndexWithoutTheMail : IIndexClient
+    {
+        private readonly IIndexClient _index = IndexClientFactory.CreateAuto(out _);
+        private readonly string _marker;
+
+        internal IndexWithoutTheMail(string marker)
+        {
+            _marker = marker;
+        }
+
+        public IndexProviderKind Provider => _index.Provider;
+
+        public IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(string sql, int maxRows, int? commandTimeoutSeconds = null)
+        {
+            return _index.ExecuteRows(sql, maxRows, commandTimeoutSeconds)
+                .Where(row => !row.Values.Any(v => v is string text && text.Contains(_marker, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
     }
 }

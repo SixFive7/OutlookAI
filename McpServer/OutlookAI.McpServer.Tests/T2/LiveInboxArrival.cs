@@ -26,6 +26,9 @@ internal static class LiveInboxArrival
     /// </summary>
     internal const int RealServerDeadlineSeconds = 600;
 
+    /// <summary>How long a mail may take to come back on this machine.</summary>
+    internal static int DeadlineSecondsHere => LiveMailSink.NudgeWhileWaiting ? DeadlineSeconds : RealServerDeadlineSeconds;
+
     /// <summary>Gap between sweeps while waiting. Each sweep reads real folders in Outlook.</summary>
     internal const int PollIntervalMs = 3000;
 
@@ -72,7 +75,7 @@ internal static class LiveInboxArrival
         string? otherThan = null)
     {
         bool realServer = !LiveMailSink.NudgeWhileWaiting;
-        int deadline = realServer ? RealServerDeadlineSeconds : DeadlineSeconds;
+        int deadline = DeadlineSecondsHere;
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(deadline);
         bool askedAgain = false;
         string hubStoreId = LiveIds.StoreIdOf(session, hubStore);

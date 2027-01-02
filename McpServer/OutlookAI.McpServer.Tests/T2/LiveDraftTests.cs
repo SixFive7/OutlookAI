@@ -38,8 +38,6 @@ public sealed class LiveDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "MultipleStores")]
-    [Trait("Requires", "Transport")]
     public void NewDraft_Hub_LandsInHubDrafts_IdentityAndSignatureRecorded()
     {
         ComDefaultFolderInfo hubDrafts = RequireDefaultFolder(Hub, OlFolderDrafts);
@@ -64,10 +62,7 @@ public sealed class LiveDraftTests
             // As it was saved, read through the test's own session.
             ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, hubStoreId);
             Assert.Equal(hubDrafts.EntryId, reopened.ParentFolderEntryId, ignoreCase: true);
-            string? persistedAccount = reopened.SendUsingAccountSmtp ?? outcome.Account;
-            Assert.Equal(Hub, persistedAccount, ignoreCase: true);
-            _output.WriteLine(
-                $"new_draft: inHubDrafts=true accountPersisted={reopened.SendUsingAccountSmtp != null} account={persistedAccount}");
+            AssertSavedFrom(Hub, outcome, reopened, "new_draft");
 
             // Which signatures the hub's account has in the registry: names only, never the text of one.
             SignaturesOutcome listing = Service.ListSignatures();
@@ -82,8 +77,7 @@ public sealed class LiveDraftTests
             }
 
             Assert.NotNull(outcome.Recipients);
-            Assert.Contains(outcome.Recipients!, r => r.Address != null
-                && r.Address.IndexOf(Hub, StringComparison.OrdinalIgnoreCase) >= 0);
+            Assert.Contains(outcome.Recipients!, IsTheHub);
         }
         finally
         {
@@ -97,7 +91,6 @@ public sealed class LiveDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "Transport")]
     public void DerivedDrafts_Hub_ThreadingQuotedHistoryAndPlacement()
     {
@@ -132,21 +125,15 @@ public sealed class LiveDraftTests
 
             AssertDerivedDraft(reply, "reply", seedInfo, hubDrafts, hubStoreId, quoteToken, "Reply agent text " + Marker);
             Assert.NotNull(reply.Recipients);
-            Assert.All(
-                reply.Recipients!.Where(r => r.Kind == "to"),
-                r => Assert.True(r.Address != null && r.Address.IndexOf(Hub, StringComparison.OrdinalIgnoreCase) >= 0,
-                    "reply recipient must be the hub (self-sent seed)"));
+            RecipientView to = Assert.Single(reply.Recipients!, r => r.Kind == "to");
+            Assert.True(IsTheHub(to), "the one recipient of a reply to a mail the hub sent itself must be the hub");
 
             AssertDerivedDraft(replyAll, "replyall", seedInfo, hubDrafts, hubStoreId, quoteToken, "ReplyAll agent text " + Marker);
             Assert.True(replyAll.Recipients!.Count >= 1, "replyall must carry recipients");
-            Assert.All(
-                replyAll.Recipients!,
-                r => Assert.True(r.Address == null || r.Address.IndexOf(Hub, StringComparison.OrdinalIgnoreCase) >= 0,
-                    "self-sent replyall recipients must all be the hub"));
+            Assert.All(replyAll.Recipients!, r => Assert.True(IsTheHub(r), "every recipient of a reply to all of a mail the hub sent itself must be the hub"));
 
             AssertDerivedDraft(forward, "forward", seedInfo, hubDrafts, hubStoreId, quoteToken, "Forward agent text " + Marker);
-            Assert.Contains(forward.Recipients!, r => r.Kind == "to" && r.Address != null
-                && r.Address.IndexOf(Hub, StringComparison.OrdinalIgnoreCase) >= 0);
+            Assert.Contains(forward.Recipients!, r => r.Kind == "to" && IsTheHub(r));
 
             (string? newSig, string? replySig, string? _) = SignatureConfigProbe.AssignedSignatures(Service.ListSignatures(), Hub);
             _output.WriteLine(
@@ -182,7 +169,6 @@ public sealed class LiveDraftTests
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "Transport")]
     public void ReplyDraft_ReadThroughThePromotion_LooksAsItDoesReadDirectly()
     {
@@ -225,8 +211,6 @@ public sealed class LiveDraftTests
 
     [Fact]
     [Trait("Requires", "MailAccount")]
-    [Trait("Requires", "MultipleStores")]
-    [Trait("Requires", "Transport")]
     [Trait("Requires", "InteractiveDesktop")]
     public void NewDraft_Hub_DisplayCase_InspectorShown_ScreenshotTaken_ThenClosed()
     {
@@ -285,7 +269,6 @@ public sealed class LiveDraftTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "MultipleStores")]
-    [Trait("Requires", "Transport")]
     [Trait("Requires", "IdentityAccount")]
     public void IdentityDrafts_BusinessAccounts_RightStore_NeverDisplayed_DeletedImmediately()
     {
@@ -311,10 +294,8 @@ public sealed class LiveDraftTests
                 Assert.Equal(account, outcome.Store, ignoreCase: true);
 
                 ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, storeId);
-                string? persistedAccount = reopened.SendUsingAccountSmtp ?? outcome.Account;
-                bool accountMatches = string.Equals(persistedAccount, account, StringComparison.OrdinalIgnoreCase);
+                AssertSavedFrom(account, outcome, reopened, "identity");
                 bool inOwnDrafts = string.Equals(reopened.ParentFolderEntryId, drafts.EntryId, StringComparison.OrdinalIgnoreCase);
-                Assert.True(accountMatches, "identity must resolve to the requested account");
                 Assert.True(inOwnDrafts, "identity draft must land in that account's own Drafts folder");
 
                 // Never displayed: no window for its EntryID, and no visible window of Outlook's with the run's marker in
@@ -328,7 +309,7 @@ public sealed class LiveDraftTests
 
                 // Nothing of the draft's content: booleans and the account's name.
                 _output.WriteLine(
-                    $"identity[{account}]: accountResolved={outcome.AccountResolved} accountMatches={accountMatches} "
+                    $"identity[{account}]: accountResolved={outcome.AccountResolved} "
                     + $"inOwnDrafts={inOwnDrafts} signatureInjected={outcome.SignatureInjected} displayed=false");
 
                 deleted = LiveOutlookTestMailer.DeleteItemByEntryId(account, outcome.EntryId, Marker);
@@ -357,14 +338,33 @@ public sealed class LiveDraftTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "MultipleStores")]
-    [Trait("Requires", "Transport")]
-    public void ArtifactSweep_AllThreeAccounts_ZeroTaggedRemain()
+    public void NoTaggedArtifactRemains_InAnyMailbox()
     {
         // LiveArtifactSweep says what this covers and why. LiveSendTests runs it too.
         LiveArtifactSweep.ProveNoTaggedArtifactRemains(_fixture.Settings, _output.WriteLine);
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /// <summary>
+    /// The product answers with the account that sends the draft, and the draft as it was saved carries it. In an Exchange
+    /// mailbox Outlook can name no account for a draft that is opened again, and that is written down; another account than
+    /// the one asked for fails there too.
+    /// </summary>
+    private void AssertSavedFrom(string account, DraftOutcome outcome, ComDraftInfo saved, string what)
+    {
+        Assert.Equal(account, outcome.Account, ignoreCase: true);
+        if (saved.SendUsingAccountSmtp == null && LiveDraftChecks.IsExchangeStore(_fixture.VerifySession, account))
+        {
+            _output.WriteLine(what + ": opened again in this Exchange mailbox, the saved draft names no account");
+            return;
+        }
+
+        Assert.Equal(account, saved.SendUsingAccountSmtp, ignoreCase: true);
+    }
+
+    private bool IsTheHub(RecipientView recipient) =>
+        recipient.Address != null && recipient.Address.Contains(Hub, StringComparison.OrdinalIgnoreCase);
 
     private void AssertDerivedDraft(
         DraftOutcome outcome,
@@ -399,8 +399,7 @@ public sealed class LiveDraftTests
             expectedKind + ": ConversationIndex must be LONGER than the original (child entry appended)");
 
         Assert.Equal(hubDrafts.EntryId, reopened.ParentFolderEntryId, ignoreCase: true);
-        string? persistedAccount = reopened.SendUsingAccountSmtp ?? outcome.Account;
-        Assert.Equal(Hub, persistedAccount, ignoreCase: true);
+        AssertSavedFrom(Hub, outcome, reopened, expectedKind);
 
         // Above the quoted mail's header block, and not inside it under its separator line. Read off Word's own layout,
         // where that line is the top border of the block.
