@@ -43,7 +43,7 @@ public sealed class LiveFreshModeTests
         string marker = "oaimcp" + LiveRunMarker.Current + Guid.NewGuid().ToString("N")[..8];
         string subject = $"{LiveOutlookTestMailer.SubjectTag} fresh-proof {marker}";
         string attachmentPath = Path.Combine(Path.GetTempPath(), $"OutlookAI-fresh-{marker}.txt");
-        File.WriteAllText(attachmentPath, $"OutlookAI Phase-2 fresh-mode attachment payload. marker={marker}\n");
+        File.WriteAllText(attachmentPath, $"OutlookAI fresh-mode attachment payload. marker={marker}\n");
 
         DateTime sentAtUtc = DateTime.MinValue;
         try
@@ -51,7 +51,7 @@ public sealed class LiveFreshModeTests
             sentAtUtc = LiveOutlookTestMailer.SendSelfMail(
                 hub,
                 subject,
-                $"OutlookAI Phase-2 fresh-mode proof body. marker={marker}",
+                $"OutlookAI fresh-mode proof body. marker={marker}",
                 attachmentPath);
             _output.WriteLine($"sent at {sentAtUtc:O}");
 

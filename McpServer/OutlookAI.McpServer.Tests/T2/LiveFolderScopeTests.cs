@@ -153,7 +153,7 @@ public sealed class LiveFolderScopeTests
             // behind.
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
-                body: "Folder-scope subtree probe " + probeTerm + " (soak fix 15).", display: false);
+                body: "Folder-scope subtree probe " + probeTerm + ".", display: false);
             entryId = draft.EntryId;
             Assert.False(string.IsNullOrEmpty(entryId));
 
@@ -195,7 +195,7 @@ public sealed class LiveFolderScopeTests
             _output.WriteLine(
                 $"sweep: shallow folders={shallowSweep.Sweep.FoldersSwept} hits={shallowSweep.Hits.Count}; "
                 + $"recursive folders={recursiveSweep.Sweep.FoldersSwept} hits={recursiveSweep.Hits.Count} "
-                + $"({recursiveSweep.Sweep.ElapsedMs} ms); cache keeps them apart in both directions");
+                + $"({recursiveSweep.Sweep.ElapsedMs} ms); each gives its own answer, in either order");
         }
         finally
         {
@@ -222,7 +222,7 @@ public sealed class LiveFolderScopeTests
         {
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: seedSubject,
-                body: "Apostrophe folder probe " + probeTerm + " (soak fix 15).", display: false);
+                body: "Apostrophe folder probe " + probeTerm + ".", display: false);
             entryId = draft.EntryId;
 
             MoveMailOutcome moved = Service.MoveMail(new[] { entryId }, LiveIds.EnsureTestFolder(Service, Hub, folder));

@@ -107,7 +107,7 @@ internal static class LiveInboxArrival
         }
 
         throw new TimeoutException(
-            $"Seed mail did not arrive in the hub's {folderKind} folder within {deadline} s (D20 round trip). Where the store holds it now: {WhereItIs(hubStore, subject)}");
+            $"Seed mail did not arrive in the hub's {folderKind} folder within {deadline} s. Where the store holds it now: {WhereItIs(hubStore, subject)}");
     }
 
     /// <summary>

@@ -44,7 +44,7 @@ public sealed class LiveDraftTests
     {
         ComDefaultFolderInfo hubDrafts = RequireDefaultFolder(Hub, OlFolderDrafts);
         string hubStoreId = _fixture.GetStoreId(Hub);
-        string agentBody = "Agent-authored Phase-4 body " + Marker + "\r\nSecond line for break handling.";
+        string agentBody = "Agent-authored body " + Marker + "\r\nSecond line for break handling.";
         string subject = _fixture.TaggedSubject("new-draft");
 
         DraftOutcome outcome = Service.NewDraft(LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, subject, agentBody, display: false);
@@ -256,14 +256,14 @@ public sealed class LiveDraftTests
                 string path = ScreenCapture.CaptureOutlookWindowByCaptionFragment(
                     Marker,
                     _fixture.ScreenshotsDirectory,
-                    $"phase4-new-draft-display-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+                    $"new-draft-display-{DateTime.Now:yyyyMMdd-HHmmss}.png");
                 var file = new FileInfo(path);
                 Assert.True(file.Exists && file.Length > 0, "screenshot must exist and be non-empty");
                 _output.WriteLine($"screenshot saved: {path} bytes={file.Length}");
             }
             catch (ScreenCaptureSkippedException ex)
             {
-                _output.WriteLine($"S5 evidence skipped (no polluted capture written): {ex.Message}");
+                _output.WriteLine($"no screenshot written: {ex.Message}");
             }
         }
         finally
@@ -440,12 +440,12 @@ public sealed class LiveDraftTests
         switch (error)
         {
             case "DefaultFolderAbsent":
-                return " - the store's own designation says it has no such folder, and the lookup no longer creates one "
-                    + "(Q84). If Outlook shows the folder, the designation is not where the resolver reads it on this "
+                return " - the store's own designation says it has no such folder, and the lookup creates none. "
+                    + "If Outlook shows the folder, the designation is not where the resolver reads it on this "
                     + "store type: report it with the store's type.";
             case "DefaultFolderUnreadable":
                 return " - the store would not say whether it has the folder, so it could not be looked up without "
-                    + "risking its creation (Q84). On a PST that points at the resolver's reads, not at the store.";
+                    + "risking its creation. On a PST that points at the resolver's reads, not at the store.";
             default:
                 return string.Empty;
         }
@@ -457,7 +457,7 @@ public sealed class LiveDraftTests
     private void AssertGone(string entryId, string? storeId)
     {
         ComDraftInfo? info = _fixture.VerifySession.TryGetMailInfo(entryId, storeId, out _);
-        Assert.True(info == null, "deleted item must no longer open by EntryID");
+        Assert.True(info == null, "a deleted item must not open by its EntryID");
     }
 
     private void CleanupDraft(string store, string entryId) => LiveDraftCleanup.DeleteDraft(store, Marker, entryId);

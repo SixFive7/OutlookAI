@@ -49,8 +49,8 @@ public sealed class LiveDraftOptionsTests
     [Trait("Requires", "LocalSignatures")]
     public void NewDraft_Hub_NoConfiguredSignature_BodyOnly_NoBogusInjection()
     {
-        string bodyMarker = "A1HUB" + Marker;
-        DraftOutcome outcome = CreateNewDraft(Hub, "a1-hub-default", bodyMarker, signature: null);
+        string bodyMarker = "HUBTEXT" + Marker;
+        DraftOutcome outcome = CreateNewDraft(Hub, "hub-default", bodyMarker, signature: null);
         try
         {
             string html = RequireHtmlBody(outcome.EntryId, Hub);
@@ -60,7 +60,7 @@ public sealed class LiveDraftOptionsTests
             Assert.DoesNotContain("_MailAutoSig", html, StringComparison.Ordinal);
 
             AssertBodyInsideWordSection(html, bodyAt);
-            _output.WriteLine($"A1[hub/default]: injected=false bodyAt={bodyAt} noSignatureRegion=true");
+            _output.WriteLine($"hub/default: injected=false bodyAt={bodyAt} noSignatureRegion=true");
         }
         finally
         {
@@ -77,8 +77,8 @@ public sealed class LiveDraftOptionsTests
     public void NewDraft_Hub_SignatureOverride_BodyAboveTheSignature_OutsideTheSignatureBookmark()
     {
         using TestSignature sig = TestSignature.Create(Marker);
-        string bodyMarker = "A1SIG" + Marker;
-        DraftOutcome outcome = CreateNewDraft(Hub, "a1-hub-override", bodyMarker, sig.Name);
+        string bodyMarker = "SIGTEXT" + Marker;
+        DraftOutcome outcome = CreateNewDraft(Hub, "hub-override", bodyMarker, sig.Name);
         try
         {
             Assert.Equal(sig.Name, outcome.Signature);
@@ -109,8 +109,8 @@ public sealed class LiveDraftOptionsTests
         // A person's signature often sets its own font. Text written right above its first line, where a new mail's body
         // goes, must still be in the draft's Normal font and size, and the signature's first line keep its own.
         using TestSignature sig = TestSignature.Create(Marker, "F", styled: true);
-        string bodyMarker = "Q222FONT" + Marker;
-        DraftOutcome outcome = CreateNewDraft(Hub, "q222-styled-signature", bodyMarker, sig.Name);
+        string bodyMarker = "FONTTEXT" + Marker;
+        DraftOutcome outcome = CreateNewDraft(Hub, "styled-signature", bodyMarker, sig.Name);
         try
         {
             Assert.True(outcome.SignatureApplied, $"the signature must apply (error: {outcome.SignatureError ?? "-"})");
@@ -137,10 +137,10 @@ public sealed class LiveDraftOptionsTests
         // On a machine whose every configured account is a declared bystander there is no such account, and this loop
         // runs zero times: IdentityAccounts says so, because the test then proves nothing.
         foreach (string account in _fixture.IdentityAccounts(
-            _output.WriteLine, "the A1 signature-placement matrix on the business accounts"))
+            _output.WriteLine, "the signature-placement check on the business accounts"))
         {
-            string bodyMarker = "A1BIZ" + Marker;
-            DraftOutcome outcome = CreateNewDraft(account, "a1-biz-default", bodyMarker, signature: null);
+            string bodyMarker = "BUSINESSTEXT" + Marker;
+            DraftOutcome outcome = CreateNewDraft(account, "business-default", bodyMarker, signature: null);
             try
             {
                 Assert.False(outcome.Displayed);
@@ -173,7 +173,7 @@ public sealed class LiveDraftOptionsTests
                         outcome.Attachments, outcome.AttachmentsTotalBytes, html);
                 }
 
-                _output.WriteLine($"A1[{account}/default]: injected=true bodyBeforeSignatureRegion=true displayed=false "
+                _output.WriteLine($"{account}/default: injected=true bodyBeforeSignatureRegion=true displayed=false "
                     + $"inlineImage={hasInlineImage} echoedBytes={outcome.AttachmentsTotalBytes?.ToString() ?? "-"}");
             }
             finally
@@ -194,7 +194,7 @@ public sealed class LiveDraftOptionsTests
         string hubStoreId = _fixture.GetStoreId(Hub);
         string seedSubject = _fixture.TaggedSubject("optseed");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(
-            Hub, seedSubject, "Seed for the batch-A option matrix. " + Marker, attachmentPath: null);
+            Hub, seedSubject, "Seed for the draft options. " + Marker, attachmentPath: null);
         ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
         ComDraftInfo seedInfo = RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
         Assert.False(string.IsNullOrEmpty(seedInfo.ConversationIndex), "seed must carry a ConversationIndex");
@@ -211,7 +211,7 @@ public sealed class LiveDraftOptionsTests
             // reported, not dropped.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "replyall_draft");
             DraftOutcome replyAll = Service.ReplyDraft(
-                seed.EntryId, "Batch-A options " + Marker, replyAll: true, display: false, signature: null,
+                seed.EntryId, "Draft options " + Marker, replyAll: true, display: false, signature: null,
                 cc: ccAddress + "; " + unresolvable, bcc: bccAddress,
                 subject: null, importance: "high", requestReadReceipt: true);
             draftIds.Add(replyAll.EntryId);
@@ -243,7 +243,7 @@ public sealed class LiveDraftOptionsTests
             Assert.Equal(2, info.Importance);
             Assert.True(info.ReadReceiptRequested);
             _output.WriteLine(
-                $"A2/A4: recipientKinds={string.Join("|", info.Recipients.Select(r => r.Kind))} "
+                $"reply-all: recipientKinds={string.Join("|", info.Recipients.Select(r => r.Kind))} "
                 + $"unresolved={replyAll.UnresolvedRecipients!.Count} importance={info.Importance} receipt={info.ReadReceiptRequested}");
 
             // Without a subject of the caller's the reply is in the seed's conversation.
@@ -268,7 +268,7 @@ public sealed class LiveDraftOptionsTests
             // Printed for the reader of a failure of AssertRenamedConversationId below: ids and index lengths, no
             // content.
             _output.WriteLine(
-                $"A3 conversation ids: seed={seedInfo.ConversationId ?? "-"} plain={plainInfo.ConversationId ?? "-"} "
+                $"conversation ids: seed={seedInfo.ConversationId ?? "-"} plain={plainInfo.ConversationId ?? "-"} "
                 + $"renamed={renamedInfo.ConversationId ?? "-"} (index len seed={seedInfo.ConversationIndex!.Length} "
                 + $"plain={plainInfo.ConversationIndex?.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"} "
                 + $"renamed={renamedInfo.ConversationIndex!.Length})");
@@ -276,13 +276,13 @@ public sealed class LiveDraftOptionsTests
             // Which of MS-OXOMSG's two ways made each id: the GUID in the index header (bytes 6 to 21), or a hash of the
             // topic.
             _output.WriteLine(
-                $"A3 id from index GUID: seed={IdIsIndexGuid(seedInfo)} plain={IdIsIndexGuid(plainInfo)} renamed={IdIsIndexGuid(renamedInfo)}; "
+                $"conversation id from index GUID: seed={IdIsIndexGuid(seedInfo)} plain={IdIsIndexGuid(plainInfo)} renamed={IdIsIndexGuid(renamedInfo)}; "
                 + $"index headers seed={IndexHeader(seedInfo)} plain={IndexHeader(plainInfo)} renamed={IndexHeader(renamedInfo)}");
 
             // Which text the renamed reply's id is an MD5 hash of: each candidate in UTF-16LE and UTF-8, as written and
             // in capitals. Only the label of the one that matched is printed.
             _output.WriteLine(
-                "A3 renamed id is a hash of: "
+                "renamed id is a hash of: "
                 + ConversationIdHashes.Describe(
                     renamedInfo.ConversationId,
                     ("newSubject", overriddenSubject),
@@ -294,7 +294,7 @@ public sealed class LiveDraftOptionsTests
 
             string idPromise = AssertRenamedConversationId(seedInfo, renamedInfo);
             _output.WriteLine(
-                $"A3: subjectOverridden=true topicPreserved=true indexExtends=true "
+                $"renamed reply: subjectOverridden=true topicPreserved=true indexExtends=true "
                 + $"(len {seedInfo.ConversationIndex!.Length} -> {renamedInfo.ConversationIndex!.Length}) {idPromise}");
         }
         finally
@@ -355,7 +355,7 @@ public sealed class LiveDraftOptionsTests
 
             // Which of the two ways made the conversation id, by label only.
             _output.WriteLine(
-                $"A3[forward] id from index GUID: seed={IdIsIndexGuid(seedInfo)} forward={IdIsIndexGuid(info)}; forward id is a hash of: "
+                $"forward: conversation id from index GUID: seed={IdIsIndexGuid(seedInfo)} forward={IdIsIndexGuid(info)}; forward id is a hash of: "
                 + ConversationIdHashes.Describe(
                     info.ConversationId,
                     ("newSubject", overriddenSubject),
@@ -366,7 +366,7 @@ public sealed class LiveDraftOptionsTests
             int quoteAt = read.Body.IndexOf(quoteToken, StringComparison.Ordinal);
             Assert.True(agentAt >= 0, "agent text must be present");
             Assert.True(quoteAt > agentAt, $"forwarded content must stay BELOW the agent text (agent@{agentAt} quote@{quoteAt})");
-            _output.WriteLine($"A2/A3[forward]: subjectOverridden=true topicPreserved=true {idPromise} agent@{agentAt} quote@{quoteAt}");
+            _output.WriteLine($"forward: subjectOverridden=true topicPreserved=true {idPromise} agent@{agentAt} quote@{quoteAt}");
         }
         finally
         {

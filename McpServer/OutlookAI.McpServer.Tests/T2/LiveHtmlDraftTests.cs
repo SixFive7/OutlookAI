@@ -84,11 +84,11 @@ public sealed class LiveHtmlDraftTests
     public void NewDraft_BodyHtml_RichStructuresSurviveInTheDraftRegion_AboveAnIntactSignature()
     {
         using TestSignature sig = TestSignature.Create(Marker);
-        string token = "B1RICH" + Marker;
+        string token = "HTMLRICH" + Marker;
 
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome outcome = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("b1-rich"), body: null, display: false,
+            Hub, Hub, cc: null, _fixture.TaggedSubject("html-rich"), body: null, display: false,
             signature: sig.Name, bcc: null, importance: null, requestReadReceipt: null,
             bodyHtml: RichLetterHtml(token));
         try
@@ -121,9 +121,9 @@ public sealed class LiveHtmlDraftTests
                 || html.IndexOf("l0 level1", StringComparison.OrdinalIgnoreCase) >= 0,
                 "the bulleted list must survive as a list");
 
-            AssertNonAsciiSurvived(html, "b1-rich");
-            AssertBodyAboveIntactSignature(html, token, "testhandtekening", "b1-rich");
-            _output.WriteLine("B1: h1/h2/table/td/link present as markup; body above the signature region");
+            AssertNonAsciiSurvived(html, "html-rich");
+            AssertBodyAboveIntactSignature(html, token, "testhandtekening", "html-rich");
+            _output.WriteLine("h1/h2/table/td/link present as markup; body above the signature region");
         }
         finally
         {
@@ -138,13 +138,13 @@ public sealed class LiveHtmlDraftTests
     [Trait("Requires", "Transport")]
     public void ReplyDraft_BodyHtml_LeavesTheQuotedOriginalIntactAndBelowTheBody()
     {
-        string quoteToken = "B1Q" + Marker;
-        string seedSubject = _fixture.TaggedSubject("b1seed");
+        string quoteToken = "HTMLQUOTE" + Marker;
+        string seedSubject = _fixture.TaggedSubject("html-reply-seed");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(
             Hub, seedSubject, "Reply seed for the HTML body suite.\r\nToken " + quoteToken, attachmentPath: null);
         ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
 
-        string token = "B1REPLY" + Marker;
+        string token = "HTMLREPLY" + Marker;
         string? draftId = null;
         try
         {
@@ -166,7 +166,7 @@ public sealed class LiveHtmlDraftTests
             AssertRendered(html, "<table", "table");
             AssertRendered(html, "<h1", "heading 1");
             AssertBodyInsideWordSection(html, bodyAt);
-            _output.WriteLine($"B1 reply: bodyAt={bodyAt} quoteAt={quoteAt} structuresPreserved=true");
+            _output.WriteLine($"reply: bodyAt={bodyAt} quoteAt={quoteAt} structuresPreserved=true");
         }
         finally
         {
@@ -187,11 +187,11 @@ public sealed class LiveHtmlDraftTests
     public void PlainTextBody_IsUnchanged_ByTheHtmlOption()
     {
         using TestSignature sig = TestSignature.Create(Marker);
-        string token = "B1TEXT" + Marker;
+        string token = "PLAINTEXT" + Marker;
 
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome outcome = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("b1-text"),
+            Hub, Hub, cc: null, _fixture.TaggedSubject("html-plain-text"),
             body: token + " first line.\r\nSecond line.", display: false, signature: sig.Name);
         try
         {
@@ -200,11 +200,11 @@ public sealed class LiveHtmlDraftTests
             Assert.Null(outcome.HtmlAdjustments);
 
             string html = RequireHtmlBody(outcome.EntryId);
-            AssertBodyAboveIntactSignature(html, token, "testhandtekening", "b1-text");
+            AssertBodyAboveIntactSignature(html, token, "testhandtekening", "plain text");
 
             // Plain text stays plain: no structure the agent did not give.
             Assert.DoesNotContain("<h1", html, StringComparison.OrdinalIgnoreCase);
-            _output.WriteLine("B1: plain-text path unchanged (body above the intact signature, no injected structure)");
+            _output.WriteLine("plain text: body above the intact signature, no structure of its own");
         }
         finally
         {
@@ -220,11 +220,11 @@ public sealed class LiveHtmlDraftTests
     public void MalformedBodyHtml_IsRepaired_AndTheAdjustmentsAreReported()
     {
         using TestSignature sig = TestSignature.Create(Marker);
-        string token = "B1FIX" + Marker;
+        string token = "HTMLFIX" + Marker;
 
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome outcome = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("b1-malformed"), body: null, display: false,
+            Hub, Hub, cc: null, _fixture.TaggedSubject("html-malformed"), body: null, display: false,
             signature: sig.Name, bcc: null, importance: null, requestReadReceipt: null,
             bodyHtml: "<html><body><script>alert(1)</script><p id=\"_MailAutoSig\">" + token
                 + "<b>never closed<ul><li>stray");
@@ -240,8 +240,8 @@ public sealed class LiveHtmlDraftTests
 
             // An id forged in the body could move the signature's edge. There must still be one real signature, below the
             // body.
-            AssertBodyAboveIntactSignature(html, token, "testhandtekening", "b1-malformed");
-            _output.WriteLine($"B1: malformed input repaired; adjustments={outcome.HtmlAdjustments!.Count}");
+            AssertBodyAboveIntactSignature(html, token, "testhandtekening", "html-malformed");
+            _output.WriteLine($"malformed input repaired; adjustments={outcome.HtmlAdjustments!.Count}");
         }
         finally
         {
@@ -255,11 +255,11 @@ public sealed class LiveHtmlDraftTests
     [Trait("Requires", "MailAccount")]
     public void Read_IncludeHtml_ReturnsTheStoredHtmlOfAFreshDraftByEntryId_WithTruncationFlags()
     {
-        string token = "B2READ" + Marker;
+        string token = "HTMLREAD" + Marker;
 
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome outcome = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("b2-read"), body: null, display: false,
+            Hub, Hub, cc: null, _fixture.TaggedSubject("html-read"), body: null, display: false,
             signature: null, bcc: null, importance: null, requestReadReceipt: null,
             bodyHtml: RichLetterHtml(token));
         try
@@ -304,7 +304,7 @@ public sealed class LiveHtmlDraftTests
             Assert.Null(plain.BodyHtmlTruncated);
 
             _output.WriteLine(
-                $"B2: bodyHtmlTotalChars={full.BodyHtmlTotalChars} truncatedAt200=true locatedVia={full.LocatedVia}");
+                $"read: bodyHtmlTotalChars={full.BodyHtmlTotalChars} truncatedAt200=true locatedVia={full.LocatedVia}");
         }
         finally
         {
@@ -320,7 +320,7 @@ public sealed class LiveHtmlDraftTests
     [Trait("Requires", "InteractiveDesktop")]
     public void NewDraft_BodyHtml_DisplayCase_ScreenshotOfTheRenderedLetter_ThenClosed()
     {
-        string token = "B1SHOT" + Marker;
+        string token = "HTMLSHOT" + Marker;
 
         // Outlook must have a window of its own before this test opens one: an Outlook whose last window closes can end,
         // and the next test then fails with RPC_S_SERVER_UNAVAILABLE (0x800706BA). This window shows the hub alone.
@@ -329,7 +329,7 @@ public sealed class LiveHtmlDraftTests
         // The hub, and nothing in the window that the test did not write.
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome outcome = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("b1-render"), body: null, display: true,
+            Hub, Hub, cc: null, _fixture.TaggedSubject("html-render"), body: null, display: true,
             signature: null, bcc: null, importance: null, requestReadReceipt: null,
             bodyHtml: RichLetterHtml(token));
         try
@@ -346,14 +346,14 @@ public sealed class LiveHtmlDraftTests
                 string path = ScreenCapture.CaptureOutlookWindowByCaptionFragment(
                     Marker,
                     _fixture.ScreenshotsDirectory,
-                    $"soakfixB-html-draft-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+                    $"html-draft-{DateTime.Now:yyyyMMdd-HHmmss}.png");
                 FileInfo file = new(path);
                 Assert.True(file.Exists && file.Length > 0, "screenshot must exist and be non-empty");
-                _output.WriteLine($"B1 screenshot saved: {path} bytes={file.Length}");
+                _output.WriteLine($"screenshot saved: {path} bytes={file.Length}");
             }
             catch (ScreenCaptureSkippedException ex)
             {
-                _output.WriteLine($"S5 evidence skipped (no polluted capture written): {ex.Message}");
+                _output.WriteLine($"no screenshot written: {ex.Message}");
             }
         }
         finally

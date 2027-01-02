@@ -133,7 +133,7 @@ public sealed class LiveHeadlessGuaranteeTests
         string subject = $"{LiveOutlookTestMailer.SubjectTag} headless-guarantee {_fixture.RunMarker}";
         DraftOutcome draft = AssertNoNewWindow(baseline, "new_draft display:false", () => service.NewDraft(
             LiveStoreWriteGuard.Writable(hub, StoreWriteKind.Draft, "new_draft"), hub, cc: null, subject,
-            "Agent-authored body (D33 window-delta check). " + _fixture.RunMarker, display: false));
+            "Agent-authored body of the window-delta check. " + _fixture.RunMarker, display: false));
         Assert.False(draft.Displayed);
         try
         {
@@ -159,7 +159,7 @@ public sealed class LiveHeadlessGuaranteeTests
         int after = CountVisibleOutlookWindows();
         _output.WriteLine($"{label}: visible windows {before} -> {after}");
         Assert.True(after <= before,
-            $"'{label}' grew the visible Outlook window count {before} -> {after} (D33 violation)");
+            $"'{label}' grew the visible Outlook window count {before} -> {after}");
         return result;
     }
 

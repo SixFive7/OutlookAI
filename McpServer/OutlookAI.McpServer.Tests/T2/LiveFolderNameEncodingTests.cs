@@ -376,7 +376,7 @@ public sealed class LiveFolderNameEncodingTests
             c.Subject = _fixture.TaggedSubject("edge folder name " + runTerm + " " + c.Term);
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: c.Subject,
-                body: "Edge folder-name probe " + c.Term + " (Q99 follow-up, carried over).", display: false);
+                body: "Edge folder-name probe " + c.Term + ".", display: false);
             Assert.False(string.IsNullOrEmpty(draft.EntryId));
             entryIds.Add(draft.EntryId);
 
@@ -519,7 +519,7 @@ public sealed class LiveFolderNameEncodingTests
         c.Subject = _fixture.TaggedSubject("folder-name encoding " + runTerm + " " + c.Term);
         DraftOutcome draft = Service.NewDraft(
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: c.Subject,
-            body: "Folder-name encoding probe " + c.Term + " (Q99 finding).", display: false);
+            body: "Folder-name encoding probe " + c.Term + ".", display: false);
         Assert.False(string.IsNullOrEmpty(draft.EntryId));
         entryIds.Add(draft.EntryId);
 

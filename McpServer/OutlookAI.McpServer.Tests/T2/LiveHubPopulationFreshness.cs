@@ -118,8 +118,7 @@ public static class LiveHubPopulationFreshness
         {
             return (false, "STALE HUB: " + what + ". A frontier that old passes this test whether the product reads the index's "
                 + "time as UTC or as local time, so the run is not measuring what the test is for. Rebuild the hub before "
-                + "the run: Testbed/guest/Reset-HubPopulation.ps1 -Execute, through Register-InteractiveTask.ps1 "
-                + "(Docs/live-tier-on-the-vm.md section 3b)." + FrozenGuestAdvice);
+                + "the run: Testbed/guest/Reset-HubPopulation.ps1 -Execute, through Register-InteractiveTask.ps1." + FrozenGuestAdvice);
         }
 
         return (true, "Hub population fresh: " + what + ".");

@@ -92,7 +92,7 @@ public sealed class LiveExchangeHubArtifactTests
         }
 
         Assert.True(liveTier == 0, liveTier + " item(s) tagged " + LiveOutlookTestMailer.SubjectTag
-            + " are in the hub. Remove them with the tested sweep on an approved write run - never by hand.");
+            + " are in the hub. Remove them with the tested sweep on a write run, never by hand.");
         Assert.True(corpus == 0, corpus + " item(s) tagged " + CorpusPlan.SubjectTag
             + " are in a real mailbox, where no corpus may ever be built.");
     }

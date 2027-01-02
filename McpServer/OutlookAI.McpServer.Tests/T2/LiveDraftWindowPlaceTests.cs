@@ -89,14 +89,14 @@ public sealed class LiveDraftWindowPlaceTests
 
             ParkTheHiddenWindows();
             Step(
-                "update_draft, not shown, with Outlook's hidden windows where release 3.1.0.325 left them",
+                "update_draft, not shown, with Outlook's hidden windows off the screen",
                 "windowed-draft",
                 shows: false,
                 () => Service.UpdateDraft(draft.EntryId, body: "The second text.", display: false));
 
             ParkTheHiddenWindows();
             Step(
-                "open_in_outlook, with Outlook's hidden windows where release 3.1.0.325 left them",
+                "open_in_outlook, with Outlook's hidden windows off the screen",
                 "windowed-draft",
                 shows: true,
                 () => Service.OpenInOutlook(draft.EntryId));
@@ -104,7 +104,7 @@ public sealed class LiveDraftWindowPlaceTests
             // The draft open, in the taskbar, on no monitor.
             IntPtr shown = Assert.Single(Frames("windowed-draft"), f => f.Visible && f.Tagged).Handle;
             Q149Native.Park(shown);
-            Assert.True(OutlookWindowReadings.ShownOnNoMonitor(shown), "the test could not put the draft's window where release 3.1.0.325 left it");
+            Assert.True(OutlookWindowReadings.ShownOnNoMonitor(shown), "the test could not put the draft's window off the screen");
             Step("open_in_outlook, the draft's window open on no monitor", "windowed-draft", shows: true, () => Service.OpenInOutlook(draft.EntryId));
             ThePersonCloses("windowed-draft");
 
@@ -314,7 +314,7 @@ public sealed class LiveDraftWindowPlaceTests
             Q149Native.Park(frame.Handle);
         }
 
-        _output.WriteLine(hidden.Count.ToString(CultureInfo.InvariantCulture) + " hidden window(s) of Outlook's moved where release 3.1.0.325 left them");
+        _output.WriteLine(hidden.Count.ToString(CultureInfo.InvariantCulture) + " hidden window(s) of Outlook's moved off the screen");
     }
 
     /// <summary>Closes every window this test may have left open, then deletes this collection's tagged items.</summary>

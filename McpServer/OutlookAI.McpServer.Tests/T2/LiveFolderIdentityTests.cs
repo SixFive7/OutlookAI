@@ -445,7 +445,7 @@ public sealed class LiveFolderIdentityTests
         string subject = _fixture.TaggedSubject("folder identity " + label);
         DraftOutcome draft = Service.NewDraft(
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: subject,
-            body: "Folder identity probe " + label + " (Q114).", display: false);
+            body: "Folder identity probe " + label + ".", display: false);
         Assert.False(string.IsNullOrEmpty(draft.EntryId));
         entryIds.Add(draft.EntryId);
         MoveMailOutcome moved = Service.MoveMail(new[] { draft.EntryId }, LiveIds.EnsureTestFolder(Service, Hub, path));
@@ -567,7 +567,7 @@ public sealed class LiveFolderIdentityTests
             string subject = _fixture.TaggedSubject("folder id " + Marker);
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: subject,
-                body: "Folder ID probe (Q131-Q136).", display: false);
+                body: "Folder ID probe.", display: false);
             entryIds.Add(draft.EntryId);
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Move, "move_mail");
             MoveItemView moved = Assert.Single(Service.MoveMail(new[] { draft.EntryId }, child.FolderId).Items);
@@ -611,7 +611,7 @@ public sealed class LiveFolderIdentityTests
             string subject = _fixture.TaggedSubject("folder id index " + Marker);
             DraftOutcome draft = Service.NewDraft(
                 LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), to: Hub, cc: null, subject: subject,
-                body: "Folder ID index probe (Q132).", display: false);
+                body: "Folder ID index probe.", display: false);
             entryIds.Add(draft.EntryId);
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Move, "move_mail");
             MoveItemView moved = Assert.Single(Service.MoveMail(new[] { draft.EntryId }, folder.FolderId).Items);

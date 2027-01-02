@@ -65,7 +65,7 @@ internal static class LiveDraftCleanup
             store, marker, folderIds, out int stragglers);
         if (stragglers > 0)
         {
-            output.WriteLine($"cleanup[{store}]: {stragglers} late-materialized artifact(s) purged (documented lag)");
+            output.WriteLine($"cleanup[{store}]: {stragglers} artifact(s) purged that Outlook showed only after the delete");
         }
 
         Assert.Equal(0, remaining);
