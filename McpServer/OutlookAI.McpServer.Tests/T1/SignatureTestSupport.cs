@@ -101,42 +101,30 @@ internal sealed class FakeSignatureSettings : ISignatureSettingsRegistry
 }
 
 /// <summary>
-/// Every profile's account-manager key in memory, keyed the way the live reader keys entries
-/// (<c>Software\Microsoft\Office\16.0\Outlook\Profiles\&lt;profile&gt;\9375CFF0...\0000000n</c>), with the
-/// recorded default profile. Records every write.
+/// The registry with every profile's account list, at the keys where Outlook has them
+/// (<c>Software\Microsoft\Office\16.0\Outlook\Profiles\&lt;profile&gt;\9375CFF0...\0000000n</c>), and the recorded default
+/// profile.
 /// </summary>
-internal sealed class FakeProfileAccountRegistry : IProfileAccountRegistry
+internal sealed class FakeProfileAccountRegistry : FakeRegistry
 {
     public const string Pop3Clsid = "{ED475411-B0D6-11D2-8C3B-00104B2A6676}";
     public const string Imap4Clsid = "{ED475412-B0D6-11D2-8C3B-00104B2A6676}";
     public const string MapiServiceClsid = "{ED475414-B0D6-11D2-8C3B-00104B2A6676}";
 
-    private readonly List<(string Key, string Profile, Dictionary<string, object?> Values)> _entries = new();
-    private readonly List<string> _profiles = new();
-
-    public string? DefaultProfile { get; set; }
-
-    public List<(string Key, string ValueName, string Value)> Sets { get; } = new();
-
-    public List<(string Key, string ValueName)> Deletes { get; } = new();
-
-    /// <summary>When set, a write is recorded and changes nothing - a write that silently did not happen.</summary>
-    public bool DropWrites { get; set; }
+    public string DefaultProfile
+    {
+        set => Set(OutlookProfileRegistry.OutlookRootKeyPath, OutlookProfileRegistry.DefaultProfileValueName, value);
+    }
 
     public static string KeyFor(string profile, int entry)
     {
-        return OutlookProfileRegistry.OutlookRootKeyPath + "\\"
-            + OutlookProfileRegistry.ProfilesSubKeyName + "\\" + profile + "\\" + OutlookProfileRegistry.AccountsSubKeyName
+        return OutlookProfileRegistry.ProfileKeyPath(profile) + "\\" + OutlookProfileRegistry.AccountsSubKeyName
             + "\\" + entry.ToString("D8", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public FakeProfileAccountRegistry Profile(string name, bool isDefault = false)
     {
-        if (!_profiles.Contains(name, StringComparer.OrdinalIgnoreCase))
-        {
-            _profiles.Add(name);
-        }
-
+        MakeKey(OutlookProfileRegistry.ProfileKeyPath(name));
         if (isDefault)
         {
             DefaultProfile = name;
@@ -153,49 +141,13 @@ internal sealed class FakeProfileAccountRegistry : IProfileAccountRegistry
     /// <summary>An entry under a key the test spells itself; its profile is the one the key names.</summary>
     public FakeProfileAccountRegistry Add(string key, Dictionary<string, object?> values)
     {
-        string profile = ProfileAccountEntries.ProfileNameOf(key)!;
-        Profile(profile);
-        _entries.Add((key, profile, new Dictionary<string, object?>(values, StringComparer.OrdinalIgnoreCase)));
-        return this;
-    }
-
-    public object? Value(string key, string valueName)
-    {
-        Dictionary<string, object?>? entry = Find(key);
-        return entry != null && entry.TryGetValue(valueName, out object? value) ? value : null;
-    }
-
-    public IReadOnlyList<ProfileRegistryEntry> ReadEntries()
-    {
-        return _entries
-            .Select(e => new ProfileRegistryEntry(e.Key, new Dictionary<string, object?>(e.Values, StringComparer.OrdinalIgnoreCase), e.Profile))
-            .ToList();
-    }
-
-    public ProfileList ReadProfiles()
-    {
-        return new ProfileList(DefaultProfile, _profiles.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList());
-    }
-
-    public void SetString(string key, string valueName, string value)
-    {
-        Sets.Add((key, valueName, value));
-        Dictionary<string, object?> entry = Find(key) ?? throw new InvalidOperationException("no such entry: " + key);
-        if (!DropWrites)
+        MakeKey(key);
+        foreach ((string name, object? value) in values)
         {
-            entry[valueName] = value;
+            Set(key, name, value!);
         }
-    }
 
-    public void DeleteValue(string key, string valueName)
-    {
-        Deletes.Add((key, valueName));
-        Find(key)?.Remove(valueName);
-    }
-
-    private Dictionary<string, object?>? Find(string key)
-    {
-        return _entries.FirstOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase)).Values;
+        return this;
     }
 
     public static Dictionary<string, object?> Pop3(string email, string? newSignature = null, string? replySignature = null, string? accountName = null)

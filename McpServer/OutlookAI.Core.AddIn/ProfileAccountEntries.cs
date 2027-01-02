@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -152,81 +151,6 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The entries of every profile's account key, as they are stored. <see cref="LiveProfileAccountRegistry"/> is the real
-    /// registry; a test replaces it with the names and shapes Outlook writes.
-    /// </summary>
-    public interface IProfileAccountRegistry
-    {
-        /// <summary>
-        /// Every entry of every profile, each with its profile, read at this moment and never cached, so that a read-back sees what
-        /// the registry holds. Never merge two profiles.
-        /// </summary>
-        IReadOnlyList<ProfileRegistryEntry> ReadEntries();
-
-        /// <summary>The profiles and the recorded default, read at this moment.</summary>
-        ProfileList ReadProfiles();
-
-        /// <summary>Sets a REG_SZ value on an entry that exists; never makes an entry.</summary>
-        void SetString(string key, string valueName, string value);
-
-        /// <summary>Removes one value; nothing when the value or the entry is absent.</summary>
-        void DeleteValue(string key, string valueName);
-    }
-
-    /// <summary>
-    /// The live registry: every subkey of
-    /// HKCU\Software\Microsoft\Office\16.0\Outlook\Profiles\&lt;profile&gt;\9375CFF0413111d3B88A00104B2A6676, for every profile,
-    /// because Outlook can run with another than the default one. Reads only
-    /// <see cref="ProfileAccountEntries.ValueNamesRead"/>: an account's entry also holds its sealed password, which must not be
-    /// loaded.
-    /// </summary>
-    public sealed class LiveProfileAccountRegistry : IProfileAccountRegistry
-    {
-        /// <summary>The value naming the profile Outlook starts with.</summary>
-        public const string DefaultProfileValueName = "DefaultProfile";
-
-        /// <inheritdoc />
-        public ProfileList ReadProfiles()
-        {
-            using RegistryKey? outlook = Registry.CurrentUser.OpenSubKey(OutlookProfileRegistry.OutlookRootKeyPath);
-            if (outlook == null)
-            {
-                return new ProfileList(null, Array.Empty<string>());
-            }
-
-            string? defaultProfile = outlook.GetValue(DefaultProfileValueName) as string;
-            using RegistryKey? profiles = outlook.OpenSubKey(OutlookProfileRegistry.ProfilesSubKeyName);
-            string[] names = profiles?.GetSubKeyNames() ?? Array.Empty<string>();
-            Array.Sort(names, StringComparer.OrdinalIgnoreCase);
-            return new ProfileList(string.IsNullOrWhiteSpace(defaultProfile) ? null : defaultProfile, names);
-        }
-
-        /// <inheritdoc />
-        public IReadOnlyList<ProfileRegistryEntry> ReadEntries()
-        {
-            return ReadProfiles().Names
-                .SelectMany(profile => OutlookProfileRegistry.ReadSubKeys(
-                    WindowsRegistry.Live,
-                    OutlookProfileRegistry.ProfileKeyPath(profile) + "\\" + OutlookProfileRegistry.AccountsSubKeyName,
-                    name => ProfileAccountEntries.ValueNamesRead.Contains(name, StringComparer.OrdinalIgnoreCase)))
-                .ToList();
-        }
-
-        /// <inheritdoc />
-        public void SetString(string key, string valueName, string value)
-        {
-            OutlookProfileRegistry.SetValue(WindowsRegistry.Live, key, valueName, value);
-        }
-
-        /// <inheritdoc />
-        public void DeleteValue(string key, string valueName)
-        {
-            using RegistryKey? entry = Registry.CurrentUser.OpenSubKey(key, writable: true);
-            entry?.DeleteValue(valueName, throwOnMissingValue: false);
-        }
-    }
-
-    /// <summary>
     /// Which entries of a profile's account key are mail accounts, and which address each has. Everything that reads or writes a
     /// default signature goes by this.
     /// <para>
@@ -289,8 +213,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>CLSID_OlkLDAPAccount, an LDAP address book.</summary>
         public static readonly Guid LdapDirectoryClsid = new Guid("4DB5CBF2-3B77-4852-BC8E-BB81908861F3");
 
-        /// <summary>The only values the live reader loads.</summary>
-        public static readonly IReadOnlyList<string> ValueNamesRead = Array.AsReadOnly(new[]
+        /// <summary>The only values that are read: an account's entry also holds its sealed password, which must not be loaded.</summary>
+        internal static readonly IReadOnlyList<string> ValueNamesRead = Array.AsReadOnly(new[]
         {
             ClsidValueName,
             ServiceNameValueName,
@@ -382,15 +306,33 @@ namespace OutlookAI.Core.AddIn
                 accountKind);
         }
 
-        /// <summary>Every entry of <paramref name="registry"/>, read now and classified.</summary>
-        public static IReadOnlyList<ProfileAccountEntry> ReadAll(IProfileAccountRegistry registry)
+        /// <summary>The profiles and the recorded default, read at this moment.</summary>
+        public static ProfileList ReadProfiles(IWindowsRegistry registry)
         {
-            if (registry == null)
-            {
-                throw new ArgumentNullException(nameof(registry));
-            }
+            string? defaultProfile = registry.Read(OutlookProfileRegistry.OutlookRootKeyPath, OutlookProfileRegistry.DefaultProfileValueName) as string;
+            IReadOnlyList<string> names = registry.KeyNames(OutlookProfileRegistry.OutlookRootKeyPath + "\\" + OutlookProfileRegistry.ProfilesSubKeyName);
+            return new ProfileList(
+                string.IsNullOrWhiteSpace(defaultProfile) ? null : defaultProfile, names.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList());
+        }
 
-            return registry.ReadEntries().Select(e => Classify(e.Key, e.Values, e.ProfileName)).ToList();
+        /// <summary>
+        /// Every entry of every profile, read at this moment and classified, each with its profile: Outlook can run with another
+        /// than the default one. Never merge two profiles.
+        /// </summary>
+        public static IReadOnlyList<ProfileAccountEntry> ReadAll(IWindowsRegistry registry)
+        {
+            return ReadEntries(registry).Select(e => Classify(e.Key, e.Values, e.ProfileName)).ToList();
+        }
+
+        /// <summary>The same as they are stored.</summary>
+        internal static IReadOnlyList<ProfileRegistryEntry> ReadEntries(IWindowsRegistry registry)
+        {
+            return ReadProfiles(registry).Names
+                .SelectMany(profile => OutlookProfileRegistry.ReadSubKeys(
+                    registry,
+                    OutlookProfileRegistry.ProfileKeyPath(profile) + "\\" + OutlookProfileRegistry.AccountsSubKeyName,
+                    name => ValueNamesRead.Contains(name, StringComparer.OrdinalIgnoreCase)))
+                .ToList();
         }
 
         /// <summary>

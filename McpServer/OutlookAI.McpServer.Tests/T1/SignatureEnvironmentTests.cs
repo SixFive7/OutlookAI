@@ -373,7 +373,7 @@ public sealed class SignatureEnvironmentTests
     public void Environment_APartThatCannotBeRead_IsNamed_AndTheRestStillAnswers()
     {
         SignatureEnvironment environment = SignatureEnvironment.Read(
-            new FakeSignatureSettings(), new ThrowingAccounts(), AppData, NoFolder);
+            new FakeSignatureSettings(), new FakeRegistry { RefusesRead = (_, _) => new UnauthorizedAccessException("denied") }, AppData, NoFolder);
 
         Assert.Contains(environment.Problems, p => p.StartsWith("the Outlook profile list", StringComparison.Ordinal));
         Assert.Contains(environment.Problems, p => p.StartsWith("the profiles' account lists", StringComparison.Ordinal));
@@ -398,16 +398,5 @@ public sealed class SignatureEnvironmentTests
         Assert.Equal(MailAccountKind.Imap, ProfileAccountEntries.Classify("k", FakeProfileAccountRegistry.Imap("a@b.example")).AccountKind);
         Assert.Equal(MailAccountKind.Exchange, ProfileAccountEntries.Classify("k", FakeProfileAccountRegistry.Exchange("a@b.example")).AccountKind);
         Assert.Null(ProfileAccountEntries.Classify("k", FakeProfileAccountRegistry.DataFile("a@b.example")).AccountKind);
-    }
-
-    private sealed class ThrowingAccounts : IProfileAccountRegistry
-    {
-        public IReadOnlyList<ProfileRegistryEntry> ReadEntries() => throw new UnauthorizedAccessException("denied");
-
-        public ProfileList ReadProfiles() => throw new UnauthorizedAccessException("denied");
-
-        public void SetString(string key, string valueName, string value) => throw new NotSupportedException();
-
-        public void DeleteValue(string key, string valueName) => throw new NotSupportedException();
     }
 }

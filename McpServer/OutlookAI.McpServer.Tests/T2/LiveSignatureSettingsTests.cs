@@ -62,7 +62,7 @@ public sealed class LiveSignatureSettingsTests
 
         string? other = before.Profiles.Select(p => p.Name).FirstOrDefault(n => !ProfileAccountEntries.ProfileEquals(n, running));
         RawRegistryValues recordedDefault = RawRegistryValues.Capture(
-            OutlookProfileRegistry.OutlookRootKeyPath, LiveProfileAccountRegistry.DefaultProfileValueName);
+            OutlookProfileRegistry.OutlookRootKeyPath, OutlookProfileRegistry.DefaultProfileValueName);
         RawRegistryValues hubDefaults = LivePhase4Fixture.CaptureDefaults(hubRow);
         using TestSignature sig = TestSignature.Create(Marker, "G1");
         string? draftId = null;
@@ -71,7 +71,7 @@ public sealed class LiveSignatureSettingsTests
             _fixture.SetDefaultSignature(sig.Name, running, hubRow.Account, "new");
             if (other != null)
             {
-                RawRegistryValues.Write(OutlookProfileRegistry.OutlookRootKeyPath, LiveProfileAccountRegistry.DefaultProfileValueName, other, RegistryValueKind.String);
+                RawRegistryValues.Write(OutlookProfileRegistry.OutlookRootKeyPath, OutlookProfileRegistry.DefaultProfileValueName, other, RegistryValueKind.String);
             }
             else
             {

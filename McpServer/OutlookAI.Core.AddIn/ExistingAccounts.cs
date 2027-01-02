@@ -64,7 +64,6 @@ namespace OutlookAI.Core.AddIn
     public sealed class ExistingAccounts
     {
         private readonly string? _profile;
-        private readonly IProfileAccountRegistry _accounts;
         private readonly IWindowsRegistry _registry;
         private readonly OfflinePeriodHistory _history;
 
@@ -72,21 +71,19 @@ namespace OutlookAI.Core.AddIn
         /// The accounts of <paramref name="profile"/>: the profile Outlook runs with, because a PC can have several. Null when
         /// Outlook did not say which that is; nothing is read or written then.
         /// </summary>
-        public ExistingAccounts(string? profile, IProfileAccountRegistry accounts, IWindowsRegistry registry, OfflinePeriodHistory history)
+        public ExistingAccounts(string? profile, IWindowsRegistry registry, OfflinePeriodHistory history)
         {
             _profile = string.IsNullOrWhiteSpace(profile) ? null : profile;
-            _accounts = accounts ?? throw new ArgumentNullException(nameof(accounts));
             _registry = registry ?? throw new ArgumentNullException(nameof(registry));
             _history = history ?? throw new ArgumentNullException(nameof(history));
         }
 
         /// <summary>The accounts of this user's profile with this name, for code inside the Outlook that runs.</summary>
         public static ExistingAccounts Of(string? profile) => new ExistingAccounts(
-            profile, new LiveProfileAccountRegistry(), WindowsRegistry.Live,
-            new OfflinePeriodHistory(WindowsRegistry.Live, () => new[] { ProcessStamp.Current() }, DateTime.UtcNow));
+            profile, WindowsRegistry.Live, new OfflinePeriodHistory(WindowsRegistry.Live, () => new[] { ProcessStamp.Current() }, DateTime.UtcNow));
 
         /// <summary>The accounts of every profile of this user: a policy holds them all, so taking one away concerns them all.</summary>
-        public static IReadOnlyList<ExistingAccounts> OfEveryProfile() => new LiveProfileAccountRegistry().ReadProfiles().Names.Select(Of).ToList();
+        public static IReadOnlyList<ExistingAccounts> OfEveryProfile() => ProfileAccountEntries.ReadProfiles(WindowsRegistry.Live).Names.Select(Of).ToList();
 
         /// <summary>The accounts, read now; null when the profile is not known or does not read.</summary>
         public IReadOnlyList<ExistingAccount>? Read()
@@ -99,7 +96,7 @@ namespace OutlookAI.Core.AddIn
             try
             {
                 IReadOnlyList<ProfileRegistryEntry> sections = AccountCachedMode.ReadSections(_registry, _profile);
-                return ProfileAccountEntries.ReadAll(_accounts)
+                return ProfileAccountEntries.ReadAll(_registry)
                     .Where(entry => entry.AccountKind == MailAccountKind.Exchange && ProfileAccountEntries.ProfileEquals(entry.ProfileName, _profile))
                     .Select(entry => new ExistingAccount(entry.Address ?? entry.AccountName ?? "An Exchange account without an address", AccountCachedMode.Read(sections, entry.Address)))
                     .ToList();

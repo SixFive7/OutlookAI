@@ -696,7 +696,7 @@ namespace OutlookAI.Core.AddIn
         {
             return Read(
                 new LiveSignatureSettingsRegistry(),
-                new LiveProfileAccountRegistry(),
+                WindowsRegistry.Live,
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 directoryOverride);
         }
@@ -704,7 +704,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary><paramref name="directoryOverride"/> takes the folder's place, for tests.</summary>
         public static SignatureEnvironment Read(
             ISignatureSettingsRegistry settings,
-            IProfileAccountRegistry accounts,
+            IWindowsRegistry accounts,
             string appDataRoaming,
             string? directoryOverride = null)
         {
@@ -723,7 +723,7 @@ namespace OutlookAI.Core.AddIn
                 ? new SignatureFolderInfo(directoryOverride, false, null)
                 : Guard(() => SignatureFolder.Read(settings, appDataRoaming),
                     SignatureFolder.Read(new EmptySettings(), appDataRoaming), "the signature folder value", problems);
-            ProfileList profiles = Guard(accounts.ReadProfiles, new ProfileList(null, Array.Empty<string>()), "the Outlook profile list", problems);
+            ProfileList profiles = Guard(() => ProfileAccountEntries.ReadProfiles(accounts), new ProfileList(null, Array.Empty<string>()), "the Outlook profile list", problems);
             IReadOnlyList<ProfileAccountEntry> entries = Guard(
                 () => ProfileAccountEntries.ReadAll(accounts), Array.Empty<ProfileAccountEntry>(), "the profiles' account lists", problems);
             SignaturePolicy policy = Guard(() => SignaturePolicy.Read(settings), SignaturePolicy.None, "the signature policy", problems);

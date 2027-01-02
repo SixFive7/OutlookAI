@@ -13,6 +13,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Where Outlook keeps a user's own settings and profiles, relative to HKEY_CURRENT_USER.</summary>
         public const string OutlookRootKeyPath = OfficeSettingKeys.UserRoot + @"\Outlook";
 
+        /// <summary>The value of that key that names the profile Outlook starts with.</summary>
+        public const string DefaultProfileValueName = "DefaultProfile";
+
         /// <summary>The key that holds the profiles, below <see cref="OutlookRootKeyPath"/>.</summary>
         public const string ProfilesSubKeyName = "Profiles";
 

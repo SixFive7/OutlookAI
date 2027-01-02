@@ -17,8 +17,7 @@ public sealed class ExistingAccountsTests
     private static readonly DateTime Noon = new(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc);
     private static readonly OfflinePeriod Year = OfflinePeriods.At(OfflinePeriods.IndexOf(12, 0));
 
-    private readonly FakeProfileAccountRegistry _accounts = new();
-    private readonly FakeRegistry _registry = new();
+    private readonly FakeProfileAccountRegistry _registry = new();
     private readonly FakeProfile _work, _home;
     private readonly OfflinePeriodNotesInMemory _notes = new();
 
@@ -29,13 +28,13 @@ public sealed class ExistingAccountsTests
     }
 
     private ExistingAccounts Accounts(string? running = "Work") => new(
-        running, _accounts, _registry, new OfflinePeriodHistory(_notes, () => new[] { new ProcessStamp(10, 77) }, Noon));
+        running, _registry, new OfflinePeriodHistory(_notes, () => new[] { new ProcessStamp(10, 77) }, Noon));
 
     /// <summary>An Exchange account in a profile; returns its section.</summary>
     private string Add(string address, int months, int days = 0, bool shared = true, FakeProfile? profile = null, int flags = 0x184)
     {
         profile ??= _work;
-        _accounts.Add(profile.Name, 1 + _accounts.ReadEntries().Count, FakeProfileAccountRegistry.Exchange(address));
+        _registry.Add(profile.Name, 1 + ProfileAccountEntries.ReadAll(_registry).Count, FakeProfileAccountRegistry.Exchange(address));
         return profile.AddAccount(address, months, days, shared ? flags | 0x800 : flags);
     }
 
@@ -44,8 +43,8 @@ public sealed class ExistingAccountsTests
     {
         string home = Add(Ann, 12, profile: _home);
         string work = Add(Ann, 3);
-        _accounts.Add("Work", 8, FakeProfileAccountRegistry.Pop3("pop@example.com"));
-        _accounts.Add("Work", 9, FakeProfileAccountRegistry.DataFile(Bob));
+        _registry.Add("Work", 8, FakeProfileAccountRegistry.Pop3("pop@example.com"));
+        _registry.Add("Work", 9, FakeProfileAccountRegistry.DataFile(Bob));
 
         ExistingAccount only = Assert.Single(Accounts().Read()!);
         Assert.Equal((Ann, 3), (only.Name, only.Caching!.Months));
@@ -78,7 +77,7 @@ public sealed class ExistingAccountsTests
         Add(Ann, 0);
         Add(Bob, 12, shared: false);
         Add("carol@example.com", 0, flags: 0x004);
-        _accounts.Add("Work", 9, FakeProfileAccountRegistry.Exchange("dan@example.com"));
+        _registry.Add("Work", 9, FakeProfileAccountRegistry.Exchange("dan@example.com"));
 
         Assert.Equal(new[]
         {
@@ -206,7 +205,7 @@ public sealed class ExistingAccountsTests
     [Fact]
     public void AnAccountThatCannotBeWritten_IsNamed_AndTheOthersAreDone()
     {
-        _accounts.Add("Work", 9, FakeProfileAccountRegistry.Exchange("dan@example.com"));
+        _registry.Add("Work", 9, FakeProfileAccountRegistry.Exchange("dan@example.com"));
         string ann = Add(Ann, 0);
 
         ExistingAccountsChange change = Accounts().Set(Year, null);

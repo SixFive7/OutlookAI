@@ -58,7 +58,7 @@ public sealed class LiveEarlierPolicyRemovalTests
         }
 
         Assert.True(_fixture.Settings.MachineProfile == LiveMachineProfile.ExchangeGuest && LiveOutlookRestart.DefaultProfileName() == Profile
-            && new LiveProfileAccountRegistry().ReadProfiles().Names.Order(StringComparer.Ordinal).SequenceEqual(Profiles)
+            && ProfileAccountEntries.ReadProfiles(WindowsRegistry.Live).Names.Order(StringComparer.Ordinal).SequenceEqual(Profiles)
             && Equals(LoadBehavior(), 0), "this runs only as Invoke-LiveTierOnGuest.ps1 -EarlierPolicy prepares it");
         Assert.All(CachedModeSettings.CatalogEntries(), entry => Assert.Equal(entry.DefaultDesired, RawRegistryValues.Read(Policy, entry.ValueName)));
 

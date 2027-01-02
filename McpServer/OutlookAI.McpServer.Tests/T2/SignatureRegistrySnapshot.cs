@@ -37,7 +37,7 @@ public sealed class SignatureRegistrySnapshot
     {
         List<(string Key, string Value)> locations = new()
         {
-            (OutlookProfileRegistry.OutlookRootKeyPath, LiveProfileAccountRegistry.DefaultProfileValueName),
+            (OutlookProfileRegistry.OutlookRootKeyPath, OutlookProfileRegistry.DefaultProfileValueName),
             (SignatureFolderLocation.GeneralKeyPath, SignatureFolderLocation.ValueName),
         };
         foreach (SignaturePolicySource source in new[] { SignaturePolicySource.Preference, SignaturePolicySource.GroupPolicy, SignaturePolicySource.CloudPolicy })

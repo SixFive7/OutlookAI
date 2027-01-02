@@ -192,22 +192,19 @@ namespace OutlookAI.Core.Services
     /// </summary>
     public sealed class ProfileSignatureDefaultsStore : ISignatureDefaultsStore
     {
-        private readonly IProfileAccountRegistry _registry;
+        private readonly IWindowsRegistry _registry;
 
         /// <summary>The live registry.</summary>
         public ProfileSignatureDefaultsStore()
-            : this(new LiveProfileAccountRegistry())
+            : this(WindowsRegistry.Live)
         {
         }
 
         /// <summary>Any registry, for the tests.</summary>
-        public ProfileSignatureDefaultsStore(IProfileAccountRegistry registry)
+        public ProfileSignatureDefaultsStore(IWindowsRegistry registry)
         {
             _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         }
-
-        /// <summary>The registry this store reads and writes.</summary>
-        public IProfileAccountRegistry Registry => _registry;
 
         /// <inheritdoc />
         public IReadOnlyList<SignatureDefaultsRow> ReadAccounts()
@@ -222,7 +219,7 @@ namespace OutlookAI.Core.Services
         /// <inheritdoc />
         public ProfileList ReadProfiles()
         {
-            return _registry.ReadProfiles();
+            return ProfileAccountEntries.ReadProfiles(_registry);
         }
 
         /// <inheritdoc />
@@ -240,7 +237,7 @@ namespace OutlookAI.Core.Services
                 ?? throw new InvalidOperationException(
                     "The account's profile registry entry is no longer there: " + accountKey);
             RequireMailAccount(entry, valueName);
-            _registry.SetString(accountKey, valueName, signatureName);
+            OutlookProfileRegistry.SetValue(_registry, accountKey, valueName, signatureName);
         }
 
         /// <inheritdoc />
@@ -255,7 +252,7 @@ namespace OutlookAI.Core.Services
             }
 
             RequireMailAccount(entry, valueName);
-            _registry.DeleteValue(accountKey, valueName);
+            _registry.Delete(accountKey, valueName);
         }
 
         private static void RequireDefaultValueName(string valueName)
