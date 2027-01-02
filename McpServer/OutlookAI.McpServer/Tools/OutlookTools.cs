@@ -11,6 +11,7 @@ using ModelContextProtocol.Server;
 using OutlookAI.ComHost.Client;
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.ComHost.Supervision;
+using OutlookAI.Core.Audit;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
@@ -377,7 +378,7 @@ public static partial class OutlookTools
     // tools that carry them are find_folder, wait_for_result, list_contacts and read_contacts. T1 holds them to the
     // attribute and T3 to the wire, and the description says the same in words.
     //
-    // It runs MailService.ReadAuditLog, which is static: it makes no COM gateway, starts no COM host and works with
+    // It runs AuditLogAnswers.ReadAuditLog, which is static: it makes no COM gateway, starts no COM host and works with
     // Outlook closed or hung. Reading never holds up the server's own writing (AuditLogReader opens the file shared for
     // read, write and delete). Only the live audit.log is read, and no archived one.
     //
@@ -410,13 +411,13 @@ public static partial class OutlookTools
         string? operation = null,
         [Description("The EntryID of a mail or draft. A hit id (h12) is refused: the log holds EntryIDs.")]
         string? entry_id = null,
-        [Description("Max entries per page (1-100, default 25).")] int top = MailService.AuditLogTopDefault,
+        [Description("Max entries per page (1-100, default 25).")] int top = AuditLogAnswers.AuditLogTopDefault,
         [Description("The nextToken of the answer before, with the same filters (top may differ). It is refused when a "
             + "filter changed, or when the log was archived or edited since: start again without it.")]
         string? resume_token = null,
         CancellationToken cancellationToken = default)
     {
-        return await GuardAsync(cancellationToken, () => MailService.ReadAuditLog(
+        return await GuardAsync(cancellationToken, () => AuditLogAnswers.ReadAuditLog(
             ToolDates.ToUtc(after, "after", TimeZoneInfo.Local), ToolDates.ToUtc(before, "before", TimeZoneInfo.Local),
             operation, entry_id, top, resume_token));
     }

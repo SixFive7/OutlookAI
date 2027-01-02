@@ -1858,7 +1858,7 @@ and 2.4 s for 88.8 MB (the median of 9). On the one PC looked at, 1.6 MB came in
 `audit_log` returns the newest lines that match, newest first. Its description has the filters and `AuditLogOutcome`
 the fields. What it holds to, pinned by `T1/AuditLogToolTests`:
 
-- **It never touches Outlook.** `MailService.ReadAuditLog` is static, so it answers with Outlook closed or stuck.
+- **It never touches Outlook.** `AuditLogAnswers.ReadAuditLog` is static, so it answers with Outlook closed or stuck.
 - **It never stops an append** (`AuditLogReader`). It shares the file for reading, writing and deleting; a reader that
   shares only reading, as `File.ReadAllLines` does, makes another session's draft fail. It reads up to the length the
   file had at the start and leaves an unfinished last line out.

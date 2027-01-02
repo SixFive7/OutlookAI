@@ -46,11 +46,11 @@ public sealed class AuditLogToolTests
     [Fact]
     public void TheCaps_ArePinned_AndTheToolDefaultsToTheDefault()
     {
-        Assert.Equal(100, MailService.AuditLogTopCap);
-        Assert.Equal(25, MailService.AuditLogTopDefault);
+        Assert.Equal(100, AuditLogAnswers.AuditLogTopCap);
+        Assert.Equal(25, AuditLogAnswers.AuditLogTopDefault);
 
         ParameterInfo top = ToolMethod().GetParameters().Single(p => p.Name == "top");
-        Assert.Equal(MailService.AuditLogTopDefault, top.DefaultValue);
+        Assert.Equal(AuditLogAnswers.AuditLogTopDefault, top.DefaultValue);
     }
 
     // ================================================================== arguments
@@ -80,7 +80,7 @@ public sealed class AuditLogToolTests
         // ArgumentException proves that this one did not.
         using (LockTheThrowawayLog())
         {
-            Assert.Throws<ArgumentException>(() => MailService.ReadAuditLog(Utc(after), Utc(before), operation, entryId));
+            Assert.Throws<ArgumentException>(() => AuditLogAnswers.ReadAuditLog(Utc(after), Utc(before), operation, entryId));
         }
     }
 
@@ -90,7 +90,7 @@ public sealed class AuditLogToolTests
     {
         using (LockTheThrowawayLog())
         {
-            InvalidOperationException failed = Assert.Throws<InvalidOperationException>(() => MailService.ReadAuditLog());
+            InvalidOperationException failed = Assert.Throws<InvalidOperationException>(() => AuditLogAnswers.ReadAuditLog());
             Assert.Contains("could not be opened", failed.Message, StringComparison.Ordinal);
         }
     }
@@ -103,16 +103,16 @@ public sealed class AuditLogToolTests
     [InlineData("send,,", new[] { "send" })]
     public void Operations_AreSplitOnCommas_AndTrimmed(string operation, string[] expected)
     {
-        Assert.Equal(expected, MailService.ParseAuditOperations(operation));
+        Assert.Equal(expected, AuditLogAnswers.ParseAuditOperations(operation));
     }
 
     [Fact]
     public void NoFilters_MeanNoFilters()
     {
-        Assert.Null(MailService.ParseAuditOperations(null));
-        Assert.Null(MailService.ParseAuditOperations(" , "));
-        Assert.Null(MailService.ParseAuditEntryId("   "));
-        Assert.Equal(new string('a', 48), MailService.ParseAuditEntryId(" " + new string('a', 48) + " "));
+        Assert.Null(AuditLogAnswers.ParseAuditOperations(null));
+        Assert.Null(AuditLogAnswers.ParseAuditOperations(" , "));
+        Assert.Null(AuditLogAnswers.ParseAuditEntryId("   "));
+        Assert.Equal(new string('a', 48), AuditLogAnswers.ParseAuditEntryId(" " + new string('a', 48) + " "));
     }
 
     // ================================================================== end to end, in-process
@@ -228,7 +228,7 @@ public sealed class AuditLogToolTests
     [Fact]
     public void AMissingLog_IsSaidToBeMissing_NotEmptyOfMatches()
     {
-        AuditLogOutcome outcome = MailService.DescribeAuditLogScan("x", Scan(fileFound: false), 25, operationFiltered: false);
+        AuditLogOutcome outcome = AuditLogAnswers.DescribeAuditLogScan("x", Scan(fileFound: false), 25, operationFiltered: false);
 
         Assert.True(outcome.LogMissing);
         Assert.Empty(outcome.Entries);
@@ -238,7 +238,7 @@ public sealed class AuditLogToolTests
     [Fact]
     public void AnOperationThatMatchedNothing_IsAnsweredWithTheOperationsTheLogHolds()
     {
-        AuditLogOutcome outcome = MailService.DescribeAuditLogScan(
+        AuditLogOutcome outcome = AuditLogAnswers.DescribeAuditLogScan(
             "x", Scan(lines: 4, operationsSeen: new[] { "move_mail", "new_draft" }), 25, operationFiltered: true);
 
         Assert.Equal(0, outcome.Matched);
@@ -248,7 +248,7 @@ public sealed class AuditLogToolTests
     [Fact]
     public void MalformedAndIncompleteLines_AreReportedInFieldsAndInWords()
     {
-        AuditLogOutcome outcome = MailService.DescribeAuditLogScan(
+        AuditLogOutcome outcome = AuditLogAnswers.DescribeAuditLogScan(
             "x", Scan(lines: 10, malformed: 3, incomplete: true), 25, operationFiltered: false);
 
         Assert.Equal(3, outcome.MalformedLines);
@@ -333,7 +333,7 @@ public sealed class AuditLogToolTests
     {
         using (LockTheThrowawayLog())
         {
-            ArgumentException refused = Assert.Throws<ArgumentException>(() => MailService.ReadAuditLog(resumeToken: token));
+            ArgumentException refused = Assert.Throws<ArgumentException>(() => AuditLogAnswers.ReadAuditLog(resumeToken: token));
             Assert.Contains(expected, refused.Message, StringComparison.Ordinal);
         }
     }
@@ -343,7 +343,7 @@ public sealed class AuditLogToolTests
     public void AnotherToolsPagingToken_IsRefusedAsAnotherTools()
     {
         string foreign = Paging.IssueToken("list_folders", new PagingFingerprint().ToString(), new[] { "5" });
-        ArgumentException refused = Assert.Throws<ArgumentException>(() => MailService.ReadAuditLog(resumeToken: foreign));
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => AuditLogAnswers.ReadAuditLog(resumeToken: foreign));
         Assert.Contains("another tool", refused.Message, StringComparison.Ordinal);
     }
 
@@ -353,7 +353,7 @@ public sealed class AuditLogToolTests
     [InlineData(AuditLogResumeStatus.PositionNotFound, "truncated or edited")]
     public void ATokenTheLogNoLongerFits_IsRefusedSayingWhyAndWhatToDo(AuditLogResumeStatus status, string why)
     {
-        string message = MailService.DescribeAuditResumeRefusal(status);
+        string message = AuditLogAnswers.DescribeAuditResumeRefusal(status);
         Assert.Contains(why, message, StringComparison.Ordinal);
         Assert.Contains("Leave resume_token out", message, StringComparison.Ordinal);
     }
@@ -375,7 +375,7 @@ public sealed class AuditLogToolTests
             Gaps = new[] { new AuditLogGap(4242, "0a1b2c3d", 3, 6), new AuditLogGap(77, "ffffffff", 1, 1) },
         };
 
-        AuditLogOutcome outcome = MailService.DescribeAuditLogScan("x", scan, 25, operationFiltered: false);
+        AuditLogOutcome outcome = AuditLogAnswers.DescribeAuditLogScan("x", scan, 25, operationFiltered: false);
 
         Assert.Equal(3, outcome.MalformedLines);
         Assert.Equal(2, outcome.DamagedLines);

@@ -225,7 +225,7 @@ public sealed class AuditLogIntegrityTests : IDisposable
 
         Assert.Equal(
             new[] { "pid 100 run ffff0000: seq 1 (1 line)", "pid 4242 run 0a1b2c3d: seq 3 (1 line)", "pid 4242 run 0a1b2c3d: seq 5-6 (2 lines)" },
-            MailService.DescribeAuditGaps(scan));
+            AuditLogAnswers.DescribeAuditGaps(scan));
     }
 
     [Fact]

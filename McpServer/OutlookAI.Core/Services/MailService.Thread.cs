@@ -10,7 +10,6 @@ using System.Text.RegularExpressions;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
-using OutlookAI.Core.Mapi;
 using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
