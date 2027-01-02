@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -37,6 +39,21 @@ internal static class TestFolders
             "0000000038A1BB1005E5101AA1BB08002B2A56C200006D737073742E646C6C00000000004E495441F9BFB80100AA0037D96E0000" + "0000");
         return header.Concat(Encoding.Unicode.GetBytes(path + "\0")).ToArray();
     }
+
+    /// <summary>
+    /// A PST as the store map gets it from Outlook: the name in the profile, no Exchange, the file, and the store's own name,
+    /// which is its root folder's and the one in the index. The same name when none is given.
+    /// </summary>
+    internal static StoreIndexIdentity PstStore(string displayName, string path, string? ownName = null)
+        => new(displayName, 3, StoreHash.Candidates(Convert.ToHexString(PstStoreEntryId(path)), false, false, null, null, null),
+            filePath: path, ownName: ownName ?? displayName);
+
+    /// <summary>What every address in the index of one person begins with.</summary>
+    internal const string IndexOfOnePerson = "mapi16://{S-1-5-21-1-2-3-1000}/";
+
+    /// <summary>A store in the index, as the listing of the index gives it: its own name and its hash.</summary>
+    internal static StoreScopeInfo IndexRoot(string ownName, uint hash)
+        => StoreScopeInfo.FromStorePrefix(IndexOfOnePerson + ownName + "($" + hash.ToString("x", CultureInfo.InvariantCulture) + ")")!;
 
     /// <summary>A store's root folder entry id (hex).</summary>
     internal static string RootEntryId(string store) => EntryId(store, 0x8022);

@@ -15,7 +15,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// A profile can hold both under one address. A POP3 account has a display name in <c>Account Name</c> and its address in
 /// <c>Email</c>, and its data file (clsid {ED475414-...}) can have that address as its <c>Account Name</c>. A rule that goes by
 /// <c>Account Name</c> writes the default on the data file, which Outlook does not read, and a read-back by the same rule calls
-/// it set. <see cref="PreFixRule"/> is that rule, and the control shows what it does.
+/// it set.
 /// </para>
 /// <para>
 /// So a default is written to the account alone and read back from it. An address that no account has, or several have, is
@@ -50,26 +50,17 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     private static readonly string IdentityAccountKey = AccountList + "\\00000004";
     private static readonly string IdentityDataFileKey = AccountList + "\\00000005";
 
+    private readonly TempSignatureFolder _folder = new();
     private readonly string _dir;
-    private readonly string _backupRoot;
 
     public SignatureDefaultTargetTests()
     {
-        string root = Path.Combine(Path.GetTempPath(), "OutlookAI-SigDefaultTargetTests-" + Guid.NewGuid().ToString("N"));
-        _dir = Path.Combine(root, "Signatures");
-        _backupRoot = Path.Combine(root, "backups");
-        Directory.CreateDirectory(_dir);
+        _dir = _folder.Directory;
     }
 
     public void Dispose()
     {
-        try
-        {
-            Directory.Delete(Path.GetDirectoryName(_dir)!, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
+        _folder.Dispose();
     }
 
     // ------------------------------------------------------------------ the rule
@@ -101,17 +92,17 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     {
         // Its Account Name is a display name.
         ProfileAccountEntry measured = ProfileAccountEntries.Classify(
-            IdentityAccountKey, Pop3Account("OutlookAI identity sink", Identity, "identity"));
+            IdentityAccountKey, Pop3(Identity, accountName: "OutlookAI identity sink"));
         Assert.Equal(ProfileEntryKind.MailAccount, measured.Kind);
         Assert.Equal(Identity, measured.Address);
         Assert.Equal("OutlookAI identity sink", measured.AccountName);
 
         // An Account Name that is itself an address, of another mailbox, does not count.
-        Dictionary<string, object?> renamed = Pop3Account("someone.else@vm.invalid", Identity, "identity");
+        Dictionary<string, object?> renamed = Pop3(Identity, accountName: "someone.else@vm.invalid");
         Assert.Equal(Identity, ProfileAccountEntries.Classify("k", renamed).Address);
 
         // Without an Email there is no address, so nothing matches it: the display name is never taken for one.
-        Dictionary<string, object?> noEmail = Pop3Account(Identity, Identity, "identity");
+        Dictionary<string, object?> noEmail = Pop3(Identity);
         noEmail.Remove("Email");
         Assert.Null(ProfileAccountEntries.Classify("k", noEmail).Address);
     }
@@ -120,12 +111,12 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     public void Classify_AnExchangeAccountWithNoEmail_IsKnownByItsAccountName()
     {
         // An Exchange account (MSEMS) has no Email value.
-        ProfileAccountEntry exchange = ProfileAccountEntries.Classify("k", Wrapper("MSEMS", "hub@example.com"));
+        ProfileAccountEntry exchange = ProfileAccountEntries.Classify("k", Exchange("hub@example.com"));
         Assert.Equal(ProfileEntryKind.MailAccount, exchange.Kind);
         Assert.Equal("hub@example.com", exchange.Address);
 
         // Under a name that is no address, nothing matches it, and it is refused.
-        Assert.Null(ProfileAccountEntries.Classify("k", Wrapper("MSEMS", "Work")).Address);
+        Assert.Null(ProfileAccountEntries.Classify("k", Exchange("Work")).Address);
     }
 
     [Fact]
@@ -154,43 +145,15 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         Assert.Null(entry.ReplyForwardSignature);
     }
 
-    // ------------------------------------------------------------------ the control
-
-    [Fact]
-    public void Control_ThePreFixRule_OnTheMeasuredProfile_WritesTheDataFile_AndItsReadBackReportsSuccess()
-    {
-        FakeProfileAccountRegistry registry = MeasuredTierProfile();
-
-        // It does not see the identity account, whose Account Name has no '@', and finds the identity data file under the address.
-        Assert.DoesNotContain(PreFixRule.Accounts(registry), r => r.Key == IdentityAccountKey);
-        string? target = PreFixRule.SelectTarget(registry, Identity);
-        Assert.Equal(IdentityDataFileKey, target);
-
-        // What a writer does with that choice.
-        registry.Set(target!, NewSig, SignatureName);
-
-        // A read-back by the same rule says that the default is set...
-        (string Key, string Account, string? NewSignature) reported =
-            Assert.Single(PreFixRule.Accounts(registry), r => r.Account == Identity);
-        Assert.Equal(SignatureName, reported.NewSignature);
-
-        // ...while the account Outlook sends from has none.
-        Assert.Null(registry.Get(IdentityAccountKey, NewSig));
-
-        // The product's own read-back, on the same state, does not confirm it.
-        ProfileAccountEntry identity = Assert.Single(MailAccounts(registry), a => a.Address == Identity);
-        Assert.Null(identity.NewSignature);
-    }
-
     // ------------------------------------------------------------------ setting a default
 
     [Theory]
     [InlineData("new", new[] { NewSig })]
     [InlineData("reply", new[] { ReplySig })]
     [InlineData("both", new[] { NewSig, ReplySig })]
-    public void Fixed_OnTheMeasuredProfile_TheWriteAndTheReadBackBothLandOnTheAccount(string scope, string[] valueNames)
+    public void TheWriteAndTheReadBackBothLandOnTheAccount(string scope, string[] valueNames)
     {
-        FakeProfileAccountRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = TwoAccountsWithDataFiles();
 
         ManageSignatureOutcome outcome = Manage(
             CreateWithDefault(Identity, scope), registry);
@@ -213,14 +176,14 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     }
 
     [Fact]
-    public void Fixed_AnExchangeAccountWithNoEmail_IsWrittenOnItsOwnEntry()
+    public void AnExchangeAccountWithNoEmail_IsWrittenOnItsOwnEntry()
     {
         // The Outlook Address Book, then Exchange accounts, which have no Email value.
         string hub = AccountList + "\\00000002";
         FakeProfileAccountRegistry registry = TierRegistry()
             .Add(AccountList + "\\00000001", Wrapper("CONTAB", "Outlook Address Book"))
-            .Add(hub, Wrapper("MSEMS", "hub@example.com"))
-            .Add(AccountList + "\\00000003", Wrapper("MSEMS", "other@example.com"));
+            .Add(hub, Exchange("hub@example.com"))
+            .Add(AccountList + "\\00000003", Exchange("other@example.com"));
 
         ManageSignatureOutcome outcome = Manage(
             CreateWithDefault("HUB@example.com", "both"), registry);
@@ -236,7 +199,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     {
         // The data file is in the profile and its account is not, so the address is there only as a data file's name.
         FakeProfileAccountRegistry registry = TierRegistry()
-            .Add(TierAccountKey, Pop3Account("OutlookAI tier sink", Tier, "tier"))
+            .Add(TierAccountKey, Pop3(Tier, accountName: "OutlookAI tier sink"))
             .Add(IdentityDataFileKey, DataFile(Identity));
 
         ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(
@@ -252,8 +215,8 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void Refuses_WhenTwoMailAccountsCarryTheAddress_AndPicksNeither()
     {
-        FakeProfileAccountRegistry registry = MeasuredTierProfile()
-            .Add(AccountList + "\\00000006", ImapAccount("identity over IMAP", Identity));
+        FakeProfileAccountRegistry registry = TwoAccountsWithDataFiles()
+            .Add(AccountList + "\\00000006", Imap(Identity));
 
         ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(
             CreateWithDefault(Identity, "new"), registry));
@@ -272,7 +235,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [InlineData("identity@vm.invalid.test")]    // a longer address that contains it
     public void Refuses_AnythingButTheWholeAddress(string account)
     {
-        FakeProfileAccountRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = TwoAccountsWithDataFiles();
 
         Assert.Throws<ArgumentException>(() => Manage(
             CreateWithDefault(account, "new"), registry));
@@ -283,7 +246,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void TheStoreItself_WritesAndClearsOnlyTheTwoDefaultValues_OfAMailAccount()
     {
-        FakeProfileAccountRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = TwoAccountsWithDataFiles();
         SignatureDefaults store = new SignatureDefaults(registry);
 
         InvalidOperationException dataFile = Assert.Throws<InvalidOperationException>(
@@ -312,7 +275,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     public void ReadBack_WillNotConfirmAWrite_OnAnEntryThatIsADataFileByThen()
     {
         // Outlook can change the profile between the look at the entry and the write.
-        FakeProfileAccountRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = TwoAccountsWithDataFiles();
         registry.BeforeWrite = () => registry.Add(IdentityAccountKey, DataFile(Identity));
 
         OperationOutcomeException failure = Assert.Throws<SignatureChangeException>(() => Manage(CreateWithDefault(Identity, "new"), registry));
@@ -327,7 +290,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     [Fact]
     public void ReadBack_WillNotConfirmAWriteThatNeverLanded()
     {
-        FakeProfileAccountRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = TwoAccountsWithDataFiles();
         registry.DropsWrites = true;
 
         OperationOutcomeException failure = Assert.Throws<SignatureChangeException>(() => Manage(
@@ -345,7 +308,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     public void Delete_ClearsTheAccountsDanglingDefault_AndNeverWritesTheDataFile()
     {
         // A stray default on the data file, and the real one on the account.
-        FakeProfileAccountRegistry registry = MeasuredTierProfile();
+        FakeProfileAccountRegistry registry = TwoAccountsWithDataFiles();
         registry.Set(IdentityDataFileKey, NewSig, SignatureName);
         registry.Set(IdentityAccountKey, NewSig, SignatureName);
         File.WriteAllText(Path.Combine(_dir, SignatureName + ".htm"), "<html><body><p>old</p></body></html>");
@@ -365,7 +328,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
 
     private ManageSignatureOutcome Manage(ManageSignatureRequest request, FakeRegistry registry)
     {
-        return SignatureManager.Manage(request, _dir, _backupRoot, registry.With(new FakeSignatureSettings()));
+        return SignatureManager.Manage(request, _dir, _folder.BackupRoot, registry.With(new FakeSignatureSettings()));
     }
 
     private static ManageSignatureRequest CreateWithDefault(string account, string scope)
@@ -394,44 +357,14 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     /// A profile with two POP3 accounts, each with a data file named after its address, and the Outlook Address Book. All values
     /// are REG_SZ, as Office LTSC 2024 (16.0.17932) has them in such a profile.
     /// </summary>
-    private static FakeProfileAccountRegistry MeasuredTierProfile()
+    private static FakeProfileAccountRegistry TwoAccountsWithDataFiles()
     {
         return TierRegistry()
-            .Add(TierAccountKey, Pop3Account("OutlookAI tier sink", Tier, "tier"))
+            .Add(TierAccountKey, Pop3(Tier, accountName: "OutlookAI tier sink"))
             .Add(TierDataFileKey, DataFile(Tier))
             .Add(AddressBookKey, Wrapper("CONTAB", "Outlook Address Book"))
-            .Add(IdentityAccountKey, Pop3Account("OutlookAI identity sink", Identity, "identity"))
+            .Add(IdentityAccountKey, Pop3(Identity, accountName: "OutlookAI identity sink"))
             .Add(IdentityDataFileKey, DataFile(Identity));
-    }
-
-    private static Dictionary<string, object?> Pop3Account(string accountName, string email, string user)
-    {
-        return new Dictionary<string, object?>
-        {
-            ["clsid"] = Pop3Clsid,
-            ["Account Name"] = accountName,
-            ["Email"] = email,
-            ["POP3 Server"] = "127.0.0.1",
-            ["POP3 User"] = user,
-            ["SMTP Server"] = "127.0.0.1",
-        };
-    }
-
-    private static Dictionary<string, object?> ImapAccount(string accountName, string email)
-    {
-        return new Dictionary<string, object?>
-        {
-            ["clsid"] = Imap4Clsid,
-            ["Account Name"] = accountName,
-            ["Email"] = email,
-            ["IMAP Server"] = "127.0.0.1",
-            ["SMTP Server"] = "127.0.0.1",
-        };
-    }
-
-    private static Dictionary<string, object?> DataFile(string storeName)
-    {
-        return Wrapper("MSUPST MS", storeName);
     }
 
     private static Dictionary<string, object?> Wrapper(string serviceName, string accountName)
@@ -442,40 +375,5 @@ public sealed class SignatureDefaultTargetTests : IDisposable
             ["Service Name"] = serviceName,
             ["Account Name"] = accountName,
         };
-    }
-
-    /// <summary>
-    /// A rule that takes every entry with an '@' in its <c>Account Name</c> for the mail account of that address, whatever its
-    /// clsid, and picks the first one. This is the fault the tests here keep away, for the control; no code of the product.
-    /// </summary>
-    private static class PreFixRule
-    {
-        public static IReadOnlyList<(string Key, string Account, string? NewSignature)> Accounts(IWindowsRegistry registry)
-        {
-            List<(string Key, string Account, string? NewSignature)> rows = new();
-            foreach (ProfileRegistryEntry entry in ProfileAccountEntries.ReadEntries(registry))
-            {
-                string? address = OutlookProfileRegistry.Text(
-                    entry.Values.TryGetValue("Account Name", out object? a) ? a : null);
-                if (address == null || address.IndexOf('@') < 0)
-                {
-                    continue;
-                }
-
-                string? signature = OutlookProfileRegistry.Text(
-                    entry.Values.TryGetValue("New Signature", out object? n) ? n : null);
-                rows.Add((entry.Key, address.Trim(), string.IsNullOrWhiteSpace(signature) ? null : signature.Trim()));
-            }
-
-            return rows;
-        }
-
-        public static string? SelectTarget(IWindowsRegistry registry, string address)
-        {
-            return Accounts(registry)
-                .Where(r => string.Equals(r.Account, address, StringComparison.OrdinalIgnoreCase))
-                .Select(r => r.Key)
-                .FirstOrDefault();
-        }
     }
 }

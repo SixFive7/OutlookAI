@@ -49,9 +49,6 @@ public sealed class FakeWordDocument
     /// <summary>What a change that fails throws, where it is not Word's own refusal: a full disk is no failure of Word's.</summary>
     public Func<Exception>? FailsWith { get; set; }
 
-    /// <summary>Every change from <see cref="FailChange"/> on fails, undo included.</summary>
-    public bool FailsForGood { get; set; }
-
     /// <summary>The members that fail: "InlineShapes", "OMaths", "Tables", "WordOpenXML", "EnhMetaFileBits", "AnchorID",
     /// "UndoRecord", "Undo", "Split", "Style", "TrackRevisions".</summary>
     public HashSet<string> FailReads { get; } = new();
@@ -497,7 +494,7 @@ public sealed class FakeWordDocument
     private void Change(Func<State, State> change)
     {
         _changes++;
-        if (FailChange > 0 && (_changes == FailChange || (FailsForGood && _changes > FailChange)))
+        if (FailChange > 0 && _changes == FailChange)
         {
             throw FailsWith?.Invoke() ?? Failure("the change " + _changes.ToString(CultureInfo.InvariantCulture));
         }

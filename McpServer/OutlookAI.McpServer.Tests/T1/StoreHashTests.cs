@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Mapi;
 using Xunit;
@@ -10,8 +9,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// <see cref="StoreHash"/>, Microsoft's documented store hash: the <c>($hash)</c> that Outlook writes into every address in the
 /// index. The values come from stores of an Outlook on a test machine (Office LTSC 2024), which the index held under exactly
-/// this hash; the paths are that machine's. The two Store.StoreID texts are byte for byte what Outlook gave, so the helper
-/// below that builds one is held to Outlook's bytes, and not to this file's reading of the documentation.
+/// this hash; the paths are that machine's. The two Store.StoreID texts are byte for byte what Outlook gave, so
+/// <see cref="TestFolders.PstStoreEntryId"/>, which every test of a PST uses, is held to Outlook's bytes here.
 /// </summary>
 public sealed class StoreHashTests
 {
@@ -25,18 +24,6 @@ public sealed class StoreHashTests
         "0000000038A1BB1005E5101AA1BB08002B2A56C200006D737073742E646C6C00000000004E495441F9BFB80100AA0037D96E0000"
         + "00433A5C4F75746C6F6F6B41492D546965725C7139392D616E73692E70737400";
 
-    /// <summary>
-    /// The wrapped entry ID Outlook gives a Unicode-path PST store: the MAPI store wrapper, "mspst.dll",
-    /// the PST provider's UID, a reserved byte, an empty 8-bit path, then the UTF-16 path and its NUL.
-    /// </summary>
-    private static byte[] UnicodePstStoreEntryId(string path)
-    {
-        byte[] header = Convert.FromHexString(
-            "0000000038A1BB1005E5101AA1BB08002B2A56C200006D737073742E646C6C00000000004E495441F9BFB80100AA0037D96E0000" + "0000");
-        byte[] wide = Encoding.Unicode.GetBytes(path + "\0");
-        return header.Concat(wide).ToArray();
-    }
-
     [Theory]
     [InlineData(@"C:\OutlookAI-Tier\Outlook.pst", 0x93F42B43u)]
     [InlineData(@"C:\OutlookAI-Tier\identity.pst", 0xB25AC20Au)]
@@ -48,14 +35,14 @@ public sealed class StoreHashTests
     [InlineData(@"C:\OutlookAI-Tier\q99-special.pst", 0x5159380Du)]
     public void EveryMeasuredUnicodePst_HashesToTheValueItsIndexUrlCarried(string path, uint measured)
     {
-        Assert.Equal(measured, StoreHash.Compute(UnicodePstStoreEntryId(path)));
+        Assert.Equal(measured, StoreHash.Compute(TestFolders.PstStoreEntryId(path)));
     }
 
     [Fact]
     public void TheHashIsOverOutlooksOwnStoreId_ForAUnicodeAndAnAnsiPst()
     {
         Assert.True(Hex.TryDecode(TierStoreId, out byte[] tier));
-        Assert.Equal(UnicodePstStoreEntryId(@"C:\OutlookAI-Tier\Outlook.pst"), tier);
+        Assert.Equal(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\Outlook.pst"), tier);
         Assert.Equal(0x93F42B43u, StoreHash.Compute(tier));
 
         Assert.True(Hex.TryDecode(AnsiStoreId, out byte[] ansi));
@@ -67,12 +54,12 @@ public sealed class StoreHashTests
     public void OneChangedByte_GivesAnotherHash_AndSoDoesTheSamePathAtAnotherPlace()
     {
         // Every byte of the path counts for the hash, so a store that is copied or moved is another store in the index.
-        byte[] tier = UnicodePstStoreEntryId(@"C:\OutlookAI-Tier\Outlook.pst");
+        byte[] tier = TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\Outlook.pst");
         tier[tier.Length - 6] ^= 0x01;
         Assert.NotEqual(0x93F42B43u, StoreHash.Compute(tier));
         Assert.NotEqual(
-            StoreHash.Compute(UnicodePstStoreEntryId(@"C:\OutlookAI-Tier\q98-scratch.pst")),
-            StoreHash.Compute(UnicodePstStoreEntryId(@"C:\OutlookAI-Tier\moved\q98-scratch.pst")));
+            StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\q98-scratch.pst")),
+            StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\moved\q98-scratch.pst")));
     }
 
     [Fact]

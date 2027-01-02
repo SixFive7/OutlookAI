@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Text;
 using System.Text.Json;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
@@ -16,30 +15,21 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class StoreIndexHealthRowTests
 {
-    private const string Root = "mapi16://{S-1-5-21-1-2-3-1000}/";
-
-    private static StoreIndexIdentity PstStore(string displayName, string path, string ownName)
-        => new(displayName, 3, StoreHash.Candidates(Convert.ToHexString(TestFolders.PstStoreEntryId(path)), false, false, null, null, null),
-            filePath: path, ownName: ownName);
-
-    private static StoreScopeInfo IndexRoot(string ownName, uint hash)
-        => StoreScopeInfo.FromStorePrefix(Root + ownName + "($" + hash.ToString("x", System.Globalization.CultureInfo.InvariantCulture) + ")")!;
-
     // One profile: a PST indexed under its own (different) name, a PST the index lacks, an
     // Exchange mailbox tied by its name and its signature's hash, one whose hash is not in the index, a
     // delegate - and, in the index, another profile's store of the missing PST's name.
-    private static readonly StoreIndexIdentity IdentityPst = PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "Outlook Data File");
-    private static readonly StoreIndexIdentity MissingPst = PstStore("archive", @"C:\OutlookAI-Tier\archive.pst", "archive");
+    private static readonly StoreIndexIdentity IdentityPst = TestFolders.PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "Outlook Data File");
+    private static readonly StoreIndexIdentity MissingPst = TestFolders.PstStore("archive", @"C:\OutlookAI-Tier\archive.pst", "archive");
     private static readonly StoreIndexIdentity TiedExchange = new("alice@example.com", 0,
         StoreHash.Candidates("00112233", true, false, "0A0B0C0D", null, null), filePath: @"C:\Users\a\alice.ost");
     private static readonly StoreIndexIdentity UntiedExchange = new("bob@example.com", 4,
         StoreHash.Candidates("44556677", true, false, "0E0F1011", null, null), filePath: @"C:\Users\a\bob.ost");
     private static readonly StoreIndexIdentity Delegate = new("Ann", 1, Array.Empty<StoreHashCandidate>());
 
-    private static readonly StoreScopeInfo IdentityRoot = IndexRoot("Outlook Data File", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\identity.pst")));
-    private static readonly StoreScopeInfo AliceRoot = IndexRoot("alice@example.com", StoreHash.Compute(new byte[] { 0x0A, 0x0B, 0x0C, 0x0D }));
-    private static readonly StoreScopeInfo BobRoot = IndexRoot("bob@example.com", 0x13579BDF);
-    private static readonly StoreScopeInfo OtherProfiles = IndexRoot("archive", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\Other\archive.pst")));
+    private static readonly StoreScopeInfo IdentityRoot = TestFolders.IndexRoot("Outlook Data File", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\identity.pst")));
+    private static readonly StoreScopeInfo AliceRoot = TestFolders.IndexRoot("alice@example.com", StoreHash.Compute(new byte[] { 0x0A, 0x0B, 0x0C, 0x0D }));
+    private static readonly StoreScopeInfo BobRoot = TestFolders.IndexRoot("bob@example.com", 0x13579BDF);
+    private static readonly StoreScopeInfo OtherProfiles = TestFolders.IndexRoot("archive", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\Other\archive.pst")));
 
     private static StoreIndexMap Map() => StoreIndexMatcher.Match(
         new[] { IdentityPst, MissingPst, TiedExchange, UntiedExchange, Delegate },
@@ -80,9 +70,9 @@ public sealed class StoreIndexHealthRowTests
         // Two PSTs with the name and the hash of one index store: one entry ID for both stands in for two IDs that happen to have
         // one 32-bit hash.
         string path = @"C:\OutlookAI-Tier\shared.pst";
-        StoreScopeInfo shared = IndexRoot("Archive", StoreHash.Compute(TestFolders.PstStoreEntryId(path)));
+        StoreScopeInfo shared = TestFolders.IndexRoot("Archive", StoreHash.Compute(TestFolders.PstStoreEntryId(path)));
         StoreIndexMap map = StoreIndexMatcher.Match(
-            new[] { PstStore("Archive A", path, "Archive"), PstStore("Archive B", path, "Archive") }, new[] { shared });
+            new[] { TestFolders.PstStore("Archive A", path, "Archive"), TestFolders.PstStore("Archive B", path, "Archive") }, new[] { shared });
 
         StoreStaleness a = MailService.DescribeStoreMatch(map.Stores[0]);
         Assert.Equal(("ambiguous", (string?)null, shared.StoreSegment), (a.MatchedBy, a.MatchedInput, a.IndexStore));
@@ -106,7 +96,7 @@ public sealed class StoreIndexHealthRowTests
     public void ARenamesLeftoverRoot_IsNotTheStores_AndTheRowExplains()
     {
         // The store's hash under an old name does not tie it, and the note says what that place is.
-        StoreScopeInfo leftover = IndexRoot("old name", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\identity.pst")));
+        StoreScopeInfo leftover = TestFolders.IndexRoot("old name", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\identity.pst")));
         StoreIndexMatch match = Assert.Single(StoreIndexMatcher.Match(new[] { IdentityPst }, new[] { leftover }).Stores);
 
         StoreStaleness row = MailService.DescribeStoreMatch(match);

@@ -14,23 +14,29 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class SignatureDirectorySnapshotTests : IDisposable
 {
+    private readonly TempSignatureFolder _folder = new();
     private readonly string _dir;
 
     public SignatureDirectorySnapshotTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "OutlookAI-SigSnapshotTests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _dir = _folder.Directory;
     }
 
     public void Dispose()
     {
-        try
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
+        _folder.Dispose();
+    }
+
+    [Fact]
+    public void AFileThatCannotBeRead_RefusesTheRun()
+    {
+        // A snapshot without it would let a change of that signature pass.
+        string held = Path.Combine(_dir, "Real Sig.htm");
+        File.WriteAllText(held, "<p>real</p>");
+        using FileStream another = new(held, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => SignatureDirectorySnapshot.Capture(_dir));
+        Assert.StartsWith("REFUSING to run the signature suite", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

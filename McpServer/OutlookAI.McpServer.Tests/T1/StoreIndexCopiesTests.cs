@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
 
 using OutlookAI.Core.IndexSearch;
@@ -20,29 +18,14 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class StoreIndexCopiesTests
 {
-    private const string Root = "mapi16://{S-1-5-21-1-2-3-1000}/";
     private const string Signature = "0A0B0C0D";
-
-    private static byte[] Pst(string path)
-    {
-        byte[] header = Convert.FromHexString(
-            "0000000038A1BB1005E5101AA1BB08002B2A56C200006D737073742E646C6C00000000004E495441F9BFB80100AA0037D96E0000" + "0000");
-        return header.Concat(Encoding.Unicode.GetBytes(path + "\0")).ToArray();
-    }
-
-    private static StoreIndexIdentity PstStore(string displayName, string path, string ownName)
-        => new(displayName, 3, StoreHash.Candidates(Convert.ToHexString(Pst(path)), false, false, null, null, null),
-            filePath: path, ownName: ownName);
 
     /// <summary>A cached Exchange mailbox whose mapping signature is <see cref="Signature"/>.</summary>
     private static StoreIndexIdentity Mailbox(string displayName = "alice@example.invalid", string signature = Signature)
         => new(displayName, 0, StoreHash.Candidates("00112233", true, false, signature, null, null), filePath: @"C:\Users\a\alice.ost");
 
-    private static StoreScopeInfo IndexRoot(string name, uint hash)
-        => StoreScopeInfo.FromStorePrefix(Root + name + "($" + hash.ToString("x", CultureInfo.InvariantCulture) + ")")!;
-
-    private static readonly StoreScopeInfo LiveCopy = IndexRoot("alice@example.invalid", StoreHash.Compute(Convert.FromHexString(Signature)));
-    private static readonly StoreScopeInfo OldCopy = IndexRoot("alice@example.invalid", 0x9B7B502);
+    private static readonly StoreScopeInfo LiveCopy = TestFolders.IndexRoot("alice@example.invalid", StoreHash.Compute(Convert.FromHexString(Signature)));
+    private static readonly StoreScopeInfo OldCopy = TestFolders.IndexRoot("alice@example.invalid", 0x9B7B502);
 
     [Fact]
     public void TheRebuiltOstsOldCopy_IsLeftOut_WhenTheLiveOneIsTiedByTheStoresHash()
@@ -64,10 +47,10 @@ public sealed class StoreIndexCopiesTests
     {
         // A data file tied by name and hash. The index also holds a place of its own name under another hash: the same file at
         // an earlier path, or a store of another profile called the same.
-        StoreScopeInfo own = IndexRoot("Outlook Data File", StoreHash.Compute(Pst(@"C:\OutlookAI-Tier\Outlook.pst")));
-        StoreScopeInfo other = IndexRoot("Outlook Data File", StoreHash.Compute(Pst(@"C:\Other\Outlook.pst")));
+        StoreScopeInfo own = TestFolders.IndexRoot("Outlook Data File", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\OutlookAI-Tier\Outlook.pst")));
+        StoreScopeInfo other = TestFolders.IndexRoot("Outlook Data File", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\Other\Outlook.pst")));
         StoreIndexMap map = StoreIndexMatcher.Match(
-            new[] { PstStore("tier@example.invalid", @"C:\OutlookAI-Tier\Outlook.pst", "Outlook Data File") }, new[] { other, own });
+            new[] { TestFolders.PstStore("tier@example.invalid", @"C:\OutlookAI-Tier\Outlook.pst", "Outlook Data File") }, new[] { other, own });
 
         StoreIndexCopies copies = Assert.Single(map.Copies);
         Assert.Same(own, copies.Live);
@@ -94,10 +77,10 @@ public sealed class StoreIndexCopiesTests
     public void ARootAnotherStoreIsTiedTo_IsNeverACopy()
     {
         // Two data files of one own name, each tied to its own root.
-        StoreIndexIdentity first = PstStore("one", @"C:\a\one.pst", "Archive");
-        StoreIndexIdentity second = PstStore("two", @"C:\b\two.pst", "Archive");
-        StoreScopeInfo firstRoot = IndexRoot("Archive", StoreHash.Compute(Pst(@"C:\a\one.pst")));
-        StoreScopeInfo secondRoot = IndexRoot("Archive", StoreHash.Compute(Pst(@"C:\b\two.pst")));
+        StoreIndexIdentity first = TestFolders.PstStore("one", @"C:\a\one.pst", "Archive");
+        StoreIndexIdentity second = TestFolders.PstStore("two", @"C:\b\two.pst", "Archive");
+        StoreScopeInfo firstRoot = TestFolders.IndexRoot("Archive", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\a\one.pst")));
+        StoreScopeInfo secondRoot = TestFolders.IndexRoot("Archive", StoreHash.Compute(TestFolders.PstStoreEntryId(@"C:\b\two.pst")));
 
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { first, second }, new[] { firstRoot, secondRoot });
 
@@ -124,8 +107,8 @@ public sealed class StoreIndexCopiesTests
     public void TheFields_CapAtTheStoreListCap_AndTravelUnderTheirWireNames()
     {
         List<StoreScopeInfo> roots = Enumerable.Range(0, MailService.SweptFolderListCap + 3)
-            .Select(i => IndexRoot("carol@example.invalid", (uint)(0x1000 + i)))
-            .Append(IndexRoot("carol@example.invalid", StoreHash.Compute(Convert.FromHexString(Signature))))
+            .Select(i => TestFolders.IndexRoot("carol@example.invalid", (uint)(0x1000 + i)))
+            .Append(TestFolders.IndexRoot("carol@example.invalid", StoreHash.Compute(Convert.FromHexString(Signature))))
             .ToList();
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { Mailbox("carol@example.invalid") }, roots);
 

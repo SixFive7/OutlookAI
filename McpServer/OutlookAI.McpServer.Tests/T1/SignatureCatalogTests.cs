@@ -13,23 +13,17 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class SignatureCatalogTests : IDisposable
 {
+    private readonly TempSignatureFolder _folder = new();
     private readonly string _dir;
 
     public SignatureCatalogTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "OutlookAI-SigCatalogTests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _dir = _folder.Directory;
     }
 
     public void Dispose()
     {
-        try
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
+        _folder.Dispose();
     }
 
     [Fact]

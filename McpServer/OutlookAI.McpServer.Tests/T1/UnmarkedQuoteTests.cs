@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Text;
 using OutlookAI.Core.AddIn;
 using Xunit;
 
@@ -144,16 +145,9 @@ public sealed class UnmarkedQuoteTests
 
     private static void Sign(FakeWordDocument draft)
     {
-        string file = Path.Combine(Path.GetTempPath(), "oai-t1-" + Guid.NewGuid().ToString("N") + ".htm");
-        File.WriteAllText(file, "<html><body><p>Kind regards,</p><p>Jane</p></body></html>");
-        try
-        {
-            Assert.Equal((true, null), ComposeDocument.ApplySignature(draft, file));
-        }
-        finally
-        {
-            File.Delete(file);
-        }
+        using TempSignatureFolder folder = new();
+        string file = folder.Write("Jane.htm", "<html><body><p>Kind regards,</p><p>Jane</p></body></html>", Encoding.UTF8);
+        Assert.Equal((true, null), ComposeDocument.ApplySignature(draft, file));
     }
 
     [Theory]

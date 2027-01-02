@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Text;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
 using Xunit;
@@ -19,20 +18,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class StoreIndexMatcherTests
 {
-    private const string Root = "mapi16://{S-1-5-21-1-2-3-1000}/";
-
     private static string Hex(byte[] bytes) => Convert.ToHexString(bytes);
 
-    /// <summary>A PST as Outlook reports it: profile name, StoreID, not Exchange, a .pst path, and its own (root folder) name.</summary>
-    private static StoreIndexIdentity PstStore(string displayName, string path, string? ownName = null)
-        => new(displayName, 3, StoreHash.Candidates(Hex(TestFolders.PstStoreEntryId(path)), false, false, null, null, null),
-            filePath: path, ownName: ownName ?? displayName);
-
-    /// <summary>An index root as the listing of the index gives it: the store's own name and its hash.</summary>
-    private static StoreScopeInfo IndexRoot(string ownName, uint hash)
-        => StoreScopeInfo.FromStorePrefix(Root + ownName + "($" + hash.ToString("x", System.Globalization.CultureInfo.InvariantCulture) + ")")!;
-
-    private static StoreScopeInfo IndexRootOf(string ownName, string path) => IndexRoot(ownName, StoreHash.Compute(TestFolders.PstStoreEntryId(path)));
+    private static StoreScopeInfo IndexRootOf(string ownName, string path) => TestFolders.IndexRoot(ownName, StoreHash.Compute(TestFolders.PstStoreEntryId(path)));
 
     // ============================================================ the rule: name and hash
 
@@ -43,7 +31,7 @@ public sealed class StoreIndexMatcherTests
         // index - is 'Outlook Data File'. The own name is what counts.
         StoreScopeInfo root = IndexRootOf("Outlook Data File", @"C:\OutlookAI-Tier\identity.pst");
         StoreIndexMap map = StoreIndexMatcher.Match(
-            new[] { PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "Outlook Data File") }, new[] { root });
+            new[] { TestFolders.PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "Outlook Data File") }, new[] { root });
 
         StoreIndexMatch match = Assert.Single(map.Stores);
         Assert.Equal(StoreIndexMatchKind.NameAndHash, match.Kind);
@@ -55,7 +43,7 @@ public sealed class StoreIndexMatcherTests
 
         // Control: with the profile's name for its own, the same root is not this store's.
         StoreIndexMatch byProfileName = Assert.Single(StoreIndexMatcher.Match(
-            new[] { PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "identity@vm.invalid") }, new[] { root }).Stores);
+            new[] { TestFolders.PstStore("identity@vm.invalid", @"C:\OutlookAI-Tier\identity.pst", "identity@vm.invalid") }, new[] { root }).Stores);
         Assert.Equal(StoreIndexMatchKind.None, byProfileName.Kind);
     }
 
@@ -65,7 +53,7 @@ public sealed class StoreIndexMatcherTests
         // What a rename leaves for some seconds: the store's hash under its old name. That is not this store's place as it is now.
         StoreScopeInfo oldName = IndexRootOf("old name", @"C:\OutlookAI-Tier\Outlook.pst");
         StoreIndexMatch match = Assert.Single(StoreIndexMatcher.Match(
-            new[] { PstStore("tier@vm.invalid", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { oldName }).Stores);
+            new[] { TestFolders.PstStore("tier@vm.invalid", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { oldName }).Stores);
 
         Assert.Equal(StoreIndexMatchKind.None, match.Kind);
         Assert.Null(match.Root);
@@ -74,7 +62,7 @@ public sealed class StoreIndexMatcherTests
         // Control: with the new root there too, the store is tied to it. The hash alone could not decide between the two.
         StoreScopeInfo newName = IndexRootOf("tier@vm.invalid", @"C:\OutlookAI-Tier\Outlook.pst");
         StoreIndexMap map = StoreIndexMatcher.Match(
-            new[] { PstStore("tier@vm.invalid", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { oldName, newName });
+            new[] { TestFolders.PstStore("tier@vm.invalid", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { oldName, newName });
         Assert.Equal(StoreIndexMatchKind.NameAndHash, map.Stores[0].Kind);
         Assert.Same(newName, map.Stores[0].Root);
         Assert.Same(oldName, Assert.Single(map.Unclaimed));
@@ -86,7 +74,7 @@ public sealed class StoreIndexMatcherTests
         // The index can hold a store of the same name from another profile. A lookup by name would answer with that profile's mail.
         StoreScopeInfo otherProfiles = IndexRootOf("Outlook Data File", @"C:\OutlookAI-Tier\Outlook Data File - CorpusProfile.pst");
         StoreIndexMatch match = Assert.Single(StoreIndexMatcher.Match(
-            new[] { PstStore("Outlook Data File", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { otherProfiles }).Stores);
+            new[] { TestFolders.PstStore("Outlook Data File", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { otherProfiles }).Stores);
 
         Assert.Equal(StoreIndexMatchKind.None, match.Kind);
         Assert.Null(match.Root);
@@ -96,7 +84,7 @@ public sealed class StoreIndexMatcherTests
         // Control: the same store, indexed, is tied to its own, and the other root stays unclaimed.
         StoreScopeInfo own = IndexRootOf("Outlook Data File", @"C:\OutlookAI-Tier\Outlook.pst");
         StoreIndexMap map = StoreIndexMatcher.Match(
-            new[] { PstStore("Outlook Data File", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { otherProfiles, own });
+            new[] { TestFolders.PstStore("Outlook Data File", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { otherProfiles, own });
         Assert.Equal(StoreIndexMatchKind.NameAndHash, map.Stores[0].Kind);
         Assert.Same(own, map.Stores[0].Root);
         Assert.Same(otherProfiles, Assert.Single(map.Unclaimed));
@@ -108,8 +96,8 @@ public sealed class StoreIndexMatcherTests
         // One index store has the name and hash of both. Picking one would answer with mail that may be the other's.
         string path = @"C:\OutlookAI-Tier\shared.pst";
         StoreScopeInfo shared = IndexRootOf("Archive", path);
-        StoreIndexIdentity a = PstStore("Archive A", path, "Archive");
-        StoreIndexIdentity b = PstStore("Archive B", path, "Archive");
+        StoreIndexIdentity a = TestFolders.PstStore("Archive A", path, "Archive");
+        StoreIndexIdentity b = TestFolders.PstStore("Archive B", path, "Archive");
 
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { a, b }, new[] { shared });
 
@@ -140,7 +128,7 @@ public sealed class StoreIndexMatcherTests
         StoreScopeInfo second = IndexRootOf("second", path);
 
         StoreIndexMap map = StoreIndexMatcher.Match(
-            new[] { PstStore("one", path, "first"), PstStore("two", path, "second") }, new[] { first, second });
+            new[] { TestFolders.PstStore("one", path, "first"), TestFolders.PstStore("two", path, "second") }, new[] { first, second });
 
         Assert.Same(first, map.Stores[0].Root);
         Assert.Same(second, map.Stores[1].Root);
@@ -157,8 +145,8 @@ public sealed class StoreIndexMatcherTests
         StoreIndexMap map = StoreIndexMatcher.Match(
             new[]
             {
-                PstStore("q98scratch@vm.invalid", @"C:\OutlookAI-Tier\moved\q98-scratch.pst"),
-                PstStore("q98scratch@vm.invalid", @"C:\OutlookAI-Tier\q98-scratch.pst"),
+                TestFolders.PstStore("q98scratch@vm.invalid", @"C:\OutlookAI-Tier\moved\q98-scratch.pst"),
+                TestFolders.PstStore("q98scratch@vm.invalid", @"C:\OutlookAI-Tier\q98-scratch.pst"),
             },
             new[] { original, copy });
 
@@ -171,7 +159,7 @@ public sealed class StoreIndexMatcherTests
     public void NamesCompareAsTheIndexSpellsThem_PercentEncodingCaseAndEdgeSpace()
     {
         // As the index spells it: 'q99 50% off*?x' is 'q99 50%25 off%2A%3Fx($5159380d)'.
-        StoreScopeInfo root = StoreScopeInfo.FromStorePrefix(Root + "q99 50%25 off%2A%3Fx($5159380d)")!;
+        StoreScopeInfo root = StoreScopeInfo.FromStorePrefix(TestFolders.IndexOfOnePerson + "q99 50%25 off%2A%3Fx($5159380d)")!;
         var special = new StoreIndexIdentity("q99 50% off*?x", 3,
             new[] { new StoreHashCandidate(StoreHashInput.EntryId, 0x5159380d) }, filePath: @"C:\q99-special.pst", ownName: "q99 50% off*?x");
         Assert.Equal(StoreIndexMatchKind.NameAndHash, StoreIndexMatcher.Match(new[] { special }, new[] { root }).Stores[0].Kind);
@@ -191,14 +179,14 @@ public sealed class StoreIndexMatcherTests
     {
         // Without an ID there is no hash, and without an own name no name. Either way there is nothing to match, and no store is
         // tied by its name alone.
-        StoreScopeInfo root = IndexRoot("Archive", 0xABCDEF01);
+        StoreScopeInfo root = TestFolders.IndexRoot("Archive", 0xABCDEF01);
         var noId = new StoreIndexIdentity("Archive", 3, Array.Empty<StoreHashCandidate>(), filePath: @"C:\Archive.pst", ownName: "Archive");
         StoreIndexMatch noIdMatch = StoreIndexMatcher.Match(new[] { noId }, new[] { root }).Stores[0];
         Assert.Equal(StoreIndexMatchKind.None, noIdMatch.Kind);
         Assert.Contains("store ID would not read", noIdMatch.Note, StringComparison.Ordinal);
         Assert.True(StoreIndexMatcher.Match(new[] { noId }, new[] { root }).CannotTell(noIdMatch)); // the place of its name may be its own
 
-        StoreIndexIdentity noName = PstStore("Archive", @"C:\Archive.pst", ownName: "");
+        StoreIndexIdentity noName = TestFolders.PstStore("Archive", @"C:\Archive.pst", ownName: "");
         Assert.Null(noName.OwnName);
         StoreIndexMap noNameMap = StoreIndexMatcher.Match(new[] { noName }, new[] { IndexRootOf("Archive", @"C:\Archive.pst") });
         StoreIndexMatch noNameMatch = noNameMap.Stores[0];
@@ -208,16 +196,16 @@ public sealed class StoreIndexMatcherTests
 
         // Control: with nothing in the index that fits what did read, neither is there.
         Assert.False(StoreIndexMatcher.Match(new[] { noName }, new[] { root }).CannotTell(noNameMatch));
-        Assert.False(StoreIndexMatcher.Match(new[] { noId }, new[] { IndexRoot("Other", 0xABCDEF01) }).CannotTell(noIdMatch));
+        Assert.False(StoreIndexMatcher.Match(new[] { noId }, new[] { TestFolders.IndexRoot("Other", 0xABCDEF01) }).CannotTell(noIdMatch));
     }
 
     [Fact]
     public void ARootWithoutAHash_IsNeverClaimed()
     {
-        StoreScopeInfo noHash = StoreScopeInfo.FromStorePrefix(Root + "Legacy")!;
+        StoreScopeInfo noHash = StoreScopeInfo.FromStorePrefix(TestFolders.IndexOfOnePerson + "Legacy")!;
         Assert.Null(noHash.StoreHash);
         StoreIndexMap map = StoreIndexMatcher.Match(
-            new[] { PstStore("Legacy", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { noHash });
+            new[] { TestFolders.PstStore("Legacy", @"C:\OutlookAI-Tier\Outlook.pst") }, new[] { noHash });
         Assert.Equal(StoreIndexMatchKind.None, map.Stores[0].Kind);
         Assert.Same(noHash, Assert.Single(map.Unclaimed));
     }
@@ -234,7 +222,7 @@ public sealed class StoreIndexMatcherTests
             StoreHash.Candidates(Hex(TestFolders.PstStoreEntryId(path)), false, false, null, null, null), filePath: path, ownName: "bob@example.com");
         Assert.False(ost.IsPstFile);
 
-        StoreScopeInfo byNameOnly = IndexRoot("bob@example.com", 0x0BADF00D);
+        StoreScopeInfo byNameOnly = TestFolders.IndexRoot("bob@example.com", 0x0BADF00D);
         StoreIndexMatch untied = StoreIndexMatcher.Match(new[] { ost }, new[] { byNameOnly }).Stores[0];
         Assert.Equal(StoreIndexMatchKind.None, untied.Kind);
         Assert.Contains("documented, not measured", untied.Note, StringComparison.Ordinal);
@@ -251,7 +239,7 @@ public sealed class StoreIndexMatcherTests
 
         // The note of a PST says nothing of measuring.
         string pstPath = Path.ChangeExtension(path, ".PST");
-        StoreIndexIdentity pst = PstStore("bob@example.com", pstPath);
+        StoreIndexIdentity pst = TestFolders.PstStore("bob@example.com", pstPath);
         Assert.True(pst.IsPstFile);
         Assert.DoesNotContain("not measured", StoreIndexMatcher.Match(new[] { pst }, new[] { byNameOnly }).Stores[0].Note ?? string.Empty, StringComparison.Ordinal);
     }
@@ -279,8 +267,8 @@ public sealed class StoreIndexMatcherTests
         // On the Exchange test machine the index files a primary mailbox (0) and an additional one (4) under the name Outlook shows
         // for it, with the hash of the signature its profile section holds. One whose kind does not read is held to the same.
         StoreIndexIdentity mailbox = Exchange(Address, type: type);
-        StoreScopeInfo own = IndexRoot(Address, HashOf(Signature)), sameName = IndexRoot(Address, 0xDEADBEEF),
-            sameHash = IndexRoot("the name before", HashOf(Signature));
+        StoreScopeInfo own = TestFolders.IndexRoot(Address, HashOf(Signature)), sameName = TestFolders.IndexRoot(Address, 0xDEADBEEF),
+            sameHash = TestFolders.IndexRoot("the name before", HashOf(Signature));
 
         StoreIndexMatch tied = MatchOf(mailbox, sameName, sameHash, own);
         Assert.Equal((StoreIndexMatchKind.NameAndHash, StoreHashInput.ProfileMappingSignature), (tied.Kind, tied.Input!.Value));
@@ -303,7 +291,7 @@ public sealed class StoreIndexMatcherTests
     {
         // That the two are always one name was not measured, so either will do.
         StoreIndexIdentity mailbox = Exchange(Address, ownName: "Alice");
-        StoreScopeInfo shown = IndexRoot(Address, HashOf(Signature)), top = IndexRoot("Alice", HashOf(Signature));
+        StoreScopeInfo shown = TestFolders.IndexRoot(Address, HashOf(Signature)), top = TestFolders.IndexRoot("Alice", HashOf(Signature));
         Assert.Same(shown, MatchOf(mailbox, shown).Root);
         Assert.Same(top, MatchOf(mailbox, top).Root);
 
@@ -320,7 +308,7 @@ public sealed class StoreIndexMatcherTests
     [Fact]
     public void AnExchangeMailboxWhoseSignatureDoesNotRead_IsTiedToNothing_AndThePlaceOfItsNameMayBeItsOwn()
     {
-        StoreScopeInfo byName = IndexRoot(Address, HashOf(Signature));
+        StoreScopeInfo byName = TestFolders.IndexRoot(Address, HashOf(Signature));
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { Exchange(Address, signature: null) }, new[] { byName });
 
         StoreIndexMatch untied = Assert.Single(map.Stores);
@@ -342,13 +330,13 @@ public sealed class StoreIndexMatcherTests
         // By its hash alone the mailbox would claim the data file's place, and both would be refused.
         const string path = @"C:\a.pst";
         StoreScopeInfo file = IndexRootOf("a", path);
-        StoreIndexIdentity pst = PstStore("a", path);
+        StoreIndexIdentity pst = TestFolders.PstStore("a", path);
         var sameHash = new StoreIndexIdentity("b", 0, StoreHash.Candidates(Hex(TestFolders.PstStoreEntryId(path)), true, false, null, null, null));
         StoreIndexMap map = StoreIndexMatcher.Match(new[] { pst, sameHash }, new[] { file });
         Assert.Same(file, map.Stores[0].Root);
         Assert.Equal(StoreIndexMatchKind.None, map.Stores[1].Kind);
 
-        StoreScopeInfo one = IndexRoot(Address, HashOf(Signature)), two = IndexRoot("bob@example.com", HashOf(Signature));
+        StoreScopeInfo one = TestFolders.IndexRoot(Address, HashOf(Signature)), two = TestFolders.IndexRoot("bob@example.com", HashOf(Signature));
         map = StoreIndexMatcher.Match(new[] { Exchange(Address), Exchange("bob@example.com", type: 4) }, new[] { two, one });
         Assert.Equal(new[] { one, two }, map.Tied);
 
@@ -362,15 +350,15 @@ public sealed class StoreIndexMatcherTests
     public void PublicFolders_AreHeldToTheRule_AndTheNoteSaysThatTheirsWasNotMeasured()
     {
         StoreIndexIdentity folders = new("Public Folders", 2, StoreHash.Candidates("00112233", true, true, null, Signature, null));
-        StoreScopeInfo own = IndexRoot("Public Folders", StoreHash.Compute(Convert.FromHexString(Signature), publicStore: true));
+        StoreScopeInfo own = TestFolders.IndexRoot("Public Folders", StoreHash.Compute(Convert.FromHexString(Signature), publicStore: true));
         Assert.Same(own, MatchOf(folders, own).Root);
-        Assert.Contains("the index files public folders was not measured", MatchOf(folders, IndexRoot("Public Folders", HashOf(Signature))).Note, StringComparison.Ordinal);
+        Assert.Contains("the index files public folders was not measured", MatchOf(folders, TestFolders.IndexRoot("Public Folders", HashOf(Signature))).Note, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ADelegateStore_IsNeverAStoreOfItsOwn()
     {
-        StoreIndexIdentity host = PstStore("host", @"C:\h.pst");
+        StoreIndexIdentity host = TestFolders.PstStore("host", @"C:\h.pst");
         var delegated = new StoreIndexIdentity("Ann", 1, StoreHash.Candidates(Hex(TestFolders.PstStoreEntryId(@"C:\h.pst")), true, false, null, null, null));
         StoreScopeInfo root = IndexRootOf("host", @"C:\h.pst");
 

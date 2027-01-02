@@ -105,6 +105,7 @@ public sealed class StandInFolder
 {
     private readonly int _itemType;
     private readonly string _path;
+    private readonly StandInList<StandInFolder> _folders = new(new List<StandInFolder>());
 
     internal StandInFolder(StandInStore store, string name, int itemType, string path)
     {
@@ -126,6 +127,9 @@ public sealed class StandInFolder
     /// <summary>How many times its table was asked for.</summary>
     internal int TablesAsked { get; private set; }
 
+    /// <summary>What happens right after its table was given for the first time, such as a mail that arrives.</summary>
+    internal Action? AfterTheFirstTable { get; set; }
+
     /// <summary>A column its table does not take.</summary>
     internal string? RefusedColumn { get; set; }
 
@@ -134,6 +138,9 @@ public sealed class StandInFolder
 
     /// <summary>Whether it does not say what it holds.</summary>
     internal bool TypeFails { get; set; }
+
+    /// <summary>Whether it does not give the folders in it.</summary>
+    internal bool FoldersFail { get; set; }
 
     /// <summary>Whether it does not say where it stands.</summary>
     internal bool PathFails { get; set; }
@@ -146,7 +153,7 @@ public sealed class StandInFolder
 
     public int DefaultItemType => TypeFails ? throw StandInStore.Failed() : _itemType;
 
-    public StandInList<StandInFolder> Folders { get; } = new(new List<StandInFolder>());
+    public StandInList<StandInFolder> Folders => FoldersFail ? throw StandInStore.Failed() : _folders;
 
     public StandInList<StandInItem> Items => new(Held);
 
@@ -161,7 +168,10 @@ public sealed class StandInFolder
             throw StandInStore.Failed();
         }
 
-        return new StandInTable(Held.Skip(RowsLeftOut).ToList(), RefusedColumn);
+        StandInTable table = new(Held.Skip(RowsLeftOut).ToList(), RefusedColumn);
+        AfterTheFirstTable?.Invoke();
+        AfterTheFirstTable = null;
+        return table;
     }
 
     internal StandInFolder Add(string name, int itemType)
@@ -262,7 +272,7 @@ public sealed class StandInItem
     }
 }
 
-/// <summary>A collection numbered from 1.</summary>
+/// <summary>A collection numbered from 1. A null in it stands for one that does not open.</summary>
 public sealed class StandInList<T>
 {
     internal StandInList(List<T> all) => All = all;
@@ -271,7 +281,7 @@ public sealed class StandInList<T>
 
     public int Count => All.Count;
 
-    public T this[int position] => All[position - 1];
+    public T this[int position] => All[position - 1] ?? throw StandInStore.Failed();
 }
 
 /// <summary>MAPI properties by their names; one that is not there is not found.</summary>

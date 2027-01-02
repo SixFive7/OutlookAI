@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Runtime.InteropServices;
 using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 
@@ -70,19 +69,14 @@ public sealed class TestFolderSweepTests
     public void TheWalkOfTheFolders_CountsWhatWouldNotOpen_AndGoesOn()
     {
         const string Test = LiveOutlookTestMailer.TestFolderNamePrefix;
-        StandInFolder root = new("top")
-        {
-            Below =
-            {
-                new StandInFolder("Inbox") { Below = { new StandInFolder(Test + "-Nested") } },
-                null,
-                new StandInFolder("Archive") { ChildrenFail = true },
-                new StandInFolder(Test + "-A"),
-            },
-        };
+        StandInStore store = new(Hub);
+        store.Inbox.Add(Test + "-Nested", 0);
+        store.Root.Folders.All.Add(null!); // One that does not open.
+        store.Root.Add("Archive", 0).FoldersFail = true;
+        store.Root.Add(Test + "-A", 0);
         List<(string EntryId, string Name, int Depth)> found = new();
 
-        int notOpened = LiveOutlookTestMailer.CollectTestFolders(root, found, 0);
+        int notOpened = LiveOutlookTestMailer.CollectTestFolders(store.Root, found, 0);
 
         Assert.Equal(2, notOpened);
         Assert.Equal(new[] { (Test + "-Nested", 1), (Test + "-A", 0) }, found.Select(f => (f.Name, f.Depth)));
@@ -113,32 +107,5 @@ public sealed class TestFolderSweepTests
             lines.Add);
         Assert.Empty(left);
         return new Sweep(refusals, lines, removals);
-    }
-
-    /// <summary>A folder as the walk asks it. A null among those below stands for one that will not open.</summary>
-    internal sealed class StandInFolder
-    {
-        public StandInFolder(string name) => Name = name;
-
-        public string Name { get; }
-
-        public string EntryID => "id of " + Name;
-
-        public List<StandInFolder?> Below { get; } = new();
-
-        public bool ChildrenFail { get; init; }
-
-        public StandInFolders Folders => ChildrenFail ? throw new COMException("The operation failed.") : new StandInFolders(Below);
-    }
-
-    internal sealed class StandInFolders
-    {
-        private readonly List<StandInFolder?> _folders;
-
-        public StandInFolders(List<StandInFolder?> folders) => _folders = folders;
-
-        public int Count => _folders.Count;
-
-        public StandInFolder this[int position] => _folders[position - 1] ?? throw new COMException("The operation failed.");
     }
 }
