@@ -241,7 +241,7 @@ public sealed class CensusReadingStrengthTests
     }
 
     [Fact]
-    public void ADegradedPairWithNOChangeInCountIsNOTED_BecauseTheGuardGotWeakerAndNothingSaidSo()
+    public void AWeakerSecondCountOfTheSameNumber_IsNoted_BecauseTheGuardGotWeaker()
     {
         // The baseline could tell a mail that was filed from one that was deleted, and the second reading cannot: a mail that
         // went while another came is not seen here. It is a note and no failure, because nothing was seen to go.

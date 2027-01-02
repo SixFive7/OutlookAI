@@ -115,7 +115,7 @@ public sealed class SignatureCatalogTests : IDisposable
         Assert.Equal(SignatureCatalog.ExcerptMaxChars, excerpt.Length);
     }
 
-    // ------------------------------------------------------------------ renditions, pictures, scope (Q147, Q159)
+    // ------------------------------------------------------------------ renditions, pictures, scope
 
     [Fact]
     public void Signatures_CarryTheirFormats_PictureCount_AndTheAccountOfARoamingCopy()

@@ -232,7 +232,7 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void TheContactsProbe_AcceptsADeliveryTimeInTheStore_AndRefusesEverythingElseAsBefore()
+    public void TheContactsProbe_AcceptsADeliveryTimeInTheStore_AndRefusesEverythingElse()
     {
         // What a contact saved into a PST reads back as: in its folder, tagged, its class - and DATED in
         // the store (the PropertyAccessor and the folder's table agree). With nothing trying to remove the date,
