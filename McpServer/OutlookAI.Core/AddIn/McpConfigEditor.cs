@@ -8,45 +8,30 @@ using System.Text;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// Pure text surgery on a project's <c>.mcp.json</c>, split out of the add-in's
-    /// <c>McpRegistrationService</c> so the paranoid parts can be pinned by the T1 unit suite
-    /// (T1 McpConfigEditorTests), which exercises the one compiled copy the add-in loads: this
-    /// file is OutlookAI.Core's, in the add-in namespace (Q163 (a)). Nothing here touches the
-    /// filesystem, the registry, Outlook or COM: every entry point takes text and returns text.
-    ///
-    /// The file is committed to source control, and Claude Code asks once per project before it uses the
-    /// servers in it; the settings dialog's button writes it. It carries a top-level <c>mcpServers</c>
-    /// object, and is spliced by the discipline the add-in's writer for <c>~/.claude.json</c> used until
-    /// 2026-12-15, when RegisterAI took that entry over (Q250, Q252):
-    ///  - a file that does not PARSE is never edited — it is refused and reported, because
-    ///    a truncating rewrite would cost the user everything else in that file;
-    ///  - only our own member is re-rendered; every other byte is copied through, so no
-    ///    unrelated setting is reformatted, reordered or lost;
-    ///  - the result is re-parsed AND cross-checked (our command reads back, and no other
-    ///    server or top-level setting was gained or lost) BEFORE the caller may write it.
-    ///
-    /// Framework-neutral by construction: no <c>JavaScriptSerializer</c> (net48-only) and
-    /// no <c>System.Text.Json</c> (absent on net48), so the same source compiles into the
-    /// net48 add-in and into the .NET 11 test host.
+    /// Puts OutlookAI's mail server into the text of a project's <c>.mcp.json</c>, for the button in OutlookAI Settings. The file is
+    /// committed to source control and can hold other servers and settings, which must all survive:
+    ///  - a file that does not parse is refused and never edited, because a rewrite would lose what is in it;
+    ///  - only our own entry is written, and every other byte is copied through;
+    ///  - the result is parsed again and compared with the original (our command reads back, and no other server or top-level
+    ///    setting came or went) before the caller may write it.
+    /// Takes text and gives text: no file, registry or Outlook. The add-in compiles this on .NET Framework and the mail server on
+    /// .NET 11, so it uses neither <c>JavaScriptSerializer</c> nor <c>System.Text.Json</c>, which each has alone.
     /// </summary>
     public static class McpConfigEditor
     {
-        /// <summary>Server name under <c>mcpServers</c>, the same as in every app RegisterAI registers.</summary>
+        /// <summary>The name of OutlookAI's entry under <c>mcpServers</c>, the same as in every app.</summary>
         public const string ServerName = AddInServerContract.ServerName;
 
-        /// <summary>The top-level container of the servers.</summary>
+        /// <summary>The top-level object that holds the servers.</summary>
         public const string ServersProperty = AddInServerContract.ServersProperty;
 
-        /// <summary>Project-scope file name, at the root of the project folder.</summary>
+        /// <summary>The file's name, at the root of the project's folder.</summary>
         public const string ProjectConfigFileName = ".mcp.json";
 
         /// <summary>
-        /// The portable spelling of the installed server. Claude Code expands
-        /// <c>${VAR}</c> / <c>${VAR:-default}</c> in <c>command</c>, <c>args</c> and
-        /// <c>env</c> in BOTH file shapes, so this survives a roaming profile, a renamed
-        /// user, or a teammate cloning the repo on their own machine — none of which a
-        /// resolved absolute path survives. Forward slashes on purpose: they need no JSON
-        /// escaping, and Windows accepts them.
+        /// The installed server's path in a form that is right on every PC: Claude Code expands <c>${VAR}</c> and
+        /// <c>${VAR:-default}</c> in <c>command</c>, <c>args</c> and <c>env</c>, so a teammate who gets this file has the path in
+        /// their own profile. With forward slashes, which Windows takes and JSON needs no escape for.
         /// </summary>
         public const string PortableInstalledCommand =
             "${LOCALAPPDATA}/OutlookAI/Setup/McpServer/OutlookAI.McpServer.exe";
@@ -54,11 +39,8 @@ namespace OutlookAI.Core.AddIn
         // ===== Environment-variable references =====
 
         /// <summary>
-        /// Expands the <c>${VAR}</c> and <c>${VAR:-default}</c> forms Claude Code documents
-        /// for <c>command</c>/<c>args</c>/<c>env</c>. Anything else — a bare <c>$</c>, an
-        /// unterminated <c>${</c> — is literal text and is copied through untouched, which
-        /// is the safe reading for a path we are about to compare against a real file.
-        /// <paramref name="lookup"/> returns null or "" for a variable that is not set.
+        /// Expands <c>${VAR}</c> and <c>${VAR:-default}</c> as Claude Code does. Anything else, a bare <c>$</c> or an unterminated
+        /// <c>${</c>, is text and stays as it is. <paramref name="lookup"/> gives null or "" for a variable that is not set.
         /// </summary>
         public static string ExpandEnvironmentReferences(string? value, Func<string, string?> lookup)
         {
@@ -79,7 +61,7 @@ namespace OutlookAI.Core.AddIn
                 int close = value.IndexOf('}', i + 2);
                 if (close < 0)
                 {
-                    // Unterminated: literal, not an error. Copy the rest verbatim.
+                    // Unterminated: text, with everything after it.
                     sb.Append(value, i, value.Length - i);
                     break;
                 }
@@ -96,8 +78,7 @@ namespace OutlookAI.Core.AddIn
 
                 if (name.Length == 0)
                 {
-                    // "${}" names nothing. Degenerate, so literal — same reasoning as an
-                    // unterminated reference: never invent a path.
+                    // "${}" names nothing, so it is text too.
                     sb.Append(value, i, close - i + 1);
                     i = close + 1;
                     continue;
@@ -114,13 +95,13 @@ namespace OutlookAI.Core.AddIn
             return sb.ToString();
         }
 
-        /// <summary>Whether a value carries a <c>${...}</c> reference for Claude Code to expand.</summary>
+        /// <summary>Whether a value has a <c>${...}</c> for Claude Code to expand.</summary>
         public static bool ContainsEnvironmentReference(string value)
         {
             return !string.IsNullOrEmpty(value) && value.IndexOf("${", StringComparison.Ordinal) >= 0;
         }
 
-        /// <summary>The process environment as an expansion lookup ("" for anything unset).</summary>
+        /// <summary>Looks variables up in this process's environment; "" for one that is not set.</summary>
         public static Func<string, string> ProcessEnvironmentLookup()
         {
             return name =>
@@ -135,11 +116,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// What to register for a resolved server executable: the portable
-        /// <see cref="PortableInstalledCommand"/> when it expands to exactly that file on
-        /// this machine, otherwise the resolved path itself. The fallback is the point —
-        /// a developer build, or an install into a non-default directory, must still be
-        /// registered correctly rather than aspirationally.
+        /// What to register for a server's executable: <see cref="PortableInstalledCommand"/> where that means exactly this file on
+        /// this PC, and otherwise the path itself, as for a developer's build or an install in another folder.
         /// </summary>
         public static string PreferredCommand(string resolvedServerPath, Func<string, string> lookup)
         {
@@ -150,7 +128,7 @@ namespace OutlookAI.Core.AddIn
                 : resolvedServerPath;
         }
 
-        /// <summary>Whether two paths name the same file, tolerating case and separator differences.</summary>
+        /// <summary>Whether two paths name the same file, whatever the case and the kind of slash.</summary>
         public static bool SamePath(string a, string b)
         {
             if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b))
@@ -164,29 +142,16 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex)
             {
-                // A path with invalid characters is not a path we can normalize; comparing
-                // the raw text is still better than throwing out of a reconcile.
+                // Not a path Windows can take apart, so the texts are compared.
                 System.Diagnostics.Debug.WriteLine("path compare: " + ex.Message);
                 return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
             }
         }
 
-        // ===== Reading: the one state "empty" must not be read as "nothing configured" =====
-
         /// <summary>
-        /// Whether a config file that is ON DISK read back with no content at all.
-        ///
-        /// This is the difference between "there is no configuration yet" and "we failed to
-        /// read the configuration", and everything downstream turns on it. The Claude Code
-        /// CLI rewrites the file too, by truncating and then flushing it; reads are
-        /// deliberately opened with <c>FileShare.ReadWrite</c> so the CLI holding the file
-        /// open does not fail us, and that is exactly what makes the window between those two
-        /// steps observable. A zero-length read taken for "nothing configured yet" would have
-        /// the caller write a fresh one-property document over a config it merely failed to
-        /// read — costing the user every other setting in it.
-        ///
-        /// So: only a file that is genuinely ABSENT may take a create-new path. A file that
-        /// exists and reads empty is unreadable, and unreadable means untouched.
+        /// Whether a file that is there read back without content. That is no empty project: Claude Code rewrites this file too, by
+        /// emptying it and then writing it, and we open it with <c>FileShare.ReadWrite</c>, so a read can fall between the two. A new
+        /// document written over it would cost the user everything else in the file. Only a file that is not there may be made new.
         /// </summary>
         public static bool ExistsButReadsEmpty(bool fileExists, string raw)
         {
@@ -195,17 +160,14 @@ namespace OutlookAI.Core.AddIn
 
         // ===== Rendering =====
 
-        /// <summary>The stdio entry as one line — used when splicing into a file we did not format.</summary>
+        /// <summary>The entry on one line, to put into a file that somebody else laid out.</summary>
         public static string RenderEntryInline(string command)
         {
             return "{ \"type\": \"stdio\", \"command\": \"" + JsonText.Escape(command)
                    + "\", \"args\": [], \"env\": {} }";
         }
 
-        /// <summary>
-        /// A whole new project <c>.mcp.json</c>. Pretty-printed with LF endings because this
-        /// file is normally committed and read in diffs.
-        /// </summary>
+        /// <summary>A whole new <c>.mcp.json</c>, laid out for reading and with LF line ends, because it is normally committed.</summary>
         public static string RenderNewProjectDocument(string command)
         {
             return "{\n"
@@ -223,17 +185,11 @@ namespace OutlookAI.Core.AddIn
         // ===== Builders =====
 
         /// <summary>
-        /// Produces the content of a project <c>.mcp.json</c> that registers our server,
-        /// MERGING into <paramref name="raw"/> rather than replacing it: other servers and
-        /// every other byte survive. A file that is genuinely ABSENT
-        /// (<paramref name="fileExists"/> false) yields a fresh pretty-printed document; a
-        /// file that does not parse is REFUSED (false + <paramref name="error"/>) because
-        /// rewriting a file we cannot read would destroy whatever is in it — and so is a file
-        /// that exists yet reads empty, see <see cref="ExistsButReadsEmpty"/>.
+        /// The content of a project's <c>.mcp.json</c> with our server in it. Everything else in <paramref name="raw"/> survives byte
+        /// for byte. Without a file (<paramref name="fileExists"/> false) it is a new document. A file that does not parse is refused
+        /// with an <paramref name="error"/>, and so is one that exists and reads empty (<see cref="ExistsButReadsEmpty"/>).
         ///
-        /// An <c>outlookai</c> entry that already names this command is left byte-identical;
-        /// one naming something else is replaced wholesale, because it is our entry and the
-        /// button's promise is that afterwards it says exactly this.
+        /// An <c>outlookai</c> entry that names this command already stays as it is; one that names something else is replaced whole.
         /// </summary>
         public static bool TryBuildProjectConfig(
             string raw, bool fileExists, string command, out string updated, out string error)
@@ -241,11 +197,7 @@ namespace OutlookAI.Core.AddIn
             return TryBuildConfigWithServer(raw, fileExists, command, out updated, out error);
         }
 
-        /// <summary>
-        /// The splice <see cref="TryBuildProjectConfig"/> makes. Until 2026-12-15 the add-in's user-scope
-        /// builder for <c>~/.claude.json</c> shared it; RegisterAI brings that entry about now, with Claude
-        /// Code's own command (Q250, Q252).
-        /// </summary>
+        /// <summary>The work of <see cref="TryBuildProjectConfig"/>.</summary>
         private static bool TryBuildConfigWithServer(
             string raw, bool fileExists, string command,
             out string updated, out string error)
@@ -264,8 +216,7 @@ namespace OutlookAI.Core.AddIn
 
             if (ExistsButReadsEmpty(fileExists, raw))
             {
-                // On disk, yet nothing came back: a failed read, not an empty project. Writing
-                // a whole new document here would replace whatever the file really holds.
+                // A failed read, and not an empty project.
                 error = "the file exists but read back empty, which usually means another program is rewriting it right now";
                 return false;
             }
@@ -284,8 +235,7 @@ namespace OutlookAI.Core.AddIn
 
                 if (!TryFindTopLevelValueSpan(raw, ServersProperty, out serversStart, out serversEnd))
                 {
-                    // No mcpServers at all: add the whole property, keeping the file's own
-                    // indentation for the line we introduce.
+                    // No mcpServers yet: the whole property goes in, with the file's own indentation.
                     int brace = raw.IndexOf('{');
                     if (brace < 0)
                     {
@@ -308,9 +258,8 @@ namespace OutlookAI.Core.AddIn
                     int memberStart, valueStart, valueEnd;
                     if (TryFindMemberSpan(raw, serversStart, ServerName, out memberStart, out valueStart, out valueEnd))
                     {
-                        // In a project's file, an entry that already names this exact command is
-                        // left completely alone: re-running the button must not reformat a file
-                        // under source control, and must not produce a diff that says nothing.
+                        // An entry that names this command already stays as it is, so that the button makes no difference in a file under
+                        // source control.
                         string existing;
                         candidate = TryReadServerCommand(raw, out existing)
                                     && string.Equals(existing, command, StringComparison.Ordinal)
@@ -337,7 +286,7 @@ namespace OutlookAI.Core.AddIn
             return true;
         }
 
-        // ===== Verification (nothing is written until these pass) =====
+        // ===== Verification: nothing is written until this passes =====
 
         private static bool VerifyAddition(string raw, string candidate, string command, out string error)
         {
@@ -378,16 +327,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether two name lists hold the same names with the same multiplicities.
-        ///
-        /// A MULTISET comparison, deliberately: count plus a one-directional
-        /// <c>Contains</c> would call <c>[a, a, b]</c> and <c>[a, b, b]</c> equal, and this is
-        /// the safety assertion standing in front of every write — a check that can be
-        /// satisfied by the wrong file is worse than no check at all. Order is deliberately
-        /// NOT compared: a splice inserts our member at the front of a block, so the order
-        /// legitimately differs from the file we started with.
-        ///
-        /// Not private, so the T1 suite can pin it directly.
+        /// Whether two lists hold the same names, each as often. Every write rests on this check, so a name that stands twice counts
+        /// twice: with the count and <c>Contains</c> alone, <c>[a, a, b]</c> and <c>[a, b, b]</c> would be equal. The order may
+        /// differ, because our entry goes in at the front.
         /// </summary>
         public static bool SameMultiset(List<string> expected, List<string> actual)
         {
@@ -410,11 +352,7 @@ namespace OutlookAI.Core.AddIn
         // ===== Readers =====
 
         /// <summary>
-        /// <c>mcpServers.outlookai.command</c>, or false when there is no such string. Read by
-        /// <see cref="JsonTree"/>'s grammar, the one <see cref="TryValidateJsonObject"/> holds a file to, so a
-        /// text that is not JSON on the way to the command - a <c>\u</c> escape without four hexadecimal
-        /// digits, say - gives false too: every caller validates the text first. Until 2026-12-15 the
-        /// editor's own lenient reader read past such an escape.
+        /// <c>mcpServers.outlookai.command</c>, or false when there is no such string, or when the text is no JSON on the way to it.
         /// </summary>
         public static bool TryReadServerCommand(string json, out string command)
         {
@@ -449,7 +387,7 @@ namespace OutlookAI.Core.AddIn
             return true;
         }
 
-        /// <summary>Names under <c>mcpServers</c> (empty when absent or not an object).</summary>
+        /// <summary>The names under <c>mcpServers</c>; empty when it is absent or no object.</summary>
         public static List<string> ListServerNames(string json)
         {
             var names = new List<string>();
@@ -465,7 +403,7 @@ namespace OutlookAI.Core.AddIn
             return ListMemberNames(json, serversStart);
         }
 
-        /// <summary>Top-level property names (empty when the text is not a JSON object).</summary>
+        /// <summary>The names of the top-level properties; empty when the text is no JSON object.</summary>
         public static List<string> ListTopLevelKeys(string json)
         {
             var names = new List<string>();
@@ -491,11 +429,9 @@ namespace OutlookAI.Core.AddIn
         // ===== Member walking =====
 
         /// <summary>
-        /// Span of a DIRECT member of the object beginning at <paramref name="objectStart"/>:
-        /// <paramref name="memberStart"/> is its opening key quote, and
-        /// [<paramref name="valueStart"/>, <paramref name="valueEnd"/>) is its value.
-        /// Members are walked one at a time and each value is skipped whole, so a same-named
-        /// key nested deeper can never be mistaken for a direct member.
+        /// Where a direct member of the object at <paramref name="objectStart"/> stands: <paramref name="memberStart"/> is the opening
+        /// quote of its name, and its value goes from <paramref name="valueStart"/> up to <paramref name="valueEnd"/>. Each value
+        /// before it is skipped whole, so a key of that name deeper down is not taken for it.
         /// </summary>
         public static bool TryFindMemberSpan(
             string json, int objectStart, string name,
@@ -523,12 +459,7 @@ namespace OutlookAI.Core.AddIn
             return false;
         }
 
-        /// <summary>
-        /// Span of a TOP-LEVEL property's value in raw JSON text. Kept as its own entry point
-        /// because that is what the project splice and the readers start from, and because the nested
-        /// <c>mcpServers</c> block inside a <c>projects</c> entry of <c>~/.claude.json</c>
-        /// must never be mistaken for it.
-        /// </summary>
+        /// <summary>Where the value of a top-level property stands.</summary>
         public static bool TryFindTopLevelValueSpan(string json, string key, out int valueStart, out int valueEnd)
         {
             valueStart = -1;
@@ -545,9 +476,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Reads the member at <paramref name="i"/> and advances past its separator. False at
-        /// the object's closing brace AND on anything malformed — callers here run on text the
-        /// validator has already accepted, where the two cases coincide.
+        /// Reads the member at <paramref name="i"/> and goes on past its comma. False at the object's closing brace, and also on
+        /// anything malformed, which cannot be there: every text was validated first.
         /// </summary>
         private static bool TryNextMember(
             string json, ref int i,
@@ -583,7 +513,7 @@ namespace OutlookAI.Core.AddIn
             return true;
         }
 
-        /// <summary>True when the object beginning at <paramref name="objectStart"/> has no members.</summary>
+        /// <summary>Whether the object at <paramref name="objectStart"/> has no members.</summary>
         public static bool IsEmptyObject(string json, int objectStart)
         {
             int i = SkipWhitespace(json, objectStart + 1);
@@ -591,10 +521,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The whitespace run right after an opening brace, when it spans a line — the file's
-        /// own indentation for the first member. Reused as the prefix of a member we insert
-        /// there, so an inserted line lands where the reader expects it instead of being
-        /// jammed against the brace. "" when the object is written compactly.
+        /// The white space after an opening brace when it goes over a line: the file's own indentation for a first member, which a new
+        /// one gets too. "" when the object stands on one line.
         /// </summary>
         private static string LeadingLayoutAfter(string json, int brace)
         {
@@ -606,7 +534,7 @@ namespace OutlookAI.Core.AddIn
             return run.IndexOf('\n') >= 0 ? run : "";
         }
 
-        /// <summary>True when anything other than the closing brace follows <paramref name="brace"/>.</summary>
+        /// <summary>Whether anything but the closing brace comes after <paramref name="brace"/>.</summary>
         public static bool HasAnyContentAfterBrace(string raw, int brace)
         {
             for (int i = brace + 1; i < raw.Length; i++)
@@ -619,20 +547,14 @@ namespace OutlookAI.Core.AddIn
             return false;
         }
 
-        // ===== Scanning: JsonTree's grammar, the one in OutlookAI.Core.AddIn (Q154) =====
-
         private static int SkipWhitespace(string json, int i)
         {
             return JsonTree.SkipWhitespace(json, i);
         }
 
-        // ===== Strict validation (the gate that decides we may touch the file at all) =====
-
         /// <summary>
-        /// Whether <paramref name="text"/> is one complete JSON OBJECT and nothing else.
-        /// Strict on purpose — this is the guard in front of every write, and "it looked
-        /// close enough" is how a user loses the rest of their configuration. The member
-        /// walking above then runs only on text that got through here.
+        /// Whether <paramref name="text"/> is one complete JSON object and nothing else. Strict, because every write rests on it, and
+        /// what walks the members above relies on it.
         /// </summary>
         public static bool TryValidateJsonObject(string text, out string error)
         {
@@ -650,8 +572,6 @@ namespace OutlookAI.Core.AddIn
                 return false;
             }
 
-            // The whole grammar, nesting bound included, is JsonTree's: until 2026-12-15 this file
-            // carried a scanner of its own that repeated it.
             int end;
             if (!JsonTree.TrySkipValue(text, i, out end))
             {

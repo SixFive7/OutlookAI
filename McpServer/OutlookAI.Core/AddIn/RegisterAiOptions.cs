@@ -7,16 +7,13 @@ using System.Linq;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// RegisterAI's options and words that OutlookAI uses beside the command, in one place, as its contract for
-    /// 1.0.1 has them.
+    /// The options and words of RegisterAI that OutlookAI uses beside the command, as RegisterAI publishes them.
     /// <para>
-    /// <b>The approval is one question, the same for every app.</b> Left out, RegisterAI lets the app run the
-    /// server's tools without asking where the entry says nothing of it; <c>approve</c> also writes over a
-    /// line that asks, and <c>unset</c> takes an approval away.
+    /// The approval is one question, the same for every app. Left out, RegisterAI lets the app run the server's tools without asking
+    /// where the entry says nothing of it; <c>approve</c> also writes over a line that asks, and <c>unset</c> takes an approval away.
     /// </para>
     /// <para>
-    /// <b>OutlookAI passes no time limit</b> (decided by the maintainer 2026-12-26: <i>"all harnesses no specific
-    /// timeouts"</i>). The two options for one are here for one purpose: <see cref="LimitsToTakeOff"/>.
+    /// OutlookAI sets no time limit. The two options for one serve <see cref="LimitsToTakeOff"/> alone.
     /// </para>
     /// </summary>
     public static class RegisterAiOptions
@@ -25,16 +22,14 @@ namespace OutlookAI.Core.AddIn
         public const string HarnessOption = "--harness";
 
         /// <summary>
-        /// One app a <c>register</c> leaves out, by RegisterAI's id for it: it reads that app's entry and changes
-        /// nothing in it. <c>status</c> and <c>unregister</c> do not take it, and an id RegisterAI does not know is a
-        /// usage error that registers nothing.
+        /// One app a <c>register</c> leaves out, by RegisterAI's id for it: its entry is read and not changed. <c>status</c> and
+        /// <c>unregister</c> do not take this option, and an id RegisterAI does not know is a usage error that registers nothing.
         /// </summary>
         public const string ExceptHarnessOption = "--except-harness";
 
-        /// <summary>The option for the approval.</summary>
         public const string ToolApprovalOption = "--tool-approval";
 
-        /// <summary>The app asks before none of the server's tools: the entry's word for it, and the option's.</summary>
+        /// <summary>The app runs the server's tools without asking: the entry's word for it, and the option's.</summary>
         public const string Approve = "approve";
 
         /// <summary>The option's word that takes an approval, or a time limit, off the entry.</summary>
@@ -46,16 +41,15 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The advice of a <c>register</c> that kept an entry with other arguments or variables than it was given.</summary>
         public const string EntryDiffers = "entry-differs";
 
-        /// <summary>The option for how long an app waits for the server to start. OutlookAI passes it <see cref="Unset"/> alone.</summary>
+        /// <summary>The option for how long an app waits for the server to start. OutlookAI gives it <see cref="Unset"/> alone.</summary>
         public const string StartupTimeoutOption = "--startup-timeout";
 
-        /// <summary>The option for how long an app waits for one call of a tool. OutlookAI passes it <see cref="Unset"/> alone.</summary>
+        /// <summary>The option for how long an app waits for one call of a tool. OutlookAI gives it <see cref="Unset"/> alone.</summary>
         public const string ToolTimeoutOption = "--tool-timeout";
 
         /// <summary>
-        /// The two limits OutlookAI wrote on Codex's entry from 2026-12-21 to 2026-12-26, in seconds. Only builds
-        /// from this repository ever did - no release has them - and a machine that ran one keeps them on its
-        /// entry until they are taken off, because a limit nobody names stays.
+        /// The two limits, in seconds, that builds of OutlookAI between two releases wrote on Codex's entry. No release wrote them. They
+        /// stay on a PC that ran such a build until they are taken off, because RegisterAI keeps a limit that no option names.
         /// </summary>
         private const double OldStartupLimit = 60, OldToolLimit = 700;
 
@@ -68,11 +62,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The arguments that take OutlookAI's old limits off an entry of ours, or none. It asks what the entry
-        /// says and keeps no "done once". Codex's entry is the only one that ever got them, so a limit in
-        /// any other app is a person's, whatever its value - 60 s is a likely one to choose. In Codex a limit
-        /// of another value is a person's too and stays; one a person set to exactly the old value cannot
-        /// be told from OutlookAI's, and goes.
+        /// The arguments that take those limits off an entry of ours, or none. Only Codex's entry ever got them, so a limit in another
+        /// app is a person's, whatever its value. In Codex a limit of another value is a person's too, and stays; one that a person set
+        /// to exactly this value cannot be told from OutlookAI's, and goes.
         /// </summary>
         /// <param name="harness">RegisterAI's id for the app.</param>
         /// <param name="entry">What it holds.</param>

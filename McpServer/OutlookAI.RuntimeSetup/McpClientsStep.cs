@@ -9,30 +9,18 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.RuntimeSetup
 {
     /// <summary>
-    /// SETUP'S PASS FOR THE AI APPS (Q246, decided by the maintainer 2026-12-15: "do it the same as
-    /// browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if enabled in the
-    /// browserai settings and by default it is) to make sure the registration is re-done if need be on
-    /// every install, update and launch so that it follows the settings as set in browserai").
-    /// Setup runs this helper with <c>--reconcile-clients install</c> or <c>--reconcile-clients update</c>
-    /// after it has set up the server's runtime - every install and every silent update - and its
-    /// uninstaller runs it with <c>--unregister-clients</c> before it removes the files. The pass is
-    /// OutlookAI.Core's <see cref="McpClientReconciler"/>, the one the add-in runs at every Outlook start
-    /// and OutlookAI Settings when a setting changes; this reads the arguments, writes a line for every app
-    /// RegisterAI answered about, which setup puts in its log, and turns what they came to into one exit
-    /// code. The pass records each app's report.
-    /// <para>
-    /// <b>An update is the same step.</b> The updater runs setup itself, silently, and nothing limits how
-    /// long setup waits for this helper - unlike the Velopack hook BrowserAI moved its update pass out of -
-    /// so install and update both reconcile here. The install folder is the one this helper sits in:
-    /// <c>{app}\RuntimeSetup\</c>.
-    /// </para>
+    /// Setup's pass over the AI apps. Setup runs this helper with <c>--reconcile-clients install</c> or
+    /// <c>--reconcile-clients update</c> after it has put the mail server's runtime in place, and the uninstaller with
+    /// <c>--unregister-clients</c> before it removes the files. The pass itself is <see cref="McpClientReconciler"/>, the same as at
+    /// an Outlook start. This reads the arguments, writes a line for setup's log about every app, and makes one exit code of what
+    /// they came to.
     /// </summary>
     public static class McpClientsStep
     {
         public const string ReconcileVerb = "--reconcile-clients";
         public const string UnregisterVerb = "--unregister-clients";
 
-        /// <summary>What setup reads from the exit code: the worst any app came to. The record says why.</summary>
+        /// <summary>The exit code for setup: the worst that any app came to. The record says why.</summary>
         public enum ExitCode
         {
             /// <summary>Every app is as the settings say, or is not installed for this user.</summary>
@@ -45,22 +33,23 @@ namespace OutlookAI.RuntimeSetup
             /// <summary>RegisterAI ran and a change was not made, or it gave no answer.</summary>
             Failed = 21,
 
-            /// <summary>Nothing was run for an app: RegisterAI, the server or its runtime is not installed.</summary>
+            /// <summary>Nothing was run for an app: RegisterAI, the mail server or its runtime is not installed.</summary>
             NotAttempted = 22,
 
-            /// <summary>Every entry is as asked, and the approval or a time limit on one is not: RegisterAI's exit code 6.</summary>
+            /// <summary>Every entry is as asked, but the approval or a time limit of one is not: RegisterAI's exit code 6.</summary>
             SettingsNotSet = 23,
         }
 
-        /// <summary>Whether the arguments ask for this step at all.</summary>
+        /// <summary>Whether the arguments ask for this step.</summary>
         public static bool Wants(string[] args)
         {
             return args.Length > 0 && (args[0] == ReconcileVerb || args[0] == UnregisterVerb);
         }
 
         /// <summary>
-        /// The product's run: this helper's install folder, and the lines in UTF-8, which setup reads them as. Beside the
-        /// registration the server is started once (<see cref="ServerWarmUp"/>); an uninstall is about to delete it.
+        /// The step for the install folder that this helper is in (<c>{app}\RuntimeSetup\</c>), with its lines in UTF-8, as setup reads
+        /// them. Beside the registration the mail server is started once (<see cref="ServerWarmUp"/>), but not at an uninstall, which is
+        /// about to delete it.
         /// </summary>
         public static int Run(string[] args)
         {
@@ -84,11 +73,11 @@ namespace OutlookAI.RuntimeSetup
             }
             catch (IOException)
             {
-                // Nobody may be reading; the record holds what became of each app.
+                // Nobody has to be reading; the record has what became of each app.
             }
         }
 
-        /// <summary>The step itself, with the reconcile handed in, so T1 runs it against a fake RegisterAI.</summary>
+        /// <summary>The step itself, with the pass handed in.</summary>
         public static ExitCode Run(string[] args, Func<McpClientPass, McpClientReconcileResult> reconcile, TextWriter output)
         {
             McpClientPass pass;
@@ -112,7 +101,6 @@ namespace OutlookAI.RuntimeSetup
             return worst;
         }
 
-        /// <summary>The exit code for an outcome.</summary>
         public static ExitCode ToExitCode(McpClientOutcome outcome)
         {
             switch (outcome)
@@ -125,7 +113,7 @@ namespace OutlookAI.RuntimeSetup
             }
         }
 
-        /// <summary>The worse of two exit codes: failed, then refused, then not attempted, then a setting that did not take, then done.</summary>
+        /// <summary>The worse of two exit codes: failed, then refused, not attempted, a setting that did not take, and done.</summary>
         public static ExitCode Worse(ExitCode a, ExitCode b)
         {
             return Rank(a) >= Rank(b) ? a : b;

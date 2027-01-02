@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>What one run of RegisterAI did, before anything is read out of it.</summary>
+    /// <summary>What one run of RegisterAI gave, before anything is read out of it.</summary>
     public sealed class RegisterAiRun
     {
         public RegisterAiRun(int? exitCode, string output, string error, bool timedOut, string? failure)
@@ -23,7 +23,7 @@ namespace OutlookAI.Core.AddIn
             Failure = failure;
         }
 
-        /// <summary>Its exit code, or null when it did not exit within the wait or never started.</summary>
+        /// <summary>Its exit code; null when it did not exit within the wait, or never started.</summary>
         public int? ExitCode { get; }
 
         /// <summary>What it wrote to stdout: one JSON document, when it ran to the end.</summary>
@@ -32,7 +32,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What it wrote to stderr.</summary>
         public string Error { get; }
 
-        /// <summary>Whether the wait ran out first. RegisterAI was then left running, never ended.</summary>
+        /// <summary>Whether the wait ran out first. RegisterAI was then left running.</summary>
         public bool TimedOut { get; }
 
         /// <summary>Why it could not be started, when that is what happened.</summary>
@@ -40,10 +40,8 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The one thing OutlookAI asks of RegisterAI: run this command line and hand back what it printed.
-    /// A seam, as BrowserAI's is: the product passes <see cref="RegisterAiTool"/>, and the T1 suite a
-    /// fake that answers with RegisterAI's own documents, so the registrar is tested without a client,
-    /// an install or a configuration file.
+    /// Runs RegisterAI and gives back what it printed: <see cref="RegisterAiTool"/>, or in a test a stand-in that answers with
+    /// RegisterAI's own documents.
     /// </summary>
     public interface IRegisterAi
     {
@@ -53,41 +51,28 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether the executable is there to be run.</summary>
         bool Exists { get; }
 
-        /// <summary>Runs the tool once and waits at most <paramref name="wait"/>. Never throws for a tool that is missing, fails or hangs.</summary>
+        /// <summary>Runs it once, and waits at most <paramref name="wait"/>. Never throws for a tool that is missing, fails or hangs.</summary>
         RegisterAiRun Run(IReadOnlyList<string> arguments, TimeSpan wait);
     }
 
     /// <summary>
-    /// RegisterAI.exe, the maintainer's own registrar (Q246, decided 2026-12-15: "do it the same as
-    /// browserai"), which the installer puts in <c>{app}\RegisterAI\</c> - started directly, never
-    /// through a shell, with no window, stdin closed, both pipes read as UTF-8 and its own folder as the
-    /// working directory. Only a file named <c>RegisterAI.exe</c>, given by its full path, is ever started
-    /// (<see cref="MayStart"/>).
+    /// RegisterAI.exe, the registrar that the installer puts in <c>{app}\RegisterAI\</c>. It is started directly, without a shell or
+    /// a window, and only by its full path and under that name (<see cref="MayStart"/>).
     /// <para>
-    /// <b>IT IS NEVER ENDED HERE.</b> RegisterAI starts each client with <c>Process.Start</c>, and
-    /// Windows holds a new process's first thread suspended until the call that creates it returns: a
-    /// RegisterAI ended inside that call leaves the client suspended for good, its image locked and
-    /// nothing to end it (measured by BrowserAI on 2026-11-18, 10 of 10, its
-    /// <c>docs/evidence/2026-11-18-registerai-orphan</c>). RegisterAI 1.0.0 takes what it started along
-    /// when it is ended, and the rule stays, because one ended while it writes leaves that write half
-    /// done. So every caller waits a little longer than the 30 s RegisterAI gives itself, and when the wait
-    /// runs out anyway the run is abandoned: it reports <see cref="RegisterAiRun.TimedOut"/>, and
-    /// RegisterAI goes on to its own budget's end and exits by itself.
+    /// <b>It is never ended here.</b> Windows holds the first thread of a new process until the call that creates it returns, so a
+    /// RegisterAI ended inside that call would leave the app's program it was starting suspended for good; and one ended while it
+    /// writes would leave that write half done. So every caller waits a little longer than the 30 s RegisterAI gives itself, and when
+    /// that runs out too it reports <see cref="RegisterAiRun.TimedOut"/> and leaves RegisterAI to end by itself.
     /// </para>
     /// <para>
-    /// <b>Each pipe's text is kept as it arrives.</b> A client RegisterAI starts inherits RegisterAI's
-    /// own output pipes, so one that outlives RegisterAI holds them open and a read to the end may not
-    /// end. Once RegisterAI has exited, the output is taken as soon as it ends or reads as one whole
-    /// JSON value, and at the latest after <see cref="OutputDrain"/> - BrowserAI found exactly this at
-    /// its gate of a557aa0f.
-    /// </para>
-    /// <para>
-    /// Nothing here touches Outlook: the add-in starts this from its own background thread (Q164 (a)).
+    /// <b>Its output is kept as it arrives.</b> A program RegisterAI starts inherits its pipes, and one that outlives it holds them
+    /// open, so reading to the end may never end. Once RegisterAI has exited, its output is taken as soon as it ends or reads as one
+    /// whole JSON value, and at the latest after <see cref="OutputDrain"/>.
     /// </para>
     /// </summary>
     public sealed class RegisterAiTool : IRegisterAi
     {
-        /// <summary>The folder under the install folder the installer puts it in.</summary>
+        /// <summary>The folder it is in, under the install folder.</summary>
         public const string FolderName = "RegisterAI";
 
         /// <summary>The executable's file name.</summary>
@@ -102,8 +87,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <param name="executable">The tool's full path.</param>
         /// <param name="environment">
-        /// Variables every run gets on top of this process's own, or null. The product passes none; a
-        /// test that points the clients at scratch homes passes them here.
+        /// Variables every run gets on top of this process's own, or null: a test points the apps at scratch folders with them.
         /// </param>
         public RegisterAiTool(string executable, IDictionary<string, string>? environment = null)
         {
@@ -121,18 +105,16 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether <paramref name="path"/> is one this class may start at all: a full path - never a bare
-        /// name looked for on PATH or in a working directory - whose file name is <see cref="FileName"/>.
-        /// The build vets this class as the one that starts RegisterAI, and only RegisterAI (the
-        /// coordinator's rule of 2026-12-15, after stream S listed it): any other program is refused, so the
-        /// tests run their stand-in under that name.
+        /// Whether this class may start <paramref name="path"/>: a full path to a file named <see cref="FileName"/>, and never a bare
+        /// name, which Windows would look for on PATH or in a working directory. The build's list of risky calls lets this class
+        /// start RegisterAI and no other program.
         /// </summary>
         public static bool MayStart(string path)
         {
             return IsProgram(path, FileName);
         }
 
-        /// <summary>Whether <paramref name="path"/> is a full path to a file named <paramref name="fileName"/>: the one test every program OutlookAI starts passes.</summary>
+        /// <summary>Whether <paramref name="path"/> is a full path to a file named <paramref name="fileName"/>.</summary>
         public static bool IsProgram(string path, string fileName)
         {
             if (!IsFullPath(path))
@@ -143,21 +125,18 @@ namespace OutlookAI.Core.AddIn
             }
             catch (ArgumentException)
             {
-                // A path .NET Framework cannot take apart names no file this could start.
+                // .NET Framework cannot take this path apart, so it names no file to start.
                 return false;
             }
         }
 
-        /// <summary>
-        /// The tool an install carries, <c>&lt;installDir&gt;\RegisterAI\RegisterAI.exe</c>. Nothing is
-        /// looked for on PATH or in a working directory: a missing file is reported as missing.
-        /// </summary>
+        /// <summary>The RegisterAI of an install folder.</summary>
         public static RegisterAiTool Under(string installDir)
         {
             return new RegisterAiTool(PathUnder(installDir));
         }
 
-        /// <summary>The path <see cref="Under"/> uses.</summary>
+        /// <summary>Its path: <c>&lt;installDir&gt;\RegisterAI\RegisterAI.exe</c>.</summary>
         public static string PathUnder(string installDir)
         {
             return Path.Combine(installDir ?? "", FolderName, FileName);
@@ -211,7 +190,7 @@ namespace OutlookAI.Core.AddIn
             var error = new PipeText(process.StandardError);
             try
             {
-                // It never reads stdin; closing it says so to anything that would.
+                // RegisterAI never reads stdin, and closing it tells that to a program it starts.
                 process.StandardInput.Close();
             }
             catch (IOException)
@@ -221,7 +200,7 @@ namespace OutlookAI.Core.AddIn
             bool exited;
             try
             {
-                // The overload with a bound waits for the process alone, not for its pipes to close.
+                // This overload waits for the process alone, and not for its pipes to close.
                 exited = process.WaitForExit(Milliseconds(wait));
             }
             catch (SystemException)
@@ -231,12 +210,12 @@ namespace OutlookAI.Core.AddIn
 
             if (!exited)
             {
-                // Abandoned, never ended: see the class remarks. It ends at its own --timeout.
+                // Left alone, as the summary of this class says: it ends by its own time limit.
                 ReleaseOnExit(process);
                 return new RegisterAiRun(null, output.Snapshot(), error.Snapshot(), true, null);
             }
 
-            // Its own time, beside the wait: a RegisterAI that took the whole of that has a whole answer to hand over too.
+            // On top of the wait: a RegisterAI that took all of that has a whole answer to hand over too.
             output.WaitForDocument(OutputDrain);
             error.WaitForEnd(TimeSpan.FromMilliseconds(250));
 
@@ -253,7 +232,7 @@ namespace OutlookAI.Core.AddIn
             return new RegisterAiRun(exitCode, output.Snapshot(), error.Snapshot(), false, null);
         }
 
-        /// <summary>Whether a path is absolute with a drive or a share, so nothing is looked for in a working directory.</summary>
+        /// <summary>Whether a path starts with a drive or a share, so that nothing is looked for in a working directory.</summary>
         internal static bool IsFullPath(string path)
         {
             if (string.IsNullOrEmpty(path))
@@ -271,7 +250,7 @@ namespace OutlookAI.Core.AddIn
             return ms >= int.MaxValue ? int.MaxValue : (int)ms;
         }
 
-        /// <summary>Lets go of a process that is still running once it exits, without ending it.</summary>
+        /// <summary>Lets go of a process that still runs once it exits, without ending it.</summary>
         private static void ReleaseOnExit(Process process)
         {
             try
@@ -287,7 +266,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>One pipe, read on the thread pool as it arrives, its text kept.</summary>
+        /// <summary>One pipe, read on the thread pool as it arrives.</summary>
         private sealed class PipeText
         {
             private readonly StringBuilder _text = new StringBuilder();
@@ -318,7 +297,7 @@ namespace OutlookAI.Core.AddIn
                 }
             }
 
-            /// <summary>Until the pipe ends, what it holds reads as one whole JSON value, or the bound runs out.</summary>
+            /// <summary>Waits until the pipe ends, or what it holds reads as one whole JSON value, or the time runs out.</summary>
             public void WaitForDocument(TimeSpan bound)
             {
                 Stopwatch clock = Stopwatch.StartNew();
@@ -360,7 +339,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is InvalidOperationException)
                 {
-                    // A pipe disposed under its reader ends the read; what was read is kept.
+                    // The pipe was closed under its reader; what was read is kept.
                 }
             }
         }

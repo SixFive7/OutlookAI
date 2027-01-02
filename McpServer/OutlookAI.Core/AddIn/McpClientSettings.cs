@@ -8,13 +8,11 @@ using Microsoft.Win32;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The two apps OutlookAI knows by RegisterAI's id, each for something an earlier OutlookAI left behind: Claude
-    /// Code for the add-in's old opt-in (<see cref="McpClientSettingsStore.From"/>) and the copy it kept of that app's
-    /// configuration (<see cref="OldClaudeConfigCopy"/>), Codex for the time limits once
-    /// written on its entry (<see cref="RegisterAiOptions.LimitsToTakeOff"/>). <b>No list of where OutlookAI
-    /// registers, nor of the switches in OutlookAI Settings:</b> both come from RegisterAI (decided by the maintainer
-    /// 2026-12-26: <i>"If at a later date we add more providers and harnesses to registerai I do not want to have to
-    /// change the code of browserai or outlookai other than including the latest registerai."</i>).
+    /// The two apps OutlookAI knows by RegisterAI's id, each for what an earlier OutlookAI left behind: Claude Code for the add-in's
+    /// old opt-in (<see cref="McpClientSettingsStore.From"/>) and for the copy of that app's configuration
+    /// (<see cref="OldClaudeConfigCopy"/>), Codex for the time limits on its entry (<see cref="RegisterAiOptions.LimitsToTakeOff"/>).
+    /// This is no list of where OutlookAI registers: that list, and the switches in OutlookAI Settings, come from RegisterAI, so that
+    /// an app RegisterAI adds needs no change here.
     /// </summary>
     public static class McpClients
     {
@@ -26,13 +24,9 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// What a person chose in OutlookAI Settings about the AI apps - the maintainer's model of 2026-12-15, in
-    /// his words: <i>"I want registration (if enabled in the browserai settings and by default it is) to make
-    /// sure the registration is re-done if need be on every install, update and launch so that it follows the
-    /// settings as set in browserai. Communicate to outlookai that I want it to function there the same
-    /// way."</i> OutlookAI registers in every app but the ones a person switched off, an app nobody here has heard of
-    /// included; and one switch for all of them says whether they run OutlookAI's tools without asking.
-    /// <see cref="McpClientReconciler"/> brings the apps to these.
+    /// What a person chose in OutlookAI Settings about the AI apps. OutlookAI registers in every app that RegisterAI knows but the
+    /// ones a person switched off, and one switch for all of them says whether they run OutlookAI's tools without asking.
+    /// <see cref="McpClientReconciler"/> brings the apps to this.
     /// </summary>
     public sealed class McpClientSettings
     {
@@ -47,29 +41,28 @@ namespace OutlookAI.Core.AddIn
         public IReadOnlyList<string> SwitchedOff { get; }
 
         /// <summary>
-        /// The switched-off apps OutlookAI still has to take its entry out of, whatever RegisterAI reads there
+        /// The apps that are off and that OutlookAI still has to take its entry out of, whatever RegisterAI reads there
         /// (<see cref="AddInServerContract.McpClientRemovalOwedValueName"/>).
         /// </summary>
         public IReadOnlyList<string> RemovalOwed { get; }
 
         /// <summary>
-        /// The one switch for every app, as a person left it: true, the apps run OutlookAI's tools without
-        /// asking; false, OutlookAI takes that approval away again. Null while nobody used it, which is on:
-        /// RegisterAI then approves where an app's entry says nothing of it, and a line somebody wrote there
-        /// stays (<see cref="McpClientDefaults.ToolsWithoutAsking"/>).
+        /// The one switch for every app, as a person left it: true, the apps run OutlookAI's tools without asking; false, OutlookAI
+        /// takes that approval away. Null while nobody used it, which counts as on
+        /// (<see cref="McpClientDefaults.ToolsWithoutAsking"/>): RegisterAI then approves where an app's entry says nothing of it, and
+        /// leaves a line that somebody wrote there.
         /// </summary>
         public bool? ToolsWithoutAsking { get; }
 
-        /// <summary>Whether OutlookAI keeps itself registered in <paramref name="client"/>: in every app, unless a person switched it off.</summary>
+        /// <summary>Whether OutlookAI keeps itself registered in <paramref name="client"/>.</summary>
         public bool Wants(string client)
         {
             return !SwitchedOff.Contains(client, StringComparer.Ordinal);
         }
 
         /// <summary>
-        /// The approval switch in one word, for <c>outlook_health</c>: <c>approve</c> where a person turned it on,
-        /// <c>unset</c> where a person turned it off - the words OutlookAI passes RegisterAI - and
-        /// <see cref="NobodyChose"/> while nobody used it.
+        /// The approval switch in one word, for <c>outlook_health</c>: <c>approve</c> where a person turned it on, <c>unset</c> where a
+        /// person turned it off, the words RegisterAI gets, and <see cref="NobodyChose"/> while nobody used it.
         /// </summary>
         public string ToolApprovalWord
         {
@@ -84,45 +77,38 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The word for a switch nobody used, which is on.</summary>
         public const string NobodyChose = "default";
 
-        /// <summary>Whether that switch shows on. It starts on, and only a person turns it off.</summary>
+        /// <summary>Whether that switch shows as on.</summary>
         public bool RunsToolsWithoutAsking
         {
             get { return ToolsWithoutAsking ?? McpClientDefaults.ToolsWithoutAsking; }
         }
     }
 
-    /// <summary>The default of the approval switch. Every app is registered by default too: <see cref="McpClientSettings.Wants"/>.</summary>
+    /// <summary>The default of the approval switch.</summary>
     public static class McpClientDefaults
     {
         /// <summary>
-        /// Every app runs OutlookAI's tools without asking until a person turns it off, <c>send</c> included.
-        /// Decided by the maintainer 2026-12-21, in his words: <i>"I want this true for everything RegisterAI
-        /// registers. All mcp servers all tools, all projects. So also outlookai."</i>, and the same day, for
-        /// Claude Code too: <i>"for every tool from every mcp on every harness for every llm registerd by
-        /// RegisterAI. Coordinate with outlookai to get this always works everywhere without asking setup
-        /// across the board."</i> RegisterAI writes that default itself, in every app.
+        /// Every app runs OutlookAI's tools without asking until a person turns it off, <c>send</c> included. RegisterAI writes the
+        /// same default by itself.
         /// </summary>
         public const bool ToolsWithoutAsking = true;
     }
 
     /// <summary>
-    /// Where the settings live, under <see cref="AddInServerContract.McpClientsKeyPath"/>: read by setup's
-    /// helper, the add-in and the mail server, written by OutlookAI Settings.
+    /// The settings in the registry, under <see cref="AddInServerContract.McpClientsKeyPath"/>: setup's helper, the add-in and the
+    /// mail server read them, and OutlookAI Settings writes them.
     /// </summary>
     public static class McpClientSettingsStore
     {
-        /// <summary>
-        /// The settings as stored, with the defaults where nothing is, to show them. Never throws: what cannot be read
-        /// shows as its default.
-        /// </summary>
+        /// <summary>The settings to show. Never throws: what cannot be read shows as its default.</summary>
         public static McpClientSettings Read()
         {
             return Read(toShow: true);
         }
 
         /// <summary>
-        /// The settings as stored, to act on them. Throws where they cannot be read: taken for the defaults, a pass would
-        /// register OutlookAI in an app a person switched off, and let it send without asking.
+        /// The settings to act on. Throws where they cannot be read: with the defaults in their place, a pass would register OutlookAI
+        /// in an app a person switched off, and let it send without asking.
         /// </summary>
         public static McpClientSettings ReadToActOn()
         {
@@ -162,9 +148,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The settings from the stored values (pure, T1-pinned): each app's own switch by its id, where one was
-        /// ever used. <paramref name="legacyClaudeCode"/> is the add-in's old opt-in, 1 on, 0 off, absent never
-        /// asked: only its 0 carries over, and only while Claude Code's own switch was never set.
+        /// The settings from the stored values: each app's own switch by its id, where one was ever used.
+        /// <paramref name="legacyClaudeCode"/> is the add-in's old opt-in for Claude Code. Only its 0, off, counts, and only while
+        /// Claude Code's own switch was never used. Pure.
         /// </summary>
         public static McpClientSettings From(IReadOnlyDictionary<string, int> registered, int? legacyClaudeCode, int? toolsWithoutAsking, IEnumerable<string>? removalOwed = null)
         {
@@ -175,9 +161,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A person's switch for <paramref name="client"/>. Off is kept, with the removal the next pass owes; on is
-        /// keeping nothing, Claude Code's old opt-in included, whose 0 would switch it off again. Never throws; false
-        /// when it could not be written.
+        /// A person's switch for <paramref name="client"/>. Off is stored, with the removal the next pass owes. On stores nothing, and
+        /// takes Claude Code's old opt-in away too, whose 0 would switch it off again. Never throws; false when it could not be
+        /// written.
         /// </summary>
         public static bool WriteWanted(string client, bool wanted)
         {
@@ -189,7 +175,7 @@ namespace OutlookAI.Core.AddIn
                 && (client != McpClients.ClaudeCode || Delete(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName));
         }
 
-        /// <summary>Records whether the next pass still owes <paramref name="client"/>, which is off, a removal. Never throws; false when it could not be written.</summary>
+        /// <summary>Records whether the next pass still owes <paramref name="client"/> a removal. Never throws; false when it could not be written.</summary>
         public static bool WriteRemovalOwed(string client, bool owed)
         {
             string keyPath = AddInServerContract.McpClientsKeyPath + "\\" + client;
@@ -204,7 +190,7 @@ namespace OutlookAI.Core.AddIn
             return Write(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpToolsWithoutAskingValueName, withoutAsking);
         }
 
-        /// <summary>Deletes one value; there being none, or no key, is done already.</summary>
+        /// <summary>Deletes one value. True too when there is none.</summary>
         private static bool Delete(string keyPath, string valueName)
         {
             try

@@ -10,27 +10,25 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.RuntimeSetup
 {
     /// <summary>
-    /// SETUP STARTS THE MAIL SERVER ONCE, beside the registration, so that an AI app's first start of it is a quick one.
-    /// Windows' virus scanner reads a program file it has not seen before while the program that loads it waits, and the
-    /// server loads its files one after the other: 6 to 12 s for the first start after an update, 16 to 33 s with every
-    /// processor busy twice over, and about 1 s for the next, measured on a test machine on 2026-12-29. Claude Code gives a
-    /// server 30 s, and a chat whose server came too late has no mail tools until the person starts another one.
+    /// Starts the mail server once, beside the registration, so that an AI app's first start of it is a quick one. Windows' virus
+    /// scanner reads a program file it has not seen while the program that loads it waits, and the server loads its files one after
+    /// the other: the first start after an update takes 6 to 12 s, 16 to 33 s on a PC whose processors are all busy, and the next about
+    /// 1 s. Claude Code gives a server 30 s, and a chat whose server came too late has no mail tools.
     /// <para>
-    /// The server gets <see cref="AddInServerContract.WarmUpSwitch"/>, with which it loads its files and ends by itself: it
-    /// answers nobody and does none of the work of an ordinary start, because setup may run for another Windows account than
-    /// the one that chats. A setup or an uninstall that comes meanwhile ends it as it ends every mail server
-    /// (<c>StopRunningMcpServers</c> in <c>Installer.iss</c>).
+    /// With <see cref="AddInServerContract.WarmUpSwitch"/> the server loads its files and ends by itself: it answers nobody and does
+    /// none of the work of an ordinary start, because setup can run for another Windows account than the one that chats. A setup or an
+    /// uninstall that comes meanwhile ends it as it ends every mail server (<c>StopRunningMcpServers</c> in <c>Installer.iss</c>).
     /// </para>
     /// </summary>
     public sealed class ServerWarmUp : IDisposable
     {
         /// <summary>
-        /// How long setup waits for it once the registration is done. Half of what Claude Code gives a server: a person who
-        /// waited this long is better served by setup going on, while the server goes on by itself and ends.
+        /// How long setup waits for it once the registration is done: half of what Claude Code gives a server. After that setup goes on,
+        /// and the server ends by itself.
         /// </summary>
         public static readonly TimeSpan WaitAfterTheRest = TimeSpan.FromSeconds(15);
 
-        /// <summary>What every line in setup's log starts with.</summary>
+        /// <summary>What its line in setup's log starts with.</summary>
         private const string What = "The mail server's first start, made by setup: ";
 
         private readonly Stopwatch _clock = Stopwatch.StartNew();

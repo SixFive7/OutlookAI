@@ -19,7 +19,10 @@ namespace OutlookAI.Core.AddIn
             Settings = settings;
         }
 
-        /// <summary><c>absent</c>, <c>ours</c>, <c>ours-stale</c>, <c>foreign</c>, <c>unreadable</c> or <c>unknown</c>, or a word a later RegisterAI adds.</summary>
+        /// <summary>
+        /// <c>absent</c>, <c>ours</c>, <c>ours-stale</c>, <c>foreign</c>, <c>unreadable</c> or <c>unknown</c>, or a word that this
+        /// OutlookAI does not know.
+        /// </summary>
         public string State { get; }
 
         /// <summary>The command the entry names, or null.</summary>
@@ -29,8 +32,8 @@ namespace OutlookAI.Core.AddIn
         public string? ResolvesTo { get; }
 
         /// <summary>
-        /// Whether the app runs the server's tools without asking, in RegisterAI's word: <c>approve</c> when it
-        /// does, <c>none</c> when the entry says nothing, or the app's own word. Null where RegisterAI does not say.
+        /// Whether the app runs the server's tools without asking, in RegisterAI's word: <c>approve</c> when it does, <c>none</c> when
+        /// the entry says nothing of it, or the app's own word. Null where RegisterAI does not say.
         /// </summary>
         public string? ToolApproval { get; }
 
@@ -38,8 +41,8 @@ namespace OutlookAI.Core.AddIn
         public RegisterAiLimits? Settings { get; }
 
         /// <summary>
-        /// Whether it starts the command with arguments or variables. OutlookAI gives none, so on an entry of ours a
-        /// person added them, and RegisterAI keeps them.
+        /// Whether it starts the command with arguments or variables. OutlookAI gives none, so on an entry of ours a person added
+        /// them, and RegisterAI keeps them.
         /// </summary>
         public bool HasMore { get; }
 
@@ -50,9 +53,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether it can be an entry of OutlookAI's: not where RegisterAI says there is none, that it is somebody
-        /// else's, or that the app is not there. A word a later RegisterAI adds says none of that. An
-        /// <c>unregister</c> takes out nothing but our own, so it can be asked of every such app.
+        /// Whether it can be an entry of OutlookAI's: everything but where RegisterAI says that there is none, that it is somebody
+        /// else's, or that the app is not there. An <c>unregister</c> takes out only our own, so it can be asked of every such app.
         /// </summary>
         public bool MayBeOurs
         {
@@ -61,8 +63,7 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// An entry's time limits in seconds, each null when it is not set. An app takes a fraction of a second too,
-    /// so they are numbers and not whole ones: a hand-written 700.5 is not 700.
+    /// An entry's time limits in seconds, each null when it is not set. An app takes a fraction of a second too: 700.5 is not 700.
     /// </summary>
     public sealed class RegisterAiLimits
     {
@@ -77,7 +78,7 @@ namespace OutlookAI.Core.AddIn
         public double? ToolTimeout { get; }
     }
 
-    /// <summary>What a person still has to do or know, by RegisterAI's published code.</summary>
+    /// <summary>What a person still has to do or know, with RegisterAI's code for it.</summary>
     public sealed class RegisterAiAdvice
     {
         public RegisterAiAdvice(string code, string text)
@@ -116,16 +117,16 @@ namespace OutlookAI.Core.AddIn
             Error = error;
         }
 
-        /// <summary>RegisterAI's id for the app, for a program.</summary>
+        /// <summary>RegisterAI's id for the app.</summary>
         public string Harness { get; }
 
-        /// <summary>The app's name, for a person: RegisterAI's <c>harnessName</c>.</summary>
+        /// <summary>The app's name, for a person.</summary>
         public string Name { get; }
 
-        /// <summary>The app's program RegisterAI used, or null when it found none.</summary>
+        /// <summary>The app's program that RegisterAI used, or null when it found none.</summary>
         public string? Path { get; }
 
-        /// <summary>The entry before anything ran; for <c>status</c>, the answer.</summary>
+        /// <summary>The entry before anything was done; for <c>status</c>, the answer.</summary>
         public RegisterAiEntry Before { get; }
 
         /// <summary>What was done, in RegisterAI's word, or null for <c>status</c>.</summary>
@@ -145,9 +146,9 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// Why a run of RegisterAI gave no answer, as the end of the sentence "RegisterAI gave no answer: ...". A call
-    /// RegisterAI did not understand is answered with its options, which say nothing to a person, so what the window
-    /// shows and what setup's log and <c>outlook_health</c> have are two texts there. For every other cause they are one.
+    /// Why a run of RegisterAI gave no answer, as the end of the sentence "RegisterAI gave no answer: ...". To a call it did not
+    /// understand RegisterAI answers with its options, which say nothing to a person: there the window gets another text than setup's
+    /// log and <c>outlook_health</c>. For every other cause they are the same.
     /// </summary>
     public sealed class RegisterAiProblem
     {
@@ -163,20 +164,20 @@ namespace OutlookAI.Core.AddIn
         /// <summary>For setup's log and <c>outlook_health</c>.</summary>
         public string Log { get; }
 
-        /// <summary>With RegisterAI's own words for it in the log alone.</summary>
+        /// <summary>RegisterAI did not understand the call. Its own words for that are in the log alone.</summary>
         internal static RegisterAiProblem NotUnderstood(string? usage)
         {
             return NotOurs("it did not understand the command line OutlookAI gave it: " + (usage ?? "<no reason given>"));
         }
 
-        /// <summary>A RegisterAI of another release than the one this OutlookAI came with, with what shows it in the log alone.</summary>
+        /// <summary>A RegisterAI of another release than this OutlookAI. What shows that is in the log alone.</summary>
         internal static RegisterAiProblem NotOurs(string log)
         {
             return new RegisterAiProblem(
                 "it did not understand what this OutlookAI asked, so the two do not belong together. Running the OutlookAI installer again puts the right RegisterAI there", log);
         }
 
-        /// <summary>With what a run printed around it: in the log always, for a person only where the two texts are one.</summary>
+        /// <summary>The same with what a run printed around it: in the log always, and for a person only where the two texts are one.</summary>
         internal RegisterAiProblem Logged(string before, string after)
         {
             return new RegisterAiProblem(Text == Log ? before + Text + after : Text, before + Log + after);
@@ -184,22 +185,19 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The document one run of RegisterAI wrote, as far as OutlookAI reads it, and the reader that
-    /// refuses a document written to a schema this build was not written against - BrowserAI's
-    /// <c>ToolDocuments</c>, on <see cref="JsonTree"/> so the add-in can read it on .NET Framework.
+    /// The JSON document one run of RegisterAI wrote, as far as OutlookAI reads it. Read by <see cref="JsonTree"/>, because the add-in
+    /// runs on .NET Framework. Never throws: for a document that cannot be read there is a sentence that says why.
     /// <para>
-    /// <b>Schema 1 is the contract.</b> RegisterAI publishes it with <c>describe</c> and promises a new
-    /// number for any key or word it renames or removes after 1.0.0; new keys, words and apps can arrive
-    /// within a number, so what is not known here is taken as it stands. <b>Never throws:</b> a document
-    /// that cannot be read is an answer, a sentence saying why.
+    /// RegisterAI gives its documents a new schema number when it renames or removes a key or a word, so another number is refused. New
+    /// keys, words and apps can come within a number, so what is not known here is taken as it stands.
     /// </para>
     /// </summary>
     public sealed class RegisterAiDocument
     {
-        /// <summary>The schema number this reader was written for.</summary>
+        /// <summary>The schema this reader knows.</summary>
         public const int Schema = 1;
 
-        /// <summary>The tool's name every document carries.</summary>
+        /// <summary>The tool's name in every document.</summary>
         public const string ToolName = "registerai";
 
         private RegisterAiDocument(string text, string? version, int exitCode, IReadOnlyList<RegisterAiResult> results)
@@ -210,7 +208,7 @@ namespace OutlookAI.Core.AddIn
             Results = results;
         }
 
-        /// <summary>The document as RegisterAI printed it, which <see cref="TryParse"/> reads again.</summary>
+        /// <summary>The document as RegisterAI printed it. <see cref="TryParse"/> reads it again.</summary>
         public string Text { get; }
 
         /// <summary>The version RegisterAI gives for itself, or null.</summary>
@@ -219,10 +217,10 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The exit code it states.</summary>
         public int ExitCode { get; }
 
-        /// <summary>One per app, in RegisterAI's order.</summary>
+        /// <summary>One for each app, in RegisterAI's order.</summary>
         public IReadOnlyList<RegisterAiResult> Results { get; }
 
-        /// <summary>The result for one app, or null when the document carries none.</summary>
+        /// <summary>The result for one app, or null when the document has none.</summary>
         public RegisterAiResult? For(string harness)
         {
             foreach (RegisterAiResult result in Results)
@@ -236,7 +234,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Reads one run's output.</summary>
         /// <param name="run">The run.</param>
-        /// <param name="document">The document, when there is one this build can read.</param>
+        /// <param name="document">The document, when it can be read.</param>
         /// <param name="problem">Why there is not, or null.</param>
         public static bool TryRead(RegisterAiRun run, out RegisterAiDocument? document, out RegisterAiProblem? problem)
         {
@@ -251,8 +249,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Reads the output of <c>describe</c>, the contract RegisterAI prints for itself, for the one thing OutlookAI
-        /// asks of it: the ids of the apps this RegisterAI knows.
+        /// Reads the ids of the apps this RegisterAI knows out of the output of <c>describe</c>, in which RegisterAI says what it can do.
         /// </summary>
         /// <param name="run">The run.</param>
         /// <param name="harnesses">The ids, in RegisterAI's order, when there are any.</param>
@@ -319,7 +316,7 @@ namespace OutlookAI.Core.AddIn
                 string? harness = JsonTree.Text(item, "harness");
                 if (string.IsNullOrEmpty(harness))
                 {
-                    // RegisterAI before 1.0.0 calls the key "client". Its answer read half would say nothing is registered.
+                    // Without the app's id, as before RegisterAI 1.0.0: passing over it would say that nothing is registered.
                     problem = new RegisterAiProblem("its answer does not say which app it is about; it is version " + (version ?? "<none>") + ", and this OutlookAI needs 1.0.0 or later");
                     return false;
                 }
@@ -340,7 +337,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>RegisterAI's exit code for a call it did not understand. It changes nothing then.</summary>
         private const int UsageError = 2;
 
-        /// <summary>Why a run has no output to read, or null when it has.</summary>
+        /// <summary>Why a run has no output to read, or null when it has one.</summary>
         private static RegisterAiProblem? NoOutput(RegisterAiRun run)
         {
             if (run == null)
@@ -358,7 +355,7 @@ namespace OutlookAI.Core.AddIn
                 error.Length > 0 ? " | " + Clip(error) : "");
         }
 
-        /// <summary>The document's root, where it is RegisterAI's and of the schema this build reads; else null, and why.</summary>
+        /// <summary>The document's root when it is RegisterAI's and of the schema known here; else null, and why.</summary>
         private static object? ReadRoot(string text, out RegisterAiProblem? problem)
         {
             object? root;
@@ -392,8 +389,7 @@ namespace OutlookAI.Core.AddIn
 
         private static RegisterAiResult ReadResult(string harness, object? result)
         {
-            // A status result carries the entry at its own level; a register or unregister result
-            // carries it twice, before and after.
+            // A status result is the entry itself; a register or unregister result has it twice, before and after.
             object? was = JsonTree.Member(result, "before");
             object? now = JsonTree.Member(result, "after");
             RegisterAiEntry before = ReadEntry(was is Dictionary<string, object?> ? was : result);
@@ -430,7 +426,7 @@ namespace OutlookAI.Core.AddIn
                 JsonTree.Items(entry, "args").Count + JsonTree.Items(entry, "env").Count > 0);
         }
 
-        /// <summary>What a run printed, cut to a length a sentence can carry.</summary>
+        /// <summary>What a run printed, cut to what a sentence can carry.</summary>
         private static string Clip(string text)
         {
             string said = text.Trim();

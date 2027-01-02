@@ -6,20 +6,16 @@ using System.IO;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// THE COPY OF CLAUDE CODE'S CONFIGURATION THAT v3.1.0.325 LEFT. That version wrote OutlookAI's entry into
-    /// <c>.claude.json</c> itself and kept the file it replaced beside it: a full copy, so it can hold other programs' keys.
-    /// Nothing reads it and no later version writes it. It goes once OutlookAI is registered in Claude Code by RegisterAI
-    /// (<see cref="McpClientReconciler"/>), decided by the maintainer 2026-12-28 (question 289 (a)); while Claude Code is
-    /// switched off, is not there or does not take the entry, it stays.
+    /// Deletes the copy of Claude Code's configuration that OutlookAI 3.1.0.325 left beside <c>.claude.json</c>. It is a full copy, so
+    /// it can hold other programs' keys, and nothing reads it. It goes once RegisterAI has registered OutlookAI in Claude Code
+    /// (<see cref="McpClientReconciler"/>); while Claude Code is switched off, is not there or does not take the entry, it stays.
     /// </summary>
     public static class OldClaudeConfigCopy
     {
-        /// <summary>The one name it ever had.</summary>
         public const string FileName = ".claude.json.outlookai-backup";
 
         /// <summary>
-        /// Where it is: in the user folder of the account this process runs as, the one that is being registered.
-        /// v3.1.0.325 asked for that folder in the same way and never looked at <c>CLAUDE_CONFIG_DIR</c>.
+        /// Where it is: the user folder of the account this runs as. 3.1.0.325 did not look at <c>CLAUDE_CONFIG_DIR</c>.
         /// </summary>
         public static string UserFolder
         {
@@ -27,12 +23,12 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Deletes the file of that name directly in <paramref name="userFolder"/>, and nothing else. One that cannot be
-        /// deleted stays, and the next pass that registers tries again. Never throws.
+        /// Deletes the file of that name in <paramref name="userFolder"/>, and nothing else. One that cannot be deleted stays, and the
+        /// next pass that registers tries again. Never throws.
         /// </summary>
         public static void DeleteFrom(string userFolder)
         {
-            // Windows gives "" for a folder it does not know, and then the name alone would mean the working directory.
+            // Windows gives "" for a folder it does not know, and the name alone would then mean the working directory.
             if (!Path.IsPathRooted(userFolder))
                 return;
 
