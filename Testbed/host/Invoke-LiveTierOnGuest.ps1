@@ -2109,8 +2109,9 @@ try {
         }
         # The commit's guest scripts - but $OwnGuestScripts are THIS checkout's, whatever commit is
         # tested, so an older commit (a bisection) is dumped the same way. In one archive, made here while the run
-        # holds no guest: one by one they were 47 copies with the guest held.
-        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $OwnGuestScripts -notcontains $_.Name } | ForEach-Object { $_.FullName })
+        # holds no guest: one by one they were 47 copies with the guest held. A self-test that stands in a file of its own
+        # stays here: nobody runs it on a guest.
+        $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $OwnGuestScripts -notcontains $_.Name -and $_.Name -notlike '*.SelfTest.ps1' } | ForEach-Object { $_.FullName })
         $guestScripts += @($OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) })
         # And the commit's Core window calls, NativeWindows.cs, which the guest scripts that look at windows compile
         # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource).
