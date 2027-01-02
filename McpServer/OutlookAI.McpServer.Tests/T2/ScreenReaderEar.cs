@@ -18,6 +18,7 @@ internal sealed class ScreenReaderEar : IDisposable
             public static string[] Listen(long window, string up, string done)
             {
                 List<string> heard = new List<string>();
+                DateTime last = DateTime.MinValue;
                 Thread listener = new Thread(delegate()
                 {
                     AutomationElement element = AutomationElement.FromHandle(new IntPtr(window));
@@ -26,11 +27,17 @@ internal sealed class ScreenReaderEar : IDisposable
                         string said;
                         try { said = ((AutomationElement)sender).Current.Name; }
                         catch (Exception ex) { said = "(" + ex.GetType().Name + ")"; }
-                        lock (heard) heard.Add(said);
+                        lock (heard) { heard.Add(said); last = DateTime.UtcNow; }
                     };
                     Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, element, TreeScope.Subtree, hear);
                     File.WriteAllText(up, "");
                     while (!File.Exists(done)) Thread.Sleep(100);
+                    DateTime asked = DateTime.UtcNow;
+                    for (bool quiet = false; !quiet && DateTime.UtcNow - asked < TimeSpan.FromSeconds(10); )
+                    {
+                        Thread.Sleep(100);
+                        lock (heard) quiet = DateTime.UtcNow - (last > asked ? last : asked) > TimeSpan.FromSeconds(1);
+                    }
                     Automation.RemoveAllEventHandlers();
                 });
                 listener.SetApartmentState(ApartmentState.MTA);
@@ -60,10 +67,12 @@ internal sealed class ScreenReaderEar : IDisposable
         }
     }
 
-    /// <summary>What was said so far, in order; it listens no more.</summary>
+    /// <summary>
+    /// What was said so far, in order; it listens no more. The last word can be on its way, so the ear goes on until nothing came
+    /// for a second, ten seconds at the most.
+    /// </summary>
     internal IReadOnlyList<string> Heard()
     {
-        Thread.Sleep(1000); // for the last word to arrive
         File.WriteAllText(_signal + ".done", string.Empty);
         (string output, string errors) = _listening.Result ?? throw new InvalidOperationException("the screen reader's ear did not end");
         return errors.Trim().Length == 0

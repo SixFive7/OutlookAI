@@ -310,7 +310,7 @@ public sealed class LiveEarlyReturnGuardTests
         yield return new object[]
         {
             LiveUiSearchBackendTests.UserHiveInControlPopulation, "the two-state user-hive flip",
-            LiveUiSearchBackendTests.UserHiveInControlRemedy, "POLICY hive",
+            LiveUiSearchBackendTests.UserHiveInControlRemedy, "policy hive",
         };
         yield return new object[]
         {

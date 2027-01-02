@@ -406,26 +406,6 @@ public static class LiveStoreCountTripwire
                 _baseline);
             return StoreCountTripwire.Evaluate(_baseline, again.Census, _hub, _lazyStores, _contactStores);
         }
-
-    }
-
-    /// <summary>
-    /// For tests: forgets the first count and the order of the collections together. An order that is left over from one test would
-    /// decide whether the next one checks anything.
-    /// </summary>
-    internal static void ResetForTests()
-    {
-        lock (Gate)
-        {
-            _keepAlive?.Dispose();
-            _keepAlive = null;
-            _baseline = null;
-            _hub = null;
-            _verified = false;
-            _policy = TripwireRetryPolicy.None;
-        }
-
-        LiveTierRunPlan.ResetForTests();
     }
 
     /// <summary>

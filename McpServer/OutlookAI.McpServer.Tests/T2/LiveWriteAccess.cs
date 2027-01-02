@@ -68,7 +68,7 @@ public static class LiveWriteAccess
         return ReadOnlyMachine + ": these live-test settings declare machineProfile " + declared
             + ", and only a machine that declares 'Portable' - a test guest - or 'ExchangeTestAccount' - the Exchange test "
             + "VM with its test account - may write anything. 'Production' is the maintainer's workstation, which is "
-            + "read-only for live tests ALWAYS, the designated test mailbox included (AGENTS.md, Mailbox Safety). It runs "
+            + "always read-only for live tests, the designated test mailbox included (AGENTS.md, Mailbox Safety). It runs "
             + "no live test at all: LiveTestSettings.Load refuses it before any fixture starts (Testbed/README.md "
             + "section 4d). A test that writes runs on a test guest.";
     }

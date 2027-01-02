@@ -63,11 +63,9 @@ public sealed class LiveSignatureTests
             _output.WriteLine);
         Assert.All(rows, a => Assert.Contains("@", a.Account, StringComparison.Ordinal));
 
-        // The profile Outlook has open is in the list and marked as running.
-        if (outcome.RunningProfile != null)
-        {
-            Assert.Single(outcome.Profiles, p => p.Running == true && p.Name == outcome.RunningProfile);
-        }
+        // Outlook runs, so the answer names the profile it has open, and that one is marked as running.
+        Assert.NotNull(outcome.RunningProfile);
+        Assert.Single(outcome.Profiles, p => p.Running == true && p.Name == outcome.RunningProfile);
 
         _output.WriteLine($"signatures={outcome.Signatures.Count} profiles={outcome.Profiles.Count} running={outcome.RunningProfile ?? "-"} "
             + $"default={outcome.DefaultProfile ?? "-"} accounts={rows.Count} folder={outcome.Folder.Source} roaming={outcome.Roaming.State}");

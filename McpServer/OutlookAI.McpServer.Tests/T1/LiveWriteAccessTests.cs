@@ -41,7 +41,7 @@ public sealed class LiveWriteAccessTests
 
         Assert.StartsWith(LiveWriteAccess.ReadOnlyMachine, reason, StringComparison.Ordinal);
         Assert.Contains("'Production'", reason, StringComparison.Ordinal);
-        Assert.Contains("read-only for live tests ALWAYS", reason, StringComparison.Ordinal);
+        Assert.Contains("always read-only for live tests", reason, StringComparison.Ordinal);
         Assert.Contains("test mailbox included", reason, StringComparison.Ordinal);
         Assert.Contains("test guest", reason, StringComparison.Ordinal);
         Assert.Contains("Testbed/README.md section 4d", reason, StringComparison.Ordinal);

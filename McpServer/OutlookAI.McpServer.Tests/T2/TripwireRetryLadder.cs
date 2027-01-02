@@ -218,7 +218,7 @@ public sealed class TripwireRetryReport
             return Outcome == TripwireRunOutcome.PassedWithASurvivedDelta
                 ? "[tripwire] " + SurvivedDeltaHeadline + ": a suspected loss survived at least one re-census "
                     + "before it cleared, so the items really were gone at two separate readings. The retry "
-                    + "ladder's verdict is a pass and the run STILL EXITS NON-ZERO - a delta that survived a "
+                    + "ladder's verdict is a pass and the run still exits non-zero - a delta that survived a "
                     + "reading is the one case in which real mail loss could end as a green run. "
                     + "Read the attempts below; the items named there are still worth a look."
                 : "[tripwire] RETRIED AND PASSED: the suspected loss was not reproducible on a second census.";

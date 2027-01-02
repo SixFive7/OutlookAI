@@ -362,11 +362,6 @@ public sealed class LiveSearchRepairTests
 
             SearchFixOutcome done = Fix(service, repair);
             Say("the product's way: " + string.Join("; ", windows.Did) + "; the indexer was process " + stuck + " and is " + SearchGuest.Indexer());
-            if (SearchGuest.Indexer() == stuck)
-            {
-                Say("what Windows says to that: " + SearchGuest.WhyItDidNotStop(stuck));
-            }
-
             Assert.Equal(new[] { nameof(IWindowsSearchService.Restart) + " " + ServiceRestart.Restarted }, windows.Did);
             Assert.NotNull(SearchGuest.Indexer());
             Assert.NotEqual(stuck, SearchGuest.Indexer());

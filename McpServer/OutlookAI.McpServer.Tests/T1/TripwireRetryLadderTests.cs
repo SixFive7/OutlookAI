@@ -80,7 +80,7 @@ public sealed class TripwireRetryLadderTests
             "retry: 2 re-census(es), verdict PASSED WITH A SURVIVED DELTA (fails the run)",
             report.Summary);
         Assert.Contains("PASSED WITH A SURVIVED DELTA", report.Describe(), StringComparison.Ordinal);
-        Assert.Contains("STILL EXITS NON-ZERO", report.Describe(), StringComparison.Ordinal);
+        Assert.Contains("still exits non-zero", report.Describe(), StringComparison.Ordinal);
         Assert.Contains("PERSISTED 1 of 2", report.Describe(), StringComparison.Ordinal);
         Assert.Contains("cleared: " + FolderGone, report.Describe(), StringComparison.Ordinal);
         Assert.Contains("persisted 0 of 1", report.Describe(), StringComparison.Ordinal);

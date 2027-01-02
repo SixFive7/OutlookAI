@@ -51,12 +51,12 @@ public sealed class LiveUpdateDiscardTests
     public void UpdateDraft_ReplacesTheBodyRegion_LeavingTheSignatureIntact()
     {
         using TestSignature sig = TestSignature.Create(Marker);
-        string original = "C1ORIGINALBODY" + Marker;
-        string revised = "C1REVISEDBODY" + Marker;
+        string original = "ORIGINALBODY" + Marker;
+        string revised = "REVISEDBODY" + Marker;
 
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome draft = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("c1-body"), original + " first version.",
+            Hub, Hub, cc: null, _fixture.TaggedSubject("body"), original + " first version.",
             display: false, signature: sig.Name);
         try
         {
@@ -145,7 +145,7 @@ public sealed class LiveUpdateDiscardTests
 
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome draft = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("d47-legacy"), "D47LEGACY" + Marker,
+            Hub, Hub, cc: null, _fixture.TaggedSubject("linked-picture"), "LINKED" + Marker,
             display: false, signature: sig.Name);
         try
         {
@@ -172,7 +172,7 @@ public sealed class LiveUpdateDiscardTests
             // The change loses the picture, and the answer says so.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
             UpdateDraftOutcome lost = Service.UpdateDraft(
-                draft.EntryId, body: "D47LOST" + Marker, display: false);
+                draft.EntryId, body: "LOST" + Marker, display: false);
 
             string afterLoss = ProductHtml(lost.EntryId);
             _output.WriteLine(
@@ -185,7 +185,7 @@ public sealed class LiveUpdateDiscardTests
 
             // Putting the signature in again, as the answer advises, brings the picture back, and now in the mail itself.
             UpdateDraftOutcome restored = Service.UpdateDraft(
-                lost.EntryId, body: "D47RESTORED" + Marker, signature: sig.Name, display: false);
+                lost.EntryId, body: "RESTORED" + Marker, signature: sig.Name, display: false);
 
             string afterRemedy = ProductHtml(restored.EntryId);
             string cid = RequireCidImage(afterRemedy, "draft after the signature was re-applied");
@@ -193,7 +193,7 @@ public sealed class LiveUpdateDiscardTests
 
             // So the next change keeps it.
             UpdateDraftOutcome again = Service.UpdateDraft(
-                restored.EntryId, body: "D47AGAIN" + Marker, display: false);
+                restored.EntryId, body: "AGAIN" + Marker, display: false);
             Assert.Equal(cid, RequireCidImage(RequireHtmlBody(again.EntryId), "draft after a further revision"));
             Assert.Null(again.InlineImagesDropped);
             _output.WriteLine($"signature asked for again: signature re-applied, image embedded as {cid}, survives a further revision");
@@ -211,11 +211,11 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "Transport")]
     public void UpdateDraft_OnAReply_ReplacesTheBody_AndKeepsTheQuotedOriginal()
     {
-        string quoteToken = "C1QUOTESEED" + Marker;
-        string original = "C1REPLYFIRST" + Marker;
-        string revised = "C1REPLYSECOND" + Marker;
+        string quoteToken = "QUOTESEED" + Marker;
+        string original = "REPLYFIRST" + Marker;
+        string revised = "REPLYSECOND" + Marker;
 
-        string seedSubject = _fixture.TaggedSubject("c1-quote-seed");
+        string seedSubject = _fixture.TaggedSubject("quote-seed");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, quoteToken + " seed body.", null);
         try
         {
@@ -257,11 +257,11 @@ public sealed class LiveUpdateDiscardTests
     {
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome draft = Service.NewDraft(
-            Hub, Hub, cc: Hub, _fixture.TaggedSubject("c1-fields"), "Recipient replace probe " + Marker,
+            Hub, Hub, cc: Hub, _fixture.TaggedSubject("fields"), "Recipient replace probe " + Marker,
             display: false);
         try
         {
-            string newSubject = _fixture.TaggedSubject("c1-fields-renamed");
+            string newSubject = _fixture.TaggedSubject("fields-renamed");
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
             UpdateDraftOutcome updated = Service.UpdateDraft(
@@ -307,7 +307,7 @@ public sealed class LiveUpdateDiscardTests
     {
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome draft = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("c2-discard"), "Discard round trip " + Marker, display: false);
+            Hub, Hub, cc: null, _fixture.TaggedSubject("discard"), "Discard round trip " + Marker, display: false);
         string entryId = draft.EntryId;
         try
         {
@@ -360,7 +360,7 @@ public sealed class LiveUpdateDiscardTests
     public void DiscardDraft_RefusesADraftThisServerDidNotMake_EvenThoughItIsAnUnsentHubDraft()
     {
         // The draft is unsent and in Drafts, but the test's own helper made it, so OutlookAI does not know its id.
-        string subject = _fixture.TaggedSubject("c2-foreign");
+        string subject = _fixture.TaggedSubject("foreign");
         string entryId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
             Hub, subject, "Not made by the server " + Marker, Array.Empty<string>());
         try
@@ -390,7 +390,7 @@ public sealed class LiveUpdateDiscardTests
     public void DiscardDraft_RefusesASentItem_EvenWhenTheRegistryGateIsSatisfied()
     {
         // The id of a sent mail is put among those of OutlookAI's own drafts, so that only the check for unsent is left to refuse.
-        string seedSubject = _fixture.TaggedSubject("c2-sent");
+        string seedSubject = _fixture.TaggedSubject("sent");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "Sent-item refusal probe " + Marker, null);
         string? registered = null;
         try
@@ -428,7 +428,7 @@ public sealed class LiveUpdateDiscardTests
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome draft = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("c2-elsewhere"), "Outside-drafts probe " + Marker, display: false);
+            Hub, Hub, cc: null, _fixture.TaggedSubject("elsewhere"), "Outside-drafts probe " + Marker, display: false);
         string? movedEntryId = null;
         try
         {
@@ -446,7 +446,7 @@ public sealed class LiveUpdateDiscardTests
 
             // update_draft refuses it for the same reason.
             DraftRefusedException updateEx = Assert.Throws<DraftRefusedException>(
-                () => Service.UpdateDraft(movedId, subject: _fixture.TaggedSubject("c2-should-not-happen"), display: false));
+                () => Service.UpdateDraft(movedId, subject: _fixture.TaggedSubject("should-not-happen"), display: false));
             Assert.Equal("not_in_drafts_folder", updateEx.Reason);
 
             // Neither refusal changed it.
@@ -469,7 +469,7 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "MailAccount")]
     public void NewDraft_WithAttachments_ReportsWhatActuallyLandedOnTheSavedDraft()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-c3");
+        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-attach");
         Directory.CreateDirectory(directory);
         DraftOutcome? draft = null;
         try
@@ -480,7 +480,7 @@ public sealed class LiveUpdateDiscardTests
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
             draft = Service.NewDraft(
-                Hub, Hub, cc: null, _fixture.TaggedSubject("c3-attach"), "Attachment probe " + Marker,
+                Hub, Hub, cc: null, _fixture.TaggedSubject("attach"), "Attachment probe " + Marker,
                 display: false, attachments: new[] { one, two, three });
 
             Assert.Equal(3, draft.AttachmentsRequested);
@@ -520,7 +520,7 @@ public sealed class LiveUpdateDiscardTests
     [Trait("Requires", "MailAccount")]
     public void UpdateDraft_AddsAndRemovesAttachments_AndSaysWhatMatchedNothing()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-c3b");
+        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-attach-update");
         Directory.CreateDirectory(directory);
         DraftOutcome? draft = null;
         try
@@ -531,7 +531,7 @@ public sealed class LiveUpdateDiscardTests
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
             draft = Service.NewDraft(
-                Hub, Hub, cc: null, _fixture.TaggedSubject("c3-attach-update"), "Attachment update probe " + Marker,
+                Hub, Hub, cc: null, _fixture.TaggedSubject("attach-update"), "Attachment update probe " + Marker,
                 display: false, attachments: new[] { keep, drop });
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
@@ -570,7 +570,7 @@ public sealed class LiveUpdateDiscardTests
     {
         // The tool adds first and then removes the copies with the lowest numbers, so it counts on Outlook putting a new
         // attachment last. The other way round, the old file is what goes out.
-        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-c3c");
+        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-attach-replace");
         string newer = Path.Combine(directory, "newer");
         Directory.CreateDirectory(newer);
         DraftOutcome? draft = null;
@@ -582,7 +582,7 @@ public sealed class LiveUpdateDiscardTests
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
             draft = Service.NewDraft(
-                Hub, Hub, cc: null, _fixture.TaggedSubject("c3-attach-replace"), "Attachment replace probe " + Marker,
+                Hub, Hub, cc: null, _fixture.TaggedSubject("attach-replace"), "Attachment replace probe " + Marker,
                 display: false, attachments: new[] { oldFile });
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
@@ -616,7 +616,7 @@ public sealed class LiveUpdateDiscardTests
     {
         // A code that the user has confirmed must not fit once the mail carries something else. Nothing is sent here: the send has
         // to be refused.
-        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-c3c");
+        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + Marker + "-send-code");
         Directory.CreateDirectory(directory);
         DraftOutcome? draft = null;
         try
@@ -625,8 +625,10 @@ public sealed class LiveUpdateDiscardTests
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
             draft = Service.NewDraft(
-                Hub, Hub, cc: null, _fixture.TaggedSubject("c3-token"), "Token interlock probe " + Marker, display: false);
+                Hub, Hub, cc: null, _fixture.TaggedSubject("send-code"), "Token interlock probe " + Marker, display: false);
 
+            string? drafts = RequireMailInfo(draft.EntryId).ParentFolderEntryId;
+            Assert.NotNull(drafts);
             SendOutcome issued = Service.Send(draft.EntryId);
             Assert.Equal("confirmation_required", issued.Status);
             Assert.False(issued.Sent);
@@ -639,7 +641,7 @@ public sealed class LiveUpdateDiscardTests
                 () => Service.Send(draft.EntryId, token));
 
             Assert.Equal("draft_changed", refused.Reason);
-            Assert.False(RequireMailInfo(draft.EntryId).Subject == null, "the draft is still an unsent draft");
+            Assert.Equal(drafts, RequireMailInfo(draft.EntryId).ParentFolderEntryId, ignoreCase: true); // still where it was made, and not in the Outbox
             _output.WriteLine("send code after a change: token issued, one file attached, send refused with draft_changed - nothing sent");
         }
         finally
@@ -664,7 +666,7 @@ public sealed class LiveUpdateDiscardTests
         // every send would be refused. And it must see a change in the HTML alone, such as the same words with another link.
         LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft");
         DraftOutcome draft = Service.NewDraft(
-            Hub, Hub, cc: null, _fixture.TaggedSubject("c3-hash"), body: null, display: false,
+            Hub, Hub, cc: null, _fixture.TaggedSubject("content-hash"), body: null, display: false,
             bodyHtml: "<p>Please review the <a href=\"https://example.com/terms-a\">terms</a> before Friday.</p>");
         try
         {
@@ -686,7 +688,10 @@ public sealed class LiveUpdateDiscardTests
                 bodyHtml: "<p>Please review the <a href=\"https://example.com/terms-b\">terms</a> before Friday.</p>",
                 display: false);
 
+            // Outlook writes a link's address into the plain text as well, so the whole hash can change through that. The digest is
+            // of the HTML alone.
             string afterMarkupEdit = ComputeHash(draft.EntryId, storeId, out string? plainAfter, out string? digestAfter);
+            Assert.NotEqual(digestBefore, digestAfter);
             string htmlAfter = RequireHtmlBody(draft.EntryId);
 
             string normalizedBefore = Normalize(plainBefore);

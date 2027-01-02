@@ -29,7 +29,7 @@ public sealed class LiveUiSearchBackendTests
 
     /// <summary>What somebody who reads a PROVED NOTHING line of this test can do about it.</summary>
     internal const string UserHiveInControlRemedy =
-        "A DisableServerAssistedSearch value under the Outlook Search key in the POLICY hive "
+        "A DisableServerAssistedSearch value under the Outlook Search key in the policy hive "
         + "(HKCU\\Software\\Policies\\Microsoft\\Office\\<version>\\Outlook\\Search) is authoritative over the user-hive "
         + "value this test flips, so the flip cannot reach both states. Nothing in the add-in writes it: find what did "
         + "(Group Policy, a setup script) and remove it, or run on a machine without it.";
