@@ -29,6 +29,6 @@ namespace OutlookAI.Core.AddIn
         internal static string WholePath(string? given, string name) =>
             !string.IsNullOrEmpty(given) && Path.IsPathRooted(given)
                 ? given!
-                : throw new DirectoryNotFoundException("Windows does not say where the folder " + name + " of this user is.");
+                : throw new IOException("Windows does not say where the folder " + name + " of this user is.");
     }
 }

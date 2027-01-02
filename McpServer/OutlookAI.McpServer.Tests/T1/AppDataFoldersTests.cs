@@ -21,7 +21,7 @@ public sealed class AppDataFoldersTests
     [InlineData("AppData\\Local")]
     public void AFolderThatIsNoWholePath_IsAnError_ThatNamesIt(string? given)
     {
-        IOException told = Assert.ThrowsAny<IOException>(() => AppDataFolders.WholePath(given, "%APPDATA%"));
+        IOException told = Assert.Throws<IOException>(() => AppDataFolders.WholePath(given, "%APPDATA%"));
         Assert.Contains("%APPDATA%", told.Message, StringComparison.Ordinal);
     }
 
