@@ -185,7 +185,7 @@ namespace OutlookAI.RuntimeSetup
                 if (claim == null)
                     return ExitCode.Failed;
 
-                using HttpClient http = InternetClient.New(); // TryFetch and Receive hold the limits
+                using HttpClient http = InternetClient.Create(); // TryFetch and Receive hold the limits
                 runtime = new PrivateRuntime(root, Package.Pinned, HttpDownload(http), say);
                 using var cancel = new CancellationTokenSource(RunTimeout);
                 string? staged = string.IsNullOrEmpty(from) ? null : Path.Combine(from, PackageFileName);

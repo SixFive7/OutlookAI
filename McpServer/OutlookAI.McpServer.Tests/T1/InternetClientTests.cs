@@ -39,7 +39,7 @@ public sealed class InternetClientTests : IDisposable
             Add-Type -AssemblyName System.Net.Http
             [void][Reflection.Assembly]::LoadFrom('{library.Replace("'", "''", StringComparison.Ordinal)}')
             [Net.WebRequest]::DefaultWebProxy = [Net.WebProxy]::new('http://127.0.0.1:{((IPEndPoint)_proxy.LocalEndpoint).Port.ToString(CultureInfo.InvariantCulture)}')
-            $client = [OutlookAI.Core.AddIn.InternetClient]::New()
+            $client = [OutlookAI.Core.AddIn.InternetClient]::Create()
             'framework ' + [Environment]::Version.Major
             'status ' + [int]$client.GetAsync('http://example.invalid/').GetAwaiter().GetResult().StatusCode
             """;

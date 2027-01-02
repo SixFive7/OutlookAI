@@ -173,7 +173,7 @@ namespace OutlookAI.Services
         private static HttpClient CreateHttpClient()
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var client = InternetClient.New();
+            var client = InternetClient.Create();
             client.DefaultRequestHeaders.Add("User-Agent", "OutlookAI-Updater");
             return client;
         }

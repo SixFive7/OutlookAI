@@ -17,7 +17,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         [SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList",
             Justification = "A company's proxy that reads the traffic makes certificates that name no list of revoked ones, and PCs behind it would get no update any more. What arrives is checked itself: an installer by its pinned signature, and the runtime by its pinned SHA-512.")]
-        public static HttpClient New()
+        public static HttpClient Create()
         {
             return new HttpClient(new HttpClientHandler { DefaultProxyCredentials = CredentialCache.DefaultCredentials })
             {
