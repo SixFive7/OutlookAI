@@ -87,17 +87,7 @@ public sealed partial class LiveDraftEditTests
                 Check(WordRange.ReadWholeText(document) == before, "no character goes with it");
 
                 // What the product guards against: Word's own answer to deleting a range with nothing in it.
-                object? nothing = null;
-                try
-                {
-                    nothing = ((dynamic)document).Range(0, 0);
-                    _ = ((dynamic)nothing!).Delete();
-                }
-                finally
-                {
-                    ComObjects.Release(nothing);
-                }
-
+                Delete(document, 0, 0);
                 Say("Word, told to delete nothing at the start: " + OpenDraftDocument.Escaped(WordRange.ReadWholeText(document)));
             }));
         }

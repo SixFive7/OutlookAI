@@ -365,8 +365,9 @@ public sealed class UnmarkedQuoteTests
             .OrderBy(f => f, StringComparer.Ordinal)
             .ToArray();
 
-        // HasItsOwnSignature, and BelowOutlooksSignature for a reply Outlook has just made.
-        Assert.Equal(new[] { "ComposeDocument", "UnmarkedQuote" }, asking);
+        // HasItsOwnSignature, and BelowOutlooksSignature for a reply Outlook has just made. TryRestoreBookmark asks only whether
+        // the mark it puts back is gone.
+        Assert.Equal(new[] { "ComposeDocument", "ComposeDocument", "UnmarkedQuote" }, asking);
     }
 
     [Fact]
