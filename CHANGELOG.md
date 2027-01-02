@@ -568,7 +568,8 @@ under the MIT License.
 
 - 🐛 **A mail that waits in the Outbox stays there until it is sent.**
   `move_mail` and `archive_mail` took it out, and from another folder it never goes. Now they refuse
-  and say so. A repeated `send` no longer opens the mail there, which could stop it from going.
+  and say so. `send` a second time and `thread` no longer open the mail there, which could stop it
+  from going.
 
 - 🐛 **The AI no longer says it can move a mail back into Deleted Items.**
   After a move out of Deleted Items it was told that the move could be undone with `move_mail`,
@@ -632,7 +633,8 @@ under the MIT License.
   3.1.0.325 found little or nothing in a folder with `%`, `*`, `?` or `\` in its name or a space at
   its end, or whose path is longer than 512 characters, and looked in the wrong one in a shared
   mailbox when the name held a slash. Of two folders with the same name side by side it gave the mail
-  of both. Every answer now also writes such a name as you see it in Outlook.
+  of both. In a shared mailbox it still does, because Windows Search does not keep them apart there,
+  and the answer says so. Every answer now also writes such a name as you see it in Outlook.
 
 - 🐛 **Mailboxes with the same name, or an old copy of one, are no longer taken for each other.**
   Outlook can show two data files or two shared mailboxes under one name, and OutlookAI went by the
