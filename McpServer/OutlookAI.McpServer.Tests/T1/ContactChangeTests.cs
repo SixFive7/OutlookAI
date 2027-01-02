@@ -792,6 +792,18 @@ public sealed class ContactChangeTests : IDisposable
         Assert.Equal("Ana Example", _contacts.NamesIn(path: null));
     }
 
+    [Fact]
+    public void APictureWhoseNameEndsInAWideSpace_IsTheOneTaken()
+    {
+        string plain = Picture();
+        string wide = plain + "\u3000";
+        File.Copy(plain, wide);
+
+        Assert.Equal(1, Change(Entry("change", Add("Ana Example"), ("Photo", " " + wide + "\r\n"))).Done);
+
+        Assert.Equal(wide, _contacts.Given[^1]["Photo"]);
+    }
+
     /// <summary>The server ended in the middle of an entry: its first line is there, and what became of it is not.</summary>
     [Theory]
     [InlineData("create", true)]

@@ -96,9 +96,7 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                // No other white space goes: a file's name can end in a wide space (U+3000), and another file can have that name
-                // without it.
-                string path = raw.Trim(' ', '\t', '\r', '\n');
+                string path = PathOnly(raw);
                 string? problem = Describe(path, out string fullPath, out string fileName, out long size);
                 if (problem != null)
                 {
@@ -212,6 +210,12 @@ namespace OutlookAI.Core.Services
 
             return sized;
         }
+
+        /// <summary>
+        /// A path or a file's name without the spaces, tabs and line ends around it. No other white space goes: a name can end in
+        /// a wide space (U+3000), and another file can have that name without it.
+        /// </summary>
+        internal static string PathOnly(string given) => given.Trim(' ', '\t', '\r', '\n');
 
         /// <summary>Why Outlook cannot be given this file, as words that follow its path; null when it can.</summary>
         internal static string? Describe(string path, out string fullPath, out string fileName, out long size)

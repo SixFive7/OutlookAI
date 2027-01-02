@@ -381,13 +381,14 @@ namespace OutlookAI.Core.Services
                 return "is the full path of a picture file, or \"\" to take the picture away.";
             }
 
-            if (text.Trim().Length == 0)
+            if (string.IsNullOrWhiteSpace(text))
             {
                 return null;
             }
 
-            string? unusable = DraftAttachments.Describe(text.Trim(), out path, out _, out _);
-            return unusable == null ? null : "'" + text.Trim() + "': " + unusable + ".";
+            string file = DraftAttachments.PathOnly(text);
+            string? unusable = DraftAttachments.Describe(file, out path, out _, out _);
+            return unusable == null ? null : "'" + file + "': " + unusable + ".";
         }
 
         private static string FieldNames(Func<ContactField, bool> which)
