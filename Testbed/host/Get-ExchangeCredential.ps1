@@ -218,7 +218,7 @@ function Read-OtpAuthUri {
     if ($period -ne 30) { throw "The TOTP URI asks for a $period-second period; this generator uses 30 seconds only." }
 
     $key = ConvertFrom-Base32 -Text $encoded
-    if ($key.Length -lt 10) { throw "The TOTP key decodes to $($key.Length) byte(s); RFC 4226 requires at least 128 bits." }
+    if ($key.Length -lt 10) { throw "The TOTP key decodes to $($key.Length) byte(s), and a key has at least 80 bits." }
 
     return [pscustomobject]@{ Key = $key; Algorithm = $algorithm; Digits = $digits; Period = $period; Issuer = $query['issuer'] }
 }
@@ -333,7 +333,7 @@ if ($SelfTest) {
     Assert-SelfTestThrows 'URI: a 60 s period is refused' { Read-OtpAuthUri -Uri ($uri + '&period=60') } '30 seconds only'
     Assert-SelfTestThrows 'URI: hotp is refused' { Read-OtpAuthUri -Uri ($uri -replace '^otpauth://totp/', 'otpauth://hotp/') } 'only ''totp'''
     Assert-SelfTestThrows 'URI: no key is refused' { Read-OtpAuthUri -Uri 'otpauth://totp/Example:x?issuer=Example' } 'carries no key'
-    Assert-SelfTestThrows 'URI: a short key is refused' { Read-OtpAuthUri -Uri ('otpauth://totp/x?' + ('{0}={1}' -f 'secret', 'MZXW6YTB')) } 'at least 128 bits'
+    Assert-SelfTestThrows 'URI: a short key is refused' { Read-OtpAuthUri -Uri ('otpauth://totp/x?' + ('{0}={1}' -f 'secret', 'MZXW6YTB')) } 'at least 80 bits'
     Assert-SelfTestThrows 'URI: not a URI at all is refused, without quoting it' { Read-OtpAuthUri -Uri 'GEZDGNBVGY3TQOJQ' } 'not shown'
 
     # Which file, by account. No file is read.
