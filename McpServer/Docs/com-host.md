@@ -319,8 +319,7 @@ present is unmeasured.
 
 The numbers behind those rules, taken BEFORE the registry existed. A session then made its pin at connect
 when it found no Explorer, and closed it only if it had started Outlook. Measured on `OAI-UNINDEXED`
-(Office LTSC 2024 16.0.17932.20996) by `Testbed/guest/Measure-PinWindows.ps1`; raw logs in
-`Docs/research/q118-pin-measure/`.
+(Office LTSC 2024 16.0.17932.20996).
 
 | Outlook when the sessions connected | Pins made | Pins left after every session had ended |
 | --- | --- | --- |

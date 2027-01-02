@@ -349,6 +349,19 @@ signature. The audit line has `bodyPlacement` too, and `composeSurface`: `wordEd
 `htmlFallback`. A failure after the document was saved is an error and no reason to fall back: the
 text would go in twice.
 
+**Ways that were measured and are not used** (Office LTSC 2024):
+
+- **HTML written through the object model alone** shows no window and takes 50 to 151 ms. It looks the same only when
+  the code writes all that Word writes: the head, the styles, the block of the signature with its bookmark, the place of
+  the quoted mail. That took some 450 lines in a prototype, and plain HTML without it looked different in every pair.
+- **A Word of our own**, WINWORD.EXE over COM. Every document the user opened while it ran opened in it, visible and in
+  front (6 of 6), and it went on running after a server that was ended (3 of 3).
+- **Activating the compose window** gives the editor, puts the window on the screen for 130 to 646 ms and can take the
+  keyboard. It is only the second way of `ComposeSurface`.
+- **The "Message" page kept in the draft**: the mail leaves as plain text with a `winmail.dat` (fact 9).
+- **Showing the window through Windows alone, waiting for it, or saving in another format** does not give the editor,
+  and a message of activation sent to Word's hidden windows crashes Outlook (5 of 5).
+
 ### Recipients, subject and options of a draft
 
 The four tools that make a draft **add** `cc` and `bcc` to the recipients Outlook has put on it. An
