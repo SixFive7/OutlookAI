@@ -249,12 +249,12 @@
     GlobalPropertiesToRemove is load-bearing. Testbed/host/Publish-AddInPayload.ps1 and
     Tools/Switch-AddInBuild.ps1 pass the add-in's build settings as GLOBAL properties, and a global
     property flows into every referenced project:
-      * PrepareForRunDependsOn - guard 1 of Q81, the registration target taken off the chain -
+      * PrepareForRunDependsOn - the chain without the step that registers the add-in with Outlook -
         names VisualStudioForApplicationsBuild, which that project does not have (MSB4057);
       * DefineConstants (VSTO40;TRACE) would replace its own symbols, NETFRAMEWORK among them,
         which its SignatureText, ClaudeRunning and PictureDrawing compile on.
     The rest is the add-in's ClickOnce and signing settings, which a library build ignores,
-    Configuration, which it takes, and the stand-in targets of Q81's guard 2, which do nothing
+    Configuration, which it takes, and the stand-ins for the tasks that register, which do nothing
     unless their task is called. Both scripts restore its one package first (/restore), the reference
     assemblies it compiles against: the add-in itself has none.
   -->

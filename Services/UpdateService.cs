@@ -619,7 +619,7 @@ namespace OutlookAI.Services
         }
 
         // === The installer's signature ===
-        // The check is Core's InstallerSignature, which Tools/Publish-Release.ps1 compiles too, so a release passes the very check
+        // The check is OutlookAI.Core.AddIn's InstallerSignature, which Tools/Publish-Release.ps1 compiles too, so a release passes the very check
         // that every installed copy makes.
         //
         // OutlookAI.csproj has this thumbprint too, as ManifestCertificateThumbprint, and a new signing certificate changes both.

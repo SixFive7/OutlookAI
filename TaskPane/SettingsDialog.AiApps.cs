@@ -17,7 +17,7 @@ namespace OutlookAI.TaskPane
     /// them, whether they run OutlookAI's tools without asking. All are on until a person switches them off.
     /// <para>
     /// No app is named here. The switches come from RegisterAI's own results, by the names it gives, so an app that RegisterAI
-    /// learns has a switch by itself. What a line says is made in OutlookAI.Core (<see cref="McpClientRegistrar.Lines"/>).
+    /// learns has a switch by itself. What a line says is made in OutlookAI.Core.AddIn (<see cref="McpClientRegistrar.Lines"/>).
     /// </para>
     /// <para>
     /// A change is stored (<see cref="McpClientSettingsStore"/>) and applied at once, by the same pass that setup and every start

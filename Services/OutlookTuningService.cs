@@ -30,7 +30,7 @@ namespace OutlookAI.Services
 
         private static readonly ITuningStore Store = new CurrentUserStore();
 
-        /// <summary>Every value, its key and its default: OutlookAI.Core's, where the test suite reaches it.</summary>
+        /// <summary>Every value, its key and its default: OutlookAI.Core.AddIn's, where the test suite reaches it.</summary>
         private static readonly IReadOnlyList<TuningEntry> Catalog = TuningCatalog.Entries();
 
         internal static IReadOnlyList<TuningEntry> Entries
