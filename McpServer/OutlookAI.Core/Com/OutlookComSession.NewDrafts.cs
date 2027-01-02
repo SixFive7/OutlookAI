@@ -885,7 +885,7 @@ namespace OutlookAI.Core.Com
 
                 string? targetEntryId = TryGetString(() => (string?)((dynamic)targetFolder).EntryID);
                 if (parentEntryId != null && targetEntryId != null
-                    && string.Equals(parentEntryId, targetEntryId, StringComparison.OrdinalIgnoreCase))
+                    && SameId(parentEntryId, targetEntryId))
                 {
                     inTargetFolder = true;
                     return mailObject;

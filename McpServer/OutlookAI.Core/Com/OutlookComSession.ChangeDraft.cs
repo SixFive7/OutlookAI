@@ -882,9 +882,7 @@ namespace OutlookAI.Core.Com
                 item = ((dynamic)_namespace!).GetItemFromID(entryId);
                 parent = item == null ? null : ((dynamic)item).Parent;
                 string? parentId = parent == null ? null : TryGetString(() => (string?)((dynamic)parent).EntryID);
-                return parentId != null && string.Equals(parentId, folderEntryId, StringComparison.OrdinalIgnoreCase)
-                    ? entryId
-                    : null;
+                return SameId(parentId, folderEntryId) ? entryId : null;
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {

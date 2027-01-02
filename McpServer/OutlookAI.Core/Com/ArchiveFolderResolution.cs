@@ -5,6 +5,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using OutlookAI.Core.AddIn;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
@@ -207,8 +208,8 @@ namespace OutlookAI.Core.Com
                 string? entryId = store.EntryIdOf(folder!);
                 bool created = via == ViaOutlookDefaultFolder
                     && entryId != null
-                    && !before.Contains(entryId, StringComparer.OrdinalIgnoreCase)
-                    && store.ListRootChildEntryIds()?.Contains(entryId, StringComparer.OrdinalIgnoreCase) != false;
+                    && !before.Contains(entryId, OutlookIds.OneFolder)
+                    && store.ListRootChildEntryIds()?.Contains(entryId, OutlookIds.OneFolder) != false;
                 return Complete(store, storeId, folder!, via, created);
             }
             finally
@@ -260,7 +261,7 @@ namespace OutlookAI.Core.Com
                 try
                 {
                     if (resolution == OutlookComSession.DefaultFolderResolution.Resolved
-                        && string.Equals(store.EntryIdOf(coreFolder!), candidate.EntryId, StringComparison.OrdinalIgnoreCase))
+                        && OutlookComSession.SameId(store.EntryIdOf(coreFolder!), candidate.EntryId))
                     {
                         return "ArchiveFolderVerificationFailed:coreDefault";
                     }
@@ -280,7 +281,7 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<string>? after = store.ListRootChildEntryIds();
             return after != null
                 && after.Count == before.Count
-                && after.All(id => before.Contains(id, StringComparer.OrdinalIgnoreCase));
+                && after.All(id => before.Contains(id, OutlookIds.OneFolder));
         }
 
         private static ArchiveFolderAnswer Complete(ISpecialFolderStore store, string storeId, object folder, string via, bool created)

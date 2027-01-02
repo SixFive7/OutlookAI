@@ -162,6 +162,20 @@ public sealed class ContactCopiesTests
         Assert.True(State("A1", "notes").IsAsLeft(left, new Dictionary<string, string> { ["Photo"] = string.Empty, ["Body"] = string.Empty }));
     }
 
+    /// <summary>Outlook has two ids for a folder of a shared mailbox and gives now the one and now the other.</summary>
+    [Fact]
+    public void AContactInAFolderWithTwoIds_IsStillWhereItWasLeft()
+    {
+        ContactState left = State("A1", "notes");
+        ContactState now = State("A1", "notes");
+        left.FolderEntryId = TestFolders.SharedFolderEntryId("Team", "Contacts", asOutlookGivesIt: true);
+        now.FolderEntryId = TestFolders.SharedFolderEntryId("Team", "Contacts", asOutlookGivesIt: false);
+        Assert.NotEqual(left.FolderEntryId, now.FolderEntryId);
+        Assert.True(now.IsLike(left));
+        now.FolderEntryId = TestFolders.SharedFolderEntryId("Team", "Contacts/Clients", asOutlookGivesIt: false);
+        Assert.False(now.IsLike(left));
+    }
+
     private static ContactState State(string entryId, string body)
     {
         return new ContactState

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Contacts
 {
@@ -113,7 +114,7 @@ namespace OutlookAI.Core.Contacts
         public bool IsLike(ContactState other)
         {
             return HasPhoto == other.HasPhoto
-                && string.Equals(FolderEntryId, other.FolderEntryId, StringComparison.OrdinalIgnoreCase)
+                && OutlookIds.OneFolder.Equals(FolderEntryId, other.FolderEntryId)
                 && DifferencesFrom(other).Count == 0;
         }
 

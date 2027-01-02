@@ -65,6 +65,26 @@ public sealed class FolderGuardTests
         AssertCreatedNothing(pst);
     }
 
+    /// <summary>Outlook has two ids for a folder of a shared mailbox, and a target is named by either.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheGuards_KnowAFolderOfASharedMailboxByEitherOfItsIds(bool targetAsOutlookGivesIt)
+    {
+        string Id(string name, bool asOutlookGivesIt) => TestFolders.SharedFolderEntryId("Team", name, asOutlookGivesIt);
+        FakeStore shared = FakeStore.PstWithoutArchiveOrJunk();
+        FakeFolder outbox = shared.AddSpecial(SpecialFolders.OlFolderOutbox, "Outbox", entryId: Id("Outbox", !targetAsOutlookGivesIt));
+        FakeFolder deleted = shared.AddSpecial(SpecialFolders.OlFolderDeletedItems, "Deleted Items", entryId: Id("Deleted Items", !targetAsOutlookGivesIt));
+        FakeFolder plain = shared.AddPlain("Projects");
+        Assert.NotEqual(Id("Outbox", true), Id("Outbox", false));
+
+        Assert.Equal(SpecialFolderGuards.TargetIsOutbox, SpecialFolderGuards.MoveTargetRefusal(shared, Id("Outbox", targetAsOutlookGivesIt), _ => false));
+        foreach ((FakeFolder folder, bool isIt) in new[] { (deleted, true), (shared.AddPlain("Old", under: deleted), true), (plain, false), (outbox, false) })
+        {
+            Assert.Equal(isIt, SpecialFolderGuards.IsOrIsUnder(shared, folder, null, Id("Deleted Items", targetAsOutlookGivesIt)));
+        }
+    }
+
     [Theory]
     [InlineData(PropertyReadStatus.Failed)]
     [InlineData(PropertyReadStatus.NotFound)]

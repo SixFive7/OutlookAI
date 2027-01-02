@@ -121,7 +121,7 @@ namespace OutlookAI.Core.Com
                 foreach (object namesake in namesakes)
                 {
                     if (alreadyReadEntryId != null
-                        && string.Equals(TryReadFolderEntryId(namesake), alreadyReadEntryId, StringComparison.OrdinalIgnoreCase))
+                        && SameId(TryReadFolderEntryId(namesake), alreadyReadEntryId))
                     {
                         continue;
                     }

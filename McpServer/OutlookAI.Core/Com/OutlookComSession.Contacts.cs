@@ -8,12 +8,12 @@ using System.Runtime.InteropServices;
 using System.Text;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Contacts;
+using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Com
 {
     // What the contact tools ask of Outlook: the nine operations, and the work of those that only read. The work of
-    // those that write is
-    // in OutlookComSession.ContactWrites.cs.
+    // those that write is in OutlookComSession.ContactWrites.cs.
     public sealed partial class OutlookComSession
     {
         /// <inheritdoc />
@@ -152,9 +152,13 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        private static bool SameId(string? one, string? other)
+        /// <summary>
+        /// Whether two entry ids, of folders, items or mailboxes, are of one thing. Outlook has two for a folder of a shared
+        /// mailbox, and gives the one or the other (<see cref="OutlookIds.OneFolder"/>).
+        /// </summary>
+        internal static bool SameId(string? one, string? other)
         {
-            return one != null && string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
+            return one != null && OutlookIds.OneFolder.Equals(one, other);
         }
 
         /// <summary>

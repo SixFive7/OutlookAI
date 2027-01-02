@@ -177,8 +177,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     TryReadRootFolder(itemStore!, out _, out string? rootEntryId);
-                    if (rootEntryId != null
-                        && string.Equals(TryReadFolderEntryId(openedTarget), rootEntryId, StringComparison.OrdinalIgnoreCase))
+                    if (SameId(rootEntryId, TryReadFolderEntryId(openedTarget)))
                     {
                         capturedError = "TargetIsStoreRoot";
                         return null;
@@ -252,7 +251,7 @@ namespace OutlookAI.Core.Com
         {
             dynamic target = targetFolderObject;
             string targetEntryId = (string)target.EntryID;
-            if (string.Equals(targetEntryId, sourceParentEntryId, StringComparison.OrdinalIgnoreCase))
+            if (SameId(targetEntryId, sourceParentEntryId))
             {
                 return "AlreadyInTargetFolder";
             }

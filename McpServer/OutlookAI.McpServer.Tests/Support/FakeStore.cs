@@ -187,9 +187,9 @@ internal sealed class FakeStore : ISpecialFolderStore
     }
 
     /// <summary>Adds a special folder, at the root unless another is given, designated where a store of this type does that.</summary>
-    internal FakeFolder AddSpecial(int folderId, string name, int defaultItemType = 0, FakeFolder? under = null)
+    internal FakeFolder AddSpecial(int folderId, string name, int defaultItemType = 0, FakeFolder? under = null, string? entryId = null)
     {
-        FakeFolder folder = AddPlain(name, defaultItemType, under);
+        FakeFolder folder = AddPlain(name, defaultItemType, under, entryId);
         _special[folderId] = folder;
         if (folderId == ArchiveFolderResolution.OlFolderArchive && ArchiveDesignatedInPersistData)
         {
@@ -228,9 +228,9 @@ internal sealed class FakeStore : ISpecialFolderStore
         return blob.ToArray();
     }
 
-    internal FakeFolder AddPlain(string name, int defaultItemType = 0, FakeFolder? under = null)
+    internal FakeFolder AddPlain(string name, int defaultItemType = 0, FakeFolder? under = null, string? entryId = null)
     {
-        string entryId = "0000000038A1BB1005E5101AA1BB08002B2A56C2" + (_nextId++).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+        entryId ??= "0000000038A1BB1005E5101AA1BB08002B2A56C2" + (_nextId++).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
         FakeFolder folder = new FakeFolder(entryId, name, "\\\\" + _displayName + "\\" + name, defaultItemType, under ?? Root);
         _byEntryId[entryId] = folder;
         if (under == null)

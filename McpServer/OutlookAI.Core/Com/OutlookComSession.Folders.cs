@@ -475,7 +475,7 @@ namespace OutlookAI.Core.Com
                 TryReadRootFolder(storeObject, out _, out string? rootEntryId);
                 (List<string> segments, bool complete, bool shared) = ReadPathSegments(
                     folderObject, entryId, rootEntryId, checkSiblings: true);
-                bool isRoot = rootEntryId != null && string.Equals(entryId, rootEntryId, StringComparison.OrdinalIgnoreCase);
+                bool isRoot = SameId(rootEntryId, entryId);
                 string? refused = TargetRefusal(storeObject, session, folderObject, entryId, defaultItemType == 0);
                 return new ComFolderDetail(
                     entryId, name, segments, storeName, storeEntryId, rootEntryId, defaultItemType, itemCount, unread, isRoot,
@@ -549,7 +549,7 @@ namespace OutlookAI.Core.Com
                 string? currentEntryId = folderEntryId;
                 for (int depth = 0; depth <= FolderWalkDepthGuard; depth++)
                 {
-                    if (rootEntryId != null && string.Equals(currentEntryId, rootEntryId, StringComparison.OrdinalIgnoreCase))
+                    if (SameId(rootEntryId, currentEntryId))
                     {
                         names.Reverse();
                         return (names, true, shared);
@@ -622,7 +622,7 @@ namespace OutlookAI.Core.Com
                         object probe = child!;
                         string? childName = TryGetString(() => (string?)((dynamic)probe).Name);
                         if (string.Equals(childName, name, StringComparison.OrdinalIgnoreCase)
-                            && !string.Equals(TryReadFolderEntryId(probe), ownEntryId, StringComparison.OrdinalIgnoreCase))
+                            && !SameId(TryReadFolderEntryId(probe), ownEntryId))
                         {
                             return true;
                         }

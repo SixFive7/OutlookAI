@@ -76,7 +76,7 @@ namespace OutlookAI.Core.Com
             }
 
             if (outbox == OutlookComSession.DefaultFolderResolution.Resolved
-                && string.Equals(targetEntryId, outboxEntryId, StringComparison.OrdinalIgnoreCase))
+                && OutlookComSession.SameId(targetEntryId, outboxEntryId))
             {
                 return TargetIsOutbox;
             }
@@ -158,12 +158,12 @@ namespace OutlookAI.Core.Com
                 string? currentEntryId = folderEntryId ?? store.EntryIdOf(current);
                 for (int depth = 0; depth < OutlookComSession.FolderWalkDepthGuard && !string.IsNullOrEmpty(currentEntryId); depth++)
                 {
-                    if (string.Equals(currentEntryId, wantedEntryId, StringComparison.OrdinalIgnoreCase))
+                    if (OutlookComSession.SameId(currentEntryId, wantedEntryId))
                     {
                         return true;
                     }
 
-                    if (string.Equals(currentEntryId, topEntryId, StringComparison.OrdinalIgnoreCase))
+                    if (OutlookComSession.SameId(currentEntryId, topEntryId))
                     {
                         return false;
                     }

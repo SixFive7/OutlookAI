@@ -128,7 +128,7 @@ namespace OutlookAI.Core.Com
             for (int attempt = 0; ; attempt++)
             {
                 ComExplorerState state = SnapshotExplorer(explorer);
-                if (asked != null && string.Equals(state.CurrentFolderEntryId, asked, StringComparison.OrdinalIgnoreCase))
+                if (SameId(asked, state.CurrentFolderEntryId))
                 {
                     error = null;
                     return state;

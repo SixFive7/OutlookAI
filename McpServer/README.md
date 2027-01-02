@@ -1820,6 +1820,9 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
       (`IndexSearchService.FindRowUrlsByProviderItemId`), so it looks where the index has the mail now, also after a
       rename the index has yet to take in. The row of an Exchange folder carries another number, so there Outlook
       gives the names. `scope.folderFoundVia` says which it was, `index` or `outlook`.
+    - **A folder of a shared mailbox has two entry ids**, and Outlook gives now the one and now the other. So two ids
+      of folders are compared with `OutlookComSession.SameId` and never as text: a move into Deleted Items, named by its
+      other id, would go through.
     - **Two folders of one name can stand side by side**, with one path in the index for both. `find_folder` lists
       each with its own ID, and a search of either says `scope.pathShared`.
     - **An argument a tool does not have is refused** (`Tools/ToolArguments.cs`), with the name that is meant or the
