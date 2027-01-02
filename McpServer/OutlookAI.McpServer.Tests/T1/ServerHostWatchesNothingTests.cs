@@ -19,7 +19,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// Every Claude Code session starts its own server in the session's project folder. With the defaults, each server would
 /// watch that folder and all below it for <c>appsettings.json</c>, and every file event in a project would cost processor
-/// time in every server started there. <c>T3.ServerWorkingDirectoryCiTests</c> asks the same of the shipped program from
+/// time in every server started there. <c>T3.ServerWorkingDirectoryTests</c> asks the same of the shipped program from
 /// the outside.
 /// </para>
 /// <para>

@@ -13,7 +13,7 @@ public sealed class ServerMetadataTests
 {
     /// <summary>
     /// Every session on the PC pays for this text, so its limit is far below the 2,048 UTF-16 code units at which Claude Code
-    /// cuts server instructions (seen with client 2.1.234; <c>T3.DescriptionBudgetCiTests</c>).
+    /// cuts server instructions (seen with client 2.1.234; <c>T3.DescriptionBudgetTests</c>).
     /// <para>
     /// The rules take most of it, and they have to be here. OutlookAI's registration makes the AI apps run every tool without
     /// asking, so there the sending rule is all that stands before a mail goes out, and a repair of the search moves mail or

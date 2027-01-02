@@ -125,7 +125,7 @@ Design rules, binding:
 | contacts | `list_contacts`, `read_contacts`, `change_contacts`, `undo_contact_changes` |
 | the server itself | `outlook_health`, `audit_log`, `wait_for_result` |
 
-That is 30, held by `T3/SoakToolSurfaceCiTests`. What each takes and gives stands in its description
+That is 30, held by `T3/ToolListTests`. What each takes and gives stands in its description
 (`Tools/OutlookTools*.cs`), which is what an agent reads; the chapters below have what a developer needs beside it.
 
 ### How a slow call is answered
@@ -1517,7 +1517,7 @@ nothing more in front of it. T1 holds that and the limit of 1,000 characters for
 
 **Nothing a user wrote goes into it or into a tool's description.** Both are fixed when the server is built, and
 Claude Code cuts either past 2048 UTF-16 code units (measured, version 2.1.234). Descriptions of parameters are not
-cut. `T3/DescriptionBudgetCiTests` watches the sizes.
+cut. `T3/DescriptionBudgetTests` watches the sizes.
 
 ## Failure payloads: `outcome`, and what a failure may claim
 
@@ -1946,7 +1946,7 @@ the fields. What it holds to, pinned by `T1/AuditLogToolTests`:
   `newEntryId`. A hit id is refused: it belongs to one session.
 
 Five tools have MCP annotations, which mark them read-only: `audit_log`, `find_folder`, `list_contacts`,
-`read_contacts` and `wait_for_result`. `T3/SoakToolSurfaceCiTests` holds that those five and no others have them. No test
+`read_contacts` and `wait_for_result`. `T3/ToolListTests` holds that those five and no others have them. No test
 over stdio calls `audit_log`: the server would read the real log of the PC, so `McpStdioClient` refuses the call.
 
 ### Environment variables

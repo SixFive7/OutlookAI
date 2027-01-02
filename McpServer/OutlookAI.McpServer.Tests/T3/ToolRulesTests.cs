@@ -8,9 +8,9 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// <summary>
 /// The rules in the tools' descriptions without which an AI could cost somebody a mail: no answer and no refusal tells them in
 /// time. They are held word for word, so that none drops out when a description is written anew. The rules of send are in
-/// <see cref="Phase5CiToolShapeTests"/> and those of fix_search in <c>T1/SearchFixToolTests</c>.
+/// <see cref="SendToolTests"/> and those of fix_search in <c>T1/SearchFixToolTests</c>.
 /// <para>
-/// The rest of a description is held to its length (<see cref="DescriptionBudgetCiTests"/>) and to the numbers of the code
+/// The rest of a description is held to its length (<see cref="DescriptionBudgetTests"/>) and to the numbers of the code
 /// (<c>T1/BudgetCompositionTests</c>), and not to its words.
 /// </para>
 /// </summary>

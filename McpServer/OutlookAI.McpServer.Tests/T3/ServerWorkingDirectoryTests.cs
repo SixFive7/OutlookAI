@@ -20,7 +20,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// Only <c>initialize</c> goes over the wire, so nothing reaches Outlook.
 /// </para>
 /// </summary>
-public sealed class ServerWorkingDirectoryCiTests
+public sealed class ServerWorkingDirectoryTests
 {
     private const int Files = 1000;
     private const int Renames = 30;
@@ -36,7 +36,7 @@ public sealed class ServerWorkingDirectoryCiTests
 
     private readonly ITestOutputHelper _output;
 
-    public ServerWorkingDirectoryCiTests(ITestOutputHelper output)
+    public ServerWorkingDirectoryTests(ITestOutputHelper output)
     {
         _output = output;
     }

@@ -18,7 +18,7 @@ namespace OutlookAI.McpServer.Tools;
 /// They cannot stand in the schema. The server's <c>instructions</c> and every <c>description</c> are compile-time
 /// constants, which hold no text a user edits while the server runs, and the rules can run to pages where Claude Code
 /// cuts a tool's <c>description</c> and the <c>instructions</c> at 2048 UTF-16 code units
-/// (<c>DescriptionBudgetCiTests</c>).
+/// (<c>DescriptionBudgetTests</c>).
 /// </para>
 /// <para>
 /// So they go out in an error, which belongs to one call, has no limit of that kind and is understood as something to

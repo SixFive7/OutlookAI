@@ -16,7 +16,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// <para>
 /// Only <c>outlook_health</c> gives the restart count, the last failure, the sizes of the messages and the host's process id,
 /// and it asks Outlook for the mailboxes and the Windows Search index for its newest mail. An injected fault cannot stand in for
-/// the index, so these tests are live, and the others are in <see cref="ComHostSupervisionCiTests"/>. Any Outlook profile
+/// the index, so these tests are live, and the others are in <see cref="ComHostSupervisionTests"/>. Any Outlook profile
 /// does: they read nothing of the mail in it.
 /// </para>
 /// </summary>
@@ -93,7 +93,7 @@ public sealed class ComHostSupervisionLiveTests
 
         // Which operation it names is not asserted here. It is the last failure, and health asks Outlook for the mailboxes
         // itself: where that Outlook does not answer, this call is the last one that failed. That the caller is told the
-        // operation is held by ComHostSupervisionCiTests.WedgedCall_FailsWithinItsBudgetInsteadOfHangingForever.
+        // operation is held by ComHostSupervisionTests.WedgedCall_FailsWithinItsBudgetInsteadOfHangingForever.
 
         // An injected fault must not be taken for a real one by somebody who reads the report.
         Assert.Contains("hang:GetAccounts", comHost.GetProperty("injectedFault").GetString()!, StringComparison.Ordinal);

@@ -12,7 +12,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// Setup's one start of the mail server (<see cref="ServerWarmUp"/>), with a program compiled here in the server's place and
 /// under its name: what is started, how, how long setup waits and what its log says. What the server itself does with the
-/// switch is in <c>T3.ServerWarmUpCiTests</c>.
+/// switch is in <c>T3.ServerWarmUpStdioTests</c>.
 /// </summary>
 public sealed class ServerWarmUpTests : IClassFixture<ServerWarmUpTests.StandIn>
 {

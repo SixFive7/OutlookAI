@@ -7,14 +7,14 @@ namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
 /// The refusals of open_in_outlook, goto_folder and show_search_results for bad arguments, as an AI app gets them. They come
-/// before Outlook is asked. What the tools do in a real Outlook is in <see cref="Phase3LiveMcpToolShapeTests"/>.
+/// before Outlook is asked. What the tools do in a real Outlook is in <see cref="LiveShowInOutlookToolTests"/>.
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class Phase3CiToolShapeTests
+public sealed class ShowInOutlookToolTests
 {
     private readonly SharedServer _server;
 
-    public Phase3CiToolShapeTests(SharedServer server)
+    public ShowInOutlookToolTests(SharedServer server)
     {
         _server = server;
     }

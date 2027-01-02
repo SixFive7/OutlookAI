@@ -14,12 +14,12 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </summary>
 [Trait("Category", "Live")]
 [Collection(LiveCollections.McpToolShape)]
-public sealed class Phase3LiveMcpToolShapeTests
+public sealed class LiveShowInOutlookToolTests
 {
     private readonly ITestOutputHelper _output;
     private readonly LiveTestSettings _settings;
 
-    public Phase3LiveMcpToolShapeTests(ITestOutputHelper output)
+    public LiveShowInOutlookToolTests(ITestOutputHelper output)
     {
         _output = output;
         _settings = LiveTestSettings.Load();

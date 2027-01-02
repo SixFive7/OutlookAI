@@ -17,11 +17,11 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// needed.
 /// </para>
 /// </summary>
-public sealed class WritingRulesGateCiTests
+public sealed class WritingRulesGateStdioTests
 {
     private readonly ITestOutputHelper _output;
 
-    public WritingRulesGateCiTests(ITestOutputHelper output)
+    public WritingRulesGateStdioTests(ITestOutputHelper output)
     {
         _output = output;
     }
@@ -92,7 +92,7 @@ public sealed class WritingRulesGateCiTests
         JsonElement second = await client.CallToolAsync("new_draft", DraftArguments);
 
         // Another answer than the rules: the call is judged by its arguments now. That it then makes a draft needs an Outlook,
-        // and is in Phase4LiveMcpToolShapeTests.
+        // and is in LiveDraftToolTests.
         string secondType = second.GetProperty("error").GetProperty("type").GetString()!;
         Assert.Equal("InvalidArgument", secondType);
         Assert.Contains("account", second.GetProperty("error").GetProperty("message").GetString()!, StringComparison.OrdinalIgnoreCase);

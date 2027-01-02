@@ -47,7 +47,7 @@ function Get-ContractChecks {
         @{ File = 'Installer.iss'; Needle = 'certutil.exe''), ExpandConstant(''-f -user -addstore TrustedPublisher'; Why = 'the installer imports the certificate for this user' }
         @{ File = 'Installer.iss'; Needle = 'Subkey: "Software\Microsoft\Office\16.0\Outlook\Resiliency\DoNotDisableAddinList"; ValueType: dword; ValueName: "OutlookAI"'; Why = 'the slow-add-in exemption' }
         @{ File = 'AddInAutomation.cs'; Needle = 'bool GetRestartNeeded();'; Why = 'the call INTO the add-in the first run makes' }
-        @{ File = 'McpServer\OutlookAI.McpServer.Tests\T3\Phase7LiveMcpToolShapeTests.cs'; Needle = 'Assert.True(report.GetProperty("tuning").GetProperty("managed").GetBoolean());'; Why = 'what Phase7LiveMcpToolShapeTests asserts' }
+        @{ File = 'McpServer\OutlookAI.McpServer.Tests\T3\LiveTruncationAndHealthTests.cs'; Needle = 'Assert.True(report.GetProperty("tuning").GetProperty("managed").GetBoolean());'; Why = 'what LiveTruncationAndHealthTests asserts' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.True(report.Tuning.Managed);'; Why = 'what LiveHealthTests asserts' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.True(report.Tuning.Enabled);'; Why = 'what LiveHealthTests asserts' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.NotNull(report.Tuning.LastReconcileUtc);'; Why = 'what LiveHealthTests asserts' }
@@ -125,7 +125,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'Initialized as the string "1" is NOT managed' $false (Get-TuningView $bad).Managed
     $bad = $good.Clone(); $bad['Initialized'] = (V 'DWord' 0)
     Assert-SelfTestEqual 'Initialized 0 is not managed' $false (Get-TuningView $bad).Managed
-    Assert-SelfTestEqual 'and the problem names both tests' $true ((Get-TestReadProblems (Get-TuningView $bad)) -join ' ').Contains('Phase7LiveMcpToolShapeTests')
+    Assert-SelfTestEqual 'and the problem names both tests' $true ((Get-TestReadProblems (Get-TuningView $bad)) -join ' ').Contains('LiveTruncationAndHealthTests')
     $bad = $good.Clone(); $bad.Remove('Initialized')
     Assert-SelfTestEqual 'no Initialized at all is not managed' $false (Get-TuningView $bad).Managed
     $bad = $good.Clone(); $bad['Enabled'] = (V 'DWord' 0)

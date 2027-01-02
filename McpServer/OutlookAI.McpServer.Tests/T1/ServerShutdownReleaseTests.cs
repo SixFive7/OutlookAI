@@ -18,7 +18,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// assembly may use <c>ServerRuntime.Service</c> or <c>ServerRuntime.Gateway</c>.
 /// </para>
 /// <para>
-/// That the shipped <c>Program</c> calls this is held by <c>T3/ComHostSupervisionCiTests</c>.
+/// That the shipped <c>Program</c> calls this is held by <c>T3/ComHostSupervisionTests</c>.
 /// </para>
 /// </summary>
 public sealed class ServerShutdownReleaseTests

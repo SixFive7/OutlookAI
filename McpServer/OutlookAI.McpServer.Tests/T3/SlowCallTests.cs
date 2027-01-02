@@ -12,7 +12,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// and a stand-in for Outlook takes as long as the test says (<c>ComHostFaultInjection</c>), so no Outlook is needed.
 /// <c>T1/RunningCallsTests</c> has the rules one by one.
 /// </summary>
-public sealed class SlowCallCiTests
+public sealed class SlowCallTests
 {
     private static async Task<McpStdioClient> StartAsync(string outlook, int deadlineMilliseconds)
     {

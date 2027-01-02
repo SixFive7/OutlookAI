@@ -7,14 +7,14 @@ namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
 /// The send tool as an AI app gets it: what its description tells an AI before it sends anything, and the refusals for a bad id,
-/// which come before Outlook is asked. Both ways to send are in <see cref="Phase5LiveMcpToolShapeTests"/>.
+/// which come before Outlook is asked. Both ways to send are in <see cref="LiveSendToolTests"/>.
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class Phase5CiToolShapeTests
+public sealed class SendToolTests
 {
     private readonly SharedServer _server;
 
-    public Phase5CiToolShapeTests(SharedServer server)
+    public SendToolTests(SharedServer server)
     {
         _server = server;
     }

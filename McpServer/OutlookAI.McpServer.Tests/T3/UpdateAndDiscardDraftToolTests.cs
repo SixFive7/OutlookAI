@@ -10,11 +10,11 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// them. They come before Outlook is asked.
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class SoakBatchCCiToolShapeTests
+public sealed class UpdateAndDiscardDraftToolTests
 {
     private readonly SharedServer _server;
 
-    public SoakBatchCCiToolShapeTests(SharedServer server)
+    public UpdateAndDiscardDraftToolTests(SharedServer server)
     {
         _server = server;
     }

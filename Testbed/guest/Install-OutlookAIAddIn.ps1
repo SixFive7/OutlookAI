@@ -189,7 +189,7 @@ $ManifestFileName        = 'addin-payload.json'
 # What the live tests read, and which test fails when it is wrong.
 $TestReads = @(
     @{ Name = 'Initialized'; Kind = 'DWord'; Means = 'tuning.managed';
-       Fails = 'T3 Phase7LiveMcpToolShapeTests.Health_OverStdio_OnThisMachine_HasOutlookVersionAndTuning and T2 LiveHealthTests.Health_OnThisMachine_ReportsOkWithFullDetail' }
+       Fails = 'T3 LiveTruncationAndHealthTests.Health_OverStdio_OnThisMachine_HasOutlookVersionAndTuning and T2 LiveHealthTests.Health_OnThisMachine_ReportsOkWithFullDetail' }
     @{ Name = 'Enabled'; Kind = 'DWord'; Means = 'tuning.enabled';
        Fails = 'T2 LiveHealthTests.Health_OnThisMachine_ReportsOkWithFullDetail' }
     @{ Name = 'LastReconcileUtc'; Kind = 'String'; Means = 'tuning.lastReconcileUtc';

@@ -23,7 +23,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// Windows Search index.
 /// </para>
 /// </summary>
-public sealed class ComHostSupervisionCiTests
+public sealed class ComHostSupervisionTests
 {
     /// <summary>Short, to keep the tests quick, and long enough for a busy machine.</summary>
     private const string DeadlineMs = "4000";

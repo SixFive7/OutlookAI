@@ -26,7 +26,7 @@ namespace OutlookAI.McpServer;
 /// <para>
 /// Without them the content root is the server's own folder, whatever directory it is started in.
 /// <c>T1.ServerHostWatchesNothingTests</c> builds the host through <see cref="CreateBuilder"/> and holds it to all of
-/// this; <c>T3.ServerWorkingDirectoryCiTests</c> starts the shipped exe in a scratch folder and holds its CPU time to a
+/// this; <c>T3.ServerWorkingDirectoryTests</c> starts the shipped exe in a scratch folder and holds its CPU time to a
 /// burst of file activity there.
 /// </para>
 /// </summary>

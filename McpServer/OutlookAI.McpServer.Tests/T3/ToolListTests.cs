@@ -15,7 +15,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </para>
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class SoakToolSurfaceCiTests
+public sealed class ToolListTests
 {
     /// <summary>Every tool there is. A change here is a change of what every AI app gets.</summary>
     private static readonly string[] ExpectedTools =
@@ -32,7 +32,7 @@ public sealed class SoakToolSurfaceCiTests
 
     private readonly SharedServer _server;
 
-    public SoakToolSurfaceCiTests(SharedServer server)
+    public ToolListTests(SharedServer server)
     {
         _server = server;
     }

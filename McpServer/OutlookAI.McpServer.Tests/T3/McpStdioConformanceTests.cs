@@ -59,7 +59,7 @@ public sealed class McpStdioConformanceTests
             // 2. The notification that the client is ready, which gets no answer.
             await SendAsync(server, new { jsonrpc = "2.0", method = "notifications/initialized" }, cts.Token);
 
-            // 3. tools/list. SoakToolSurfaceCiTests holds which tools there are.
+            // 3. tools/list. ToolListTests holds which tools there are.
             JsonElement list = await RoundTripAsync(server, id: 2, method: "tools/list", parameters: new { }, cts.Token);
             var names = list.GetProperty("result").GetProperty("tools").EnumerateArray()
                 .Select(t => t.GetProperty("name").GetString())

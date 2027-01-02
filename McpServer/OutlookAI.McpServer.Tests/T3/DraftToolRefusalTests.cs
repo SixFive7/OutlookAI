@@ -8,14 +8,14 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// <summary>
 /// The refusals of the tools that make a draft for bad arguments, as an AI app gets them. They come before Outlook is asked, and
 /// each test goes by the words: every one of them has the same type. The drafts themselves are in
-/// <see cref="Phase4LiveMcpToolShapeTests"/>.
+/// <see cref="LiveDraftToolTests"/>.
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class Phase4CiToolShapeTests
+public sealed class DraftToolRefusalTests
 {
     private readonly SharedServer _server;
 
-    public Phase4CiToolShapeTests(SharedServer server)
+    public DraftToolRefusalTests(SharedServer server)
     {
         _server = server;
     }

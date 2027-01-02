@@ -18,7 +18,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </summary>
 [Collection(LiveCollections.Phase5)]
 [Trait("Category", "Live")]
-public sealed class Phase5LiveMcpToolShapeTests
+public sealed class LiveSendToolTests
 {
     /// <summary>How long the copy in Sent Items may take to appear.</summary>
     private const int ArrivalSeconds = 180;
@@ -26,7 +26,7 @@ public sealed class Phase5LiveMcpToolShapeTests
     private readonly LivePhase5Fixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public Phase5LiveMcpToolShapeTests(LivePhase5Fixture fixture, ITestOutputHelper output)
+    public LiveSendToolTests(LivePhase5Fixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

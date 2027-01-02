@@ -8,7 +8,7 @@ namespace OutlookAI.McpServer;
 /// <para>
 /// Claude Code puts it into every session at its start, also where it gives the tools by name only and loads them when
 /// they are searched for. So it stays short: Claude Code cuts this field at 2048 UTF-16 code units
-/// (<c>DescriptionBudgetCiTests.ClientTruncationBudget</c>), and T1 holds it to a fraction of that. It names first what
+/// (<c>DescriptionBudgetTests.ClientTruncationBudget</c>), and T1 holds it to a fraction of that. It names first what
 /// the tools are for and when to reach for them, in the words a search for tools looks for.
 /// </para>
 /// <para>

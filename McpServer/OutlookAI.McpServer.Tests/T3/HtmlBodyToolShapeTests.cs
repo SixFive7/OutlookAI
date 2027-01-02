@@ -10,11 +10,11 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// app gets them. They come before Outlook is asked.
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class HtmlBodyCiToolShapeTests
+public sealed class HtmlBodyToolShapeTests
 {
     private readonly SharedServer _server;
 
-    public HtmlBodyCiToolShapeTests(SharedServer server)
+    public HtmlBodyToolShapeTests(SharedServer server)
     {
         _server = server;
     }

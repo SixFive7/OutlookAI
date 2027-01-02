@@ -11,7 +11,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// them: it ends by itself, although its input stays open, and it says nothing. Nothing is asked of it, so it never reaches
 /// Outlook.
 /// </summary>
-public sealed class ServerWarmUpCiTests
+public sealed class ServerWarmUpStdioTests
 {
     [Fact]
     public async Task WithSetupsSwitchTheServerLoadsItsFilesAndEnds()

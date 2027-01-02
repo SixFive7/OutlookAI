@@ -16,12 +16,12 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
-public sealed class Phase4LiveMcpToolShapeTests
+public sealed class LiveDraftToolTests
 {
     private readonly LivePhase4Fixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public Phase4LiveMcpToolShapeTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftToolTests(LivePhase4Fixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

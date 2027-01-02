@@ -11,11 +11,11 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// not known, as an AI app gets them. They come before Outlook is asked.
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class MoveArchiveCiToolShapeTests
+public sealed class MoveArchiveToolShapeTests
 {
     private readonly SharedServer _server;
 
-    public MoveArchiveCiToolShapeTests(SharedServer server)
+    public MoveArchiveToolShapeTests(SharedServer server)
     {
         _server = server;
     }

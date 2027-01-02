@@ -12,7 +12,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </summary>
 [Trait("Category", "Live")]
 [Collection(LiveCollections.McpToolShape)]
-public sealed class Phase7LiveMcpToolShapeTests
+public sealed class LiveTruncationAndHealthTests
 {
     [Fact]
     [Trait("Requires", "SearchIndex")]

@@ -37,8 +37,8 @@ public sealed class AuditLogIsolationTests
             "pins the product's default path against %LOCALAPPDATA% - reads the value, opens nothing"),
         ("OutlookAI.McpServer.Tests.T1.AuditLogIsolationTests",
             "this guard - compares the effective directory against the real one, opens nothing under it"),
-        ("OutlookAI.McpServer.Tests.T3.Phase4LiveMcpToolShapeTests", LiveChildReader),
-        ("OutlookAI.McpServer.Tests.T3.Phase5LiveMcpToolShapeTests", LiveChildReader),
+        ("OutlookAI.McpServer.Tests.T3.LiveDraftToolTests", LiveChildReader),
+        ("OutlookAI.McpServer.Tests.T3.LiveSendToolTests", LiveChildReader),
         ("OutlookAI.McpServer.Tests.T3.LiveManageSignatureMcpToolTests", LiveChildReader),
         ("OutlookAI.McpServer.Tests.T2.LiveContactToolsTests",
             "Category=Live: on a test machine it removes the copies the SERVER CHILD process made beside the log before it "

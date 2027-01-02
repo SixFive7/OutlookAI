@@ -8,7 +8,7 @@ namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
 /// What the refusal of a draft whose subject is too long has to say, for the test in this process
-/// (<c>T1/DraftValidationTests</c>) and the one over the wire (<c>T3/DraftOptionsCiToolShapeTests</c>).
+/// (<c>T1/DraftValidationTests</c>) and the one over the wire (<c>T3/DraftOptionsToolShapeTests</c>).
 /// </summary>
 internal static class DraftRefusals
 {

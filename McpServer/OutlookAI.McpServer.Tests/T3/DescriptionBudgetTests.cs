@@ -32,7 +32,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </para>
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class DescriptionBudgetCiTests
+public sealed class DescriptionBudgetTests
 {
     /// <summary>
     /// The longest <c>instructions</c> and tool <c>description</c> that Claude Code passes on whole, in UTF-16 code units
@@ -83,7 +83,7 @@ public sealed class DescriptionBudgetCiTests
     private readonly SharedServer _server;
     private readonly ITestOutputHelper _output;
 
-    public DescriptionBudgetCiTests(SharedServer server, ITestOutputHelper output)
+    public DescriptionBudgetTests(SharedServer server, ITestOutputHelper output)
     {
         _server = server;
         _output = output;

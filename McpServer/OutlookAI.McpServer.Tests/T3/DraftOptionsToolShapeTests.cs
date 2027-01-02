@@ -11,12 +11,12 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// They come before Outlook is asked.
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class DraftOptionsCiToolShapeTests
+public sealed class DraftOptionsToolShapeTests
 {
     private readonly SharedServer _server;
     private readonly Xunit.Abstractions.ITestOutputHelper _output;
 
-    public DraftOptionsCiToolShapeTests(SharedServer server, Xunit.Abstractions.ITestOutputHelper output)
+    public DraftOptionsToolShapeTests(SharedServer server, Xunit.Abstractions.ITestOutputHelper output)
     {
         _server = server;
         _output = output;

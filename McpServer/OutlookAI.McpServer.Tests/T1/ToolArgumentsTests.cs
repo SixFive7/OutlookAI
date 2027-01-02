@@ -13,7 +13,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// What stands before every tool: a call whose arguments do not fit its schema is refused, and the refusal names the
 /// argument. Every tool of the server is gone through by its own schema, so that a new tool is held too.
-/// <c>T3/ToolArgumentsCiTests</c> holds on the wire that the server asks this first.
+/// <c>T3/ToolArgumentsStdioTests</c> holds on the wire that the server asks this first.
 /// </summary>
 public sealed class ToolArgumentsTests : IDisposable
 {

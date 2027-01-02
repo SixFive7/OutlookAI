@@ -10,7 +10,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// That the server looks at the arguments before the tool and before the writing rules, and that what it lets through can be
 /// given to the tool. <c>T1/ToolArgumentsTests</c> holds what is refused, and in which words. No Outlook is needed.
 /// </summary>
-public sealed class ToolArgumentsCiTests
+public sealed class ToolArgumentsStdioTests
 {
     [Fact]
     public async Task EveryTool_RefusesAnArgumentItDoesNotHave_OnTheWire()

@@ -10,11 +10,11 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// is asked, so these tests need none. What the tools answer on real data is in <see cref="LiveMcpToolShapeTests"/>.
 /// </summary>
 [Collection(SharedServer.Collection)]
-public sealed class Phase2CiToolShapeTests
+public sealed class ReadingToolRefusalTests
 {
     private readonly SharedServer _server;
 
-    public Phase2CiToolShapeTests(SharedServer server)
+    public ReadingToolRefusalTests(SharedServer server)
     {
         _server = server;
     }

@@ -150,11 +150,11 @@ public static partial class OutlookTools
     };
 
     // The app cuts a tool's description, not the protocol: Claude Code keeps 2048 UTF-16 code units of each and
-    // drops the rest without a word (DescriptionBudgetCiTests.ClientTruncationBudget). So this says what a caller needs
+    // drops the rest without a word (DescriptionBudgetTests.ClientTruncationBudget). So this says what a caller needs
     // before the call, which is what the tool is for and how words match, and the one thing of the answer that an agent
     // has to act on: a search refuses when mail could be missing. What an answer means stands in its own advice, and
     // how to fill an argument stands at the argument, which Claude Code does not cut; its limit is this project's own.
-    // DescriptionBudgetCiTests measures all of it on the wire.
+    // DescriptionBudgetTests measures all of it on the wire.
     [McpServerTool(Name = "search")]
     [Description("Search the Outlook mail on this PC: every account, folder and delegate mailbox. Cheap: search again "
         + "with better words instead of asking for many results. One store or folder is faster.\n\n"
