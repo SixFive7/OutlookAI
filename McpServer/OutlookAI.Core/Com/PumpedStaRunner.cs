@@ -26,6 +26,7 @@ namespace OutlookAI.Core.Com
         private readonly Thread _thread;
         private volatile bool _shutdown;
         private volatile bool _disposed;
+        private volatile bool _ended;
 
         internal PumpedStaRunner(string threadName)
         {
@@ -63,6 +64,13 @@ namespace OutlookAI.Core.Com
                 new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
             _queue.Enqueue(new KeyValuePair<Func<object?>, TaskCompletionSource<object?>>(() => work(), completion));
             _workAvailable.Set();
+            if (_ended)
+            {
+                // The thread says so before it empties the queue for the last time. So either it finds this work there, or this
+                // sees that it ended; work that nobody runs or refuses would be waited for without end.
+                FailPendingWork();
+            }
+
             return (T)completion.Task.GetAwaiter().GetResult()!;
         }
 
@@ -119,7 +127,7 @@ namespace OutlookAI.Core.Com
                 }
                 else if (wait == NativeMethods.WaitObject0 + 1)
                 {
-                    PumpPendingMessages();
+                    _shutdown |= !DrainPendingMessages();
                 }
                 else
                 {
@@ -129,6 +137,8 @@ namespace OutlookAI.Core.Com
             }
 
             DrainWorkQueue();
+            _ended = true;
+            Interlocked.MemoryBarrier();
             FailPendingWork();
 
             if (filterRegistered)
@@ -174,28 +184,25 @@ namespace OutlookAI.Core.Com
                     (uint)remaining,
                     NativeMethods.QS_ALLINPUT,
                     NativeMethods.MWMO_INPUTAVAILABLE);
-                DrainPendingMessages();
+                _ = DrainPendingMessages();
             }
         }
 
-        private void PumpPendingMessages()
-        {
-            DrainPendingMessages(m => _shutdown = m);
-        }
-
-        private static void DrainPendingMessages(Action<bool>? onQuit = null)
+        /// <summary>Takes the thread's messages. False at the one that asks the thread to end.</summary>
+        private static bool DrainPendingMessages()
         {
             while (NativeMethods.PeekMessage(out NativeMethods.MSG msg, IntPtr.Zero, 0, 0, NativeMethods.PM_REMOVE))
             {
                 if (msg.message == NativeMethods.WM_QUIT)
                 {
-                    onQuit?.Invoke(true);
-                    return;
+                    return false;
                 }
 
                 NativeMethods.TranslateMessage(ref msg);
                 NativeMethods.DispatchMessage(ref msg);
             }
+
+            return true;
         }
 
         private void DrainWorkQueue()
