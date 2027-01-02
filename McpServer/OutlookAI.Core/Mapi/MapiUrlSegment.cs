@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
-using System.Text;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.Mapi
 {
@@ -25,157 +26,25 @@ namespace OutlookAI.Core.Mapi
         /// <summary>The five, in Microsoft's order.</summary>
         public const string EncodedCharacters = "%/\\*?";
 
-        private static readonly char[] Encoded = EncodedCharacters.ToCharArray();
+        private static readonly Regex Plain = new Regex(@"[%/\\*?]", RegexOptions.CultureInvariant);
 
-        /// <summary>The four of them that a part of a path joined with <c>/</c> can hold.</summary>
-        private static readonly char[] InSegmentCharacters = { '%', '\\', '*', '?' };
+        private static readonly Regex Escaped = new Regex("%(25|2F|5C|2A|3F)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         /// <summary>The name as an index address spells it, with the hex digits in capitals.</summary>
-        public static string Encode(string name)
-        {
-            if (name == null)
-            {
-                throw new ArgumentNullException(nameof(name));
-            }
-
-            if (name.IndexOfAny(Encoded) < 0)
-            {
-                return name;
-            }
-
-            StringBuilder encoded = new StringBuilder(name.Length + 8);
-            foreach (char c in name)
-            {
-                switch (c)
-                {
-                    case '%':
-                        encoded.Append("%25");
-                        break;
-                    case '/':
-                        encoded.Append("%2F");
-                        break;
-                    case '\\':
-                        encoded.Append("%5C");
-                        break;
-                    case '*':
-                        encoded.Append("%2A");
-                        break;
-                    case '?':
-                        encoded.Append("%3F");
-                        break;
-                    default:
-                        encoded.Append(c);
-                        break;
-                }
-            }
-
-            return encoded.ToString();
-        }
+        public static string Encode(string name) =>
+            Plain.Replace(name, m => "%" + ((int)m.Value[0]).ToString("X2", CultureInfo.InvariantCulture));
 
         /// <summary>
         /// A folder's path as an index address spells it: each part encoded, and the <c>/</c> between them kept. A <c>/</c> in
         /// the name of a folder cannot be told from those, so it stays one too.
         /// </summary>
-        public static string EncodePath(string path)
-        {
-            if (path == null)
-            {
-                throw new ArgumentNullException(nameof(path));
-            }
-
-            if (path.IndexOfAny(InSegmentCharacters) < 0)
-            {
-                return path;
-            }
-
-            string[] segments = path.Split('/');
-            for (int i = 0; i < segments.Length; i++)
-            {
-                segments[i] = Encode(segments[i]);
-            }
-
-            return string.Join("/", segments);
-        }
+        public static string EncodePath(string path) => Encode(path).Replace("%2F", "/", StringComparison.Ordinal);
 
         /// <summary>
         /// The name that a part of an index address spells; the hex digits can be small letters. A <c>%</c> that does not begin
         /// one of the five stays as it is.
         /// </summary>
-        public static string Decode(string segment)
-        {
-            if (segment == null)
-            {
-                throw new ArgumentNullException(nameof(segment));
-            }
-
-            int first = segment.IndexOf('%');
-            if (first < 0)
-            {
-                return segment;
-            }
-
-            StringBuilder decoded = new StringBuilder(segment.Length);
-            decoded.Append(segment, 0, first);
-            int i = first;
-            while (i < segment.Length)
-            {
-                char c = segment[i];
-                if (c == '%' && i + 2 < segment.Length && TryDecodeEscape(segment[i + 1], segment[i + 2], out char escaped))
-                {
-                    decoded.Append(escaped);
-                    i += 3;
-                    continue;
-                }
-
-                decoded.Append(c);
-                i++;
-            }
-
-            return decoded.ToString();
-        }
-
-        private static bool TryDecodeEscape(char high, char low, out char escaped)
-        {
-            escaped = '\0';
-            switch (char.ToUpperInvariant(high))
-            {
-                case '2':
-                    switch (char.ToUpperInvariant(low))
-                    {
-                        case '5':
-                            escaped = '%';
-                            return true;
-                        case 'F':
-                            escaped = '/';
-                            return true;
-                        case 'A':
-                            escaped = '*';
-                            return true;
-                        default:
-                            return false;
-                    }
-
-                case '3':
-                    if (char.ToUpperInvariant(low) == 'F')
-                    {
-                        escaped = '?';
-                        return true;
-                    }
-
-                    return false;
-
-                case '5':
-                    if (char.ToUpperInvariant(low) == 'C')
-                    {
-                        escaped = '\\';
-                        return true;
-                    }
-
-                    return false;
-
-                default:
-                    return false;
-            }
-        }
+        public static string Decode(string segment) =>
+            Escaped.Replace(segment, m => ((char)Convert.ToInt32(m.Groups[1].Value, 16)).ToString());
     }
 }
