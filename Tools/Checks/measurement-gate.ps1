@@ -545,17 +545,9 @@ function Read-JsonLines([string] $path) {
 # dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why.
 . (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
 
-function Read-RepoText([string] $relative) {
-    $full = Join-Path $RepoRoot $relative
-    if (-not (Test-Path -LiteralPath $full)) { return $null }
-    return (Get-Content -LiteralPath $full -Raw)
-}
-
 function Invoke-SourceConstantCollector([pscustomobject] $metric) {
-    $text = Read-RepoText $metric.Collector.File
-    if ($null -eq $text) {
-        return @{ Ok = $false; Detail = "$($metric.Collector.File) does not exist - it moved, and this collector now proves nothing." }
-    }
+    try { $text = Get-TypeSource (Join-Path $RepoRoot $metric.Collector.File) }
+    catch { return @{ Ok = $false; Detail = $_.Exception.Message } }
     $found = [regex]::Match($text, $metric.Collector.Pattern)
     if (-not $found.Success) {
         # Same discipline as check-pinned-constants.ps1: a collector whose regex stopped
@@ -977,6 +969,13 @@ function Invoke-SelfTest {
         }
     }
     Assert-SelfTestEqual 'every collector of a source constant still matches' '' ($broken -join '; ')
+
+    # A constant may stand in any file of its type, and one of a type that is gone is a broken collector.
+    $com = Join-Path $RepoRoot 'McpServer/OutlookAI.Core/Com'
+    $parts = @(Get-ChildItem -LiteralPath $com -Filter 'OutlookComSession*.cs' -File)
+    $session = Get-TypeSource (Join-Path $com 'OutlookComSession.cs')
+    Assert-SelfTestTrue 'a type of more files is read whole' ($parts.Count -gt 1 -and @($parts | Where-Object { -not $session.Contains([System.IO.File]::ReadAllText($_.FullName)) }).Count -eq 0)
+    Assert-SelfTestThrows 'and one that is not there is refused' { Get-TypeSource (Join-Path $com 'OutlookComSessio.cs') } 'there is no source of OutlookComSessio'
 
     # The catalogue and the document, both ways.
     $docPath = Join-Path $RepoRoot 'Docs/measurement-gate.md'

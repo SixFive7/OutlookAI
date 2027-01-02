@@ -1506,10 +1506,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     if ($repo -and (Test-Path -LiteralPath (Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'))) {
         foreach ($c in (Get-ContractChecks)) {
-            $path = Join-Path $repo $c.File
-            $text = ''
-            if (Test-Path -LiteralPath $path) { $text = [System.IO.File]::ReadAllText($path) }
-            Assert-SelfTestEqual "$($c.File): $($c.Why)" $true ($text.Contains($c.Needle))
+            Assert-SelfTestEqual "$($c.File): $($c.Why)" $true ((Get-TypeSource (Join-Path $repo $c.File)).Contains($c.Needle))
         }
     }
     else {

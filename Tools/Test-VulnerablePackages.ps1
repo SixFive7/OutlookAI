@@ -259,7 +259,7 @@ function Invoke-SelfTest {
     foreach ($answer in @('', '<html>sign in</html>', '{"error":"no"}')) {
         Assert-SelfTestEqual "'$answer' is not checked" 'the answer is not Microsoft''s release metadata' (Read-RuntimeReleases -Json $answer -Pinned '11.0.1').Problem
     }
-    Assert-SelfTestEqual 'the pin is where this script reads it' $true ((Get-PinnedRuntime ([System.IO.File]::ReadAllText((Join-Path $RepoRoot $RuntimePinFile)))) -match '^\d+\.\d+\.\d+$')
+    Assert-SelfTestEqual 'the pin is where this script reads it' $true ((Get-PinnedRuntime (Get-TypeSource (Join-Path $RepoRoot $RuntimePinFile))) -match '^\d+\.\d+\.\d+$')
 
     Write-Host ''
     Write-Host '== the repository =='
@@ -314,7 +314,7 @@ foreach ($proj in $projects) {
 }
 
 # The .NET runtime setup fetches.
-$pinned = Get-PinnedRuntime ([System.IO.File]::ReadAllText((Join-Path $RepoRoot $RuntimePinFile)))
+$pinned = Get-PinnedRuntime (Get-TypeSource (Join-Path $RepoRoot $RuntimePinFile))
 if (-not $pinned) { Say "REFUSED: $RuntimePinFile pins no .NET runtime this script can read."; exit 4 }
 $runtimeAnswer = Join-Path $OutDir 'dotnet-releases.json'
 $answer = ''

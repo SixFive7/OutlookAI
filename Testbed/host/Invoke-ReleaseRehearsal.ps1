@@ -205,7 +205,7 @@ function ConvertTo-CandidateRelease {
 function Get-ClaudeStandInSource([string] $Tests) {
     $source = ''
     foreach ($s in @(@('T2\ClaudeCliStandIn.cs', 'Source'), @('T1\ClaudeRequestTests.cs', 'Talk'))) {
-        $m = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Tests $s[0])), "(?s) const string $($s[1]) = `"`"`"\r?\n(.*?)\r?\n\s*`"`"`";")
+        $m = [regex]::Match((Get-TypeSource (Join-Path $Tests $s[0])), "(?s) const string $($s[1]) = `"`"`"\r?\n(.*?)\r?\n\s*`"`"`";")
         if (-not $m.Success) { throw "$($s[0]) holds the stand-in's source in another way than this script knows." }
         $source += $m.Groups[1].Value + "`r`n"
     }
@@ -251,7 +251,7 @@ function Invoke-SelfTest {
     $practice = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\RehearsalPractice.ps1'))
     foreach ($p in @($AllCases.Values | ForEach-Object { $_.Phases } | Select-Object -Unique)) { Assert-SelfTestTrue "the guest script has the phase $p" ($guest.Contains("`$Phase -eq '$p'") -or $practice.Contains("function Invoke-$p {")) }
     foreach ($c in $AllCases.Keys) { Assert-SelfTestTrue "the case $c prepares the guest first, and names an answer the stand-in knows" ($AllCases[$c].Phases[0] -eq 'Prepare' -and @('served', 'refused', 'stalls') -contains $AllCases[$c].Runtime) }
-    $pin = Get-RuntimePin ([System.IO.File]::ReadAllText((Join-Path $repoRoot 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'))) ([System.IO.File]::ReadAllText((Join-Path $repoRoot 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs')))
+    $pin = Get-RuntimePin (Get-TypeSource (Join-Path $repoRoot 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs')) (Get-TypeSource (Join-Path $repoRoot 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs'))
     Assert-SelfTestTrue 'the runtime package''s pins are read from the product' ($pin.Version -match '^\d+\.\d+\.\d+$' -and $pin.Length -gt 1MB -and $pin.LimitSeconds -ge 60 -and $pin.Path.EndsWith($pin.File))
 
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
@@ -323,7 +323,7 @@ function Get-Media([string] $File, [string] $Url, [string] $Hash) {
 $asset = @($latest.assets | Where-Object { $_.name -eq $releasedFile })[0]
 if (-not $asset -or -not ([string]$asset.digest).StartsWith('sha256:')) { Stop-Refused "the release v$released has no $releasedFile with a sha256 digest." }
 $releasedPath = Get-Media $releasedFile ([string]$asset.browser_download_url) ([string]$asset.digest).Substring(7)
-$pin = Get-RuntimePin ([System.IO.File]::ReadAllText((Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs'))) ([System.IO.File]::ReadAllText((Join-Path $tree 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs')))
+$pin = Get-RuntimePin (Get-TypeSource (Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\ServerDotnetRuntime.cs')) (Get-TypeSource (Join-Path $tree 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs'))
 $runtimePath = Get-Media $pin.File "https://builds.dotnet.microsoft.com$($pin.Path)" $pin.Sha512
 if (-not $AiApps -and (Test-Path -LiteralPath (Join-Path $media 'ai-apps'))) { $AiApps = Join-Path $media 'ai-apps' }
 $apps = @()

@@ -62,6 +62,9 @@ function Pass([string] $invariant, [string] $detail) {
     Write-Host "  OK   $invariant - $detail"
 }
 
+# Get-TypeSource, and the reason there is one file of helpers.
+. (Join-Path $PSScriptRoot '..\..\Testbed\guest\ScriptHelpers.ps1')
+
 function Read-Source([string] $relativePath) {
     $full = Join-Path $RepoRoot $relativePath
     if (-not (Test-Path $full)) {
@@ -71,10 +74,17 @@ function Read-Source([string] $relativePath) {
     return Get-Content -LiteralPath $full -Raw
 }
 
+# As Read-Source, but the whole type where the file is C#: what is looked for may stand in any of the type's files.
+function Read-Type([string] $relativePath) {
+    if (-not $relativePath.EndsWith('.cs')) { return (Read-Source $relativePath) }
+    try { return (Get-TypeSource (Join-Path $RepoRoot $relativePath)) }
+    catch { Fail "type present" "$($_.Exception.Message) This check now proves nothing."; return $null }
+}
+
 # One capture group, or a failure naming the file. A check whose regex stopped matching is a
 # check that has quietly switched itself off, so this never returns "nothing found" silently.
 function Get-Pinned([string] $relativePath, [string] $pattern, [string] $what) {
-    $text = Read-Source $relativePath
+    $text = Read-Type $relativePath
     if ($null -eq $text) { return $null }
     $m = [regex]::Match($text, $pattern)
     if (-not $m.Success) {
@@ -85,7 +95,7 @@ function Get-Pinned([string] $relativePath, [string] $pattern, [string] $what) {
 }
 
 function Get-PinnedAll([string] $relativePath, [string] $pattern, [string] $what) {
-    $text = Read-Source $relativePath
+    $text = Read-Type $relativePath
     if ($null -eq $text) { return $null }
     # Not $Matches: that is a PowerShell automatic variable and writing to it is asking for
     # a surprise in whatever runs next.
@@ -400,7 +410,7 @@ if ($comHostFilesScanned -eq 0) {
 #     from. C# and Markdown cannot see each other, so this is the mechanism.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$inventorySource = Read-Source 'McpServer/OutlookAI.McpServer.Tests/T1/LiveTierInventoryTests.cs'
+$inventorySource = Read-Type 'McpServer/OutlookAI.McpServer.Tests/T1/LiveTierInventoryTests.cs'
 $runbook = Read-Source 'Docs/live-tier-on-the-vm.md'
 if ($inventorySource -and $runbook) {
     # The WHOLE vocabulary, not just the production-only subset: with one axis left, a value the
@@ -455,7 +465,7 @@ if ($inventorySource -and $runbook) {
 #     test carries is one VSTest does not evaluate at all. Same shape as #11, one trait wide.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$filtersSource = Read-Source 'McpServer/OutlookAI.McpServer.Tests/T2/LiveRunFilters.cs'
+$filtersSource = Read-Type 'McpServer/OutlookAI.McpServer.Tests/T2/LiveRunFilters.cs'
 if ($filtersSource -and $runbook) {
     $writesKey = [regex]::Match($filtersSource, 'const\s+string\s+WritesTrait\s*=\s*"([A-Za-z]+)"')
     $writesValue = [regex]::Match($filtersSource, 'const\s+string\s+WritesNothing\s*=\s*"([A-Za-z]+)"')
@@ -726,7 +736,7 @@ if ($null -ne $addinProjText -and $null -ne $coreProjText) {
     foreach ($known in @('ThisAddIn.cs', 'TaskPane/AITaskPane.cs')) {
         if ($addinFiles -notcontains $known) { $q164Problems += "OutlookAI.csproj compiles no $known - the add-in's file list changed shape and part (a) no longer proves anything." }
     }
-    if ($coreFiles -notcontains "$coreDirRel/Com/OutlookComSession.cs") { $q164Problems += "no $coreDirRel/Com/OutlookComSession.cs among Core's files - the scan of Core changed shape and parts (b) and (c) no longer prove anything." }
+    if (@($coreFiles -like "$coreDirRel/Com/OutlookComSession*.cs").Count -eq 0) { $q164Problems += "no OutlookComSession in $coreDirRel/Com/ among Core's files - the scan of Core changed shape and parts (b) and (c) no longer prove anything." }
 
     # (a) The add-in's own sources.
     foreach ($rel in $addinFiles) {

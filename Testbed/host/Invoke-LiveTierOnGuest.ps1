@@ -2087,9 +2087,9 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and with -SignatureDialog to the dialog''s test' $true ((Get-LiveFilter $false '' '' $false 'GroupPolicy' $true).Filter.EndsWith("&FullyQualifiedName~$SignatureDialogTest"))
     Assert-SelfTestEqual 'and a suffix narrows it further' $true ((Get-LiveFilter $true '' '&Requires=Transport' $false 'Preference').Filter.EndsWith("&Requires=Transport&FullyQualifiedName~$SignatureInsertsTest"))
     Assert-SelfTestEqual '-SignatureDialog without -SignatureSettings is refused' $true ((Get-SignatureSettingsRefusal '' $false $true '' '' $true) -like '*-SignatureDialog without*')
-    $settingsTests = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveSignatureSettingsTests.cs'))
+    $settingsTests = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveSignatureSettingsTests.cs')
     Assert-SelfTestEqual 'the tests the filters name exist' $true ($settingsTests.Contains('public void ' + ($SignatureInsertsTest.Split('.')[1])) -and $settingsTests.Contains('public void ' + ($SignatureDialogTest.Split('.')[1])))
-    $stepCs = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveSignatureSettingsStep.cs'))
+    $stepCs = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveSignatureSettingsStep.cs')
     Assert-SelfTestEqual 'the suite reads the scenario from the variable this sets' $true ($stepCs.Contains("`"$SignatureSettingsVariable`"") -and $runner.Contains("`$SignatureSettingsVariable = '$SignatureSettingsVariable'") -and $runner.Contains('`$env:$SignatureSettingsVariable = '))
     Assert-SelfTestEqual 'and knows the scenarios this takes' $true $stepCs.Contains('Scenarios { get; } = new[] { GroupPolicy, Preference, PreferenceNoOwnNew, NoSetting }')
     $settingsScript = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$SignatureSettingsScript"))
@@ -2145,7 +2145,7 @@ function Invoke-SelfTest {
     $releasedLines = Get-ReleasedServerLines 'v3.1.0.325' 'C:\G'
     Assert-SelfTestEqual 'the suite is told where the released server is' $true $releasedLines.Contains("`$env:$ReleasedServerVariable = 'C:\G\$ReleasedServerFolder\OutlookAI.McpServer.exe'")
     Assert-SelfTestEqual 'and which release it is' $true $releasedLines.Contains("`$env:$ReleasedServerRefVariable = 'v3.1.0.325'")
-    $releasedCs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.McpServer.Tests\T2\LiveWindowPlaceMeasurementTests.cs'))
+    $releasedCs = Get-TypeSource (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.McpServer.Tests\T2\LiveWindowPlaceMeasurementTests.cs')
     Assert-SelfTestEqual 'the suite reads both from the variables this sets' $true ($releasedCs.Contains("`"$ReleasedServerVariable`"") -and $releasedCs.Contains("`"$ReleasedServerRefVariable`""))
     Assert-SelfTestEqual 'a project''s own target framework is read' 'net10.0-windows' (Get-TargetFramework "<Project><PropertyGroup><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup></Project>")
     Assert-SelfTestEqual 'a project that names several, or none, gives none' '|' "$(Get-TargetFramework '<TargetFrameworks>net48;net10.0-windows</TargetFrameworks>')|$(Get-TargetFramework '<Project />')"
@@ -2234,7 +2234,7 @@ function Invoke-SelfTest {
     $sharedPlan = @(Get-ExchangeStartPlan $false $SharedProfileName)
     Assert-SelfTestEqual 'the second profile is made before Outlook starts on it, and the signatures after the sign-in' $true ([array]::IndexOf($sharedPlan, "make the empty profile $SharedProfileName") -lt [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -and [array]::IndexOf($sharedPlan, 'sign the real mailbox in') -lt [array]::IndexOf($sharedPlan, 'its two default signatures') -and [array]::IndexOf($sharedPlan, 'its two default signatures') -lt [array]::IndexOf($sharedPlan, 'Outlook NOT elevated'))
     Assert-SelfTestEqual 'and shared mailboxes are set to be kept whole before that start, in that profile alone' @('its two default signatures|shared mailboxes kept whole|Outlook NOT elevated', 'False', 'False') @((@($sharedPlan | Select-Object -Skip 9 -First 3) -join '|'), (@(Get-ExchangeStartPlan $true) -contains 'shared mailboxes kept whole'), (@(Get-ExchangeStartPlan $false) -contains 'shared mailboxes kept whole'))
-    $cachedMode = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\CachedModeSettings.cs'))
+    $cachedMode = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.Core\AddIn\CachedModeSettings.cs')
     Assert-SelfTestEqual 'that is the value OutlookAI Settings writes, under its key' $true ($cachedMode.Contains("public const string DisableSyncSliderForSharedMailbox = `"$SharedCacheValue`";") -and $cachedMode.Contains("public const string SubKeyName = `"$(Split-Path -Leaf $SharedCacheKey)`";"))
     foreach ($write in $true, $false) {
         $parseErrors = $null
@@ -2594,7 +2594,7 @@ function Invoke-SelfTest {
     $workJson = (New-LiveRunSummary -RunId 'r' -Verdict (Get-LiveVerdict '' '' $workTrx $null -1 1 $true) -Revision ([ordered]@{ sha = 'x' }) -Guest 'OutlookAI-Indexed' -Filter 'f' -Narrowed $true -Trx $workTrx -Console $null -Crashes -1 -SuiteExit 1 -Checkpoints ([ordered]@{}) -Timings ([ordered]@{}) -Results 'd') | ConvertTo-Json -Depth 8
     $workBack = $workJson | ConvertFrom-Json
     Assert-SelfTestEqual 'summary.json has the counts, and every name with its reason' "12|1|9|2|N.T2.Pane.Rewrites|$gone" "$($workBack.suite.passed)|$($workBack.suite.passedAndDidTheirWork)|$($workBack.notRun.count)|$($workBack.provedNothing.count)|$(@($workBack.provedNothing.tests)[0].name)|$(@($workBack.provedNothing.tests)[0].said)"
-    $measures = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\Q149ComposeMeasurement.cs')) + [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveComposeDrafts.cs'))
+    $measures = (Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\Q149ComposeMeasurement.cs')) + (Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveComposeDrafts.cs'))
     Assert-SelfTestEqual 'the measurements say it in the words and behind the time stamp this reads' $true ($measures.Contains('"NOT RUN: the Q149 measurement') -and $measures.Contains('"q149 " + DateTime.UtcNow.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + ": " + line'))
 
     Write-Host '== the console reader =='
@@ -2676,8 +2676,8 @@ function Invoke-SelfTest {
         "OUTLOOK ENDED UNEXPECTEDLY AGAIN while the run's items were swept after the restart, in the collection 'Phase2': pid 81 with exit code 0xC0000005 - zero artifacts is not proven"
     )) -join "`n")
     Assert-SelfTestEqual 'an Outlook that ended during the sweep after the restart is read' 'True' $ledgerEndless.EndedAgain
-    $sweepCs = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactSweep.cs'))
-    $ledgerCs = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactLedger.cs'))
+    $sweepCs = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactSweep.cs')
+    $ledgerCs = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveArtifactLedger.cs')
     Assert-SelfTestEqual 'the lines read here are the ones the suite writes' $true ($sweepCs.Contains('public const string OutlookEndedUnexpectedly = "OUTLOOK ENDED UNEXPECTEDLY";') -and $sweepCs.Contains('public const string OutlookNotRestarted = "OUTLOOK NOT RESTARTED";') -and $sweepCs.Contains('OutlookEndedUnexpectedly + " AGAIN while') -and $sweepCs.Contains('"LEDGER SWEEP: ') -and $ledgerCs.Contains('public const string AfterRestart = "after Outlook restarted";') -and $ledgerCs.Contains('public const string StillThere = "STILL IN THE STORE";') -and $ledgerCs.Contains('" looked up by EntryID, " + Number(Found) + " found, " + Number(Removed) + " removed, "') -and $ledgerCs.Contains('+ Number(Refused) + " refused, " + Number(Still) + " " + (Still > 0 ? StillThere : "still in the store")') -and $ledgerCs.Contains('string line = "ledger sweep[" + Store + "] " + Stage + ": "') -and $ledgerCs.Contains('return "LEDGER SWEEP: "'))
 
     Write-Host '== PROVEN (stream K2, question 9 (a)) =='
@@ -2999,7 +2999,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'summary.json carries the record, its moves an array at every length' $true ($runCode.Contains("`$summary['guestClock'] = New-GuestClockSummaryJson") -and ((New-GuestClockSummaryJson $records | ConvertTo-Json -Depth 5) -match '"moved":\s*\[') -and ((New-GuestClockSummaryJson @() | ConvertTo-Json -Depth 5) -match '"moved":\s*\[\s*\]'))
 
     Write-Host '== the constants, against the files they copy =='
-    $filters = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveRunFilters.cs'))
+    $filters = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveRunFilters.cs')
     Assert-SelfTestEqual 'LiveRunFilters.Guest leaves out exactly DelegateStore and CachedExchange' $true $filters.Contains('ExchangeOnlyCapabilities { get; } = new[] { DelegateStore, CachedExchange }')
     Assert-SelfTestEqual 'LiveRunFilters.GuestUnindexed adds SearchIndex' $true $filters.Contains('GuestUnindexed { get; } = Guest + "&Requires!=" + SearchIndex')
     foreach ($name in @('Reset-HubPopulation.ps1')) {
@@ -3018,7 +3018,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'and rests on the newest checkpoint testbed.json records for it' ([string]@($testbed.exchangeVm.checkpoints)[-1]) $Guests['OutlookAI-Exchange'].Checkpoint
     Assert-SelfTestEqual 'LiveRunFilters.ExchangeTestAccount leaves out exactly what the Exchange VM lacks, and the one-off removal' $true $filters.Contains('new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover, SharedMailbox }')
     Assert-SelfTestEqual 'and the filter here is that list, in that order' ('Category=Live' + ((@('LocalSignatures', 'DelegateStore', 'GeneratedPopulation', 'IdentityAccount', 'ProbePopulation', 'PstStore', 'ConfirmedLeftover', 'SharedMailbox') | ForEach-Object { '&Requires!=' + $_ }) -join '')) $FilterExchange
-    $marker = [System.IO.File]::ReadAllText((Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveRunMarker.cs'))
+    $marker = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveRunMarker.cs')
     Assert-SelfTestEqual 'the run reads the marker from the variable this sets' $true ($marker.Contains('"OUTLOOKAI_LIVE_RUN_MARKER"') -and $marker.Contains('"OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS"') -and $own.Contains("`$env:OUTLOOKAI_LIVE_RUN_MARKER = '"))
     foreach ($name in $Guests.Keys) {
         $section = $testbed.liveTestSettings.$name

@@ -531,6 +531,20 @@ function Get-NativeWindowsSource {
     throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core\AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
 }
 
+# The source of one C# type as one text: <Type>.cs and every <Type>.*.cs beside it. A script that looks for
+# something in the product's or the tests' source asks here for the type's main file, so that a type can be divided
+# over more files. Throws when there is none: a check that reads nothing proves nothing.
+function Get-TypeSource([string] $MainFile) {
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($MainFile)
+    $files = @()
+    if (Test-Path -LiteralPath (Split-Path -Parent $MainFile)) {
+        $files = @(Get-ChildItem -LiteralPath (Split-Path -Parent $MainFile) -Filter '*.cs' -File |
+                Where-Object { $_.Name.Split('.')[0] -ceq $name } | Sort-Object { $_.Name -cne "$name.cs" }, Name)
+    }
+    if ($files.Count -eq 0) { throw "there is no source of ${name}: no $MainFile and no $name.*.cs beside it." }
+    return (@($files | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`n")
+}
+
 # The whole screen as a PNG file, taken by a process in the session that shows it. Throws when the session shows none.
 # It names nothing of this file: the live runner hands its text to a guest whose commit may not have it.
 function Save-ScreenPicture([string] $Path) {
