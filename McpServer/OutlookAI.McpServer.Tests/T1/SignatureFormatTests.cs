@@ -318,6 +318,21 @@ public sealed class SignatureFormatTests
         Assert.Equal("{\\rtf1\\ansi X\\par Next}", replaced.Content);
     }
 
+    /// <summary>A sign that RTF writes with a backslash can stand there for old readers too, and goes with its letter.</summary>
+    [Theory]
+    [InlineData("\\u945\\~")]
+    [InlineData("\\u945\\{")]
+    [InlineData("\\u945?")]
+    public void RtfReplace_OfALetter_TakesWhatStandsThereForOldReaders(string letter)
+    {
+        string rtf = "{\\rtf1\\ansi X" + letter + "Y\\~Z}";
+        Assert.Equal("X\u03B1Y\u00A0Z", SignatureRtf.ToPlainText(rtf));
+
+        SignatureTextReplacement replaced = SignatureRtf.ReplaceText(rtf, "\u03B1", "B");
+
+        Assert.Equal("{\\rtf1\\ansi XBY\\~Z}", replaced.Content);
+    }
+
     /// <summary>
     /// How many characters stand after a \\uN for old readers is the document's own choice (\\ucN), and a letter of two
     /// bytes is one letter. What is put in says for itself how many it brings.
@@ -397,6 +412,34 @@ public sealed class SignatureFormatTests
 
         Assert.Equal(1, replaced.Replaced);
         Assert.Equal("<p>X</p>", replaced.Content);
+    }
+
+    /// <summary>The number of a letter is that letter and no number a person reads: a room 8217 is replaced, and the apostrophe stays.</summary>
+    [Theory]
+    [InlineData("Jan&#8217;s room 8217", "8217", "9000", "Jan&#8217;s room 9000", 1)]
+    [InlineData("&#x2019;20&#x2019;19", "2019", "2020", "&#x2019;20&#x2019;19", 0)]
+    [InlineData("&euro;5 euro", "euro", "dollar", "&euro;5 dollar", 1)]
+    [InlineData("Jan &amp; amp", "amp", "x", "Jan &amp; x", 1)]
+    [InlineData("&#8217;&#8217;", "\u2019", "'", "&#39;&#39;", 2)]
+    public void HtmlReplace_NeverInsideTheSpellingOfALetter(string spelled, string find, string replace, string after, int times)
+    {
+        SignatureTextReplacement replaced = SignatureHtml.ReplaceText("<p>" + spelled + "</p>", find, replace);
+
+        Assert.Equal(times, replaced.Replaced);
+        Assert.Equal(System.Net.WebUtility.HtmlDecode("<p>" + after + "</p>"), System.Net.WebUtility.HtmlDecode(replaced.Content));
+        Assert.Equal(spelled.Contains("s room", StringComparison.Ordinal), replaced.Content.Contains("Jan&#8217;s", StringComparison.Ordinal));
+    }
+
+    /// <summary>A ">" in a quoted value does not end its tag, so what stands behind it there is no text of the signature.</summary>
+    [Theory]
+    [InlineData("<a title=\"A > B, call 123\" href=\"tel:123\">")]
+    [InlineData("<a href='https://example.com/?q=a>123' title='123'>")]
+    [InlineData("<a title = 'A > \"123\"' href=x>")]
+    public void HtmlReplace_NeverInAQuotedValue(string tag)
+    {
+        SignatureTextReplacement replaced = SignatureHtml.ReplaceText("<p>" + tag + "Call 123</a> 1 > 0</p>", "123", "456");
+
+        Assert.Equal((1, "<p>" + tag + "Call 456</a> 1 > 0</p>"), (replaced.Replaced, replaced.Content));
     }
 
     /// <summary>A letter the file has in no spelling makes the text one that is not there, never one that does without that letter.</summary>

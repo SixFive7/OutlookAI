@@ -860,7 +860,7 @@ namespace OutlookAI.Core.AddIn
                     if (!state.Skipping)
                     {
                         bool isByte = token.Symbol == '\'' && token.HexValue >= 0;
-                        if (skipFallback > 0 && isByte)
+                        if (skipFallback > 0 && token.Symbol != null && token.Symbol != '\r' && token.Symbol != '\n')
                         {
                             skipFallback--;
                             visible[visible.Count - 1] = visible[visible.Count - 1].EndingAt(token.End);

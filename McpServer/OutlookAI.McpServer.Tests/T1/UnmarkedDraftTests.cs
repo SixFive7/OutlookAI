@@ -70,6 +70,10 @@ public sealed class UnmarkedDraftTests : IDisposable
     [InlineData("<blockquote>Quoted</blockquote>", false, "The question: when?")] // a new mail with a quotation in it
     [InlineData("<blockquote>Quoted</blockquote>", false, null)]
     [InlineData("<p><a name=\"_MailOriginal\">From</a></p><blockquote>Quoted</blockquote>", false)]
+    [InlineData("<blockquote type='cite'>Quoted</blockquote>", true, "New figures")]
+    [InlineData("<blockquote class=q type = cite>Quoted</blockquote>", true, "New figures")]
+    [InlineData("<div title='a > b' class='q gmail_quote'>Quoted</div>", true, "New figures")]
+    [InlineData("<p><a href=\"https://example.com/gmail_quote\" title='type=\"cite\"'>Quoted</a></p>", false, "New figures")]
     [InlineData("<p>Quoted</p>", false)] // a new mail, as far as anybody can tell
     [InlineData("<p><a name=\"_MailOriginal\">From</a></p><div class=\"gmail_quote\">Quoted</div>", false)] // a reply of Outlook's, its quoted mail taken out in the window
     public void AnHtmlReplyOfAnotherProgram_IsTold_ByWhatIsStored(string quoted, bool notTold, string? title = "Re: The question")

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -12,12 +13,8 @@ namespace OutlookAI.Core.AddIn
     internal static class HtmlToRtf
     {
         private static readonly Regex HtmlToken = new Regex(
-            @"<!--.*?-->|<![^>]*>|<(?<close>/)?(?<tag>[A-Za-z][A-Za-z0-9:]*)(?<attrs>[^>]*)>|(?<text>[^<]+)|<",
+            @"<!--.*?-->|<[!?][^>]*>|(?=<(?<close>/)?(?<tag>[A-Za-z][A-Za-z0-9:]*))" + HtmlTag.Pattern + "|(?<text>[^<]+)|<",
             RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
-
-        private static readonly Regex HtmlAttribute = new Regex(
-            @"(?<name>[A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>[^\s>]+))",
-            RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         internal static string Body(string html, Func<string, byte[]?> pictureFile, ICollection<string>? leftOut)
         {
@@ -27,11 +24,6 @@ namespace OutlookAI.Core.AddIn
             bool lastWasBreak = true;
             foreach (Match token in HtmlToken.Matches(html))
             {
-                if (token.Value.StartsWith("<!", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
                 if (token.Groups["text"].Success)
                 {
                     if (skipDepth > 0)
@@ -115,8 +107,7 @@ namespace OutlookAI.Core.AddIn
                     case "a":
                         if (!closing)
                         {
-                            string attrs = token.Groups["attrs"].Value;
-                            string? href = tag == "a" ? Attribute(attrs, "href") : null;
+                            string? href = tag == "a" ? Attribute(token.Value, "href") : null;
                             if (href != null && (href.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                                 || href.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)))
                             {
@@ -138,12 +129,12 @@ namespace OutlookAI.Core.AddIn
 
                         break;
                     case "img":
-                        string? src = Attribute(token.Groups["attrs"].Value, "src");
+                        string? src = Attribute(token.Value, "src");
                         byte[]? image = src == null ? null : pictureFile(src);
                         if (image != null && (SignaturePictures.IsPng(image) || SignaturePictures.IsJpeg(image)))
                         {
-                            int? width = PixelAttribute(token.Groups["attrs"].Value, "width");
-                            int? height = PixelAttribute(token.Groups["attrs"].Value, "height");
+                            int? width = PixelAttribute(token.Value, "width");
+                            int? height = PixelAttribute(token.Value, "height");
                             rtf.Append(SignatureRtf.PictureGroup(image, width, height));
                             lastWasBreak = false;
                         }
@@ -164,22 +155,12 @@ namespace OutlookAI.Core.AddIn
             return rtf.ToString();
         }
 
-        private static string? Attribute(string attributes, string name)
-        {
-            foreach (Match attribute in HtmlAttribute.Matches(attributes))
-            {
-                if (string.Equals(attribute.Groups["name"].Value, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    return WebUtility.HtmlDecode(attribute.Groups["v"].Value);
-                }
-            }
+        private static string? Attribute(string tag, string name) =>
+            HtmlTag.Attributes(tag).Where(attribute => attribute.Key == name).Select(attribute => attribute.Value).FirstOrDefault();
 
-            return null;
-        }
-
-        private static int? PixelAttribute(string attributes, string name)
+        private static int? PixelAttribute(string tag, string name)
         {
-            string? value = Attribute(attributes, name);
+            string? value = Attribute(tag, name);
             return SignatureRtf.Pixels((value ?? string.Empty).Replace("px", string.Empty).Trim()) is int pixels && pixels > 0 ? pixels : (int?)null;
         }
     }

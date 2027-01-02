@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
@@ -25,12 +24,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>One separator and one word: <c>Jan-work_files</c> is a folder of 'Jan-work' and never one of 'Jan'.</summary>
         private static readonly Regex Suffix = new Regex(@"\A[_.\-]\p{L}+\z", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
 
-        private static readonly Regex Reference = new Regex(
-            @"(?<attr>\b(?:src|href|background))\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>[^\s>]+))",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
-
         private static readonly Regex MainFile = new Regex(
-            @"<o:MainFile\s+HRef\s*=\s*""(?<v>[^""]*)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+            @"<o:MainFile\s[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
 
         private SignaturePictureFolder(string directory, string name, IReadOnlyList<string> own)
         {
@@ -101,15 +96,13 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The references an HTML document makes, in order: the attribute (src, href, background) and its value as a reader
-        /// takes it, with HTML's own spelling undone and percent signs as they are.
+        /// takes it, with HTML's own spelling undone and percent signs as they are. Those in Word's conditional comments too.
         /// </summary>
         internal static IEnumerable<KeyValuePair<string, string>> References(string? html)
         {
-            foreach (Match match in Reference.Matches(html ?? string.Empty))
-            {
-                yield return new KeyValuePair<string, string>(
-                    match.Groups["attr"].Value.ToLowerInvariant(), WebUtility.HtmlDecode(match.Groups["v"].Value.Trim()));
-            }
+            return HtmlTag.Any.Matches(html ?? string.Empty).Cast<Match>().SelectMany(tag => HtmlTag.Attributes(tag.Value))
+                .Where(attribute => attribute.Key is "src" or "href" or "background")
+                .Select(attribute => new KeyValuePair<string, string>(attribute.Key, attribute.Value.Trim()));
         }
 
         /// <summary>
@@ -175,7 +168,7 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 Match main = MainFile.Match(SignatureText.ReadHtml(fileList).Text);
-                string? document = main.Success ? RelativePathOf(WebUtility.HtmlDecode(main.Groups["v"].Value)) : null;
+                string? document = main.Success ? RelativePathOf(References(main.Value).Select(r => r.Value).FirstOrDefault()) : null;
                 return SameName(document, "../" + signatureName + ".htm") || SameName(document, "../" + signatureName + ".html");
             }
             catch (Exception ex) when (IsUnreadable(ex))

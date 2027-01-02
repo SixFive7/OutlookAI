@@ -38,7 +38,7 @@ namespace OutlookAI.Core.Services
     public static class SignatureHtml
     {
         private static readonly Regex Protected = new Regex(
-            @"<!--.*?-->|<(?<block>style|script|head|title|xml)\b[^>]*>.*?</\k<block>\s*>|<[^>]*>",
+            @"<!--.*?-->|<(?<block>style|script|head|title|xml)\b[^>]*>.*?</\k<block>\s*>|" + HtmlTag.Pattern,
             RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         private static readonly Regex Entity = new Regex(
@@ -101,8 +101,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Replaces visible text in place: every occurrence of <paramref name="find"/>, however HTML spells it, outside
-        /// tags, comments, styles and scripts. One that markup splits is left as it is and counted. The replacement is
-        /// HTML-encoded, with <c>&lt;br&gt;</c> for a line break.
+        /// tags, comments, styles and scripts, and never a part of a letter's name or number: the 16 of <c>&amp;#160;</c> is
+        /// no text. One that markup splits is left as it is and counted. The replacement is HTML-encoded, with
+        /// <c>&lt;br&gt;</c> for a line break.
         /// </summary>
         public static SignatureTextReplacement ReplaceText(string html, string find, string replace)
         {
@@ -116,16 +117,17 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("find must not be empty.", nameof(find));
             }
 
-            List<KeyValuePair<int, int>> blocked = Protected.Matches(html).Cast<Match>()
-                .Select(m => new KeyValuePair<int, int>(m.Index, m.Index + m.Length))
-                .ToList();
+            List<KeyValuePair<int, int>> blocked = Spans(Protected.Matches(html).Cast<Match>());
+            List<KeyValuePair<int, int>> letters = Spans(
+                Entity.Matches(html).Cast<Match>().Where(m => HtmlToText.DecodeEntity(m.Groups["e"].Value) != null));
+            bool IsInsideALetter(int place) => letters.Any(letter => letter.Key < place && place < letter.Value);
             Regex pattern = new Regex(FindPattern(find, html), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
             List<Match> accepted = new List<Match>();
             foreach (Match match in pattern.Matches(html))
             {
                 int start = match.Index;
                 int end = match.Index + match.Length;
-                if (match.Length > 0 && !blocked.Any(b => start < b.Value && end > b.Key))
+                if (match.Length > 0 && !blocked.Any(b => start < b.Value && end > b.Key) && !IsInsideALetter(start) && !IsInsideALetter(end))
                 {
                     accepted.Add(match);
                 }
@@ -202,6 +204,9 @@ namespace OutlookAI.Core.Services
 
             return pattern.ToString();
         }
+
+        private static List<KeyValuePair<int, int>> Spans(IEnumerable<Match> matches) =>
+            matches.Select(m => new KeyValuePair<int, int>(m.Index, m.Index + m.Length)).ToList();
 
         private static int Occurrences(string text, string find)
         {

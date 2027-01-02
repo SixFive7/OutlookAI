@@ -35,9 +35,11 @@ namespace OutlookAI.Core.AddIn
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
             RegexTimeout);
 
-        private static readonly Regex AnyTag = new Regex(
-            @"<[^>]+>",
-            RegexOptions.Compiled,
+        /// <summary>The tags that change how letters look and leave them in one word, those of Word's own namespaces among them.</summary>
+        private static readonly Regex TagsInsideAWord = new Regex(
+            @"(?=</?(?:a|abbr|acronym|b|bdi|bdo|big|cite|code|del|dfn|em|font|i|ins|kbd|label|mark|nobr|q|s|samp|small|span|strike|strong"
+                + @"|sub|sup|time|tt|u|var|wbr|[a-z][a-z0-9]*:[a-z]+)[\s/>])" + HtmlTag.Pattern,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
             RegexTimeout);
 
         private static readonly Regex SpaceRuns = new Regex(
@@ -65,7 +67,8 @@ namespace OutlookAI.Core.AddIn
                 text = Comments.Replace(text, string.Empty);
                 text = LineBreakTags.Replace(text, "\n");
                 text = ListItemTags.Replace(text, "\n- ");
-                text = AnyTag.Replace(text, " ");
+                text = TagsInsideAWord.Replace(text, string.Empty);
+                text = HtmlTag.Any.Replace(text, " ");
                 text = DecodeEntities(text);
                 text = SpaceRuns.Replace(text, " ");
                 text = TrimLineEnds(text);
@@ -87,7 +90,7 @@ namespace OutlookAI.Core.AddIn
         {
             try
             {
-                return DecodeEntities(AnyTag.Replace(html, " "));
+                return DecodeEntities(HtmlTag.Any.Replace(html, " "));
             }
             catch (RegexMatchTimeoutException)
             {

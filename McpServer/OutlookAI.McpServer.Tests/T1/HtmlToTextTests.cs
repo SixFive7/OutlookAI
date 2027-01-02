@@ -30,6 +30,22 @@ public sealed class HtmlToTextTests
         Assert.Equal("Visible", HtmlToText.Convert(html));
     }
 
+    /// <summary>What only changes how letters look stands in the middle of a word or an address. What begins a new place keeps its words apart.</summary>
+    [Theory]
+    [InlineData("<p>sales@<b>example</b>.com</p>", "sales@example.com")]
+    [InlineData("<p><span style=\"color:red\">Ja</span><span lang=NL>n</span> <i>Modaal</i></p>", "Jan Modaal")]
+    [InlineData("<p>T<o:p></o:p>el<st1:City w:st=\"on\">efoon</st1:City> 1</p>", "Telefoon 1")]
+    [InlineData("<td>Amount</td><td>5</td>", "Amount 5")]
+    [InlineData("a<img src=x>b<hr>c", "a b c")]
+    [InlineData("<bold>a</bold><body>b", "a b")]
+    public void ATagInsideAWord_PutsNoSpaceInIt(string html, string text) => Assert.Equal(text, HtmlToText.Convert(html));
+
+    /// <summary>A ">" in a quoted value does not end its tag, and a "&lt;" before no name starts none.</summary>
+    [Theory]
+    [InlineData("<p><a title=\"A > B\" href='x>y'>link</a> there</p>", "link there")]
+    [InlineData("<p>1 < 2 and 3 > 2</p>", "1 < 2 and 3 > 2")]
+    public void OnlyATag_IsATag(string html, string text) => Assert.Equal(text, HtmlToText.Convert(html));
+
     [Fact]
     public void BreakAndParagraphTags_BecomeNewlines()
     {

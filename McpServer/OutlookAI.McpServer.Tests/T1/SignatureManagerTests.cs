@@ -1359,6 +1359,37 @@ public sealed class SignatureManagerTests : IDisposable
         }
     }
 
+    // ------------------------------------------------------------------ what may be changed, and what happens to what may not
+
+    /// <summary>A sentence that says "src=", and an attribute whose name only ends in it, show no picture.</summary>
+    [Fact]
+    public void Create_ASentenceAboutALogo_IsNoLogo()
+    {
+        ManageSignatureRequest Create(string html) => new ManageSignatureRequest { Action = "create", Name = "Words", BodyHtml = html };
+
+        Assert.Throws<ArgumentException>(() => Manage(Create("<p>Jan</p><img src=logo.png>")));
+        Manage(Create("<p>Our templates say src=\"logo.png\" now.</p><p data-src=\"logo.png\">Jan</p>"));
+
+        Assert.True(File.Exists(Path.Combine(Dir, "Words.htm")));
+    }
+
+    private string FileListPath => Path.Combine(Dir, "Listed_files", "filelist.xml");
+
+    private void SeedFileList(string xml, Encoding encoding)
+    {
+        _folder.Write("Listed.htm", "<html><body><p>Jan</p></body></html>", Encoding.ASCII);
+        _folder.Write(Path.Combine("Listed_files", "filelist.xml"), xml, encoding);
+    }
+
+    private void UpdatePictures(params SignaturePictureChange[] pictures) =>
+        Manage(new ManageSignatureRequest { Action = "update", Name = "Listed", Pictures = pictures });
+
+    private string[] ListedPictures() => System.Xml.Linq.XDocument.Load(FileListPath).Root!.Elements()
+        .Where(e => e.Name.LocalName == "File").Select(e => e.Attribute("HRef")!.Value).ToArray();
+
+    /// <summary>A file that another program reads, and that can neither be written nor deleted until it is let go.</summary>
+    private static FileStream Held(string path) => File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+
     // ------------------------------------------------------------------ validation matrix
 
     [Theory]

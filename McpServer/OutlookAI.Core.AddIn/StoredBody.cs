@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -23,10 +25,16 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// How other mail programs mark the mail they quote: Outlook on the web and on a phone, Gmail, and Thunderbird and
-        /// Apple Mail. Word shows none of these marks.
+        /// Whether an attribute is how another mail program marks the mail it quotes: Outlook on the web and on a phone, Gmail,
+        /// and Thunderbird and Apple Mail. Word shows none of these marks.
         /// </summary>
-        private static readonly string[] MarksOfOtherPrograms = { "divRplyFwdMsg", "gmail_quote", "type=\"cite\"" };
+        private static bool IsMarkOfAnotherProgram(KeyValuePair<string, string> attribute) => attribute.Key switch
+        {
+            "id" => attribute.Value.IndexOf("divRplyFwdMsg", StringComparison.OrdinalIgnoreCase) >= 0,
+            "class" => attribute.Value.IndexOf("gmail_quote", StringComparison.OrdinalIgnoreCase) >= 0,
+            "type" => string.Equals(attribute.Value.Trim(), "cite", StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        };
 
         /// <summary>The characters above the first marker: the draft's own text. All of them when there is no marker.</summary>
         internal string Before { get; }
@@ -60,7 +68,8 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         internal int LinkedPictures { get; }
 
-        private static readonly Regex LinkToAFile = new Regex(@"\ssrc\s*=\s*[""']?\s*file:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static bool IsLinkToAFile(KeyValuePair<string, string> attribute) =>
+            attribute.Key == "src" && attribute.Value.TrimStart().StartsWith("file:", StringComparison.OrdinalIgnoreCase);
 
         internal string All => Before + After;
 
@@ -116,7 +125,8 @@ namespace OutlookAI.Core.AddIn
                     continue;
                 }
 
-                int close = EndOfTag(html, at);
+                Match whole = HtmlTag.Any.Match(html, at);
+                int close = whole.Success ? at + whole.Length : html.Length;
                 string? silent = SilentElement(html, at);
                 if (silent != null)
                 {
@@ -135,9 +145,9 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 quote |= html.IndexOf(ComposeDocument.OriginalBookmark, at, length, StringComparison.Ordinal) >= 0;
-                otherQuote |= Array.Exists(MarksOfOtherPrograms, mark => html.IndexOf(mark, at, length, StringComparison.OrdinalIgnoreCase) >= 0);
+                otherQuote = otherQuote || HtmlTag.Attributes(whole.Value).Any(IsMarkOfAnotherProgram);
                 blockquote |= Is(html, at, "<blockquote");
-                if (!quote && !otherQuote && Is(html, at, "<img") && LinkToAFile.IsMatch(html.Substring(at, length)))
+                if (!quote && !otherQuote && Is(html, at, "<img") && HtmlTag.Attributes(whole.Value).Any(IsLinkToAFile))
                 {
                     linkedPictures++;
                 }
@@ -154,47 +164,13 @@ namespace OutlookAI.Core.AddIn
         private static bool StartsATag(string html, int at)
         {
             char next = at + 1 < html.Length ? html[at + 1] : ' ';
-            return char.IsLetter(next) || next == '/' || next == '!' || next == '?';
+            return (next >= 'A' && next <= 'Z') || (next >= 'a' && next <= 'z') || next == '/' || next == '!' || next == '?';
         }
 
         private static int Past(string html, string what, int from)
         {
             int found = html.IndexOf(what, Math.Min(from, html.Length), StringComparison.OrdinalIgnoreCase);
             return found < 0 ? html.Length : found + what.Length;
-        }
-
-        /// <summary>The end of the tag that starts at <paramref name="at"/>: a ">" inside a quoted value does not end it.</summary>
-        private static int EndOfTag(string html, int at)
-        {
-            int plain = html.IndexOf('>', at);
-            if (plain < 0)
-            {
-                return html.Length;
-            }
-
-            char quote = '\0';
-            for (int i = at + 1; i < html.Length; i++)
-            {
-                char c = html[i];
-                if (quote != '\0')
-                {
-                    if (c == quote)
-                    {
-                        quote = '\0';
-                    }
-                }
-                else if (c == '>')
-                {
-                    return i + 1;
-                }
-                else if ((c == '"' || c == '\'') && html[i - 1] == '=')
-                {
-                    quote = c;
-                }
-            }
-
-            // A quote that never closes: the tag ends at the first ">", as a browser ends up reading it.
-            return plain + 1;
         }
 
         /// <summary>The name of an element whose content is not text of the mail, or null.</summary>
