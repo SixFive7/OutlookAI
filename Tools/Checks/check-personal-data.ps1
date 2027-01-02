@@ -586,8 +586,9 @@ function Get-TextPosition([int[]] $LineStarts, [int] $Offset) {
 }
 
 # Every finding in one text. $Path is repository-relative, or '' for a commit message. Each finding:
-# Rule (an identifier's id or a generic rule), Kind, Line, Column, Shown (masked, or ''). Findings
-# an allowance covers are not returned.
+# Rule (an identifier's id or a generic rule), Kind, Line, Column, Shown (masked, or '') and Value: the
+# value itself in lower case, for the rules that take any value of a shape, so that one can be told from
+# another. Value is compared and never printed. Findings an allowance covers are not returned.
 function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
     $findings = New-Object System.Collections.ArrayList
     if ([string]::IsNullOrEmpty($Text)) { return @() }
@@ -607,7 +608,7 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         if (Test-AllowedEmail $m.Value $domain) { continue }
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'email'; Kind = 'an e-mail address outside the reserved domains'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $m.Value) })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'email'; Kind = 'an e-mail address outside the reserved domains'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $m.Value); Value = $m.Value.ToLowerInvariant() })
     }
     $paths = @()
     if (Test-Holds $Text @('users', 'documents and settings')) { $paths = $UserPathRegex.Matches($Text) }
@@ -617,7 +618,7 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         if (Test-PlaceholderUserName $user $last) { continue }
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Groups['user'].Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'user-path'; Kind = 'a user profile path with a real-looking user name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $user) })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'user-path'; Kind = 'a user profile path with a real-looking user name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $user); Value = $user.ToLowerInvariant() })
     }
     $slugs = @()
     if (Test-Holds $Text @('--users-')) { $slugs = $ClaudeSlugRegex.Matches($Text) }
@@ -626,7 +627,7 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         if (Test-PlaceholderUserName $user $false) { continue }
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Groups['user'].Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'user-path'; Kind = 'a user profile path with a real-looking user name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $user) })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'user-path'; Kind = 'a user profile path with a real-looking user name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $user); Value = $user.ToLowerInvariant() })
     }
     $keys = @()
     if ($Text.IndexOf('PRIVATE KEY', [System.StringComparison]::Ordinal) -ge 0) { $keys = $PrivateKeyRegex.Matches($Text) }
@@ -644,23 +645,26 @@ function Find-PersonalData([string] $Text, [string] $Path, $Catalog) {
         if ($covered) { continue }
         if ($null -eq $lineStarts) { $lineStarts = [OutlookAIPersonalData.TextShape]::LineStarts($Text) }
         $pos = Get-TextPosition $lineStarts $m.Index
-        [void]$findings.Add([pscustomobject]@{ Rule = 'machine-name'; Kind = 'a Windows default computer name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $m.Value) })
+        [void]$findings.Add([pscustomobject]@{ Rule = 'machine-name'; Kind = 'a Windows default computer name'; Line = $pos[0]; Column = $pos[1]; Shown = (Get-MaskedValue $m.Value); Value = $m.Value.ToLowerInvariant() })
     }
     return @($findings)
 }
 
-# Findings counted per rule: rule -> @{ Count; Lines; Kind; Shown }.
-function Group-Findings($Findings) {
-    $byRule = @{}
+# Findings counted per rule: rule -> @{ Rule; Count; Lines; Kind; Shown }. With -ByValue per rule and value,
+# so that two e-mail addresses are two groups.
+function Group-Findings($Findings, [switch] $ByValue) {
+    $groups = @{}
     foreach ($f in @($Findings)) {
         if ($null -eq $f) { continue }
-        if (-not $byRule.ContainsKey($f.Rule)) { $byRule[$f.Rule] = [pscustomobject]@{ Rule = $f.Rule; Kind = $f.Kind; Count = 0; Lines = New-Object System.Collections.ArrayList; Shown = New-Object System.Collections.ArrayList } }
-        $g = $byRule[$f.Rule]
+        $key = [string]$f.Rule
+        if ($ByValue) { $key += "`n$($f.Value)" }
+        if (-not $groups.ContainsKey($key)) { $groups[$key] = [pscustomobject]@{ Rule = $f.Rule; Kind = $f.Kind; Count = 0; Lines = New-Object System.Collections.ArrayList; Shown = New-Object System.Collections.ArrayList } }
+        $g = $groups[$key]
         $g.Count++
         [void]$g.Lines.Add($f.Line)
         if ($f.Shown -and -not $g.Shown.Contains($f.Shown)) { [void]$g.Shown.Add($f.Shown) }
     }
-    return $byRule
+    return $groups
 }
 
 # A finding as one line: where, which rule, what kind, the masked value. Never the value.
@@ -760,9 +764,10 @@ function ConvertFrom-UnifiedDiff([string] $DiffText) {
     return @($files)
 }
 
-# What a diff adds: per file and rule, the occurrences added minus those removed. Anything above zero
-# fails; a line moved within a file, or edited around its value, adds nothing. A new key file, and a new
-# file whose name holds an identifier, fail by their name alone.
+# What a diff adds: per file, rule and value, the occurrences added minus those removed. Anything above
+# zero fails; a line moved within a file, or edited around its value, adds nothing, and one real address in
+# the place of another does. A new key file, and a new file whose name holds an identifier, fail by their
+# name alone.
 function Get-DiffFindings($Files, $Catalog) {
     $failures = @()
     foreach ($f in @($Files)) {
@@ -776,12 +781,12 @@ function Get-DiffFindings($Files, $Catalog) {
         }
         $addedText = (@($f.Added | ForEach-Object { $_.Text }) -join "`n")
         $removedText = (@($f.Removed) -join "`n")
-        $added = Group-Findings (Find-PersonalData $addedText $f.Path $Catalog)
-        $removed = Group-Findings (Find-PersonalData $removedText $f.Path $Catalog)
-        foreach ($rule in @($added.Keys | Sort-Object)) {
-            $g = $added[$rule]
+        $added = Group-Findings (Find-PersonalData $addedText $f.Path $Catalog) -ByValue
+        $removed = Group-Findings (Find-PersonalData $removedText $f.Path $Catalog) -ByValue
+        foreach ($key in @($added.Keys | Sort-Object)) {
+            $g = $added[$key]
             $gone = 0
-            if ($removed.ContainsKey($rule)) { $gone = $removed[$rule].Count }
+            if ($removed.ContainsKey($key)) { $gone = $removed[$key].Count }
             if ($g.Count -le $gone) { continue }
             # A line of the added text is a 1-based position in Added: map it to the file's line.
             $fileLines = New-Object System.Collections.ArrayList
@@ -1150,6 +1155,11 @@ function Invoke-SelfTest {
         '@@ -3,1 +2,0 @@', '-x zebrafinch', '@@ -9,0 +9,1 @@', '+x zebrafinch'
     ) -join "`n"
     Assert-SelfTestEqual 'a line moved within a file adds nothing' 0 @(Get-DiffFindings @(ConvertFrom-UnifiedDiff $moved) $catalog).Count
+    $changedLine = { param($old, $new) @(Get-DiffFindings @(ConvertFrom-UnifiedDiff (@('diff --git a/T/c.cs b/T/c.cs', '--- a/T/c.cs', '+++ b/T/c.cs', '@@ -3,1 +3,1 @@', "-$old", "+$new") -join "`n")) $catalog) }
+    $otherAddress = 'another' + $at + 'zonder.nl'
+    Assert-SelfTestEqual 'an address on an edited line that stays the same adds nothing, whatever its case' 0 @(& $changedLine "mail $realAddress now" "mail $($realAddress.ToUpperInvariant()) later").Count
+    Assert-SelfTestEqual 'one real address in the place of another is found' '1 True' ('{0} {1}' -f @(& $changedLine "mail $realAddress" "mail $otherAddress").Count, [string](@(& $changedLine "mail $realAddress" "mail $otherAddress")[0]).StartsWith('T/c.cs:3  email'))
+    Assert-SelfTestEqual 'and so are one person''s folder in the place of another''s, and one default computer name' '1 1' ('{0} {1}' -f @(& $changedLine ('C:\Users\' + $realUser + '\x') ('C:\Users\' + $realUser + 'son\x')).Count, @(& $changedLine ('DESKTOP-' + 'AB12CD3') ('DESKTOP-' + 'EF45GH6')).Count)
     $msg = "Fix the zebrafinch thing`n`nCo-Authored-By: Claude <noreply$($at)anthropic.com>`n# ------------------------ >8 ------------------------`n+ lorem ipsum"
     Assert-SelfTestEqual 'a message is cut at the scissors line' $false ((Get-MessageText $msg).Contains('lorem'))
     $messageFindings = @(Get-MessageFindings (Get-MessageText $msg) $catalog '(commit message)')
