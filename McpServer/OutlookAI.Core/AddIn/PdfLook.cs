@@ -9,8 +9,8 @@ using System.Text;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// What a PDF says about itself without being drawn: whether it is whole, whether it is locked, and how many pages it
-    /// has. It goes to Claude as it is; this only tells which ones Anthropic would refuse, and what the pane says. Pure.
+    /// What a PDF says about itself: whether it is whole, whether it is locked, and how many pages it has. The file goes to
+    /// Claude as it is; this tells which ones Anthropic would refuse, and what the pane says of them.
     /// <para>
     /// It walks once through the file's dictionaries, past the streams in between, and through the compressed ones that hold
     /// dictionaries themselves (object streams, PDF 1.5). The number of pages is the largest <c>/Count</c> of a
@@ -51,7 +51,6 @@ namespace OutlookAI.Core.AddIn
             return Find(start, "%PDF-", 0, Math.Min(start.Length, 1024)) >= 0;
         }
 
-        /// <summary>Looks through a whole PDF.</summary>
         public static PdfLook At(byte[] data)
         {
             var look = new PdfLook

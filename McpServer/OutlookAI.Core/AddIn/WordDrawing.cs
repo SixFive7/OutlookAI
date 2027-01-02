@@ -6,7 +6,7 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// What stands in a drawing that Word makes of a part of a mail (<c>Range.EnhMetaFileBits</c>): an enhanced metafile, one
-    /// record after another. Pure.
+    /// record after another.
     /// </summary>
     internal static class WordDrawing
     {
@@ -15,9 +15,9 @@ namespace OutlookAI.Core.AddIn
         /// lines around a small red cross, with "The linked image cannot be displayed" behind the cross where there is room.
         /// Of a picture it has, Word draws one bitmap over the whole of its place, and no line.
         /// <para>
-        /// Read on Office LTSC 2021 and 2024, 2026-12-30. The words are in the language of Office, and nothing tells how large
-        /// a point is on this screen, so what counts is how much of the frame the bitmap fills: the cross 8 % at most, at
-        /// sizes from 16 to 600 pixels.
+        /// So it is in Office LTSC 2021 and 2024. The words are in the language of Office, and nothing tells how large a point is
+        /// on this screen, so what counts is how much of the frame the bitmap fills: the cross 8 % at most, at sizes from 16 to
+        /// 600 pixels.
         /// </para>
         /// </summary>
         internal static bool IsSignForAMissingPicture(byte[] metafile)

@@ -12,9 +12,9 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// Draws a picture anew for Claude, with Windows' own GDI+: only the part that shows in the draft, not larger than
-    /// <see cref="LongestSide"/>, and with nothing of the file but the colours. So what was cropped away, where a photo was
-    /// taken and with which camera never leave the PC.
+    /// Draws a picture anew for Claude: only the part that shows in the draft, not larger than <see cref="LongestSide"/>, and
+    /// with nothing of the file but the colours. So what was cropped away, where a photo was taken and with which camera never
+    /// leave the PC.
     /// </summary>
     public static class PictureDrawing
     {
@@ -41,8 +41,7 @@ namespace OutlookAI.Core.AddIn
             RotateFlipType.RotateNoneFlipNone, RotateFlipType.Rotate90FlipNone, RotateFlipType.Rotate180FlipNone, RotateFlipType.Rotate270FlipNone,
         };
 
-        /// <summary>Draws it, or returns null when Windows cannot: another kind of picture, a damaged one or a huge one.</summary>
-        /// <param name="source">The file of the picture.</param>
+        /// <summary>Null when Windows cannot draw it: another kind of picture, a damaged one or a huge one.</summary>
         /// <param name="view">Which part of it shows, and how that is turned.</param>
         public static DrawnPicture? Draw(ContentSource source, PictureView view)
         {

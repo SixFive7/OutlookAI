@@ -5,7 +5,7 @@ using System.IO;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>A string as JSON writes it: the counterpart of the reader <see cref="JsonTree"/>. Pure.</summary>
+    /// <summary>A string as JSON writes it: the counterpart of the reader <see cref="JsonTree"/>.</summary>
     public static class JsonText
     {
         /// <summary>The string without the quotes around it.</summary>

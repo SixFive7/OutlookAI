@@ -10,10 +10,10 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// The pictures in a piece of a mail, from the XML that Word writes for it (<c>Range.WordOpenXML</c>): the file each was
-    /// put in the mail with, the part of it that shows and how it is turned. Pure.
+    /// put in the mail with, the part of it that shows and how it is turned.
     /// <para>
     /// This is where a photo's own bytes are. The other way, a drawing Word makes of it, takes Word five seconds and 58 MB for
-    /// a photo of a phone (measured 2026-12-28), and has only the pixels of the size it is shown at.
+    /// a photo of a phone, and has only the pixels of the size it is shown at.
     /// </para>
     /// </summary>
     internal static class WordPictures

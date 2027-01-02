@@ -7,8 +7,8 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// How a draft shows a picture: which part of it, and how that part is turned. The part is in the picture as it is
-    /// stored, before the turning, from 0 to 1 at each side; Word keeps it so, measured on Office LTSC 2024 on 2026-12-28.
-    /// A side that has room added to it, which Word writes as less than nothing, is not cut.
+    /// stored, before the turning, from 0 to 1 at each side; Word keeps it so (Office LTSC 2024). A side that has room added
+    /// to it, which Word writes as less than nothing, is not cut.
     /// </summary>
     public readonly struct PictureView
     {
@@ -21,9 +21,6 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>A part of a picture that is turned as its own file says.</summary>
         /// <param name="left">What is cut off at the left, from 0 to 1.</param>
-        /// <param name="top">What is cut off at the top.</param>
-        /// <param name="right">What is cut off at the right.</param>
-        /// <param name="bottom">What is cut off at the bottom.</param>
         public PictureView(double left, double top, double right, double bottom)
         {
             Left = Part(left);
@@ -43,19 +40,15 @@ namespace OutlookAI.Core.AddIn
             Mirrored = mirrored;
         }
 
-        /// <summary>Where it begins, from the left.</summary>
         public double Left { get; }
 
-        /// <summary>Where it begins, from the top.</summary>
         public double Top { get; }
 
-        /// <summary>How wide it is.</summary>
         public double Width
         {
             get { return Math.Max(0, 1 - Left - _right); }
         }
 
-        /// <summary>How high it is.</summary>
         public double Height
         {
             get { return Math.Max(0, 1 - Top - _bottom); }

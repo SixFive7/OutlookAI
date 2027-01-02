@@ -10,7 +10,7 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// A number of an Excel cell, shown by the cell's number format: decimals, thousands, percent, the signs and words
     /// around it, dates and times. Written the same on every PC - 1,234.50 and 2026-12-28 - because the file does not say
-    /// which country's Excel it was made with. A format this does not know shows the number itself. Pure.
+    /// which country's Excel it was made with. A format this does not know shows the number itself.
     /// </summary>
     internal sealed class SheetNumber
     {
@@ -80,7 +80,6 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>The number of a cell, as text.</summary>
-        /// <param name="value">The number as the file writes it.</param>
         /// <param name="from1904">Whether the file counts its days from 1904.</param>
         internal string Show(string value, bool from1904)
         {

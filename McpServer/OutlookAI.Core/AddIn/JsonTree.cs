@@ -8,31 +8,22 @@ using System.Text;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// THE ONE JSON GRAMMAR OF OUTLOOKAI.CORE.ADDIN (Q154): a reader that turns a JSON text into plain
-    /// .NET values, and the same grammar run without building anything, which tells where a value ends.
-    /// <see cref="McpConfigEditor"/> validates and walks Claude Code's configuration with the second -
-    /// the file it splices byte for byte - and RegisterAI's answers (Q246) are read with the first. Until
-    /// 2026-12-15 the editor carried a scanner of its own beside this reader, which repeated the
-    /// grammar's string, number and literal rules; it is gone.
+    /// A JSON reader for both the add-in, on .NET Framework 4.8, and the mail server, on .NET 11, which have no JSON library in
+    /// common. <see cref="Parse"/> makes plain .NET values of a text; <see cref="TrySkipValue"/> runs the same grammar without
+    /// building anything and tells where a value ends, for <see cref="McpConfigEditor"/>, which changes a file byte for byte.
     /// <para>
-    /// Values: an object becomes a <see cref="Dictionary{TKey,TValue}"/> of string to value, an array a
-    /// <see cref="List{T}"/>, a string a <see cref="string"/>, a number a <see cref="double"/>,
-    /// <c>true</c> and <c>false</c> a <see cref="bool"/>, and <c>null</c> null. Framework-neutral: the
-    /// add-in runs on .NET Framework 4.8, where there is no <c>System.Text.Json</c>, and the mail server
-    /// on .NET 11, where there is no <c>JavaScriptSerializer</c>.
+    /// An object becomes a <see cref="Dictionary{TKey,TValue}"/> of string to value, an array a <see cref="List{T}"/>, a
+    /// string a <see cref="string"/>, a number a <see cref="double"/>, <c>true</c> and <c>false</c> a <see cref="bool"/>, and
+    /// <c>null</c> null.
     /// </para>
     /// <para>
-    /// Strict, as the editor's validator always was: a string holds no raw control character and only
-    /// the escapes JSON defines, a <c>\u</c> escape takes exactly four hexadecimal digits
-    /// (<see cref="Hex.TryDecode"/>), and a number is JSON's grammar, no more. Between tokens, white
-    /// space is what <see cref="char.IsWhiteSpace(char)"/> says it is - the editor's rule since it was
-    /// written, kept so that no configuration it accepted becomes unreadable. Nesting is bounded at
-    /// <see cref="MaxDepth"/>, so no text can exhaust the stack. Pure: no I/O.
+    /// Strict but for one thing: between tokens, everything <see cref="char.IsWhiteSpace(char)"/> calls white space is
+    /// allowed.
     /// </para>
     /// </summary>
     public static class JsonTree
     {
-        /// <summary>The deepest nesting accepted, objects and arrays counted together - the editor's bound.</summary>
+        /// <summary>The deepest nesting accepted, objects and arrays counted together, so that no text can exhaust the stack.</summary>
         public const int MaxDepth = 200;
 
         /// <summary>Reads <paramref name="text"/> as exactly one JSON value.</summary>
@@ -135,7 +126,7 @@ namespace OutlookAI.Core.AddIn
             return Member(value, name) as List<object?> ?? (IReadOnlyList<object?>)Array.Empty<object?>();
         }
 
-        // ===== The grammar, once. With build false nothing is allocated and null is returned. =====
+        // ===== The grammar, once. With build false nothing is made and null is returned. =====
 
         private static object? ReadValue(string text, ref int i, int depth, bool build)
         {
@@ -334,7 +325,7 @@ namespace OutlookAI.Core.AddIn
             if (!build)
                 return null;
 
-            // Too large for a double: the .NET Framework refuses it with an OverflowException, .NET makes it infinite.
+            // Too large for a double: false on the .NET Framework, infinite on .NET.
             if (!double.TryParse(text.Substring(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture, out double number)
                 || double.IsInfinity(number))
                 throw Malformed(text, start, "a number is too large");

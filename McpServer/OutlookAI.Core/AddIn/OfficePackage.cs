@@ -10,10 +10,10 @@ using System.Xml;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The parts of a Word, Excel or PowerPoint file, which is a ZIP archive with XML in it, read by the framework itself.
+    /// The parts of a Word, Excel or PowerPoint file, which is a ZIP archive with XML in it.
     /// <para>
-    /// <b>The file is somebody else's.</b> It is read inside Outlook, so nothing in it may take more than its share: a part
-    /// is unpacked as it is read and never whole, and everything stops at <see cref="MostUnpacked"/>. One word of XML may
+    /// The file is somebody else's and is read inside Outlook, so nothing in it may take more than its share: a part is
+    /// unpacked as it is read and never whole, and everything stops at <see cref="MostUnpacked"/>. One word of XML may
     /// not be longer than <see cref="LongestStep"/>, elements may not nest deeper than <see cref="Deepest"/>, there may be
     /// <see cref="MostSteps"/> of them, and the different names together have a limit too, because the reader keeps those.
     /// No DTD and nothing from outside is read.
@@ -108,7 +108,7 @@ namespace OutlookAI.Core.AddIn
             return relations;
         }
 
-        /// <summary>Opens a part, or null when it is not there.</summary>
+        /// <summary>Null when the part is not there.</summary>
         internal OfficeXml? Read(string part)
         {
             return _parts.TryGetValue(part, out ZipArchiveEntry? entry) ? new OfficeXml(new Measured(this, entry.Open())) : null;
@@ -317,7 +317,7 @@ namespace OutlookAI.Core.AddIn
                 && (_reader.NodeType == XmlNodeType.EndElement || (_reader.NodeType == XmlNodeType.Element && _reader.IsEmptyElement));
         }
 
-        /// <summary>An attribute by its plain name, or null.</summary>
+        /// <summary>By its plain name; null when it is not there.</summary>
         internal string? Attribute(string name)
         {
             string? value = null;

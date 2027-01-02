@@ -8,11 +8,8 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// Minimal HTML-to-plain-text conversion for mail bodies whose plain-text rendering
-    /// is unavailable (the MCP <c>read</c> tool always returns text).
-    /// Outlook itself maintains <c>MailItem.Body</c> as the plain-text rendering, so this
-    /// is the fallback path only. Pure logic, no dependencies; every regex carries a
-    /// timeout so hostile input degrades to raw-ish text instead of hanging.
+    /// Mail HTML as readable plain text, for where Outlook gives no text of its own (<c>MailItem.Body</c>). Every pattern has a
+    /// time limit, so a mail made to hang it comes out less clean and does not hang.
     /// </summary>
     public static class HtmlToText
     {
@@ -76,7 +73,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (RegexMatchTimeoutException)
             {
-                // Pathological input: fall through with whatever transformations applied.
+                // Out of time: what is done so far stands.
             }
 
             return text.Trim();
@@ -193,11 +190,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The number a numeric character reference's digits spell - hexadecimal after <c>&amp;#x</c>, read
-        /// through <see cref="Hex.DigitValue"/>, and decimal after <c>&amp;#</c> - or -1 unless every
-        /// character is a digit, or once the number passes the last code point. HTML allows no space and no
-        /// sign there; .NET's number parsing, which read them until the code-sharing refactor's S5a, let a
-        /// space through either side of the digits and a sign before decimal ones, so "&amp;# 65;" read as A.
+        /// The number that a character reference's digits spell, hexadecimal after <c>&amp;#x</c> and decimal after <c>&amp;#</c>,
+        /// or -1 when a character is no digit or the number passes the last code point. Not .NET's own parsing, which lets
+        /// spaces and a sign through: to a browser "&amp;# 65;" is no letter.
         /// </summary>
         private static int CodePointOf(string digits, bool hex)
         {
