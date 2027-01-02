@@ -1193,16 +1193,13 @@ public sealed class SearchCheckTests
     [Trait("TimeZone", "Machine")]
     public void ASharedMailboxFiledUnderTwoAccounts_CannotBeToldApart()
     {
-        CountedIndex index = new(IndexSearchService.CurrentUserMapiRoot() + Mail + "($1a2b)", IndexSearchService.CurrentUserMapiRoot() + "bob@example.com($3c4d)")
-        {
-            Folders = { ["/" + Mail + "/Sales/Inbox"] = 4, ["/bob@example.com/Sales/Inbox"] = 4 },
-        };
-        ComStoreDetail bob = new("bob@example.com", "AA11", 0, true, mappingSignatureHex: SearchWorld.SignatureOf("3c4d"));
-        Dictionary<string, StandInFolder[]> folders = new(ExchangeFolders) { ["AA11"] = new[] { Folder("bob@example.com", "Inbox", 0) } };
-        IOutlookSession twoAccounts = Session(
-            new[] { Mailbox, bob, Shared }, folders,
-            new ComConnectionModes(700, new[] { new ComAccountConnection(Mail, "AA10", 700), new ComAccountConnection("bob@example.com", "AA11", 700) }));
-        using MailService service = Service(twoAccounts, index, new FakeWindowsSearch(Idle()), Policy(0));
+        SearchWorld world = new();
+        SearchWorld.Mailbox alice = world.Account(Mail, "AA10", "1a2b"), bob = world.Account("bob@example.com", "AA11", "3c4d");
+        SearchWorld.Mailbox sales = world.Shared("Sales", "AA20", alice);
+        sales.Holding(world, "Inbox", 4);
+        world.AlsoBelow(bob, sales).Holding(world, "Inbox", 4);
+        using MailService service = world.Service();
+
         MailboxCheckView shared = Assert.Single(service.CheckSearch(new SearchCheckScope { StoreEntryId = "AA20" }).Mailboxes!);
         Assert.Contains("cannot tell the mail of 'Sales'", Assert.Single(shared.Obstacles!), StringComparison.Ordinal);
     }

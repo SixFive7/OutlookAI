@@ -124,7 +124,7 @@ public sealed class FoldersAskedForTests
         Assert.Equal(5, service.Search(Request()).Hits.Count);
     }
 
-    /// <summary>The numbers would fit, and the mail of the shared mailbox would be missing without a word.</summary>
+    /// <summary>The numbers fit, and the refusal says what is wrong: nothing is to be told apart, the index does not have the mailbox.</summary>
     [Fact]
     public void AFolderOfADataFileThatIsCalledLikeASharedMailbox_IsNeverTakenForThatMailbox()
     {
@@ -147,6 +147,8 @@ public sealed class FoldersAskedForTests
     {
         SearchWorld world = WithSales(out Mailbox sales);
         Folder regions = sales.Holding(world, "Regions", 0);
+        sales.Holding(world, "Regions/North", 0);
+        sales.Holding(world, "Regions/South", 0);
         Folder north = sales.Holding(world, "Regions/North/Orders", 2), south = sales.Holding(world, "Regions/South/Orders", 2);
         world.PutIndexed(north, "invoice from the north", Noon.AddDays(-2));
         world.PutIndexed(south, "invoice from the south", Noon.AddDays(-3));
@@ -165,7 +167,7 @@ public sealed class FoldersAskedForTests
         SearchOutcome both = service.Search(Request(folderId: regions.Id));
         Assert.Equal(new[] { "invoice from the north", "invoice from the south" }, Subjects(both));
         Assert.Equal((null, null), (both.Scope!.PathShared, both.Advice));
-        Assert.Equal(new[] { "Sales/Regions", "Sales/Orders" }, AskedOfTheIndex(world));
+        Assert.Equal(new[] { "Sales/Regions", "Sales/North", "Sales/South", "Sales/Orders" }, AskedOfTheIndex(world));
     }
 
     [Fact]
