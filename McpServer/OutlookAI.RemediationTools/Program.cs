@@ -124,7 +124,6 @@ internal static class Program
                 "corpus-teardown" => CorpusCommands.RunTeardown(corpus, Console.Out),
                 "corpus-reindex" => CorpusCommands.RunReindex(corpus, Console.Out),
                 "corpus-indexed" => CorpusCommands.RunIndexed(corpus, Console.Out),
-                "corpus-folders" => CorpusCommands.RunFolders(corpus, Console.Out),
                 _ => Fail($"Unknown command '{args[0]}'."),
             };
         }
@@ -170,7 +169,6 @@ internal static class Program
         Console.WriteLine("          populations since D62 (b): contacts undated in the index, appointments and tasks dated at");
         Console.WriteLine("          planned instants older than every mail item; part of the shape, exclusive with --undated-contacts");
         Console.WriteLine("Indexed:  corpus-indexed --population ... [--manifest <path>] [--wait-seconds <n>]   (read-only, no Outlook)");
-        Console.WriteLine("Folders:  corpus-folders --store <name> --allow-store <name>   (read-only: default folders + visible tree)");
         Console.WriteLine("Verify:   --count <n> --manifest <path> [--window <days> (repeatable)]   (pure - no Outlook)");
         Console.WriteLine("Stale:    rebuild - corpus-teardown --execute (or delete the .pst), then corpus-build");
         Console.WriteLine("Override: [--allow-undated] [--allow-drafts-placement]  (each says what it costs)");
