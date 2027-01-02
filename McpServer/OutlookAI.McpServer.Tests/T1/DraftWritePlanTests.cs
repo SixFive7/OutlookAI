@@ -212,6 +212,23 @@ public sealed class DraftWritePlanTests
         Assert.Equal("2 pictures and 1 chart", DraftObject.Describe(DraftObject.Missing(before, Array.Empty<DraftObject>())));
     }
 
+    /// <summary>What floats is a drawing while Word does not say what it is, and Word can say it at one look and not at the other.</summary>
+    [Fact]
+    public void Missing_KnowsAFloatingOneAgain_WhenWordSaysAtOneLookAloneWhatItIs()
+    {
+        DraftObject inTheText = new(DraftObjectKind.Picture, 3, 4);
+        DraftObject[] unsaid = { DraftObject.Beside(DraftObjectKind.Drawing, 0, "80x40"), inTheText };
+        DraftObject[] said = { DraftObject.Beside(DraftObjectKind.Picture, 0, "80x40"), inTheText };
+
+        Assert.Empty(DraftObject.Missing(unsaid, said));
+        Assert.Empty(DraftObject.Missing(said, unsaid));
+
+        // One that went is still missed, and nothing else stands for it: no picture in the text, and no other known kind.
+        Assert.Equal("1 drawing", DraftObject.Describe(DraftObject.Missing(unsaid, new[] { inTheText })));
+        Assert.Equal("1 drawing", DraftObject.Describe(DraftObject.Missing(unsaid, new[] { inTheText, new(DraftObjectKind.Picture, 5, 6) })));
+        Assert.Equal("1 picture", DraftObject.Describe(DraftObject.Missing(said, new[] { inTheText, DraftObject.Beside(DraftObjectKind.Chart, 0, "80x40") })));
+    }
+
     [Theory]
     [InlineData(1, DraftObjectKind.EmbeddedObject)]
     [InlineData(2, DraftObjectKind.EmbeddedObject)]

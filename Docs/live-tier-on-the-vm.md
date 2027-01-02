@@ -1698,10 +1698,11 @@ where not said otherwise, on LTSC 2021:
   and one `Undo` takes them back with it. A hidden bookmark set inside the record is gone with that `Undo`, and that is how
   `OneUndoStep` knows its end. `Redo` does nothing once a key was typed since. So what a person types in the moment of a
   refused update, some 0.7 seconds of typing, is lost with it, and the message says so.
-* **Word unseen shows less of a mail than Word in a window**: `ShapeRange` is empty, and a floating drawing's `Type` is
-  refused (`0x80004005`), though their number, place and size are there. So a floating picture is `[[drawing:1]]` to
-  `update_draft` and `[[picture:1]]` to the pane. Two floating drawings in one paragraph can come back in the other order,
-  so each is found by its size too.
+* **Word unseen shows less of a mail than Word in a window**: `ShapeRange` is empty, and a floating drawing's `Type` can be
+  refused (`0x80004005`), though their number, place and size are there. In 6 of 6 drafts the first look at it was refused,
+  and every later one was answered, also before anything was written. So a floating picture can be `[[drawing:1]]` and
+  `[[picture:1]]` within one call, and the one is taken for the other (`DraftObject.Missing`, `ObjectTokens.IndexOf`). Two
+  floating drawings in one paragraph can come back in the other order, so each is found by its size too.
 * **Two tables that touch are kept apart by a hidden paragraph** that `Range.Text` leaves out, and text written there is
   hidden too until it is made visible.
 * **A file Outlook does not take**: one of 21 MB or more is refused with "bigger than the server allows" and the mail stays

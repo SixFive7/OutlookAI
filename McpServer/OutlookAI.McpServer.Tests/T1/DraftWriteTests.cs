@@ -243,6 +243,20 @@ public sealed class DraftWriteTests
         Assert.Equal("Newer one\n[[drawing:1 80x40]]Newer two", ComposeDocument.ReadDraftText(document));
     }
 
+    /// <summary>In an unseen document Word can refuse to say what floats there and say it at a later look. It is there as it was.</summary>
+    [Fact]
+    public void AFloatingPicture_ThatWordNamesOnlyAfterTheWrite_StaysInTheDraft()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("{F 320x200}One|Two|");
+        document.IsUnseen = true;
+        document.SaysWhatFloatsAfter = 1;
+
+        (bool inserted, string? error, DraftWriteReport report) = Write(document, "New");
+
+        Assert.True(inserted, error);
+        Assert.Equal("[[picture:1 320x200]]", Assert.Single(report.Kept));
+    }
+
     /// <summary>
     /// The names of an answer are what the draft held before it was saved. Word gives the drawings of one paragraph another order
     /// as it saves them, and says in a window what each is, so the next call finds the drawing by its size.

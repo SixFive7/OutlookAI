@@ -460,8 +460,9 @@ refused.
   or `[[table:2 holding: Item | Cost]]`. Markers in `body` say which text goes above and which below it; without them
   the text goes above the first. `DraftObjectScan` finds the objects, and `DraftWritePlan` lays the text between them.
 - **Ask the document for floating drawings, never a range** (`DraftObjectScan.EachFloating`). In a draft that is
-  opened unseen a range's own list, `ShapeRange`, is empty, and an update that went by it lost them all. Word does not
-  say there what a drawing is either: such a one counts as a drawing (both measured on Office LTSC 2024).
+  opened unseen a range's own list, `ShapeRange`, is empty, and an update that went by it lost them all. Word can also
+  refuse there to say what a drawing is, and say it at the next look: until then it counts as a drawing, and the check
+  that nothing went knows it again (`DraftObject.Missing`). Both are measured on Office LTSC 2024.
 - **A floating drawing goes by its size as well as its number** (`ObjectTokens.IndexOf`). Word gives those of one
   paragraph another order when it saves them, and in the draft's window it does say that one is a picture. So the
   marker of one answer can have another number or word when the next call reads the draft.
@@ -614,7 +615,7 @@ The recipient then sees no picture, and the next `update_draft` loses it here to
 quoted mail, one on the web too, is embedded before the draft is saved (`ComposeDocument.EmbedLinkedPictures`), and
 the pane does it for a signature it puts in. That goes for a picture that floats beside the text too, which Word keeps
 in `Document.Shapes` and not among the `InlineShapes` of the text. **Whether Word takes it from a floating picture in a
-draft that is opened unseen is not measured**; it refuses to say what kind of drawing one is there.
+draft that is opened unseen is not measured**; it can refuse to say what kind of drawing one is there.
 
 Word refuses it for some pictures, and those stay links. The answer of the draft tools says so
 (`linkedPicturesAdvice`), and the preview of `send` too: who gets the mail can also read where the file lies.

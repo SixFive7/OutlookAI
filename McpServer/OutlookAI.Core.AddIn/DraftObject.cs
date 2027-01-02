@@ -141,22 +141,29 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The kinds of which <paramref name="after"/> holds fewer than <paramref name="before"/>, with how many are
-        /// missing. Kind by kind, so that a table that came in cannot hide a picture that went.
+        /// missing. Kind by kind, so that a table that came in cannot hide a picture that went. But what floats is a drawing
+        /// while Word does not say what it is. In a draft that is opened unseen Word can refuse that at the first look and say it
+        /// at a later one: such a one is still there.
         /// </summary>
         public static IReadOnlyDictionary<DraftObjectKind, int> Missing(
             IReadOnlyList<DraftObject> before, IReadOnlyList<DraftObject> after)
         {
-            Dictionary<DraftObjectKind, int> missing = new Dictionary<DraftObjectKind, int>();
-            foreach (IGrouping<DraftObjectKind, DraftObject> kind in before.GroupBy(o => o.Kind))
+            List<DraftObject> left = after.ToList();
+            bool IsLeft(Predicate<DraftObject> same)
             {
-                int gone = kind.Count() - after.Count(o => o.Kind == kind.Key);
-                if (gone > 0)
+                int at = left.FindIndex(same);
+                if (at >= 0)
                 {
-                    missing[kind.Key] = gone;
+                    left.RemoveAt(at);
                 }
+
+                return at >= 0;
             }
 
-            return missing;
+            List<DraftObject> gone = before.Where(o => !IsLeft(f => f.Kind == o.Kind)).ToList();
+            return gone
+                .Where(o => !IsLeft(f => f.Floats && o.Floats && (f.Kind == DraftObjectKind.Drawing || o.Kind == DraftObjectKind.Drawing)))
+                .GroupBy(o => o.Kind).ToDictionary(k => k.Key, k => k.Count());
         }
 
         /// <summary>"1 picture and 2 tables", for a sentence a person reads.</summary>
@@ -232,7 +239,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Where in <paramref name="objects"/> the one is that <paramref name="token"/>, a match of <see cref="Any"/>, names by its
         /// number and its kind; -1 when none is. One that floats is named by its size as well. Word gives the drawings of one
-        /// paragraph another order when it saves them, and says what one is only in a draft that is open in a window: what an
+        /// paragraph another order when it saves them, and in a draft that is opened unseen it can refuse to say what one is: what an
         /// answer calls <c>[[drawing:1 80x40]]</c> can be <c>[[picture:2 80x40]]</c> to the next call.
         /// </summary>
         internal static int IndexOf(IReadOnlyList<DraftObject> objects, Match token)

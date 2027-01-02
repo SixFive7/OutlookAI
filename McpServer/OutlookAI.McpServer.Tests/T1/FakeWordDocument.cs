@@ -428,6 +428,11 @@ public sealed class FakeWordDocument
     /// <summary>True for the document of a draft that is opened unseen: Word has its floating drawings, and refuses to say what each is.</summary>
     public bool IsUnseen { get; set; }
 
+    /// <summary>After how many changes such a document says it all the same; 0 for never.</summary>
+    public int SaysWhatFloatsAfter { get; set; }
+
+    private bool SaysWhatFloats => !IsUnseen || (SaysWhatFloatsAfter > 0 && _changes >= SaysWhatFloatsAfter);
+
     /// <summary>A range has no list of its own here: in the document of a draft opened unseen Word's is empty.</summary>
     public WordList Shapes => new(_now.Marks.Select((mark, i) => (mark, i)).Where(m => m.mark.Floating).Select(m => (object)new WordFloatingShape(this, m.i)));
 
@@ -1133,7 +1138,7 @@ public sealed class FakeWordDocument
 
         internal WordFloatingShape(FakeWordDocument document, int anchor) => (_document, _anchor) = (document, anchor);
 
-        public int Type => _document.IsUnseen ? throw Failure("Type") : _document.Linked.Contains(Number) ? 11 : _document._now.Marks[_anchor].Width > 0 ? 13 : 1;
+        public int Type => !_document.SaysWhatFloats ? throw Failure("Type") : _document.Linked.Contains(Number) ? 11 : _document._now.Marks[_anchor].Width > 0 ? 13 : 1;
 
         public object? LinkFormat => _document.Linked.Contains(Number) ? new WordPictureLink(_document, Number) : null;
 

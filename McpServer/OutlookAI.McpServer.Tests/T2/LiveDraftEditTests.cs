@@ -463,8 +463,9 @@ public sealed partial class LiveDraftEditTests
     }
 
     /// <summary>
-    /// A picture that floats: an update of the saved draft cannot tell that it is one, an update in the draft's open window can.
-    /// The name that the first gives it is the name the second takes it out by.
+    /// A picture that floats stays in a saved draft that is updated, where Word can refuse to say at the first look what it is and
+    /// say it at a later one. The name that this update gives it is the name that an update in the draft's open window takes it
+    /// out by.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
