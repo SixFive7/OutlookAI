@@ -17,8 +17,7 @@
     clone. It has no default, because a default would copy to a machine you did not mean.
 
 .PARAMETER Path
-    One file on this PC, or several with a comma between them - not with `pwsh -File`, which hands the
-    script that list as one name.
+    One file on this PC, or several with a comma between them.
 
 .PARAMETER Destination
     Path on the guest: the file's own path for one file, a directory for several. A directory that is not there
@@ -45,11 +44,12 @@ if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -
 
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 # Opens the session to the guest, and opens it again when that fails.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 $resolved = @()
-foreach ($p in $Path) {
+foreach ($p in (Split-CommaList $Path)) {
     $item = Resolve-Path -LiteralPath $p -ErrorAction SilentlyContinue
     if (-not $item) { throw "Not found on the host: $p" }
     $resolved += $item.Path

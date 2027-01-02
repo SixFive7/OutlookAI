@@ -130,7 +130,7 @@ Testbed/host/Copy-ToGuest.ps1 -VMName <guest> -Path $files -Destination C:\Outlo
 ```
 
 All of them, because they need each other, with `McpServer/OutlookAI.Core.AddIn/NativeWindows.cs` beside them, which the
-scripts that look at windows compile; and from a prompt, because `pwsh -File` hands over a list of files as one name.
+scripts that look at windows compile.
 
 **4b, 4b-ii and 4c. Office's first-run dialogs off, Outlook's own prompts answered, and the tier profile at
 Outlook's FIRST start** (guest):

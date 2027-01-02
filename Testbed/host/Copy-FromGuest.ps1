@@ -9,7 +9,6 @@
     By default it takes:
 
         corpus-*.jsonl      the manifest, the only thing that can remove the corpus
-        measure.jsonl       the measurement transcript
         *.log               build and run logs
 
     THE MANIFEST. `corpus-teardown` deletes only what the manifest records, by EntryID and subject tag, and
@@ -21,8 +20,7 @@
     makes the corpus again is in it, in Testbed/testbed.json.
 
         <Destination>\corpus-<corpusId>.jsonl       manifests, in the root that all guests share
-        <Destination>\<VMName>\measure.jsonl        everything else, in a directory for each guest
-        <Destination>\<VMName>\*.log
+        <Destination>\<VMName>\*.log                everything else, in a directory for each guest
 
     Two corpora have two ids, vm-indexed and vm-unindexed (Testbed/README.md section 3), so their manifests
     have two names. The manifests share one root to keep it that way: when two guests are given the same id,
@@ -47,8 +45,8 @@
     Directory on the guest to collect from. Default C:\OutlookAI-Q5, where the guest's tools are.
 
 .PARAMETER Include
-    File name patterns to copy. A file named corpus-*.jsonl is treated as a manifest, whichever pattern
-    matched it.
+    File name patterns to copy, with a comma between them. A file named corpus-*.jsonl is treated as a
+    manifest, whichever pattern matched it.
 
 .PARAMETER Destination
     Directory on this PC. Default: the gitignored live-fixtures/vm-corpus. Manifests go into it directly,
@@ -78,6 +76,8 @@ if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -
 
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+$Include = @(Split-CommaList $Include)
 # Get-FileHash comes from the Utility module. Windows PowerShell 5.1 started from PowerShell 7 loads
 # 7's copy of that module, which lacks it there; this loads the shell's own.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')

@@ -2051,6 +2051,21 @@ function Invoke-SelfTest {
         $listed = @(& $listFiles $stopScratch @('*.log', 'corpus-*.jsonl') 'corpus-*.jsonl' | Sort-Object Name)
         Assert-SelfTestEqual 'a manifest in use, a finished file, one held open for writing, and one nobody may read' "corpus-$mark.jsonl hash:False inuse:False out:False, $mark-1done.log hash:True inuse:False out:False, $mark-2held.log hash:False inuse:True out:False, $mark-3shut.log hash:False inuse:False out:True" (@($listed | ForEach-Object { "$($_.Name) hash:$([bool]$_.Sha256) inuse:$($_.InUse) out:$([bool]$_.LeftOut)" }) -join ', ')
         Assert-SelfTestEqual 'the one held open is fetched as it stands, from a copy beside it; the others from where they are' "so far|6|True|True" "$([System.IO.File]::ReadAllText($listed[2].FullName))|$($listed[2].Length)|$($listed[2].FullName -ne (Join-Path $stopScratch $listed[2].Name))|$($listed[0].FullName -eq (Join-Path $stopScratch $listed[0].Name))"
+
+        # Both copy scripts take a list with commas in one value, which is how `pwsh -File` hands it over. Neither gets as far as
+        # a guest here: one names the first file that is not there, the other warns of a file it would collect and then finds no
+        # credential in the scratch folder.
+        $copySaid = ''
+        # ps51-native-stderr-ok: a script of this repository, not a program
+        try { & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName 'none' -Path 'no-such-a.txt,no-such-b.txt' -Destination 'C:\x' -RepoRoot $stopScratch } catch { $copySaid = $_.Exception.Message }
+        Assert-SelfTestEqual 'Copy-ToGuest.ps1 splits a list of files that comes as one value' 'Not found on the host: no-such-a.txt' $copySaid
+        $flat = Join-Path $stopScratch 'flat'
+        [void](New-Item -ItemType Directory -Path $flat)
+        [System.IO.File]::WriteAllText((Join-Path $flat 'console.txt'), 'x')
+        $copySaid = @()
+        # ps51-native-stderr-ok: a script of this repository, not a program
+        try { & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName 'none' -Include '*.trx,console.txt' -Destination $flat -RepoRoot $stopScratch 3>&1 | ForEach-Object { $copySaid += [string]$_ } } catch { $copySaid += 'threw' }
+        Assert-SelfTestTrue 'and Copy-FromGuest.ps1 a list of patterns' ($copySaid[-1] -eq 'threw' -and @($copySaid | Where-Object { $_.Trim() -eq 'console.txt' }).Count -eq 1)
     }
     finally {
         foreach ($stream in $open) { $stream.Dispose() }
