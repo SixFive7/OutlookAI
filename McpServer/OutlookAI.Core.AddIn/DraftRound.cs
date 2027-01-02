@@ -137,7 +137,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>The words above the draft of a request that starts over, once something was typed into it.</summary>
         public const string TypedIntoANewEmail =
-            "(this is a new email, compose it from scratch - the user has typed this into it since asking)";
+            "(write it from scratch - the user has typed this into it since asking)";
 
         /// <summary>
         /// The answer before this call and what changed since, as sections of the prompt; nothing for a first call. The texts

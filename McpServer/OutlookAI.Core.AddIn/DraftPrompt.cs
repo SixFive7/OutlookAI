@@ -102,7 +102,7 @@ namespace OutlookAI.Core.AddIn
             prompt.AppendLine("## Current Draft");
             prompt.AppendLine();
             if (string.IsNullOrWhiteSpace(draft.Text))
-                prompt.AppendLine("(empty - this is a new email, compose from scratch)");
+                prompt.AppendLine("(empty - write it from scratch)");
             else
             {
                 if (round.StartsOver)
