@@ -52,7 +52,7 @@ public sealed class LiveDraftOptionsTests
         DraftOutcome outcome = CreateNewDraft(Hub, "hub-default", bodyMarker, signature: null);
         try
         {
-            string html = RequireHtmlBody(outcome.EntryId, Hub);
+            string html = _fixture.RequireHtmlBody(outcome.EntryId, Hub);
             int bodyAt = RequireIndexOf(html, bodyMarker, "agent body");
 
             Assert.False(outcome.SignatureInjected, "the hub has no configured signature - nothing may be injected");
@@ -82,7 +82,7 @@ public sealed class LiveDraftOptionsTests
             Assert.Equal(sig.Name, outcome.Signature);
             Assert.True(outcome.SignatureApplied, $"override must apply (error: {outcome.SignatureError ?? "-"})");
 
-            string html = RequireHtmlBody(outcome.EntryId, Hub);
+            string html = _fixture.RequireHtmlBody(outcome.EntryId, Hub);
 
             // Word's spelling marks split the signature's sentence in the saved HTML, so one word of it is looked for.
             AssertBodyAboveIntactSignature(html, bodyMarker, "testhandtekening", "hub/override");
@@ -146,7 +146,7 @@ public sealed class LiveDraftOptionsTests
                     outcome.SignatureInjected,
                     "the business accounts have a configured signature - Outlook must inject it natively");
 
-                string html = RequireHtmlBody(outcome.EntryId, account);
+                string html = _fixture.RequireHtmlBody(outcome.EntryId, account);
                 int bodyAt = RequireIndexOf(html, bodyMarker, "agent body");
                 int anchorAt = RequireIndexOf(html, "_MailAutoSig", "signature region");
 
@@ -192,8 +192,8 @@ public sealed class LiveDraftOptionsTests
         string seedSubject = _fixture.TaggedSubject("optseed");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(
             Hub, seedSubject, "Seed for the draft options. " + Marker, attachmentPath: null);
-        ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
-        ComDraftInfo seedInfo = RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
+        ComMailBrief seed = _fixture.WaitForInboxArrival(seedSubject, sentUtc);
+        ComDraftInfo seedInfo = _fixture.RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
         Assert.False(string.IsNullOrEmpty(seedInfo.ConversationIndex), "seed must carry a ConversationIndex");
 
         // Where mail reaches the internet (the Exchange VM), these are the hub's own plus addresses.
@@ -223,7 +223,7 @@ public sealed class LiveDraftOptionsTests
                 cc: null, bcc: null, subject: overriddenSubject);
             draftIds.Add(renamed.EntryId);
 
-            ComDraftInfo info = RequireMailInfo(replyAll.EntryId, hubStoreId);
+            ComDraftInfo info = _fixture.RequireMailInfo(replyAll.EntryId, hubStoreId);
             Assert.Contains(info.Recipients, r => r.Kind == "to");
             Assert.Contains(info.Recipients, r => r.Kind == "cc"
                 && r.Address != null && r.Address.IndexOf(ccAddress, StringComparison.OrdinalIgnoreCase) >= 0);
@@ -244,7 +244,7 @@ public sealed class LiveDraftOptionsTests
                 + $"unresolved={replyAll.UnresolvedRecipients!.Count} importance={info.Importance} receipt={info.ReadReceiptRequested}");
 
             // Without a subject of the caller's the reply is in the seed's conversation.
-            ComDraftInfo plainInfo = RequireMailInfo(plain.EntryId, hubStoreId);
+            ComDraftInfo plainInfo = _fixture.RequireMailInfo(plain.EntryId, hubStoreId);
             Assert.Null(plain.ConversationTopicPreserved);
             Assert.StartsWith(seedInfo.ConversationIndex!, plainInfo.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(seedInfo.ConversationTopic, plainInfo.ConversationTopic);
@@ -252,7 +252,7 @@ public sealed class LiveDraftOptionsTests
             // A subject of the caller's replaces the subject and keeps the conversation. Outlook makes a new conversation
             // index when Subject is set; OutlookAI puts back the one that Reply() made, and the source's topic, through
             // the PropertyAccessor.
-            ComDraftInfo renamedInfo = RequireMailInfo(renamed.EntryId, hubStoreId);
+            ComDraftInfo renamedInfo = _fixture.RequireMailInfo(renamed.EntryId, hubStoreId);
             Assert.Equal(overriddenSubject, renamedInfo.Subject);
             Assert.True(renamed.ConversationTopicPreserved, "the subject override must preserve the conversation grouping");
             Assert.Equal(seedInfo.ConversationTopic, renamedInfo.ConversationTopic);
@@ -290,8 +290,8 @@ public sealed class LiveDraftOptionsTests
         string seedSubject = _fixture.TaggedSubject("fwdseed");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(
             Hub, seedSubject, "Forward seed.\r\nToken " + quoteToken, attachmentPath: null);
-        ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
-        ComDraftInfo seedInfo = RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
+        ComMailBrief seed = _fixture.WaitForInboxArrival(seedSubject, sentUtc);
+        ComDraftInfo seedInfo = _fixture.RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
 
         string agentText = "Forward body " + Marker;
         string overriddenSubject = _fixture.TaggedSubject("fwd-renamed");
@@ -309,7 +309,7 @@ public sealed class LiveDraftOptionsTests
             // session only after it. A second open between OutlookAI's calls can make Outlook crash.
             ReadOutcome read = Service.Read(forward.EntryId, maxBodyChars: 100000);
 
-            ComDraftInfo info = RequireMailInfo(forward.EntryId, hubStoreId);
+            ComDraftInfo info = _fixture.RequireMailInfo(forward.EntryId, hubStoreId);
             Assert.Equal(overriddenSubject, info.Subject);
             Assert.Contains(info.Recipients, r => r.Kind == "cc");
             Assert.Contains(info.Recipients, r => r.Kind == "bcc");
@@ -365,7 +365,7 @@ public sealed class LiveDraftOptionsTests
             cc: null, _fixture.TaggedSubject("comma"), "One recipient. " + Marker, display: false, signature: "none");
         try
         {
-            OutlookAI.Core.AddIn.ComRecipientInfo recipient = Assert.Single(RequireMailInfo(outcome.EntryId, _fixture.GetStoreId(Hub)).Recipients);
+            OutlookAI.Core.AddIn.ComRecipientInfo recipient = Assert.Single(_fixture.RequireMailInfo(outcome.EntryId, _fixture.GetStoreId(Hub)).Recipients);
             _output.WriteLine($"written {written}: kind={recipient.Kind} name={recipient.Name} addressRight={recipient.Address == address} unresolved={outcome.UnresolvedRecipients?.Count ?? 0}");
             Assert.Equal("to", recipient.Kind);
             Assert.Equal(address, recipient.Address);
@@ -396,16 +396,8 @@ public sealed class LiveDraftOptionsTests
     private void AssertBodyAboveIntactSignature(string html, string bodyMarker, string signatureMarker, string label) =>
         LiveDraftChecks.AssertBodyAboveIntactSignature(html, bodyMarker, signatureMarker, label, _output.WriteLine);
 
-    private string RequireHtmlBody(string entryId, string store) =>
-        LiveDraftChecks.RequireHtmlBody(_fixture.VerifySession, entryId, _fixture.GetStoreId(store));
-
     private void AssertNoTaggedArtifactsRemain(string store, int[]? folderIds) =>
         LiveDraftCleanup.AssertNoTaggedArtifactsRemain(store, Marker, _output, folderIds);
-
-    private ComMailBrief WaitForInboxArrival(string seedSubject, DateTime sentUtc)
-    {
-        return LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
-    }
 
     /// <summary>
     /// What a reply or a forward with a subject of the caller's promises about its conversation id. In a local data file
@@ -430,9 +422,6 @@ public sealed class LiveDraftOptionsTests
             ignoreCase: true);
         return "conversationId=keptTopicHash (non-Exchange store)";
     }
-
-    private ComDraftInfo RequireMailInfo(string entryId, string? storeId) =>
-        LiveDraftChecks.RequireMailInfo(_fixture.VerifySession, entryId, storeId);
 
     private void CleanupDraft(string store, string entryId) => LiveDraftCleanup.DeleteDraft(store, Marker, entryId);
 }

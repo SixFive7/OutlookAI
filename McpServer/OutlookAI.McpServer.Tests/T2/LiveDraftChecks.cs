@@ -7,21 +7,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What the live draft tests check about a draft: its mail facts and its HTML, read or the test fails; where the text
-/// stands in Outlook's own HTML; and a window that opens or closes. Everything here reads; nothing writes. A check
-/// between the product's calls on a draft reads its HTML through the product
-/// (<see cref="RequireHtmlBodyThroughTheProduct"/>).
+/// What the live draft tests check about a draft: where the text stands in Outlook's own HTML, and a window that opens or
+/// closes. Everything here reads; nothing writes. A check between the product's calls on a draft reads its HTML through
+/// the product (<see cref="RequireHtmlBodyThroughTheProduct"/>).
 /// </summary>
 internal static class LiveDraftChecks
 {
-    /// <summary>The draft's mail facts, or the test fails saying why they could not be read.</summary>
-    public static ComDraftInfo RequireMailInfo(OutlookComSession session, string entryId, string? storeId)
-    {
-        ComDraftInfo? info = session.TryGetMailInfo(entryId, storeId, out string? error);
-        Assert.True(info != null, $"mail info unavailable: {error ?? "unknown"}");
-        return info!;
-    }
-
     /// <summary>Whether the store is an Exchange mailbox. One whose type cannot be read counts as one.</summary>
     public static bool IsExchangeStore(OutlookComSession session, string storeDisplayName)
     {
@@ -30,17 +21,9 @@ internal static class LiveDraftChecks
         return detail?.ExchangeStoreType is not int type || SpecialFolders.IsExchangeStore(type);
     }
 
-    /// <summary>The draft's HTML body, or the test fails saying why it could not be read.</summary>
-    public static string RequireHtmlBody(OutlookComSession session, string entryId, string storeId)
-    {
-        string? html = session.TryGetHtmlBody(entryId, storeId, out string? error);
-        Assert.True(!string.IsNullOrEmpty(html), $"draft HTML unavailable: {error ?? "empty"}");
-        return html!;
-    }
-
     /// <summary>
     /// The draft's HTML body through the product's own read tool (<c>include_html</c>), whole, or the test fails: the
-    /// same stored <c>HTMLBody</c> that <see cref="RequireHtmlBody"/> reads. For a check between the product's calls on a
+    /// same stored <c>HTMLBody</c> that <see cref="LiveDraftsFixture.RequireHtmlBody"/> reads. For a check between the product's calls on a
     /// draft. A test that opens a signed draft through its own session between those calls can make Outlook crash in the
     /// next one, so it does that only after the product's last call on the draft.
     /// </summary>

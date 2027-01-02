@@ -98,7 +98,7 @@ public sealed class LiveHtmlDraftTests
             Assert.True(outcome.SignatureApplied, $"override must apply (error: {outcome.SignatureError ?? "-"})");
             Assert.Null(outcome.HtmlAdjustments);
 
-            string html = RequireHtmlBody(outcome.EntryId);
+            string html = _fixture.RequireHtmlBody(outcome.EntryId);
 
             // Everything in the letter as real markup: not escaped text, and not wrapped in a pre tag.
             Assert.DoesNotContain("&lt;h1", html, StringComparison.OrdinalIgnoreCase);
@@ -142,7 +142,7 @@ public sealed class LiveHtmlDraftTests
         string seedSubject = _fixture.TaggedSubject("html-reply-seed");
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(
             Hub, seedSubject, "Reply seed for the HTML body suite.\r\nToken " + quoteToken, attachmentPath: null);
-        ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
+        ComMailBrief seed = _fixture.WaitForInboxArrival(seedSubject, sentUtc);
 
         string token = "HTMLREPLY" + Marker;
         string? draftId = null;
@@ -158,7 +158,7 @@ public sealed class LiveHtmlDraftTests
             Assert.Equal("html", reply.BodyFormat);
             Assert.Equal("wordEditor", reply.BodyPlacement);
 
-            string html = RequireHtmlBody(reply.EntryId);
+            string html = _fixture.RequireHtmlBody(reply.EntryId);
             int bodyAt = RequireIndexOf(html, token, "agent body");
             int quoteAt = RequireIndexOf(html, quoteToken, "quoted original");
 
@@ -199,7 +199,7 @@ public sealed class LiveHtmlDraftTests
             Assert.Equal("wordEditor", outcome.BodyPlacement);
             Assert.Null(outcome.HtmlAdjustments);
 
-            string html = RequireHtmlBody(outcome.EntryId);
+            string html = _fixture.RequireHtmlBody(outcome.EntryId);
             AssertBodyAboveIntactSignature(html, token, "testhandtekening", "plain text");
 
             // Plain text stays plain: no structure the agent did not give.
@@ -235,7 +235,7 @@ public sealed class LiveHtmlDraftTests
             Assert.Contains(outcome.HtmlAdjustments!, a => a.Contains("id attribute", StringComparison.Ordinal));
             Assert.Contains(outcome.HtmlAdjustments!, a => a.Contains("unclosed", StringComparison.Ordinal));
 
-            string html = RequireHtmlBody(outcome.EntryId);
+            string html = _fixture.RequireHtmlBody(outcome.EntryId);
             Assert.DoesNotContain("alert(1)", html, StringComparison.Ordinal);
 
             // An id forged in the body could move the signature's edge. There must still be one real signature, below the
@@ -317,7 +317,7 @@ public sealed class LiveHtmlDraftTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
-    public void NewDraft_BodyHtml_DisplayCase_ScreenshotOfTheRenderedLetter_ThenClosed()
+    public void NewDraft_BodyHtml_DisplayCase_InspectorShown_ThenClosed()
     {
         string token = "HTMLSHOT" + Marker;
 
@@ -335,25 +335,8 @@ public sealed class LiveHtmlDraftTests
         {
             Assert.True(outcome.Displayed);
             Assert.True(
-                WaitForInspector(outcome.EntryId, TimeSpan.FromSeconds(20)),
+                LiveDraftChecks.PollForInspector(_fixture.VerifySession, outcome.EntryId, present: true, TimeSpan.FromSeconds(20)) != null,
                 "no Inspector appeared for the displayed HTML draft within 20 s");
-
-            // The picture is extra: when another window comes to the front there is no file, and never a file of somebody
-            // else's window. The other tests here check the HTML itself.
-            try
-            {
-                string path = ScreenCapture.CaptureOutlookWindowByCaptionFragment(
-                    Marker,
-                    ScreenCapture.Folder,
-                    $"html-draft-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-                FileInfo file = new(path);
-                Assert.True(file.Exists && file.Length > 0, "screenshot must exist and be non-empty");
-                _output.WriteLine($"screenshot saved: {path} bytes={file.Length}");
-            }
-            catch (ScreenCaptureSkippedException ex)
-            {
-                _output.WriteLine($"no screenshot written: {ex.Message}");
-            }
         }
         finally
         {
@@ -379,31 +362,6 @@ public sealed class LiveHtmlDraftTests
 
     private void AssertBodyAboveIntactSignature(string html, string bodyMarker, string signatureMarker, string label) =>
         LiveDraftChecks.AssertBodyAboveIntactSignature(html, bodyMarker, signatureMarker, label, _output.WriteLine);
-
-    private string RequireHtmlBody(string entryId) =>
-        LiveDraftChecks.RequireHtmlBody(_fixture.VerifySession, entryId, _fixture.GetStoreId(Hub));
-
-    private bool WaitForInspector(string entryId, TimeSpan timeout)
-    {
-        LiveWaitBudget wait = LiveWaitBudget.Of(timeout);
-        while (wait.HasTimeLeft)
-        {
-            if (_fixture.VerifySession.GetOpenInspectors().Any(i =>
-                string.Equals(i.EntryId, entryId, StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-
-            Thread.Sleep(500);
-        }
-
-        return false;
-    }
-
-    private ComMailBrief WaitForInboxArrival(string seedSubject, DateTime sentUtc)
-    {
-        return LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
-    }
 
     private void CleanupDraft(string entryId) => LiveDraftCleanup.DeleteDraft(Hub, Marker, entryId);
 

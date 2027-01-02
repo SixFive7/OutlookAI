@@ -82,6 +82,29 @@ public sealed class LiveDraftsFixture : IDisposable
 
     public string GetStoreId(string storeDisplayName) => LiveIds.StoreIdOf(VerifySession, storeDisplayName);
 
+    /// <summary>The mail with this subject once it is in the hub's Inbox (<see cref="LiveInboxArrival"/>).</summary>
+    public ComMailBrief WaitForInboxArrival(string subject, DateTime sentUtc) =>
+        LiveInboxArrival.WaitFor(VerifySession, Settings.TestHubStoreDisplayName, subject, sentUtc);
+
+    /// <summary>The draft's mail facts, or the test fails saying why they could not be read.</summary>
+    public ComDraftInfo RequireMailInfo(string entryId, string? storeId)
+    {
+        ComDraftInfo? info = VerifySession.TryGetMailInfo(entryId, storeId, out string? error);
+        Assert.True(info != null, $"mail info unavailable: {error ?? "unknown"}");
+        return info!;
+    }
+
+    /// <summary>
+    /// The HTML body of a draft in the hub, or in <paramref name="store"/>, or the test fails saying why it could not be read.
+    /// Between the product's calls on a draft: <see cref="LiveDraftChecks.RequireHtmlBodyThroughTheProduct"/>.
+    /// </summary>
+    public string RequireHtmlBody(string entryId, string? store = null)
+    {
+        string? html = VerifySession.TryGetHtmlBody(entryId, GetStoreId(store ?? Settings.TestHubStoreDisplayName), out string? error);
+        Assert.True(!string.IsNullOrEmpty(html), $"draft HTML unavailable: {error ?? "empty"}");
+        return html!;
+    }
+
     // ------------------------------------------------------------------ the hub account's default signatures
 
     /// <summary>

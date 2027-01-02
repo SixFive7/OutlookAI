@@ -60,7 +60,7 @@ public sealed class LiveDraftTests
             Assert.Contains(agentBody.Substring(0, 30), read.Body, StringComparison.Ordinal);
 
             // As it was saved, read through the test's own session.
-            ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, hubStoreId);
+            ComDraftInfo reopened = _fixture.RequireMailInfo(outcome.EntryId, hubStoreId);
             Assert.Equal(hubDrafts.EntryId, reopened.ParentFolderEntryId, ignoreCase: true);
             AssertSavedFrom(Hub, outcome, reopened, "new_draft");
 
@@ -102,10 +102,10 @@ public sealed class LiveDraftTests
 
         // The hub writes to itself, and the reply answers the copy that arrived in the Inbox.
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, seedBody, attachmentPath: null);
-        ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
+        ComMailBrief seed = _fixture.WaitForInboxArrival(seedSubject, sentUtc);
         _output.WriteLine($"seed arrived: folderKind={seed.FolderKind} afterSeconds={(DateTime.UtcNow - sentUtc).TotalSeconds:F1}");
 
-        ComDraftInfo seedInfo = RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
+        ComDraftInfo seedInfo = _fixture.RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
         Assert.False(string.IsNullOrEmpty(seedInfo.ConversationIndex), "seed must carry a ConversationIndex");
 
         var draftIds = new List<string>();
@@ -177,7 +177,7 @@ public sealed class LiveDraftTests
         string seedBody = "Seed body for the promoted read.\r\nUnique quote token: QP" + Marker + "\r\nEnd of seed.";
         string agentText = "Promoted-read agent text " + Marker;
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, seedBody, attachmentPath: null);
-        ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
+        ComMailBrief seed = _fixture.WaitForInboxArrival(seedSubject, sentUtc);
 
         string? replyId = null;
         try
@@ -212,7 +212,7 @@ public sealed class LiveDraftTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "InteractiveDesktop")]
-    public void NewDraft_Hub_DisplayCase_InspectorShown_ScreenshotTaken_ThenClosed()
+    public void NewDraft_Hub_DisplayCase_InspectorShown_ThenClosed()
     {
         string hubStoreId = _fixture.GetStoreId(Hub);
         string subject = _fixture.TaggedSubject("display-case");
@@ -223,7 +223,6 @@ public sealed class LiveDraftTests
         // folder.
         Service.GotoFolder(storeId: LiveIds.StoreId(Service, Hub));
 
-        // The window shows only the test's own text and the hub's own signature.
         DraftOutcome outcome = Service.NewDraft(LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "new_draft"), Hub, cc: null, subject, agentBody, display: true);
         try
         {
@@ -232,23 +231,6 @@ public sealed class LiveDraftTests
             ComInspectorInfo? inspector = PollForInspector(outcome.EntryId, present: true, TimeSpan.FromSeconds(15));
             Assert.True(inspector != null, "no Inspector appeared for the displayed draft within 15 s");
             _output.WriteLine($"display case: inspector entryIdMatches=true itemClass={inspector!.ItemClass}");
-
-            // The picture is extra evidence. If Outlook does not come to the foreground, the helper refuses, because it
-            // would picture whatever lies on top. What is tested is the displayed window, asserted above.
-            try
-            {
-                string path = ScreenCapture.CaptureOutlookWindowByCaptionFragment(
-                    Marker,
-                    ScreenCapture.Folder,
-                    $"new-draft-display-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-                var file = new FileInfo(path);
-                Assert.True(file.Exists && file.Length > 0, "screenshot must exist and be non-empty");
-                _output.WriteLine($"screenshot saved: {path} bytes={file.Length}");
-            }
-            catch (ScreenCaptureSkippedException ex)
-            {
-                _output.WriteLine($"no screenshot written: {ex.Message}");
-            }
         }
         finally
         {
@@ -293,7 +275,7 @@ public sealed class LiveDraftTests
                 Assert.True(outcome.AccountResolved, "identity draft must pin SendUsingAccount from the Account object");
                 Assert.Equal(account, outcome.Store, ignoreCase: true);
 
-                ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, storeId);
+                ComDraftInfo reopened = _fixture.RequireMailInfo(outcome.EntryId, storeId);
                 AssertSavedFrom(account, outcome, reopened, "identity");
                 bool inOwnDrafts = string.Equals(reopened.ParentFolderEntryId, drafts.EntryId, StringComparison.OrdinalIgnoreCase);
                 Assert.True(inOwnDrafts, "identity draft must land in that account's own Drafts folder");
@@ -304,7 +286,7 @@ public sealed class LiveDraftTests
                     .Any(i => i.EntryId != null && string.Equals(i.EntryId, outcome.EntryId, StringComparison.OrdinalIgnoreCase));
                 Assert.False(inspectorSeen, "identity draft must never get an Inspector");
                 Assert.False(
-                    ScreenCapture.AnyVisibleOutlookWindowWithCaptionFragment(Marker),
+                    OutlookWindowReadings.Take(Marker).Any(f => f.Visible && f.Tagged),
                     "no visible Outlook window may show the identity draft");
 
                 // Nothing of the draft's content: booleans and the account's name.
@@ -389,7 +371,7 @@ public sealed class LiveDraftTests
         Assert.True(quoteIndex >= 0, expectedKind + ": quoted seed content must be in the draft body");
         Assert.True(agentIndex < quoteIndex, expectedKind + ": agent text must sit ABOVE the quoted history");
 
-        ComDraftInfo reopened = RequireMailInfo(outcome.EntryId, hubStoreId);
+        ComDraftInfo reopened = _fixture.RequireMailInfo(outcome.EntryId, hubStoreId);
 
         // The draft's ConversationIndex extends the original's, so it is an answer to it.
         Assert.False(string.IsNullOrEmpty(reopened.ConversationIndex), expectedKind + ": draft must carry a ConversationIndex");
@@ -414,11 +396,6 @@ public sealed class LiveDraftTests
         _output.WriteLine(
             $"{expectedKind}: conversationIndexExtends=true (len {seedInfo.ConversationIndex!.Length} -> {reopened.ConversationIndex!.Length}) "
             + $"inHubDrafts=true agentAboveQuote=true signatureInjected={outcome.SignatureInjected}");
-    }
-
-    private ComMailBrief WaitForInboxArrival(string seedSubject, DateTime sentUtc)
-    {
-        return LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
     }
 
     /// <summary>
@@ -449,9 +426,6 @@ public sealed class LiveDraftTests
                 return string.Empty;
         }
     }
-
-    private ComDraftInfo RequireMailInfo(string entryId, string? storeId) =>
-        LiveDraftChecks.RequireMailInfo(_fixture.VerifySession, entryId, storeId);
 
     private void AssertGone(string entryId, string? storeId)
     {

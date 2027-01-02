@@ -44,9 +44,6 @@ public sealed class LiveHeadlessComposeParityTests
     /// </summary>
     private const string SignatureToken = "testhandtekening";
 
-    private string RequireHtmlBody(string entryId) =>
-        LiveDraftChecks.RequireHtmlBody(_fixture.VerifySession, entryId, _fixture.GetStoreId(Hub));
-
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "LocalSignatures")]
@@ -146,7 +143,7 @@ public sealed class LiveHeadlessComposeParityTests
         // The product's last call on the draft, its read. The test's own reads come after it.
         Assert.NotEmpty(Service.Read(updated.EntryId, maxBodyChars: 0).Attachments!);
 
-        string after = RequireHtmlBody(updated.EntryId);
+        string after = _fixture.RequireHtmlBody(updated.EntryId);
         Assert.Contains(revisedHeading, after, StringComparison.Ordinal);
         Assert.DoesNotContain(heading, after, StringComparison.Ordinal);
 
@@ -198,7 +195,7 @@ public sealed class LiveHeadlessComposeParityTests
         Assert.Equal("text", outcome.BodyFormat);
         Assert.NotEmpty(outcome.Recipients!);
 
-        string html = RequireHtmlBody(outcome.EntryId);
+        string html = _fixture.RequireHtmlBody(outcome.EntryId);
         int wordSectionAt = html.IndexOf("WordSection1", StringComparison.OrdinalIgnoreCase);
         int bodyAt = html.IndexOf(agentText, StringComparison.Ordinal);
         Assert.True(wordSectionAt >= 0 && bodyAt > wordSectionAt, $"wordSection@{wordSectionAt} body@{bodyAt}");

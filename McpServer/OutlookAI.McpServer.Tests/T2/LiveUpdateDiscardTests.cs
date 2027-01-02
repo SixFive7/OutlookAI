@@ -89,7 +89,7 @@ public sealed class LiveUpdateDiscardTests
             ReadOutcome readBack = Service.Read(updated.EntryId, maxBodyChars: 2000);
             IReadOnlyList<AttachmentView> attachmentsAfter = Service.Read(updated.EntryId, maxBodyChars: 0).Attachments!;
 
-            string after = RequireHtmlBody(updated.EntryId);
+            string after = _fixture.RequireHtmlBody(updated.EntryId);
 
             // Before the checks, so that a failure shows how it went wrong: the old text alone means that the change was not saved,
             // and both texts mean that the old one was not taken out.
@@ -194,7 +194,7 @@ public sealed class LiveUpdateDiscardTests
             // So the next change keeps it.
             UpdateDraftOutcome again = Service.UpdateDraft(
                 restored.EntryId, body: "AGAIN" + Marker, display: false);
-            Assert.Equal(cid, RequireCidImage(RequireHtmlBody(again.EntryId), "draft after a further revision"));
+            Assert.Equal(cid, RequireCidImage(_fixture.RequireHtmlBody(again.EntryId), "draft after a further revision"));
             Assert.Null(again.InlineImagesDropped);
             _output.WriteLine($"signature asked for again: signature re-applied, image embedded as {cid}, survives a further revision");
         }
@@ -219,7 +219,7 @@ public sealed class LiveUpdateDiscardTests
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, quoteToken + " seed body.", null);
         try
         {
-            ComMailBrief arrived = WaitForInboxArrival(seedSubject, sentUtc);
+            ComMailBrief arrived = _fixture.WaitForInboxArrival(seedSubject, sentUtc);
 
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "reply_draft");
             DraftOutcome reply = Service.ReplyDraft(arrived.EntryId, original + " first.", display: false);
@@ -231,7 +231,7 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal("html", updated.BodyFormat);
             Assert.Equal("wordEditor", updated.BodyPlacement);
 
-            string html = RequireHtmlBody(updated.EntryId);
+            string html = _fixture.RequireHtmlBody(updated.EntryId);
             _output.WriteLine(
                 $"updated reply: oldAt={html.IndexOf(original, StringComparison.Ordinal)} "
                 + $"newAt={html.IndexOf(revised, StringComparison.Ordinal)} htmlLen={html.Length}");
@@ -395,7 +395,7 @@ public sealed class LiveUpdateDiscardTests
         string? registered = null;
         try
         {
-            ComMailBrief arrived = WaitForInboxArrival(seedSubject, sentUtc);
+            ComMailBrief arrived = _fixture.WaitForInboxArrival(seedSubject, sentUtc);
             Service.DraftRegistry.Register(arrived.EntryId);
             registered = arrived.EntryId;
 
@@ -679,7 +679,7 @@ public sealed class LiveUpdateDiscardTests
             Assert.Equal(baseline, repeat);
             Assert.False(string.IsNullOrEmpty(digestBefore), "the HTML digest must actually be computed, not silently null");
 
-            string htmlBefore = RequireHtmlBody(draft.EntryId);
+            string htmlBefore = _fixture.RequireHtmlBody(draft.EntryId);
 
             // The same words, with another link behind them.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Draft, "update_draft");
@@ -692,7 +692,7 @@ public sealed class LiveUpdateDiscardTests
             // of the HTML alone.
             string afterMarkupEdit = ComputeHash(draft.EntryId, storeId, out string? plainAfter, out string? digestAfter);
             Assert.NotEqual(digestBefore, digestAfter);
-            string htmlAfter = RequireHtmlBody(draft.EntryId);
+            string htmlAfter = _fixture.RequireHtmlBody(draft.EntryId);
 
             string normalizedBefore = Normalize(plainBefore);
             string normalizedAfter = Normalize(plainAfter);
@@ -759,19 +759,11 @@ public sealed class LiveUpdateDiscardTests
         return OutlookAI.Core.Text.HtmlBodyComposer.CountInlineImages(html);
     }
 
-    private string RequireHtmlBody(string entryId) =>
-        LiveDraftChecks.RequireHtmlBody(_fixture.VerifySession, entryId, _fixture.GetStoreId(Hub));
-
     /// <summary>The draft's stored HTML through the product's read, for a look between two of the product's calls on it.</summary>
     private string ProductHtml(string entryId) => LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, entryId);
 
     private ComDraftInfo RequireMailInfo(string entryId) =>
-        LiveDraftChecks.RequireMailInfo(_fixture.VerifySession, entryId, _fixture.GetStoreId(Hub));
-
-    private ComMailBrief WaitForInboxArrival(string subject, DateTime sentUtc)
-    {
-        return LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, subject, sentUtc);
-    }
+        _fixture.RequireMailInfo(entryId, _fixture.GetStoreId(Hub));
 
     private void CleanupDraft(string entryId) => LiveDraftCleanup.DeleteDraft(Hub, Marker, entryId);
 

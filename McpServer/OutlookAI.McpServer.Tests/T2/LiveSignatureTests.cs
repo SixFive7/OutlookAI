@@ -96,8 +96,8 @@ public sealed class LiveSignatureTests
         string agentText = "Signature-steered reply " + Marker;
 
         DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, seedBody, attachmentPath: null);
-        ComMailBrief seed = WaitForInboxArrival(seedSubject, sentUtc);
-        ComDraftInfo seedInfo = RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
+        ComMailBrief seed = _fixture.WaitForInboxArrival(seedSubject, sentUtc);
+        ComDraftInfo seedInfo = _fixture.RequireMailInfo(seed.EntryId, seed.StoreId ?? hubStoreId);
 
         string? draftId = null;
         string? forwardId = null;
@@ -179,7 +179,7 @@ public sealed class LiveSignatureTests
 
             // The product has made its last call on both drafts, so from here on the test opens them itself.
             // The reply still belongs to its conversation: its ConversationIndex begins with that of the mail it answers.
-            ComDraftInfo draftInfo = RequireMailInfo(added.EntryId, hubStoreId);
+            ComDraftInfo draftInfo = _fixture.RequireMailInfo(added.EntryId, hubStoreId);
             Assert.NotNull(draftInfo.ConversationIndex);
             Assert.StartsWith(seedInfo.ConversationIndex!, draftInfo.ConversationIndex!, StringComparison.OrdinalIgnoreCase);
 
@@ -276,7 +276,7 @@ public sealed class LiveSignatureTests
             Assert.Equal("none", outcome.SignatureSource);
             Assert.Contains("\"none\"", outcome.SignatureReason, StringComparison.Ordinal);
             Assert.False(outcome.SignatureInjected);
-            Assert.DoesNotContain("_MailAutoSig", RequireHtml(outcome.EntryId), StringComparison.Ordinal);
+            Assert.DoesNotContain("_MailAutoSig", _fixture.RequireHtmlBody(outcome.EntryId), StringComparison.Ordinal);
         }
         finally
         {
@@ -335,20 +335,6 @@ public sealed class LiveSignatureTests
         Assert.True(m.Success, "the composed HTML must reference the signature image by cid:");
         return m.Groups[1].Value;
     }
-
-    private string RequireHtml(string entryId)
-    {
-        return _fixture.VerifySession.TryGetHtmlBody(entryId, _fixture.GetStoreId(Hub), out string? error)
-            ?? throw new InvalidOperationException("draft HTML unavailable: " + (error ?? "empty"));
-    }
-
-    private ComMailBrief WaitForInboxArrival(string seedSubject, DateTime sentUtc)
-    {
-        return LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
-    }
-
-    private ComDraftInfo RequireMailInfo(string entryId, string? storeId) =>
-        LiveDraftChecks.RequireMailInfo(_fixture.VerifySession, entryId, storeId);
 
     private void TryDeleteArtifact(string entryId) => LiveDraftCleanup.DeleteItem(Hub, Marker, entryId);
 }

@@ -87,12 +87,26 @@ internal static class Q149Drafts
     /// carries the tag from the moment it exists. Gives its EntryID and the hub's StoreID.
     /// </summary>
     internal static (string EntryId, string StoreId, Q149HtmlFacts BeforeBody) CreateTaggedDraft(
-        Q149Run run, Q149OutlookClient client, string label, string? htmlBody, bool addressToHub)
+        Q149Run run, Q149OutlookClient client, string label, string? htmlBody, bool addressToHub) =>
+        MakeDraft(run, client, label, "q149 create draft", addressToHub, (mail, _) =>
+        {
+            if (htmlBody != null)
+            {
+                mail.HTMLBody = htmlBody;
+            }
+        });
+
+    /// <summary>
+    /// A new tagged draft in the hub's Drafts, saved once <paramref name="write"/> wrote it; that gets the HTML Outlook gave
+    /// the new item, too. Gives the EntryID, the hub's StoreID and what that first HTML held.
+    /// </summary>
+    private static (string EntryId, string StoreId, Q149HtmlFacts Stub) MakeDraft(
+        Q149Run run, Q149OutlookClient client, string label, string operation, bool addressToHub, Action<dynamic, string?> write)
     {
         string subject = run.TaggedSubject(label);
         Refuse(Q149ProbeGuards.RefuseSubject(subject, run.Marker));
-        LiveStoreWriteGuard.Assert(run.Hub, StoreWriteKind.Draft, "q149 create draft");
-        (string entryId, string storeId, Q149HtmlFacts before) = client.Run((app, ns) =>
+        LiveStoreWriteGuard.Assert(run.Hub, StoreWriteKind.Draft, operation);
+        (string EntryId, string StoreId, Q149HtmlFacts Stub) made = client.Run((app, ns) =>
         {
             dynamic? store = null;
             dynamic? drafts = null;
@@ -111,14 +125,10 @@ internal static class Q149Drafts
                     AddRecipient(mail, run.HubAddress);
                 }
 
-                Q149HtmlFacts stub = Q149Html.Analyze((string?)mail.HTMLBody);
-                if (htmlBody != null)
-                {
-                    mail.HTMLBody = htmlBody;
-                }
-
+                string? stub = (string?)mail.HTMLBody;
+                write(mail, stub);
                 mail.Save();
-                return ((string)mail.EntryID, (string)store.StoreID, stub);
+                return ((string)mail.EntryID, (string)store.StoreID, Q149Html.Analyze(stub));
             }
             finally
             {
@@ -128,8 +138,8 @@ internal static class Q149Drafts
                 Q149Com.Release(store);
             }
         });
-        run.Allow(entryId);
-        return (entryId, storeId, before);
+        run.Allow(made.EntryId);
+        return made;
     }
 
     /// <summary>
@@ -175,39 +185,11 @@ internal static class Q149Drafts
         IReadOnlyList<(string Path, string Cid, string Mime)> pictures,
         Func<string?, string> buildHtml)
     {
-        string subject = run.TaggedSubject(label);
-        Refuse(Q149ProbeGuards.RefuseSubject(subject, run.Marker));
-        LiveStoreWriteGuard.Assert(run.Hub, StoreWriteKind.Draft, "q149 html-only draft");
-        (string entryId, Q149HtmlFacts stub) = client.Run((app, ns) =>
+        (string entryId, _, Q149HtmlFacts stub) = MakeDraft(run, client, label, "q149 html-only draft", addressToHub: true, (mail, given) =>
         {
-            dynamic? store = null;
-            dynamic? drafts = null;
-            dynamic? items = null;
-            dynamic? mail = null;
-            try
-            {
-                store = FindStore(ns, run.Hub) ?? throw new InvalidOperationException("The hub store is not in the profile.");
-                drafts = store.GetDefaultFolder(LiveComposeProbe.Drafts);
-                items = drafts.Items;
-                mail = items.Add(0);
-                mail.Subject = subject;
-                LiveOutlookTestMailer.SetSendingAccount(ns, mail, run.HubAddress);
-                AddRecipient(mail, run.HubAddress);
-                string? stubHtml = (string?)mail.HTMLBody;
-                AttachInline(mail, pictures);
-                mail.HTMLBody = buildHtml(stubHtml);
-                mail.Save();
-                return ((string)mail.EntryID, Q149Html.Analyze(stubHtml));
-            }
-            finally
-            {
-                Q149Com.Release(mail);
-                Q149Com.Release(items);
-                Q149Com.Release(drafts);
-                Q149Com.Release(store);
-            }
+            AttachInline(mail, pictures);
+            mail.HTMLBody = buildHtml(given);
         });
-        run.Allow(entryId);
         return (entryId, stub);
     }
 
