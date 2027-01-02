@@ -24,14 +24,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </para>
 /// Every item carries the tag and the run's marker and is deleted through the tested helpers.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveDraftOptionsTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDraftOptionsTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftOptionsTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

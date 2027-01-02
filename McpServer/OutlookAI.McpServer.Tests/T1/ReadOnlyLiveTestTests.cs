@@ -411,12 +411,12 @@ public sealed class ReadOnlyLiveTestTests
         }
     }
 
-    [Collection(LiveCollections.Phase2)]
+    [Collection(LiveCollections.SearchAndRead)]
     private sealed class InAReadingCollection
     {
-        private readonly LivePhase2Fixture _fixture;
+        private readonly LiveSearchAndReadFixture _fixture;
 
-        public InAReadingCollection(LivePhase2Fixture fixture)
+        public InAReadingCollection(LiveSearchAndReadFixture fixture)
         {
             _fixture = fixture;
         }

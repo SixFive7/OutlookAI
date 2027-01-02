@@ -25,14 +25,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// what is tested.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveDraftAttachmentPathTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDraftAttachmentPathTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftAttachmentPathTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

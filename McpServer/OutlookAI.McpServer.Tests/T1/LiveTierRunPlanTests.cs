@@ -20,10 +20,10 @@ public sealed class LiveTierRunPlanTests
     [Fact]
     public void TheLastGuardedCollectionInTheRun_IsWhereVerificationBelongs()
     {
-        string[] ordered = { LiveCollections.Phase2, LiveCollections.Phase3, LiveCollections.Lifecycle };
+        string[] ordered = { LiveCollections.SearchAndRead, LiveCollections.ShowInOutlook, LiveCollections.Lifecycle };
 
-        Assert.Equal(GuardedCollectionPosition.NotLast, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Phase2));
-        Assert.Equal(GuardedCollectionPosition.NotLast, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Phase3));
+        Assert.Equal(GuardedCollectionPosition.NotLast, LiveTierRunPlan.PositionIn(ordered, LiveCollections.SearchAndRead));
+        Assert.Equal(GuardedCollectionPosition.NotLast, LiveTierRunPlan.PositionIn(ordered, LiveCollections.ShowInOutlook));
         Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Lifecycle));
     }
 
@@ -31,9 +31,9 @@ public sealed class LiveTierRunPlanTests
     public void AFilteredRunOfOneCollection_VerifiesInThatCollection()
     {
         // A filter on one class gives a run of one collection, and that run has to be verified too.
-        string[] ordered = { LiveCollections.Phase3 };
+        string[] ordered = { LiveCollections.ShowInOutlook };
 
-        Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Phase3));
+        Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionIn(ordered, LiveCollections.ShowInOutlook));
     }
 
     [Fact]
@@ -41,9 +41,9 @@ public sealed class LiveTierRunPlanTests
     {
         // Collections without live tests may come after a live one. They tell the tripwire nothing when they end, so
         // waiting for them would be waiting forever.
-        string[] ordered = { LiveCollections.Phase3, "Test collection for Something.Unrelated" };
+        string[] ordered = { LiveCollections.ShowInOutlook, "Test collection for Something.Unrelated" };
 
-        Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Phase3));
+        Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionIn(ordered, LiveCollections.ShowInOutlook));
     }
 
     [Fact]
@@ -51,18 +51,18 @@ public sealed class LiveTierRunPlanTests
     {
         // Not known means: verify now and stay armed. That costs a census for each collection; a run that is never
         // verified costs more.
-        Assert.Equal(GuardedCollectionPosition.Unknown, LiveTierRunPlan.PositionIn(null, LiveCollections.Phase1));
+        Assert.Equal(GuardedCollectionPosition.Unknown, LiveTierRunPlan.PositionIn(null, LiveCollections.Index));
         Assert.Equal(
             GuardedCollectionPosition.Unknown,
-            LiveTierRunPlan.PositionIn(Array.Empty<string>(), LiveCollections.Phase1));
+            LiveTierRunPlan.PositionIn(Array.Empty<string>(), LiveCollections.Index));
     }
 
     [Fact]
     public void ACollectionMissingFromThePlan_IsUnknownRatherThanLast()
     {
-        string[] ordered = { LiveCollections.Phase2, LiveCollections.Lifecycle };
+        string[] ordered = { LiveCollections.SearchAndRead, LiveCollections.Lifecycle };
 
-        Assert.Equal(GuardedCollectionPosition.Unknown, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Phase4));
+        Assert.Equal(GuardedCollectionPosition.Unknown, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Drafts));
     }
 
     [Fact]
@@ -70,10 +70,10 @@ public sealed class LiveTierRunPlanTests
     {
         try
         {
-            LiveTierRunPlan.Publish(new[] { LiveCollections.Phase1, LiveCollections.Phase5 });
+            LiveTierRunPlan.Publish(new[] { LiveCollections.Index, LiveCollections.Sends });
 
-            Assert.Equal(GuardedCollectionPosition.NotLast, LiveTierRunPlan.PositionOf(LiveCollections.Phase1));
-            Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionOf(LiveCollections.Phase5));
+            Assert.Equal(GuardedCollectionPosition.NotLast, LiveTierRunPlan.PositionOf(LiveCollections.Index));
+            Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionOf(LiveCollections.Sends));
         }
         finally
         {

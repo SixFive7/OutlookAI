@@ -22,14 +22,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Everything is written in the hub only, tagged with the run marker and deleted through the tested helpers. The one
 /// screenshot shows only what the test wrote.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveHtmlDraftTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveHtmlDraftTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveHtmlDraftTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

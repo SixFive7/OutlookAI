@@ -218,8 +218,8 @@ public sealed class WatchedAndIndexedStoresTests
     [Fact]
     public void TheIndexFixtureDiscoversTheIndexedStores_NotTheWatchedOnes()
     {
-        Assert.NotEmpty(CallsTo(typeof(LivePhase1Fixture), nameof(LiveTestSettings.IndexedStores)));
-        Assert.Empty(CallsTo(typeof(LivePhase1Fixture), nameof(LiveTestSettings.ExpectedStoreDisplayNames)));
+        Assert.NotEmpty(CallsTo(typeof(LiveIndexFixture), nameof(LiveTestSettings.IndexedStores)));
+        Assert.Empty(CallsTo(typeof(LiveIndexFixture), nameof(LiveTestSettings.ExpectedStoreDisplayNames)));
     }
 
     [Theory]

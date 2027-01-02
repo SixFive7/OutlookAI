@@ -17,7 +17,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// opened.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase3)]
+[Collection(LiveCollections.ShowInOutlook)]
 [Trait("Category", "Live")]
 public sealed class LiveShowMeTests
 {
@@ -27,10 +27,10 @@ public sealed class LiveShowMeTests
     private const int OlNavigationPane = 4;
     private const int OlToDoBar = 5;
 
-    private readonly LivePhase3Fixture _fixture;
+    private readonly LiveShowInOutlookFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveShowMeTests(LivePhase3Fixture fixture, ITestOutputHelper output)
+    public LiveShowMeTests(LiveShowInOutlookFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

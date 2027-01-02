@@ -83,7 +83,7 @@ public sealed class CorpusPopulationTests
             }).ToList();
 
     /// <summary>
-    /// What the completeness oracle and <c>LivePhase3Fixture.TestHubCorpus</c> take their terms from: the mail of the
+    /// What the completeness oracle and <c>LiveShowInOutlookFixture.TestHubCorpus</c> take their terms from: the mail of the
     /// walk that has a ReceivedTime, which is all of it.
     /// </summary>
     private static List<ComWalkedItem> Walk(CorpusPlan plan)

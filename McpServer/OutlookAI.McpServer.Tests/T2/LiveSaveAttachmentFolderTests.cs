@@ -24,14 +24,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// folder is only read.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveSaveAttachmentFolderTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSaveAttachmentFolderTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveSaveAttachmentFolderTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

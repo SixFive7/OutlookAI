@@ -28,16 +28,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// attachment or an address. A hit that is no mail of the test mailbox fails the test.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase1)]
+[Collection(LiveCollections.Index)]
 [Trait("Category", "Live")]
 public sealed class LiveCompletenessOracleTests
 {
     private const int MinTerms = 3;
 
-    private readonly LivePhase1Fixture _fixture;
+    private readonly LiveIndexFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveCompletenessOracleTests(LivePhase1Fixture fixture, ITestOutputHelper output)
+    public LiveCompletenessOracleTests(LiveIndexFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

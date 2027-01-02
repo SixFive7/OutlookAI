@@ -167,7 +167,7 @@ public sealed class ComposeMeasurementTests
     public void TheMeasurementRunsOnlyInARunThatSelectedItAlone()
     {
         Assert.True(Q149RunGate.ShouldRun(new[] { LiveCollections.ComposeSurface }));
-        Assert.False(Q149RunGate.ShouldRun(new[] { LiveCollections.ComposeSurface, LiveCollections.Phase4 }));
+        Assert.False(Q149RunGate.ShouldRun(new[] { LiveCollections.ComposeSurface, LiveCollections.Drafts }));
         Assert.False(Q149RunGate.ShouldRun(LiveCollections.All.ToList()));
         Assert.False(Q149RunGate.ShouldRun(Array.Empty<string>()));
         Assert.False(Q149RunGate.ShouldRun(null));

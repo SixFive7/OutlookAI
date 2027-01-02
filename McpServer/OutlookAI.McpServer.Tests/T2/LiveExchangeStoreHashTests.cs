@@ -20,17 +20,17 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </para>
 /// <para>It prints one line per store of the profile, with its kind and yes or no, and no name.</para>
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveExchangeStoreHashTests
 {
     /// <summary>The wire spellings of the cached-Exchange inputs (<see cref="MailService.DescribeMatchInput"/>).</summary>
     private static readonly string[] ExchangeInputs = { "profileMappingSignature", "mappingSignature", "entryIdAndPath" };
 
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveExchangeStoreHashTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveExchangeStoreHashTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

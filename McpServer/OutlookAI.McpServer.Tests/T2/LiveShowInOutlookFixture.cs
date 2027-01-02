@@ -13,12 +13,12 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// the tests' own. Outlook has one set of windows for every client, so the second session sees what the service
 /// changed, and it closes the windows the tests opened. Both may start Outlook and never stop it.
 /// </summary>
-public sealed class LivePhase3Fixture : IDisposable
+public sealed class LiveShowInOutlookFixture : IDisposable
 {
     private readonly ComGateway _outlook;
     private readonly Lazy<IReadOnlyList<ComWalkedItem>> _hubCorpus;
 
-    public LivePhase3Fixture()
+    public LiveShowInOutlookFixture()
     {
         Settings = LiveTestSettings.Load();
 
@@ -59,7 +59,7 @@ public sealed class LivePhase3Fixture : IDisposable
         {
             // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
             // here depends on the filter, which LiveTierRunPlan knows.
-            LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase3);
+            LiveStoreCountTripwire.CollectionFinished(LiveCollections.ShowInOutlook);
         }
     }
 
@@ -72,8 +72,8 @@ public sealed class LivePhase3Fixture : IDisposable
     }
 }
 
-[CollectionDefinition(LiveCollections.Phase3)]
-public sealed class LivePhase3Collection : ICollectionFixture<LivePhase3Fixture>
+[CollectionDefinition(LiveCollections.ShowInOutlook)]
+public sealed class LiveShowInOutlookCollection : ICollectionFixture<LiveShowInOutlookFixture>
 {
 }
 

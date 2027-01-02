@@ -16,14 +16,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// while Outlook works with its copy. Read-only. One of the mailboxes on the Exchange machine is real, so the output calls them
 /// by number and names no folder of it.
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveServerCountTests
 {
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveServerCountTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveServerCountTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

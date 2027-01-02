@@ -15,7 +15,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </summary>
 internal sealed class DraftsInTheirWindow
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
     private readonly string _test;
     private readonly string _prefix;
@@ -26,7 +26,7 @@ internal sealed class DraftsInTheirWindow
     /// <param name="output">The test's output.</param>
     /// <param name="test">The test class, to name the line of it where Outlook refused a step.</param>
     /// <param name="prefix">What every line of the output begins with.</param>
-    internal DraftsInTheirWindow(LivePhase4Fixture fixture, ITestOutputHelper output, string test, string prefix)
+    internal DraftsInTheirWindow(LiveDraftsFixture fixture, ITestOutputHelper output, string test, string prefix)
     {
         _fixture = fixture;
         _output = output;

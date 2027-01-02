@@ -16,7 +16,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// tables that touch, the document's last paragraph mark, and a reply without a signature. Each reading goes to the
 /// output as well.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveDraftFormatTests
 {
@@ -30,10 +30,10 @@ public sealed class LiveDraftFormatTests
         "Dear **all**,\nRed green words stay\n- First\n- Second\n1. One\n2. Two\nSee [our page](https://example.com/a?b=1&c=2).\n"
         + "Open the plan here first\nLast line";
 
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly DraftsInTheirWindow _drafts;
 
-    public LiveDraftFormatTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftFormatTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _drafts = new DraftsInTheirWindow(fixture, output, nameof(LiveDraftFormatTests), "FORMAT");

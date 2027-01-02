@@ -12,13 +12,13 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// stores, one Outlook session (it may start Outlook and never stops it), one walk of the whole hub, and the StoreIDs
 /// learned from hits that were opened and checked.
 /// </summary>
-public sealed class LivePhase1Fixture : IDisposable
+public sealed class LiveIndexFixture : IDisposable
 {
     private readonly ComGateway _outlook;
     private readonly Lazy<IReadOnlyList<ComStoreInfo>> _comStores;
     private readonly Lazy<IReadOnlyList<ComWalkedItem>> _testHubWalk;
 
-    public LivePhase1Fixture()
+    public LiveIndexFixture()
     {
         Settings = LiveTestSettings.Load();
 
@@ -113,7 +113,7 @@ public sealed class LivePhase1Fixture : IDisposable
         {
             // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
             // here depends on the filter, which LiveTierRunPlan knows.
-            LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase1);
+            LiveStoreCountTripwire.CollectionFinished(LiveCollections.Index);
         }
     }
 
@@ -124,7 +124,7 @@ public sealed class LivePhase1Fixture : IDisposable
     }
 }
 
-[CollectionDefinition(LiveCollections.Phase1)]
-public sealed class LivePhase1Collection : ICollectionFixture<LivePhase1Fixture>
+[CollectionDefinition(LiveCollections.Index)]
+public sealed class LiveIndexCollection : ICollectionFixture<LiveIndexFixture>
 {
 }

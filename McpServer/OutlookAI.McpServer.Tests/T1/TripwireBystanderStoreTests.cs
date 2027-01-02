@@ -123,7 +123,7 @@ public sealed class TripwireBystanderStoreTests
     [Fact]
     public void TheIdentityAccountsAreTheStoresTheAllowlistWouldActuallyLetADraftInto()
     {
-        // LivePhase4Fixture.IdentityAccounts is this call. Taken from the settings alone, the list would hold a mailbox
+        // LiveDraftsFixture.IdentityAccounts is this call. Taken from the settings alone, the list would hold a mailbox
         // that may not be written to, and the test would end at the write guard in the middle of a run.
         StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(VmSettings());
 

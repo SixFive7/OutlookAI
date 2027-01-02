@@ -25,14 +25,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// tag and the run's marker and are deleted.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveSignatureSettingsTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSignatureSettingsTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveSignatureSettingsTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;
@@ -63,7 +63,7 @@ public sealed class LiveSignatureSettingsTests
         string? other = before.Profiles.Select(p => p.Name).FirstOrDefault(n => !ProfileAccountEntries.ProfileEquals(n, running));
         RawRegistryValues recordedDefault = RawRegistryValues.Capture(
             OutlookProfileRegistry.OutlookRootKeyPath, OutlookProfileRegistry.DefaultProfileValueName);
-        RawRegistryValues hubDefaults = LivePhase4Fixture.CaptureDefaults(hubRow);
+        RawRegistryValues hubDefaults = LiveDraftsFixture.CaptureDefaults(hubRow);
         using TestSignature sig = TestSignature.Create(Marker, "Running");
         string? draftId = null;
         try
@@ -119,7 +119,7 @@ public sealed class LiveSignatureSettingsTests
             hubDefaults.Restore();
         }
 
-        LivePhase4Fixture.AssertDefaultsAre(hubRow);
+        LiveDraftsFixture.AssertDefaultsAre(hubRow);
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
@@ -147,7 +147,7 @@ public sealed class LiveSignatureSettingsTests
             return;
         }
 
-        RawRegistryValues hubDefaults = LivePhase4Fixture.CaptureDefaults(hubRow);
+        RawRegistryValues hubDefaults = LiveDraftsFixture.CaptureDefaults(hubRow);
         using TestSignature deployed = TestSignature.Create(Marker, "Pref");
         using TestSignature own = TestSignature.Create(Marker, "Own");
         List<string> drafts = new();
@@ -235,7 +235,7 @@ public sealed class LiveSignatureSettingsTests
             hubDefaults.Restore();
         }
 
-        LivePhase4Fixture.AssertDefaultsAre(hubRow);
+        LiveDraftsFixture.AssertDefaultsAre(hubRow);
 
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }

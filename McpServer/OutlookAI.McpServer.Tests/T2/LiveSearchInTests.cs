@@ -24,16 +24,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// answer. Nothing is written, and only counts and times are printed.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase3)]
+[Collection(LiveCollections.ShowInOutlook)]
 [Trait("Category", "Live")]
 public sealed class LiveSearchInTests
 {
     private const int MaxQueryMs = 2000;
 
-    private readonly LivePhase3Fixture _fixture;
+    private readonly LiveShowInOutlookFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSearchInTests(LivePhase3Fixture fixture, ITestOutputHelper output)
+    public LiveSearchInTests(LiveShowInOutlookFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

@@ -16,14 +16,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <c>thread</c> and <c>outlook_health</c>. The output shows counts, ids, times and yes or no, never the content of a
 /// mail.
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveMailServiceTests
 {
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveMailServiceTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveMailServiceTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

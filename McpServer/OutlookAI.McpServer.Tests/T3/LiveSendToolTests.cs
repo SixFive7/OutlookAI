@@ -16,17 +16,17 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// way the same call again sends nothing, the mail arrives with the hub as its sender, and the audit log has a line for each
 /// step. Every mail has the tag and this run's marker, and all are gone afterwards.
 /// </summary>
-[Collection(LiveCollections.Phase5)]
+[Collection(LiveCollections.Sends)]
 [Trait("Category", "Live")]
 public sealed class LiveSendToolTests
 {
     /// <summary>How long the copy in Sent Items may take to appear.</summary>
     private const int ArrivalSeconds = 180;
 
-    private readonly LivePhase5Fixture _fixture;
+    private readonly LiveSendsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSendToolTests(LivePhase5Fixture fixture, ITestOutputHelper output)
+    public LiveSendToolTests(LiveSendsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

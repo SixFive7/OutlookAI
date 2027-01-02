@@ -14,17 +14,17 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// those folders and skips the ones without an item, so a wrong one would hide a new mail. Read-only. On the Exchange
 /// machine one of the mailboxes is real, so the output calls them by number.
 /// </summary>
-[Collection(LiveCollections.Phase3)]
+[Collection(LiveCollections.ShowInOutlook)]
 [Trait("Category", "Live")]
 public sealed class LiveDefaultFoldersTests
 {
     private const int MostMailsPerFolder = 50;
     private static readonly TimeSpan[] Windows = { TimeSpan.FromMinutes(10), TimeSpan.FromDays(2), TimeSpan.FromDays(60) };
 
-    private readonly LivePhase3Fixture _fixture;
+    private readonly LiveShowInOutlookFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDefaultFoldersTests(LivePhase3Fixture fixture, ITestOutputHelper output)
+    public LiveDefaultFoldersTests(LiveShowInOutlookFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

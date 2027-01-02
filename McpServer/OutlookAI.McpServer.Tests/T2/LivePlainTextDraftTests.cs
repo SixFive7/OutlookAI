@@ -21,17 +21,17 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// last, so that no test window stands beside the product's.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LivePlainTextDraftTests
 {
     private const int PlainText = 1;
     private const int RichText = 3;
 
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LivePlainTextDraftTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LivePlainTextDraftTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

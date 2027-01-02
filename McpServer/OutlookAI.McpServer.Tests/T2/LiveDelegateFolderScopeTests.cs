@@ -16,10 +16,10 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// has in the folder.
 /// <para>
 /// They only read these mailboxes, and write down counts and folder paths, never a subject, a sender or a text. The
-/// collection is <see cref="LiveCollections.Phase2"/> because its fixture writes nothing.
+/// collection is <see cref="LiveCollections.SearchAndRead"/> because its fixture writes nothing.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveDelegateFolderScopeTests
 {
@@ -33,10 +33,10 @@ public sealed class LiveDelegateFolderScopeTests
         + "shape these two tests exist for is Windows Search publishing a delegate mailbox's folders "
         + "FLAT while Outlook nests them, which no PST produces.";
 
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDelegateFolderScopeTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveDelegateFolderScopeTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

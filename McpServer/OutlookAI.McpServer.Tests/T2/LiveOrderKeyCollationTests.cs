@@ -24,16 +24,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Read-only: statements to the index, no COM and no item opened. The output shows counts, positions and times only.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase1)]
+[Collection(LiveCollections.Index)]
 [Trait("Category", "Live")]
 public sealed class LiveOrderKeyCollationTests
 {
     private const int ProbeTop = 500;
 
-    private readonly LivePhase1Fixture _fixture;
+    private readonly LiveIndexFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveOrderKeyCollationTests(LivePhase1Fixture fixture, ITestOutputHelper output)
+    public LiveOrderKeyCollationTests(LiveIndexFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

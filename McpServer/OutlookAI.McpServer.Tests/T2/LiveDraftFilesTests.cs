@@ -17,14 +17,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// the add-in: so it can run wherever there is a mailbox to write in, the test account on Exchange included. How they go on
 /// to Claude is <c>LivePaneTests</c>' to say.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveDraftFilesTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDraftFilesTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftFilesTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

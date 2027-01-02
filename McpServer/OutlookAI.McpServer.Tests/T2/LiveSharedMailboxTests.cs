@@ -22,7 +22,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// profile removes the mails. <c>Docs/live-tier-on-the-vm.md</c>, section 4.21, has the steps.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveSharedMailboxTests
 {
@@ -42,10 +42,10 @@ public sealed class LiveSharedMailboxTests
     private const string HtmlLabel = "shared-html";
     private const string PlainLabel = "shared-plain";
 
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSharedMailboxTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveSharedMailboxTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;
@@ -116,7 +116,7 @@ public sealed class LiveSharedMailboxTests
 
         using OutlookComSession session = OutlookComSession.Connect(allowStartingOutlook: true);
         string running = session.GetProfileName();
-        ProfileAccountEntry row = LivePhase4Fixture.SignatureRowOf(running, Hub)
+        ProfileAccountEntry row = LiveDraftsFixture.SignatureRowOf(running, Hub)
             ?? throw new InvalidOperationException("The account is not in the running profile's account list, where its default signatures stand.");
         string ownNew = RequireTestSignature(row.NewSignature, "new mail");
         string ownReply = RequireTestSignature(row.ReplyForwardSignature, "replies and forwards");

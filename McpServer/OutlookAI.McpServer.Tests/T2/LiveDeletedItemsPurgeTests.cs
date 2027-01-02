@@ -18,14 +18,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// none may be left. The output has counts, never an id.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveDeletedItemsPurgeTests
 {
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDeletedItemsPurgeTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveDeletedItemsPurgeTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

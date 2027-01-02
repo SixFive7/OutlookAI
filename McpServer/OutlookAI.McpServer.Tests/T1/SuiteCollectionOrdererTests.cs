@@ -44,25 +44,12 @@ public sealed class SuiteCollectionOrdererTests
     }
 
     [Fact]
-    public void TheOutlookBouncingCollectionRunsLast_AndTheStdioShapeTestsStayLate()
+    public void ALiveRunTakesItsCollectionsInTheOrderOfTheirList_TheWireTestsLate_AndTheOneThatEndsOutlookLast()
     {
         try
         {
-            List<string> ordered = Order(
-                LiveCollections.Lifecycle,
-                LiveCollections.McpToolShape,
-                LiveCollections.Phase2,
-                LiveCollections.Phase1);
-
-            Assert.Equal(
-                new[]
-                {
-                    LiveCollections.Phase1,
-                    LiveCollections.Phase2,
-                    LiveCollections.McpToolShape,
-                    LiveCollections.Lifecycle,
-                },
-                ordered);
+            Assert.Equal(LiveCollections.All, Order(LiveCollections.All.Reverse().ToArray()));
+            Assert.Equal(new[] { LiveCollections.McpToolShape, LiveCollections.Lifecycle }, LiveCollections.All.TakeLast(2));
         }
         finally
         {
@@ -76,12 +63,12 @@ public sealed class SuiteCollectionOrdererTests
         try
         {
             LiveTierRunPlan.ResetForTests();
-            Order(LiveCollections.Phase3);
+            Order(LiveCollections.ShowInOutlook);
 
             // Without the plan the position is Unknown, and the tripwire compares at the end of every collection. With it, it compares
             // once, after the one collection the filter left.
-            Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionOf(LiveCollections.Phase3));
-            Assert.Equal(new[] { LiveCollections.Phase3 }, LiveTierRunPlan.Current);
+            Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionOf(LiveCollections.ShowInOutlook));
+            Assert.Equal(new[] { LiveCollections.ShowInOutlook }, LiveTierRunPlan.Current);
         }
         finally
         {
@@ -90,13 +77,13 @@ public sealed class SuiteCollectionOrdererTests
     }
 
     [Fact]
-    public void NonLiveCollections_KeepTheirAlphabeticalPlace()
+    public void NonLiveCollections_ComeFirst_ByName()
     {
         try
         {
-            List<string> ordered = Order("Zebra", "Alpha", LiveCollections.Lifecycle);
+            List<string> ordered = Order("Zebra", LiveCollections.Contacts, "Alpha");
 
-            Assert.Equal(new[] { "Alpha", "Zebra", LiveCollections.Lifecycle }, ordered);
+            Assert.Equal(new[] { "Alpha", "Zebra", LiveCollections.Contacts }, ordered);
         }
         finally
         {

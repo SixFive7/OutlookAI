@@ -10,9 +10,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Shared state of the live tests that search and read: one MailService for the whole collection, so that an id a
 /// search gave out is still good for the read after it. It may start Outlook and never stops it.
 /// </summary>
-public sealed class LivePhase2Fixture : IDisposable
+public sealed class LiveSearchAndReadFixture : IDisposable
 {
-    public LivePhase2Fixture()
+    public LiveSearchAndReadFixture()
     {
         Settings = LiveTestSettings.Load();
 
@@ -35,7 +35,7 @@ public sealed class LivePhase2Fixture : IDisposable
         {
             // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
             // here depends on the filter, which LiveTierRunPlan knows.
-            LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase2);
+            LiveStoreCountTripwire.CollectionFinished(LiveCollections.SearchAndRead);
         }
     }
 
@@ -46,7 +46,7 @@ public sealed class LivePhase2Fixture : IDisposable
     }
 }
 
-[CollectionDefinition(LiveCollections.Phase2)]
-public sealed class LivePhase2Collection : ICollectionFixture<LivePhase2Fixture>
+[CollectionDefinition(LiveCollections.SearchAndRead)]
+public sealed class LiveSearchAndReadCollection : ICollectionFixture<LiveSearchAndReadFixture>
 {
 }

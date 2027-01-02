@@ -11,11 +11,11 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// looks for what arrived and changes this run's drafts), and the run's marker. Every send goes from the hub to the hub
 /// and to nobody else. At the end the run's tagged items in the hub are deleted once more.
 /// </summary>
-public sealed class LivePhase5Fixture : IDisposable
+public sealed class LiveSendsFixture : IDisposable
 {
     private readonly ComGateway _outlook;
 
-    public LivePhase5Fixture()
+    public LiveSendsFixture()
     {
         Settings = LiveTestSettings.Load();
 
@@ -56,7 +56,7 @@ public sealed class LivePhase5Fixture : IDisposable
         {
             // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
             // here depends on the filter, which LiveTierRunPlan knows.
-            LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase5);
+            LiveStoreCountTripwire.CollectionFinished(LiveCollections.Sends);
         }
     }
 
@@ -79,7 +79,7 @@ public sealed class LivePhase5Fixture : IDisposable
     }
 }
 
-[CollectionDefinition(LiveCollections.Phase5)]
-public sealed class LivePhase5Collection : ICollectionFixture<LivePhase5Fixture>
+[CollectionDefinition(LiveCollections.Sends)]
+public sealed class LiveSendsCollection : ICollectionFixture<LiveSendsFixture>
 {
 }

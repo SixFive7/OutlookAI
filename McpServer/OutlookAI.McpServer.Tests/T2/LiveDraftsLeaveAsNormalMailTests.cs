@@ -15,14 +15,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// server. The reply and the forward answer a mail signed in Outlook, and leave with all that its sender wrote and
 /// signed.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveDraftsLeaveAsNormalMailTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDraftsLeaveAsNormalMailTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftsLeaveAsNormalMailTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

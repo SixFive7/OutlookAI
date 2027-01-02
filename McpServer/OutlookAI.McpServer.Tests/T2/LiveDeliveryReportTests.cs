@@ -14,16 +14,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// server of the test guests. On the Exchange machine, which has none, only the report made there is read: a real one would
 /// take a mail to an address that is not the test account's.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveDeliveryReportTests
 {
     private const string Words = "The address nobody@example.com is not known here. Caf\u00E9.";
 
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDeliveryReportTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDeliveryReportTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

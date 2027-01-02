@@ -15,16 +15,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// is deleted at once. Every item carries the tag and the run's marker and is deleted after its checks, and each test
 /// ends by showing that none is left in the folders it touched.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveDraftTests
 {
     private const int OlFolderDrafts = 16;
 
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDraftTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

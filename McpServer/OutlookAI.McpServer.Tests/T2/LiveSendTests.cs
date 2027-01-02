@@ -25,7 +25,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// Every mail goes from the test hub to the test hub, through the guest's loopback mail sink. Everything a test makes
 /// carries the tag and the run's marker and is deleted after the asserts.
 /// </summary>
-[Collection(LiveCollections.Phase5)]
+[Collection(LiveCollections.Sends)]
 [Trait("Category", "Live")]
 public sealed class LiveSendTests
 {
@@ -40,10 +40,10 @@ public sealed class LiveSendTests
     /// <summary>How long a second copy is waited for once the first has arrived.</summary>
     private static readonly TimeSpan SecondCopyWait = TimeSpan.FromSeconds(45);
 
-    private readonly LivePhase5Fixture _fixture;
+    private readonly LiveSendsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSendTests(LivePhase5Fixture fixture, ITestOutputHelper output)
+    public LiveSendTests(LiveSendsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

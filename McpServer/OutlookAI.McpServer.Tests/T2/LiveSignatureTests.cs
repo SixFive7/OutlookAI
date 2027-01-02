@@ -15,14 +15,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// then exchanged, taken out and added again. The signatures are the tests' own. They stand in the person's real Signatures
 /// folder under names that begin with "OutlookAI-McpTest-", and each test deletes its own, as it does its drafts.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveSignatureTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSignatureTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveSignatureTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

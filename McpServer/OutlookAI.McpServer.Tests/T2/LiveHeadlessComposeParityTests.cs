@@ -20,14 +20,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// because a test that holds in one window state says nothing of the other.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveHeadlessComposeParityTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveHeadlessComposeParityTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveHeadlessComposeParityTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

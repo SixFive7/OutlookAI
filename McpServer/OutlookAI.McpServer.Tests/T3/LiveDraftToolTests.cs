@@ -14,14 +14,14 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// line in the audit log for each draft. Every mail is in the hub with the tag and this run's marker, none is shown on the
 /// screen, and all are gone afterwards.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveDraftToolTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDraftToolTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftToolTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

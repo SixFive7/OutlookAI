@@ -10,16 +10,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// The product's index queries against the real Windows Search index: what they return, and in under two seconds.
 /// Read-only. The output holds counts, ids, times and yes or no, never a subject or a body.
 /// </summary>
-[Collection(LiveCollections.Phase1)]
+[Collection(LiveCollections.Index)]
 [Trait("Category", "Live")]
 public sealed class LiveIndexSearchTests
 {
     private const int MaxQueryMs = 2000;
 
-    private readonly LivePhase1Fixture _fixture;
+    private readonly LiveIndexFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveIndexSearchTests(LivePhase1Fixture fixture, ITestOutputHelper output)
+    public LiveIndexSearchTests(LiveIndexFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

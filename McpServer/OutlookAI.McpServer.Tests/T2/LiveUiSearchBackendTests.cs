@@ -19,7 +19,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// and prints <c>PROVED NOTHING:</c> on a Portable one.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase3)]
+[Collection(LiveCollections.ShowInOutlook)]
 [Trait("Category", "Live")]
 public sealed class LiveUiSearchBackendTests
 {
@@ -36,10 +36,10 @@ public sealed class LiveUiSearchBackendTests
 
     private const string NoMatchQuery = "OutlookAiMcpNoSuchTerm7391";
 
-    private readonly LivePhase3Fixture _fixture;
+    private readonly LiveShowInOutlookFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveUiSearchBackendTests(LivePhase3Fixture fixture, ITestOutputHelper output)
+    public LiveUiSearchBackendTests(LiveShowInOutlookFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

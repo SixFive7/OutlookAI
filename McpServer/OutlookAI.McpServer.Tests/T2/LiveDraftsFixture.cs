@@ -15,11 +15,11 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// (it opens saved drafts again and closes the tests' windows), and the run's marker. At the end the run's tagged items
 /// in the hub are deleted once more.
 /// </summary>
-public sealed class LivePhase4Fixture : IDisposable
+public sealed class LiveDraftsFixture : IDisposable
 {
     private readonly ComGateway _outlook;
 
-    public LivePhase4Fixture()
+    public LiveDraftsFixture()
     {
         Settings = LiveTestSettings.Load();
 
@@ -133,7 +133,7 @@ public sealed class LivePhase4Fixture : IDisposable
         {
             // Outside the teardown, so that a failing teardown cannot skip the tripwire. Whether the run is verified
             // here depends on the filter, which LiveTierRunPlan knows.
-            LiveStoreCountTripwire.CollectionFinished(LiveCollections.Phase4);
+            LiveStoreCountTripwire.CollectionFinished(LiveCollections.Drafts);
         }
     }
 
@@ -168,8 +168,8 @@ public sealed class LivePhase4Fixture : IDisposable
     }
 }
 
-[CollectionDefinition(LiveCollections.Phase4)]
-public sealed class LivePhase4Collection : ICollectionFixture<LivePhase4Fixture>
+[CollectionDefinition(LiveCollections.Drafts)]
+public sealed class LiveDraftsCollection : ICollectionFixture<LiveDraftsFixture>
 {
 }
 

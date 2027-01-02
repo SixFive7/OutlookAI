@@ -18,14 +18,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// the index.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveFreshModeTests
 {
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveFreshModeTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveFreshModeTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

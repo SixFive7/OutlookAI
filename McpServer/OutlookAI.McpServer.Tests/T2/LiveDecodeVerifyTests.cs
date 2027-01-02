@@ -22,16 +22,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// subject or a text.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase1)]
+[Collection(LiveCollections.Index)]
 [Trait("Category", "Live")]
 public sealed class LiveDecodeVerifyTests
 {
     private const int SampleTarget = 25;
 
-    private readonly LivePhase1Fixture _fixture;
+    private readonly LiveIndexFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveDecodeVerifyTests(LivePhase1Fixture fixture, ITestOutputHelper output)
+    public LiveDecodeVerifyTests(LiveIndexFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

@@ -492,7 +492,7 @@ public sealed class LiveRunOptInTests
 
     private sealed class GatedControlFixture
     {
-        // Framework objects and a comparer, as in LivePhase1Fixture's field initializers.
+        // Framework objects and a comparer, as in LiveIndexFixture's field initializers.
         private readonly Dictionary<string, int> _counts = new(StringComparer.OrdinalIgnoreCase);
 
         public GatedControlFixture()
@@ -509,7 +509,7 @@ public sealed class LiveRunOptInTests
         public RequireFirstControlFixture()
         {
             LiveRunOptIn.Require();
-            Marker = LiveCollections.IsGuarded(LiveCollections.Phase1);
+            Marker = LiveCollections.IsGuarded(LiveCollections.Index);
         }
 
         public bool Marker { get; }
@@ -530,7 +530,7 @@ public sealed class LiveRunOptInTests
     {
         public OursBeforeGateControlFixture()
         {
-            Marker = LiveCollections.IsGuarded(LiveCollections.Phase1);
+            Marker = LiveCollections.IsGuarded(LiveCollections.Index);
             Settings = LiveTestSettings.Load();
         }
 
@@ -554,7 +554,7 @@ public sealed class LiveRunOptInTests
 
     private sealed class StaticInitializerControlFixture
     {
-        private static readonly bool Guarded = LiveCollections.IsGuarded(LiveCollections.Phase1);
+        private static readonly bool Guarded = LiveCollections.IsGuarded(LiveCollections.Index);
 
         public StaticInitializerControlFixture()
         {
@@ -576,7 +576,7 @@ public sealed class LiveRunOptInTests
     {
     }
 
-    [Collection(LiveCollections.Phase2)]
+    [Collection(LiveCollections.SearchAndRead)]
     private sealed class UngatedClassFixtureControlClass : IClassFixture<UngatedControlFixture>
     {
     }

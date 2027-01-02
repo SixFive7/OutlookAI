@@ -12,14 +12,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// The search check on a real Outlook and a real index: once the index is done, every folder holds as many mails in the index as in Outlook.
 /// Read-only. One of the mailboxes on the Exchange machine is real, so the output names no mailbox, and a folder only of the test hub.
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveSearchCheckTests
 {
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSearchCheckTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveSearchCheckTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

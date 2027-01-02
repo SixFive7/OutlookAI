@@ -66,7 +66,7 @@ public sealed class SearchRepairHarnessTests
     public void TheRepairsRunOnlyInARunThatSelectsThemAlone()
     {
         Assert.True(LiveTierRunPlan.SelectsOnly(new[] { LiveCollections.SearchRepairs }, LiveCollections.SearchRepairs));
-        Assert.False(LiveTierRunPlan.SelectsOnly(new[] { LiveCollections.Phase3, LiveCollections.SearchRepairs }, LiveCollections.SearchRepairs));
+        Assert.False(LiveTierRunPlan.SelectsOnly(new[] { LiveCollections.ShowInOutlook, LiveCollections.SearchRepairs }, LiveCollections.SearchRepairs));
         Assert.False(LiveTierRunPlan.SelectsOnly(LiveCollections.All, LiveCollections.SearchRepairs));
         Assert.False(LiveTierRunPlan.SelectsOnly(Array.Empty<string>(), LiveCollections.SearchRepairs));
         Assert.False(LiveTierRunPlan.SelectsOnly(null, LiveCollections.SearchRepairs));

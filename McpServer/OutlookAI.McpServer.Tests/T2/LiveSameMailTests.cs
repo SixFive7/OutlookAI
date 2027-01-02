@@ -14,14 +14,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// is then looked up in its folder by time, size and sender. So for real mails the index and the folder's list must say the same second, size and
 /// sender. Nothing is written, and only numbers are printed.
 /// </summary>
-[Collection(LiveCollections.Phase1)]
+[Collection(LiveCollections.Index)]
 [Trait("Category", "Live")]
 public sealed class LiveSameMailTests
 {
-    private readonly LivePhase1Fixture _fixture;
+    private readonly LiveIndexFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveSameMailTests(LivePhase1Fixture fixture, ITestOutputHelper output)
+    public LiveSameMailTests(LiveIndexFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

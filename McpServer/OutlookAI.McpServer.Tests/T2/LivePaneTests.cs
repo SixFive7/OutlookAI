@@ -22,16 +22,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// add-in's automation object, which calls the ribbon's callback as Office does.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed partial class LivePaneTests
 {
     private static readonly TimeSpan PaneTimeout = TimeSpan.FromSeconds(120);
 
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LivePaneTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LivePaneTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;
@@ -1257,7 +1257,7 @@ public sealed partial class LivePaneTests
 
         /// <summary>Null, with a line in <paramref name="output"/>, where the running profile's list of accounts does
         /// not have the test mailbox.</summary>
-        public static HubNewMailDefault? Set(LivePhase4Fixture fixture, string signature, ITestOutputHelper output)
+        public static HubNewMailDefault? Set(LiveDraftsFixture fixture, string signature, ITestOutputHelper output)
         {
             string profile = fixture.VerifySession.GetProfileName();
             ProfileAccountEntry? hub = fixture.HubSignatureRow(profile);
@@ -1268,7 +1268,7 @@ public sealed partial class LivePaneTests
                 return null;
             }
 
-            HubNewMailDefault set = new HubNewMailDefault(LivePhase4Fixture.CaptureDefaults(hub));
+            HubNewMailDefault set = new HubNewMailDefault(LiveDraftsFixture.CaptureDefaults(hub));
             try
             {
                 fixture.SetDefaultSignature(signature, profile, hub.Address!, "new");

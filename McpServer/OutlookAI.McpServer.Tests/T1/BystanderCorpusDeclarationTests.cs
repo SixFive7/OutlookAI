@@ -62,7 +62,7 @@ public sealed class BystanderCorpusDeclarationTests
     [Fact]
     public void TheIdentityTestsWouldNotDraftIntoTheCorpus()
     {
-        // LivePhase4Fixture.IdentityAccounts asks exactly this.
+        // LiveDraftsFixture.IdentityAccounts asks exactly this.
         LiveTestSettings settings = ExampleLiveSettings.Load();
 
         IReadOnlyList<string> accounts = LiveStoreWriteGuard.Build(settings)

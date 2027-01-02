@@ -18,14 +18,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </para>
 /// <para>It prints counts only, never a subject, a sender or a folder's name.</para>
 /// </summary>
-[Collection(LiveCollections.Phase1)]
+[Collection(LiveCollections.Index)]
 [Trait("Category", "Live")]
 public sealed class LiveExchangeHubArtifactTests
 {
-    private readonly LivePhase1Fixture _fixture;
+    private readonly LiveIndexFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveExchangeHubArtifactTests(LivePhase1Fixture fixture, ITestOutputHelper output)
+    public LiveExchangeHubArtifactTests(LiveIndexFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

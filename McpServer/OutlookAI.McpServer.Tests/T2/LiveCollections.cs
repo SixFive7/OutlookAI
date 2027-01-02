@@ -12,19 +12,19 @@ namespace OutlookAI.McpServer.Tests.T2;
 public static class LiveCollections
 {
     /// <summary>Searches straight against the index, and whether they find all that the mailbox holds.</summary>
-    public const string Phase1 = "LivePhase1";
+    public const string Index = "LiveIndex";
 
     /// <summary>Searches and reads through the product's service, health, and folder ids.</summary>
-    public const string Phase2 = "LivePhase2";
+    public const string SearchAndRead = "LiveSearchAndRead";
 
     /// <summary>Searches in subject or text alone, show-me, and where Outlook itself searches.</summary>
-    public const string Phase3 = "LivePhase3";
+    public const string ShowInOutlook = "LiveShowInOutlook";
 
     /// <summary>Drafts: making, changing and discarding them, their signatures and files, and the task pane.</summary>
-    public const string Phase4 = "LivePhase4";
+    public const string Drafts = "LiveDrafts";
 
     /// <summary>Sending: the confirm code, when it runs out, and what is refused.</summary>
-    public const string Phase5 = "LivePhase5";
+    public const string Sends = "LiveSends";
 
     /// <summary>Moving and archiving, and searches within a folder. Needs the hub's Archive folder.</summary>
     public const string MoveArchive = "LiveMoveArchive";
@@ -38,7 +38,7 @@ public static class LiveCollections
     /// </summary>
     public const string McpToolShape = "LiveMcpToolShape";
 
-    /// <summary>Tests that end and start Outlook. <see cref="SuiteCollectionOrderer"/> puts them last.</summary>
+    /// <summary>Tests that end and start Outlook. They come last: see <see cref="SuiteCollectionOrderer"/>.</summary>
     public const string Lifecycle = "LiveLifecycle";
 
     /// <summary>
@@ -57,21 +57,21 @@ public static class LiveCollections
     /// <summary>The contact tools.</summary>
     public const string Contacts = "LiveContacts";
 
-    /// <summary>Every guarded collection. The order says nothing: <see cref="SuiteCollectionOrderer"/> decides it.</summary>
+    /// <summary>Every guarded collection, in the order in which a run takes them (<see cref="SuiteCollectionOrderer"/>).</summary>
     public static IReadOnlyList<string> All { get; } = new[]
     {
-        Phase1,
-        Phase2,
-        Phase3,
-        Phase4,
-        Phase5,
+        ComposeSurface,
+        Contacts,
         MoveArchive,
+        Index,
+        SearchAndRead,
+        ShowInOutlook,
+        Drafts,
+        Sends,
+        SearchRepairs,
         SignatureManage,
         McpToolShape,
         Lifecycle,
-        ComposeSurface,
-        SearchRepairs,
-        Contacts,
     };
 
     /// <summary>True when <paramref name="collectionName"/> is a guarded collection.</summary>

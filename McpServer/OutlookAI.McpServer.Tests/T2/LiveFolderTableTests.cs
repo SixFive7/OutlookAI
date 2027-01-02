@@ -16,16 +16,16 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// the same numbers, in a fraction of the time. Asked through the helper, as the server asks, and read-only. On the
 /// Exchange machine one of the mailboxes is real, so the output calls them by number and names no folder of theirs.
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveFolderTableTests
 {
     private const int Times = 3;
 
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveFolderTableTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveFolderTableTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

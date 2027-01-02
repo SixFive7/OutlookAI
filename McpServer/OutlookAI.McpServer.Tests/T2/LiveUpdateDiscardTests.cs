@@ -24,14 +24,14 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <b>Attachments</b>: a code that confirms a send no longer fits once a file is added to the draft.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed class LiveUpdateDiscardTests
 {
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveUpdateDiscardTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveUpdateDiscardTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

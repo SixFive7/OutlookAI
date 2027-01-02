@@ -16,7 +16,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// counts alone: no subject, no address and no name, not of a mailbox either.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase3)]
+[Collection(LiveCollections.ShowInOutlook)]
 [Trait("Category", "Live")]
 public sealed class LiveUnknownAddressesTests
 {
@@ -25,10 +25,10 @@ public sealed class LiveUnknownAddressesTests
 
     private const int LongestMs = 120_000;
 
-    private readonly LivePhase3Fixture _fixture;
+    private readonly LiveShowInOutlookFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveUnknownAddressesTests(LivePhase3Fixture fixture, ITestOutputHelper output)
+    public LiveUnknownAddressesTests(LiveShowInOutlookFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

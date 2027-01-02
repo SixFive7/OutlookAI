@@ -11,13 +11,13 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// audit log writable, and the add-in's settings in place. Counts, flags and version strings only, and nothing of any
 /// mail.
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveHealthTests
 {
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
 
-    public LiveHealthTests(LivePhase2Fixture fixture)
+    public LiveHealthTests(LiveSearchAndReadFixture fixture)
     {
         _fixture = fixture;
     }

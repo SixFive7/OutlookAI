@@ -19,7 +19,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// The one that makes a mail does so in the test mailbox alone and cleans up through the tested helpers.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase1)]
+[Collection(LiveCollections.Index)]
 [Trait("Category", "Live")]
 public sealed class LiveAttachmentKindRecallTests
 {
@@ -27,10 +27,10 @@ public sealed class LiveAttachmentKindRecallTests
     private const int IndexWaitSeconds = 90;
     private const int IndexPollSeconds = 5;
 
-    private readonly LivePhase1Fixture _fixture;
+    private readonly LiveIndexFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveAttachmentKindRecallTests(LivePhase1Fixture fixture, ITestOutputHelper output)
+    public LiveAttachmentKindRecallTests(LiveIndexFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

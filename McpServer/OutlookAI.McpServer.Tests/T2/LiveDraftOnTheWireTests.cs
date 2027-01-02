@@ -1373,7 +1373,7 @@ public sealed class LiveDraftOnTheWireTests
         ProfileAccountEntry row = new SignatureDefaults(WindowsRegistry.Live).ReadAccounts().FirstOrDefault(r =>
             ProfileAccountEntries.ProfileEquals(r.ProfileName, profile) && ProfileAccountEntries.AddressEquals(r.Address, Run.HubAddress))
             ?? throw new InvalidOperationException("wire: the running profile's account list has no hub");
-        RawRegistryValues before = LivePhase4Fixture.CaptureDefaults(row);
+        RawRegistryValues before = LiveDraftsFixture.CaptureDefaults(row);
         try
         {
             Service.ManageSignature(new ManageSignatureRequest
@@ -1391,7 +1391,7 @@ public sealed class LiveDraftOnTheWireTests
             before.Restore();
         }
 
-        LivePhase4Fixture.AssertDefaultsAre(row);
+        LiveDraftsFixture.AssertDefaultsAre(row);
     }
 
     /// <summary>The sent copy of <paramref name="draft"/>: the same item moved, or a new one in Sent Items; null after a minute.</summary>

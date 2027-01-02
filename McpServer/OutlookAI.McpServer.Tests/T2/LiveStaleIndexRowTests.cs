@@ -21,7 +21,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// folder - the test fails on a Production profile and prints <c>PROVED NOTHING:</c> on a Portable one.
 /// </para>
 /// </summary>
-[Collection(LiveCollections.Phase2)]
+[Collection(LiveCollections.SearchAndRead)]
 [Trait("Category", "Live")]
 public sealed class LiveStaleIndexRowTests
 {
@@ -52,10 +52,10 @@ public sealed class LiveStaleIndexRowTests
         + "lists the folder nested, 'delegateNestedFolderProbe' names a folder that is not nested, and it "
         + "needs one that is.";
 
-    private readonly LivePhase2Fixture _fixture;
+    private readonly LiveSearchAndReadFixture _fixture;
     private readonly ITestOutputHelper _output;
 
-    public LiveStaleIndexRowTests(LivePhase2Fixture fixture, ITestOutputHelper output)
+    public LiveStaleIndexRowTests(LiveSearchAndReadFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _output = output;

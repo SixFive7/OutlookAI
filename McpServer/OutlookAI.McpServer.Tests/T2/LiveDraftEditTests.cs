@@ -17,7 +17,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// <c>update_draft</c> takes out only what it put in itself or what it is told to. Each reading goes to the output as
 /// well.
 /// </summary>
-[Collection(LiveCollections.Phase4)]
+[Collection(LiveCollections.Drafts)]
 [Trait("Category", "Live")]
 public sealed partial class LiveDraftEditTests
 {
@@ -30,10 +30,10 @@ public sealed partial class LiveDraftEditTests
     private const ushort ControlKey = 0x11;
     private const ushort ZKey = 0x5A;
 
-    private readonly LivePhase4Fixture _fixture;
+    private readonly LiveDraftsFixture _fixture;
     private readonly DraftsInTheirWindow _drafts;
 
-    public LiveDraftEditTests(LivePhase4Fixture fixture, ITestOutputHelper output)
+    public LiveDraftEditTests(LiveDraftsFixture fixture, ITestOutputHelper output)
     {
         _fixture = fixture;
         _drafts = new DraftsInTheirWindow(fixture, output, nameof(LiveDraftEditTests), "EDIT");

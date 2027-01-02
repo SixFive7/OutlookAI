@@ -91,7 +91,7 @@ public sealed class LatencyTargetTests
         Assert.True(IlReader.Calls(measure, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.SizeOf)));
         Assert.True(IlReader.Calls(measure, typeof(LiveTestSettings), nameof(LiveTestSettings.RequireIndexedStores)));
 
-        MethodInfo scope = typeof(LivePhase1Fixture).GetProperty(nameof(LivePhase1Fixture.LargestIndexedScope))!.GetGetMethod()!;
+        MethodInfo scope = typeof(LiveIndexFixture).GetProperty(nameof(LiveIndexFixture.LargestIndexedScope))!.GetGetMethod()!;
         Assert.True(IlReader.Calls(scope, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
     }
 
@@ -103,7 +103,7 @@ public sealed class LatencyTargetTests
         // Both time through the one helper that refuses any store but the largest, and have no limit of their own.
         MethodInfo method = typeof(LiveIndexSearchTests).GetMethod(test)!;
         Assert.True(IlReader.Calls(method, typeof(LiveIndexSearchTests), "AssertTimedOnTheLargestStore"));
-        Assert.True(IlReader.Calls(method, typeof(LivePhase1Fixture), "get_" + nameof(LivePhase1Fixture.LargestIndexedScope)));
+        Assert.True(IlReader.Calls(method, typeof(LiveIndexFixture), "get_" + nameof(LiveIndexFixture.LargestIndexedScope)));
         Assert.False(IlReader.Calls(method, typeof(Assert), nameof(Assert.InRange)), $"{test} asserts a latency bound of its own");
 
         MethodInfo guard = typeof(LiveIndexSearchTests).GetMethod("AssertTimedOnTheLargestStore", BindingFlags.NonPublic | BindingFlags.Instance)!;

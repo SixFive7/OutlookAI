@@ -9,10 +9,11 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// The order of the collections, which run one at a time (<c>xunit.runner.json</c>): by name, then the live tests over the
-/// wire, then LiveLifecycle. That one closes Outlook and starts it again, which holds up the syncing of mail. In the middle of
-/// a run, the Sent Items copy of an earlier collection's test mail would then come in after that collection had cleaned up,
-/// and a later check for leftovers would find it.
+/// The order of the collections, which run one at a time (<c>xunit.runner.json</c>): those without a guard by name, then the
+/// guarded ones in the order of <see cref="LiveCollections.All"/>. There LiveLifecycle is the last: it closes Outlook and
+/// starts it again, which holds up the syncing of mail. In the middle of a run, the Sent Items copy of an earlier
+/// collection's test mail would then come in after that collection had cleaned up, and a later check for leftovers would find
+/// it.
 /// <para>
 /// xunit gives this class the collections that are left after the command line's filter, before any fixture is made. It is the
 /// only place that knows which collection ends the run, so it tells <see cref="LiveTierRunPlan"/>: the count of the mails in
@@ -34,14 +35,9 @@ public sealed class SuiteCollectionOrderer : ITestCollectionOrderer
         return ordered;
     }
 
-    /// <summary>The collections that run after the others; the highest number runs last. The reason is with the class.</summary>
+    /// <summary>The place of a guarded collection in the run; every other collection comes before the first of them.</summary>
     private static int Rank(string? displayName)
     {
-        if (string.Equals(displayName, LiveCollections.Lifecycle, StringComparison.Ordinal))
-        {
-            return 2;
-        }
-
-        return string.Equals(displayName, LiveCollections.McpToolShape, StringComparison.Ordinal) ? 1 : 0;
+        return LiveCollections.All.ToList().IndexOf(displayName ?? string.Empty);
     }
 }
