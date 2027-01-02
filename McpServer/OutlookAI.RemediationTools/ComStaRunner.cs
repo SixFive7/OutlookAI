@@ -167,12 +167,9 @@ public sealed class ComStaCheckpoint
     internal ComStaCheckpoint(CancellationToken token) => _token = token;
 
     /// <summary>
-    /// The run's cancellation token, for anything that takes a <see cref="CancellationToken"/>. It is the
-    /// signal <see cref="Step"/> reports.
+    /// Whether the run has been asked to stop. <see cref="Step"/> returning false says the same thing, and is
+    /// a sign of life besides; this asks without one.
     /// </summary>
-    public CancellationToken Token => _token;
-
-    /// <summary>Whether the run has been asked to stop. <see cref="Step"/> returning false says the same thing.</summary>
     public bool Stopping => _token.IsCancellationRequested;
 
     /// <summary>

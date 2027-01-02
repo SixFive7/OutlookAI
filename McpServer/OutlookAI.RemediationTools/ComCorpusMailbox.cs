@@ -153,7 +153,7 @@ public static partial class ComCorpusMailbox
     {
         dynamic store = storeObject;
         isStandIn = false;
-        dynamic? folder = ResolveVisibleDefaultFolder(storeObject, folderId, out resolution, out bool invisible);
+        dynamic? folder = ResolveVisibleDefaultFolder(storeObject, folderId, out resolution, out _);
         if (folder != null)
         {
             return folder;
@@ -165,7 +165,6 @@ public static partial class ComCorpusMailbox
         }
 
         // Absent or invisible: either way the build files in a stand-in.
-        _ = invisible;
         isStandIn = true;
         string name = CorpusFolderIds.StandInName(folderId);
         dynamic? root = null;

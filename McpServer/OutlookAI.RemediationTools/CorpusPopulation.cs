@@ -1073,21 +1073,21 @@ public sealed class CorpusPopulation
         // room for what a run writes. The bystander carries the volume.
         if (includeUndated)
         {
-            AddUndated(slots, HubUndatedRows / CorpusItemKinds.Undated.Count, CorpusItemKinds.Undated);
+            AddUndated(slots, HubUndatedRows);
         }
 
         return (slots.ToArray(), new[] { projects, notices });
     }
 
     /// <summary>
-    /// Appends <paramref name="perKind"/> undated slots of each of <paramref name="kinds"/>, in that order,
-    /// each in its kind's own default folder.
+    /// Appends <paramref name="rows"/> undated slots, as many of each of <see cref="CorpusItemKinds.Undated"/>
+    /// and in that order, each in its kind's own default folder.
     /// </summary>
-    private static void AddUndated(List<Slot> slots, int perKind, IEnumerable<CorpusItemKind> kinds)
+    private static void AddUndated(List<Slot> slots, int rows)
     {
-        foreach (CorpusItemKind kind in kinds)
+        foreach (CorpusItemKind kind in CorpusItemKinds.Undated)
         {
-            for (int i = 0; i < perKind; i++)
+            for (int i = 0; i < rows / CorpusItemKinds.Undated.Count; i++)
             {
                 slots.Add(new Slot(
                     SlotRole.Undated,
@@ -1163,7 +1163,7 @@ public sealed class CorpusPopulation
         // writes the bystander and nothing pages it.
         if (includeUndated)
         {
-            AddUndated(slots, BystanderUndatedRows / 3, new[] { CorpusItemKind.Appointment, CorpusItemKind.Contact, CorpusItemKind.Task });
+            AddUndated(slots, BystanderUndatedRows);
         }
 
         return (slots.ToArray(), new[] { projects, suppliers });

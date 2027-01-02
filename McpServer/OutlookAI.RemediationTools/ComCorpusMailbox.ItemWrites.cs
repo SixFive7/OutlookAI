@@ -533,7 +533,7 @@ public static partial class ComCorpusMailbox
         switch (method)
         {
             case CorpusDateWriteMethod.None:
-                break;
+                throw new InvalidOperationException("No way of writing a date works on this store, so no dated item can be made in it.");
 
             case CorpusDateWriteMethod.ObjectModel:
                 // SentOn is read-only in the object model, so this rung writes only the delivery half.
