@@ -40,7 +40,8 @@
     <!--
       Windows Search's own state: the hand-declared interop the testbed's guest scripts compile from source under Windows
       PowerShell 5.1. One file for both, so an IID or a vtable slot is right or wrong in one place;
-      T1/SearchCrawlScopeInteropTests pins every one against the Windows SDK's SearchAPI.h. Core calls its readers only.
+      T1/SearchCrawlScopeInteropTests pins every one against the Windows SDK's SearchAPI.h. Core reads the index's state
+      with it and has single mails read into the index again (WindowsSearch.ReadAgain), and nothing else.
     -->
     <Compile Include="..\..\Testbed\guest\SearchCrawlScope.cs" Link="Interop\SearchCrawlScope.cs" />
   </ItemGroup>

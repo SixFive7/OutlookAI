@@ -37,8 +37,7 @@
       build: below normal for what an agent starts. The compiler server that builds share by default runs at normal
       priority, whoever asks it, because Roslyn starts it so, and neither its parent's priority nor a Windows rule on
       the program's name changes that: every compile of an agent would compete with the programs a person is using.
-      It costs build time: 116 to 140 s for the test project on a busy PC, against 71 to 98 s with the server.
-      Visual Studio keeps the server.
+      The price is a slower build. Visual Studio keeps the server.
     -->
     <UseSharedCompilation>false</UseSharedCompilation>
   </PropertyGroup>

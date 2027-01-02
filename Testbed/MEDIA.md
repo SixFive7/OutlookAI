@@ -207,8 +207,9 @@ a release alike. It needs two files, and holds both to this list:
 | What for | Office's runtime for add-ins like this one. The installer carries it. A guest also gets the file itself, because the installer leaves it out when it runs silently | the maintainer's own program that registers the mail server in the AI apps on a PC (`AGENTS.md`, "Dependencies"). Only a build that carries the mail server needs it: every release, and `-WithServer` |
 
 RegisterAI not below 1.0.0: OutlookAI names no app in its calls, and an older one refuses that. A new version of either is an
-edit of `media.json` and of this table; for the VSTO runtime of `Testbed/guest/Install-OutlookAIAddIn.ps1` as well, which
-goes into the guest alone and so holds the hash itself.
+edit of `media.json` and of this table. For RegisterAI also of `THIRD-PARTY-NOTICES.txt`, which names its version: the build
+refuses another one. For the VSTO runtime also of `Testbed/guest/Install-OutlookAIAddIn.ps1`, which goes into the guest alone
+and so holds the hash itself.
 
 ## The programs on the PC that builds
 

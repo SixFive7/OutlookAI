@@ -6,8 +6,9 @@
       package in %LOCALAPPDATA%\OutlookAI\dotnet. Setup runs this helper after it has copied its files, at every install
       and every silent update and without administrator rights. The helper downloads that package, holds it to the length
       and the SHA-512 in Microsoft's release metadata, and unpacks it there. The installer does not carry the runtime,
-      because the updater refuses a download over 50 MB. PrivateRuntime.cs is the one class that downloads, writes and
-      deletes; Program.cs only reads the arguments.
+      because the updater of version 3.1.0.325 refuses a download over 50 MB. PrivateRuntime.cs is the one class that
+      downloads, writes and deletes. Setup registers the mail server in the AI apps through this program too
+      (McpClientsStep.cs).
 
       net48, because it runs before any .NET 11 is on the machine: .NET Framework 4.8 is part of every Windows that
       OutlookAI supports, and the add-in runs on it too. net11.0-windows as well, only so that the test project can
