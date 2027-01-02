@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using OutlookAI.Core.Audit;
 
 namespace OutlookAI.Core.Contacts
 {
@@ -68,13 +69,17 @@ namespace OutlookAI.Core.Contacts
             return run;
         }
 
-        /// <summary>Adds a line to a run's journal. It is on the disk, not in the cache, when this returns.</summary>
+        /// <summary>
+        /// Adds a line to a run's journal. It is on the disk, not in the cache, when this returns. After a line that was cut off it
+        /// starts on a line of its own: on that one, both would be lost.
+        /// </summary>
         public void Append(string run, string line)
         {
-            byte[] bytes = new UTF8Encoding(false).GetBytes(line + "\n");
             using (FileStream journal = new FileStream(
-                Path.Combine(ContactCopyFolder.OfRun(run), JournalName), FileMode.Append, FileAccess.Write, FileShare.Read))
+                Path.Combine(ContactCopyFolder.OfRun(run), JournalName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read))
             {
+                byte[] bytes = new UTF8Encoding(false).GetBytes((AuditLogFile.EndsMidLine(journal.SafeFileHandle) ? "\n" : string.Empty) + line + "\n");
+                journal.Seek(0, SeekOrigin.End);
                 journal.Write(bytes, 0, bytes.Length);
                 journal.Flush(flushToDisk: true);
             }
@@ -103,10 +108,30 @@ namespace OutlookAI.Core.Contacts
             }
         }
 
-        /// <summary>The kept runs, newest first.</summary>
-        public IReadOnlyList<ContactRun> ReadAll()
+        /// <summary>
+        /// The kept runs, newest first, and how many could not be read: another program can hold a journal, and that is no reason to
+        /// give none of the others.
+        /// </summary>
+        public (IReadOnlyList<ContactRun> Runs, int NotRead) ReadAll()
         {
-            return Names().OrderByDescending(run => run, StringComparer.Ordinal).Select(Read).OfType<ContactRun>().ToList();
+            List<ContactRun> runs = new List<ContactRun>();
+            int notRead = 0;
+            foreach (string name in Names().OrderByDescending(run => run, StringComparer.Ordinal))
+            {
+                try
+                {
+                    if (Read(name) is ContactRun run)
+                    {
+                        runs.Add(run);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    notRead++;
+                }
+            }
+
+            return (runs, notRead);
         }
 
         /// <summary>

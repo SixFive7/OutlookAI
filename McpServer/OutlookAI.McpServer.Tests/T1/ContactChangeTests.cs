@@ -872,6 +872,32 @@ public sealed class ContactChangeTests : IDisposable
         Assert.Throws<ArgumentException>(() => _service.UndoContactChanges(@"..\..\x"));
     }
 
+    /// <summary>Another program can hold a journal for a moment, and a file can be one this user may not read.</summary>
+    [Fact]
+    public void AJournalThatCannotBeRead_IsCounted_AndTheOtherRunsAreListedAndUndone()
+    {
+        FakeContacts.Contact ana = Add("Ana Example");
+        FakeContacts.Contact bo = Add("Bo Example");
+        string held = Change(Entry("change", bo, ("JobTitle", "Planner"))).Run!;
+        string other = Change(Entry("change", ana, ("JobTitle", "Planner"))).Run!;
+        using (new FileStream(Path.Combine(ContactCopyFolder.OfRun(held), "journal.jsonl"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            ContactRunsOutcome runs = _service.ListContactRuns();
+
+            Assert.Contains(runs.Runs, r => r.Run == other);
+            Assert.DoesNotContain(runs.Runs, r => r.Run == held);
+            Assert.True(runs.RunsNotRead >= 1, "the run that could not be read is not counted");
+            Undo(other, 1);
+            Assert.False(ana.Values.ContainsKey("JobTitle"));
+
+            // The run that is asked for says what is wrong with it.
+            Assert.ThrowsAny<IOException>(() => _service.UndoContactChanges(held));
+        }
+
+        Undo(held, 1);
+        Assert.False(bo.Values.ContainsKey("JobTitle"));
+    }
+
     // ------------------------------------------------------------------ the arguments as they come in
 
     [Fact]

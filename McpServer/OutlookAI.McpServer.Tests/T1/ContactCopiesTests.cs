@@ -128,6 +128,25 @@ public sealed class ContactCopiesTests
         Assert.Equal((null, "A3"), (back.After, back.WrittenEntryId));
     }
 
+    /// <summary>A disk that is full, or a PC that loses its power, ends a line half-way.</summary>
+    [Fact]
+    public void ALineAfterOneThatWasCutOff_StandsOnALineOfItsOwn()
+    {
+        string run = _copies.Start(undoes: null);
+        ContactRunEntry entry = new() { Entry = 1, Action = ContactActions.Create, Target = "Contacts" };
+        _copies.Append(run, ContactJournal.BeforeLine(entry));
+        string half = ContactJournal.BeforeLine(new ContactRunEntry { Entry = 2, Action = ContactActions.Create, Target = "Contacts" });
+        File.AppendAllText(Path.Combine(ContactCopyFolder.OfRun(run), "journal.jsonl"), half[..(half.Length / 2)]);
+
+        entry.Outcome = MutationOutcome.Applied;
+        entry.After = State("A1", "notes");
+        _copies.Append(run, ContactJournal.AfterLine(entry));
+
+        ContactRunEntry back = Assert.Single(_copies.Read(run)!.Entries);
+        Assert.Equal(MutationOutcome.Applied, back.Outcome);
+        Assert.Equal("A1", back.After!.EntryId);
+    }
+
     [Fact]
     public void APictureAndFormatting_AreComparedOnlyWhereTheEntrySetThem()
     {

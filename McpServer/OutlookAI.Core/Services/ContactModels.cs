@@ -258,6 +258,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>How many older runs there are, which can be undone by their name as well.</summary>
         public int? Older { get; set; }
+
+        /// <summary>How many runs are missing here because their notes on the disk could not be read now; absent when all were.</summary>
+        public int? RunsNotRead { get; set; }
     }
 
     /// <summary>One run of changes, without a name or a value of any contact.</summary>

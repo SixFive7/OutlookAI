@@ -80,10 +80,11 @@ namespace OutlookAI.Core.Services
         /// <summary>The runs that can be undone, newest first. Nothing is changed.</summary>
         public ContactRunsOutcome ListContactRuns()
         {
-            IReadOnlyList<ContactRun> kept = ContactCopies.ReadAll();
+            (IReadOnlyList<ContactRun> kept, int notRead) = ContactCopies.ReadAll();
             List<ContactRun> written = kept.Where(run => WrittenIn(run).Any()).ToList();
             return new ContactRunsOutcome
             {
+                RunsNotRead = notRead == 0 ? (int?)null : notRead,
                 Older = written.Count > ContactRunsShown ? written.Count - ContactRunsShown : (int?)null,
                 Runs = written.Take(ContactRunsShown).Select(run =>
                 {
@@ -116,7 +117,7 @@ namespace OutlookAI.Core.Services
             ContactRun undone = ContactCopies.Read(run) ?? throw new ArgumentException(
                 "There is no run '" + run + "' to undo: its copies were kept " + ContactCopies.KeptDays.ToString(CultureInfo.InvariantCulture)
                 + " days, or the name is not right. Without run, undo_contact_changes gives the runs there are.", nameof(run));
-            IReadOnlyList<ContactRun> kept = ContactCopies.ReadAll();
+            IReadOnlyList<ContactRun> kept = ContactCopies.ReadAll().Runs;
             List<ContactRunEntry> written = WrittenIn(undone).Reverse().ToList();
             if (written.Count == 0)
             {
