@@ -13,9 +13,9 @@ using OutlookAI.Core.Mapi;
 namespace OutlookAI.Core.SearchCheck
 {
     /// <summary>
-    /// Everything a refused search says (question 260). A text says that no answer is given because mail could be missing,
-    /// what is wrong, what can be done and what still works, in words an agent can pass on to the user as they stand; the
-    /// refusal beside it carries the same as fields. Pure.
+    /// Everything a refused search says. A text says that no answer is given because mail could be missing, what is
+    /// wrong, what can be done and what still works, in words an agent can pass on to the user as they stand; the
+    /// refusal beside it carries the same as fields.
     /// </summary>
     internal static class SearchRefusalTexts
     {
@@ -381,8 +381,9 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// For mail in a folder its server alone has. Measured 2026-12-29 with a folder inside another of somebody else's mailbox, in an Outlook that ran for hours: a
-        /// Send/Receive, the folder it stands in shown, the folder itself opened and shown by its id and a new start of Outlook each left it out of Outlook's list.
+        /// For mail in a folder its server alone has. Measured with a folder inside another of somebody else's mailbox,
+        /// in an Outlook that ran for hours: a Send/Receive, the folder it stands in shown, the folder itself opened
+        /// and shown by its id and a new start of Outlook each left it out of Outlook's list.
         /// </summary>
         private static string BringsItIn(string folder)
         {
@@ -636,10 +637,12 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// Outlook tells Windows Search of a mail once. What the index lost after that, as with a mailbox that was left out and taken in again, came back
-        /// neither by itself nor when Outlook was started anew. An index that is built again gets everything, but not all of it while the same Outlook
-        /// runs on: of four mailboxes two had nothing after 35 minutes, the largest among them, while Windows Search said that it was done, and it began on
-        /// them when Outlook was started anew. It then took in 9.6 mails a second, which is some three hours for 100,000 (measured 2026-12-29).
+        /// Outlook tells Windows Search of a mail once. What the index lost after that, as with a mailbox that was left
+        /// out and taken in again, came back neither by itself nor when Outlook was started anew. An index that is
+        /// built again gets everything, but not all of it while the same Outlook runs on: of four mailboxes two had
+        /// nothing after 35 minutes, the largest among them, while Windows Search said that it was done, and it began
+        /// on them when Outlook was started anew. It then took in 9.6 mails a second, which is some three hours for
+        /// 100,000.
         /// </summary>
         internal const string RebuildSteps =
             "Indexing Options, Advanced, Rebuild, and then a restart of Outlook, without which a mailbox can stay empty. That can take hours, and searches refuse in the meantime.";

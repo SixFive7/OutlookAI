@@ -11,9 +11,9 @@ using OutlookAI.Core.SearchCheck;
 namespace OutlookAI.Core.Services.SearchFixes
 {
     /// <summary>
-    /// Leaves a mailbox that cannot be searched out of searches after the user's yes, and takes it back (question 270). Only
-    /// one that nothing else helps is left out: a mailbox that needs time or a repair the user has not refused
-    /// is not given up. It changes OutlookAI's own list (<see cref="ILeftOutMailboxes"/>) and nothing in the mailbox.
+    /// Leaves a mailbox that cannot be searched out of searches after the user's yes, and takes it back. Only one that
+    /// nothing else helps is left out: a mailbox that needs time or a repair the user has not refused is not given up.
+    /// It changes OutlookAI's own list (<see cref="ILeftOutMailboxes"/>) and nothing in the mailbox.
     /// </summary>
     internal sealed class LeaveMailboxOut : ISearchFix
     {

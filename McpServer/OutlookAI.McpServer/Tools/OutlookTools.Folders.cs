@@ -11,17 +11,15 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// Folders and stores addressed by ID (Q131-Q136, decided by the maintainer 2026-10-11): the two
-/// tools that exist because of it - find_folder (Q136 (ii)) and create_folder (Q134 (i)) - the one
-/// sentence every folder_id and store_id argument carries, and the refusal of the arguments this
-/// release retired (Q135 (i), <see cref="RetiredArguments"/>).
+/// Folders and stores addressed by ID: find_folder and create_folder, the one sentence that every folder_id and
+/// store_id argument carries, and the refusal of the arguments that named them by name or path
+/// (<see cref="RetiredArguments"/>).
 /// </summary>
 public static partial class OutlookTools
 {
     /// <summary>
-    /// What every folder_id (and parent_id) argument says about IDs - written once, so the seven
-    /// arguments cannot drift apart. An agent reads it without any doc: what an ID is, where it comes
-    /// from, and that a name or a path is refused.
+    /// What every folder_id (and parent_id) argument says about IDs, written once, so that the arguments do not drift
+    /// apart. An agent reads here what an ID is, where it comes from, and that a name or a path is refused.
     /// </summary>
     internal const string FolderIdRule = "A folderId, copied exactly, from find_folder, list_folders, a hit, a read or a "
         + "move; a name or a path is refused.";
@@ -68,7 +66,7 @@ public static partial class OutlookTools
 
     /// <summary>
     /// The refusal of a call that passed a retired argument (<see cref="RetiredArguments"/>): an ordinary
-    /// InvalidArgument error, provably unchanged - it is answered before the tool runs.
+    /// InvalidArgument error. Nothing was changed, since it is answered before the tool runs.
     /// </summary>
     internal static CallToolResult RetiredArgumentError(string message)
     {
@@ -77,17 +75,15 @@ public static partial class OutlookTools
 }
 
 /// <summary>
-/// The arguments this release retired (Q135 (i): a clean break in one release, path input refused
-/// with a pointer to find_folder). An MCP server binds arguments by name and ignores names it does
-/// not know - so without this, a call written for the old surface would not fail: search with
-/// <c>store</c> and <c>folder</c> would run UNSCOPED and answer from every mailbox, and move_mail with
-/// <c>folder</c> would fail on the missing folder_id with no word about why. Every call passes through
-/// <see cref="Filter"/> first; one carrying a retired name is refused, naming what replaced it - and,
-/// for a folder, the find_folder call that gets its ID.
+/// Arguments that the tools do not take any more, and that a call is refused for. An MCP server binds arguments by name
+/// and ignores names it does not know, so without this such a call would not fail as it should: search with
+/// <c>store</c> and <c>folder</c> would answer from every mailbox, and move_mail with <c>folder</c> would fail on the
+/// missing folder_id without a word on why. Every call passes through <see cref="Filter"/> first. The refusal names
+/// what to pass instead, and for a folder the find_folder call that gets its ID.
 /// <para>
-/// Search's full scan is retired the same way (question 260): <c>exhaustive</c> and the <c>resume_token</c>
-/// that continued one are refused, so that a caller who asked for a scan of every folder never takes an
-/// ordinary search for one. <c>exhaustive: false</c> asked for an ordinary search and gets one.
+/// <c>exhaustive</c> and <c>resume_token</c> asked search for a scan of every folder. They are refused, so that a
+/// caller who wants one does not take an ordinary search for it. <c>exhaustive: false</c> asks for an ordinary search
+/// and gets one.
 /// </para>
 /// </summary>
 internal static class RetiredArguments
@@ -118,8 +114,8 @@ internal static class RetiredArguments
     }
 
     /// <summary>
-    /// The refusal for a call to <paramref name="tool"/> with <paramref name="arguments"/>, or null when it
-    /// passes no retired argument. Pure, so T1 pins every message.
+    /// The refusal for a call to <paramref name="tool"/> with <paramref name="arguments"/>, or null when it passes no
+    /// retired argument.
     /// </summary>
     internal static string? Refusal(string? tool, IDictionary<string, JsonElement>? arguments)
     {

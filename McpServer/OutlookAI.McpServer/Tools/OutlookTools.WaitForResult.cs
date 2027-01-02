@@ -10,17 +10,16 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// What a slow call says to the agent (question 265): the still_running answer, the tool that gives the
-/// result, and the answer to a value it does not know. <see cref="RunningCalls"/> does the work.
+/// What a slow call says to the agent: the still_running answer, the tool that gives the result, and the answer to a
+/// value it does not know. <see cref="RunningCalls"/> does the work.
 /// <para>
-/// The words, the five fields and the numbers are BrowserAI's too, agreed on 2026-12-28 because the maintainer
-/// wants both programs to work the same. Only the sentences that name what is OutlookAI's own differ, so
-/// change none of the rest here alone.
+/// The words, the five fields and the numbers are BrowserAI's too, so that both programs work the same. Only the
+/// sentences that name what is OutlookAI's own differ, so change none of the rest here alone.
 /// </para>
 /// </summary>
 public static partial class OutlookTools
 {
-    // Not Idempotent: the second time a result is asked for, it is gone (question 269).
+    // Not Idempotent: the second time a result is asked for, it is gone.
     [McpServerTool(Name = RunningCalls.WaitTool, ReadOnly = true, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Gets the result of a call that answered still_running. Give the 'call' value from that answer. It returns "
         + "the call's own result as soon as it is ready, or still_running again after 45 seconds. A result can be fetched "

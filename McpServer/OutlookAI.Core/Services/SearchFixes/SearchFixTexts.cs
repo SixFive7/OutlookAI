@@ -6,7 +6,10 @@ using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services.SearchFixes
 {
-    /// <summary>What the repairs say in the same way. The words of what is wrong are a refused search's own (<see cref="SearchRefusalTexts"/>). Pure.</summary>
+    /// <summary>
+    /// What the repairs say in the same way. The words of what is wrong are a refused search's own
+    /// (<see cref="SearchRefusalTexts"/>).
+    /// </summary>
     internal static class SearchFixTexts
     {
         /// <summary>The refusal's reason when there is nothing to repair.</summary>

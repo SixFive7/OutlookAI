@@ -58,8 +58,8 @@ namespace OutlookAI.Core.Services.SearchFixes
     internal interface IWindowsSearchService
     {
         /// <summary>
-        /// Starts a service that does not run, by asking Windows Search something: that starts it within a second, without
-        /// administrator rights (measured 2026-12-28). Whether it runs then.
+        /// Starts a service that does not run, by asking Windows Search something, which took a second when it was
+        /// measured and needs no administrator rights. Gives whether it runs then.
         /// </summary>
         bool StartByAsking();
 
@@ -88,10 +88,16 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>How long after the program a new process is waited for: a service that net.exe gave up on can still be stopping.</summary>
         private const int RunsAgainWithinMs = 30_000;
 
-        /// <summary>How long a service that does not run gets to start once it was asked something. Measured was a second.</summary>
+        /// <summary>
+        /// How long a service that does not run gets to start once it was asked something. The start itself was measured
+        /// at a second.
+        /// </summary>
         private const int StartsWithinMs = 10_000;
 
-        /// <summary>ERROR_CANCELLED: what ShellExecuteEx answers when the prompt is refused, or closes because nobody answers it, after two minutes (measured 2026-12-29).</summary>
+        /// <summary>
+        /// ERROR_CANCELLED: what ShellExecuteEx answers when the prompt is refused, or closes because nobody answers
+        /// it, after two minutes.
+        /// </summary>
         private const int ErrorCancelled = 1223;
 
         public bool StartByAsking() => WaitForAnotherThan(null, StartsWithinMs) != null;
@@ -132,13 +138,15 @@ namespace OutlookAI.Core.Services.SearchFixes
         }
 
         /// <summary>
-        /// The program and what it does: stop the service with those that depend on it, end its program where it still runs, start the
-        /// service, and start those that ran - each step whatever became of the one before, so that no way it can go leaves out a start.
-        /// While a program that reads mail for it stands still, the service does not stop, and net.exe gave it up within 102 s (measured
-        /// 2026-12-29). A shutdown of the PC ends it the same way. It is ended by its process, <paramref name="indexer"/>, and not by what
-        /// net.exe said of the stop: so a new one is never ended. First with the programs it started, and then alone, because taskkill leaves a
-        /// program running when one it started cannot be ended. /d keeps the user's own AutoRun command out. The window is hidden from the
-        /// start. It is the same for somebody who has administrator rights already: then Windows does not ask.
+        /// The program and what it does: stop the service with those that depend on it, end its program where it still
+        /// runs, start the service, and start those that ran - each step whatever became of the one before, so that no
+        /// way it can go leaves out a start. While a program that reads mail for it stands still, the service does not
+        /// stop, and net.exe gave it up within 102 s when it was measured. A shutdown of the PC ends it the same way. It
+        /// is ended by its process, <paramref name="indexer"/>, and not by what net.exe said of the stop: so a new one
+        /// is never ended. First with the programs it started, and then alone, because taskkill leaves a program
+        /// running when one it started cannot be ended. /d keeps the user's own AutoRun command out. The window is
+        /// hidden from the start. It is the same for somebody who has administrator rights already: then Windows does
+        /// not ask.
         /// </summary>
         internal static ProcessStartInfo StartInfo(IReadOnlyList<string> dependants, int? indexer)
         {

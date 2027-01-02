@@ -3,31 +3,28 @@
 namespace OutlookAI.McpServer;
 
 /// <summary>
-/// Server-level MCP metadata. <see cref="Instructions"/> is returned verbatim as the
-/// <c>instructions</c> field of the MCP <c>initialize</c> result. Claude Code injects it
-/// passively into EVERY session at start - including sessions whose MCP tools are deferred
-/// name-only by tool search (probe-proven) - so it must stay short: the budget
-/// here is a fraction of the 2048 UTF-16 code units at which Claude Code cuts this field
-/// (measured 2026-08-18 against client 2.1.234 - see
-/// <c>DescriptionBudgetCiTests.ClientTruncationBudget</c>), and T1 pins it. Written per the
-/// official authoring guidance (task category + when to reach for the tools + key
-/// capabilities, critical details first, keyword-rich for tool-search matching).
-/// Pinned exactly by T3 (the initialize result must carry this string verbatim).
+/// What the server says of itself as a whole. <see cref="Instructions"/> is the <c>instructions</c> field of the MCP
+/// <c>initialize</c> result, word for word.
 /// <para>
-/// THE SENDING RULE IS THE STEERING (Q257, decided by the maintainer 2026-12-21): the instructions say
-/// clearly that the user is asked before a mail goes out, and nothing mechanical stands in the way once the
-/// user has told the model to send by itself. OutlookAI's registration makes the AI apps run every tool without
-/// asking, so there this text and the <c>send</c> tool's own are all there is. It stands inside the first
-/// <see cref="LeadCharacters"/> characters, because OpenAI asks a server's author to keep those
-/// self-contained; T1 pins that too.
+/// Claude Code puts it into every session at its start, also where it gives the tools by name only and loads them when
+/// they are searched for. So it stays short: Claude Code cuts this field at 2048 UTF-16 code units
+/// (<c>DescriptionBudgetCiTests.ClientTruncationBudget</c>), and T1 holds it to a fraction of that. It names first what
+/// the tools are for and when to reach for them, in the words a search for tools looks for.
+/// </para>
+/// <para>
+/// The sending rule is what steers: the instructions say that the user is asked before a mail goes out, and nothing
+/// mechanical stands in the way once the user has told the model to send by itself. OutlookAI's registration makes the
+/// AI apps run every tool without asking, so there this text and the <c>send</c> tool's own are all there is. The rule
+/// stands inside the first <see cref="LeadCharacters"/> characters, because OpenAI asks a server's author to keep those
+/// self-contained; T1 holds it there.
 /// </para>
 /// </summary>
 public static class ServerMetadata
 {
     /// <summary>
-    /// How much of the instructions has to stand on its own. OpenAI, "Model Context Protocol" (read
-    /// 2026-12-21, learn.chatgpt.com/docs/extend/mcp): "Keep the first 512 characters self-contained so the
-    /// most important guidance is available when Codex is deciding how to use the server."
+    /// How much of the instructions has to stand on its own. OpenAI, "Model Context
+    /// Protocol" (learn.chatgpt.com/docs/extend/mcp): "Keep the first 512 characters self-contained so the most
+    /// important guidance is available when Codex is deciding how to use the server."
     /// </summary>
     public const int LeadCharacters = 512;
 

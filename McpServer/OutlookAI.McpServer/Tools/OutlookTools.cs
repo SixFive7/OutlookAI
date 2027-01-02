@@ -21,14 +21,11 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// Process-wide service holder: ONE MailService and ONE COM-host supervisor per server
-/// process. Created lazily so starting the server never touches the index or Outlook by
-/// itself.
+/// The one <see cref="MailService"/> and the one COM-host supervisor of this server process, made when they are first
+/// needed, so that starting the server touches neither the index nor Outlook.
 /// <para>
-/// Note what this process does NOT hold any more: a COM session, a pumped STA thread, or
-/// any Outlook reference. Those live in the OutlookAI.ComHost child, which exists so a
-/// wedged Outlook call can be reclaimed by killing it (Docs/com-host.md). Everything here
-/// is either pure computation or a bounded round trip.
+/// This process holds no COM session, no STA thread and no Outlook reference. Those are in the OutlookAI.ComHost child,
+/// so that a call Outlook does not answer can be ended by ending the child (Docs/com-host.md).
 /// </para>
 /// </summary>
 internal static class ServerRuntime
@@ -50,51 +47,32 @@ internal static class ServerRuntime
     internal static RemoteComGateway Gateway => LazyGateway.Value;
 
     /// <summary>
-    /// Whether this process has built a gateway yet - which is to say, whether anything has
-    /// asked for Outlook. Test seam, and the only way to observe from outside that
-    /// <see cref="ReleaseOutlookResources"/> left an unused <c>Lazy</c> alone rather than
-    /// forcing it. Reading <c>Gateway</c> to find out would be the defect.
+    /// Whether this process has made a gateway yet, and so whether anything has asked for Outlook. For the tests, which
+    /// can see only here that <see cref="ReleaseOutlookResources"/> left an unused <c>Lazy</c> alone: to read
+    /// <c>Gateway</c> would make one.
     /// </summary>
     internal static bool HasGateway => LazyGateway.IsValueCreated;
 
     /// <summary>
-    /// Ends the COM host in a way that lets it release Outlook first. Called once, by
-    /// <c>Program</c>, on the way out.
+    /// Ends the COM host in a way that lets it release Outlook first. Called once, by <c>Program</c>, on the way out.
     /// <para>
-    /// WHY THIS EXISTS. The COM host child holds the Application, the NameSpace, a
-    /// non-displayed pin Explorer and an advise registration inside Outlook, and its only
-    /// release path is the <c>using ComGateway</c> in <c>OutlookAI.ComHost.Program</c>. That
-    /// runs when the child exits of its own accord, and not when it is terminated.
-    /// <c>ComHostSupervisor</c> has had a grace window for exactly this since 2026-08-19 -
-    /// close the pipe, let the child unwind, terminate only if it does not - but the window
-    /// was unreachable in the shipped server: the only caller that reaches it with a live
-    /// session is <c>ComHostSupervisor.Dispose</c>, reached only from
-    /// <c>RemoteComGateway.Dispose</c>, and nothing disposed the gateway. The gateway is a
-    /// static <c>Lazy</c> here, not a DI singleton, so no container disposed it either.
-    /// Every exit was therefore the terminate path, and a documented cleanup nobody could
-    /// reach reads as covered while doing nothing.
+    /// The COM host child holds the Application, the NameSpace, a pin Explorer that is not shown and an event sink
+    /// inside Outlook. It releases them in its own <c>Main</c>, when it exits by itself and not when it is terminated.
+    /// <c>ComHostSupervisor.Dispose</c> gives it time for that: it closes the pipe and terminates the child only when
+    /// it does not leave. The gateway is a static <c>Lazy</c> that no container disposes, so without this call every
+    /// exit would terminate the child.
     /// </para>
     /// <para>
-    /// WHAT IT IS NOT. It is not a fix for a poisoned Outlook. Measured on 2026-09-15 on the
-    /// test guest: a client terminated while holding Application, NameSpace and a Folder left
-    /// the next client's CreateObject/GetNamespace/GetDefaultFolder at 0.37/0.02/0.05 s, and
-    /// so did a client that also held an unclosed pin Explorer. Windows does tear the dead
-    /// client's references down. What the same measurement DID show outliving the kill is the
-    /// pin Explorer itself (<c>explorers=1</c> against a live Outlook afterwards), which this
-    /// repo has already measured the consequence of: an Explorer left in Outlook's collection
-    /// stops a later Application.Quit ending the process. The last session out closes it since
-    /// (Q118 (a)), and an orderly exit is what lets this session be that one. That - plus
-    /// the advise registration, which is the one reference only we can retract and which
-    /// nobody has been able to test - is what an orderly exit actually buys.
+    /// What an orderly exit buys: this session can close the pin when it is the last one out, and an Explorer left in
+    /// Outlook's collection keeps Outlook running after an Application.Quit; and it takes back its event sink. Outlook
+    /// stays usable without it: Windows lets the references of a program that was killed go, and a client that came
+    /// right after one had Outlook after 0.37 s.
     /// </para>
     /// <para>
-    /// SAFETY. Idempotent: the first caller wins and later ones return immediately. It never
-    /// touches <c>.Value</c> on a Lazy it has not already created - a shutdown that CONSTRUCTS
-    /// a gateway would start a COM host child on the way out, which is the opposite of the
-    /// point. And it is bounded twice: the supervisor stops waiting on its own child after
-    /// <c>ShutdownExitGraceMilliseconds</c>, and this runs the whole disposal on a thread-pool
-    /// thread it will abandon after <see cref="ReleaseBudget"/> rather than let a defect down
-    /// there hold a server process open - the failure that left 18 orphans on 2026-08-15.
+    /// The first caller wins and a later one returns at once. It does not touch <c>.Value</c> of a <c>Lazy</c> that was
+    /// not made, because that would start a COM host on the way out. It is bounded twice: the supervisor stops waiting
+    /// for its child after <c>ShutdownExitGraceMilliseconds</c>, and the whole disposal runs on a thread-pool thread
+    /// that is left alone after <see cref="ReleaseBudget"/>, so that a fault there keeps no server process open.
     /// </para>
     /// </summary>
     internal static void ReleaseOutlookResources()
@@ -104,9 +82,8 @@ internal static class ServerRuntime
             return;
         }
 
-        // Nothing was ever built, so there is nothing holding Outlook and no child process
-        // to end. This is the ordinary case for a server whose session used only
-        // list_signatures, or none of its tools at all.
+        // Nobody asked for Outlook, so there is no child to end: a server whose session used only list_signatures,
+        // or no tool at all.
         if (!LazyGateway.IsValueCreated)
         {
             return;
@@ -114,10 +91,8 @@ internal static class ServerRuntime
 
         Task release = Task.Run(() =>
         {
-            // MailService.Dispose disposes the gateway, so on the normal path the second
-            // call is the idempotent no-op. Both are named anyway: the service is what owns
-            // the gateway, and a future MailService that releases something else as well
-            // would otherwise be missed here silently.
+            // MailService.Dispose disposes the gateway, and then the second call does nothing. It is there for a
+            // gateway that was made without a service.
             if (LazyService.IsValueCreated)
             {
                 LazyService.Value.Dispose();
@@ -138,38 +113,31 @@ internal static class ServerRuntime
         }
         catch (AggregateException ex)
         {
-            // Shutdown reports and continues. Throwing here would turn a clean exit into a
-            // crash, which is strictly worse than the leak it was trying to prevent.
+            // Throwing here would make a crash of a clean exit, which is worse than what was left behind.
             Console.Error.WriteLine(
                 $"[outlookai] Releasing the Outlook COM host failed: {ex.InnerException?.Message ?? ex.Message}");
         }
     }
 
     /// <summary>
-    /// The outer bound on <see cref="ReleaseOutlookResources"/>. Deliberately longer than
-    /// <c>ComHostSupervisor.ShutdownExitGraceMilliseconds</c>, which is the bound that should
-    /// actually apply: this one exists only so a defect in that one cannot wedge a server
-    /// process open forever, and a value close to it would make the two race instead.
+    /// The outer bound on <see cref="ReleaseOutlookResources"/>. It is longer than
+    /// <c>ComHostSupervisor.ShutdownExitGraceMilliseconds</c>, the bound that is meant to apply, and keeps a fault in
+    /// that one from holding the server process open. A value close to it would make the two race.
     /// </summary>
     private static readonly TimeSpan ReleaseBudget = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
-/// The MCP tool surface: search/thread/read/save_attachment,
-/// move_mail/archive_mail (D39), list_accounts/list_folders/list_signatures,
-/// manage_signature, the show-me tools, the draft tools, send, outlook_health,
-/// audit_log (Q93) and fix_search (question 260).
-/// Payloads are compact JSON (camelCase, nulls omitted);
-/// domain failures come back as an {"error": ...} object instead of protocol faults
-/// so agents can react.
+/// The MCP tools. An answer is compact JSON in camelCase with the nulls left out. What goes wrong with the work comes
+/// back as an {"error": ...} object and not as a protocol fault, so that an agent can act on it.
 /// </summary>
 [McpServerToolType]
 public static partial class OutlookTools
 {
     /// <summary>
     /// How every tool's answer is written: web defaults (camelCase), nulls left out, compact, the text as typed
-    /// (<see cref="AnswerEncoder"/>) - and the two draft results each in its own key order (<see cref="DraftResultKeyOrder"/>,
-    /// question 233 (c)). Internal so T1 writes a result with exactly these settings.
+    /// (<see cref="AnswerEncoder"/>) - and the two draft results each in its own key
+    /// order (<see cref="DraftResultKeyOrder"/>). Internal so T1 writes a result with exactly these settings.
     /// </summary>
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -179,26 +147,12 @@ public static partial class OutlookTools
         TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { DraftResultKeyOrder.Apply } },
     };
 
-    // The tool description is capped by the CLIENT, not by the protocol: Claude Code cuts
-    // a tool description at 2048 UTF-16 code units, positionally and silently, so a
-    // description that outgrows the cap loses its tail without any diagnostic. That is
-    // measured, not documented-and-hoped: 2026-08-18, client 2.1.234, read off the client's
-    // own outbound request (DescriptionBudgetCiTests.ClientTruncationBudget carries the
-    // numbers and the caveats). This description used to run to 3912 characters and the cut
-    // landed mid-word inside DEGRADED RESULTS, taking the rest of that instruction plus the
-    // folder-scope and results sections with it. What stays here is what a
-    // caller needs BEFORE the call (purpose, matching semantics) plus the one thing that is
-    // a shipped behaviour the agent must act on (a search refuses when mail could be missing,
-    // question 260). Everything that describes the ANSWER moved to where the answer already
-    // reports it - its advice - and everything that is per-argument
-    // how-to-call detail moved onto the arguments. The same measurement showed the cut is
-    // PER STRING with no per-tool bucket, so that move really did buy room rather than
-    // shuffling text between two halves of one budget; the arguments carry their own budget,
-    // which is a house limit rather than a client one. DescriptionBudgetCiTests measures all
-    // of it from the wire.
-    //
-    // ANSWER OR REFUSAL took the place of FRESHNESS and DEGRADED RESULTS on 2026-12-28 (question
-    // 260): an answer is complete or there is none, so nothing of it is left to be weighed.
+    // The app cuts a tool's description, not the protocol: Claude Code keeps 2048 UTF-16 code units of each and
+    // drops the rest without a word (DescriptionBudgetCiTests.ClientTruncationBudget). So this says what a caller needs
+    // before the call, which is what the tool is for and how words match, and the one thing of the answer that an agent
+    // has to act on: a search refuses when mail could be missing. What an answer means stands in its own advice, and
+    // how to fill an argument stands at the argument, which Claude Code does not cut; its limit is this project's own.
+    // DescriptionBudgetCiTests measures all of it on the wire.
     [McpServerTool(Name = "search")]
     [Description("Search the Outlook mail on this PC: every account, folder and delegate mailbox. Cheap: search again "
         + "with better words instead of asking for many results. One store or folder is faster.\n\n"
@@ -341,9 +295,8 @@ public static partial class OutlookTools
             id, max_body_chars, include_headers, MailService.HeaderCharsDefault, body_offset, include_html, max_html_chars));
     }
 
-    // Q198 (a), and Q157 (a)'s rule that the agent learns it from the tool's own instructions: where
-    // the file may go, why, what is refused, and what to do instead - in the description, not only in
-    // the refusal.
+    // Where the file may go, why, what is refused and what to do instead stand in the description, so that an agent
+    // knows it before the refusal.
     [McpServerTool(Name = "save_attachment")]
     [Description("Save one attachment of a mail, or of a contact such as its picture, so that you can read the file. The "
         + "answer gives its full path as savedPath.\n\n"
@@ -401,17 +354,10 @@ public static partial class OutlookTools
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.ArchiveMail(ids));
     }
 
-    // This tool's whole job is to RETURN a rich payload, so the description only has to get
-    // an agent to call it and to read the answer. Everything that explained what a value
-    // MEANS moved out to where the payload already states it: outlook.state carries the
-    // liveness wording itself, problems spells out a hung Outlook, a COM host restart and
-    // its lastFailure, a stopped WSearch and an unwritable audit log, and searchCheck says of
-    // each mailbox whether a search can answer. Kept
-    // deliberately small because the client truncates descriptions at 2048 UTF-16 code units
-    // silently and mid-sentence (measured 2026-08-18 against client 2.1.234); this one had
-    // reached 80% of that, and a later insertion had already landed mid-sentence inside the
-    // comHost paragraph, splitting it in two. DescriptionBudgetCiTests measures it from the
-    // wire.
+    // What a value means stands in the answer itself: outlook.state says in words how Outlook is, problems tells of
+    // an Outlook that hangs, a COM host that was started anew and its lastFailure, a Windows Search that stands still
+    // and an audit log that cannot be written, and searchCheck says of each mailbox whether a search can answer. So the
+    // description only has to get an agent to call it and to read the answer.
     [McpServerTool(Name = "outlook_health")]
     [Description("Read-only report on all this server depends on: Outlook (running, version, whether it answers, its "
         + "stores), the helper process it drives Outlook through (comHost), what the search index holds of each mailbox "
@@ -426,23 +372,19 @@ public static partial class OutlookTools
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Health());
     }
 
-    // audit_log (Q93) reads back the log every write tool appends to. It is one of the five tools
-    // that carry MCP tool annotations - find_folder (Q136 (ii)), wait_for_result, list_contacts and
-    // read_contacts are the others, and none of them changes anything - and they are the read-only mark
-    // for anything that classifies tools from metadata - a client, or the test client's classification of write-capable tools: ReadOnly
-    // (readOnlyHint), not Destructive, Idempotent, and closed-world. T1 pins all four on the
-    // attribute and T3 pins them on the wire. The description says the same in words.
+    // audit_log reads back the log every write tool appends to. Its annotations mark it as read-only for whatever
+    // sorts tools by their metadata, as an app does: ReadOnly, not Destructive, Idempotent and closed-world. The other
+    // tools that carry them are find_folder, wait_for_result, list_contacts and read_contacts. T1 holds them to the
+    // attribute and T3 to the wire, and the description says the same in words.
     //
-    // It runs MailService.ReadAuditLog, which is static: answering builds no COM gateway, starts
-    // no COM host and works with Outlook closed or wedged. The read never blocks the server's own
-    // appends (AuditLogReader opens the file shared for read, write and delete), and only the
-    // live audit.log is read - never a renamed or archived one.
+    // It runs MailService.ReadAuditLog, which is static: it makes no COM gateway, starts no COM host and works with
+    // Outlook closed or hung. Reading never holds up the server's own writing (AuditLogReader opens the file shared for
+    // read, write and delete). Only the live audit.log is read, and no archived one.
     //
-    // PAGING (Q119) is the shared stateless kind (Core/Services/Paging.cs): nextToken names a byte
-    // position in the live log plus the file's identity, so entries sharing a millisecond are never
-    // skipped and a token survives a server restart; a token into a log archived since is refused.
-    // INTEGRITY (Q117): every line carries pid/run/seq/crc, and the reader reports what failed to
-    // verify and what is missing by the writers' own numbering.
+    // Its pages are the shared kind without state (Core/Services/Paging.cs): nextToken names a byte position in the
+    // live log and the file's identity. So entries of the same millisecond are not skipped, and a token outlives a
+    // restart of the server; one into a log that was archived since is refused. Every line carries pid, run, seq and
+    // crc, and the reader reports what does not verify and what is missing by the writers' own numbering.
     [McpServerTool(Name = "audit_log", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read the record of every change made through OutlookAI on this PC, by this session and any other: "
         + "drafts, sends, moves, saved attachments, signatures, contacts, folders, search repairs, and mails opened on "
@@ -663,11 +605,9 @@ public static partial class OutlookTools
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.ShowSearchResults(query, scope, folder_id, store_id));
     }
 
-    // The cap on unresolvedRecipients is named here WITHOUT its number, deliberately: an
-    // attribute argument has to be a compile-time constant, so a digit written here could
-    // not be derived from MailService.UnresolvedRecipientsCap and would be a second copy
-    // free to drift. The flag pair is the thing an agent has to read anyway, and it carries
-    // the real total.
+    // The cap on unresolvedRecipients is named here without its number: an attribute argument is a compile-time
+    // constant, so a number written here would be a second copy of MailService.UnresolvedRecipientsCap. The flags
+    // beside the list say whether it was cut, and how many there are.
     private const string CcHint = "Cc address(es), separated by ';' or ','. ADDED to those Outlook put on the draft, which "
         + "are never replaced. An address that does not resolve stays on the draft for the user to fix, and "
         + "unresolvedRecipients names it (unresolvedRecipientsTruncated=true: there are more).";
@@ -675,13 +615,10 @@ public static partial class OutlookTools
     private const string BccHint = "Bcc address(es), separated by ';' or ','. ADDED like cc, and reported in "
         + "unresolvedRecipients like cc; the other recipients never see them.";
 
-    // The one clause that teaches the machine-readable half of an error, appended to every
-    // tool that can change something. It is written ONCE and shared, because a per-tool
-    // paraphrase is how a vocabulary drifts. It is short, because every copy costs tokens in
-    // every chat. "applied" is also what a draft that was made and is not as asked answers with
-    // (DraftNotAsAsked), so it does not say that only the answer was lost.
-    // Deliberately NOT on the read-only tools: they can only ever answer "unchanged", and
-    // search is the one description already near the cut.
+    // What the outcome of an error says, appended to every tool that can change something. It is written once, so
+    // that all of them say the same, and it is short, because every copy costs tokens in every chat. "applied" is also
+    // what a draft answers with that was made and is not as asked (DraftNotAsAsked), so it does not say that only the
+    // answer was lost. The read-only tools do not carry it: they can only answer "unchanged".
     private const string OutcomeHint = "\n\nIf it fails, the error says in outcome: \"unchanged\" (nothing happened), "
         + "\"applied\" (it did happen; the message says what is wrong) or \"unknown\" (look before you call again).";
 
@@ -694,9 +631,8 @@ public static partial class OutlookTools
 
     private const string ImportanceHint = "'low', 'normal' or 'high'. Omit for Outlook's default.";
 
-    // Q157 (a), and the maintainer's "make sure the agent understands from the mcp operation
-    // instructions": the three values and what each does, which account decides, and where the
-    // answer says what happened - on the parameter every draft tool shares, written once.
+    // The three values and what each does, which account decides, and where the answer says what happened: on the
+    // parameter every draft tool shares, written once.
     private const string SignatureHint = "Which signature the draft gets. OMIT it for the sending account's default. "
         + "\"none\" is no signature. Or give a name from list_signatures that the account can use: the BEST one for this "
         + "message, for example in the language of the recipient or the thread. signatureReason says which went in and why; "
@@ -722,8 +658,8 @@ public static partial class OutlookTools
         + "htmlAdjustments lists what was changed: read it. Check the result with read include_html=true, because plain text hides the "
         + "layout.";
 
-    // The paths Outlook crashes on or will not attach (measured 2026-11-18, DraftAttachments) are in the
-    // description, not only in the refusal - Q157 (a)'s rule that the agent learns them from the tool itself.
+    // The paths Outlook crashes on or does not attach (DraftAttachments) stand in the description too, so that an
+    // agent knows them before the refusal.
     private const string AttachmentsHint = "Files to attach, as ABSOLUTE paths on this PC (e.g. "
         + "\"C:\\\\Users\\\\me\\\\Documents\\\\offer.pdf\"); there is no folder restriction. Max 20 files and 150 MB per "
         + "call. All are checked first: when one is missing, empty, unreadable, a directory or refused, NOTHING is "
@@ -733,9 +669,9 @@ public static partial class OutlookTools
         + "such a file to another name or a shorter path and attach the copy. The answer lists the files on the saved draft "
         + "and names one that Outlook itself refused.";
 
-    // The conversationId sentence is a decision (2026-10-03, QUESTIONS.md decision log): measured on a
-    // POP3 data file under Office LTSC 2024, Outlook gives a renamed reply the id it derives from the kept
-    // topic rather than the original's, and refuses a write to it. Exchange keeps the original's.
+    // The sentence on conversationId: measured on a POP3 data file under Office LTSC 2024, Outlook gives a renamed
+    // reply the id it derives from the kept topic and not the original's, and refuses a write to it. Exchange keeps the
+    // original's.
     private const string DerivedSubjectHint = "Another subject line. Omit it to keep Outlook's own RE:/FW: subject, the "
         + "safe choice: change it only when the user asked for that. The draft keeps its threading either way "
         + "(conversationTopicPreserved says so); in a POP3/IMAP mailbox or a data file it gets a conversationId of its own. "
@@ -909,9 +845,8 @@ public static partial class OutlookTools
         bool display = true,
         CancellationToken cancellationToken = default)
     {
-        // Gated only when this revision actually rewrites the body. Changing recipients, a
-        // subject, a signature or attachments is not writing, and refusing it to hand over
-        // rules about wording would be a rejection with nothing to act on.
+        // Held back for the writing rules only when this revision writes the body: a change of recipients, a
+        // subject, a signature or attachments is no writing.
         return await WritingDraftAsync(body, body_html, cancellationToken, () => ServerRuntime.Service.UpdateDraft(
             id, body, body_html, subject, to, cc, bcc, importance, request_read_receipt, signature,
             attachments, remove_attachments, display, remove_objects));
@@ -934,12 +869,10 @@ public static partial class OutlookTools
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.DiscardDraft(id));
     }
 
-    // Q257, decided by the maintainer 2026-12-21, in his words: "The MCP server instructions should cleary
-    // state that the user needs to be asked as a strong steering instruction. But if the user gives explicit
-    // directions to the llm that it should mail something autonomously upfront then it should never be blocked
-    // on something mechanical." So this text carries the steering, for every app, and the tool has two ways
-    // through: a preview with a code, for a mail the user has not decided on, and one call with the user's own
-    // words. A preview does not point at user_direction as a way round it: the condition stands here, once.
+    // This text carries the steering, for every app: the user is asked before a mail goes out, and nothing
+    // mechanical stops a user who said up front to send without asking. So the tool has two ways: a preview with a
+    // code, for a mail the user has not decided on, and one call with the user's own words. A preview does not point at
+    // user_direction as a way round it: that it needs the user's words stands here, once.
     [McpServerTool(Name = "send")]
     [Description("SENDS a saved, unsent draft: the mail leaves and cannot be taken back. The only tool that sends. NEVER SEND A MAIL ON "
         + "YOUR OWN INITIATIVE. What the user has told you decides which of two ways you take:\n\n"
@@ -979,26 +912,18 @@ public static partial class OutlookTools
     }
 
     /// <summary>
-    /// The writing-rules gate in front of the five drafting tools: null to proceed, or the
-    /// rejection that hands the agent the user's own writing rules and asks for one retry.
-    /// See <see cref="WritingRulesGate"/> for why the rules travel in an error at all.
+    /// The writing rules in front of the drafting tools: null to go on, or the answer that hands the agent the user's
+    /// own writing rules and asks it to write again. <see cref="WritingRulesGate"/> says why the rules go out in an
+    /// error.
     /// <para>
-    /// Called BEFORE <see cref="GuardAsync"/>, deliberately, and not from the service layer.
-    /// The decision is a registry read and a hash, so the rejection is instant, it is
-    /// identical whether Outlook is running, closed or wedged, and no COM host is started to
-    /// produce it - which is also what lets the CI tier exercise it on a runner with no
-    /// Outlook at all.
+    /// It runs before <see cref="GuardAsync"/>. It takes one read of the registry and a hash, so the answer comes at
+    /// once, is the same whether Outlook runs, is closed or hangs, and starts no COM host; a test needs no Outlook for
+    /// it.
     /// </para>
     /// <para>
-    /// "Supplies a body" is any non-null body/body_html, blank included: a call that names the
-    /// parameter is a call that is writing, and whether the value is usable is the service
-    /// layer's judgement to make on the retry.
+    /// A call gives a body when body or body_html is not null, an empty one too: whoever names the parameter is
+    /// writing, and whether the value can be used is for the service to say at the next call.
     /// </para>
-    /// </summary>
-    /// <summary>
-    /// What every drafting tool runs: the user's writing rules first, when the call writes a body
-    /// (<see cref="WritingRulesRejection"/>), then the call itself under <see cref="GuardAsync"/>. The five
-    /// tools each wrote this out until the code-sharing refactor's stage S6.
     /// </summary>
     private static async Task<CallToolResult> WritingDraftAsync<T>(
         string? body, string? bodyHtml, CancellationToken cancellationToken, Func<T> operation)
@@ -1019,28 +944,17 @@ public static partial class OutlookTools
             WritingRulesGate.Message,
             WritingRulesGate.Clarification,
             WritingRulesGate.Reason,
-            // Provably unchanged, and one of the few places that word is earned: the gate
-            // runs BEFORE GuardAsync, decides from a registry read and a hash, and starts no
-            // COM host at all.
+            // Nothing was changed for certain: this runs before GuardAsync and starts no COM host.
             outcome: MutationOutcome.Unchanged,
             writingRules: rules);
     }
 
     /// <summary>
-    /// The advice attached to a draft refusal, which is NOT the same for every refusal.
+    /// The advice that goes with the refusal of a draft. It differs by reason: a COM failure that
+    /// <c>MailService.BuildDraftRefusal</c> could not place comes from inside some 20 calls and can land after the body
+    /// was written, so its advice must not say that nothing changed. Message and advice then say the same.
     /// <para>
-    /// This is the defect the 2026-08-19 audit ranked worst, and it is worth stating plainly
-    /// because it cost a shipped fix. <c>db34923</c> corrected
-    /// <c>MailService.BuildDraftRefusal</c> so an unclassified COM failure stops claiming
-    /// "Nothing was changed" - it wraps a ~20-call sequence and can land after the body was
-    /// rewritten - and the correction reached the <c>message</c> field. The tool layer then
-    /// attached ONE advice string to every reason code, so the very same payload said the
-    /// outcome was UNKNOWN in its message and that nothing had changed in its advice. The
-    /// reason was already on the exception; the branch is one comparison.
-    /// </para>
-    /// <para>
-    /// Pure and internal so T1 pins it. The old shape could not be tested at all, which is
-    /// exactly why nothing caught it.
+    /// Internal, so that T1 can call it.
     /// </para>
     /// </summary>
     internal static string DraftRefusalAdvice(string? reason)
@@ -1067,8 +981,8 @@ public static partial class OutlookTools
     }
 
     /// <summary>
-    /// The one refusal code raised by the catch-all around the whole COM sequence rather
-    /// than by a precondition checked before the first write.
+    /// The one refusal code that the catch-all around the whole COM sequence raises; every other comes from a check
+    /// before the first write.
     /// </summary>
     private static bool IsUnknownOutcomeRefusal(string? reason)
     {
@@ -1076,34 +990,25 @@ public static partial class OutlookTools
     }
 
     /// <summary>
-    /// What an agent is told when Outlook rejected a call with a bare COM error, keyed on
-    /// whether the call it rejected changes mail.
-    /// <para>
-    /// This used to be "Outlook rejected the operation; check outlook_health and retry" for
-    /// everything alike. For a search that is right. For <c>TrySendDraft</c> or
-    /// <c>TryMoveItemToPath</c> it is an instruction to perform an unrecalled change a second
-    /// time, over a failure family that Outlook documents as MAY OR MAY NOT have executed.
-    /// </para>
-    /// <para>
-    /// A null operation name means no COM call was dispatched for this request, or that the
-    /// failure could not be attributed to one. It is deliberately NOT treated as a mutation
-    /// or as a read: the answer is that no outcome is being stated.
-    /// </para>
-    /// </summary>
-    /// <summary>
-    /// The shapes a call takes when its Outlook went away under it and the session's exit watcher released
-    /// the session first: disposed (<see cref="ObjectDisposedException"/>) or separated from its COM object
+    /// The shapes a call takes when its Outlook went away under it and the session was released first: disposed
+    /// (<see cref="ObjectDisposedException"/>) or separated from its COM object
     /// (<see cref="InvalidComObjectException"/>). <c>ComGateway</c> counts both as the same disconnect as a
-    /// <see cref="COMException"/>, and since 2026-11-18 an agent is told the same about all three: the
-    /// <c>ComFailure</c> error, its advice and its outcome, for a read and a write alike. Before, these two
-    /// reached the agent as "Cannot access a disposed object", with no advice and no outcome - and a read
-    /// meets them more often since its retry stopped starting Outlook again (Q179 (c)).
+    /// <see cref="COMException"/>, and an agent is told the same about all three, for a read and a write alike: the
+    /// <c>ComFailure</c> error, its advice and its outcome.
     /// </summary>
     internal static bool IsLostSession(Exception ex)
     {
         return ex is ObjectDisposedException || ex is InvalidComObjectException;
     }
 
+    /// <summary>
+    /// What an agent is told when Outlook rejected a call with a bare COM error, by whether that call changes mail. To
+    /// try again fits a read. A change may have been carried out all the same, and to repeat it could do it twice.
+    /// <para>
+    /// Without an operation name no call to Outlook was noted for this request, or the failure belongs to none that is
+    /// known. That is taken for neither a read nor a change: the advice says that it is not known.
+    /// </para>
+    /// </summary>
     internal static string ComFailureAdvice(string? operationName)
     {
         if (string.IsNullOrEmpty(operationName))
@@ -1120,17 +1025,14 @@ public static partial class OutlookTools
     }
 
     /// <summary>
-    /// What an agent is told when the COM host was killed for breaching a deadline.
+    /// What an agent is told when the COM host was ended because a call was over its time.
     /// <para>
-    /// This was "Outlook did not answer within the time budget and the COM host was restarted,
-    /// so the next call starts clean" for every operation alike. Both halves are true and both
-    /// are about the HOST; a caller reads them as a statement about their mail, and the child
-    /// was terminated at an unknown point, so a killed draft creation or move may well have
-    /// taken effect. It is the COMMON way out of a killed child - the other, a host that dies
-    /// under a sibling request, has said the right thing since ComHostSupervisor gained
-    /// DescribeInterruption - and nine tools reached only this one.
+    /// The child was ended at an unknown point, so a draft or a move that was under way may have taken effect. That is
+    /// what the advice says first, by the operation, and then what is known of Outlook.
     /// </para>
-    /// <para>Pure and internal so T1 pins both halves; the path needs a real wedged Outlook.</para>
+    /// <para>
+    /// Internal, so that T1 can call it: the way here needs an Outlook that hangs.
+    /// </para>
     /// </summary>
     internal static string TimeoutAdvice(string? operationName)
     {
@@ -1146,10 +1048,8 @@ public static partial class OutlookTools
     /// <summary>
     /// What an agent is told when Outlook answered and the answer was too big to return.
     /// <para>
-    /// The work RAN - the child completes the operation and only the framing of the reply
-    /// fails - so "nothing failed and nothing was changed" was self-contradictory over a
-    /// mutation, and "retrying the SAME request will refuse again" was an invitation to
-    /// perform that mutation a second time for nothing.
+    /// The work was done: the child completes it, and only the writing of the answer fails. So for a change the advice
+    /// says that it happened, and not to ask for it again.
     /// </para>
     /// </summary>
     internal static string ResponseTooLargeAdvice(string? operationName)
@@ -1163,27 +1063,23 @@ public static partial class OutlookTools
     }
 
     /// <summary>
-    /// Runs a tool operation with a bounded COM budget and turns every failure into a
-    /// structured result rather than a hang or an opaque protocol fault.
+    /// Runs a tool's work with its time budget and makes a structured result of every failure, so that none becomes a
+    /// hang or a bare protocol fault.
     /// <para>
-    /// The service layer is synchronous, so the work runs on a pool thread while this
-    /// method stays async. Blocking that thread is safe here in a way it was not before:
-    /// everything it can block on now goes through the COM host, which the supervisor
-    /// will kill when the deadline expires.
+    /// The service is synchronous, so its work runs on a pool thread while this method stays async. Blocking that
+    /// thread is safe: all it waits for goes through the COM host, which the supervisor ends when the time is up.
     /// </para>
     /// <para>
-    /// Internal so T1 can run a service failure through the exact mapping the server runs
-    /// (Q86): a refusal the service AUDITS cannot be pinned over stdio without the server
-    /// child writing the machine's real audit log, so <c>T1/DraftValidationTests</c> drives it
-    /// in-process, where the test run's audit redirect applies.
+    /// Internal, so that T1 can run a failure of the service through what the server itself runs. A refusal that goes
+    /// into the audit log cannot be tested over stdio, since the server child would write the real log of that PC;
+    /// <c>T1/DraftValidationTests</c> runs it in its own process, where the log stands elsewhere.
     /// </para>
     /// </summary>
     internal static async Task<CallToolResult> GuardAsync<T>(CancellationToken cancellationToken, Func<T> operation)
     {
-        // The operation trace is armed OUTSIDE the ambient budget scope and lives for the
-        // whole tool call: it records which contract calls this request dispatched, so a
-        // failure that carries no operation name of its own - a bare COMException, a stray
-        // cancellation - can still be told apart from a read.
+        // The trace of operations is set up outside the budget and lasts for the whole call. It notes what this
+        // request asked of Outlook, so that a failure that names no operation itself, a bare COMException or a
+        // cancellation, can still be told from one of a read.
         using IDisposable trace = ComHostRequestContext.TraceOperations();
         using IDisposable? first = ServerRuntime.SomebodyWaits();
         try
@@ -1198,20 +1094,15 @@ public static partial class OutlookTools
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // The CLIENT cancelled. Rethrowing is what the SDK expects - it suppresses the
-            // response entirely, per spec. Anything else would answer a request that is no
-            // longer there.
+            // The client cancelled. The SDK expects this to be thrown on, and then sends no answer, as the
+            // specification says.
             throw;
         }
         catch (OperationCanceledException ex)
         {
-            // A cancellation that is NOT the client's. Left to propagate it would reach the
-            // SDK's generic handler and reach the agent as the message-redacted
-            // "An error occurred invoking '<tool>'." - silence-adjacent, and exactly the
-            // symptom this whole design exists to remove. So it is answered here instead.
-            //
-            // "Retry" was unconditional here and carried the same defect as the COMException
-            // arm below: a cancelled move or send may already have happened.
+            // A cancellation that is not the client's. Thrown on, it would reach the agent as "An error occurred
+            // invoking '<tool>'." without a reason, so it is answered here. Its advice goes by the operation, like a
+            // COMException's below: a move or a send that was cancelled may have happened.
             string? cancelledOutcome = OutcomeOfWhatWasAsked();
             return Error("Cancelled", ex.Message,
                 cancelledOutcome == MutationOutcome.Unknown
@@ -1226,14 +1117,14 @@ public static partial class OutlookTools
             return Error("OutlookStarting", ex.Message,
                 "This call waited for Outlook to finish starting, and it did not. That has to happen first: ask the user to "
                 + "look at Outlook for a window that waits for an answer. outlook_health says what the start waits for.",
-                // Provable: this is raised WITHOUT contacting Outlook, so no call was made.
+                // Certain, as this is raised before Outlook is asked anything.
                 outcome: MutationOutcome.Unchanged);
         }
         catch (OutlookNotRespondingException ex)
         {
-            // Q177 (a), Q178 (e): an Outlook that is not responding, or never finished starting. The message
-            // is the whole report - what is stuck and why, the process, how to end it and what that risks -
-            // and the type is the one agents already know for an unresponsive Outlook.
+            // An Outlook that does not respond, or never finished starting. The message says all of it: what is
+            // stuck and why, the process, how to end it and what that risks. The type is the one for every Outlook that
+            // does not respond.
             return Error("OutlookUnresponsive", ex.Message, OutlookNotRespondingException.AgentAdvice,
                 // Refused before anything was dispatched, at the gate or before a connection opened a mailbox. No time to
                 // come back after: nobody can say when such an Outlook answers again, or whether it does.
@@ -1256,12 +1147,8 @@ public static partial class OutlookTools
         }
         catch (ComHostTimeoutException ex)
         {
-            // "so the next call starts clean" is true of the HOST and says nothing about the
-            // mail, which is what a caller actually needs to know: the child was killed at an
-            // unknown point, so a killed draft creation or move may well have taken effect.
-            // This is the common way out of a killed child - the other, a host that dies
-            // under a sibling request, has said the right thing since ComHostSupervisor
-            // gained DescribeInterruption. This arm now says it too.
+            // TimeoutAdvice says first what may have become of the mail, and then that the next call starts afresh:
+            // that is true of the host alone.
             return Error("Timeout", ex.Message,
                 TimeoutAdvice(ex.Operation),
                 outcome: MutationOutcome.ForInterrupted(ex.Operation));
@@ -1277,19 +1164,16 @@ public static partial class OutlookTools
         }
         catch (ComHostResponseTooLargeException ex)
         {
-            // The only claim in the product that asserted a mutation both happened and did
-            // not: the work runs to completion and only the FRAMING of the answer fails, so
-            // "nothing was changed" was self-contradictory over any mutating operation - and
-            // "retrying the SAME request will refuse again" was an invitation to perform that
-            // change twice for nothing.
+            // The work was done and only its answer could not be written, so the outcome is that of a completed
+            // call.
             return Error("ResponseTooLarge", ex.Message,
                 ResponseTooLargeAdvice(ex.Operation),
                 outcome: MutationOutcome.ForCompleted(ex.Operation));
         }
         catch (SearchRefusedException ex)
         {
-            // Question 260: a search that could miss a mail gives no answer. The message is written to be passed on as it
-            // stands; "refused" beside it holds the same as fields, with what each repair it names is called with.
+            // A search that could miss a mail gives no answer. The message is written to be passed on as it stands;
+            // "refused" beside it holds the same as fields, with what each repair it names is called with.
             return Error("SearchRefused", ex.Message, null, ex.Refusal.Reason, outcome: MutationOutcome.Unchanged, refused: ex.Refusal);
         }
         catch (SearchFixRefusedException ex)
@@ -1298,13 +1182,11 @@ public static partial class OutlookTools
         }
         catch (SendRefusedException ex)
         {
-            // Until Q257 the advice sent every refusal back for "a fresh token" and a fresh confirmation, which
-            // fits one reason of six; the message of each says why and what to do next.
             return Error("SendRefused", ex.Message,
                 "Nothing was sent. The message says why and what to do next.",
                 ex.Reason,
-                // Every SendRefused is decided before Send() - the confirm code, the content
-                // hash, the identity readback - so this one really is provable.
+                // Certain: everything that refuses a send comes before Send(), which is the code, the content hash
+                // and the identity that is read back.
                 outcome: MutationOutcome.Unchanged);
         }
         catch (DraftRefusedException ex)
@@ -1321,15 +1203,14 @@ public static partial class OutlookTools
         }
         catch (OperationOutcomeException ex)
         {
-            // A service-layer failure that already knows what happened to the mail and says
-            // so in its own message; this arm only carries the machine-readable half out.
+            // The service knows what happened to the mail and says so in the message. Here only the same as a word
+            // to branch on.
             return Error("OperationFailed", ex.Message, null, outcome: ex.Outcome);
         }
         catch (AttachmentFolderRefusedException ex)
         {
-            // Q198 (a): save_attachment saves only inside OutlookAI's download folder. Every refusal is
-            // decided before anything is written - by this server, by the COM host, or by the writer
-            // itself - so this one is provable.
+            // save_attachment saves only inside OutlookAI's download folder. That nothing was written is certain:
+            // this server, the COM host and the writer itself refuse before they write.
             return Error("SaveFolderRefused", ex.Message,
                 "Nothing was written. Leave target_dir out, or name a folder inside the download folder. To use the "
                 + "file elsewhere, save it there and copy it with your own file tools, under their own permission rules.",
@@ -1337,8 +1218,8 @@ public static partial class OutlookTools
         }
         catch (SignatureRefusedException ex)
         {
-            // Q147/Q156/Q157: refused for a reason outside the request's shape - policy, roaming, an
-            // account that cannot use the signature. Every one is decided before anything is written.
+            // Refused for a reason outside the shape of the request: a policy, roaming, an account that cannot use
+            // the signature. Each is decided before anything is written.
             return Error("SignatureRefused", ex.Message,
                 "Nothing was written or created. The message says why and what is allowed instead; list_signatures shows "
                 + "the policy, the roaming state and which signatures each account can use.",
@@ -1368,8 +1249,8 @@ public static partial class OutlookTools
             string failure = string.Format(CultureInfo.InvariantCulture, "{0} 0x{1:X8}", ex.GetType().Name, ex.HResult);
             return Error(
                 "ComFailure",
-                // Q234 (b): a draft whose Outlook went away - its session already let go, or the call disconnected - is
-                // told so in the sentence the draft tools give when the same failure reaches them inside the call.
+                // A draft whose Outlook went away - its session already let go, or the call disconnected - is told so
+                // in the sentence the draft tools give when the same failure reaches them inside the call.
                 ComSessionOperations.MakesADraft(failedIn) && ComGateway.IsDisconnectException(ex)
                     ? MailService.DescribeOutlookWentAway(failure)
                     : failure,
@@ -1378,11 +1259,8 @@ public static partial class OutlookTools
         }
         catch (ComHostRemoteException ex)
         {
-            // A failure raised inside the COM host whose type the parent does not model.
-            // The type reported is the CHILD's, not this wrapper's: "ComHostRemoteException"
-            // names the pipe the failure crossed and tells an agent nothing it can act on,
-            // while the child-side name is the same word it would have seen had the work
-            // run in this process. The message is already the child's own.
+            // A failure from inside the COM host of a type this process does not know. The type reported is the one
+            // it had there, and not this wrapper's: an agent can do nothing with the name of the pipe it came through.
             return Error(ex.RemoteType, ex.Message, null, outcome: OutcomeOfWhatWasAsked());
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -1401,7 +1279,6 @@ public static partial class OutlookTools
         return operation == null ? null : MutationOutcome.ForInterrupted(operation);
     }
 
-    /// <summary>A successful tool result. The text payload is byte-identical to what this server has always returned.</summary>
     private static CallToolResult Success(string json)
     {
         return new CallToolResult
@@ -1411,14 +1288,7 @@ public static partial class OutlookTools
     }
 
     /// <summary>
-    /// A failed tool result.
-    /// <para>
-    /// Now carries <c>isError: true</c>. Previously every domain failure was transported
-    /// as a protocol-level SUCCESS whose text happened to contain an error object - a
-    /// private convention that the tool descriptions taught the model but that was
-    /// invisible to any generic MCP client. The text keeps its exact former shape, so
-    /// nothing that already read it breaks; the flag and the structured copy are additive.
-    /// </para>
+    /// A failed tool result: <c>isError</c>, and the error object both as text and as structured content.
     /// </summary>
     private static CallToolResult Error(
         string type,
@@ -1431,24 +1301,17 @@ public static partial class OutlookTools
         SearchRefusal? refused = null,
         SearchFixOffer? instead = null)
     {
-        // 'refused' and 'instead' stand beside the error and not in it: what a refused search is about with the repairs it
-        // offers, and the repair a refused repair offers in its place.
+        // 'refused' and 'instead' stand beside the error and not in it: what a refused search is about with the
+        // repairs it offers, and the repair a refused repair offers in its place.
         //
-        // 'reason' is the machine-readable refusal code (send/draft/search refusals, the writing rules), and
-        // 'retryAfterSeconds' is machine-readable retry guidance for the transient states
-        // (Outlook starting, Outlook unresponsive). 'writingRules' carries the user's own
-        // writing prompt on the one error that exists to deliver it, and is last because it
-        // is the only field that runs to pages. All of them are omitted for everything else
-        // by the null-ignoring serializer, so the existing error shape is unchanged.
+        // 'reason' is a word to branch on, of the refusals of search, send, drafts and signatures and of the writing
+        // rules. 'retryAfterSeconds' says when to try again, for a state that passes. 'writingRules' is the user's own
+        // writing prompt, on the one error that delivers it, and stands last because it can run to pages. Each is left
+        // out where it is null.
         //
-        // 'outcome' is the 2026-08-19 atomicity audit's machine-readable half: unchanged |
-        // applied | unknown, meaning "did the thing this call asked for take effect". It sits
-        // beside 'reason' because it is the same kind of value - something to branch on
-        // rather than read - and it exists because prose could not carry it. Sixteen
-        // hand-written non-effect claims were found wrong, each one wrong the same way, and a
-        // sentence is the one thing no test can check. Absent means this server is NOT
-        // stating an outcome, which is deliberately different from stating that nothing
-        // changed.
+        // 'outcome' says whether what the call asked for took effect: unchanged, applied or unknown. It is a field
+        // because an agent branches on it, and a test can check it where it cannot check a sentence. Left out means
+        // that no outcome is stated, which is not the same as unchanged.
         var payload = new { error = new { type, reason, outcome, message, advice, retryAfterSeconds, writingRules }, refused, instead };
         return new CallToolResult
         {

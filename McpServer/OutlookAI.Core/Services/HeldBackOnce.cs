@@ -10,22 +10,25 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// The valid calls this server held back once, so that the AI app thinks about them before they go through. It steers an app that
-    /// did not think of something, and stops nobody. The answer is a <see cref="HeldBackException"/>, in the words BrowserAI uses too.
+    /// The valid calls this server held back once, so that the AI app thinks about them before they go through. It
+    /// steers an app that did not think of something, and stops nobody. The answer is a
+    /// <see cref="HeldBackException"/>, in the words BrowserAI uses too.
     /// <para>
-    /// WHAT LETS A CALL THROUGH is the code its warning ended with, and nothing else. An app sends equal calls side by side, or sends one again
-    /// by itself when the answer was late, so that a call came twice does not show that anybody read the warning. The code does: it
-    /// stands nowhere else. It shows no more than that. It is no secret, and no yes of a person, which for a mail is the
-    /// <c>confirm_token</c> of <c>send</c> (<see cref="SendApproval"/>).
+    /// What lets a call through is the code its warning ended with, and nothing else. An app sends equal calls side by
+    /// side, or sends one again by itself when the answer was late, so that a call came twice does not show that
+    /// anybody read the warning. The code does: it stands nowhere else. It shows no more than that. It is no secret,
+    /// and no yes of a person, which for a mail is the <c>confirm_token</c> of <c>send</c>
+    /// (<see cref="SendApproval"/>).
     /// </para>
     /// <para>
-    /// A CALL is the tool and the arguments that decide what it does, and for a draft its content too: the key that each tool makes. It has
-    /// one code, in memory for as long as the server runs, without a time limit, until it has gone through. So equal calls side by side get
-    /// the same one, and after that the next one like it is held back anew with another.
+    /// A call is the tool and the arguments that decide what it does, and for a draft its content too: the key that
+    /// each tool makes. It has one code, in memory for as long as the server runs, without a time limit, until it has
+    /// gone through. So equal calls side by side get the same one, and after that the next one like it is held back
+    /// anew with another.
     /// </para>
     /// <para>
-    /// ONE REPEAT GOES THROUGH ON A CODE (<see cref="Attempt"/>). It takes the code when it starts, so that of two side by side the other is held back, and
-    /// gives it back when it fails for another reason.
+    /// One repeat goes through on a code (<see cref="Attempt"/>). It takes the code when it starts, so that of two side
+    /// by side the other is held back, and gives it back when it fails for another reason.
     /// </para>
     /// </summary>
     public sealed class HeldBackOnce

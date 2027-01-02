@@ -15,9 +15,9 @@ using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
-    // thread: a whole conversation, or a refusal (question 260). It goes the way of a search (MailService.SearchFrame.cs), with
-    // one thing more: Outlook's own conversation of the mail passed as id, which reaches the mailbox that mail stands in and
-    // answers for it where the index cannot.
+    // thread: a whole conversation, or a refusal. It goes the way of a search (MailService.SearchFrame.cs), with one
+    // thing more: Outlook's own conversation of the mail passed as id, which reaches the mailbox that mail stands in
+    // and answers for it where the index cannot.
     public sealed partial class MailService
     {
         /// <summary>
@@ -189,7 +189,7 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>A subject without what a reply or a forward puts before it. Pure.</summary>
+        /// <summary>A subject without what a reply or a forward puts before it.</summary>
         internal static string TopicOf(string? subject)
         {
             return ReplyPrefixes.Replace(subject ?? string.Empty, string.Empty).Trim();
@@ -352,7 +352,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// One content-free word for why Outlook gave no conversation (S4: never a subject, never a body). An Outlook that
+        /// One content-free word for why Outlook gave no conversation: never a subject, never a body. An Outlook that
         /// is not there and a time limit carry sentences this product wrote, so those pass through.
         /// </summary>
         private static string DescribeWalkFailure(Exception ex)
@@ -369,8 +369,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Which mailboxes the answer is about, where that is not simply all of them. None of these is a gap: a mailbox the
-        /// caller chose is all that was asked for. Pure.
+        /// Which mailboxes the answer is about, where that is not simply all of them. None of these is a gap: a mailbox
+        /// the caller chose is all that was asked for.
         /// </summary>
         internal static IEnumerable<string> DescribeThreadScope(bool withoutConversationId, string? onlyStore, string? walkedStore)
         {

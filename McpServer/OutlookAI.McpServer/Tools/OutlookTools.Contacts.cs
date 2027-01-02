@@ -10,8 +10,8 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// The four tools for contacts. They read and write, and nothing more: which contacts are the same person, and what a merged
-/// one should hold, is for the assistant, which has every value (the owner's choice of 2026-12-28).
+/// The four tools for contacts. They read and write, and nothing more: which contacts are the same person, and what a
+/// merged one should hold, is for the assistant, which has every value.
 /// </summary>
 public static partial class OutlookTools
 {

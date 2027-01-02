@@ -9,8 +9,8 @@ using OutlookAI.Core.Services.SearchFixes;
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// fix_search (question 260): the repairs a refused search names. One tool and not one per repair, so that the rule "only
-/// after the user's yes" is said once; the refusal hands over the arguments ready made.
+/// fix_search: the repairs a refused search names. One tool and not one per repair, so that the rule "only after the
+/// user's yes" is said once. The refusal hands over the arguments ready made.
 /// </summary>
 public static partial class OutlookTools
 {

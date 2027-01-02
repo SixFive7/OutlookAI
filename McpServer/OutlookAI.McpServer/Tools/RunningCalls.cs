@@ -13,63 +13,60 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// Every tool answers within <see cref="ComOperationBudgets.AnswerWithinMs"/>, however long its work takes
-/// (question 265 (a), decided by the maintainer 2026-12-28). A call that is not done by then answers
-/// "still_running" with a value to ask by; its work goes on, and <c>wait_for_result</c> gives the tool's own result.
-/// The contract with BrowserAI, word for word, is in <c>McpServer/README.md</c>.
+/// Every tool answers within <see cref="ComOperationBudgets.AnswerWithinMs"/>, however long its work takes. A call that
+/// is not done by then answers "still_running" with a value to ask by; its work goes on, and <c>wait_for_result</c>
+/// gives the tool's own result. The contract with BrowserAI, word for word, is in <c>McpServer/README.md</c>.
 /// <para>
-/// WHY. The apps give up on a slow call, each at its own limit - DeepSeek Harness after 60 s, Codex after
-/// 300 s - and then the answer is lost while the work goes on. BrowserAI does the same with the same words and
-/// numbers, so that an agent meets one way in both.
+/// Why: the apps give up on a slow call, each at its own limit - DeepSeek Harness after 60 s, Codex after 300 s - and
+/// then the answer is lost while the work goes on. BrowserAI does the same with the same words and numbers, so that an
+/// agent meets one way in both.
 /// </para>
 /// <para>
-/// ONE PLACE, around every tool: a call-tool filter (<see cref="ServerHost"/>). It knows the tool's name and
-/// its arguments, which the tools' own <c>GuardAsync</c> does not, and both are needed to see that a call is a
+/// It stands in one place around every tool: a call-tool filter (<see cref="ServerHost"/>). It knows the tool's name
+/// and its arguments, which the tools' own <c>GuardAsync</c> does not, and both are needed to see that a call is a
 /// repeat. A new tool is covered without a line of its own.
 /// </para>
 /// <para>
-/// THE SAME CALL AGAIN - same tool, same arguments, a page and a length among them, since they decide what the answer
-/// holds. After a still_running answer it joins the first: while that one runs, and also when it has ended, its result
-/// was not fetched and no other call came in after the first one did, since that may have changed what the first had
-/// read. The answer says so (<see cref="OutlookTools.OfAnEarlierCall"/>). Two equal calls that do not follow a
-/// still_running answer both run, because both can be meant (question 267).
+/// The same call again means the same tool and the same arguments, a page and a length among them, since they decide
+/// what the answer holds. After a still_running answer it joins the first: while that one runs, and also when it has
+/// ended, its result was not fetched and no other call came in after the first one did, since that may have changed
+/// what the first had read. The answer says so (<see cref="OutlookTools.OfAnEarlierCall"/>). Two equal calls that do
+/// not follow a still_running answer both run, because both can be meant.
 /// </para>
 /// <para>
-/// THE CODE OF A CALL HELD BACK ONCE (<see cref="HeldBackOnce"/>) is an argument like any other. So the repeat that brings it is
-/// another call than the one that was held back, and never gets that one's warning for its result; and the repeat itself, when it is slow
-/// and sent again, joins itself.
+/// The code of a call held back once (<see cref="HeldBackOnce"/>) is an argument like any other. So the repeat that
+/// brings it is another call than the one that was held back, and never gets that one's warning for its result; and the
+/// repeat itself, when it is slow and sent again, joins itself.
 /// </para>
 /// <para>
-/// AN APP THAT SENDS A CALL AGAIN BY ITSELF, after it gave up on the first, must not make two drafts or two moves of
-/// one. The strictest app gives up after <see cref="ComOperationBudgets.StrictestClientLimitMs"/>, and by then every call
-/// has had its still_running answer, so what it sends again joins. One that gives up sooner cancels the first: a change
-/// whose caller went away without an answer gives the repeat its result, once, whatever came in since. The cancel and the
-/// repeat can come in at the same moment, in either order. So of two equal changes the second begins when the first is over,
-/// which takes no longer, as Outlook does one thing at a time; when the first one's caller turns out to have gone, the
-/// second is its repeat.
+/// An app that sends a call again by itself, after it gave up on the first, must not make two drafts or two moves of
+/// one. The strictest app gives up after <see cref="ComOperationBudgets.StrictestClientLimitMs"/>, and by then every
+/// call has had its still_running answer, so what it sends again joins. One that gives up sooner cancels the first: a
+/// change whose caller went away without an answer gives the repeat its result, once, whatever came in since. The
+/// cancel and the repeat can come in at the same moment, in either order. So of two equal changes the second begins
+/// when the first is over, which takes no longer, as Outlook does one thing at a time; when the first one's caller
+/// turns out to have gone, the second is its repeat.
 /// </para>
 /// <para>
-/// A TOOL THAT ONLY SHOWS SOMETHING (<see cref="Shows"/>) joins one that still runs too, and does its work again when that has
-/// ended: the window it opened may be closed since, and to show it twice changes nothing.
+/// A tool that only shows something (<see cref="Shows"/>) joins one that still runs too, and does its work again when
+/// that has ended: the window it opened may be closed since, and to show it twice changes nothing.
 /// </para>
 /// <para>
-/// WHAT IS KEPT, in memory only, because a result holds mail text: the result of a call that answered
-/// still_running, and of a change whose caller went away while Outlook was at work on it. It is let go when it is
-/// handed over, and at the latest <see cref="KeptFor"/> after it was ready (question 269, the maintainer's words
-/// of 2026-12-28: "the result stay in mem for max 1 hour. And can only be fetched once. Once fetched the mem is
-/// released."). Handed over means given to a request that was still open. Every other result goes with its own answer.
+/// Kept in memory only, because a result holds mail text, are the result of a call that answered still_running, and
+/// that of a change whose caller went away while Outlook was at work on it. A result can be fetched once: it is let go
+/// when it is handed over, which means given to a request that was still open, and at the latest <see cref="KeptFor"/>
+/// after it was ready. Every other result goes with its own answer.
 /// </para>
 /// <para>
-/// THE VALUE an agent asks by is a secret, 128 random bits, "to prevent stealing data": whoever has it gets the
-/// result. It stands in the answer to the caller and nowhere else - in no error, no log and no audit line. Every
-/// caller that joined a call gets a value of its own and fetches the result once by it, since the first of two
-/// agents would otherwise take it from the second; the result goes with the last value. Requests that wait on one value
-/// at the same moment all get it.
+/// The value an agent asks by is a secret, 128 random bits: whoever has it gets the result. It stands in the answer to
+/// the caller and nowhere else - in no error, no log and no audit line. Every caller that joined a call gets a value of
+/// its own and fetches the result once by it, since the first of two agents would otherwise take it from the second;
+/// the result goes with the last value. Requests that wait on one value at the same moment all get it.
 /// </para>
 /// <para>
-/// WHEN THE CALLER GOES (an Esc, or the app's own limit), the work is told to stop once nobody waits for it
-/// and nobody was given a value to ask by. It stops at its next step. What Outlook is already working on runs to its
-/// end or its deadline, and other calls wait for that. A change waits for its answer, a read does not
+/// When the caller goes (an Esc, or the app's own limit), the work is told to stop once nobody waits for it and nobody
+/// was given a value to ask by. It stops at its next step. What Outlook is already working on runs to its end or its
+/// deadline, and other calls wait for that. A change waits for its answer, a read does not
 /// (<c>ComHostSupervisor.InvokeAsync</c>). The end of the server is the same for every call at once, and waits
 /// <see cref="EndsWithin"/> for the change Outlook has (<see cref="EndAsync"/>).
 /// </para>
@@ -83,8 +80,8 @@ internal sealed class RunningCalls
     internal static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// The longest the server stays at its end for a change that Outlook is at work on. A draft or a move takes 1 to 14 s,
-    /// by the project's own measurements.
+    /// The longest the server stays at its end for a change that Outlook is at work on. A draft or a move takes 1 to 14
+    /// s,by measurement.
     /// </summary>
     internal static readonly TimeSpan EndsWithin = TimeSpan.FromSeconds(10);
 

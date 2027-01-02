@@ -7,13 +7,12 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tools;
 
 /// <summary>
-/// The key order of the two draft results' JSON (question 233 (c): decided 2026-11-30, and for the four signature
-/// fields on 2026-12-15, under the 154 rule - no code duplicated). Every field the two results share is declared once,
-/// in <see cref="DraftOutcomeBase"/>, and each result keeps the key order it had when it declared its fields itself.
-/// The two orders differ - the signature fields follow the subject in a new or derived draft's and the read receipt in
-/// update_draft's - so no position written on a shared field could keep both: each result's order is set here, as a
-/// contract modifier on the tool layer's JSON settings (<see cref="OutlookTools.Json"/>), which alone write these
-/// results. T1 <c>DraftOutcomeOrderTests</c> holds both orders through those settings.
+/// The key order of the two draft results' JSON. Every field the two results share is declared once, in
+/// <see cref="DraftOutcomeBase"/>, and their orders differ: the signature fields follow the subject in a new or derived
+/// draft's and the read receipt in update_draft's. No position written on a shared field could give both, so each
+/// result's order is set here, as a contract modifier on the tool layer's JSON settings
+/// (<see cref="OutlookTools.Json"/>), which alone write these results. T1 <c>DraftOutcomeOrderTests</c> holds both
+/// orders through those settings.
 /// </summary>
 internal static class DraftResultKeyOrder
 {
@@ -107,8 +106,8 @@ internal static class DraftResultKeyOrder
 
     /// <summary>
     /// Gives each property of a draft result its position in that result's order, and leaves every other type as the
-    /// default contract has it. System.Text.Json sorts an object's properties by these positions once the modifiers have
-    /// run. A field missing from its result's list is written last instead of failing the tool, and T1
+    /// default contract has it. System.Text.Json sorts an object's properties by these positions after the modifiers
+    /// have run. A field missing from its result's list is written last instead of failing the tool, and T1
     /// <c>DraftOutcomeOrderTests</c> names it.
     /// </summary>
     internal static void Apply(JsonTypeInfo typeInfo)

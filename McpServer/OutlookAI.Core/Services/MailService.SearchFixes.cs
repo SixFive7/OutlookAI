@@ -14,8 +14,8 @@ using OutlookAI.Core.Services.SearchFixes;
 
 namespace OutlookAI.Core.Services
 {
-    // fix_search (question 260): the repairs a refused search names. This is the frame around them: it holds each repair back
-    // once, for the user's yes, and writes the audit log. What a repair looks at and changes is in Services/SearchFixes.
+    // fix_search: the repairs a refused search names. This is the frame around them: it holds each repair back once,
+    // for the user's yes, and writes the audit log. What a repair looks at and changes is in Services/SearchFixes.
     public sealed partial class MailService
     {
         /// <summary>The audit line written before a repair starts, with what approved it.</summary>

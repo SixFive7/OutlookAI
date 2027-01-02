@@ -12,8 +12,8 @@ using OutlookAI.Core.SearchCheck;
 
 namespace OutlookAI.Core.Services
 {
-    // A search answers or refuses (question 260). In this order: the mail Outlook has and the index may not have yet; the
-    // index's number of mails per folder; Outlook's own, compared with it; the search; and the index's numbers once more. It
+    // A search answers or refuses. In this order: the mail Outlook has and the index may not have yet; the index's
+    // number of mails per folder; Outlook's own, compared with it; the search; and the index's numbers once more. It
     // answers when the numbers of every folder searched come out, and are the same after the search as before it.
     public sealed partial class MailService
     {
@@ -822,7 +822,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        // ------------------------------------------------------------------ mailboxes left out (question 270)
+        // ------------------------------------------------------------------ mailboxes left out
 
         /// <summary>The mailboxes left out that this search would cover.</summary>
         private sealed class LeftOutHere
