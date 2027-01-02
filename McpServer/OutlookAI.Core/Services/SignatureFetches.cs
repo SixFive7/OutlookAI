@@ -84,14 +84,16 @@ namespace OutlookAI.Core.Services
             }
 
             fields.ForEach(field => AddField(WebUtility.HtmlDecode(field.ToString()), found));
-            foreach (string css in styles.Select(AsRead))
+            foreach (string css in styles)
             {
-                foreach (Match address in AddressInCss.Matches(css))
+                // CSS has a "\" stand for the character after it, so "\\host" is a computer only to who does not follow that. Both are looked at.
+                string read = AsRead(css);
+                foreach (Match address in AddressInCss.Matches(read).Cast<Match>().Concat(AddressInCss.Matches(css).Cast<Match>()))
                 {
                     AddAddress(address.Groups["address"].Value, found);
                 }
 
-                foreach (Match field in FieldInCss.Matches(css))
+                foreach (Match field in FieldInCss.Matches(read))
                 {
                     AddField(field.Groups["code"].Value, found);
                 }
