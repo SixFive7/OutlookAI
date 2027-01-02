@@ -87,25 +87,25 @@ public sealed class LiveAttachmentKindRecallTests
             recoveredAttachmentRows += storeRecovered;
             bool capped = newRows.Count >= 30000 || oldRows.Count >= 30000;
             _output.WriteLine(
-                $"store#{Indexed.IndexOf(store)}: old {oldRows.Count} rows, "
-                + $"new {newRows.Count} rows"
+                $"store#{Indexed.IndexOf(store)}: {oldRows.Count} rows with the condition on the kind, "
+                + $"{newRows.Count} without it"
                 + (capped ? " (CAPPED at the TOP window)" : $" (+{Percent(newRows.Count - oldRows.Count, oldRows.Count)}%)")
-                + $", attachment rows recovered {storeRecovered}.");
+                + $", of them {storeRecovered} attachments that the condition leaves out.");
         }
 
         _output.WriteLine(
             $"TOTAL: {totalOld} -> {totalNew} rows over the sampled window, "
-            + $"{recoveredAttachmentRows} previously unmatchable attachment rows; kinds recovered: "
+            + $"{recoveredAttachmentRows} attachments that the condition on the kind leaves out; their kinds: "
             + string.Join(", ", recoveredKinds.OrderByDescending(k => k.Value).Select(k => k.Key + "=" + k.Value)));
         _output.WriteLine(
             "NOTE: stores whose row count equals the TOP window are capped - read their growth from the "
-            + "uncapped ones and from the recovered-row counts, not from the totals.");
+            + "uncapped ones and from the counts of attachments, not from the totals.");
 
         // What a condition on the kind leaves out.
         Assert.True(
             recoveredAttachmentRows > 0,
-            "the new shape must recover attachment rows the kind filter dropped");
-        Assert.True(totalNew >= totalOld, "dropping the kind filter can only widen the candidate set");
+            "a search without a condition on the kind has to find attachments that the condition leaves out");
+        Assert.True(totalNew >= totalOld, "a search without a condition on the kind finds at least as much as one with it");
 
         // None of them is a document: the condition asks for those.
         Assert.DoesNotContain("document", recoveredKinds.Keys, StringComparer.OrdinalIgnoreCase);
@@ -341,15 +341,15 @@ public sealed class LiveAttachmentKindRecallTests
             oldTotal += oldMs;
             newTotal += newMs;
             _output.WriteLine(
-                $"store#{Indexed.IndexOf(store)} latency: old {oldMs} ms -> new {newMs} ms.");
+                $"store#{Indexed.IndexOf(store)} with the condition on the kind {oldMs} ms, without it {newMs} ms.");
         }
 
-        _output.WriteLine($"query-set latency: old {oldTotal} ms -> new {newTotal} ms across the store set.");
+        _output.WriteLine($"all stores together: with the condition on the kind {oldTotal} ms, without it {newTotal} ms.");
 
         // A wide limit: a search that reads every entry would take many times as long, not a little longer.
         Assert.True(
             newTotal <= (oldTotal * 3) + 750,
-            $"new shape must not be structurally slower (old {oldTotal} ms, new {newTotal} ms)");
+            $"a search without a condition on the kind is much slower than one with it ({newTotal} ms, and {oldTotal} ms with it)");
     }
 
     [Fact]
@@ -382,7 +382,7 @@ public sealed class LiveAttachmentKindRecallTests
             }).Hits.FirstOrDefault();
             if (newest == null)
             {
-                _output.WriteLine($"store#{Indexed.IndexOf(store)}: no attachment of a type the old kind filter dropped among its newest entries.");
+                _output.WriteLine($"store#{Indexed.IndexOf(store)}: no picture, attached mail, invitation, sound or film among its newest attachments.");
                 continue;
             }
 
@@ -392,7 +392,7 @@ public sealed class LiveAttachmentKindRecallTests
             _output.WriteLine(
                 $"store#{Indexed.IndexOf(store)}: asked for the newest {Path.GetExtension(newest.AttachmentFileName)} by its name; "
                 + $"{outcome.Hits.Count} hit(s), {outcome.Hits.Count(h => h.IsAttachmentHit)} of them attachments.");
-            Assert.True(hit != null, $"a search for the name of the newest attachment of a type the old kind filter dropped does not find it in store#{Indexed.IndexOf(store)}");
+            Assert.True(hit != null, $"a search for the name of the newest picture, attached mail, invitation, sound or film does not find it in store#{Indexed.IndexOf(store)}");
 
             if (probe == null)
             {

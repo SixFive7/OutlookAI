@@ -74,11 +74,11 @@ public sealed class LiveDeletedItemsPurgeTests
         DeletedItemsMove replay = LiveOutlookTestMailer.MoveTaggedItemToDeletedItems(hub, replayId, marker, deleteReturnedCopy: true);
         int replayRows = replay.EntryIdsInDeletedItems.Count;
         bool replaySameId = replayRows == 1 && SameId(replay.EntryIdsInDeletedItems[0], replay.MovedEntryId);
-        _output.WriteLine("run 10's sequence in the test account: after Delete() on the moved copy, Deleted Items holds "
+        _output.WriteLine("after Delete() on the object that the move gave back, Deleted Items holds "
             + replayRows.ToString(CultureInfo.InvariantCulture) + " row(s) with its subject"
             + (replayRows == 0
-                ? " - it purged here"
-                : " - it did not purge here either; the row's id is the moved copy's: " + replaySameId.ToString(CultureInfo.InvariantCulture)));
+                ? " - it purged the item"
+                : " - it did not purge the item; the row's id is the one that object had: " + replaySameId.ToString(CultureInfo.InvariantCulture)));
 
         // The purge of an item taken afresh from Deleted Items.
         string subject = LiveOutlookTestMailer.TaggedSubject(marker, "purge trial");
@@ -91,7 +91,7 @@ public sealed class LiveDeletedItemsPurgeTests
         _output.WriteLine("the moved item's id read afresh in Deleted Items is the moved copy's: "
             + SameId(idThere, moved.MovedEntryId).ToString(CultureInfo.InvariantCulture));
 
-        ConfirmedLeftover pin = ConfirmedLeftover.Create("Q219's trial", ConfirmedLeftover.DeletedItemsFolderId, subject, ConfirmedLeftover.HashEntryId(idThere!));
+        ConfirmedLeftover pin = ConfirmedLeftover.Create("the purge trial", ConfirmedLeftover.DeletedItemsFolderId, subject, ConfirmedLeftover.HashEntryId(idThere!));
         DeletedItemsPurge purge = LiveOutlookTestMailer.PurgeTaggedItemFromDeletedItems(hub, marker, pin);
         _output.WriteLine(purge.Describe(pin));
 

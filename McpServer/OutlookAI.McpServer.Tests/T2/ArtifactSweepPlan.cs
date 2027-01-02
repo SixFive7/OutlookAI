@@ -370,8 +370,8 @@ public sealed class ArtifactSweepStep
     {
         return ArtifactSweepPolicy.Residue + ": store '" + Store + "' holds " + count
             + " item(s) carrying the live-tier subject tag, and " + Because() + "." + Environment.NewLine
-            + "  NOTHING HERE WILL DELETE THEM, and that is on purpose: a delete aimed at this "
-            + "store is the shape that nearly destroyed the measurement corpus, so the sweep "
+            + "  NOTHING HERE WILL DELETE THEM: no test may write to this store, and it can "
+            + "hold a real mailbox or the measurement corpus, so the sweep "
             + "counts it and stops." + Environment.NewLine
             + "  Nor would any other guard have told you: the per-store count tripwire fires on "
             + "an item-count DECREASE, and this is an increase." + Environment.NewLine

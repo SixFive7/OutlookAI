@@ -216,8 +216,8 @@ public sealed class LiveDecodeVerifyTests
             + $"decoded={hit.EntryIdHex} opened={opened?.EntryId}");
         Assert.True(
             opened != null,
-            "the 24-byte decoded id did NOT open on a PST (" + error + "). The C3 inference is wrong for this store: "
-            + "record what GetItemFromID answered before changing anything (Docs/live-tier-on-the-vm.md section 8).");
+            "the 24-byte decoded id did NOT open on a PST (" + error + "). The product opens the mail of a data file by it: "
+            + "find out why this store is another case before changing anything.");
         Assert.True(
             string.Equals(opened!.EntryId, hit.EntryIdHex, StringComparison.OrdinalIgnoreCase),
             "the decoded id opened an item whose own entry id differs (" + opened.EntryId + ") - it is not the item's id");
@@ -258,8 +258,8 @@ public sealed class LiveDecodeVerifyTests
 
         throw new InvalidOperationException(
             "None of the " + Indexed.Count + " indexed store(s) is a " + format + " store, which this half of the "
-            + "short-decoded-id check measures. The cached-Exchange half needs Requires=CachedExchange (the maintainer's "
-            + "workstation); the PST half runs on a test guest, whose stores are PSTs.");
+            + "short-decoded-id check measures. The cached-Exchange half needs Requires=CachedExchange (the Exchange "
+            + "machine); the PST half runs on a test guest, whose stores are PSTs.");
     }
 
     [Fact]

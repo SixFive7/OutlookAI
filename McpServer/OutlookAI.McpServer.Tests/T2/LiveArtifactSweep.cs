@@ -544,7 +544,7 @@ public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> Fr
             + " item(s) carrying the live-tier tag and neither this run's marker nor any marker the host recorded for an earlier "
             + "run (Testbed/host/Invoke-LiveTierOnGuest.ps1 hands those in). Nothing will delete them - a sweep takes back only "
             + "items of a recorded run, never by a subject pattern - so this run's zero-artifact proof could not pass. Find the "
-            + "run that made them in the host's run ledger and hand its marker in, or leave them to the maintainer.";
+            + "run that made them in the host's run ledger and hand its marker in, or leave them to a person.";
     }
 }
 

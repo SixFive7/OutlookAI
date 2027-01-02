@@ -260,7 +260,7 @@ internal sealed class LiveContacts
         ArgumentNullException.ThrowIfNull(work);
         if (string.IsNullOrWhiteSpace(marker) || marker.Length < ArtifactLedger.MinimumMarkerLength)
         {
-            throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(marker));
+            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(marker));
         }
 
         _doing = "work of the test";
@@ -497,7 +497,7 @@ internal sealed class LiveContacts
         string name = (string)folder.Name;
         if (!name.StartsWith(LiveOutlookTestMailer.TestFolderNamePrefix + " " + Marker, StringComparison.Ordinal) || (int)com.Keep(folder.Items).Count != 0)
         {
-            throw new InvalidOperationException("Refusing to remove the folder: it is not one of this run, or it is not empty (S3).");
+            throw new InvalidOperationException("Refusing to remove the folder: it is not one of this run, or it is not empty.");
         }
 
         folder.Delete();
@@ -921,7 +921,7 @@ internal sealed class LiveContacts
     {
         if (!LiveContactRules.CarriesTag((string?)GetProperty(item, "Subject"), Marker))
         {
-            throw new InvalidOperationException("Refusing to touch the item: its subject does not carry both the test tag and this run's marker (S3).");
+            throw new InvalidOperationException("Refusing to touch the item: its subject does not carry both the test tag and this run's marker.");
         }
     }
 

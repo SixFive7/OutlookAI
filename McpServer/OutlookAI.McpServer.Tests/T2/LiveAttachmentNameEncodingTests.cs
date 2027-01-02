@@ -108,7 +108,7 @@ public sealed class LiveAttachmentNameEncodingTests
 
             string subject = _fixture.TaggedSubject("attachment-name encoding " + tokenRoot);
             NamedAttachmentDraft draft = LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments(
-                Hub, subject, "Attachment-name encoding probe " + tokenRoot + " (Q99 follow-up).", attachments, Marker);
+                Hub, subject, "Attachment-name encoding probe " + tokenRoot + ".", attachments, Marker);
             createdEntryIds.Add(draft.EntryId);
             for (int i = 0; i < probes.Length; i++)
             {
@@ -162,7 +162,7 @@ public sealed class LiveAttachmentNameEncodingTests
                 if (!string.Equals(spelled, kept.StoredFileName, StringComparison.Ordinal))
                 {
                     problems.Add($"{label}: the index spells the file name '{kept.StoredFileName}' as '{spelled}' in the URL - "
-                        + "it used to carry it unencoded; the product decodes nothing there and has to be revisited");
+                        + "the product takes the name from there as it stands and decodes nothing, so it would show a wrong name");
                 }
 
                 ProveTheChain(label, i, kept.StoredFileName, new FileInfo(attachments[i].Path!).Length, tokenRoot, saveFolder, problems);

@@ -35,7 +35,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 public static class LiveComposeProbe
 {
     /// <summary>How a stop of Outlook names what did not run (<see cref="LiveOutlookRestart.Stop"/>).</summary>
-    internal const string Scenario = "the Q149 measurement, which ends and restarts Outlook";
+    internal const string Scenario = "the measurement of how draft text is written, which ends and restarts Outlook";
 
     /// <summary>How long one step on the client's thread may take before the test fails and names it.</summary>
     internal static readonly TimeSpan StepBudget = TimeSpan.FromMinutes(3);
@@ -60,7 +60,7 @@ public static class LiveComposeProbe
     /// <summary>Runs <paramref name="work"/> on a thread of its own and fails after <paramref name="budget"/>, naming the step.</summary>
     internal static T Bounded<T>(string step, TimeSpan budget, Func<T> work)
     {
-        return LiveOutlookRestart.Bounded("Q149: '" + step + "'", budget, work);
+        return LiveOutlookRestart.Bounded("the step '" + step + "'", budget, work);
     }
 
     /// <summary>
@@ -71,7 +71,7 @@ public static class LiveComposeProbe
     {
         if (!LiveOutlookRestart.Stop(settings, Scenario, log))
         {
-            throw new InvalidOperationException("Q149: stood aside for a user at the keyboard - the measurement did not run.");
+            throw new InvalidOperationException("Stood aside for a person at the keyboard: the measurement did not run.");
         }
     }
 
@@ -92,7 +92,7 @@ public static class LiveComposeProbe
     {
         if (!LiveOutlookRestart.EnsureWindowed(settings, Scenario, log, windowBudget: null, coldStart))
         {
-            throw new InvalidOperationException("Q149: stood aside for a user at the keyboard - the measurement did not run.");
+            throw new InvalidOperationException("Stood aside for a person at the keyboard: the measurement did not run.");
         }
     }
 
@@ -1100,7 +1100,7 @@ internal sealed class Q149OutlookClient : IDisposable
     {
         if (!allowStart && LiveOutlookRestart.OutlookProcessCount() == 0)
         {
-            throw new InvalidOperationException("Q149: Outlook is not running and this step may not start it.");
+            throw new InvalidOperationException("Outlook is not running and this step may not start it.");
         }
 
         Q149OutlookClient client = new(clock);
@@ -1550,7 +1550,7 @@ internal sealed class Q149ForegroundLock : IDisposable
             scope.Dispose();
             throw new InvalidOperationException(string.Format(
                 CultureInfo.InvariantCulture,
-                "Q223 (b): Windows did not take a foreground lock time-out of {0} ms (read back {1}, error {2}), so the cell would measure the test machine's own lock.",
+                "Windows did not take a foreground lock time-out of {0} ms (read back {1}, error {2}), so the test would measure the test machine's own lock.",
                 milliseconds,
                 readBack?.ToString(CultureInfo.InvariantCulture) ?? "nothing",
                 error));
@@ -1668,7 +1668,7 @@ $form.Add_Shown({
             start.ArgumentList.Add(argument);
         }
 
-        Process process = Process.Start(start) ?? throw new InvalidOperationException("Q223 (b): the requester did not start.");
+        Process process = Process.Start(start) ?? throw new InvalidOperationException("The program that asks for the foreground did not start.");
         string shown = Path.Combine(dir, "shown.txt");
         Stopwatch waited = Stopwatch.StartNew();
         while (!File.Exists(shown))
@@ -1677,7 +1677,7 @@ $form.Add_Shown({
             {
                 string why = process.HasExited ? "it ended with exit code " + process.ExitCode.ToString(CultureInfo.InvariantCulture) : "no window within " + timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s";
                 process.Dispose();
-                throw new InvalidOperationException("Q223 (b): the requester showed no window: " + why + ".");
+                throw new InvalidOperationException("The program that asks for the foreground showed no window: " + why + ".");
             }
 
             Thread.Sleep(100);

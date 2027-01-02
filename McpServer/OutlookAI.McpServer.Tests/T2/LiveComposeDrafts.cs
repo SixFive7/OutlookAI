@@ -22,7 +22,7 @@ public sealed class Q149Run
     {
         Settings = settings ?? throw new ArgumentNullException(nameof(settings));
         Marker = string.IsNullOrWhiteSpace(marker) || marker.Length < 12
-            ? throw new ArgumentException("A marker of 12 characters or more is required (S3).", nameof(marker))
+            ? throw new ArgumentException("A marker of 12 characters or more is required.", nameof(marker))
             : marker;
         _write = write ?? throw new ArgumentNullException(nameof(write));
     }
@@ -102,7 +102,7 @@ internal static class Q149Drafts
             dynamic? mail = null;
             try
             {
-                store = FindStore(ns, run.Hub) ?? throw new InvalidOperationException("Q149: the hub store is not in the profile.");
+                store = FindStore(ns, run.Hub) ?? throw new InvalidOperationException("The hub store is not in the profile.");
                 drafts = store.GetDefaultFolder(LiveComposeProbe.Drafts);
                 items = drafts.Items;
                 mail = items.Add(0);
@@ -188,7 +188,7 @@ internal static class Q149Drafts
             dynamic? mail = null;
             try
             {
-                store = FindStore(ns, run.Hub) ?? throw new InvalidOperationException("Q149: the hub store is not in the profile.");
+                store = FindStore(ns, run.Hub) ?? throw new InvalidOperationException("The hub store is not in the profile.");
                 drafts = store.GetDefaultFolder(LiveComposeProbe.Drafts);
                 items = drafts.Items;
                 mail = items.Add(0);
@@ -278,7 +278,7 @@ internal static class Q149Drafts
                 item = ns.GetItemFromID(entryId, storeId);
                 RequireOwnUnsentDraft(run, item);
                 string html = (string?)item.HTMLBody ?? string.Empty;
-                string? rewritten = transform(html) ?? throw new InvalidOperationException("Q149: the HTML rewrite found nothing to rewrite.");
+                string? rewritten = transform(html) ?? throw new InvalidOperationException("The HTML rewrite found nothing to rewrite.");
                 if (pictures != null && pictures.Count > 0)
                 {
                     AttachInline(item, pictures);
@@ -354,7 +354,7 @@ internal static class Q149Drafts
         Refuse(Q149ProbeGuards.RefuseSubject((string?)item.Subject, run.Marker));
         if ((bool)item.Sent)
         {
-            throw new InvalidOperationException("Q149: refusing to change an item that has been sent.");
+            throw new InvalidOperationException("Refusing to change an item that has been sent.");
         }
     }
 
@@ -362,7 +362,7 @@ internal static class Q149Drafts
     {
         if (why != null)
         {
-            throw new InvalidOperationException("Q149 refused a mailbox write: " + why + ".");
+            throw new InvalidOperationException("Refused a write to the mailbox: " + why + ".");
         }
     }
 

@@ -172,11 +172,11 @@ public sealed class LiveDelegateFolderScopeTests
                 Top = 5000,
             });
             Assert.Equal(0, oldRows);
-            _output.WriteLine($"[{delegateStore}] pre-fix nested URL -> {oldRows} rows (the silent zero)");
+            _output.WriteLine($"[{delegateStore}] the path that Outlook gives -> {oldRows} rows");
 
             // The mailbox's root and the folder's own name: what the product asks.
-            _output.WriteLine($"[{delegateStore}] shipped shape -> {newRows} email rows (COM {comCount})");
-            Assert.True(newRows > 0, $"the delegate subfolder is still unreachable ({delegateStore}/{nested.Path})");
+            _output.WriteLine($"[{delegateStore}] the product's way -> {newRows} email rows (COM {comCount})");
+            Assert.True(newRows > 0, $"the search finds nothing in the folder ({delegateStore}/{nested.Path})");
 
             // The index can be a little behind, and a second folder with the same name counts along; a wrong condition would
             // be off by far more.

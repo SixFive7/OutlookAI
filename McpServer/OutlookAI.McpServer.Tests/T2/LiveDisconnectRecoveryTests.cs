@@ -49,7 +49,7 @@ public sealed class LiveDisconnectRecoveryTests
     /// <summary>What a window that comes while Outlook starts again means on such a machine.</summary>
     internal const string WindowDuringRestartOnAnUnattendedMachine =
         "On a test guest nothing but this test starts Outlook at this point, and it starts it headless, so a window "
-        + "appearing then was opened by something else - a guest script, or a test that broke D33's rule that no "
+        + "appearing then was opened by something else - a guest script, or a test that broke the rule that no "
         + "tool outside the show-me set may open one.";
 
     /// <summary>What a second window beside this test's own means on such a machine.</summary>
@@ -111,7 +111,7 @@ public sealed class LiveDisconnectRecoveryTests
 
         // Both counts come first, whatever windows are open, because every way on from here ends Outlook.
         IReadOnlyList<ComInspectorInfo> inspectors = clock.Step(
-            "count open Inspector windows (S7 safety count)",
+            "count open Inspector windows",
             () => independentGateway.Run(s => ((OutlookComSession)s).GetOpenInspectors()));
         if (inspectors.Count > 0)
         {
@@ -125,7 +125,7 @@ public sealed class LiveDisconnectRecoveryTests
         }
 
         int outboxItems = clock.Step(
-            "count Outbox items (S7 safety count)",
+            "count Outbox items",
             () => independentGateway.Run(s => ((OutlookComSession)s).CountOutboxItems()));
         string? outboxRefusal = OutboxRefusal(outboxItems);
         if (outboxRefusal != null)
@@ -188,7 +188,7 @@ public sealed class LiveDisconnectRecoveryTests
 
             clock.WaitUntil(
                 "the pre-existing Outlook has exited after its parked windows were closed gracefully "
-                + "(the S7 safety counts were clean)",
+                + "(no Inspector was open and every Outbox was empty)",
                 () => Process.GetProcessesByName("OUTLOOK").Length == 0,
                 TimeSpan.FromSeconds(120));
             _output.WriteLine("windowed Outlook exited after graceful close; re-autostarting headless for the scenario");
@@ -319,13 +319,13 @@ public sealed class LiveDisconnectRecoveryTests
                 + (explorersBeforeClose?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unreadable")
                 + $", what ended the session={gone ?? "nothing"})");
             _output.WriteLine(
-                "Q175 (b): no session had made a pin, the window this test opened was Outlook's only one, and its close "
+                "no session had made a pin, the window this test opened was Outlook's only one, and its close "
                 + "ended Outlook through the quit event; the reattach below must bring it back headless");
         }
 
         // (1) The second gateway gets no calls, so only the watcher of Outlook's process can have ended its session.
         clock.WaitUntil(
-            "the independent gateway released its held COM refs by itself (SF-2 process-exit watcher)",
+            "the independent gateway released its held COM refs by itself (the watcher of Outlook's process)",
             () => !independentGateway.IsConnected,
             TimeSpan.FromSeconds(45));
         _output.WriteLine("independent gateway released its session (background watcher)");
@@ -342,7 +342,7 @@ public sealed class LiveDisconnectRecoveryTests
         _output.WriteLine("health with Outlook stopped: " + _fixture.IndexTimes.TakeReport());
         lastHealth = Describe(after);
         Assert.False(after.Outlook.Running);
-        Assert.False(after.Outlook.ComConnected, "comConnected reported a dead session as connected (SF-1 regression)");
+        Assert.False(after.Outlook.ComConnected, "comConnected calls a session connected whose Outlook is gone");
         Assert.Null(after.Outlook.Headless);
 
         // (3b) While Outlook is stopped and OutlookAI's setup runs, which holds the mutex that the test takes here, a search
@@ -365,7 +365,7 @@ public sealed class LiveDisconnectRecoveryTests
                 else
                 {
                     SearchRefusedException refused = clock.Step(
-                        "search while the installer mutex is held (D34)",
+                        "search while the installer mutex is held",
                         () => Assert.Throws<SearchRefusedException>(() => service.Search(new SearchRequest
                         {
                             Query = "oaimcpDegradationProbe" + _fixture.RunMarker,
@@ -399,7 +399,7 @@ public sealed class LiveDisconnectRecoveryTests
         lastHealth = Describe(healed);
         Assert.True(healed.Outlook.Running);
         Assert.True(healed.Outlook.ComConnected);
-        Assert.True(healed.Outlook.Headless == true, "D17 re-autostart must come up headless (D33)");
+        Assert.True(healed.Outlook.Headless == true, "Outlook has to start again without a window");
         AssertBothBlocksNameThisProcessAsTheStarter(healed, "the reattach");
         _output.WriteLine($"gateway reattached: Outlook re-autostarted headless ({clock.Spent})");
     }
