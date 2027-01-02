@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System;
-
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>Where the signature files are, and why there (list_signatures' <c>folder</c>).</summary>
@@ -29,7 +27,7 @@ namespace OutlookAI.Core.AddIn
 
         public static SignatureFolderInfo Current()
         {
-            return Read(WindowsRegistry.Live, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+            return Read(WindowsRegistry.Live, AppDataFolders.Roaming);
         }
 
         /// <summary>The folder that <paramref name="registry"/> names.</summary>

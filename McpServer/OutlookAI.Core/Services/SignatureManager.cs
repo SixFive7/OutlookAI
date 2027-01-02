@@ -83,7 +83,7 @@ namespace OutlookAI.Core.Services
             string name = action == "create" ? ValidateName(request.Name) : ValidateFileName(request.Name);
             registry ??= WindowsRegistry.Live;
             string root = directory ?? SignatureFolder.Read(
-                registry, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Path;
+                registry, AppDataFolders.Roaming).Path;
             using (ClaimFolder(root, ClaimWait))
             {
                 return Manage(request, action, name, root, backupRoot ?? DefaultBackupRoot,

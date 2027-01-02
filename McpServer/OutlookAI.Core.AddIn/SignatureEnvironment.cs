@@ -105,7 +105,7 @@ namespace OutlookAI.Core.AddIn
 
         public static SignatureEnvironment ReadCurrent(string? directoryOverride = null)
         {
-            return Read(WindowsRegistry.Live, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), directoryOverride);
+            return Read(WindowsRegistry.Live, AppDataFolders.Roaming, directoryOverride);
         }
 
         /// <summary><paramref name="directoryOverride"/> takes the folder's place, for tests.</summary>

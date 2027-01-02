@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System;
 using System.IO;
 
 namespace OutlookAI.Core.AddIn
@@ -14,6 +13,6 @@ namespace OutlookAI.Core.AddIn
     {
         /// <summary>The folder: <c>%LOCALAPPDATA%\OutlookAI</c> of the user this process runs as.</summary>
         public static string Root =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OutlookAI");
+            Path.Combine(AppDataFolders.Local, "OutlookAI");
     }
 }

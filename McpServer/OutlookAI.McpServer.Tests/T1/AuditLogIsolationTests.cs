@@ -232,8 +232,8 @@ public sealed class AuditLogIsolationTests
     {
         // Reads the compiled code of every type in this assembly, nested and generated ones included, because the bodies of
         // async methods and lambdas are there. It looks for every way to name the real log: the two properties of AuditLog,
-        // SharedState.Root, which they are built on, and %LOCALAPPDATA% by GetFolderPath or as an environment variable. An
-        // entry of the list that does not name the log fails as well, so that it cannot hide a later one.
+        // SharedState.Root, which they are built on, and %LOCALAPPDATA% by AppDataFolders, by GetFolderPath or as an environment
+        // variable. An entry of the list that does not name the log fails as well, so that it cannot hide a later one.
         //
         // The refusal at run time covers what this process writes. This covers reads too, and paths handed to another
         // process.
@@ -318,6 +318,7 @@ public sealed class AuditLogIsolationTests
             (Type type, "get_" + nameof(AuditLog.DefaultDirectory)) when type == typeof(AuditLog) => "AuditLog.DefaultDirectory",
             (Type type, "get_" + nameof(AuditLog.DefaultLogPath)) when type == typeof(AuditLog) => "AuditLog.DefaultLogPath",
             (Type type, "get_" + nameof(SharedState.Root)) when type == typeof(SharedState) => "SharedState.Root",
+            (Type type, "get_" + nameof(AppDataFolders.Local)) when type == typeof(AppDataFolders) => "AppDataFolders.Local",
             (Type type, nameof(Environment.GetFolderPath)) when type == typeof(Environment)
                 && AsksForLocalApplicationData(method, instruction.Offset) => "Environment.GetFolderPath(LocalApplicationData)",
             (Type type, nameof(Environment.GetEnvironmentVariable)) when type == typeof(Environment)
