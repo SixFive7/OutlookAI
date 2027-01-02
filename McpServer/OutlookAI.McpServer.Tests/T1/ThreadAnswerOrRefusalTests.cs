@@ -619,6 +619,38 @@ public sealed class ThreadAnswerOrRefusalTests
         AssertMembers(service.Thread(Talk, asked.EntryId, null), 1, 2);
     }
 
+    /// <summary>Two conversations can have one subject, or none: that they do makes neither key the other's.</summary>
+    [Theory]
+    [InlineData("Invoice")]
+    [InlineData("")]
+    public void AMailAndTheIdOfAnotherConversationOfThatSubject_AreRefused(string subject)
+    {
+        SearchWorld world = TwoMailboxes(out Folder alice, out Folder archive);
+        Mail asked = world.PutIndexed(alice, subject, Noon.AddMinutes(1), conversation: Talk);
+        world.PutIndexed(archive, subject, Noon.AddMinutes(2), conversation: Talk);
+        world.PutIndexed(alice, subject, Noon.AddMinutes(3), conversation: Another);
+        using MailService service = world.Service();
+
+        SearchRefusedException refused = AssertRefused("notChecked", alice.Mailbox, () => service.Thread(Another, asked.EntryId, null));
+        Assert.Contains("Call thread with id alone", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(new DateTime?[] { Noon.AddMinutes(1), Noon.AddMinutes(2) }, service.Thread(null, asked.EntryId, null).Hits.Select(h => h.ReceivedUtc));
+        Assert.Equal(Noon.AddMinutes(3), Assert.Single(service.Thread(Another, null, null).Hits).ReceivedUtc);
+    }
+
+    [Fact]
+    public void TheIdTheIndexHasForAConversation_GoesWithAMailOfIt_ThoughOutlookWritesItInAnotherWay()
+    {
+        SearchWorld world = TwoMailboxes(out Folder alice, out Folder archive);
+        Mail asked = Member(world, alice, 1, indexed: false);
+        world.Index(alice, asked with { Conversation = Another });
+        world.Index(archive, Member(world, archive, 2, indexed: false) with { Conversation = Another });
+        Member(world, archive, 3, indexed: false);
+        using MailService service = world.Service();
+
+        // The mail that just came in has Outlook's way of writing it.
+        AssertMembers(service.Thread(Another, asked.EntryId, null), 1, 2, 3);
+    }
+
     [Fact]
     public void AnIdTheIndexWritesInAnotherWay_IsRefused_WhileANewConversationIsNot()
     {

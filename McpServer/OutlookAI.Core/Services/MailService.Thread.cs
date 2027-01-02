@@ -167,7 +167,8 @@ namespace OutlookAI.Core.Services
                 request, ground.IndexAddressable ? query : null, folderScope,
                 leavingOut => CheckNewMail(
                     request, null, null, null, ground.Staleness, leavingOut,
-                    mail => mail.ConversationId == null ? (bool?)null : string.Equals(mail.ConversationId, conversationId, StringComparison.OrdinalIgnoreCase)),
+                    mail => mail.ConversationId == null ? (bool?)null
+                        : new[] { conversationId, walk?.ConversationId }.Contains(mail.ConversationId, StringComparer.OrdinalIgnoreCase)),
                 given);
             UseOutlookStoreNames(proven.Index.Hits, proven.ByTheIndex?.Mailboxes);
             return AnotherConversation(conversationId, query, proven, walk, top) is SearchRefusedException wrong ? throw wrong : proven;
@@ -241,21 +242,28 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The refusal when what the index gave for <paramref name="conversationId"/> is not the conversation Outlook has, and so
-        /// says nothing of the other mailboxes; null when it is. It is another one when none of its mails has the topic of one of Outlook's,
-        /// though the index holds one of Outlook's mails, or Outlook gives the conversation another ID.
+        /// says nothing of the other mailboxes; null when it is. Under the ID Outlook gives the conversation, it is another one when none of its
+        /// mails has the topic of one of Outlook's, though the index holds one of Outlook's mails. Under another ID it is another one unless the
+        /// two have a mail in common: two conversations can have one subject.
         /// </summary>
         private SearchRefusedException? AnotherConversation(
             string conversationId, IndexQuery query, ProvenSearch proven, ComConversation? walk, int top)
         {
+            if (walk == null)
+            {
+                return null;
+            }
+
+            bool sameId = string.Equals(conversationId, walk.ConversationId, StringComparison.OrdinalIgnoreCase);
+            HashSet<string> topics = new HashSet<string>(walk.Members.Select(m => TopicOf(m.Subject)), StringComparer.OrdinalIgnoreCase);
             bool IsThisOne(IndexSearchResult found) =>
-                found.Hits.Any(r => walk!.Members.Any(m => string.Equals(TopicOf(m.Subject), TopicOf(r.Subject), StringComparison.OrdinalIgnoreCase)));
-            if (walk == null || IsThisOne(proven.Index))
+                found.Hits.Any(r => sameId ? topics.Contains(TopicOf(r.Subject)) : walk.Members.Any(m => FreshMerge.IsDuplicate(m, r)));
+            if (IsThisOne(proven.Index))
             {
                 return null;
             }
 
             // The index can have taken a mail in right after it was searched, so it is searched once more before it is held against it.
-            bool sameId = string.Equals(conversationId, walk.ConversationId, StringComparison.OrdinalIgnoreCase);
             if (sameId
                 && (proven.Index.Hits.Count > top
                     || !TheIndexHoldsOneOf(walk, proven.ByTheIndex)
