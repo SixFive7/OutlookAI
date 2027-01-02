@@ -83,6 +83,15 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'under another language''s number it is not' ((Get-InputMethodProblem -Tag 'en-NL' -Tips @('2000:00020409') -Number '2400' -Keyboard '00020409').Contains('its own number is 2400'))
     Assert-SelfTestTrue 'nor is another keyboard, nor no input method at all' ((Get-InputMethodProblem -Tag 'nl-NL' -Tips @('0413:00000409') -Number '0413' -Keyboard '00020409') -and (Get-InputMethodProblem -Tag 'nl-NL' -Tips @() -Number '0413' -Keyboard '00020409'))
 
+    Write-Host ''
+    Write-Host '== Serve-SearchServiceRequests.ps1: an earlier start does not answer for this one =='
+    $serve = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Serve-SearchServiceRequests.ps1'), [ref] $null, [ref] $null)
+    $commands = @($serve.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+    $steps = @($commands | Where-Object { $_.GetCommandName() -eq 'Start-ScheduledTask' -or ($_.GetCommandName() -eq 'Remove-Item' -and $_.Extent.Text.Contains("'serving'")) } | Sort-Object { $_.Extent.StartOffset } | ForEach-Object { $_.GetCommandName() })
+    Assert-SelfTestEqual 'the mark that says SERVING goes before the task that makes it starts' 'Remove-Item, Start-ScheduledTask' ($steps -join ', ')
+    Add-Type -TypeDefinition (@($serve.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value.Contains('class Freezer') }, $true))[0].Value)
+    Assert-SelfTestEqual 'what freezes and ends processes compiles, and has done nothing yet' 'nothing was frozen or ended' ([OutlookAI.Testbed.Freezer]::Stop())
+
     return (Complete-SelfTest)
 }
 

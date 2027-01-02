@@ -1187,9 +1187,9 @@ wrote NOT RUN or PROVED NOTHING (runbook section 6). A crash of Outlook is there
   starts, as an administrator would, and `NoSetting` makes none, as the control. The run is then the one test that holds
   OutlookAI to what Outlook itself inserts. With `-SignatureDialog` as well it is the test of Outlook's own Signatures dialog.
   Runbook section 4.14.
-- **`-SearchServiceRequests`** lets a live test put Windows Search into a state on purpose: stop or end the service, throw the
-  index away, freeze or end the processes that read mail for it, fill the disk. The suite itself runs not elevated and may do
-  none of that, so `guest/Serve-SearchServiceRequests.ps1` does it on request.
+- **`-SearchServiceRequests`** lets a live test put Windows Search into a state on purpose: stop the service, or freeze or end
+  the processes that fetch mail for it. The suite itself runs not elevated and may do none of that, so
+  `guest/Serve-SearchServiceRequests.ps1` does it on request.
 - **`-SearchRepairs`** is that and `guest/Set-SearchRepairTestState.ps1`, for `T2/LiveSearchRepairTests`, which break the
   search, repair it through `fix_search` and hold that it answers again. Select those tests alone, because beside others they
   write NOT RUN. Windows' question for administrator rights is answered with yes by a setting there, because nobody at a guest

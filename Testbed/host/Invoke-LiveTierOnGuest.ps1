@@ -196,8 +196,8 @@
 
 .PARAMETER SearchServiceRequests
     Before the suite, starts guest\Serve-SearchServiceRequests.ps1 -Start on the guest, elevated: a task of the guest's
-    SYSTEM account that stops, starts, ends and resets Windows Search and traces its queries when a test asks for it by
-    file. The suite itself runs not elevated and may do none of that. An indexed guest from its frozen checkpoint only,
+    SYSTEM account that stops Windows Search, and freezes or ends its processes, when a test asks for it by file. The
+    suite itself runs not elevated and may do none of that. An indexed guest from its frozen checkpoint only,
     which the restore at REST brings back whole; never the Exchange VM, whose state is carried from run to run.
 
 .PARAMETER SearchRepairs
