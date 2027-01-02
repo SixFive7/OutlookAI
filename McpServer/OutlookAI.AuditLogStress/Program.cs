@@ -40,10 +40,11 @@ namespace OutlookAI.AuditLogStress
         {
             try
             {
-                if (args.Length == 7 && args[0] == "write")
+                // Only -1 writes without end, and only "off" writes without the lock.
+                if (args.Length == 7 && args[0] == "write" && args[5] is "on" or "off"
+                    && long.TryParse(args[3], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long lines) && lines >= -1)
                 {
-                    return Write(args[1], args[2], long.Parse(args[3], CultureInfo.InvariantCulture),
-                        int.Parse(args[4], CultureInfo.InvariantCulture), args[5] == "on", args[6]);
+                    return Write(args[1], args[2], lines, int.Parse(args[4], CultureInfo.InvariantCulture), args[5] == "on", args[6]);
                 }
 
                 if (args.Length == 3 && args[0] == "tear")
