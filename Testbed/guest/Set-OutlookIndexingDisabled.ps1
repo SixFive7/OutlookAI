@@ -501,8 +501,8 @@ Automatic and start it, then run this again.
 
     Say '  restarting WSearch so it starts with the policy in place (restart, never disable)'
     Restart-Service -Name 'WSearch' -Force
-    $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Date) -lt $deadline -and (Get-Service -Name 'WSearch').Status -ne 'Running') { Start-Sleep -Seconds 2 }
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt 60 -and (Get-Service -Name 'WSearch').Status -ne 'Running') { Start-Sleep -Seconds 2 }
     Say ('  WSearch is now {0}' -f (Get-Service -Name 'WSearch').Status)
 }
 
@@ -518,16 +518,15 @@ function Invoke-CatalogReset {
 # because "could not count" is not "none".
 function Wait-OutlookRowsPurged {
     param([Parameter(Mandatory = $true)] [int] $Minutes)
-    $started = Get-Date
-    $deadline = $started.AddMinutes($Minutes)
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
     while ($true) {
         $count = Measure-MapiRows
         if (-not $count.Reached) { throw "The catalog could not be read while waiting for the purge: $($count.Error)" }
         $counters = Get-CatalogCounters
-        $elapsed = ((Get-Date) - $started).TotalMinutes
+        $elapsed = $waited.Elapsed.TotalMinutes
         Say ('    {0,4:N1} min: {1} Outlook row(s); catalog {2}, {3} queued' -f $elapsed, $count.Total, $counters.StatusName, $counters.Queued)
         if ($count.Total -eq 0) { return [pscustomobject]@{ Purged = $true; Remaining = 0; Minutes = $elapsed } }
-        if ((Get-Date) -ge $deadline) { return [pscustomobject]@{ Purged = $false; Remaining = $count.Total; Minutes = $elapsed } }
+        if ($elapsed -ge $Minutes) { return [pscustomobject]@{ Purged = $false; Remaining = $count.Total; Minutes = $elapsed } }
         Start-Sleep -Seconds 30
     }
 }
@@ -860,8 +859,7 @@ if ($WaitMinutes -gt 0) {
 
 $first = Read-IndexState
 Show-IndexState -State $first -Label 'reading 1'
-$waitStarted = Get-Date
-$waitDeadline = $waitStarted.AddMinutes($WaitMinutes)
+$waited = [System.Diagnostics.Stopwatch]::StartNew()
 $readingNumber = 1
 
 while ($true) {
@@ -878,12 +876,12 @@ while ($true) {
     }
     $service = $serviceNow
     $verdict = Get-Verdict -First $first -Second $second -Scope $scopeView -PolicyValue $policy -Service $service -MinimumRows $MinimumOutlookRows
-    if ($verdict -ne 'SETTLING' -or $WaitMinutes -le 0 -or (Get-Date) -ge $waitDeadline) { break }
-    Say ("    SETTLING at reading {0}, {1:N1} min in - reading again in {2} minute(s)" -f $readingNumber, ((Get-Date) - $waitStarted).TotalMinutes, $SettleMinutes)
+    if ($verdict -ne 'SETTLING' -or $WaitMinutes -le 0 -or $waited.Elapsed.TotalMinutes -ge $WaitMinutes) { break }
+    Say ("    SETTLING at reading {0}, {1:N1} min in - reading again in {2} minute(s)" -f $readingNumber, $waited.Elapsed.TotalMinutes, $SettleMinutes)
     $first = $second
 }
 if ($WaitMinutes -gt 0) {
-    Say ("  waited {0:N1} min over {1} readings; the verdict below is from the last two" -f ((Get-Date) - $waitStarted).TotalMinutes, $readingNumber)
+    Say ("  waited {0:N1} min over {1} readings; the verdict below is from the last two" -f $waited.Elapsed.TotalMinutes, $readingNumber)
 }
 
 Say ''

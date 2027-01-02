@@ -280,15 +280,15 @@ function Get-SignatureDefaultValues {
 # Waits until the signature list is enabled or holds a signature, at most $Seconds. Returns the seconds it took, or $null
 # when it did not settle.
 function Wait-DialogSettled($Dialog, [int] $Seconds) {
-    $started = Get-Date
-    while (((Get-Date) - $started).TotalSeconds -lt $Seconds) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $Seconds) {
         $list = Find-Named $Dialog ([System.Windows.Automation.ControlType]::List) 'Select signature to edit'
         if ($list) {
             $enabled = $false
             try { $enabled = [bool]$list.Current.IsEnabled } catch { }
             $items = $null
             try { $items = $list.FindFirst([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) } catch { }
-            if ($enabled -or $items) { return [Math]::Round(((Get-Date) - $started).TotalSeconds, 1) }
+            if ($enabled -or $items) { return [Math]::Round($waited.Elapsed.TotalSeconds, 1) }
         }
         Start-Sleep -Milliseconds 500
     }

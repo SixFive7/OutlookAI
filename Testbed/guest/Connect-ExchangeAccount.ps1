@@ -433,8 +433,8 @@ try { $attach.App.ActiveExplorer().CommandBars.ExecuteMso('AddAccount') } finall
     $process = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -WindowStyle Hidden -PassThru
     # Opened now, the handle keeps the exit code readable once the process has ended.
     $null = $process.Handle
-    $deadline = (Get-Date).AddSeconds($WaitSeconds)
-    while ((Get-Date) -lt $deadline) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $WaitSeconds) {
         $open = @(Find-PageWindow 'Address' | Where-Object { [string]::Equals($_.Name, 'Email Account Setup', [StringComparison]::OrdinalIgnoreCase) })
         if ($open.Count -gt 0) {
             Write-Status 'DONE' @(("OPENED '{0}' through ExecuteMso('AddAccount'), Outlook attached through {5}, helper pid {1}: window ""{2}"" ({3}) handle={4}" -f $label, $process.Id, (Short $open[0].Name), $open[0].Process, $open[0].Handle, $attach.Via))
@@ -456,7 +456,7 @@ $MfaPattern = '(?i)(more information required|keep your account secure|verify yo
 $ErrorPattern = '(?i)(account or password is incorrect|incorrect password|account (is|has been) locked|doesn''t exist|we couldn''t find an account|something went wrong|sign-in was blocked|your sign-in was successful but)'
 $DevicePattern = '(?i)(sign in to all (apps|your apps)|stay signed in to all your apps|no, (sign in to )?this app only|allow my organi[sz]ation to manage my device)'
 if ($Step -eq 'Page') {
-    $deadline = (Get-Date).AddSeconds([Math]::Max(1, $WaitSeconds))
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
     $kind = 'NONE'
     $texts = @()
     $where = ''
@@ -508,7 +508,7 @@ if ($Step -eq 'Page') {
             }
         }
         if (@('NONE', 'OTHER', 'SETUP-BUSY', 'SETUP-OTHER') -notcontains $kind) { break }
-        if ((Get-Date) -ge $deadline) { break }
+        if ($waited.Elapsed.TotalSeconds -ge [Math]::Max(1, $WaitSeconds)) { break }
         Start-Sleep -Seconds 2
     }
     $detail = @(('PAGE ' + $kind), $where) + @($texts | Select-Object -First 40 | ForEach-Object { 'TEXT ' + $_ })
@@ -525,8 +525,8 @@ if ($Step -eq 'OpenBrowser') {
     if (@(Find-PageWindow 'Any').Count -gt 0) { Write-Status 'REFUSED' @('an InPrivate Edge window is open already - close it first (-Step SignOutBrowser)'); exit 4 }
     if (-not (Test-Path -LiteralPath $EdgeExe)) { Write-Status 'NOT-FOUND' @("Edge is not at $EdgeExe"); exit 3 }
     Start-Process -FilePath $EdgeExe -ArgumentList '--inprivate', '--no-first-run', '--no-default-browser-check', '--new-window', $OwaUrl | Out-Null
-    $deadline = (Get-Date).AddSeconds($WaitSeconds)
-    while ((Get-Date) -lt $deadline) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $WaitSeconds) {
         $w = @(Find-PageWindow 'Any') | Select-Object -First 1
         if ($w) { Write-Status 'DONE' @(('OPENED "{0}" ({1}) handle={2}' -f (Short $w.Name), $w.Class, $w.Handle)); exit 0 }
         Start-Sleep -Seconds 1
@@ -555,9 +555,9 @@ if ($Step -eq 'SignOutBrowser') {
 
 if ($Step -eq 'Verify' -and $Browser) {
     # Loaded once the InPrivate window's title is Outlook's mail page and not a sign-in page.
-    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
     $seen = 'no InPrivate Edge window'
-    while ((Get-Date) -lt $deadline) {
+    while ($waited.Elapsed.TotalSeconds -lt $WaitSeconds) {
         foreach ($w in @(Find-PageWindow 'Any')) {
             $seen = 'InPrivate window "' + (Short $w.Name) + '"'
             if ($w.Name -match '(?i)outlook' -and $w.Name -notmatch '(?i)sign in') { Write-Status 'SIGNED-IN' @($seen); exit 0 }
@@ -570,9 +570,9 @@ if ($Step -eq 'Verify' -and $Browser) {
 
 if ($Step -eq 'Verify') {
     if (-not $Account) { Write-Status 'REFUSED' @('-Step Verify needs -Account'); exit 4 }
-    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
     $seen = 'no Outlook to attach to'
-    while ((Get-Date) -lt $deadline) {
+    while ($waited.Elapsed.TotalSeconds -lt $WaitSeconds) {
         # As in OpenAddAccount: an Outlook that was just started is not in the Running Object Table yet.
         $attach = Connect-RunningOutlook
         $app = $attach.App
@@ -606,8 +606,8 @@ if ($Step -eq 'Verify') {
 
 if ($Step -eq 'Choose') {
     if (-not $ControlName) { Write-Status 'REFUSED' @('-Step Choose needs -ControlName'); exit 4 }
-    $deadline = (Get-Date).AddSeconds($WaitSeconds)
-    while ((Get-Date) -lt $deadline) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $WaitSeconds) {
         # Outlook's own questions are ordinary dialogs, whose buttons UI Automation shows as panes that cannot
         # be pressed.
         $questions = @(Get-TopWindows | Where-Object { $_.Process -eq 'OUTLOOK' -and $_.Class -eq '#32770' -and -not $_.Offscreen })
@@ -682,10 +682,10 @@ if ($Step -eq 'Choose') {
 }
 
 # ---- Address, Password, Code: focus the field, check the focus, watch it ----
-$deadline = (Get-Date).AddSeconds($WaitSeconds)
+$waited = [System.Diagnostics.Stopwatch]::StartNew()
 $window = $null
 $field = $null
-while ((Get-Date) -lt $deadline -and $null -eq $field) {
+while ($waited.Elapsed.TotalSeconds -lt $WaitSeconds -and $null -eq $field) {
     foreach ($w in (Find-PageWindow $Step)) {
         # Outlook's NetUI dialogs show their controls to UI Automation only while they are the active window,
         # so each candidate comes to the front before it is searched.
@@ -757,8 +757,8 @@ if (-not $check.Ok) {
 Write-Status 'READY' @(('window "{0}" ({1}) handle={2}' -f (Short $window.Name), $window.Process, $window.Handle), $check.Focus.Text)
 
 # Watch the focus until the host writes the .go file (it has typed), or until the time is up.
-$holdUntil = (Get-Date).AddSeconds($HoldSeconds)
-while ((Get-Date) -lt $holdUntil) {
+$held = [System.Diagnostics.Stopwatch]::StartNew()
+while ($held.Elapsed.TotalSeconds -lt $HoldSeconds) {
     if (Test-Path -LiteralPath $goPath) {
         Write-Status 'DONE' @('the host typed while the focus was held', (Describe-Focus).Text)
         exit 0

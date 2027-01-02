@@ -404,8 +404,8 @@ function Deny-GuardPrompt {
     param($Prompt)
     if ($Prompt.Deny -eq [IntPtr]::Zero) { return $false }
     [void][OutlookAITestbed.GuardWin]::PostMessage($Prompt.Dialog, 0x0111, [IntPtr]$Prompt.DenyId, $Prompt.Deny)
-    $t0 = Get-Date
-    while (((Get-Date) - $t0).TotalSeconds -lt 20 -and [OutlookAI.Core.AddIn.NativeWindows]::IsWindow($Prompt.Dialog)) { Start-Sleep -Milliseconds 250 }
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt 20 -and [OutlookAI.Core.AddIn.NativeWindows]::IsWindow($Prompt.Dialog)) { Start-Sleep -Milliseconds 250 }
     return (-not [OutlookAI.Core.AddIn.NativeWindows]::IsWindow($Prompt.Dialog))
 }
 
@@ -507,9 +507,9 @@ function Invoke-Verify {
             $accounts = $ns.Accounts
             for ($i = 1; $i -le $accounts.Count; $i++) {
                 $a = $accounts.Item($i); $held += $a
-                $t0 = [DateTime]::UtcNow
+                $read = [System.Diagnostics.Stopwatch]::StartNew()
                 $smtp = [string]$a.SmtpAddress      # the guarded read
-                $ms = [int]([DateTime]::UtcNow - $t0).TotalMilliseconds
+                $ms = [int]$read.Elapsed.TotalMilliseconds
                 $r.Accounts += [pscustomobject]@{ DisplayName = [string]$a.DisplayName; SmtpAddress = $smtp; Ms = $ms }
             }
         }
@@ -522,18 +522,17 @@ function Invoke-Verify {
     }
 
     Say ("  reading Account.SmtpAddress over COM from a child job; deadline {0} s; Outlook pid(s) {1}" -f $TimeoutSeconds, ($pidsBefore -join ','))
-    $started = Get-Date
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
     $job = Start-Job -ScriptBlock $reader
     $prompt = $null
-    $deadline = $started.AddSeconds($TimeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
+    while ($waited.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         if (@('Completed', 'Failed', 'Stopped') -contains [string]$job.State) { break }
         $seen = @(Find-GuardPrompt)
         if ($seen.Count -gt 0) { $prompt = $seen[0]; break }
         Start-Sleep -Milliseconds 250
     }
     if ($null -ne $prompt) {
-        Say ("  GUARD PROMPT after {0:N1} s: '{1}'" -f ((Get-Date) - $started).TotalSeconds, $prompt.Text)
+        Say ("  GUARD PROMPT after {0:N1} s: '{1}'" -f $waited.Elapsed.TotalSeconds, $prompt.Text)
         if (Deny-GuardPrompt -Prompt $prompt) { Say '  answered Deny (grants nothing); the prompt is gone.' }
         else { Say '  COULD NOT answer it - the prompt is STILL OPEN on the guest desktop.' }
         [void](Wait-Job -Job $job -Timeout 30)
@@ -543,18 +542,18 @@ function Invoke-Verify {
     if ($finished) { $result = Receive-Job -Job $job -ErrorAction SilentlyContinue | Select-Object -Last 1 }
     else { Stop-Job -Job $job }
     Remove-Job -Job $job -Force
-    $elapsed = ((Get-Date) - $started).TotalSeconds
+    $elapsed = $waited.Elapsed.TotalSeconds
 
     # The OUTLOOK.EXE that COM starts for the attach is gone within seconds (see Get-LastingNewPids). One that is still
     # there after this wait is a second Outlook, and the answers may have come from that one.
     $lasting = @()
-    $settle = (Get-Date).AddSeconds(30)
+    $waited.Restart()
     do {
         $now = @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id } | Sort-Object)
         $lasting = Get-LastingNewPids -Before $pidsBefore -After $now
         if ($lasting.Count -eq 0) { break }
         Start-Sleep -Milliseconds 500
-    } while ((Get-Date) -lt $settle)
+    } while ($waited.Elapsed.TotalSeconds -lt 30)
     $another = ($lasting.Count -gt 0)
     if ($null -ne $result) {
         $transient = Get-LastingNewPids -Before $pidsBefore -After @($result.PidsAfterAttach)

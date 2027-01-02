@@ -824,8 +824,8 @@ switch ($Phase) {
             }
             'END'
         }
-        $deadline = (Get-Date).AddSeconds(180)
-        while ((Get-Date) -lt $deadline -and $job.State -eq 'Running') { Start-Sleep -Seconds 2 }
+        $waited = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($waited.Elapsed.TotalSeconds -lt 180 -and $job.State -eq 'Running') { Start-Sleep -Seconds 2 }
         $lines = @(Receive-Job -Job $job 2>&1 | ForEach-Object { [string]$_ })
         if ($job.State -eq 'Running') { Stop-Job -Job $job; Remove-Job -Job $job -Force; throw "The COM read did not finish in 180 s. Last line: $($lines[-1])" }
         Remove-Job -Job $job -Force
@@ -863,8 +863,8 @@ switch ($Phase) {
                 $ns = $ol.GetNamespace('MAPI')
                 for ($i = 1; $i -le $ns.Accounts.Count; $i++) { $a = $ns.Accounts.Item($i); "SMTP|$($a.DisplayName)|reading"; "SMTP|$($a.DisplayName)|$($a.SmtpAddress)" }
             }
-            $d2 = (Get-Date).AddSeconds(45)
-            while ((Get-Date) -lt $d2 -and $sj.State -eq 'Running') { Start-Sleep -Seconds 2 }
+            $waited.Restart()
+            while ($waited.Elapsed.TotalSeconds -lt 45 -and $sj.State -eq 'Running') { Start-Sleep -Seconds 2 }
             $sl = @(Receive-Job -Job $sj 2>&1 | ForEach-Object { [string]$_ })
             foreach ($l in $sl) { $f = $l.Split('|'); if ($f[2] -ne 'reading') { Say "COM: account '$($f[1])' SmtpAddress='$($f[2])'" } }
             if ($sj.State -eq 'Running') {

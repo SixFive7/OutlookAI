@@ -618,13 +618,13 @@ function Get-FrontierWindow {
 
 <#
     Whether a failed move of the torn-down manifest into hub-history\ is worth another try: only a
-    sharing or lock violation, where another process still holds the file, and only before the
-    deadline. Anything else throws, with the manifest where it was. PowerShell wraps a .NET method's
+    sharing or lock violation, where another process still holds the file, and only while there is
+    time left. Anything else throws, with the manifest where it was. PowerShell wraps a .NET method's
     IOException in a MethodInvocationException, so the chain is walked.
 #>
 function Test-ManifestMoveRetryable {
-    param([System.Exception] $Exception, [datetime] $NowUtc, [datetime] $DeadlineUtc)
-    if ($NowUtc -ge $DeadlineUtc) { return $false }
+    param([System.Exception] $Exception, [bool] $TimeLeft)
+    if (-not $TimeLeft) { return $false }
     $current = $Exception
     while ($null -ne $current) {
         if ($current -is [System.IO.IOException]) {
@@ -794,15 +794,14 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== moving the torn-down manifest - held for a moment is retried, nothing else =='
-    $soon = $now.AddSeconds(60)
     $held = [System.IO.IOException]::new('The process cannot access the file because it is being used by another process.', $script:SharingViolationHResult)
-    Assert-SelfTestEqual 'a sharing violation before the deadline is tried again' $true (Test-ManifestMoveRetryable -Exception $held -NowUtc $now -DeadlineUtc $soon)
-    Assert-SelfTestEqual 'and so is a lock violation' $true (Test-ManifestMoveRetryable -Exception ([System.IO.IOException]::new('locked', $script:LockViolationHResult)) -NowUtc $now -DeadlineUtc $soon)
-    Assert-SelfTestEqual 'as PowerShell hands it over - wrapped in a MethodInvocationException' $true (Test-ManifestMoveRetryable -Exception ([System.Management.Automation.MethodInvocationException]::new('Exception calling "Move" with "2" argument(s)', $held)) -NowUtc $now -DeadlineUtc $soon)
-    Assert-SelfTestEqual 'not once the deadline has passed' $false (Test-ManifestMoveRetryable -Exception $held -NowUtc $soon -DeadlineUtc $soon)
-    Assert-SelfTestEqual 'a target that already exists is not retried' $false (Test-ManifestMoveRetryable -Exception ([System.IO.IOException]::new('exists', -2147024713)) -NowUtc $now -DeadlineUtc $soon)
-    Assert-SelfTestEqual 'nor a missing manifest' $false (Test-ManifestMoveRetryable -Exception ([System.IO.FileNotFoundException]::new('gone')) -NowUtc $now -DeadlineUtc $soon)
-    Assert-SelfTestEqual 'nor anything that is not an I/O failure' $false (Test-ManifestMoveRetryable -Exception ([System.UnauthorizedAccessException]::new('denied')) -NowUtc $now -DeadlineUtc $soon)
+    Assert-SelfTestEqual 'a sharing violation is tried again while there is time' $true (Test-ManifestMoveRetryable -Exception $held -TimeLeft $true)
+    Assert-SelfTestEqual 'and so is a lock violation' $true (Test-ManifestMoveRetryable -Exception ([System.IO.IOException]::new('locked', $script:LockViolationHResult)) -TimeLeft $true)
+    Assert-SelfTestEqual 'as PowerShell hands it over - wrapped in a MethodInvocationException' $true (Test-ManifestMoveRetryable -Exception ([System.Management.Automation.MethodInvocationException]::new('Exception calling "Move" with "2" argument(s)', $held)) -TimeLeft $true)
+    Assert-SelfTestEqual 'not once the time is over' $false (Test-ManifestMoveRetryable -Exception $held -TimeLeft $false)
+    Assert-SelfTestEqual 'a target that already exists is not retried' $false (Test-ManifestMoveRetryable -Exception ([System.IO.IOException]::new('exists', -2147024713)) -TimeLeft $true)
+    Assert-SelfTestEqual 'nor a missing manifest' $false (Test-ManifestMoveRetryable -Exception ([System.IO.FileNotFoundException]::new('gone')) -TimeLeft $true)
+    Assert-SelfTestEqual 'nor anything that is not an I/O failure' $false (Test-ManifestMoveRetryable -Exception ([System.UnauthorizedAccessException]::new('denied')) -TimeLeft $true)
 
     Write-Host ''
     Write-Host '== the corpus tool''s arguments =='
@@ -965,7 +964,7 @@ function Read-ImportPrfReading {
 #>
 function Move-HubManifest {
     param([string] $From, [string] $To, [int] $Seconds)
-    $deadline = [datetime]::UtcNow.AddSeconds($Seconds)
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
     $tries = 0
     while ($true) {
         $tries++
@@ -974,7 +973,7 @@ function Move-HubManifest {
             return $tries
         }
         catch {
-            if (-not (Test-ManifestMoveRetryable -Exception $_.Exception -NowUtc ([datetime]::UtcNow) -DeadlineUtc $deadline)) { throw }
+            if (-not (Test-ManifestMoveRetryable -Exception $_.Exception -TimeLeft ($waited.Elapsed.TotalSeconds -lt $Seconds))) { throw }
             Start-Sleep -Milliseconds 500
         }
     }

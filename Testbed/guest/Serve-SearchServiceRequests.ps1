@@ -79,8 +79,8 @@ if ($Start) {
     $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
     Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
-    $deadline = (Get-Date).AddSeconds(60)
-    while (-not (Test-Path -LiteralPath (Join-Path $Folder 'serving')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not (Test-Path -LiteralPath (Join-Path $Folder 'serving')) -and $waited.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 500 }
     if (Test-Path -LiteralPath (Join-Path $Folder 'serving')) { 'SERVING' } else { 'NOT SERVING'; exit 1 }
     exit 0
 }
@@ -322,8 +322,8 @@ function Invoke-Request([string] $Verb) {
 }
 
 [System.IO.File]::WriteAllText((Join-Path $Folder 'serving'), 'yes')
-$end = (Get-Date).AddMinutes($Minutes)
-while ((Get-Date) -lt $end) {
+$served = [System.Diagnostics.Stopwatch]::StartNew()
+while ($served.Elapsed.TotalMinutes -lt $Minutes) {
     foreach ($request in @(Get-ChildItem -LiteralPath $Folder -Filter '*.request' | Sort-Object Name)) {
         $verb = [System.IO.File]::ReadAllText($request.FullName).Trim()
         Move-Item -LiteralPath $request.FullName ([System.IO.Path]::ChangeExtension($request.FullName, '.taken')) -Force

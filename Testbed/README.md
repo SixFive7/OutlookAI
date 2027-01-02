@@ -1423,6 +1423,7 @@ Every script's own help, at its top, says what it does, what it refuses and what
 | `guest/OutlookDialogUia.ps1` | Opens, reads and closes Outlook's own dialogs through UI Automation |
 | `guest/McpStdioClient.ps1` | Starts an MCP server and talks to it over its standard input and output |
 | `guest/StagedLiveTestSettings.ps1` | Reads a field of the settings a run staged on the guest |
+| `guest/Test-GuestScripts.ps1` | The self-test of the guest scripts that have none of their own, and of what holds for every guest script. The build VM runs it |
 | `host/OwnEditionModules.ps1` | Loads the running PowerShell's own copies of two modules: Windows PowerShell 5.1 started from PowerShell 7 finds 7's, and cannot use them |
 | `host/AddInBuild.ps1` | The guards around a build of the add-in, for the two scripts that may build it |
 | `host/PackageFeedStore.ps1` | The NuGet packages of a commit, staged once for every checkout. A change to what `host/Publish-LiveTierPayload.ps1` puts in `NuGet.zip` needs a higher `$PackageFeedSchema` |

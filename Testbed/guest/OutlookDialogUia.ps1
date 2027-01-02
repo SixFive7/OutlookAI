@@ -47,8 +47,8 @@ function Start-SignaturesDialog {
 function Find-TopWindow([string] $Name, [int] $Seconds) {
     $root = [System.Windows.Automation.AutomationElement]::RootElement
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-    $until = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $until) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $Seconds) {
         $w = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
         if ($w) { return $w }
         # An owned dialog can sit one level down, under Outlook's window.

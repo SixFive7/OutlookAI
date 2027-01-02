@@ -131,14 +131,14 @@ function Read-McpReply {
     $process = $Session.Process
     $seconds = $Session.TimeoutSeconds
     if ($TimeoutSeconds -gt 0) { $seconds = $TimeoutSeconds }
-    $deadline = (Get-Date).AddSeconds($seconds)
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
     $why = "no answer to request $Id within $seconds s"
-    while ((Get-Date) -lt $deadline) {
+    while ($waited.Elapsed.TotalSeconds -lt $seconds) {
         if ($null -eq $Session.PendingRead) {
             if ($process.HasExited -and $process.StandardOutput.EndOfStream) { $why = "the server exited $($process.ExitCode) before answering request $Id"; break }
             $Session.PendingRead = $process.StandardOutput.ReadLineAsync()
         }
-        $remaining = [int]([Math]::Max(1000, ($deadline - (Get-Date)).TotalMilliseconds))
+        $remaining = [int]([Math]::Max(1000, $seconds * 1000 - $waited.Elapsed.TotalMilliseconds))
         if (-not $Session.PendingRead.Wait($remaining)) { break }
         $line = $Session.PendingRead.Result
         $Session.PendingRead = $null

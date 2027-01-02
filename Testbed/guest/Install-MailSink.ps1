@@ -847,8 +847,8 @@ function Get-TaskSnapshot {
 
 function Wait-SinkListeners {
     param([string] $ExePath)
-    $deadline = (Get-Date).AddSeconds($ListenerWaitSeconds)
-    while ((Get-Date) -lt $deadline) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $ListenerWaitSeconds) {
         $procs = @(Get-SinkProcess -ExePath $ExePath)
         if ($procs.Count -gt 0) {
             $pids = @($procs | ForEach-Object { [int] $_.ProcessId })
@@ -873,8 +873,8 @@ function Stop-Sink {
         Stop-Process -Id ([int] $p.ProcessId) -Force -ErrorAction SilentlyContinue
     }
 
-    $deadline = (Get-Date).AddSeconds($ListenerWaitSeconds)
-    while ((Get-Date) -lt $deadline) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $ListenerWaitSeconds) {
         $busy = $false
         if (@(Get-SinkProcess -AnyUnderRoot).Count -gt 0) { $busy = $true }
         $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -1112,7 +1112,7 @@ function Invoke-RoundTripProof {
     Write-SinkLog "Round trip: SMTP ${SinkHost}:$SmtpPort -> mailbox '$Mailbox' -> POP3 ${SinkHost}:$Pop3Port."
 
     $message = New-ProbeMessage -Address $Address -Marker (New-ProbeMarker) -DateUtc ((Get-Date).ToUniversalTime())
-    $started = Get-Date
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         $accepted = Submit-ProbeMessage -Address $Address -Message $message
         Pass 'the sink accepts a loopback submission' $accepted
@@ -1189,7 +1189,7 @@ function Invoke-RoundTripProof {
     }
     catch { Fail 'DELE is honoured at QUIT' $_.Exception.Message }
 
-    $elapsed = ((Get-Date) - $started).TotalSeconds
+    $elapsed = $clock.Elapsed.TotalSeconds
     if ($elapsed -le $RoundTripBudgetSeconds) { Pass 'the round trip fits its budget' (Format-Invariant '{0:N1} s of {1} s' @($elapsed, $RoundTripBudgetSeconds)) }
     else { Fail 'the round trip fits its budget' (Format-Invariant '{0:N1} s against {1} s. The live tests wait minutes for a mail, and that has to cover Outlook too.' @($elapsed, $RoundTripBudgetSeconds)) }
 }

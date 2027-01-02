@@ -316,8 +316,8 @@ if ($Phase -eq 'Serve') {
         $rs = $ctx.Response
         $sent = 0L
         $status = 0
-        $began = [DateTime]::UtcNow
-        $line = [ordered]@{ utc = $began.ToString('o'); method = $rq.HttpMethod; host = $rq.Url.Host; path = $rq.Url.AbsolutePath; agent = [string]$rq.UserAgent; ifNoneMatch = [string]$rq.Headers['If-None-Match']; status = 0; bytes = 0; ms = 0 }
+        $took = [System.Diagnostics.Stopwatch]::StartNew()
+        $line = [ordered]@{ utc = [DateTime]::UtcNow.ToString('o'); method = $rq.HttpMethod; host = $rq.Url.Host; path = $rq.Url.AbsolutePath; agent = [string]$rq.UserAgent; ifNoneMatch = [string]$rq.Headers['If-None-Match']; status = 0; bytes = 0; ms = 0 }
         try {
             $answer = Get-Answer -HostName $rq.Url.Host -Path $rq.Url.AbsolutePath -IfNoneMatch ([string]$rq.Headers['If-None-Match']) -ETag $etag -Config $config -Runtime ([System.IO.File]::ReadAllText($runtimeSwitch))
             $status = $answer.Status
@@ -356,7 +356,7 @@ if ($Phase -eq 'Serve') {
         finally { if ($status -ne 'STALLED') { try { $rs.Close() } catch { } } }
         $line.status = $status
         $line.bytes = $sent
-        $line.ms = [int]([DateTime]::UtcNow - $began).TotalMilliseconds
+        $line.ms = [int]$took.Elapsed.TotalMilliseconds
         [System.IO.File]::AppendAllText($serverLog, (($line | ConvertTo-Json -Compress) + "`r`n"))
     }
 }
@@ -457,8 +457,8 @@ if ($Phase -eq 'Prepare') {
     if (Test-Path -LiteralPath $un) {
         $p = Start-Process -FilePath $un -ArgumentList '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES' -PassThru
         [void]$p.WaitForExit(120000)
-        $until = (Get-Date).AddSeconds(30)
-        while ((Test-Path -LiteralPath $UninstallKey) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 500 }
+        $waited = [System.Diagnostics.Stopwatch]::StartNew()
+        while ((Test-Path -LiteralPath $UninstallKey) -and $waited.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 500 }
     }
     foreach ($k in @($AppKey, $AddInKey, $UninstallKey)) { if (Test-Path -LiteralPath $k) { Remove-Item -LiteralPath $k -Recurse -Force } }
     $folder = Join-Path $env:LOCALAPPDATA 'OutlookAI'
@@ -517,8 +517,8 @@ if ($Phase -eq 'Prepare') {
     Start-ScheduledTask -TaskName $ServerTask
     $tag = ''
     $why = ''
-    $until = (Get-Date).AddSeconds(60)
-    while (-not $tag -and (Get-Date) -lt $until) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not $tag -and $waited.Elapsed.TotalSeconds -lt 60) {
         try {
             [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
             $tag = [string]((Invoke-WebRequest -Uri "https://api.github.com$($config.latestPath)" -UseBasicParsing -TimeoutSec 20).Content | ConvertFrom-Json).tag_name
@@ -1040,13 +1040,13 @@ function Get-ServerHealth([string] $Label) {
     $server = $null
     try {
         $server = Start-McpStdioServer -ServerExe $ServerExe -ClientName 'release-rehearsal' -TimeoutSeconds 120
-        $deadline = (Get-Date).AddSeconds(60)
+        $waited = [System.Diagnostics.Stopwatch]::StartNew()
         while ($true) {
             $reply = Invoke-McpToolCall -Session $server -Tool 'outlook_health'
             $text = [string]@($reply.result.content)[0].text
             [System.IO.File]::WriteAllText((Join-Path $results "$Label-outlook-health.json"), $text)
             $health = $text | ConvertFrom-Json
-            if ($health.outlook.start.state -ne 'settling' -or (Get-Date) -ge $deadline) { break }
+            if ($health.outlook.start.state -ne 'settling' -or $waited.Elapsed.TotalSeconds -ge 60) { break }
             Start-Sleep -Seconds 2
         }
         $ok = (-not $reply.result.isError -and $health.outlook.comConnected -and $health.registration.runningFrom -eq $ServerExe)

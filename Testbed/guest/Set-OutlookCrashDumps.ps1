@@ -273,12 +273,11 @@ if ($Prove) {
     $probe = Join-Path $probeDir $ProbeProgram
     Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\rundll32.exe') -Destination $probe -Force
     $before = @(Get-ChildItem -LiteralPath $DumpFolder -Filter "$ProbeProgram.*.dmp" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-    $started = Get-Date
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process -FilePath $probe -ArgumentList 'kernel32.dll,DebugBreak' -PassThru -WindowStyle Hidden
     $null = $process.Handle   # read now: without it ExitCode is empty after the exit
     $dump = $null
-    $deadline = (Get-Date).AddSeconds($ProveTimeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
+    while ($waited.Elapsed.TotalSeconds -lt $ProveTimeoutSeconds) {
         $new = @(Get-ChildItem -LiteralPath $DumpFolder -Filter "$ProbeProgram.$($process.Id).dmp" -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.FullName })
         # The dump is complete once the probe has ended and no WerFault.exe runs any more.
         if ($new.Count -gt 0 -and $process.HasExited -and -not @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count) {
@@ -297,7 +296,7 @@ if ($Prove) {
     $stream = [System.IO.File]::OpenRead($dump.FullName)
     try { $bytes = New-Object byte[] 32; [void]$stream.Read($bytes, 0, 32) } finally { $stream.Dispose() }
     $header = Read-MinidumpHeader $bytes
-    $line = "the probe (pid $($process.Id), exit $exitText) left $($dump.Name), $([math]::Round($dump.Length / 1MB, 1)) MB, flags 0x$('{0:X}' -f $header.Flags), $([math]::Round(((Get-Date) - $started).TotalSeconds, 1)) s after it started"
+    $line = "the probe (pid $($process.Id), exit $exitText) left $($dump.Name), $([math]::Round($dump.Length / 1MB, 1)) MB, flags 0x$('{0:X}' -f $header.Flags), $([math]::Round($waited.Elapsed.TotalSeconds, 1)) s after it started"
     Remove-Item -LiteralPath $dump.FullName -Force
     Remove-Item -LiteralPath $probeDir -Recurse -Force -ErrorAction SilentlyContinue
     if ($header.FullMemory) { Write-Host "VERDICT: PROVEN - $line; a FULL dump. Deleted again."; exit 0 }

@@ -177,14 +177,14 @@ if ($WaitForIndexRoots) {
     $stores = @()
     if (Test-Path -LiteralPath $SettingsPath) { $stores = @(Get-SettingsStrings (Get-Content -LiteralPath $SettingsPath -Raw) 'indexedStoreDisplayNames') }
     if ($stores.Count -eq 0 -and $TaggedRows -eq 0) { Write-Host "INDEX-ROOTS-READY 0: no staged settings at $SettingsPath name an indexed store"; exit 0 }
-    $t0 = Get-Date
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $lastError = ''
     while ($true) {
         # After a restart Windows Search refuses the query for a while (0x80041820). That reads as nothing indexed yet.
         $read = [pscustomobject]@{ Roots = @{}; Tagged = 0 }
         try { $read = Read-IndexRoots; $lastError = '' } catch { $lastError = " (the last query failed: $($_.Exception.Message))" }
         $notReady = @(Get-StoresNotReady $stores $read.Roots)
-        $waited = [int]((Get-Date) - $t0).TotalSeconds
+        $waited = [int]$clock.Elapsed.TotalSeconds
         $mails = if ($TaggedRows -gt 0) { "; $($read.Tagged) of $TaggedRows live-tier mails in the index" } else { '' }
         if ($notReady.Count -eq 0 -and $read.Tagged -ge $TaggedRows) { Write-Host "INDEX-ROOTS-READY $waited$mails"; exit 0 }
         if ($waited -ge $TimeoutSeconds) { Write-Host "INDEX-ROOTS-TIMEOUT ${waited}: $($notReady.Count) of $($stores.Count) indexed store(s) have not exactly one root with something below it$mails$lastError"; exit 0 }

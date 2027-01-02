@@ -374,8 +374,8 @@ public static class OaiQ145 {
 function Find-Window([string] $Name, [string] $Class, [int] $Seconds) {
     $ae = [System.Windows.Automation.AutomationElement]
     $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($ae::NameProperty, $Name)), (New-Object System.Windows.Automation.PropertyCondition($ae::ClassNameProperty, $Class)))
-    $until = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $until) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $Seconds) {
         $w = $ae::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $c)
         if (-not $w) { $w = $ae::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c) }
         if ($w) { return $w }
@@ -476,8 +476,8 @@ function Read-Slider($Dialog) {
 # clicked for as long as the box does not show. Through the controls themselves, because UI Automation does not always
 # find the tabs of this window. Throws with what stood there, and prints a picture of it, one line in base64.
 function Read-TabBox([string] $Title, [string] $Tab, [string] $Box) {
-    $until = (Get-Date).AddSeconds($DialogWaitSeconds)
-    while ((Get-Date) -lt $until) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($waited.Elapsed.TotalSeconds -lt $DialogWaitSeconds) {
         foreach ($dialog in [OaiQ145]::Dialogs($Title)) {
             foreach ($button in [OaiQ145]::Controls($dialog, 'Button')) {
                 if ([OaiQ145]::Text($button) -ne $Box) { continue }

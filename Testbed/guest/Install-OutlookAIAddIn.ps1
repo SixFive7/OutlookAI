@@ -1703,14 +1703,14 @@ $FirstRunJob = {
         # The live tests read the tuning state, so that gets the whole time; the registration mark gets 30 s more at
         # most. It is watched during the first wait as well: when no tuning state comes, it says whether the add-in
         # started at all, and its time is right only when it is read as it lands.
-        $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
-        while ([DateTime]::UtcNow -lt $deadline -and $null -eq $r.TuningAfterSeconds) {
+        $waited = [Diagnostics.Stopwatch]::StartNew()
+        while ($waited.Elapsed.TotalSeconds -lt $TimeoutSeconds -and $null -eq $r.TuningAfterSeconds) {
             if ($null -eq $r.McpAfterSeconds -and (Get-Fresh $McpKey)) { $r.McpAfterSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1) }
             if (Get-Fresh $TuningKey) { $r.TuningAfterSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1) }
             else { Start-Sleep -Seconds 2 }
         }
-        $mcpDeadline = [DateTime]::UtcNow.AddSeconds(30)
-        while ([DateTime]::UtcNow -lt $mcpDeadline -and $null -eq $r.McpAfterSeconds) {
+        $waited.Restart()
+        while ($waited.Elapsed.TotalSeconds -lt 30 -and $null -eq $r.McpAfterSeconds) {
             if (Get-Fresh $McpKey) { $r.McpAfterSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1) }
             else { Start-Sleep -Seconds 2 }
         }
