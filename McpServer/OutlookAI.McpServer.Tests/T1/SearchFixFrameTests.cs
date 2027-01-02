@@ -11,9 +11,9 @@ using static OutlookAI.McpServer.Tests.RepairAsks;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <c>fix_search</c> around the repairs (question 260): a repair is held back once and says what it would do, the same call sent
-/// again does it, the user's own words do it at once, and the audit log says which of the two it was. The repairs here do nothing;
-/// the real ones have tests of their own.
+/// <c>fix_search</c> around the repairs: a repair is held back once and says what it would do, the same call sent again does
+/// it, the user's own words do it at once, and the audit log says which of the two it was. The repairs here do nothing; the
+/// real ones have tests of their own.
 /// </summary>
 public sealed class SearchFixFrameTests
 {

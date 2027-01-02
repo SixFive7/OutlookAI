@@ -8,10 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for what lets `send` send (Q257): the confirm code a preview gives - a fingerprint of the
-/// draft and its content, with no clock and nothing used up - the user's own words a one-call send
-/// carries into the audit log, and the canonical content hash the code is bound to. Pure logic - no
-/// COM, no Outlook. Until Q257 this class pinned a token store with a 120-second life.
+/// What lets <c>send</c> send: the confirm code a preview gives, which is a fingerprint of the draft and its content with no
+/// clock and nothing used up; the user's own words, which a send in one call carries into the audit log; and the hash of the
+/// content the code is bound to.
 /// </summary>
 public sealed class SendConfirmationTests
 {
@@ -20,7 +19,7 @@ public sealed class SendConfirmationTests
     private const string HashA = "aaaa1111";
     private const string HashB = "bbbb2222";
 
-    // ------------------------------------------------------------------ the confirm code (Q257)
+    // ------------------------------------------------------------------ the confirm code
 
     [Fact]
     public void TheCode_IsTheDraftsFingerprint_SameEveryTime_AndShapedAsAConfirmCode()
@@ -72,7 +71,7 @@ public sealed class SendConfirmationTests
     [InlineData("   ")]
     [InlineData("confirm-doesnotexist")]
     [InlineData("confirm-ffffffff-ffffffffffffffff")]
-    [InlineData("confirm-0123456789abcdef0123456789abcdef")] // a random token as send gave until Q257
+    [InlineData("confirm-0123456789abcdef0123456789abcdef")] // one number, not two
     [InlineData("yes")]
     public void AnythingElse_IsNotACodeForThisDraft(string? code)
     {
@@ -86,7 +85,7 @@ public sealed class SendConfirmationTests
         Assert.Throws<ArgumentException>(() => SendApproval.CodeFor(DraftA, " "));
     }
 
-    // ------------------------------------------------------------------ the user's own words (Q257)
+    // ------------------------------------------------------------------ the user's own words
 
     [Theory]
     [InlineData(null)]
@@ -169,9 +168,9 @@ public sealed class SendConfirmationTests
     }
 
     [Theory]
-    [InlineData("Subject2", "body", null)] // subject change
-    [InlineData("Subject", "body CHANGED", null)] // body change
-    [InlineData("Subject", "body", "boss@example.com")] // on-behalf-of change
+    [InlineData("Subject2", "body", null)]
+    [InlineData("Subject", "body CHANGED", null)]
+    [InlineData("Subject", "body", "boss@example.com")]
     public void Hash_ChangesWhenAnyBoundPartChanges(string subject, string body, string? onBehalfOf)
     {
         var recipients = new[] { To("a@example.com") };
@@ -200,15 +199,15 @@ public sealed class SendConfirmationTests
     {
         var recipients = new[] { To("A@Example.COM") };
 
-        // CRLF vs LF for the SAME body must not flip the hash (COM read paths differ).
+        // Outlook does not give the line ends the same on every way to the body, so they make no difference.
         string crlf = SendContentHash.Compute("S", recipients, "line1\r\nline2", null, null, null);
         string lf = SendContentHash.Compute("S", new[] { To("a@example.com") }, "line1\nline2", null, null, null);
         Assert.Equal(crlf, lf);
 
-        // But an actual body difference does.
+        // One line more does.
         Assert.NotEqual(crlf, SendContentHash.Compute("S", recipients, "line1\n\nline2", null, null, null));
 
-        // On-behalf-of is trimmed + case-normalized (same both calls contract).
+        // On whose behalf: spaces around it and capitals make no difference.
         Assert.Equal(
             SendContentHash.Compute("S", recipients, "b", " Boss@Example.com ", null, null),
             SendContentHash.Compute("S", recipients, "b", "boss@example.com", null, null));
@@ -224,11 +223,9 @@ public sealed class SendConfirmationTests
     [Fact]
     public void Hash_IsLowercaseHex_PinnedForOneDraft()
     {
-        // Pinned to values computed outside OutlookAI, not to the product's own code, so that folding its hex
-        // writers together (the code-sharing refactor, Q154) cannot change their case unseen. The first is the
-        // SHA-256 of the canonical text Compute builds for this draft - "subject=Quarterly figures\n",
-        // "rcpt=to:a@example.com\n", "onbehalf=\n", "htmldigest=\n", "body=Line one\nLine two" - and the
-        // second the SHA-256 of "<p>x</p>", both in lowercase hex.
+        // Worked out outside OutlookAI, so that a change to how it writes hex shows here: a code given before an update has to fit after it. The
+        // first is the SHA-256 of the text Compute builds for this draft - "subject=Quarterly figures\n", "rcpt=to:a@example.com\n",
+        // "onbehalf=\n", "htmldigest=\n", "body=Line one\nLine two" - and the second that of "<p>x</p>", both in lowercase hex.
         Assert.Equal(
             "ef02ca891e50c51174c6ca860e88b1b208feb79265202613a991b2eff4ea686c",
             SendContentHash.Compute("Quarterly figures", new[] { To("A@Example.com") }, "Line one\r\nLine two", null, null, null));
@@ -237,7 +234,7 @@ public sealed class SendConfirmationTests
             SendContentHash.DigestHtml("<p>x</p>"));
     }
 
-    // --------------------------------------------- D46/C3: the attachment + HTML interlock
+    // ------------------------------------------------------------------ attachments and HTML
 
     private static ComAttachmentInfo Att(int index, string name, long size) => new(index, name, size);
 
@@ -268,7 +265,7 @@ public sealed class SendConfirmationTests
     [Fact]
     public void Hash_ChangesWhenAnAttachmentKeepsItsNameButNotItsSize()
     {
-        // The "swap the file, keep the name" attack: size is hashed as well as the name.
+        // Another file under the same name: the size is hashed as well as the name.
         var recipients = new[] { To("a@example.com") };
 
         string original = SendContentHash.Compute("S", recipients, "b", null, new[] { Att(1, "offer.pdf", 1000) }, null);
@@ -280,9 +277,7 @@ public sealed class SendConfirmationTests
     [Fact]
     public void Hash_IsAttachmentOrderInsensitive_AndNameCaseInsensitive()
     {
-        // Outlook may enumerate the collection differently after a reopen - the hash must
-        // depend on the SET, exactly like the recipient list, or a send would spuriously
-        // refuse.
+        // Outlook can list the attachments in another order once the draft is opened again, and that must not refuse a send.
         var recipients = new[] { To("a@example.com") };
         string ab = SendContentHash.Compute(
             "S", recipients, "b", null, new[] { Att(1, "a.pdf", 10), Att(2, "B.pdf", 20) }, null);
@@ -305,10 +300,8 @@ public sealed class SendConfirmationTests
     [Fact]
     public void Hash_ChangesOnAMarkupOnlyEdit_ThatThePlainBodyCannotShow()
     {
-        // WHY THIS EXISTS (D46/C3): Outlook derives MailItem.Body from HTMLBody, and that
-        // derivation is lossy - retargeting a hyperlink while its visible label stays put
-        // leaves the plain text byte-identical. Without the HTML digest a confirm
-        // code would survive exactly that edit.
+        // Outlook makes MailItem.Body out of HTMLBody and loses the markup on the way: a link that is pointed elsewhere under the same label
+        // leaves the plain text as it was. Without the digest of the HTML a code would still fit after exactly that edit.
         var recipients = new[] { To("a@example.com") };
         const string PlainBody = "Click here to pay.";
         string honest = SendContentHash.DigestHtml("<p>Click <a href=\"https://bank.example/pay\">here</a> to pay.</p>")!;

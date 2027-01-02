@@ -12,13 +12,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The scanner behind the build's risky-call check (Q173 (b), decided by the maintainer
-/// 2026-11-18): every build fails on a file written, copied, moved or deleted, a Windows Search
-/// query, or a program started, outside the vetted wrappers <c>Tools/Build/RiskyCalls.targets</c>
-/// lists. The check is only as good as what the scanner sees, so this proves it on controls -
-/// methods of <see cref="RiskyCallControls"/> that nothing ever runs - one per shape such a call
-/// compiles to, and one per read it is said not to count. The test project is one of the three the
-/// build does not check, which is what lets the controls exist here.
+/// The scanner behind the build's risky-call check: every build fails on a file written, copied, moved or deleted, a
+/// Windows Search query, or a program started, outside the wrappers <c>Tools/Build/RiskyCalls.targets</c> lists. The
+/// check is only as good as what the scanner sees, so this tries it on the methods of <see cref="RiskyCallControls"/>,
+/// which nothing ever runs: one for each shape such a call compiles to, and one for each read that does not count.
+/// The build does not check the test project, or the controls could not stand here.
 /// </summary>
 public sealed class RiskyCallScannerTests
 {
@@ -60,10 +58,7 @@ public sealed class RiskyCallScannerTests
         { nameof(RiskyCallControls.AsksWindowsForItsProcessId), null },
     };
 
-    /// <summary>
-    /// Each shape of risky call is seen, as the kind it is, at the line the source wrote it on - and
-    /// each read the check is said not to count is passed over.
-    /// </summary>
+    /// <summary>Each call is seen as the kind it is, at the line the source has it on, and no read is taken for one.</summary>
     [Theory]
     [MemberData(nameof(Controls))]
     public void TheScanner_SeesEachShapeOfRiskyCall_AndNoMore(string control, string? kind)
@@ -87,9 +82,8 @@ public sealed class RiskyCallScannerTests
     }
 
     /// <summary>
-    /// A call inside a listed class is vetted there - in a type nested in it too, which is where a
-    /// lambda's closure and an async method's state machine live - and only for the kinds the entry
-    /// names, and nowhere outside that class.
+    /// A call inside a listed class is vetted there, also in a type nested in it, where a lambda's closure and an async
+    /// method's state machine live. It is vetted only for the kinds the entry names, and nowhere outside that class.
     /// </summary>
     [Fact]
     public void ACallInsideAVettedClass_IsVettedThere_NestedTypesIncluded_ForItsKindsOnly()
@@ -105,9 +99,8 @@ public sealed class RiskyCallScannerTests
     }
 
     /// <summary>
-    /// The check fails on every risky call no entry vets, on an entry whose class its assembly does
-    /// not define, and on a kind the class no longer calls; an entry for another assembly is that
-    /// assembly's build's to hold.
+    /// The check fails on every risky call no entry vets, on an entry whose class its assembly does not define, and on a
+    /// kind the class does not call. An entry for another assembly is for the build of that assembly.
     /// </summary>
     [Fact]
     public void TheCheck_FailsOnEveryUnvettedCall_AndOnEveryEntryThatNoLongerHolds()
@@ -168,10 +161,7 @@ public sealed class RiskyCallScannerTests
         Assert.Equal(kind, found == null ? null : RiskyKinds.Name(found.Value));
     }
 
-    /// <summary>
-    /// Every member the list names is a member of a real type, so a misspelt line cannot leave a
-    /// risky call unchecked while reading as if it were.
-    /// </summary>
+    /// <summary>A misspelt line of the list would leave a risky call unchecked and look as if it did not.</summary>
     [Fact]
     public void EveryMemberTheListNames_Exists()
     {
@@ -210,9 +200,8 @@ public sealed class RiskyCallScannerTests
 }
 
 /// <summary>
-/// The controls <see cref="RiskyCallScannerTests"/> scans. NOTHING CALLS THEM: the tests find them
-/// in the compiled assembly by name, and every one would write, delete, query or start something
-/// for real.
+/// The controls <see cref="RiskyCallScannerTests"/> scans. Nothing calls them, and nothing may: every one would write,
+/// delete, query or start something for real. The tests find them in the compiled assembly by name.
 /// </summary>
 internal static class RiskyCallControls
 {
@@ -279,9 +268,9 @@ internal static class RiskyCallControls
     internal static SafeFileHandle OpensToWriteThroughAPInvoke(string path) =>
         CreateFileW(path, 0x40000000, 0, IntPtr.Zero, 1, 0x80, IntPtr.Zero);
 
-    // Each of the three below differs from the one after them in one way only, so each condition of the
-    // exemption for a handle opened only to ask is held on its own: no access, but a file created
-    // (CREATE_ALWAYS); no access and OPEN_EXISTING, but deleted on close; and an access not known here.
+    // A handle opened only to ask is exempt. Each of the three below differs from the one after them in one way, so that
+    // each condition of the exemption is held by itself: no access, but a file created (CREATE_ALWAYS); no access and
+    // OPEN_EXISTING, but deleted on close; and an access not known here.
     internal static SafeFileHandle CreatesAFileWithNoAccessThroughAPInvoke(string path) =>
         CreateFileW(path, 0, 7, IntPtr.Zero, 2, 0x02000000, IntPtr.Zero);
 

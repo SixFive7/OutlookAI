@@ -139,7 +139,7 @@ public sealed class SearchStatementTests
     }
 
     /// <summary>
-    /// An attachment's own row has the name of the file for a subject, so a search of subjects brought in every mail with a
+    /// An attachment's own row has the name of the file for a subject, so a search of subjects could bring in every mail with a
     /// file of that name. Outlook's subject: does not, and neither does the check of new mail.
     /// </summary>
     [Fact]

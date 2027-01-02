@@ -13,7 +13,7 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>What an agent sees of <c>fix_search</c> (question 260): what the tool says of itself, and its answers and refusals as they reach the agent.</summary>
+/// <summary>What an agent sees of <c>fix_search</c>: what the tool says of itself, and its answers and refusals as they reach the agent.</summary>
 [Trait("TimeZone", "Machine")]
 public sealed class SearchFixToolTests
 {

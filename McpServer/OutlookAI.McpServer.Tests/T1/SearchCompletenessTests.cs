@@ -7,7 +7,7 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>The one function that decides whether a search can find every mail (question 260), and what leads up to it.</summary>
+/// <summary>The one function that decides whether a search can find every mail, and what leads up to it.</summary>
 public sealed class SearchCompletenessTests
 {
     private const string User = "mapi16://{S-1-5-21-1-2-3-1000}/";
@@ -31,7 +31,7 @@ public sealed class SearchCompletenessTests
     /// <summary>Every difference has stood for as long as an announcement can take.</summary>
     private static TimeSpan AtRest(string folder, long inOutlook, long inIndex) => DifferenceWatch.AnnouncementTime;
 
-    // ================================================================ the six verdicts
+    // ================================================================ the verdict on two numbers
 
     [Theory]
     [InlineData(5L, 5L, WindowsSearchCondition.Done, SearchVerdict.Complete)]
@@ -490,7 +490,7 @@ public sealed class SearchCompletenessTests
     [Fact]
     public void AnIndexWhoseQueueOnlyGrows_IsStuck_AfterEightMinutesWithoutAnyMovement()
     {
-        // The stuck index of 2026-12-23: processing notifications, not paused, and a queue that only grew.
+        // A stuck index as seen on a real PC: it is processing notifications and is not paused, and its queue only grows.
         WindowsSearchWatch watch = new();
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 100), 50, Start, out _));
         Assert.Equal(WindowsSearchCondition.Working, watch.Observe(Reading(5, 400), 50, Start.AddMinutes(8), out _));

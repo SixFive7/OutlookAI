@@ -14,8 +14,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A call that takes long answers in time, with a value to ask for its result by (questions 265 and 269):
-/// <see cref="RunningCalls"/>, on a clock these tests move, with work they let finish.
+/// A call that takes long answers in time, with a value to ask for its result by: <see cref="RunningCalls"/>, on a clock
+/// these tests move, with work they let finish.
 /// </summary>
 public sealed class RunningCallsTests
 {
@@ -51,7 +51,7 @@ public sealed class RunningCallsTests
     [Fact]
     public void TheStillRunningAnswer_IsWhatBrowserAiSaysToo()
     {
-        // Agreed word for word on 2026-12-28, and "usually" on 2027-01-01; a change here is a change in both programs.
+        // BrowserAI uses the same words, so a change here is a change in both programs.
         CallToolResult answer = OutlookTools.StillRunning("5f0c2a9be1d34786a0b1c2d3e4f50617", "move_mail", 45);
 
         Assert.NotEqual(true, answer.IsError);
@@ -155,7 +155,7 @@ public sealed class RunningCallsTests
     [InlineData("move_mail")]
     public async Task TwoCallersOfOneCall_EachFetchTheResult_OneAfterTheOther(string tool)
     {
-        // Two agents of one chat ask the same: the first to fetch the result left the second with nothing.
+        // Two agents of one chat can ask the same. With one value for both, the first to fetch the result would leave the second with nothing.
         (string one, Work work) = await SlowCall(tool);
         Task<CallToolResult> second = Ask(tool, work);
         _time.Advance(AnswerWithin);
@@ -404,8 +404,8 @@ public sealed class RunningCallsTests
     }
 
     /// <summary>
-    /// The window it opened may be closed by now, and what the second call wants is that it stands there. It was told that the
-    /// first had shown it, and nothing was on the screen.
+    /// The window it opened may be closed by now, and what the second call wants is that it stands there. Told only that the first
+    /// had shown it, the caller would have nothing on the screen.
     /// </summary>
     [Theory]
     [InlineData("open_in_outlook")]

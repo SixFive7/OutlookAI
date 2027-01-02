@@ -57,7 +57,7 @@ internal static class SampleFiles
 
     // ===== Pictures
 
-    /// <summary>What Outlook LTSC 2024 put in the place of a picture on the web that it did not fetch (2026-12-29).</summary>
+    /// <summary>What Outlook LTSC 2024 puts in the place of a picture on the web that it did not fetch.</summary>
     public static readonly byte[] NotFetched = Convert.FromBase64String(
         "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgy"
         + "IRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABkAGQDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL"

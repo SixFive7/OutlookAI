@@ -8,8 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The parts of question 260's measuring harness that need no Outlook: what it refuses to send or change, how it compares
-/// the two counts, and how it reads Outlook's own statements out of a trace. A measurement is worth what these are worth.
+/// The parts of the search tests' harness that need no Outlook: what it refuses to send, and how it waits for the guest's helper.
 /// </summary>
 public sealed class SearchTruthHarnessTests
 {

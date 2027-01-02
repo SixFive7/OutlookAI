@@ -292,8 +292,8 @@ public sealed class RuntimeDownloadTests : IDisposable
     }
 
     /// <summary>
-    /// Setup held a full bar, and an Outlook opened meanwhile, for the two minutes in which nothing came: now it asks again
-    /// after 30 seconds, and says so.
+    /// A download that stands still half-way is asked for again after 30 seconds, 3 in this test, and the person is told. Until it ends
+    /// setup waits, and the add-in of an Outlook that is opened meanwhile starts nothing.
     /// </summary>
     [Fact]
     public void ADownloadThatStandsStillHalfWayIsAskedForAgain_AndArrives()

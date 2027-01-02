@@ -13,8 +13,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What a refused search says (question 260), for everything that can be wrong: the text is passed on to the user as it stands,
-/// and the arguments of the repair to <c>fix_search</c>.
+/// What a refused search says, for everything that can be wrong: the text is passed on to the user as it stands, and the
+/// arguments of the repair to <c>fix_search</c>.
 /// </summary>
 public sealed class SearchRefusalTextsTests
 {
@@ -153,8 +153,7 @@ public sealed class SearchRefusalTextsTests
     }
 
     /// <summary>
-    /// A rebuild without a restart of Outlook after it left a mailbox out of the index for as long as it was watched (measured 2026-12-29), so no text
-    /// names the one without the other.
+    /// After a rebuild a mailbox can stay out of the index for as long as Outlook is not restarted, so no text names the one without the other.
     /// </summary>
     [Fact]
     public void WhereverARebuildIsNamed_TheRestartOfOutlookAfterItIsToo()
@@ -170,7 +169,7 @@ public sealed class SearchRefusalTextsTests
         Assert.StartsWith("The user can restart Outlook", SearchRefusalTexts.RestartFirst, StringComparison.Ordinal);
     }
 
-    /// <summary>A mailbox that was left out and taken in again did not come back when Outlook was restarted (measured 2026-12-29), so that alone is not named.</summary>
+    /// <summary>A restart of Outlook does not bring back a mailbox that was left out and is taken in again, so that alone is not named.</summary>
     [Fact]
     public void AMailboxWindowsSearchLeavesOut_GetsTheStepsThatBringItBack()
     {

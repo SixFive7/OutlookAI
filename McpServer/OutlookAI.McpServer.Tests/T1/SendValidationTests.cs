@@ -7,9 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 argument validation for the send operation: rejections that must happen BEFORE
-/// any COM work. The gateway is constructed with autostart disabled, so an accidental
-/// COM touch fails loudly instead of passing (same discipline as DraftValidationTests).
+/// The arguments <c>send</c> refuses before it asks Outlook for anything. The gateway may not start Outlook, so a call that
+/// reaches for it fails here.
 /// </summary>
 public sealed class SendValidationTests : IDisposable
 {
@@ -45,8 +44,7 @@ public sealed class SendValidationTests : IDisposable
     [Fact]
     public void TheUsersWords_SkipTheQuestion_NeverTheIdChecks()
     {
-        // Q257: user_direction lets a send go out without a preview; it does not let an id through that is
-        // none, and nothing reaches Outlook either way.
+        // user_direction lets a send go out without a preview. It lets no id through that is none.
         const string Words = "Send it yourself when it is done, don't ask me.";
 
         Assert.Throws<ArgumentException>(() => _service.Send("  ", userDirection: Words));
@@ -56,28 +54,15 @@ public sealed class SendValidationTests : IDisposable
     }
 
     /// <summary>
-    /// A send that is KILLED mid-flight tells the caller the mail may be in the Outbox.
+    /// A send whose answer never came tells the caller that the mail may be in the Outbox. The time can run out between Outlook's own
+    /// <c>Send()</c> and its answer, so the mail may have gone already.
     /// <para>
-    /// This is the one path where the caller knows least and used to be told least. A
-    /// deadline expiry lands somewhere between <c>MailItem.Send()</c> executing inside
-    /// Outlook and the answer reaching us, so the mail may already have been submitted -
-    /// Outlook creates and submits a message in a folder, usually the Outbox - and the
-    /// draft's EntryID is gone with it. The neighbouring <c>SendCallFailed</c> branch has
-    /// said "The mail MAY be sitting in the Outbox - verify before retrying" since it was
-    /// written; the kill path handed back the generic "Outlook did not respond ... the COM
-    /// host was restarted" instead, which mentions no mail at all.
+    /// A second <c>send</c> with the same id cannot send twice - the draft reads as sent or waiting in the Outbox, or the audit log holds
+    /// its <c>send</c> line - so that repeat is the advice. What is left to warn against is the one duplicate nothing stops: the mail
+    /// written again as a new draft.
     /// </para>
     /// <para>
-    /// Until Q257 (2026-12-21) it also said "Do NOT simply send again": the confirm token was
-    /// spent, so re-confirming was how a duplicate went out. Now a second <c>send</c> with the
-    /// same id cannot send twice - the draft reads as sent or waiting in the Outbox, or the audit
-    /// log holds its <c>send</c> line - so that repeat is the advice, and what is left to warn
-    /// against is the one duplicate nothing mechanical stops: the mail written again as a new
-    /// draft.
-    /// </para>
-    /// <para>
-    /// Pinned as a pure function because reaching the real path needs a real Outlook wedged
-    /// in a window of milliseconds.
+    /// Only the text is tested: to get here a real Outlook would have to hang within a few milliseconds.
     /// </para>
     /// </summary>
     [Fact]
@@ -88,15 +73,13 @@ public sealed class SendValidationTests : IDisposable
         Assert.Contains("Outbox", message, StringComparison.Ordinal);
         Assert.Contains("UNKNOWN", message, StringComparison.Ordinal);
 
-        // The instruction, not just the diagnosis: an agent that only reads "it failed" will
-        // write the mail again, and that is the outcome this exists to prevent. The repeat it
-        // is told to make instead is the one that cannot send twice.
+        // What to do, and not only what happened: an agent that reads no more than "it failed" writes the mail again.
         Assert.Contains("Call send again with the SAME id", message, StringComparison.Ordinal);
         Assert.Contains("Never write the mail again", message, StringComparison.Ordinal);
         Assert.DoesNotContain("Do NOT simply send again", message, StringComparison.Ordinal);
         Assert.Contains("Sent Items", message, StringComparison.Ordinal);
 
-        // And the underlying failure survives, so the report still says what actually broke.
+        // And what broke.
         Assert.Contains("TrySendDraft", message, StringComparison.Ordinal);
     }
 }

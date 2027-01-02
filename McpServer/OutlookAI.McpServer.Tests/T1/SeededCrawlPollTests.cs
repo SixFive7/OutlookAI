@@ -9,43 +9,14 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the seeded attachment-crawl probe's wait: the bound it puts on one statement, what an
-/// expired statement costs, and what a run is entitled to say afterwards.
-///
+/// The wait of the live test that makes a mail with attachments and asks the search index for it
+/// (<c>T2/LiveAttachmentKindRecallTests</c>): how long one statement may take, what one that ran out of its time costs, and
+/// what the run may say afterwards. The rule is <see cref="SeededCrawlPoll"/>, which needs no index.
 /// <para>
-/// <b>The defect.</b> <c>T2/LiveAttachmentKindRecallTests.SeededMixedAttachments_*</c> polls the
-/// search index for 90 s, every 5 s, for an item it has just created. It passed no
-/// <c>commandTimeoutSeconds</c>, so every statement ran on
-/// <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/> = 60 s - two thirds of the whole
-/// wait. One slow statement therefore consumed most of the budget, and the probe then reported
-/// "the gatherer had not crawled it", which named the indexer for something the indexer had not
-/// done. The number and the sentence were about different things.
-/// </para>
-///
-/// <para>
-/// <b>What is pinned here, and why here.</b> The decision - bound the statement, treat an expired
-/// one as ONE LOST POLL, and never attribute a lost poll to the gatherer - is
-/// <see cref="SeededCrawlPoll"/>, which is pure. Its consumer is <c>Category=Live</c> and needs a
-/// real Windows Search index, so CI can never run it; a cleverer live test would be a promise
-/// nobody checks. <see cref="AFastProviderErrorIsAFaultAndMustReachTheTest"/> is the one that
-/// matters most: "treat an expired statement as ordinary" becomes "swallow everything" in one
-/// careless edit, and a swallowed fault reports as the very sentence this change removes.
-/// </para>
-///
-/// <para>
-/// <b>The second defect, found in the first one's shadow (decision 57, 2026-09-17).</b> Bounding
-/// the poll said what ONE lost poll costs and left the case where every poll is lost still
-/// reporting green - a live test passing on the strength of a wait that never asked the index
-/// anything. The fix is the profile split this repository already uses for exactly this ambiguity:
-/// refuse on Production, say so and pass on Portable. It is pinned on both sides here, and
-/// <see cref="TheTwoProfilesCarryTheSameFindingAndDifferOnlyInWhetherTheyStopTheRun"/> is the
-/// control - each side alone still passes if the profile is never read at all, which is the old
-/// always-green behaviour wearing the new wording.
-/// </para>
-///
-/// <para>
-/// Synthetic numbers and a fabricated settings object. Nothing here touches Outlook, an index, a
-/// machine-local settings file or a mailbox, and no real store or account name appears (S6).
+/// On the client's own limit, <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/>, one slow statement would take two
+/// thirds of the wait, and the test would say that Windows Search had not taken the mail in when it had hardly been asked. So
+/// a statement has a short limit, one that ran out of it is one lost poll, and only an index that answered is called late. A
+/// wait that lost every poll asked nothing: a Production profile refuses it, and a Portable one says so and passes.
 /// </para>
 /// </summary>
 public sealed class SeededCrawlPollTests
@@ -55,9 +26,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheBudgetAffordsFourPollsEvenWhenEveryStatementRunsToTheBound()
     {
-        // The three literals only mean anything together. A bound raised without raising the wait
-        // silently turns a poll loop back into one bounded statement, which is the defect wearing
-        // a different number.
+        // The three numbers mean something only together: a longer limit without a longer wait leaves room for one statement, and that is no poll loop.
         Assert.True(
             SeededCrawlPoll.WaitSeconds
                 >= SeededCrawlPoll.MinimumWorstCasePolls
@@ -73,8 +42,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheBoundIsStrictlyNARROWERThanTheClientsOwnDefault()
     {
-        // Equal to the default is the state before this change: passing it explicitly would then
-        // be decoration, and the probe would be back to one statement per two thirds of the wait.
+        // On the client's own default one slow statement takes two thirds of the wait.
         Assert.True(
             SeededCrawlPoll.StatementTimeoutSeconds < OleDbIndexClient.DefaultCommandTimeoutSeconds,
             "passing a bound equal to the client's own default changes nothing - that IS the defect");
@@ -83,7 +51,6 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void NoSingleStatementMayTakeHalfTheWait()
     {
-        // The defect stated as a ratio rather than as two numbers: 60 of 90 was two thirds.
         Assert.True(SeededCrawlPoll.StatementTimeoutSeconds * 2 < SeededCrawlPoll.WaitSeconds);
     }
 
@@ -95,8 +62,7 @@ public sealed class SeededCrawlPollTests
         Assert.True(SeededCrawlPoll.IsExpiredStatement(
             TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds)));
 
-        // And longer still - the caller's stopwatch starts before the connection opens, so the
-        // measured elapsed is normally longer than the statement the provider timed.
+        // Longer still: the live test's stopwatch starts before the connection opens.
         Assert.True(SeededCrawlPoll.IsExpiredStatement(
             TimeSpan.FromSeconds(SeededCrawlPoll.StatementTimeoutSeconds + 4)));
     }
@@ -104,9 +70,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void AFastProviderErrorIsAFaultAndMustReachTheTest()
     {
-        // THE test. Everything else here is about what a run SAYS; this is what keeps the catch
-        // from becoming a swallow. A statement that failed in a second did not run out of a
-        // fifteen-second bound, whatever it failed with.
+        // This keeps the catch from swallowing every failure: a statement that failed in a second did not run out of a limit of fifteen.
         Assert.False(SeededCrawlPoll.IsExpiredStatement(TimeSpan.FromSeconds(1)));
         Assert.False(SeededCrawlPoll.IsExpiredStatement(TimeSpan.Zero));
         Assert.False(SeededCrawlPoll.IsExpiredStatement(
@@ -116,8 +80,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheToleranceIsOneSecondAndTheEdgeIsPinnedBothWays()
     {
-        // Two clocks and a rounded comparison, not a licence to round down. Stated as an exact
-        // edge so that widening the slack has to be a deliberate edit to this number.
+        // Slack for two clocks and a rounding, and no more.
         TimeSpan justInside = TimeSpan.FromMilliseconds(
             (SeededCrawlPoll.StatementTimeoutSeconds * 1000) - SeededCrawlPoll.BoundToleranceMs);
         TimeSpan justOutside = justInside - TimeSpan.FromMilliseconds(1);
@@ -130,8 +93,8 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheCaughtTypeCoversWhatEitherIndexClientThrows()
     {
-        // The probe takes whichever client opened. OleDbIndexClient's expired bound is an
-        // OleDbException, AdodbIndexClient's a COMException off the late-bound call.
+        // The live test takes whichever client opened. A statement that ran out of time ends in an OleDbException from OleDbIndexClient and
+        // in a COMException from AdodbIndexClient.
         Assert.True(typeof(ExternalException).IsAssignableFrom(typeof(OleDbException)));
         Assert.True(typeof(ExternalException).IsAssignableFrom(typeof(COMException)));
     }
@@ -156,8 +119,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void AnAbsentBoundClassifiesNothing()
     {
-        // Defensive, and cheap: "expired" is meaningless without something to expire against, and
-        // zero is OLE DB's own spelling of "no limit".
+        // Zero is how OLE DB says "no limit".
         Assert.False(SeededCrawlPoll.IsExpiredStatement(TimeSpan.FromHours(1), 0));
         Assert.False(SeededCrawlPoll.IsExpiredStatement(TimeSpan.FromHours(1), -5));
     }
@@ -184,9 +146,8 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void AWaitThatLostPollsSaysTheBudgetWasNotAllTheGatherers()
     {
-        // The half-measured case. It still reports the gatherer - the index WAS asked and answered
-        // - but a reader must not take the crawl latency off a run that spent part of the budget
-        // elsewhere, which is exactly the misreading the old single sentence invited.
+        // The index was asked and answered, so Windows Search is still named. But nobody may take its speed from a run that spent part of the
+        // wait elsewhere.
         string line = SeededCrawlPoll.Explain(SeededCrawlVerdict.NotCrawled, pollsCompleted: 3, pollsLost: 2);
 
         Assert.Contains("2 of 5 poll(s)", line, StringComparison.Ordinal);
@@ -194,21 +155,7 @@ public sealed class SeededCrawlPollTests
         Assert.Contains("ran out of its " + SeededCrawlPoll.StatementTimeoutSeconds + "s bound", line, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The outcome the defect used to print as a statement about the indexer. Nothing was asked,
-    /// so nothing may be concluded - and the line carries the repository's own greppable idiom
-    /// rather than a new one.
-    /// <para>
-    /// <b>What this test used to be, kept because it is the evidence.</b> Until 2026-09-17 these
-    /// four assertions were the WHOLE of what the repository said about this case: the verdict was
-    /// classified, the sentence was written - and the live test then <b>passed</b>, on every
-    /// machine, having established nothing whatever about the crawl. Nothing was deleted to close
-    /// that; every assertion below is the one that was here. What was missing is underneath, in the
-    /// three methods that pin what a run now DOES with the sentence. This one goes on pinning the
-    /// sentence itself, because the sentence is the finding and the profile only decides whether
-    /// the finding stops the run.
-    /// </para>
-    /// </summary>
+    /// <summary>Nothing was asked, so nothing may be concluded. The line begins with the words a run's log is searched for.</summary>
     [Fact]
     public void AWaitThatCompletedNoPollAtAllProvesNothingAndSaysSo()
     {
@@ -222,14 +169,13 @@ public sealed class SeededCrawlPollTests
         Assert.Contains("what ran out was the statement", line, StringComparison.Ordinal);
     }
 
-    // ------------------------------------------- and what the run DOES about it, by profile
+    // ------------------------------------------- and what the run does about it, by profile
 
     [Fact]
     public void AProductionProfileRefusesAWaitThatAskedTheIndexNothing()
     {
-        // Same idiom, same call, as LivePopulationCoverage and IdentityDraftCoverage: on the
-        // profile this probe was written for, a wait that could not get one statement through
-        // means the machine or its search client has drifted, and a green test hides it.
+        // A machine that is declared to have a working index and gets no statement through has something wrong with it, and a green test would
+        // hide that.
         List<string> lines = new();
 
         InvalidOperationException refusal = Assert.Throws<InvalidOperationException>(
@@ -237,33 +183,28 @@ public sealed class SeededCrawlPollTests
                 HubOnlyLiveSettings.For(LiveMachineProfile.Production),
                 attachmentRows: 0, pollsCompleted: 0, pollsLost: 5, lines.Add));
 
-        // WHAT was not established comes first - a bare "a population was expected and is missing"
-        // reads here as a flaky wait, which is the misreading this whole file exists to remove.
+        // What was not established comes first: that something "is expected to exist" and was not found would read as a wait that is not reliable.
         Assert.Contains("the index was never actually asked", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("NOT evidence that the gatherer was slow", refusal.Message, StringComparison.Ordinal);
 
-        // ...including what a saturated indexer would have looked like INSTEAD, because "this is
-        // not the gatherer" is only useful to a reader who knows what the gatherer does look like.
+        // Then what a busy Windows Search looks like instead.
         Assert.Contains("looks the OTHER way round", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("the statements COMPLETE", refusal.Message, StringComparison.Ordinal);
 
-        // ...and what to do about it, on both halves of the message.
+        // And what to do about it.
         Assert.Contains("Windows Search service is running", refusal.Message, StringComparison.Ordinal);
         Assert.Contains(SeededCrawlPoll.Population, refusal.Message, StringComparison.Ordinal);
         Assert.Contains("Production", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("Portable", refusal.Message, StringComparison.Ordinal);
 
-        // It refused BEFORE announcing anything - nothing on a Production machine may read as an
-        // acceptable emptiness - so the PROVED NOTHING line never reaches the log at all.
+        // Refused before anything is printed: no line there may read as if finding nothing were in order.
         Assert.Empty(lines);
     }
 
     [Fact]
     public void APortableProfileSaysSoJustAsLoudlyAndLetsTheRunContinue()
     {
-        // The other half of the same emptiness. On a machine with no working search index the
-        // absence is simply true, and this test names Requires=SearchIndex, so it should not have
-        // been selected here - failing it would fail a machine for a property of the machine.
+        // On a machine without a working index this is simply so, and a failure would blame the machine for what it is.
         List<string> lines = new();
 
         SeededCrawlVerdict verdict = SeededCrawlPoll.Report(
@@ -282,10 +223,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheTwoProfilesCarryTheSameFindingAndDifferOnlyInWhetherTheyStopTheRun()
     {
-        // THE control, and it is needed in both directions. Delete the profile check and the
-        // Portable half above still warns and still passes - which IS the always-green behaviour
-        // this decision removed, in new words. So the assertion is the DIFFERENCE: one wait, the
-        // same five lost polls, refused on one profile and merely reported on the other.
+        // One wait and the same five lost polls: refused on the one profile, and reported on the other.
         List<string> portableLines = new();
         SeededCrawlVerdict portable = SeededCrawlPoll.Report(
             HubOnlyLiveSettings.For(LiveMachineProfile.Portable),
@@ -300,10 +238,7 @@ public sealed class SeededCrawlPollTests
         Assert.Equal(SeededCrawlVerdict.NothingAsked, portable);
         Assert.Empty(productionLines);
 
-        // And that the Portable machine is told exactly as much: the announced line is the
-        // greppable label in front of the finding, and the refusal is the same finding with the
-        // shared drift sentence behind it. Word for word, so neither side can quietly become the
-        // louder one - a warning that says less than the failure is a warning nobody acts on.
+        // Both are told the same, word for word: nobody acts on a warning that says less than the failure.
         string finding = Assert.Single(portableLines)[(SeededCrawlPoll.NothingAsked.Length + 2)..];
         Assert.StartsWith(finding, refusal.Message, StringComparison.Ordinal);
         Assert.True(
@@ -314,10 +249,8 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void AProductionProfileIsNotRefusedForAWaitThatSIMPLYDidNotFindTheRow()
     {
-        // The second control, and the reason NothingAsked is a separate verdict at all. An index
-        // that ANSWERED and did not have the item is the gatherer's business and the machine's,
-        // not drift - refusing there would fail a Production run for a slow indexer, which is
-        // exactly the option decision 55 rejected. Reported, never refused, on either profile.
+        // An index that answered and did not have the mail yet says nothing against the machine. To refuse there would fail a run because
+        // Windows Search is slow, so it is said, and not refused.
         List<string> lines = new();
 
         SeededCrawlVerdict verdict = SeededCrawlPoll.Report(
@@ -333,8 +266,7 @@ public sealed class SeededCrawlPollTests
     [InlineData(LiveMachineProfile.Production)]
     public void AWaitThatFoundTheRowSaysNothingAndRefusesNothingOnEitherProfile(LiveMachineProfile profile)
     {
-        // Rows found is rows found, however many polls were lost getting to them: the seed WAS
-        // crawled, so there is nothing to announce and nothing to refuse.
+        // However many polls were lost on the way, the mail was taken in.
         List<string> lines = new();
 
         Assert.Equal(
@@ -357,8 +289,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void EveryNonCrawlOutcomeSaysAdmissionIsStillProvenElsewhere()
     {
-        // A green run must never leave a reader thinking the class proved nothing: the corpus
-        // tests in it assert admission unconditionally and do not depend on this seed.
+        // The other tests of that class do not depend on this mail, and whoever reads a green run has to know what they proved.
         foreach (SeededCrawlVerdict verdict in new[] { SeededCrawlVerdict.NotCrawled, SeededCrawlVerdict.NothingAsked })
         {
             Assert.Contains(
@@ -371,8 +302,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheAccountingIsPrintedOnACleanRunToo()
     {
-        // "0 lost" on a good run is what makes "2 lost" on a bad one readable. A line that only
-        // appears when something went wrong teaches a reader nothing about the normal case.
+        // Without "0 lost" on a good run there is nothing to read "2 lost" on a bad one against.
         string clean = SeededCrawlPoll.Accounting(IndexProviderKind.OleDb, pollsCompleted: 7, pollsLost: 0);
 
         Assert.Contains("7 completed poll(s), 0 lost", clean, StringComparison.Ordinal);
@@ -381,7 +311,7 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheAccountingNamesTheClientThatAsked()
     {
-        // A run on the ADODB fallback is a finding of its own, so the line names the client.
+        // That System.Data.OleDb did not work on a machine is worth seeing by itself.
         string fallback = SeededCrawlPoll.Accounting(IndexProviderKind.AdodbCom, pollsCompleted: 2, pollsLost: 0);
 
         Assert.Contains("AdodbCom", fallback, StringComparison.Ordinal);
@@ -392,10 +322,8 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheLiveProbeStillPassesTheBoundAndStillCatchesNarrowly()
     {
-        // The one thing a pure function cannot pin: that the live test still USES it. Dropping the
-        // third argument compiles - it is optional on IIndexClient.ExecuteRows - and restores the
-        // 60 s default exactly; widening the catch to Exception compiles too, and turns every
-        // provider fault into a quiet lost poll.
+        // Without its third argument ExecuteRows goes back to the client's own limit, and compiles. So does a catch of every exception, which
+        // would make a quiet lost poll of each failure of the index.
         string source = LiveProbeSource();
 
         Assert.Contains(
@@ -404,7 +332,7 @@ public sealed class SeededCrawlPollTests
             "catch (ExternalException) when (SeededCrawlPoll.IsExpiredStatement(statement.Elapsed))", source, StringComparison.Ordinal);
         Assert.DoesNotContain("catch (Exception", source, StringComparison.Ordinal);
 
-        // And the three numbers are not re-typed beside the call that uses them.
+        // And the numbers are not written a second time beside the call.
         Assert.DoesNotContain("SeededCrawlWaitSeconds = ", source, StringComparison.Ordinal);
         Assert.DoesNotContain("SeededCrawlPollSeconds = ", source, StringComparison.Ordinal);
     }
@@ -412,11 +340,8 @@ public sealed class SeededCrawlPollTests
     [Fact]
     public void TheLiveProbeGoesThroughReportRatherThanRoundIt()
     {
-        // Report is the only member that reads the machine profile, so the profile check is only
-        // in force while the live probe actually calls it. Calling Decide and printing Explain
-        // beside it compiles, reads almost identically, prints the identical line - and is exactly
-        // the always-green code this decision replaced. So the call is read out of the source,
-        // which is the substitute the method above already uses for the same reason.
+        // Only Report reads the machine's profile. Decide and Explain, called side by side, would compile and print the same line, and a wait
+        // that asked nothing would pass on every machine.
         string source = LiveProbeSource();
 
         Assert.Contains(

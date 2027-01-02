@@ -9,8 +9,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Which entries of the index may be hits (question 260), and that a page asked for is filled past those that may not; and what
-/// is remembered of entries whose mail is gone.
+/// Which entries of the index may be hits, and that a page asked for is filled past those that may not; and what is remembered
+/// of entries whose mail is gone.
 /// </summary>
 public sealed class SearchedPlacesTests
 {
@@ -112,8 +112,8 @@ public sealed class SearchedPlacesTests
     }
 
     /// <summary>
-    /// Windows Search keeps entries of kind mail at the very top of a shared mailbox that have no subject, no sender and no date (58 to
-    /// 60 of them in each of three, 2026-12-29). A search without words would end with that many hits nobody can open.
+    /// Windows Search keeps some 60 entries of kind mail at the very top of a shared mailbox that have no subject, no sender and no date. A
+    /// search without words would end with that many hits nobody can open.
     /// </summary>
     [Theory]
     [InlineData("Sales", "/1/Sales")]
@@ -146,7 +146,7 @@ public sealed class SearchedPlacesTests
         Assert.True(everything.Admits(Hit(Alice + "/0/Calendar", 1, null, "calendar")));
         Assert.False(everything.Admits(Hit(Alice + "/0/Contacts", 1, null, "contact")));
 
-        // Asked for by its folder, a contact is a hit as it always was.
+        // Asked for by its folder, a contact is a hit.
         Assert.True(Places(false, inTheIndex, Standing(box)).Admits(Hit(Alice + "/0/Contacts", 1, null, "contact")));
     }
 

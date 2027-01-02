@@ -8,11 +8,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1: what the words of a search mean (question 260). The first half holds the rule against what Outlook's own search
-/// box SHOWED on the indexed test guest: thirty mails that hold the word in one place each, and the lists the box gave
-/// for some seventy queries (<c>Docs/research/q260-search-truth/</c>). The rule is run here over the mails as the
-/// freshness sweep reads them; the statement the index gets for the same words is <see cref="WsSqlBuilderTests"/>'
-/// subject, and that both give the box's list on a real index is the live test's.
+/// What the words of a search mean. The first half holds the rule to what Outlook's own search box shows over an index of
+/// thirty mails that hold the word in one place each: a mail the box finds may not be missed here. The rule runs over the
+/// mails as the check of new mail reads them. The statement the index gets for the same words is
+/// <see cref="WsSqlBuilderTests"/>' subject, and that both give the box's list on a real index is
+/// <c>T2/LiveSearchWordsTests</c>'.
 /// </summary>
 public sealed class SearchWordsTests
 {
@@ -124,8 +124,8 @@ public sealed class SearchWordsTests
     [InlineData("\"zebra-finch\"", "bodydigits bodylonger")]
     public void AHyphenatedWord_IsAlsoFoundWrittenAsOne(string query, string without)
     {
-        // The box shows bodyapart and bodyhyphen only. Asked for the word as typed without a language, as here, the
-        // index gives the mails that write it as one word too (guest-q5): more than the box, never less.
+        // The box shows bodyapart and bodyhyphen only. Asked for the word as typed, the index gives the mails that write it as one
+        // word too: more than the box, never less.
         AssertFinds(query, string.Join(" ", (Finch + " bodyapart").Split(' ').Except(without.Split(' '))));
     }
 
@@ -217,8 +217,7 @@ public sealed class SearchWordsTests
     }
 
     /// <summary>
-    /// The mails of the second measurement (<c>guest-q8-language-numbers.txt</c>): numbers, dates, names and letters, some
-    /// beside a mail that holds only the pieces.
+    /// Numbers, dates, names and letters, some beside a mail that holds only the pieces. The box's lists below are of these.
     /// </summary>
     private static readonly IReadOnlyList<ComMailBrief> MarkedMails = new[]
     {
@@ -322,10 +321,9 @@ public sealed class SearchWordsTests
     };
 
     /// <summary>
-    /// The index's own lists (<c>guest-q8-language-numbers.txt</c>, <c>guest-qa-apostrophes.txt</c>): in a German, French or Italian
-    /// mail a word ends at an apostrophe and another begins after it, and in an English or a Dutch one, or one that names no language,
-    /// it is one word. Outlook does not say which a new mail is, so what is found in one of the two only is left to the index, and
-    /// the rest is certain.
+    /// In a German, French or Italian mail the index ends a word at an apostrophe and begins another after it, and in an English or
+    /// a Dutch one, or one that names no language, it is one word. Outlook does not say which a new mail is, so what is found in one
+    /// of the two only is left to the index, and the rest is certain.
     /// </summary>
     [Theory]
     [InlineData("Brien", "apart both quoted", "name namecurly whose whosecurly")]
@@ -679,7 +677,7 @@ public sealed class SearchWordsTests
             .OrderBy(label => label, StringComparer.Ordinal);
     }
 
-    /// <summary>One of the guest's mails: its label is its id, and what is not given holds none of the words.</summary>
+    /// <summary>A mail whose label is its id. What is not given holds none of the words.</summary>
     private static ComMailBrief Mail(
         string label,
         string body = "nothing special here",

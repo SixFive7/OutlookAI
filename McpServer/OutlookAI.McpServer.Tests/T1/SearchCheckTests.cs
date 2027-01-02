@@ -16,8 +16,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The search check through the service (question 260): Outlook's folder walk, the index's one count statement and
-/// Windows Search's own state brought together, over a profile of two data files or an Exchange mailbox with a shared one.
+/// The search check through the service: Outlook's folder walk, the index's one count statement and Windows Search's own
+/// state brought together, over a profile of two data files or an Exchange mailbox with a shared one.
 /// </summary>
 public sealed class SearchCheckTests
 {
@@ -476,7 +476,6 @@ public sealed class SearchCheckTests
         private readonly string _name;
         private readonly Action? _whenRead;
 
-        /// <summary>Creates a folder with these below it.</summary>
         public WalkedFolder(string name, Action? whenRead = null, params WalkedFolder[] below)
         {
             _name = name;
@@ -484,7 +483,6 @@ public sealed class SearchCheckTests
             Folders = new WalkedFolders(below);
         }
 
-        /// <summary>What stands below it.</summary>
         public WalkedFolders Folders { get; }
 
         /// <summary>Its properties are asked of the folder itself.</summary>
@@ -503,13 +501,10 @@ public sealed class SearchCheckTests
     {
         private readonly WalkedFolder[] _folders;
 
-        /// <summary>Creates the list.</summary>
         public WalkedFolders(WalkedFolder[] folders) => _folders = folders;
 
-        /// <summary>How many.</summary>
         public int Count => _folders.Length;
 
-        /// <summary>One of them.</summary>
         public WalkedFolder this[int position] => _folders[position - 1];
     }
 
@@ -549,7 +544,7 @@ public sealed class SearchCheckTests
         Assert.Equal((true, false, 3), (any.AllRead, any.MailFound, any.Folders.Count));
     }
 
-    /// <summary>Somebody else's mailbox that says nothing of its own folders, as two did on one PC. Public, because Outlook's objects bind late.</summary>
+    /// <summary>Somebody else's mailbox that says nothing of its own folders, as some do. Public, because Outlook's objects bind late.</summary>
     public sealed class SharedMailbox
     {
         private static readonly byte[] SyncIssues = { 0, 0, 0, 0, 7, 7 };
@@ -985,10 +980,10 @@ public sealed class SearchCheckTests
     }
 
     /// <summary>
-    /// As on a real PC (2026-12-28): one mailbox is an account of its own and, listed first and by another name, a shared
-    /// mailbox of another account. Outlook gives the two entries one StoreID and top folders of one provider. The index
-    /// holds the mailbox in both places, and under the shared name 59 mails where Outlook has 3: 48 filed under no folder,
-    /// and the rest in folders that are gone, but for three.
+    /// One mailbox is an account of its own and, listed first and by another name, a shared mailbox of another account. Outlook
+    /// gives the two entries one StoreID and top folders of one provider. The index holds the mailbox in both places, and under
+    /// the shared name 59 mails where Outlook has 3: 48 filed under no folder, and the rest in folders that are gone, but for
+    /// three.
     /// </summary>
     private static MailService ListedTwice(bool ownPlaceInTheIndex, WindowsSearchReading windows)
     {

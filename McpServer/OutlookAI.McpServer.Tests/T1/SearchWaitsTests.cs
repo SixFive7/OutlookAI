@@ -13,8 +13,8 @@ using static OutlookAI.McpServer.Tests.T1.ThreadAnswerOrRefusalTests;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What comes by itself a search waits for inside the call, and then answers or refuses by what it finds at that moment (the maintainer,
-/// 2026-12-28: no "ask again in N seconds" for it). Nobody sleeps here: a pause moves the clock of the scene, and
+/// What comes by itself a search waits for inside the call, and then answers or refuses by what it finds at that moment, so that no answer
+/// says "ask again in N seconds" for it. Nobody sleeps here: a pause moves the clock of the scene, and
 /// <see cref="SearchWorld.DuringAPause"/> says what happened meanwhile. For how long each thing is waited for is in <see cref="SearchPatienceTests"/>.
 /// </summary>
 [Trait("TimeZone", "Machine")]
@@ -198,7 +198,7 @@ public sealed class SearchWaitsTests
         Assert.Contains("180 of the 200 mails to search in 'alice@example.com' are not in the index yet", refused.Message, StringComparison.Ordinal);
         Assert.Contains(" Search again later. ", refused.Message, StringComparison.Ordinal);
 
-        // The same amount, nearly done: the rest comes in while the search waits.
+        // The same amount, taken in faster: the rest comes in while the search waits.
         world.DuringAPause = () => TakeIn(Math.Min(100, toCome.Count));
         Assert.Empty(service.Search(Request()).Hits);
         Assert.Equal(3, world.Pauses.Count);

@@ -14,10 +14,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for the two ways a mail goes out through <c>send</c> (Q257, decided by the maintainer 2026-12-21:
-/// "if the user gives explicit directions to the llm that it should mail something autonomously upfront then
-/// it should never be blocked on something mechanical"), and for what keeps a repeated call from sending a
-/// mail twice.
+/// The two ways a mail goes out through <c>send</c>, and what keeps a repeated call from sending a mail twice. A user who said
+/// up front that a mail may go out without being asked is not stopped by anything mechanical.
 /// <list type="bullet">
 /// <item>The user has not said so up front: the first call sends nothing and shows what would go out, with a
 /// confirm code; the call with the code sends. The code has no clock and fits the draft as it is.</item>
@@ -28,9 +26,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// draft gone after a send was handed to Outlook.</item>
 /// </list>
 /// <para>
-/// No Outlook: a stand-in session holds one draft. The service writes this test process's throwaway audit
-/// log (<c>AuditIsolation</c>), which every send now also reads, so each test works on a draft EntryID of its
-/// own and reads back only the lines that name it.
+/// No Outlook: a stand-in session holds one draft. The service writes and reads this test process's throwaway audit
+/// log (<c>AuditIsolation</c>), so each test works on a draft EntryID of its own and reads back only the lines that name it.
 /// </para>
 /// </summary>
 public sealed class SendWaysTests
@@ -230,9 +227,8 @@ public sealed class SendWaysTests
     [Fact]
     public void TheCode_HasNoClock_AndStillFitsAfterTheServerRestarted()
     {
-        // The code is the draft's fingerprint, so nothing is held between the calls: a second service - the
-        // server after a restart - takes the code the first one gave. Until Q257 a code lived 120 seconds in
-        // the memory of the process that gave it. The live test waits out more than two minutes for real.
+        // The code is the draft's fingerprint, so nothing is held between the calls: a second service, the server after a restart, takes the
+        // code the first one gave. That no time runs out is held by T2/LiveSendTests, which waits more than two minutes.
         Draft draft = new Draft();
         string code;
         using (MailService before = draft.Service())
@@ -271,8 +267,8 @@ public sealed class SendWaysTests
     }
 
     /// <summary>
-    /// The assistant's draft stands open, the person corrects it there without saving and says "send it". Until 2026-12-29
-    /// nothing said that the text held a correction of his.
+    /// The assistant's draft stands open, the person corrects it there without saving and says "send it". The correction goes out, and the
+    /// preview says that the text holds one.
     /// </summary>
     [Fact]
     public void WhatTheUserTypedInTheOpenDraft_IsInThePreview_AndTheMail()
@@ -316,9 +312,8 @@ public sealed class SendWaysTests
     }
 
     /// <summary>
-    /// The same words with another layout are a change that was not saved too, and it is said. No reading can tell the two
-    /// apart: until 2026-12-29 this test asked for silence here, and the comparison behind it kept silent about every change,
-    /// because Outlook gives the window's text of a draft opened by its id as well.
+    /// The same words with another layout are a change that was not saved too, and it is said. No comparison can tell the two apart: Outlook
+    /// gives the window's text also of a draft that is opened by its id, so it reads the same before the save and after it.
     /// </summary>
     [Fact]
     public void AWindowThatHeldTheSameWords_WasSavedToo_AndThatIsSaid()
@@ -404,10 +399,9 @@ public sealed class SendWaysTests
     [Fact]
     public void TheUsersWords_BesideACodeGivenBeforeTheDraftChanged_Send_AndBothLinesSayTheCodeWasSetAside()
     {
-        // Q257, decided on the maintainer's behalf 2026-12-21: once the user's words are given they decide, and a
-        // code beside them that no longer fits does not stop the mail - "it should never be blocked on something
-        // mechanical". The draft goes out as it is now, and the audit log stays true: the words approved it,
-        // and the code was set aside because the draft had changed since it was given.
+        // Once the user's words are given they decide, and a code beside them that does not fit the draft any more does not stop the mail. The
+        // draft goes out as it is now, and the audit log stays true: the words approved it, and the code was set aside because the draft had
+        // changed.
         Draft draft = new Draft();
         using MailService service = draft.Service();
         string code = service.Send(draft.EntryId).ConfirmToken!;
@@ -508,8 +502,8 @@ public sealed class SendWaysTests
     [Fact]
     public void TheUsersWords_DoNotSkipTheChecksThatProtectTheMail()
     {
-        // What protects the mail itself stays (Q257): an item already sent, a draft no account sends from,
-        // and the COM layer's own identity check are refused with the words as without them.
+        // An item already sent, a draft no account sends from, and the COM layer's own check of the sender are refused with the words as
+        // without them.
         Draft sentAlready = new Draft { ReadsSent = true };
         using (MailService service = sentAlready.Service())
         {
@@ -537,7 +531,7 @@ public sealed class SendWaysTests
         Assert.Equal(0, sentAlready.SendCalls + noAccount.SendCalls);
     }
 
-    // ---------------------------------------------------------------- point 4: a repeated call sends nothing twice
+    // ---------------------------------------------------------------- a repeated call sends nothing twice
 
     [Fact]
     public void ARepeat_AfterTheMailWentOut_SendsNothing_EvenWhileTheDraftStillReadsUnsent()
@@ -558,7 +552,7 @@ public sealed class SendWaysTests
         Assert.Contains("Do not write or send the mail again", repeat.Warning, StringComparison.Ordinal);
         Assert.Equal(1, draft.SendCalls);
 
-        // The way the code came does not matter: the code repeated is answered the same.
+        // A send by code is answered the same, repeated with the code or without.
         Draft byCode = new Draft();
         using MailService second = byCode.Service();
         string code = second.Send(byCode.EntryId).ConfirmToken!;
@@ -614,8 +608,8 @@ public sealed class SendWaysTests
     [Fact]
     public void ASendTheComLayerStoppedBeforeSend_DoesNotCountAsOneThatWentOut()
     {
-        // The draft changed between the check and the send, so the COM layer stopped before Outlook was
-        // asked. That start is not a mail in flight: a draft deleted after it is reported as it always was.
+        // The draft changed between the check and the send, so the COM layer stopped before Outlook was asked. That start is no mail on its
+        // way, and a draft that is deleted after it is one that could not be opened, and no more.
         Draft draft = new Draft { SendRefusal = "ContentChangedSinceToken" };
         using MailService service = draft.Service();
         Assert.Equal(
@@ -748,7 +742,7 @@ public sealed class SendWaysTests
         return parsed.RootElement.GetProperty("error").Clone();
     }
 
-    // ---------------------------------------------------------------- a draft in Deleted Items (277, 2026-12-28)
+    // ---------------------------------------------------------------- a draft in Deleted Items
 
     [Fact]
     public void ThePreview_OfADraftDiscardDraftThrewAway_SaysWhereItLiesWhoPutItThereAndWhen_AndTheCodeSendsIt()
@@ -984,7 +978,7 @@ public sealed class SendWaysTests
 
         /// <summary>
         /// What the person has typed in the draft's open window and not saved, or null; saved there, it is the draft's text.
-        /// Outlook gives it before that already, to whoever opens the draft by its id (LTSC 2024, 2026-12-29).
+        /// Outlook gives it before that already, to whoever opens the draft by its id (seen with LTSC 2024).
         /// </summary>
         internal string? TypedInItsWindow { get; set; }
 

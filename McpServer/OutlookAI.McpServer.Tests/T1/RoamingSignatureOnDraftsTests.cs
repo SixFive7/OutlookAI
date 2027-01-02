@@ -9,12 +9,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A roaming signature given by name to each draft tool (Q157 (a)): the draft's own account's goes in, another
+/// A roaming signature given by name to each draft tool: the one of the draft's own account goes in, and another
 /// account's is refused before anything is saved.
 /// <para>
-/// THE DEFECT THIS PINS. The check before any COM work judged the name against an account it did not have: only
-/// new_draft names one. For a reply, a forward and update_draft it read "not known" as "not the owner" and refused
-/// every roaming signature, the draft's own account's included, which v3.1.0.325 had accepted.
+/// Only new_draft names an account, so the check before any work in Outlook does not know whose draft a reply, a
+/// forward or an update is. Taking "not known" for "not the owner" there would refuse every roaming signature, that of
+/// the draft's own account too.
 /// </para>
 /// <para>
 /// The stand-in session decides as the COM host does, with the same rule and the account whose draft it is.

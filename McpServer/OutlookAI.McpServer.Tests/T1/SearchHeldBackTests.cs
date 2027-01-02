@@ -389,7 +389,7 @@ public sealed class SearchHeldBackTests
         Assert.Equal(new[] { "box 1", "box 2", "box 3" }, looked);
     }
 
-    // ==================================================================== IMAP and Outlook.com (287)
+    // ==================================================================== IMAP and Outlook.com
 
     /// <summary>An IMAP account whose Inbox holds one hit in the index.</summary>
     private static Folder AndDave(SearchWorld world)
@@ -560,7 +560,7 @@ public sealed class SearchHeldBackTests
 
     /// <summary>
     /// A mailbox that was left out takes part again, also while Outlook is not connected. Not one of which only the headers came: Outlook
-    /// says that while it is connected and not otherwise, and the user would be asked again for what he had said yes to.
+    /// says that while it is connected and not otherwise, and the user would be asked again for what they had said yes to.
     /// </summary>
     [Theory]
     [InlineData("noMailHereYet", true)]

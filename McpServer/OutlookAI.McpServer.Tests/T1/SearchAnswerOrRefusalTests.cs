@@ -13,9 +13,9 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A search answers or refuses (question 260): it answers when the index's number of mails in every folder searched, together
-/// with the new mail read from Outlook, is Outlook's own number, and is the same after the search as before it. Everything else
-/// is a refusal that says why. Driven through the service over a <see cref="SearchWorld"/>.
+/// A search answers or refuses: it answers when the index's number of mails in every folder searched, together with the new
+/// mail read from Outlook, is Outlook's own number, and is the same after the search as before it. Everything else is a
+/// refusal that says why. Driven through the service over a <see cref="SearchWorld"/>.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class SearchAnswerOrRefusalTests
@@ -107,7 +107,7 @@ public sealed class SearchAnswerOrRefusalTests
     [Fact]
     public void AnIndexThatShowsNothingForAMoment_IsAskedAgain_AndTheAnswerIsWhole()
     {
-        // Measured on a real PC: while Windows Search takes in deletions a whole folder can read as empty.
+        // While Windows Search takes in deletions, a whole folder can read as empty for a moment.
         SearchWorld world = OneDataFile(out Folder inbox);
         world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
         List<Mail> held = inbox.InIndex.ToList();
@@ -545,8 +545,8 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     /// <summary>
-    /// As on a real PC (2026-12-28): one mailbox is an account of its own and, listed first and by another name, a shared mailbox
-    /// of another account. Outlook gives both entries one StoreID and one top folder.
+    /// One mailbox is an account of its own and, listed first and by another name, a shared mailbox of another account. Outlook gives
+    /// both entries one StoreID and one top folder.
     /// </summary>
     internal static SearchWorld ListedTwice(out Mailbox own, out Mailbox view)
     {
@@ -621,8 +621,8 @@ public sealed class SearchAnswerOrRefusalTests
     [InlineData("", "sharesItsIndexStore")]
     public void AnAccountThatNoPlaceOfItsNameIsTiedTo_IsRefused_AndNoneIsGuessed(string signature, string reason)
     {
-        // The hash of its signature fits neither place, or the signature does not read and nothing says whose they are. It used
-        // to be searched at a place of its name when there was one alone.
+        // The hash of its signature fits neither place, or the signature does not read and nothing says whose they are. That holds
+        // where only one place has its name too.
         foreach (bool two in new[] { false, true })
         {
             SearchWorld world = new();
@@ -749,7 +749,7 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Equal(new[] { "invoice of Sales" }, Subjects(service.Search(Request(folderId: inbox.Id))));
     }
 
-    // ================================================================ a mailbox the user left out (question 270)
+    // ================================================================ a mailbox the user left out
 
     [Fact]
     public void AMailboxLeftOut_IsNotSearchedNotCounted_AndNamedInEveryAnswer()
@@ -1069,7 +1069,8 @@ public sealed class SearchAnswerOrRefusalTests
     [InlineData(3)]
     public void ACopyTheIndexLacks_IsNotMissed_ThoughAFolderOfTheUsersIsFiledAsOneWithItsFolder(int mails)
     {
-        // Measured on 2026-12-31 on a PC with two shared mailboxes: 57 in Outlook and 56 in the index held back every search over all mailboxes.
+        // The index has a shared mailbox's folders by their bare names, so the two are one there. A copy that is missed would hold back every search
+        // over all mailboxes.
         SearchWorld world = new();
         Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
         account.Holding(world, "Inbox", 3);
@@ -1469,8 +1470,8 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     /// <summary>
-    /// It was refused for as long as it counted as new, and there was nothing to do about it. With <paramref name="besideALeftover"/> an entry of a mail that
-    /// was deleted just now makes the numbers come out, and the repair finds it all the same.
+    /// Nobody could do anything about such a mail otherwise, and every search would refuse for as long as it counts as new. With
+    /// <paramref name="besideALeftover"/> an entry of a mail that was deleted just now makes the numbers come out, and the repair finds it all the same.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -1760,8 +1761,8 @@ public sealed class SearchAnswerOrRefusalTests
     }
 
     /// <summary>
-    /// The mail itself is read from Outlook for as long as no newer one is in the index, so nothing refuses and nobody would ask for it. The answer
-    /// said "in about 20 seconds" all that time.
+    /// The mail itself is read from Outlook for as long as no newer one is in the index, so no search refuses for it. Windows Search is asked to read it
+    /// again all the same: without that, every answer would go on promising its attachment "in about 20 seconds".
     /// </summary>
     [Fact]
     public void NewMailWithAnAttachmentThatWindowsSearchPassedOver_IsReadAgain_AndTheAnswerSaysSo()

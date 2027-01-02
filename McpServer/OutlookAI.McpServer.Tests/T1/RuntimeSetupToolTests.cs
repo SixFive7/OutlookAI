@@ -12,9 +12,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's run of the helper that sets up the mail server's .NET runtime, where setup could not (the release
-/// review, 2026-12-28), with a program compiled here in the helper's place and under its name: what may be started, how,
-/// and what a person reads of its answer. When it runs is <see cref="McpClientReconcilerTests"/>'.
+/// The add-in's run of the helper that sets up the mail server's .NET runtime, where setup could not, with a program
+/// compiled here in the helper's place and under its name: what may be started, how, and what a person reads of its
+/// answer. When it runs is <see cref="McpClientReconcilerTests"/>'.
 /// </summary>
 public sealed class RuntimeSetupToolTests : IClassFixture<RuntimeSetupToolTests.StandIn>
 {

@@ -10,9 +10,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Which mail in Outlook a search hit stands for. Until 2026-12-29 a time of Outlook's was also read as if the clock on the wall showed UTC, so
-/// that of an hourly report the mail as many hours older as the PC's zone is from UTC counted as the hit's own: with the hit's mail moved
-/// away, move_mail, archive_mail, save_attachment, open_in_outlook and read took that one, and said that it went well.
+/// Which mail in Outlook a search hit stands for. A time of Outlook's must not be read as if the clock on the wall showed UTC: of an hourly
+/// report, the mail as many hours older as the PC's zone is from UTC would then count as the hit's own. With the hit's mail moved away,
+/// move_mail, archive_mail, save_attachment, open_in_outlook and read would take that one, and say that it went well.
 /// </summary>
 public sealed class SameMailTests
 {
@@ -102,8 +102,8 @@ public sealed class SameMailTests
     [Fact]
     public void OfTwoAlikeInOneSecond_NeitherIsTheOne()
     {
-        // Measured on 2026-12-29: the holidays of a calendar, one title and one size for every year, were made some 0.75 s apart, and the index
-        // has their time to the second. Which of the two in one second a hit stands for is not to be seen, however near one is to the whole second.
+        // Outlook makes the holidays of a calendar some 0.75 s apart, with one title and one size for every year, and the index has their time to
+        // the second. Which of the two in one second a hit stands for is not to be seen, however near one is to the whole second.
         ComMailCandidate[] years = Enumerable.Range(0, 3).Select(n => There("AB0" + n, Marks(Ten.AddMilliseconds(20 + 750 * n)))).ToArray();
         Assert.Null(SameMail.Of(Marks(Ten), years));
         Assert.Same(years[2], SameMail.Of(Marks(Ten.AddSeconds(1)), years));

@@ -11,32 +11,23 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins every IID, CLSID and vtable slot of <c>Testbed/guest/SearchCrawlScope.cs</c> - the
-/// hand-declared interop the testbed uses to put Outlook into (and take it out of) the Windows
-/// Search crawl scope - against the Windows SDK's <c>SearchAPI.h</c>, version 10.0.26100.0.
+/// Every IID, CLSID and vtable slot of <c>Testbed/guest/SearchCrawlScope.cs</c>, with which the testbed puts Outlook into what
+/// Windows Search indexes and takes it out again, held to the Windows SDK's <c>SearchAPI.h</c>, version 10.0.26100.0.
 ///
 /// <para>
-/// <b>Why this exists.</b> These interfaces derive from IUnknown and ship no type library, so the
-/// declaration IS the contract and nothing checks it at run time except the call itself. In
-/// September 2026 this repository's MAPI interop declared <c>IProfAdmin</c> with an IID that
-/// named no interface; the QueryInterface failed with E_NOINTERFACE and the failure was blamed on
-/// Office for a week. A wrong IID at least fails. A wrong SLOT does not: the CLR calls whatever
-/// method sits at that vtable offset, and a method with the same stack shape "works" while doing
-/// something else - on an API whose job is to change what a machine indexes.
+/// These interfaces come without a type library, so nothing checks the declaration but the call itself. With a wrong IID the
+/// QueryInterface fails with E_NOINTERFACE, and that reads as a fault of Windows Search. A wrong slot does not even fail: the
+/// CLR calls whatever method stands there, and one with the same parameters seems to work while it changes something else in
+/// what the machine indexes.
 /// </para>
 ///
 /// <para>
-/// <b>What it checks, and against what.</b> The table below is the header, transcribed with
-/// line numbers; it is deliberately NOT derived from the interop file, so an edit to one without
-/// the other fails. The vtable is read the way the CLR builds it: <see cref="Marshal.GetStartComSlot"/>
-/// and <see cref="Marshal.GetEndComSlot"/> say where the CLR starts and ends the interface's
-/// slots (3 and 3+n-1 for an IUnknown interface), and a [ComImport] interface is laid out in
-/// metadata order from there - so the methods are compared in MetadataToken order, never in the
-/// order reflection happens to list them (which is not guaranteed). Every declared method must
-/// appear in the table and every table entry must be declared, so a skipped method (which would
-/// shift every later slot by one) fails as loudly as a reordered one.
-/// (<c>Marshal.GetComSlotForMethodInfo</c>, the per-method call, exists only on .NET Framework;
-/// Set-OutlookIndexingDisabled.ps1 -SelfTest uses it there, under Windows PowerShell 5.1.)
+/// The table below is written over from the header, with its line numbers, and not derived from the interop file, so an edit
+/// to one of the two alone fails. The CLR lays a [ComImport] interface out in the order of its declaration, from
+/// <see cref="Marshal.GetStartComSlot"/> to <see cref="Marshal.GetEndComSlot"/>, so the methods are compared in MetadataToken
+/// order; the order in which reflection lists them is not guaranteed. One method that is skipped moves every later slot.
+/// (<c>Marshal.GetComSlotForMethodInfo</c>, which asks for one method, exists on the .NET Framework only;
+/// <c>Set-OutlookIndexingDisabled.ps1 -SelfTest</c> uses it there.)
 /// </para>
 /// </summary>
 public sealed class SearchCrawlScopeInteropTests
@@ -144,8 +135,7 @@ public sealed class SearchCrawlScopeInteropTests
         InterfaceTypeAttribute? kind = t.GetCustomAttribute<InterfaceTypeAttribute>();
         Assert.NotNull(kind);
         Assert.Equal(ComInterfaceType.InterfaceIsIUnknown, kind!.Value);
-        // IUnknown-derived with no base interface in the declaration: IUnknown's three slots are
-        // implicit, which is what makes the first declared method slot 3.
+        // No base interface in the declaration: IUnknown's three slots are implied, which makes the first method slot 3.
         Assert.Empty(t.GetInterfaces());
     }
 
@@ -165,19 +155,15 @@ public sealed class SearchCrawlScopeInteropTests
             + $"Not in the header: [{string.Join(", ", extra)}]. A missing method shifts every later slot by one.");
         Assert.Equal(expected.Slots.Length, declared.Length);
 
-        // What the CLR itself reports about the interface's vtable: an IUnknown-based interface
-        // starts at slot 3 (an IDispatch one would start at 7) and ends exactly where the header's
-        // last method does - so no slot was added or dropped.
+        // An IUnknown interface starts at slot 3 (an IDispatch one at 7) and ends where the header's last method does, so no
+        // slot was added or dropped.
         int start = Marshal.GetStartComSlot(expected.Type);
         int end = Marshal.GetEndComSlot(expected.Type);
         Assert.True(start == 3, $"{name}: the CLR puts the first method in slot {start}, not 3 - it is not being laid out as an IUnknown interface");
         Assert.True(end == expected.Slots[^1].Number,
             $"{name}: the CLR's last slot is {end}; SearchAPI.h:{expected.Slots[^1].HeaderLine} ends the vtable at slot {expected.Slots[^1].Number}");
 
-        // And which method is in which slot. The CLR lays a [ComImport] interface's vtable out in
-        // metadata (declaration) order from the start slot, so a method's slot is its MethodDef
-        // position plus the start slot - the order reflection happens to LIST methods in is not
-        // guaranteed, which is why this sorts by metadata token rather than trusting it.
+        // And which method is in which slot: the declaration's order, which the metadata token keeps and reflection's list may not.
         MethodInfo[] inVtableOrder = declared.OrderBy(m => m.MetadataToken).ToArray();
         List<string> wrong = new();
         for (int i = 0; i < inVtableOrder.Length; i++)
@@ -208,7 +194,7 @@ public sealed class SearchCrawlScopeInteropTests
     [Fact]
     public void HeaderTable_IsContiguousFromSlotThree()
     {
-        // Guards the table itself: a gap or a duplicate here would let a wrong declaration pass.
+        // The table itself: a name that stands twice, or lines out of order, would let a wrong declaration pass.
         foreach (Iface i in Header)
         {
             Assert.Equal(Enumerable.Range(3, i.Slots.Length), i.Slots.Select(s => s.Number));

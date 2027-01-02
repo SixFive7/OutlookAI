@@ -11,8 +11,8 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The repair that restarts Windows Search (question 260): only when it is stuck or does not run, without administrator rights
-/// where that does, and else through Windows' own prompt with one command that takes nothing from the caller. No test starts it.
+/// The repair that restarts Windows Search: only when it is stuck or does not run, without administrator rights where that
+/// does, and else through Windows' own prompt with one command that takes nothing from the caller. No test starts it.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class RestartWindowsSearchTests
@@ -346,7 +346,8 @@ public sealed class RestartWindowsSearchTests
         // /d leaves out the user's own AutoRun command, which would run with administrator rights.
         string net = "\"" + Path.Combine(Environment.SystemDirectory, "net.exe") + "\" ";
 
-        // Whatever net.exe says of the stop, the program that ran before is ended when it still runs, and no other: with those it started, and alone.
+        // Whatever net.exe says of the stop, the program that ran before is ended when it still runs, and no other. First with those it started, and
+        // then alone, because taskkill lets a program run when one that it started cannot be ended.
         string end = "\"" + Path.Combine(Environment.SystemDirectory, "taskkill.exe") + "\" /f /fi \"PID eq 100\" /im SearchIndexer.exe";
         string starts = net + "start WSearch & " + net + "start \"WMPNetworkSvc\" & " + net + "start \"Work Folders\"\"";
         Assert.Equal("/d /s /c \"" + net + "stop WSearch /y & " + end + " /t & " + end + " & " + starts, start.Arguments);

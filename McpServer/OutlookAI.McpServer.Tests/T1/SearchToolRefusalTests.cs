@@ -10,7 +10,7 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>A refused search as an agent receives it (question 260): an error with its text, and beside it what a program can go by.</summary>
+/// <summary>A refused search as an agent receives it: an error with its text, and beside it what a program can go by.</summary>
 [Trait("TimeZone", "Machine")]
 public sealed class SearchToolRefusalTests
 {

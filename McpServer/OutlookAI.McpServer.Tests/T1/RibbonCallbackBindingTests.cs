@@ -9,19 +9,16 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The add-in's ribbon callbacks bind when the add-in compiles, not when Office calls them. A ribbon control's
-/// <c>Context</c> - the window the ribbon belongs to - is a VARIANT, and the add-in embeds its interop types, so
-/// it is typed <c>dynamic</c>: passed on as it is, it makes the whole call bound at run time and its result
-/// dynamic too. <c>Ribbon.GetAIAssistantPressed</c> did that, and its <c>pane.Visible</c> then bound against
-/// VSTO's own pane class, which is internal: the binder fell back to <c>object</c>, which has no
-/// <c>Visible</c>, and the callback threw a RuntimeBinderException on every refresh of the ribbon of a compose
-/// window with the pane - 446 and 820 in two ten-minute loops of stream K2's trace of OUTLOOK.EXE, 2026-11-20 -
-/// so the AI Assistant toggle never showed the pane as open.
-///
+/// <c>Context</c>, the window the ribbon belongs to, is a VARIANT, and the add-in embeds its interop types, so it is
+/// typed <c>dynamic</c>. Passed on as it is, it makes the whole call bind at run time and its result dynamic too.
+/// <c>pane.Visible</c> then binds against VSTO's own pane class, which is internal: the binder falls back to
+/// <c>object</c>, which has no <c>Visible</c>, and the callback throws at every refresh of the ribbon, so the AI
+/// Assistant button never shows the pane as open.
 /// <para>
-/// No test here can load the add-in, a .NET Framework VSTO assembly, so this holds its source to the fix: every
-/// use of a callback's <c>control.Context</c> in what <c>OutlookAI.csproj</c> compiles is cast to
-/// <c>object</c>, and the pressed callback types its pane. <c>T2/LivePaneTests</c> reads the toggle itself,
-/// through the add-in's automation object, which calls the callback as Office does.
+/// No test here can load the add-in, a VSTO assembly for the .NET Framework, so this reads its source: every
+/// <c>control.Context</c> in what <c>OutlookAI.csproj</c> compiles is cast to <c>object</c>, and the callback that says
+/// whether the button is pressed gives its pane a type. <c>T2/LivePaneTests</c> reads the button itself, through the
+/// add-in's automation object.
 /// </para>
 /// </summary>
 public sealed class RibbonCallbackBindingTests
@@ -57,8 +54,8 @@ public sealed class RibbonCallbackBindingTests
     }
 
     /// <summary>
-    /// Outlook keeps a closed mail's window behind, hidden, for as long as the add-in holds a reference to it (runbook 4.15), and
-    /// Office asks the pressed callback again and again: each call lets go of the window and of the control that names it.
+    /// Outlook keeps a closed mail's window behind, hidden, for as long as the add-in holds a reference to it, and Office
+    /// asks the pressed callback again and again: each call lets go of the window and of the control that names it.
     /// </summary>
     [Fact]
     public void BothCallbacks_LetGoOfTheWindowTheyWereHanded()

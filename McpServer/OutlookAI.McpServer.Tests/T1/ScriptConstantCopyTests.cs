@@ -9,20 +9,15 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The guest scripts' own copies of values the C# holds, held equal to it - Q171's checked copies, (a), the way
-/// these were settled on 2026-11-20:
-/// the live tier's subject tag, the test signatures' name prefix, and the account classification's class
-/// identifiers and service names. The scripts run on the test guests with no assembly of this repository
-/// loaded, so each spells its value out; one that drifted would go on working, against the wrong value -
-/// a mail-sink probe the zero-artifact sweep no longer matches, a measurement that no longer tells the test
-/// signatures from the user's, a profile entry counted as the wrong kind. Each test reads one declaration
-/// out of a script's text and compares it with the constant; no script is changed or run.
-///
+/// The guest scripts' own copies of values the C# holds, held equal to it: the live tier's subject tag, the test
+/// signatures' name prefix, and the class identifiers and service names by which a profile's entries are told apart.
+/// The scripts run on the test guests with no assembly of this repository loaded, so each spells its value out. One that
+/// drifted would go on working, against the wrong value: a probe of the mail sink that the sweep after a run does not
+/// find, test signatures that are not told from the user's, a profile entry counted as the wrong kind. Each test reads
+/// one declaration out of a script's text and compares it with the constant; no script is changed or run.
 /// <para>
-/// Not here: <c>Connect-ExchangeAccount.ps1</c>'s <c>AccountType -eq 0</c>, Outlook's value for an
-/// Exchange account. No C# of this repository reads an account's type, so there is nothing to hold it
-/// equal to; what the C# classifies is a profile's account entries, by class and service name, which
-/// <c>ScriptHelpers.ps1</c>'s <c>Test-IsMailAccountEntry</c> and <c>Add-IdentityAccount.ps1</c> copy.
+/// Not here: <c>Connect-ExchangeAccount.ps1</c>'s <c>AccountType -eq 0</c>. That is Outlook's own value for an Exchange
+/// account, so nothing in this repository can move it.
 /// </para>
 /// </summary>
 public sealed class ScriptConstantCopyTests
