@@ -274,6 +274,16 @@ internal static class TestPictures
         };
     }
 
+    /// <summary>A BMP header with the given size. A height below zero is that of a picture stored from the top down.</summary>
+    public static byte[] Bmp(int width, int height)
+    {
+        byte[] header = new byte[54];
+        (header[0], header[1]) = ((byte)'B', (byte)'M');
+        BitConverter.GetBytes(width).CopyTo(header, 18);
+        BitConverter.GetBytes(height).CopyTo(header, 22);
+        return header;
+    }
+
     public static string Hex(byte[] data)
     {
         return Convert.ToHexStringLower(data);

@@ -433,6 +433,33 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Equal(oldLogo, File.ReadAllBytes(Path.Combine(outcome.BackupPath!, "Logo_files", "image001.png")));
     }
 
+    /// <summary>
+    /// Word's list of the picture folder is XML: a file name with an ampersand goes in by its name there, and comes out again,
+    /// as does a letter the list's own charset does not hold.
+    /// </summary>
+    [Theory]
+    [InlineData("R&D.png")]
+    [InlineData("Caf\u00e9's.png")]
+    public void Update_APictureWithAnyName_GoesIntoWordsFileList_AndOutOfIt(string picture)
+    {
+        _folder.Write("Named.htm", "<html><body><p>Jan</p></body></html>", Encoding.ASCII);
+        _folder.Write(Path.Combine("Named_files", "filelist.xml"),
+            "<xml xmlns:o=\"urn:schemas-microsoft-com:office:office\">\r\n <o:MainFile HRef=\"../Named.htm\"/>\r\n"
+            + " <o:File HRef=\"O&amp;K.png\"/>\r\n <o:File HRef=\"filelist.xml\"/>\r\n</xml>", Encoding.ASCII);
+        _folder.WriteBytes(Path.Combine("Named_files", "O&K.png"), TestPictures.Png(1, 1));
+
+        Change(new SignaturePictureChange { File = picture, Path = _folder.Outside("new.png", TestPictures.Png(2, 2)) });
+        Assert.Equal(new[] { "O&K.png", picture, "filelist.xml" }, Listed());
+
+        Change(new SignaturePictureChange { File = picture, Remove = true }, new SignaturePictureChange { File = "O&K.png", Remove = true });
+        Assert.Equal(new[] { "filelist.xml" }, Listed());
+
+        void Change(params SignaturePictureChange[] pictures) => Manage(new ManageSignatureRequest { Action = "update", Name = "Named", Pictures = pictures });
+
+        string[] Listed() => System.Xml.Linq.XDocument.Load(Path.Combine(Dir, "Named_files", "filelist.xml")).Root!.Elements()
+            .Where(e => e.Name.LocalName == "File").Select(e => e.Attribute("HRef")!.Value).ToArray();
+    }
+
     [Fact]
     public void Update_APictureTheHtmlStillShows_CannotBeRemoved_AndAPictureMustBeWhatItsNameSays()
     {
@@ -559,6 +586,26 @@ public sealed class SignatureManagerTests : IDisposable
         ArgumentException delete = Assert.Throws<ArgumentException>(() =>
             Manage(new ManageSignatureRequest { Action = "delete", Name = "Ghost" }));
         Assert.Contains("not found", delete.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A picture folder alone, as a delete leaves one that had to stop, is no signature, and a delete clears it up.</summary>
+    [Fact]
+    public void APictureFolderAlone_IsNoSignature_AndCanStillBeDeleted()
+    {
+        _folder.WriteBytes(Path.Combine("Gone_files", "logo.png"), TestPictures.Png(1, 1));
+        FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com");
+
+        ArgumentException byDefault = Assert.Throws<ArgumentException>(() => Manage(SetDefault("Gone", Profile, "jan@example.com"), store));
+        Assert.Contains("was not found", byDefault.Message, StringComparison.Ordinal);
+        Assert.Empty(store.Writes);
+
+        ArgumentException update = Assert.Throws<ArgumentException>(
+            () => Manage(new ManageSignatureRequest { Action = "update", Name = "Gone", BodyText = "x" }, store));
+        Assert.Contains("was not found", update.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(Dir, "Gone.txt")));
+
+        Manage(new ManageSignatureRequest { Action = "delete", Name = "Gone" }, store);
+        Assert.False(Directory.Exists(Path.Combine(Dir, "Gone_files")));
     }
 
     // ------------------------------------------------------------------ a picture folder in another language
@@ -1037,6 +1084,26 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Null(cleared.DefaultSetForAccount);
     }
 
+    /// <summary>Of two defaults, the second of which Windows refuses, the first is a change that was made, and is told.</summary>
+    [Fact]
+    public void SetDefault_ThatStopsAfterTheFirstOfTwo_SaysThatTheFirstIsSet()
+    {
+        SeedSignature("S", withResources: false);
+        FakeDefaultsStore store = new FakeDefaultsStore
+        {
+            RefusesWrite = (_, name) => name == SignatureDefaults.ReplyForwardSignatureValueName ? new UnauthorizedAccessException("no") : null,
+        }.Account(Profile, "k", "jan@example.com", newMessage: "Before");
+
+        SignatureChangeException stopped = Assert.Throws<SignatureChangeException>(
+            () => Manage(SetDefault("S", Profile, "jan@example.com", "both"), store));
+
+        Assert.Equal(MutationOutcome.Applied, stopped.Outcome);
+        Assert.Contains("for replies and forwards failed: no", stopped.Message, StringComparison.Ordinal);
+        Assert.Contains("for new messages was recorded", stopped.Message, StringComparison.Ordinal);
+        SignatureDefaultChange made = Assert.Single(stopped.Done.DefaultsChanged!);
+        Assert.Equal(("new", "Before", "S"), (made.Scope, made.Previous, made.Now));
+    }
+
     [Fact]
     public void Delete_ClearsDanglingDefaults_InEveryProfile()
     {
@@ -1283,6 +1350,17 @@ public sealed class SignatureManagerTests : IDisposable
             Action = "update", Name = "S", DefaultForProfile = Profile, DefaultForAccount = "a@b.example", DefaultForScope = "new",
         }));
         Assert.Contains("set_default", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>What an update without content is told to send is what an update takes.</summary>
+    [Fact]
+    public void Update_WithNothing_IsToldToSendEveryVersion_NotOneOfThem()
+    {
+        SeedSignature("S", withResources: false);
+
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => Manage(new ManageSignatureRequest { Action = "update", Name = "S" }));
+
+        Assert.Contains("replace (text edits in place) or pictures, or every version the signature has", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

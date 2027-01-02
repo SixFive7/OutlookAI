@@ -261,6 +261,28 @@ public sealed class SignatureSelectionTests : IDisposable
         Assert.Equal("Office short", decision.Suggestion);
     }
 
+    /// <summary>
+    /// For a draft that is there already it is not known whether it is a reply. The account's default is suggested only when it is
+    /// the same for both kinds: the one for new mail is none for a reply.
+    /// </summary>
+    [Theory]
+    [InlineData("Office", "Office short", null)]
+    [InlineData("Office", null, null)]
+    [InlineData(null, "Office short", null)]
+    [InlineData("Office", "office", "Office")]
+    public void OfADraftOfUnknownKind_TheDefaultIsSuggested_OnlyWhereBothAreOne(string? newMail, string? reply, string? suggested)
+    {
+        SignatureEnvironment environment = Environment(
+            Accounts().Add("Outlook", 1, FakeProfileAccountRegistry.Pop3(Jan, newSignature: newMail, replySignature: reply)));
+
+        foreach (SignatureRequest request in new[] { SignatureRequest.NoSignature, SignatureRequest.Named("Home") })
+        {
+            SignatureDecision decision = Decide(environment, request, null, running: "Outlook");
+            Assert.Equal(suggested, decision.Suggestion);
+            Assert.Equal(suggested == null, decision.SuggestionReason == null);
+        }
+    }
+
     // ------------------------------------------------------------------ policy
 
     [Fact]

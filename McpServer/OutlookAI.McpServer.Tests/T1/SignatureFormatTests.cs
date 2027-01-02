@@ -75,6 +75,49 @@ public sealed class SignatureFormatTests
         Assert.Contains("é", declared, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A file without a mark whose declaration could be read is no UTF-16: an editor stored it anew and left the line. It is read
+    /// as what its bytes are, and stored that way again.
+    /// </summary>
+    [Theory]
+    [InlineData("utf-16")]
+    [InlineData("unicode")]
+    [InlineData("utf-32")]
+    public void Html_ThatDeclaresACharsetItsBytesAreNotIn_IsReadAndStoredAsWhatItIs(string charset)
+    {
+        string html = "<html><head><meta charset=\"" + charset + "\"></head><body>Caf\u00e9</body></html>";
+        byte[] stored = Encoding.UTF8.GetBytes(html);
+
+        DecodedSignatureText decoded = SignatureText.DecodeHtml(stored);
+
+        Assert.Equal((html, 65001), (decoded.Text, decoded.CodePage));
+        Assert.Equal(stored, SignatureText.EncodeHtml(decoded.Text, decoded));
+    }
+
+    /// <summary>.NET refuses UTF-7, and no browser reads it, so that declaration counts for nothing.</summary>
+    [Fact]
+    public void Html_ThatDeclaresUtf7_IsReadAsIfItDeclaredNothing()
+    {
+        string html = "<html><head><meta charset=utf-7></head><body>Caf\u00e9</body></html>";
+
+        DecodedSignatureText decoded = SignatureText.DecodeHtml(Encoding.UTF8.GetBytes(html));
+
+        Assert.Equal((html, 65001), (decoded.Text, decoded.CodePage));
+        Assert.EndsWith("<body>Caf\u00e9</body></html>", SignatureText.DecodeHtml(SignatureText.EncodeHtml(html, decoded)).Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>What declares UTF-16 itself gets the mark by which it is read as that.</summary>
+    [Theory]
+    [InlineData("utf-16")]
+    [InlineData("unicodeFFFE")]
+    [InlineData("utf-32")]
+    public void Html_ThatIsNewAndDeclaresUtf16_ReadsBackAsItWas(string charset)
+    {
+        string html = "<html><head><meta charset=\"" + charset + "\"></head><body>Caf\u00e9 \u4e2d</body></html>";
+
+        Assert.Equal(html, SignatureText.DecodeHtml(SignatureText.EncodeHtml(html, null)).Text);
+    }
+
     [Fact]
     public void Text_KeepsItsEncoding_WhileTheTextFits_ThenMovesToOutlooksOwn()
     {
@@ -188,6 +231,30 @@ public sealed class SignatureFormatTests
 
         Assert.Throws<ArgumentException>(() => SignatureRtf.PictureGroup(Encoding.ASCII.GetBytes("GIF89a......"), null, null));
         Assert.Throws<ArgumentException>(() => SignatureRtf.Expand("{\\rtf1 [[picture-file:nope.png]]}", string.Empty, _ => null));
+    }
+
+    /// <summary>A number too large to be a picture's gets the refusal of any other picture or size that there is not.</summary>
+    [Theory]
+    [InlineData("[[picture:99999999999]]", "names [[picture:99999999999]], but the signature's RTF has 0 picture(s)")]
+    [InlineData("[[picture-file:logo.png|99999999999x10]]", "99999999999x10")]
+    [InlineData("[[picture-file:logo.png|10x2000000000]]", "10x2000000000")]
+    public void RtfPictures_ANumberThatIsTooLarge_IsRefusedAsAnyOther(string token, string says)
+    {
+        ArgumentException refusal = Assert.Throws<ArgumentException>(
+            () => SignatureRtf.Expand("{\\rtf1 " + token + "}", string.Empty, _ => TestPictures.Png(10, 10)));
+
+        Assert.Contains(says, refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was written.", refusal.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A blank line in HTML is a paragraph with a no-break space, as Word and mail programs write it.</summary>
+    [Fact]
+    public void RtfFromHtml_KeepsBlankLines_AndNoBreakSpaces()
+    {
+        string rtf = SignatureRtf.FromHtml("<p>A</p>\r\n<p>&nbsp;</p>\r\n<p>Tel:&nbsp;1  2\r\n3</p>", _ => null);
+
+        Assert.Equal("A\n\u00a0\nTel:\u00a01 2 3\n", SignatureRtf.ToPlainText(rtf));
+        Assert.Equal(3, rtf.Split("\\par ").Length - 1);
     }
 
     // ------------------------------------------------------------------ RTF text
@@ -321,6 +388,8 @@ public sealed class SignatureFormatTests
     [InlineData("Hi &#x1F600;!", "Hi \U0001F600!")]
     [InlineData("Jan&#146;s &#x96; Co", "Jan\u2019s \u2013 Co")]
     [InlineData("Jan &AMP; Co", "Jan & Co")]
+    [InlineData("R&D", "R&D")]
+    [InlineData("R&D; Jan &amp; Co", "R&D; Jan & Co")]
     [InlineData("Hi \U0001F600!", "Hi \U0001F600!")]
     public void HtmlReplace_KnowsEveryNameAndNumberOfALetter(string spelled, string find)
     {
@@ -328,6 +397,19 @@ public sealed class SignatureFormatTests
 
         Assert.Equal(1, replaced.Replaced);
         Assert.Equal("<p>X</p>", replaced.Content);
+    }
+
+    /// <summary>A letter the file has in no spelling makes the text one that is not there, never one that does without that letter.</summary>
+    [Theory]
+    [InlineData("QA", "Q&A")]
+    [InlineData("ab", "a<b")]
+    [InlineData("caf&eacute;", "caf&eacute;")]
+    public void HtmlReplace_LeavesTextThatHasNotEveryLetter(string spelled, string find)
+    {
+        SignatureTextReplacement replaced = SignatureHtml.ReplaceText("<p>" + spelled + "</p>", find, "X");
+
+        Assert.Equal((0, false), (replaced.Replaced, replaced.FoundButSplit));
+        Assert.Equal("<p>" + spelled + "</p>", replaced.Content);
     }
 
     [Fact]
@@ -356,6 +438,9 @@ public sealed class SignatureFormatTests
         Assert.True(SignaturePictures.TryReadSize(TestPictures.Jpeg(300, 50), out int jw, out int jh));
         Assert.Equal((300, 50), (jw, jh));
         Assert.False(SignaturePictures.TryReadSize(new byte[] { 1, 2, 3 }, out _, out _));
+        Assert.True(SignaturePictures.TryReadSize(TestPictures.Bmp(12, -7), out int bw, out int bh)); // its rows go from the top down
+        Assert.Equal((12, 7), (bw, bh));
+        Assert.False(SignaturePictures.TryReadSize(TestPictures.Bmp(12, int.MinValue), out _, out _));
         Assert.True(SignaturePictures.MatchesExtension(TestPictures.Png(1, 1), ".PNG"));
         Assert.False(SignaturePictures.MatchesExtension(TestPictures.Png(1, 1), ".jpg"));
     }

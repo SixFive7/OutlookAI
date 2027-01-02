@@ -87,6 +87,23 @@ public sealed class OneUndoStepTests
         Assert.Equal(2, ComposeDocument.EmbedLinkedPictures(alone));
     }
 
+    /// <summary>
+    /// A logo with text beside it is no part of the text in Word, and a link to a file on this PC all the same. In a draft that is
+    /// opened unseen Word does not say what such a drawing is, and a drawing that is no picture has no link.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APictureThatFloatsBesideTheText_IsEmbeddedToo_AndNeverTheQuotedMails(bool unseen)
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("See {P 40x40}{F}.|", "Jane{F 30x30}|", "From: A.|{F 20x20}|");
+        draft.IsUnseen = unseen;
+        draft.Linked.UnionWith(new[] { 1, 3, 4 });
+
+        Assert.Equal(2, ComposeDocument.EmbedLinkedPictures(draft));
+        Assert.Equal(new[] { 4 }, draft.Linked);
+    }
+
     /// <summary>A change that threw is taken back, and what the person types afterwards is a step of their own.</summary>
     [Fact]
     public void TheRecordEndsWithTheChange_AlsoWhenItThrows()
