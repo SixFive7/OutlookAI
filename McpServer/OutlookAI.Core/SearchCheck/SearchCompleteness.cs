@@ -262,6 +262,27 @@ namespace OutlookAI.Core.SearchCheck
             return FiledAs != null ? FiledAs + "/" + folder.Name : folder.Path;
         }
 
+        /// <summary>The folder a search asks for, by its path and as an address of the index spells that; null for a whole mailbox.</summary>
+        internal (string Path, string Address)? AskedFor { get; set; }
+
+        /// <summary>
+        /// A path below the store as an address of the index spells it: each folder's name encoded, and a <c>/</c> between two. A name can hold
+        /// a <c>/</c> too, so the names come from the folders themselves and not from the path. Null where one of them is not known.
+        /// </summary>
+        internal string? AddressOf(string path)
+        {
+            if (AskedFor is (string asked, string address) && string.Equals(asked, path, StringComparison.OrdinalIgnoreCase))
+            {
+                return address;
+            }
+
+            OutlookFolderCount? folder = Folders.FirstOrDefault(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
+            int above = folder == null ? 0 : folder.Path.Length - folder.Name.Length - 1;
+            string? parent = above <= 0 ? null : AddressOf(folder!.Path.Substring(0, above));
+            return folder == null || (above > 0 && parent == null) ? null
+                : (parent == null ? string.Empty : parent + "/") + MapiUrlSegment.Encode(folder.Name);
+        }
+
         /// <summary>
         /// Whether a search leaves out what the index holds at this path, as <see cref="SyncIssues"/>. It is no hit, nor the leftover of a
         /// folder that is gone.

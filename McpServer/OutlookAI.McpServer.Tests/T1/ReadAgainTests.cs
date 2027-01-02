@@ -318,6 +318,26 @@ public sealed class ReadAgainTests
         Assert.Equal(AddressOf(offers, only), Assert.Single(world.ReadAgain));
     }
 
+    /// <summary>A '/' in a folder's own name is written %2F there, and the one between two folders is not, whichever folder was asked for.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Offers/2026")]
+    [InlineData("Offers/2026/50% off")]
+    public void AFolderWithASlashInItsName_IsAskedForByTheAddressOfThatName(string? searched)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder offers = inbox.Mailbox.Holding(world, "Offers/2026", 1, names: new[] { "Offers/2026" });
+        Folder below = inbox.Mailbox.Holding(world, "Offers/2026/50% off", 0, names: new[] { "Offers/2026", "50% off" });
+        Mail only = world.Put(below, "Damaged offer", Noon.AddDays(-9));
+        SearchRequest request = Request(folderId: searched == null ? null : new[] { offers, below }.Single(f => f.Path == searched).Id);
+        using MailService service = world.Service();
+        Refused(service, request);
+        world.Now += DifferenceWatch.AnnouncementTime;
+        Assert.Equal("behind", Refused(service, request).Refusal.Reason);
+        Assert.Equal(AddressOf(below, only), Assert.Single(world.ReadAgain));
+        Assert.Contains("/0/Offers%2F2026/50%25 off/", AddressOf(below, only), StringComparison.Ordinal);
+    }
+
     /// <summary>A draft is never moved, because it would not be sent any more: to be read again is all that helps it.</summary>
     [Fact]
     public void ManyDraftsTheIndexLacks_AreReadAgainToo_AndNoMoveIsOffered()

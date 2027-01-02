@@ -35,12 +35,6 @@ namespace OutlookAI.Core.Mapi
             Plain.Replace(name, m => "%" + ((int)m.Value[0]).ToString("X2", CultureInfo.InvariantCulture));
 
         /// <summary>
-        /// A folder's path as an index address spells it: each part encoded, and the <c>/</c> between them kept. A <c>/</c> in
-        /// the name of a folder cannot be told from those, so it stays one too.
-        /// </summary>
-        public static string EncodePath(string path) => Encode(path).Replace("%2F", "/", StringComparison.Ordinal);
-
-        /// <summary>
         /// The name that a part of an index address spells; the hex digits can be small letters. A <c>%</c> that does not begin
         /// one of the five stays as it is.
         /// </summary>

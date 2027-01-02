@@ -568,7 +568,7 @@ namespace OutlookAI.Core.Services
         {
             return MissingMails.AddressesIn(
                 mails.Except(missing).Select(m => m.EntryId).ToList(), entries,
-                mailbox.FiledAs != null ? null : mailbox.IndexStore!.StorePrefix + "/0/" + MapiUrlSegment.EncodePath(indexPath));
+                mailbox.FiledAs == null && mailbox.AddressOf(indexPath) is string address ? mailbox.IndexStore!.StorePrefix + "/0/" + address : null);
         }
 
         /// <summary>Every store root the index lists, once: those tied to a mailbox, those claimed by two, and the rest.</summary>
@@ -967,6 +967,7 @@ namespace OutlookAI.Core.Services
         {
             // The top of a mailbox is the mailbox: it has no folder path of its own.
             string above = folder == null || folder.IsStoreRoot ? string.Empty : FolderScopeResolver.JoinNames(folder.PathSegments);
+            mailbox.AskedFor = above.Length == 0 ? null : (above, FolderScopeResolver.JoinNames(folder!.PathSegments.Select(MapiUrlSegment.Encode).ToList()));
             mailbox.WholeMailbox = above.Length == 0 && (folder == null || scope.IncludeSubfolders);
             ComFolderCounts Read(bool whole, bool untilMail) => _gateway.Run(s => s.CountFolders(
                 store.StoreId, store.ProfilePosition, whole ? null : folder!.EntryId, whole || scope.IncludeSubfolders, FolderWalkAbsoluteCap, untilMail,

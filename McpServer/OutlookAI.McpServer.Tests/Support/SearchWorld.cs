@@ -71,12 +71,13 @@ internal sealed class SearchWorld
     /// <summary>One folder, by what Outlook holds of it and what the index does.</summary>
     internal sealed class Folder
     {
-        internal Folder(Mailbox mailbox, string path, bool forMail)
+        internal Folder(Mailbox mailbox, string path, bool forMail, string[]? names = null)
         {
             Mailbox = mailbox;
             Path = path;
             ForMail = forMail;
-            EntryId = mailbox.SharedUnder == null ? TestFolders.FolderEntryId(mailbox.Key, path) : TestFolders.SharedFolderEntryId(mailbox.Key, path, asOutlookGivesIt: false);
+            Name = (names ?? path.Split('/'))[^1];
+            EntryId = names != null ? TestFolders.FolderEntryIdOfNames(mailbox.Key, names) : mailbox.SharedUnder == null ? TestFolders.FolderEntryId(mailbox.Key, path) : TestFolders.SharedFolderEntryId(mailbox.Key, path, asOutlookGivesIt: false);
             FromOutlook = mailbox.SharedUnder == null ? EntryId : TestFolders.SharedFolderEntryId(mailbox.Key, path, asOutlookGivesIt: true);
         }
 
@@ -84,7 +85,7 @@ internal sealed class SearchWorld
 
         internal string Path { get; }
 
-        internal string Name => Path.Split('/')[^1];
+        internal string Name { get; }
 
         internal bool ForMail { get; }
 
@@ -169,10 +170,16 @@ internal sealed class SearchWorld
 
         internal Folder this[string path] => Folders.Single(f => f.Path == path);
 
-        /// <summary>A folder with so many mails, all of them in the index too, from a day before the scene and further back.</summary>
-        internal Folder Holding(SearchWorld world, string path, int mails, bool forMail = true, bool isSyncIssues = false)
+        /// <summary>
+        /// A folder with so many mails, all of them in the index too, from a day before the scene and further back. It has
+        /// <paramref name="names"/>, from the top down, where the path does not say them: a name can hold a '/'.
+        /// </summary>
+        internal Folder Holding(SearchWorld world, string path, int mails, bool forMail = true, bool isSyncIssues = false, string[]? names = null)
         {
-            Folder folder = new(this, path, forMail) { IsSyncIssues = isSyncIssues };
+            Folder folder = new(this, path, forMail, names)
+            {
+                IsSyncIssues = isSyncIssues, Address = names == null ? null : string.Join("/", names.Select(MapiUrlSegment.Encode)),
+            };
             Folders.Add(folder);
             for (int i = 0; i < mails; i++)
             {

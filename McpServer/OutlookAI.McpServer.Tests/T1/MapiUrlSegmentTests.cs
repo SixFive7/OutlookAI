@@ -52,7 +52,6 @@ public sealed class MapiUrlSegmentTests
         // The same instance: for an ordinary name not even a copy is made.
         Assert.Same(name, MapiUrlSegment.Encode(name));
         Assert.Same(name, MapiUrlSegment.Decode(name));
-        Assert.Same(name, MapiUrlSegment.EncodePath(name));
     }
 
     [Fact]
@@ -127,23 +126,11 @@ public sealed class MapiUrlSegmentTests
         Assert.True(checkedCount > 30000, $"the sweep checked only {checkedCount} strings");
     }
 
-    [Theory]
-    [InlineData("Inbox/Fun", "Inbox/Fun")]
-    [InlineData("Inbox//Fun", "Inbox//Fun")]
-    [InlineData("Clients/50% off/Q1*?", "Clients/50%25 off/Q1%2A%3F")]
-    [InlineData("back\\slash/why?", "back%5Cslash/why%3F")]
-    [InlineData("%2A/%25", "%252A/%2525")]
-    public void APath_IsEncodedSegmentBySegment_AndKeepsItsSeparators(string path, string encoded)
-    {
-        Assert.Equal(encoded, MapiUrlSegment.EncodePath(path));
-    }
-
     [Fact]
     public void Null_IsRefused()
     {
         Assert.Throws<ArgumentNullException>(() => MapiUrlSegment.Encode(null!));
         Assert.Throws<ArgumentNullException>(() => MapiUrlSegment.Decode(null!));
-        Assert.Throws<ArgumentNullException>(() => MapiUrlSegment.EncodePath(null!));
     }
 
     private static IEnumerable<string> Strings(char[] alphabet, int maxLength)

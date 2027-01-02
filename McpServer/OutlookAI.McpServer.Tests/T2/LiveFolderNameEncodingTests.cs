@@ -21,7 +21,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// one path, and one name only looks like an escape (<c>%2A</c>), which only a one-pass encoder and decoder get right.
 /// </para>
 /// <para>
-/// It asserts, for every name Outlook took: the URL spells it exactly as <see cref="MapiUrlSegment.EncodePath"/> does; a
+/// It asserts, for every name Outlook took: the URL spells it exactly as <see cref="MapiUrlSegment.Encode"/> does; a
 /// search of the folder finds the item in the index, with and without subfolders, and reports the folder by its real
 /// name; and <c>read</c> opens the hit by its id or by the URL's own folder path. A name Outlook refuses is reported, not
 /// failed, but a run in which no such name got as far as the index proves nothing and fails.
