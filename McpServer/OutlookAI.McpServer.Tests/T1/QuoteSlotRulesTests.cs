@@ -6,12 +6,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Q209 (a), decided 2026-11-18: a reply's or forward's own text and signature go into the empty paragraphs
-/// <c>Reply()</c> and <c>Forward()</c> leave above the quoted message's header block - never into the block, whose
-/// first paragraph carries the separator line as its top border. Measured by Q149 on 2026-11-17: every one of the 12
-/// replies and forwards the product wrote with a signature had the body and the signature under that line, because
-/// both went in at <c>_MailOriginal</c>'s start, inside the bordered paragraph. These are the pure parts of the rule;
-/// the T2 tests (<c>LiveSignatureTests</c>, <c>LiveDraftTests</c>) read Word's layout of real drafts.
+/// A reply's or forward's own text and signature go into the empty paragraphs that <c>Reply()</c> and <c>Forward()</c> leave
+/// above the quoted mail's header block. The block's first paragraph has the separator line as its top border, and Word's
+/// bookmark <c>_MailOriginal</c> begins inside it, so text put in there stands under the line, as if it were the other
+/// person's. How Word lays out real drafts is read by the live tests (<c>LiveSignatureTests</c>, <c>LiveDraftTests</c>).
 /// </summary>
 public sealed class QuoteSlotRulesTests
 {
@@ -44,7 +42,7 @@ public sealed class QuoteSlotRulesTests
     [Fact]
     public void AFreshReplyOrForward_UsesTheEmptyParagraphAboveTheHeaderBlock()
     {
-        // Reply() and Forward() with no inspector: two empty paragraphs, then the bordered header block (C4, 6 of 6).
+        // Reply() and Forward() with no inspector: two empty paragraphs, then the header block with its border.
         Assert.Equal(QuoteSlotAction.UseLastParagraph, QuoteSlotRules.Decide(headerParagraphStart: 2, paragraphAbove: "\u00A0\r"));
     }
 

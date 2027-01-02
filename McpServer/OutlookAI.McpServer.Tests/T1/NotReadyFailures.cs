@@ -11,7 +11,6 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>Every way a call ends before Outlook had it, because Outlook or its COM host was not ready. Nothing was changed.</summary>
 internal static class NotReadyFailures
 {
-    /// <summary>The names <see cref="Create"/> knows.</summary>
     public static TheoryData<string> Names => new()
     {
         nameof(OutlookBusyException),

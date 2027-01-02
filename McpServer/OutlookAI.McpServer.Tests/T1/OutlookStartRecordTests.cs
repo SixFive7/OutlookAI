@@ -8,14 +8,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what OutlookAI keeps about the Outlook it starts (Q176 (c)), the add-in's start-up stamp it waits
-/// for (Q175 (a)), the start log (Q178 (e)) and the start lock (Q175 (e)) - each decided by the maintainer
-/// on 2026-11-18 after the hang of 2026-11-15, where nothing OutlookAI wrote could say which call was in
-/// progress inside the Outlook it had started, nor what started Outlook again after it was ended.
+/// What OutlookAI keeps about the Outlook it starts, the add-in's start-up stamp it waits for, the start log and the start
+/// lock. Together they say which call was in progress inside an Outlook that hangs, and what started Outlook.
 /// <para>
-/// Formats, parsing and the stamp rule are pure. The log is written to this test process's throwaway
-/// directory (<c>AuditIsolation</c>), and the lock uses mutex names of its own, so nothing here touches the
-/// real record, log or lock.
+/// The log is written to this test process's throwaway directory (<c>AuditIsolation</c>), and the lock uses mutex names of its
+/// own, so nothing here touches the real record, log or lock.
 /// </para>
 /// </summary>
 public sealed class OutlookStartRecordTests
@@ -104,7 +101,7 @@ public sealed class OutlookStartRecordTests
         Assert.Equal(68964, read.ServerProcessId);
         Assert.Equal(70112, read.HostProcessId);
 
-        // A note written before the host was noted reads back without one (227 (c)).
+        // A note can lack the host's id, and reads back without one.
         Assert.Null(OutlookProcessNote.Parse(new OutlookProcessNote(76888, Started, Started, 68964).Format())!.HostProcessId);
     }
 
@@ -127,8 +124,8 @@ public sealed class OutlookStartRecordTests
         Assert.True(note.IsAbout(76888, Started));
         Assert.True(note.IsAbout(76888, Started.AddMilliseconds(400)));
 
-        // Another Outlook - and the same id reused by a later process, which is the case the start time is
-        // there for: a note about the Outlook that hung must never describe the next one.
+        // Another Outlook, and the same id used again by a later process: a note about the Outlook that hung must never describe
+        // the next one.
         Assert.False(note.IsAbout(60368, Started));
         Assert.False(note.IsAbout(76888, Started.AddMinutes(35)));
         Assert.False(note.IsAbout(null, null));
@@ -153,8 +150,8 @@ public sealed class OutlookStartRecordTests
     [Fact]
     public void AStampOlderThanTheOutlook_DoesNotCount_SoAReusedIdOrAHalfWrittenPairSeesNoStamp()
     {
-        // The add-in writes the id, then the time. A reader between the two sees the new id with the old
-        // time, and a reused id carries an old time too; both must read as no stamp.
+        // The add-in writes the id, then the time. Who reads between the two sees the new id with the old time, and an id that
+        // is used again carries an old time too: both must read as no stamp.
         string before = Started.AddSeconds(-30).ToString("o", CultureInfo.InvariantCulture);
         AddInStartupStamp torn = AddInStartupStamp.Evaluate(76888, Started, 3, 76888, before, before);
 
@@ -172,8 +169,8 @@ public sealed class OutlookStartRecordTests
     [Fact]
     public void AnOlderAddIn_IsRecognisedByItsTuningReconcile()
     {
-        // The live-tier guests run the add-in their frozen checkpoint holds, which writes no start-up stamp
-        // of its own - but every start of it writes its tuning reconcile's time.
+        // The add-in of OutlookAI 3.1.0.325 writes no start-up stamp, but every start of it writes the time it last checked the
+        // Outlook settings it tunes.
         string reconcile = Started.AddSeconds(3.5).ToString("o", CultureInfo.InvariantCulture);
         AddInStartupStamp stamp = AddInStartupStamp.Evaluate(76888, Started, 3, null, null, reconcile);
 
@@ -229,8 +226,8 @@ public sealed class OutlookStartRecordTests
     [InlineData("line one\r\nline two")]
     public void NoFreeTextReachesTheLog_EvenByMistake(string text)
     {
-        // Q178 (e): "with no mail content". A store name, a subject or an exception message handed to the
-        // log comes out as a token: no spaces, quotes, @ or line breaks survive, and it is cut short.
+        // The log holds no mail content. A store name, a subject or an exception message handed to it comes out as a token: no
+        // spaces, quotes, @ or line breaks, and cut short.
         string token = OutlookStartLog.Token(text);
 
         Assert.DoesNotContain(" ", token, StringComparison.Ordinal);
@@ -295,11 +292,11 @@ public sealed class OutlookStartRecordTests
             Assert.NotNull(first);
             Assert.True(first!.Held);
 
-            // Another thread - another connection, as far as a mutex can tell.
+            // Another thread is another connection, as far as a mutex can tell.
             Assert.True(OnAnotherThread(() => OutlookStartLock.TryAcquire(name) == null));
             Assert.True(OnAnotherThread(() => OutlookStartLock.IsHeldElsewhere(out _, name)));
 
-            // The holder's own look does not count itself.
+            // The holder does not count itself.
             Assert.False(OutlookStartLock.IsHeldElsewhere(out _, name));
         }
 
@@ -316,19 +313,17 @@ public sealed class OutlookStartRecordTests
     {
         string name = TestLockName();
 
-        // A thread that takes the lock and ends without releasing it: what a COM host killed at its
-        // deadline leaves behind.
-        // Its lock object is kept alive, as a killed host's handle stays open until Windows closes it: a
-        // collected one would close the last handle and take the mutex - and the abandonment - with it.
+        // A thread that takes the lock and ends without releasing it is what a COM host killed at its deadline leaves behind. Its
+        // lock object is kept alive, as a killed host's handle stays open until Windows closes it: collected, it would close the
+        // last handle and take the mutex with it, so that nothing was left behind.
         OutlookStartLock? leftBehind = null;
         Thread dying = new(() => leftBehind = OutlookStartLock.TryAcquire(name));
         dying.Start();
         dying.Join();
         Assert.NotNull(leftBehind);
 
-        // Join can return before Windows has finished ending the thread and handed its mutex on: the build VM
-        // once found it still held (run 20261118-074845-8c22cfb37725). So the next connection looks again, as
-        // the guard does while it waits (OutlookStartGuard.Enter), for up to five seconds.
+        // Join can return before Windows has ended the thread and handed its mutex on. So this looks again for up to five
+        // seconds, as the guard does while it waits (OutlookStartGuard.Enter).
         OutlookStartLock? next = OutlookStartLock.TryAcquire(name);
         for (int look = 0; next == null && look < 500; look++)
         {

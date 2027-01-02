@@ -11,16 +11,14 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Q74 layer 1, the static half: a live test carrying <c>Writes=Nothing</c> cannot reach a write - in
-/// its own body, in its class's or its fixtures' constructors and teardown, or through a tool it asks
-/// the MCP server for - as far as that can be proven statically (<see cref="WritePathAnalyzer"/> says
-/// where that stops). The workstation filter selects only such tests, so this is what stands behind
-/// the filter at build time; layers 2 and 3 stand behind it at run time.
+/// A live test marked <c>Writes=Nothing</c> reaches no write, as far as the code can show without running it
+/// (<see cref="WritePathAnalyzer"/> says where that ends): not in its own body, not in the constructors and teardown of its
+/// class and its fixtures, and not through a tool it asks the server for. Such tests are the ones chosen for a run beside a
+/// real mailbox in which nothing may be written. When they run, the machine's profile and the write guard stand behind this.
 /// <para>
-/// Three parts: every carrier is walked and must come back clean; every product member the walk is
-/// allowed to stop at (<see cref="ReadOnlyProductApi"/>) is walked INSIDE the product and must reach no
-/// write either; and a set of controls - classes no runner ever constructs - proves each kind of write
-/// the walk claims to see is actually seen, so the check cannot pass by having stopped seeing.
+/// Every such test is walked. Every product member the walk may stop at (<see cref="ReadOnlyProductApi"/>) is walked inside
+/// the product. And controls, which nothing ever runs, prove that each kind of write is seen, so that this cannot pass by
+/// seeing nothing.
 /// </para>
 /// </summary>
 public sealed class ReadOnlyLiveTestTests
@@ -45,7 +43,7 @@ public sealed class ReadOnlyLiveTestTests
             found.AddRange(walk.Findings);
         }
 
-        // Each thing once, with one way to it: a helper of the live tests that reaches it is used by many of them.
+        // Each thing once, with one way to it: many tests reach it through the same helper.
         List<string> problems = found.GroupBy(f => f.Reason, StringComparer.Ordinal).Select(g => g.Count() + " time(s): " + g.First()).ToList();
         _output.WriteLine("Writes=Nothing tests: " + carriers.Count + ", method bodies walked: " + walked);
         foreach (string problem in problems)
@@ -60,8 +58,7 @@ public sealed class ReadOnlyLiveTestTests
             + "read: list it in ReadOnlyProductApi with its reason, and the in-product walk will check the claim.\n"
             + string.Join("\n", problems));
 
-        // The seven Exchange-only tests and the PST half of the short-id check carry it at the least; a
-        // scan that found fewer is scanning the wrong thing, and the walk must have read real code.
+        // A scan that finds only a few tests, or walks hardly any code, looks in the wrong place.
         Assert.True(carriers.Count >= 8, "only " + carriers.Count + " Writes=Nothing tests found");
         Assert.True(walked > carriers.Count * 50, "the walk read only " + walked + " method bodies - it has stopped following calls");
     }
@@ -108,9 +105,9 @@ public sealed class ReadOnlyLiveTestTests
     }
 
     /// <summary>
-    /// A property set on a late-bound object is how a mail is changed, so the reviewed ones are listed here by name as
-    /// well: the one there is sets a time limit on the connection to Windows Search. A second one goes in both places,
-    /// by somebody who has looked at whose object it is.
+    /// A property set on a late-bound object is how a mail is changed, so the reviewed ones are named here as well: the only one
+    /// sets a time limit on the connection to Windows Search. Before another is added in both places, somebody has to look at
+    /// whose object it is.
     /// </summary>
     [Fact]
     public void AnExemptedPropertySet_IsNeverOnOutlook()
@@ -187,8 +184,8 @@ public sealed class ReadOnlyLiveTestTests
     [Fact]
     public void Control_AGatedCall_IsFollowedFromAnyOtherCaller()
     {
-        // The exemption covers the tripwire's call alone: a walk that starts at the collection's end itself still sees
-        // the sweep's writes behind the gate.
+        // Only the tripwire's call is exempted: a walk that starts at the collection's end itself sees the writes of the sweep
+        // behind that return.
         MethodBase atEnd = typeof(LiveArtifactSweep).GetMethod(nameof(LiveArtifactSweep.AtCollectionEnd), Everything)!;
         WritePathWalk walk = WritePathAnalyzer.Walk(new[] { (atEnd, "control") });
 
@@ -200,7 +197,7 @@ public sealed class ReadOnlyLiveTestTests
     [Fact]
     public void Control_AFileWriteInsideTheProduct_IsSeen_UnlessItIsAReviewedOne()
     {
-        // A draft's temporary body file is a file write no exemption covers; the session registry's save is the reviewed one.
+        // The file with a draft's text is a write nothing exempts; the save of the session registry is a reviewed one.
         MethodBase temporary = typeof(OutlookAI.Core.AddIn.ComposeDocument).GetMethod("WriteTemporaryHtmlFile", Everything)!;
         Assert.Contains(
             WritePathAnalyzer.WalkProduct(new[] { (temporary, "control") }).Findings,
@@ -209,8 +206,7 @@ public sealed class ReadOnlyLiveTestTests
         MethodBase save = typeof(OutlookAI.Core.Com.OutlookSessionRegistry).GetMethod("TrySave", Everything)!;
         Assert.Empty(WritePathAnalyzer.WalkProduct(new[] { (save, "control") }).Findings);
 
-        // The reviewed call covers the registry's save alone: the file replace it shares with the signatures is a write
-        // on every other path.
+        // The exemption is the registry's alone: the file replace it shares with the signatures is a write on every other path.
         MethodBase replace = typeof(OutlookAI.Core.Services.SignatureManager).GetMethod("WriteFileSafely", Everything)!;
         Assert.Contains(
             WritePathAnalyzer.WalkProduct(new[] { (replace, "control") }).Findings,
@@ -239,9 +235,8 @@ public sealed class ReadOnlyLiveTestTests
     [Fact]
     public void Control_AFixtureThatWrites_IsSeen_ThroughATestThatDoesNothing()
     {
-        // The B1 shape: a test that only reads, in the MoveArchive collection, whose fixture deletes test
-        // folders in the hub. The walk has to find the write in the FIXTURE, or a read-only test in a
-        // writing collection would pass this check and throw at its fixture on the workstation.
+        // A test that only reads, in a collection whose fixture deletes test folders in the hub. The walk has to find the write
+        // in the fixture, or such a test would pass here and throw at its fixture where nothing may be written.
         WritePathWalk walk = WritePathAnalyzer.Analyze(typeof(InAWritingCollection).GetMethod(nameof(InAWritingCollection.OnlyReads))!);
 
         Assert.Contains(walk.Findings, f => f.Chain.Any(link => link.Contains(nameof(LiveMoveArchiveFixture), StringComparison.Ordinal))
@@ -260,8 +255,8 @@ public sealed class ReadOnlyLiveTestTests
     [Fact]
     public void Control_TheInProductWalk_SeesTheProductsOwnWrites()
     {
-        // Every draft the product makes is audited, so the walk from new_draft's service method must
-        // find the append - or the check above is green because it stopped looking.
+        // Every draft the product makes has its line in the audit log, so the walk from there has to find that write, or the
+        // check above passes because it sees nothing.
         MethodBase newDraft = typeof(MailService).GetMethods(Everything).First(m => m.Name == nameof(MailService.NewDraft));
         WritePathWalk walk = WritePathAnalyzer.WalkProduct(new[] { (newDraft, "MailService.NewDraft") });
 
@@ -298,8 +293,8 @@ public sealed class ReadOnlyLiveTestTests
 
         foreach (string memberKey in ReadOnlyProductApi.Members.Keys)
         {
-            // Constructors too, under the key the walk gives them (Type..ctor): constructing a service or a
-            // gateway is a product call like any other, and its body is walked like any other.
+            // Constructors too, under the key the walk gives them (Type..ctor): to make a service or a gateway is a product call
+            // like any other.
             List<MethodBase> members = types
                 .SelectMany(t => t.GetMethods(Everything).Cast<MethodBase>().Concat(t.GetConstructors(Everything)))
                 .Where(m => ReadOnlyProductApi.KeyOf(m) == memberKey)
@@ -323,8 +318,7 @@ public sealed class ReadOnlyLiveTestTests
 
     // ------------------------------------------------------------------ controls: never constructed, never run
 
-    // Read by the walk, never executed: no [Fact], no runner builds them. Each one does exactly one kind
-    // of write the walk claims to see.
+    // Read by the walk and never run: no [Fact], and no runner makes them. Each does one kind of write.
 
     private static class Controls
     {

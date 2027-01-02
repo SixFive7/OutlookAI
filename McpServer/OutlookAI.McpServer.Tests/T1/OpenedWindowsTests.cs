@@ -9,10 +9,9 @@ using static OutlookAI.McpServer.Tests.T1.WindowPlacesTests;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A window OutlookAI opens for a person is on a monitor, and none of Outlook's is left off them (the maintainer's report of
-/// 2026-12-21: <i>"I can see it in the taskbar, but the position is off-screen"</i>). The rule that picks the windows to
-/// move is pure and proved here; that every window goes through it, and that nothing else in the server moves one, is read
-/// out of the sources. The live half is <c>LiveDraftWindowPlaceTests</c>.
+/// A window OutlookAI opens for a person is on a monitor, and none of Outlook's is left off them: that one shows in the
+/// taskbar and cannot be reached. The rule that picks the windows to move is proved here; that every window goes through it,
+/// and that nothing else moves one, is read out of the sources. The live half is <c>LiveDraftWindowPlaceTests</c>.
 /// </summary>
 public sealed class OpenedWindowsTests
 {
@@ -167,7 +166,7 @@ public sealed class OpenedWindowsTests
         int activate = body.IndexOf(".Activate()", StringComparison.Ordinal);
         Assert.True(raise >= 0 && activate > raise, "EnsureVisibleExplorer must bring the window to the front inside OpenedWindows.Raise");
 
-        // Minimized, it comes back as it stood; Outlook's own WindowState made a maximized one a normal one.
+        // Minimized, it comes back as it stood; Outlook's own WindowState makes a maximized one a normal one.
         Assert.Contains("ComposeSurface.ShowAgainWhereItStood(NativeWindows.WindowOf(explorer))", body, StringComparison.Ordinal);
         Assert.DoesNotContain(".WindowState", body, StringComparison.Ordinal);
     }
@@ -207,8 +206,7 @@ public sealed class OpenedWindowsTests
             .Select(c => c.Type)
             .ToList();
 
-        // One call, in the class that brings windows back. A second one is what left the drafts off the screen until 2026-12-21:
-        // the promotion moved Outlook's hidden windows out of sight, and none back.
+        // One call, in the class that brings windows back. Any other one can leave Outlook's windows where nobody sees them.
         Assert.Equal(new[] { Opened }, found.ToArray());
     }
 
@@ -230,9 +228,8 @@ public sealed class OpenedWindowsTests
         Assert.Contains("NativeWindows.WindowOf(inspectorObject)", body, StringComparison.Ordinal);
         Assert.Equal(2, Regex.Matches(body, @"HideTheDraftsWindow\(before, draftWindow\)").Count);
 
-        // A draft's window that Outlook showed on no monitor, at a place it kept from an older version's parking, is hidden
-        // there after the second hide: it comes back before the editor is read, so before the draft is closed, which would
-        // make Outlook keep that place for the next window again.
+        // A draft's window that Outlook showed on no monitor is hidden there after the second hide. It comes back before the
+        // draft is closed, which would make Outlook keep that place for the next window.
         int hidden = body.LastIndexOf("HideTheDraftsWindow(before, draftWindow)", StringComparison.Ordinal);
         int back = body.IndexOf("OpenedWindows.BringBackStranded()", StringComparison.Ordinal);
         int editor = body.IndexOf("ReadEditorDirectly(", StringComparison.Ordinal);
@@ -241,8 +238,8 @@ public sealed class OpenedWindowsTests
 
     /// <summary>
     /// Outlook's own thread hides the draft's window, so the window beside it is the active one again; hidden from this
-    /// process it stays the active one with nobody seeing it (runbook section 4.27). What Windows makes of it only a desktop
-    /// shows: T2 LiveDraftAsAskedTests.
+    /// process it stays the active one with nobody seeing it. What Windows makes of it only a desktop shows: T2
+    /// LiveDraftAsAskedTests.
     /// </summary>
     [Fact]
     public void OnlyOutlooksOwnThread_HidesAWindowOfOutlooks()

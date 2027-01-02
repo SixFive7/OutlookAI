@@ -10,16 +10,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The process half of <see cref="RegisterAiTool"/> (Q246), with Windows PowerShell standing in for
-/// RegisterAI - the build VM has no RegisterAI, and these tests are about the pipes, the wait and the
-/// exit code, not about any app. The stand-in is a copy of powershell.exe named RegisterAI.exe in a
-/// folder of its own (<see cref="RegisterAiStandIn"/>), since the tool starts no program by any other
-/// name. Its script goes in as <c>-EncodedCommand</c>, so no quoting stands between the test and what
-/// runs.
+/// The process half of <see cref="RegisterAiTool"/>: the pipes, the wait and the exit code. The build VM has no RegisterAI, so a
+/// copy of Windows PowerShell named RegisterAI.exe stands in for it (<see cref="RegisterAiStandIn"/>), since the tool starts no
+/// program by any other name. Its script goes in as <c>-EncodedCommand</c>, so no quoting stands between the test and what runs.
 /// <para>
-/// The one rule they hold above all: <b>RegisterAI is never ended here.</b> Ended while it starts a
-/// client, it leaves that client suspended for good (BrowserAI measured 10 of 10 on 2026-11-18), so a
-/// run whose wait runs out is abandoned and goes on to its own end.
+/// Above all: RegisterAI is never ended here. Ended while it starts an app, it leaves that app suspended for good, so a run
+/// whose wait is over is left alone and goes on to its own end.
 /// </para>
 /// </summary>
 public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
@@ -75,7 +71,7 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
             Assert.False(RegisterAiDocument.TryRead(run, out _, out RegisterAiProblem? problem));
             Assert.Contains("left to finish on its own", problem!.Text, StringComparison.Ordinal);
 
-            // Ended, it would never write the marker; abandoned, it does.
+            // Ended, it would never write the marker; left alone, it does.
             var deadline = Stopwatch.StartNew();
             while (!File.Exists(marker) && deadline.Elapsed < TimeSpan.FromSeconds(30))
                 Thread.Sleep(100);
@@ -92,9 +88,8 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     }
 
     /// <summary>
-    /// A client RegisterAI starts inherits RegisterAI's own pipes, so one that outlives it holds them open
-    /// and a read to the end would not end (BrowserAI's gate at a557aa0f). The whole document is taken as
-    /// soon as it reads as one, well inside the drain bound.
+    /// An app that RegisterAI starts gets RegisterAI's own pipes, so one that outlives it holds them open and a read to the end
+    /// would not end. The document is taken as soon as it is whole, well before the wait for the rest is over.
     /// </summary>
     [Fact]
     public void AChildThatHoldsThePipesOpenDoesNotHoldTheAnswer()
@@ -119,7 +114,7 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
         }
         finally
         {
-            // The stand-in's own child, ended by the test that started it; RegisterAI's would be left alone.
+            // The stand-in's own child, which this test started, so it is ended here; RegisterAI's would be left alone.
             try { holder?.Kill(); }
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) { }
@@ -128,8 +123,8 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     }
 
     /// <summary>
-    /// A RegisterAI that takes nearly all of the wait has a whole answer too. What is left of the wait was once all the
-    /// time its last output got, so that answer could read as cut off (the release review, 2026-12-28).
+    /// A RegisterAI that takes nearly all of the wait has a whole answer too. Its last output has a time of its own to come in,
+    /// and not only what is left of the wait, or such an answer would read as cut off.
     /// </summary>
     [Fact]
     public void ARunThatEndsJustBeforeItsWaitStillHandsOverItsLastOutput()
@@ -164,7 +159,7 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     [Fact]
     public void AnyOtherProgramIsRefused_EvenByItsFullPath_AndNothingIsStarted()
     {
-        // powershell.exe is there, by its full path - and is not RegisterAI.exe.
+        // powershell.exe is there, by its full path, and is not RegisterAI.exe.
         string marker = Path.Combine(Path.GetTempPath(), "q246-refused-" + Guid.NewGuid().ToString("N") + ".txt");
         var tool = new RegisterAiTool(RegisterAiStandIn.PowerShell);
 
@@ -198,10 +193,9 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
 }
 
 /// <summary>
-/// A copy of Windows PowerShell named RegisterAI.exe, in a temporary folder of its own, for the tests
-/// that start a process through <see cref="RegisterAiTool"/>: it starts nothing by any other name. A copy
-/// of powershell.exe runs as the original does - it finds its engine through the registry, not its own
-/// folder (checked by hand on 2026-12-15) - and the folder goes when the class's tests are done.
+/// A copy of Windows PowerShell named RegisterAI.exe, in a temporary folder of its own, for the tests that start a process
+/// through <see cref="RegisterAiTool"/>, which starts nothing by any other name. The copy runs as the original does, because
+/// PowerShell finds its engine through the registry and not in its own folder. The folder goes when the class's tests are done.
 /// </summary>
 public sealed class RegisterAiStandIn : IDisposable
 {

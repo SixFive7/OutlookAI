@@ -9,11 +9,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The per-user session registry (Q118 (a), approved 2026-10-11; Q208 B and Q175 (b), decided 2026-11-18): every
-/// OutlookAI COM session joins it, an Outlook with no window has ONE lifetime pin that every session shares, the last
-/// session out closes it, a session that hears Quit closes it, and a compose window is promoted once per Outlook
-/// process. The rules are pure (<see cref="SessionRegistryRules"/>) and the store is a file under a named mutex
-/// (<see cref="OutlookSessionRegistry"/>); both are pinned here without an Outlook.
+/// The registry of OutlookAI's sessions of one user: every COM session joins it, an Outlook with no window has one window that
+/// keeps it up, the pin, which every session shares, the last session out closes it, a session that hears Quit closes it, and
+/// a compose window is promoted once per Outlook process. The rules (<see cref="SessionRegistryRules"/>) and the store, a file
+/// under a named mutex (<see cref="OutlookSessionRegistry"/>), are both tested here without an Outlook.
 /// </summary>
 public sealed class OutlookSessionRegistryTests
 {
@@ -33,9 +32,8 @@ public sealed class OutlookSessionRegistryTests
     }
 
     /// <summary>
-    /// The start record's note that the OutlookAI connection in <paramref name="host"/>, working for a server with
-    /// another process id, started <paramref name="outlook"/>: the server's id and the host's differ, as they do in
-    /// the shipped two-process server, so a match by the wrong one shows.
+    /// The start record's note that the OutlookAI connection in <paramref name="host"/> started <paramref name="outlook"/> for a
+    /// server with another process id. The two ids differ, as they do in the shipped server, so a match by the wrong one shows.
     /// </summary>
     private static OutlookProcessNote StartedNote(ProcessStamp outlook, ProcessStamp host) =>
         new(outlook.Pid, new DateTime(outlook.StartedUtcTicks, DateTimeKind.Utc), new DateTime(2026, 11, 18, 9, 0, 0, DateTimeKind.Utc), 6100, host.Pid);
@@ -172,8 +170,8 @@ public sealed class OutlookSessionRegistryTests
         SessionRegistryRules.Join(state, first);
         Assert.Equal(3, state.Sessions.Count);
 
-        // 227 (c): who started an Outlook is the start record's to say, so the file says nothing of it - and a file
-        // written before, which did, still reads.
+        // Who started an Outlook is the start record's to say, so the file says nothing of it, and a word the reader does not
+        // know is passed over.
         string text = SessionRegistryRules.Format(state);
         Assert.DoesNotContain("startedBy", text, StringComparison.Ordinal);
         Assert.DoesNotContain("startedOutlook", text, StringComparison.Ordinal);
@@ -199,14 +197,14 @@ public sealed class OutlookSessionRegistryTests
         SessionRegistryRules.Join(state, drafter);
         SessionRegistryRules.PinMade(state, Outlook, 99, drafter.Key, 1);
 
-        // The starter leaves first: before Q118 (a) its exit closed its pin and ended Outlook under the other
-        // session (measured 2026-10-03). Now the pin stays while anyone is attached.
+        // The starter leaves first. Closing the pin now would end Outlook under the other session, so it stays while anyone is
+        // attached.
         LeaveVerdict first = SessionRegistryRules.Leave(state, starter.Key, Outlook, heardQuit: false);
         Assert.Equal(0, first.ClosePinWindow);
         Assert.Equal(1, first.OthersAttached);
 
-        // The drafter leaves last, and did not start Outlook: before Q118 (a) its pin was left behind, keeping a
-        // window-less Outlook up past Application.Quit() (3 of 3). Now the last session out closes it.
+        // The drafter leaves last, and did not start Outlook. A pin it left behind would keep an Outlook with no window up, also
+        // past Application.Quit(), so the last session out closes it.
         LeaveVerdict last = SessionRegistryRules.Leave(state, drafter.Key, Outlook, heardQuit: false);
         Assert.Equal(99, last.ClosePinWindow);
         Assert.Equal(0, last.OthersAttached);
@@ -283,7 +281,7 @@ public sealed class OutlookSessionRegistryTests
         Assert.Null(state.Find(OtherOutlook));
     }
 
-    // ------------------------------------------------------------------ the editor route (Q208 B)
+    // ------------------------------------------------------------------ the editor route
 
     [Theory]
     [InlineData(true, false, false, DraftEditorRoute.Direct)]
@@ -310,11 +308,11 @@ public sealed class OutlookSessionRegistryTests
     {
         SessionRegistryState state = new();
 
-        // The first draft in a window-less Outlook promotes - the one moment a window can show.
+        // The first draft in an Outlook with no window promotes its compose window, which is the one time a window can show.
         Assert.Equal(DraftEditorRoute.Promote, SessionRegistryRules.DecideEditorRoute(false, state.Find(Outlook)));
         SessionRegistryRules.EditorOutcome(state, Outlook, DraftEditorRoute.Promote, editorObtained: true, 100);
 
-        // Every later draft in that process reads directly (W6, W7: 120 of 120).
+        // Every later draft in that process reads the editor directly.
         for (int draft = 2; draft <= 10; draft++)
         {
             Assert.Equal(DraftEditorRoute.Direct, SessionRegistryRules.DecideEditorRoute(false, state.Find(Outlook)));
@@ -323,7 +321,7 @@ public sealed class OutlookSessionRegistryTests
 
         Assert.Equal(100, state.Find(Outlook)!.PromotedUtcTicks);
 
-        // A refused direct read is never left to refuse every draft after it.
+        // After a refused direct read the next draft promotes again; otherwise every draft after it would be refused.
         SessionRegistryRules.EditorOutcome(state, Outlook, DraftEditorRoute.Direct, editorObtained: false, 200);
         Assert.Equal(DraftEditorRoute.Promote, SessionRegistryRules.DecideEditorRoute(false, state.Find(Outlook)));
         SessionRegistryRules.EditorOutcome(state, Outlook, DraftEditorRoute.Promote, editorObtained: true, 300);
@@ -342,7 +340,7 @@ public sealed class OutlookSessionRegistryTests
         SessionRegistryState state = new();
         SessionRegistryRules.EditorOutcome(state, Outlook, DraftEditorRoute.Promote, editorObtained: true, 1);
 
-        // Outlook restarted: a new process stamp, so its first window-less draft promotes again - once per start.
+        // Outlook restarted: a new process stamp, so its first draft with no window promotes again.
         Assert.Equal(DraftEditorRoute.Promote, SessionRegistryRules.DecideEditorRoute(false, state.Find(OtherOutlook)));
         SessionRegistryRules.Prune(state, s => s != Outlook, ThisTestProcess, null);
         Assert.Null(state.Find(Outlook));
@@ -411,9 +409,8 @@ public sealed class OutlookSessionRegistryTests
     [Fact]
     public void WhoStartedOutlook_IsTheStartRecordsAnswer_EvenWithNoSessionRecorded()
     {
-        // 227 (c): a connection that started Outlook and hung before it joined the registry - or a registry that could
-        // not be written - left the session list with nothing, and the sessions block said "unknown" while the start
-        // block named OutlookAI. Both read the start record's note now.
+        // A connection that started Outlook and hung before it joined the registry, and a registry that could not be written,
+        // leave the session list empty. The start record still says who started Outlook, and both blocks read it there.
         OutlookSessionsHealthView? empty = HealthReporting.DescribeOutlookSessions(
             new SessionRegistryState(), Outlook, false, s => true, null, StartedNote(Outlook, HostA), out _);
         Assert.True(empty!.StartedByOutlookAI);
@@ -632,7 +629,7 @@ public sealed class OutlookSessionRegistryTests
     [Fact]
     public void TheDefaultRegistry_IsAFileInTheOutlookAIStateFolder_UnderALockOfThisLogonSession()
     {
-        // Its shape only: the state folder itself is %LOCALAPPDATA%\OutlookAI, which no test names (T1/AuditLogIsolationTests).
+        // Its shape only: the state folder itself is %LOCALAPPDATA%\OutlookAI, which no test names (AuditLogIsolationTests).
         string path = OutlookSessionRegistry.Default.FilePath;
         Assert.True(System.IO.Path.IsPathRooted(path), path);
         Assert.EndsWith(System.IO.Path.DirectorySeparatorChar + System.IO.Path.Combine("OutlookAI", OutlookSessionRegistry.FileName), path, StringComparison.OrdinalIgnoreCase);

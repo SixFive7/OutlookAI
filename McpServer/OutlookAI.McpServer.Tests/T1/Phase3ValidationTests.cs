@@ -7,11 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 argument-validation coverage for the Phase-3 surface: every rule below fires
-/// BEFORE any COM or index access, so these run anywhere (CI included). The gateway is
-/// constructed with autostart disabled as a tripwire - if validation ever regressed
-/// into touching Outlook, these tests would fail with OutlookUnavailableException
-/// instead of ArgumentException.
+/// The arguments of the thread, attachment and draft tools are checked before anything touches Outlook or the index, so these
+/// run anywhere. The gateway may not start Outlook: a check that came too late would end in an OutlookUnavailableException
+/// and not in the ArgumentException asked for here.
 /// </summary>
 public sealed class Phase3ValidationTests : IDisposable
 {

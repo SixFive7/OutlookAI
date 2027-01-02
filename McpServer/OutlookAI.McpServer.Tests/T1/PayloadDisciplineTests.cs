@@ -8,27 +8,23 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Payload-size review: PINS
-/// every tool-facing cap so accidental cap creep fails the build, and covers the
-/// capped list mappers (recipients/attachments) that keep read/draft/send payloads
-/// bounded with has-more indicators.
+/// Every limit on what a tool answers, so that none changes unseen, and the lists that are cut at one and say so, such as
+/// recipients and attachments.
 /// </summary>
 public sealed class PayloadDisciplineTests
 {
     [Fact]
     public void Caps_ArePinned()
     {
-        // Search hits: small pages, iterate instead of dumping.
+        // Search hits: small pages, so that an agent asks again and is not flooded.
         Assert.Equal(100, MailService.SearchTopCap);
         Assert.Equal(25, MailService.SearchTopDefault);
         Assert.Equal(1000, MailService.SnippetCharsCap);
         Assert.Equal(200, MailService.SnippetCharsDefault);
 
-        // Thread members.
         Assert.Equal(200, MailService.ThreadTopCap);
         Assert.Equal(50, MailService.ThreadTopDefault);
 
-        // Read: body/header text caps (flags: bodyTruncated/headersTruncated).
         Assert.Equal(500_000, MailService.BodyCharsCap);
         Assert.Equal(20_000, MailService.BodyCharsDefault);
         Assert.Equal(100_000, MailService.HtmlCharsDefault);
@@ -37,65 +33,48 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(65_536, MailService.HeaderCharsCap);
         Assert.Equal(8_192, MailService.HeaderCharsDefault);
 
-        // List caps with has-more indicators (Phase-7 additions).
         Assert.Equal(100, MailService.RecipientsCap);
         Assert.Equal(100, MailService.AttachmentsCap);
 
-        // Folder listing bounds (soak fix D37: full tree, offset-paged - no depth knob;
-        // D38 raised the per-call page 500 -> 1000).
         Assert.Equal(1000, MailService.FoldersPerCallCap);
         Assert.Equal(10_000, MailService.FolderWalkAbsoluteCap);
 
-        // The two bounds of the walk ITSELF, pinned since 2026-08-18 because the walk now
-        // reports hitting either one (gap G3) and both are named in the answer.
+        // The second bound of the walk itself; the answer names either one when it is reached.
         Assert.Equal(64, OutlookComSession.FolderWalkDepthGuard);
 
-        // Read body paging (soak fix D37: window served from the per-process body cache).
+        // The texts read keeps to cut its next pages from.
         Assert.Equal(8, BodyCache.MaxEntries);
         Assert.Equal(8_000_000, BodyCache.MaxTotalChars);
         Assert.Equal(TimeSpan.FromMinutes(15), BodyCache.TimeToLive);
 
-        // What the check of new mail read (soak fix 13): the folder list is a
-        // legibility aid for narrow scopes, not a payload every search carries.
+        // The list of folders the check of new mail read makes a narrow search clear; it is no list for every search to carry.
         Assert.Equal(12, MailService.SweptFolderListCap);
         Assert.Equal(40, OutlookComSession.MaxScopedSweepFolders);
 
-        // Distinct item classes the "not ordinary mail" advice names before trailing off
-        // (gap B3). A cap in prose is still a cap; the per-hit itemClass fields are the
-        // complete answer beside it.
+        // The kinds of item the "not ordinary mail" advice names before it breaks off. Every hit has its own itemClass beside it.
         Assert.Equal(4, MailService.NonMailClassAdviceCap);
 
-        // The sweep's per-folder item cap. Pinned here because it was the one cap in the
-        // service that was private and covered by no test at all, which made it the only
-        // cap whose creep nothing would have noticed - and raising it silently is a COM
-        // cost change, while lowering it silently hides just-arrived mail.
+        // How many mails the check of new mail reads in one folder: more costs more calls to Outlook, and fewer hides mail that
+        // has just come in.
         Assert.Equal(200, MailService.SweepPerFolderCap);
 
-        // The sweep's two BODY bounds, which are the only caps in this server applied on the
-        // COM side of the pipe - everything else here bounds what an agent sees, these bound
-        // what crosses. Raising either silently is a frame-size change; lowering either
-        // silently leaves more new mail of which a search cannot say whether it matches.
+        // The two limits on the texts of the check of new mail hold where Outlook is read, so they bound what goes through the
+        // pipe to the server. Higher makes its frames larger; lower leaves more new mail of which a search cannot say whether it
+        // matches.
         Assert.Equal(500_000, OutlookComSession.SweepBodyCharsCap);
         Assert.Equal(32L * 1024 * 1024, OutlookComSession.SweepBodyBytesBudget);
 
-        // The per-item ceiling IS read's hard body cap, and the equality is the whole
-        // justification for the number: BodyCharsCap is this product's existing answer to
-        // "the most body text of one mail we will ever move in one call", so a sweep body
-        // longer than it is longer than anything the read path will hand over either. Pinned
-        // rather than written as `= MailService.BodyCharsCap` so the reason stays visible and
-        // so the COM layer keeps no compile-time dependency on the service layer.
+        // No text of the check is longer than read gives of one mail. The two are constants of their own, so that the code that
+        // talks to Outlook does not depend on the services above it.
         Assert.Equal(MailService.BodyCharsCap, OutlookComSession.SweepBodyCharsCap);
 
-        // Longest accepted subject. Three copies of this literal in MailService plus a
-        // fourth as tool prose; see BudgetCompositionTests for the prose half.
         Assert.Equal(255, MailService.SubjectCharsCap);
 
-        // Longest query show_search_results puts in Outlook's search box. Outlook's limit,
-        // not ours; the rejection message quotes the constant rather than restating it.
+        // The longest query Outlook's search box takes.
         Assert.Equal(256, MailService.ShowSearchQueryCharsCap);
 
-        // How far back the check of new mail looks where the index holds nothing of a store: what is older shows in the
-        // count, and the search is refused for it. Lowering it makes such a store refuse sooner after its first mail.
+        // How far back the check of new mail looks where the index holds nothing of a mailbox. What is older shows in the count,
+        // and the search is refused for it: shorter makes such a mailbox refuse sooner after its first mail.
         Assert.Equal(TimeSpan.FromDays(7), MailService.EmptyIndexSweepWindow);
 
         // From when on outlook_health calls the index's newest mail old.
@@ -121,10 +100,9 @@ public sealed class PayloadDisciplineTests
     [Fact]
     public void SweepCoverage_DefaultFolderSet_IsPinnedAndSelfDescribing()
     {
-        // Where a search of more than one folder looks for new mail (soak fix 13): the four folders mail
-        // lands in without user action, and the two that are read whole because no number of mails shows what
-        // the index holds of them (question 260). Widening it is a decision (cost: ~10 ms per folder per
-        // store), not a refactor - and the scope string agents read must keep naming exactly these folders.
+        // Where a search of more than one folder looks for new mail: the four folders mail comes into by itself, and the two that
+        // are read whole because no number of mails shows what the index holds of them. Every further folder costs about 10 ms in
+        // each mailbox, and the text agents read has to name exactly these.
         Assert.Equal(
             new[] { "inbox", "sent", "deleted", "junk", "outbox", "drafts" },
             OutlookComSession.DefaultSweepFolderKinds);
@@ -165,7 +143,7 @@ public sealed class PayloadDisciplineTests
         Assert.Null(second.NextOffset);
         Assert.Equal(first.NextOffset, second.Offset);
 
-        // The two pages tile the walk exactly - no folder lost or repeated.
+        // The two pages together are the walk, no folder lost or repeated.
         var pagedPaths = first.Stores.SelectMany(s => s.Folders).Select(f => f.Path)
             .Concat(second.Stores.SelectMany(s => s.Folders).Select(f => f.Path))
             .ToList();
@@ -198,17 +176,15 @@ public sealed class PayloadDisciplineTests
     }
 
     /// <summary>
-    /// A COMPLETE walk of <paramref name="count"/> folders - no cap hit, no depth guard, no
-    /// unnameable store. Paging is what these tests are about, so the walk's own bounds are
-    /// held at their "nothing was lost" values; <c>FolderWalkReportingTests</c> drives the
-    /// other side.
+    /// A walk of <paramref name="count"/> folders that lost nothing: no limit reached and no mailbox without a name. What one
+    /// that did lose something says is <c>FolderWalkReportingTests</c>'s.
     /// </summary>
     private static ComFolderTree MakeFolders(int count)
     {
         var list = new List<ComFolderInfo>(count);
         for (int i = 1; i <= count; i++)
         {
-            // Two stores to prove grouping survives page slicing.
+            // Two stores, so that a page can end inside one.
             string store = i <= count / 2 ? "Store A" : "Store B";
             list.Add(new ComFolderInfo(store, $"F{i:D5}", $"F{i:D5}", i, 0));
         }
@@ -223,8 +199,7 @@ public sealed class PayloadDisciplineTests
 
         Assert.Equal(MailService.SearchTopDefault, request.Top);
         Assert.Equal(MailService.SnippetCharsDefault, request.SnippetChars);
-        // D34: fresh is THE behavior - no mode field exists; IndexOnly is a Core-only test
-        // escape hatch, off by default.
+        // No tool has a switch to leave out the check of new mail; this one is for tests.
         Assert.False(request.IndexOnly);
         Assert.True(request.IncludeAttachmentHits);
     }
@@ -253,7 +228,6 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(MailService.RecipientsCap, views.Count);
         Assert.Equal(MailService.RecipientsCap + 57, total);
         Assert.True(truncated);
-        // Order preserved: the first cap-many recipients are listed.
         Assert.Equal("r1@example.com", views[0].Address);
         Assert.Equal($"r{MailService.RecipientsCap}@example.com", views[^1].Address);
     }
@@ -284,8 +258,7 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(MailService.AttachmentsCap, views.Count);
         Assert.Equal(MailService.AttachmentsCap + 5, total);
         Assert.True(truncated);
-        // 1-based ORIGINAL indexes survive the cap - save_attachment still addresses
-        // unlisted attachments by index.
+        // The numbers are those of the mail itself, so save_attachment reaches an attachment the list left out.
         Assert.Equal(1, views[0].Index);
         Assert.Equal(MailService.AttachmentsCap, views[^1].Index);
     }

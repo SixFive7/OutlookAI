@@ -11,9 +11,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for what a failed call costs whoever reads a mail or a store: one that Outlook refuses costs its own field and nothing else,
-/// and one that fails because Outlook went away ends the read with that error, whichever call it was. Each reader is run once for
-/// every call it makes, with that call failing.
+/// What a failed call costs whoever reads a mail or a store. One that Outlook refuses costs its own field and nothing else; one
+/// that fails because Outlook went away ends the read with that error, whichever call it was. Each reader is run once for every
+/// call it makes, with that call failing.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class ReaderFailureTests

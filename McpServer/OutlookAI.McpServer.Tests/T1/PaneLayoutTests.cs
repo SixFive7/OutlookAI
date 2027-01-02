@@ -10,9 +10,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The AI pane's frames and buttons are inside the pane at every width it can have, at every display scale, with any number
-/// of quick buttons, with the scroll bar and without it. The rehearsal of the release on 2026-12-28 showed a pane whose
-/// frames ran 10 pixels past its right edge at 100 %: <see cref="PaneLayout"/> says how that came. The pane itself is built
-/// only on the maintainer's workstation, so the last test holds its source to the layout tested here.
+/// of quick buttons, with the scroll bar and without it. The pane needs Visual Studio to build, which the build VM has not, so
+/// the last test holds its source to the layout tested here (<see cref="PaneLayout"/>).
 /// </summary>
 public sealed class PaneLayoutTests
 {
@@ -62,9 +61,8 @@ public sealed class PaneLayoutTests
         new PaneHeights(PaneLayout.Scaled(26, scale), PaneLayout.Scaled(170, scale), PaneLayout.Scaled(26, scale)));
 
     /// <summary>
-    /// The way out of an error is in the last lines of its text, which the pane cut off after two (seen on the guest: "Claude
-    /// Code is not authenticated." and an ellipsis). The line is as high as its text, never lower than it was, and the Stop
-    /// button stays below it.
+    /// The way out of an error is in the last lines of its text. So the line is as high as its text, never lower than the
+    /// design has it, and the Stop button stays below it.
     /// </summary>
     [Theory]
     [InlineData(1f)]
@@ -131,10 +129,7 @@ public sealed class PaneLayoutTests
         }
     }
 
-    /// <summary>
-    /// The pane as the last release drew it: at its design's width the frames, the buttons and what stands under them are where
-    /// the fixed numbers of 3.1 had them, 30 higher since the pane has no heading of its own.
-    /// </summary>
+    /// <summary>At its design's width the pane stands as it was drawn: the frames, the buttons, and what is under them.</summary>
     [Fact]
     public void TheShippedButtons_AtTheDesignsWidth_StandAsTheyDidInTheLastRelease()
     {

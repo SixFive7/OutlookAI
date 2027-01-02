@@ -12,10 +12,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 for <see cref="OrderKeyContest"/>: how the live widened-search test sizes its search so that the
-/// order-key guard deciding the answer is arithmetic, not luck (D74, decided 2026-10-03: "ensure there is
-/// no luck involved"). Before it, the test searched at a fixed <c>Top 25</c> and leaned on the bystander
-/// holding 42 undated rows - seven more than the 35 rows of over-fetch room that search has.
+/// <see cref="OrderKeyContest"/> sizes the search of the live widened-search test, so that arithmetic and not luck makes the
+/// order-key guard decide its answer.
 /// </summary>
 public sealed class OrderKeyContestTests
 {
@@ -38,11 +36,11 @@ public sealed class OrderKeyContestTests
         Assert.Equal(undated, contest.UndatedRows);
         Assert.Equal(IndexRowFilter.ComputeSqlTop(contest.Top, true, WsSqlBuilder.MaxTop), contest.SqlTop);
 
-        // The contest: every statement row the undated rows do not take is at most one dated row, so if
-        // they all sort ahead the statement holds fewer than Top dated rows - no margin, just this.
+        // Every row of the statement that no undated row takes is at most one dated row. So with the undated rows ahead, the
+        // statement holds fewer than Top dated ones.
         Assert.True(contest.SqlTop - undated < contest.Top);
 
-        // And it is the LARGEST such Top: one more and the over-fetch could hold the answer again.
+        // And it is the largest such Top: one more, and the over-fetch could hold the answer again.
         int next = contest.Top + 1;
         Assert.True(IndexRowFilter.ComputeSqlTop(next, true, WsSqlBuilder.MaxTop) - undated >= next);
     }
@@ -50,9 +48,8 @@ public sealed class OrderKeyContestTests
     [Fact]
     public void Size_FollowsTheProductsOverFetch_TwelveUndatedRowsAreTheFloorToday()
     {
-        // Derived, never restated: Top 1 fetches TOP 12 (2 * 1 + 10), so twelve undated rows are the
-        // fewest that can out-number any scoped over-fetch. If the formula moves, this number moves with
-        // it - and so does every Size - which is the point.
+        // Top 1 fetches TOP 12 (2 * 1 + 10), so twelve undated rows are the fewest that outnumber any scoped over-fetch. When
+        // the formula changes, this number and every Size change with it.
         Assert.Equal(12, IndexRowFilter.ComputeSqlTop(1, true, WsSqlBuilder.MaxTop));
         Assert.Equal(12, OrderKeyContest.MinimumUndatedRows);
         for (int undated = 0; undated < OrderKeyContest.MinimumUndatedRows; undated++)
@@ -60,8 +57,7 @@ public sealed class OrderKeyContestTests
             Assert.Null(OrderKeyContest.Size(undated));
         }
 
-        // The sizes the populations produce: the bystander's fourteen contacts give Top 3, fetched as
-        // TOP 16; the old forty-two gave Top 31 - never the fixed Top 25 the old test searched at.
+        // The test data's bystander mailbox holds fourteen contacts, which have no received date: Top 3, fetched as TOP 16.
         Assert.Equal((3, 16), (OrderKeyContest.Size(14)!.Top, OrderKeyContest.Size(14)!.SqlTop));
         Assert.Equal((1, 12), (OrderKeyContest.Size(12)!.Top, OrderKeyContest.Size(12)!.SqlTop));
         Assert.Equal((31, 72), (OrderKeyContest.Size(42)!.Top, OrderKeyContest.Size(42)!.SqlTop));
@@ -73,8 +69,7 @@ public sealed class OrderKeyContestTests
     [InlineData(42)]
     public void UnderNullsFirst_TheStatementAloneAlwaysFallsShort(int undated)
     {
-        // Driven both ways, like IndexOrderDisplacementTests: nobody had measured the provider's NULL
-        // collation when this was written, and the sizing must hold under either.
+        // In both orders: the sizing has to hold whether the provider puts the undated rows first or last.
         OrderKeyContest contest = OrderKeyContest.Size(undated)!;
         List<IndexHit> nullsFirst = Undated(undated).Concat(Dated(300)).ToList();
 

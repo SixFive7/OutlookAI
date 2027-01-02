@@ -6,22 +6,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The user-editable prompt store (Core's <c>AddIn/PromptStore.cs</c> + <c>PromptDefaults.cs</c>,
-/// the copy the add-in and the server load), exercised against a fabricated
-/// backing store so the rules are pinned without touching the developer's own HKCU.
-///
-/// One rule is worth more than the rest: <b>a default is never written to disk</b>. Absent has
-/// to keep meaning "use the text in PromptDefaults", or improving a prompt stops reaching
-/// anybody whose machine has once saved settings - the failure would be invisible, permanent,
-/// and identical on every installation. Most of what follows is that rule seen from a
-/// different angle: text equal to the default is deleted rather than stored, a renamed button
-/// takes its override with it, and nothing at all is written when a name is rejected.
-///
-/// The second rule is that reading settings cannot fail. Prompts are read while a task pane is
-/// being built, so a corrupt value, a wrong value type or an unreadable key has to degrade to
-/// the shipped text instead of throwing - which is why the last group here feeds the store a
-/// backing store that throws on every read, and one test talks to the real registry and asserts
-/// only what is true whatever this machine happens to have stored.
+/// The prompts a person can edit (<c>AddIn/PromptStore.cs</c> and <c>PromptDefaults.cs</c>), on a made-up store, so that
+/// nothing here writes the real HKCU.
+/// <para>
+/// A default is never written: a value that is not there means the text in PromptDefaults. Otherwise a better prompt would
+/// never reach anybody who once saved settings, and nobody would notice. So a text equal to the default is deleted and not
+/// stored, a renamed button takes its own text with it, and a set with a name that is refused writes nothing at all.
+/// </para>
+/// <para>
+/// Reading cannot fail, because the pane reads the prompts while it is being built: a damaged value, one of another type or a
+/// key that cannot be read gives the shipped text.
+/// </para>
 /// </summary>
 public sealed class PromptStoreTests
 {
@@ -59,7 +54,6 @@ public sealed class PromptStoreTests
         Assert.Equal(PaneOrder, buttons.Select(b => b.Name).ToArray());
         Assert.All(buttons, b => Assert.False(b.IsCustomized));
         Assert.All(buttons, b => Assert.True(b.IsDefaultName));
-        // Reading settings must not create them.
         Assert.Equal(0, registry.TotalWrites);
     }
 
@@ -98,8 +92,8 @@ public sealed class PromptStoreTests
     [Fact]
     public void ReplyAndSignatureRules_AreSeparateSections_SoBothCanStayConditional()
     {
-        // If they were one block, a draft with a thread but no signature would be told the
-        // signature is added automatically and would drop its sign-off, or the other way round.
+        // As one block, a draft with a thread and no signature would be told that the signature is added by itself, and would
+        // lose its sign-off; or the other way round.
         Assert.DoesNotContain("signature", PromptDefaults.ReplyRules, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("thread", PromptDefaults.SignatureRule, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(2, PromptDefaults.ReplyRules.Split('\n').Length);
@@ -109,10 +103,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void TheNoTraceOfAiDirective_IsTheLastRuleOfThePreamble_NotASectionOfItsOwn()
     {
-        // The user's explicit call. One line in the always-sent rules, formatted like the
-        // bullets beside it - not the enumerated block of bans and examples it used to be, and
-        // not a separate section. Anything that splits it back out, or pads it back up, fails
-        // here first.
+        // One line among the rules that are always sent, like those beside it, and no section of its own.
         const string directive = "- Ensure there is no trace of AI both in wording and character use.";
         string[] lines = PromptDefaults.Preamble.Split('\n');
 
@@ -248,7 +239,7 @@ public sealed class PromptStoreTests
     {
         (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
 
-        // What a multiline text box hands back after a round trip through an editor.
+        // What a text box gives back of the same text.
         string reflowed = PromptDefaults.Preamble.Replace("\r\n", "\n") + "\n";
 
         Assert.True(store.SetSection(PromptSection.Preamble, reflowed));
@@ -363,7 +354,7 @@ public sealed class PromptStoreTests
         Assert.Equal(
             new[] { "Proofread", "Revise", "Lengthen", "Formal", "Friendly" },
             store.GetButtons().Select(b => b.Name).ToArray());
-        // No tombstone: the name is simply not in the order.
+        // Nothing stays behind to say that it was deleted.
         Assert.DoesNotContain("Shorten", registry.Raw(Root, PromptStore.ButtonsValueName)!, StringComparison.Ordinal);
         Assert.False(registry.Has(Prompts, "Shorten"));
     }
@@ -424,8 +415,7 @@ public sealed class PromptStoreTests
 
         Assert.True(store.SaveButtons(buttons).Succeeded);
 
-        // The prompt is unchanged text, but under a name we do not ship - so it must be stored,
-        // or the button would resolve to nothing at all on the next read.
+        // The same text under a name OutlookAI does not ship: it has to be stored, or the button would have no prompt.
         PromptButton renamed = store.GetButtons().Single(b => b.Name == "Vriendelijk");
         Assert.Equal(PromptDefaults.FriendlyPrompt, renamed.Prompt);
         Assert.True(renamed.IsCustomized);
@@ -474,7 +464,6 @@ public sealed class PromptStoreTests
         Assert.False(registry.Has(Root, PromptStore.ButtonsValueName));
         Assert.Empty(registry.ListValueNames(Prompts));
         Assert.Equal(PaneOrder, store.GetButtons().Select(b => b.Name).ToArray());
-        // Sections are a separate concern and must survive it.
         Assert.Equal("Write like a pirate.", store.GetSection(PromptSection.SignatureRule));
     }
 
@@ -708,8 +697,7 @@ public sealed class PromptStoreTests
     public void ACorruptOrder_YieldsOnlyTheNamesThatCanStillBecomeButtons()
     {
         (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
-        // Blank lines, padding, a duplicate that differs only in case, CRLF, and a name whose
-        // prompt override is long gone.
+        // Blank lines, white space around a name, one that differs only in case, CRLF, and a name without a prompt.
         registry.Seed(Root, PromptStore.ButtonsValueName,
             "Formal\r\n\n  Revise  \nFORMAL\nGoneAges\n");
 
@@ -747,13 +735,12 @@ public sealed class PromptStoreTests
         Assert.Throws<ArgumentNullException>(() => new PromptStoreCore(null!));
     }
 
-    // ===== The real registry, read-only and agnostic to what this machine has stored =====
+    // ===== The real registry, read only, whatever this machine holds =====
 
     [Fact]
     public void TheLiveStore_ReadsWithoutThrowing_WhateverIsInHkcu()
     {
-        // Reads only. This runs on a developer machine whose HKCU may hold real customizations,
-        // so it asserts the invariants that hold in every state rather than any particular value.
+        // Reads only, and asks only for what is true of any machine: the HKCU here may hold somebody's own prompts.
         IList<PromptButton> buttons = PromptStore.GetButtons();
 
         Assert.NotNull(buttons);

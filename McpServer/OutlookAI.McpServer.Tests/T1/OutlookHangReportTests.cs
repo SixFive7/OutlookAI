@@ -13,14 +13,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what OutlookAI tells an agent - and through it the user - about an Outlook that is not responding,
-/// or never finished starting (Q177 (a) and Q178 (e), decided by the maintainer 2026-11-18).
+/// What OutlookAI tells an agent, and through it the user, about an Outlook that is not responding or never finished starting.
 /// <para>
-/// <b>The incident behind it.</b> On 2026-11-15 an Outlook OutlookAI had started with no window deadlocked
-/// while it started. The user could not see it or close it, every start of Outlook was handed to it, and
-/// what OutlookAI would have said - "restarting Outlook fixes it now", "this also clears by itself" - was
-/// true of none of that. The maintainer: OutlookAI never ends Outlook; it reports what is stuck and why,
-/// the process, how to end it, and - in his words - "the risks of killing it".
+/// The user can neither see nor close an Outlook that was started with no window, and Windows hands it every new start of
+/// Outlook. OutlookAI never ends Outlook: it says what is stuck and why, which process it is, how to end it, and what ending
+/// it can cost.
 /// </para>
 /// </summary>
 public sealed class OutlookHangReportTests
@@ -61,7 +58,7 @@ public sealed class OutlookHangReportTests
     [Fact]
     public void AWindowlessHang_NeverPromisesThatItClearsOrThatRestartingIsEnough()
     {
-        // The two sentences that were wrong on 2026-11-15.
+        // Neither is true of an Outlook with no window: nobody can restart it from its window, and it does not clear by itself.
         string report = OutlookHangReport.Describe(Facts());
 
         Assert.DoesNotContain("by itself", report, StringComparison.OrdinalIgnoreCase);
@@ -90,7 +87,7 @@ public sealed class OutlookHangReportTests
     [Fact]
     public void TheRisks_NameWhatEndingOutlookCanCost()
     {
-        // The maintainer's examples: unsaved compose windows, mail still in the Outbox, a data file being written.
+        // What is lost: unsaved compose windows, mail still in the Outbox, a data file being written.
         Assert.Contains("compose window", OutlookHangReport.EndingRisks, StringComparison.Ordinal);
         Assert.Contains("Outbox", OutlookHangReport.EndingRisks, StringComparison.Ordinal);
         Assert.Contains(".ost or .pst", OutlookHangReport.EndingRisks, StringComparison.Ordinal);
@@ -127,7 +124,7 @@ public sealed class OutlookHangReportTests
     [Fact]
     public void AnOutlookThatWasClosedAndDidNotEnd_IsNamedWithItsProcess_AndNothingIsSaidOfAStart()
     {
-        // Noted as not responding too, which is no word of Windows: this one has no window for Windows to judge.
+        // No word of Windows here: this one has no window for Windows to judge.
         string report = OutlookHangReport.Describe(Facts(
             OutlookStuckKind.NotClosed, notRespondingSince: Now, reason: "it closed its windows at least 120 s ago and its process still runs"));
 
@@ -158,8 +155,8 @@ public sealed class OutlookHangReportTests
     [Fact]
     public void AConnectionStuckWithNoOutlookRunning_SendsNobodyToTaskManager()
     {
-        // Stuck asking Windows to start an Outlook that never appeared: there is no process to end, and the
-        // server ends the connection at its own time limit.
+        // It waits for Windows to start an Outlook that never appeared: there is no process to end, and the server ends the
+        // connection at its own time limit.
         OutlookHangFacts facts = new(
             OutlookStuckKind.ConnectStuck,
             "an OutlookAI connection has been trying to start Outlook for 130 s and no OUTLOOK.EXE is running",
@@ -263,8 +260,8 @@ public sealed class OutlookHangReportTests
     [Fact]
     public void HealthsTwoBlocks_GiveOneAnswer_ToWhoStartedOutlook()
     {
-        // 227 (c), decided 2026-11-30: the start block and the sessions block read the same note of the start record,
-        // through one rule, so they cannot disagree. Until then the sessions block kept an answer of its own.
+        // The start block and the sessions block read the same note of the start record through one rule, so they cannot
+        // disagree.
         OutlookStartObservation look = Look(OutlookLivenessState.Responsive, hasWindow: false);
         OutlookStartVerdict verdict = OutlookStartPolicy.Decide(look.ToFacts());
         ProcessStamp running = new(76888, Started.Ticks);
@@ -293,8 +290,7 @@ public sealed class OutlookHangReportTests
     [Fact]
     public void TheAgent_IsToldToTellTheUser_AndToLeaveTheDecisionToThem()
     {
-        // Q177 (a) and the maintainer's addition: report back so the user can report to us, or ask the
-        // agent to fix it - never end it on the agent's own initiative.
+        // The agent reports it, so that the user can decide; it never ends Outlook on its own initiative.
         Assert.Contains("TELL THE USER", OutlookNotRespondingException.AgentAdvice, StringComparison.Ordinal);
         Assert.Contains("only if the user asks you to", OutlookNotRespondingException.AgentAdvice, StringComparison.Ordinal);
         Assert.Contains("never ends", OutlookNotRespondingException.AgentAdvice, StringComparison.Ordinal);
@@ -330,7 +326,7 @@ public sealed class OutlookHangReportTests
         Assert.Equal("the report", report.Message);
         Assert.Equal(OutlookStartPolicy.NotRespondingRetryAfterSeconds, report.RetryAfterSeconds);
 
-        // A TimeoutException, so the freshness sweep degrades on it as on every deadline.
+        // A TimeoutException, so a search goes on without its check of new mail, as after every deadline.
         Assert.IsAssignableFrom<TimeoutException>(rebuilt);
     }
 

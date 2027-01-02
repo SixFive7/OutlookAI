@@ -7,9 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The copy of Claude Code's configuration that v3.1.0.325 kept goes, that one file and nothing beside it, and a
-/// delete that fails stops nothing (question 289 (a)). In scratch folders only: no test asks for the real user folder.
-/// When a pass may do it is <see cref="McpClientReconcilerTests"/>'s.
+/// The copy of Claude Code's configuration that OutlookAI 3.1.0.325 left in the user's folder goes, that one file and nothing
+/// beside it, and a delete that fails stops nothing. In scratch folders only: no test asks for the real user folder. When a
+/// pass may do it is <see cref="McpClientReconcilerTests"/>'s.
 /// </summary>
 public sealed class OldClaudeConfigCopyTests : IDisposable
 {

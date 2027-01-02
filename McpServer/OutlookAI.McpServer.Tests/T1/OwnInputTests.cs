@@ -51,8 +51,8 @@ public sealed class OwnInputTests
     }
 
     /// <summary>
-    /// The sending is timed by the clock Windows times the input by. .NET's own was up to 16 ms ahead of it, so what the run sent
-    /// counted as a person's, and a live run stood aside for somebody who was not there (2026-12-30).
+    /// The sending is timed by the clock Windows times the input by. .NET's own runs up to 16 ms ahead of it: by that one, what
+    /// the run sent itself would count as a person's, and a live run would stand aside for somebody who is not there.
     /// </summary>
     [Fact]
     public void TheClock_IsTheOneWindowsTimesTheInputBy()

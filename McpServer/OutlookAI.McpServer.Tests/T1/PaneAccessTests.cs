@@ -32,7 +32,7 @@ public sealed class PaneAccessTests
 
     /// <summary>
     /// The add-in runs in an application domain that does not name its .NET, where Windows Forms leaves the text out of what
-    /// it tells a screen reader (measured 2026-12-29). The switches have to be off before Windows Forms first looks.
+    /// it tells a screen reader. The switches have to be off before Windows Forms first looks.
     /// </summary>
     [Fact]
     public void TheAddIn_TurnsOnWhatAScreenReaderNeeds_BeforeAnythingElse()

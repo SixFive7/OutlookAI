@@ -8,17 +8,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the pure half of the Q149 (d) measurement (<see cref="Q149Cells"/>): the guards every one of its
-/// mailbox writes passes, the lifetime classification, the decision rules, the gate that keeps it out of a
-/// whole-tier run, the attempt line, the HTML facts, the HTML-only composer it measures, and the layout
-/// comparison. The live half runs only on a test guest; this is where CI can prove what it decides.
+/// The part of the compose measurement that needs no Outlook (<see cref="Q149Cells"/>): the guards each of its mailbox writes
+/// passes, how long a draft's editor lasts, the decision rules, the gate that keeps it out of a run of all live tests, the
+/// attempt line, the HTML facts, the HTML-only composer it measures, and the layout comparison. The rest runs only on a test
+/// guest.
 /// </summary>
 public sealed class Q149ComposeMeasurementTests
 {
     private const string Marker = "q9abcdef0123456789";
     private const string Hub = "tier@vm.invalid";
 
-    // ------------------------------------------------------------------ the write guards (mailbox rules 1-3)
+    // ------------------------------------------------------------------ the guards in front of every write
 
     [Fact]
     public void ASubjectMustCarryTheTagAndTheMarker_Ordinally()
@@ -33,7 +33,7 @@ public sealed class Q149ComposeMeasurementTests
         Assert.NotNull(Q149ProbeGuards.RefuseSubject(null, Marker));
         Assert.NotNull(Q149ProbeGuards.RefuseSubject(string.Empty, Marker));
 
-        // A weak marker refuses everything, so a fixture with no marker can never match a real subject.
+        // A weak marker refuses everything, so a fixture without a good one can never match a real subject.
         Assert.NotNull(Q149ProbeGuards.RefuseSubject("[OutlookAI-McpTest] short", "short"));
         Assert.NotNull(Q149ProbeGuards.RefuseSubject("[OutlookAI-McpTest] ", null));
     }
@@ -135,7 +135,7 @@ public sealed class Q149ComposeMeasurementTests
     {
         Assert.StartsWith("D2: a bounded re-read", Q149Decisions.Availability((10, 10, 0), (0, 3, 0), (0, 10), (0, 10), (0, 9)), StringComparison.Ordinal);
 
-        // A re-read that only worked because a window was shown is not window-free.
+        // A re-read that worked only because a window was shown does not count as one without a window.
         Assert.DoesNotContain("bounded re-read", Q149Decisions.Availability((10, 10, 2), (0, 3, 0), (0, 10), (0, 10), (0, 9)), StringComparison.Ordinal);
         Assert.StartsWith("D2: a Windows-level show", Q149Decisions.Availability((0, 10, 0), (0, 3, 0), (9, 10), (0, 10), (9, 9)), StringComparison.Ordinal);
         Assert.StartsWith("D2: a Windows-level show", Q149Decisions.Availability((0, 10, 0), (0, 3, 0), (0, 10), (10, 10), (0, 9)), StringComparison.Ordinal);
@@ -182,7 +182,7 @@ public sealed class Q149ComposeMeasurementTests
             .Where(t => t.Namespace == "OutlookAI.McpServer.Tests.T2" && t.Name.StartsWith("LiveQ149", StringComparison.Ordinal) && t.Name.EndsWith("Tests", StringComparison.Ordinal))
             .ToList();
 
-        // Windowless, Commit, HtmlOnlyParity, and TypedText (Q211 (b), 2026-11-18).
+        // Windowless, Commit, HtmlOnlyParity and TypedText.
         Assert.Equal(4, classes.Count);
 
         foreach (Type type in classes)
@@ -204,10 +204,9 @@ public sealed class Q149ComposeMeasurementTests
     [Fact]
     public void EveryCellHasItsOwnName_InItsStage_AndNoneIsAnotherCellsLineName()
     {
-        // The suite writes a cell's re-reads as <cell>-commit, its process lines as <cell>-process and the
-        // product's drafts as <cell>-product. A cell named like one of those lines of another cell would be
-        // read as that cell's. (W6's own name ends in "-process", which is harmless: no cell is called W6
-        // without it.)
+        // The suite writes a cell's re-reads as <cell>-commit, its process lines as <cell>-process and the product's drafts as
+        // <cell>-product. A cell with such a name would be read as the lines of another. (W6's own name ends in "-process", and
+        // no cell is called W6 without it.)
         List<string> cells = typeof(Q149Cells).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(f => f.IsLiteral && f.FieldType == typeof(string))
             .Select(f => (string)f.GetRawConstantValue()!)
@@ -229,7 +228,7 @@ public sealed class Q149ComposeMeasurementTests
         }
     }
 
-    // ------------------------------------------------------------------ Q180 (b): a cold start's verdicts
+    // ------------------------------------------------------------------ the verdicts of a cold start
 
     [Fact]
     public void ColdStartVerdicts_CollapseToTheirChanges_AndCountTheHungOnes()
@@ -315,7 +314,7 @@ public sealed class Q149ComposeMeasurementTests
         Assert.Equal(-1, facts.TokenAt["none"]);
         Assert.True(facts.ToFields().ContainsKey("at_body"));
 
-        // The stylesheet hash ignores comment markers and whitespace, and nothing else.
+        // The hash of the style sheet passes over comment marks and white space, and nothing else.
         Assert.Equal(
             Q149Html.Analyze("<style>p.MsoNormal {margin:0cm;}</style>").StylesheetHash,
             Q149Html.Analyze("<style>\n<!--\np.MsoNormal   {margin:0cm;}\n-->\n</style>").StylesheetHash);
@@ -381,7 +380,7 @@ public sealed class Q149ComposeMeasurementTests
         Assert.DoesNotContain("Sig_files", block, StringComparison.Ordinal);
         Assert.Contains("<p class=MsoNormal>Groet,</p>", block, StringComparison.Ordinal);
 
-        // A picture the caller does not map is left alone rather than pointed at nothing.
+        // A picture the caller does not map stays as it is.
         Assert.Contains("src=\"other.png\"", HtmlOnlyDraftComposer.SignatureBlock("<body><img src=\"other.png\"></body>", _ => null), StringComparison.Ordinal);
     }
 

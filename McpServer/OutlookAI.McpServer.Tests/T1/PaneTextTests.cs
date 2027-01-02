@@ -14,14 +14,13 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// No text of the AI pane is cut off, and an "&amp;" in it is there: every error it can show, and every button a person
-/// named, painted by the .NET Framework's own label and button at the size the pane gives them. On 2026-12-28 an installed
-/// copy still showed "Then sign in with your Claude subscription in th...", although the pane measured the text and
-/// <see cref="PaneLayoutTests"/> passed: it measured with another renderer than a label paints with, and those tests
-/// measure with a stand-in.
+/// named, painted by the .NET Framework's own label and button at the size the pane gives them. A text is cut off when the
+/// pane measures it with another renderer than its label paints with, and <see cref="PaneLayoutTests"/> does not see that,
+/// because it measures with a stand-in.
 /// <para>
-/// The pane is built only on the maintainer's workstation, so Windows PowerShell, which is the .NET Framework, compiles the
-/// pane's own measuring members out of its source, lays out with the <see cref="PaneLayout"/> the add-in carries, and paints
-/// into pictures. No window opens.
+/// The pane is not built where the tests run, so Windows PowerShell, which is the .NET Framework, compiles the pane's own
+/// measuring members out of its source, lays out with the <see cref="PaneLayout"/> the add-in carries, and paints into
+/// pictures. No window opens.
 /// </para>
 /// </summary>
 public sealed class PaneTextTests : IDisposable

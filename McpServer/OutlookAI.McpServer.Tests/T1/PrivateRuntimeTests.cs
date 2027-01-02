@@ -12,13 +12,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The helper setup runs to put the mail server's private .NET runtime in place (Q172): what it
-/// installs, what it refuses, and that the runtime folder is the old copy or the whole new one and
-/// never half of either. Every package here is a small zip built by the test, in the layout of
-/// Microsoft's - the host resolver and the shared framework under the pinned version - with its own
-/// length and SHA-512, and its "download" a file: nothing touches the network or the real
-/// %LOCALAPPDATA%\OutlookAI. The real package is pinned in <see cref="ThePinnedPackageIsMicrosoftsRuntimeZip"/>
-/// and fetched for real only by setup.
+/// The helper setup runs to put the mail server's private .NET runtime in place: what it installs, what it refuses, and that
+/// the runtime folder is the old copy or the whole new one and never half of either. Every package here is a small zip made by
+/// the test, in the layout of Microsoft's, with its own length and SHA-512, and its "download" a file: nothing touches the
+/// network or the real %LOCALAPPDATA%\OutlookAI. The real package is pinned in
+/// <see cref="ThePinnedPackageIsMicrosoftsRuntimeZip"/> and fetched only by setup.
 /// </summary>
 public sealed class PrivateRuntimeTests : IDisposable
 {
@@ -219,7 +217,7 @@ public sealed class PrivateRuntimeTests : IDisposable
     [Fact]
     public void AnEntryThatWouldLandOutsideTheFolderRefusesThePackage_AndWritesNothing()
     {
-        // Hashed as it is, so it passes the hash check: the zip-slip check is the one that must hold.
+        // Its hash is right, so the check of the paths in it is the one that has to hold.
         string zip = Zip("slip.zip", RuntimeLayout.Concat(new[] { "../../escaped.txt" }).ToArray());
 
         Assert.Equal(PrivateRuntime.Outcome.PackageRejected, Ensure(PackageOf(zip), new FileDownload(zip)));
@@ -269,7 +267,7 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Contains("download failed: HttpRequestException", Log(), StringComparison.Ordinal);
     }
 
-    /// <summary>Until 2026-12-28 one connection that broke left the PC without its mail server until the next Outlook start.</summary>
+    /// <summary>Otherwise one broken connection leaves the PC without its mail server until the next Outlook start.</summary>
     [Fact]
     public void ADownloadThatBreaksOffHalfWayIsAskedForAgain_AndSaysSo()
     {
@@ -311,7 +309,7 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Empty(WorkFolders());
     }
 
-    /// <summary>Setup shows these lines above its bar, which until 2026-12-28 stood full without a word for as long as the download took.</summary>
+    /// <summary>Setup shows these lines above its bar, which would otherwise stand full without a word all the while.</summary>
     [Fact]
     public void TheDownloadSaysAtEveryMegabyteHowFarItIs()
     {
@@ -332,7 +330,7 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Equal(new[] { 1, 2, 3 }.Select(m => "Downloading the mail server's .NET runtime: " + m + " of 4 MB..."), said);
     }
 
-    /// <summary>A log on a full disk ended the whole run, and once more in the clean-up of that run.</summary>
+    /// <summary>A log on a full disk must not end the run, nor the clean-up after it.</summary>
     [Fact]
     public void ALogThatCannotBeWrittenKeepsTheRuntimeFromNobody()
     {
@@ -349,7 +347,7 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.True(ServerDotnetRuntime.IsInstalled(Root));
     }
 
-    /// <summary>Puts an older runtime in the folder, as a release before a move of the pinned version left it.</summary>
+    /// <summary>Puts an older runtime in the folder, as a release with another pinned version leaves it.</summary>
     private string Older()
     {
         string resolver = ServerDotnetRuntime.HostResolver(Root, "11.0.0");

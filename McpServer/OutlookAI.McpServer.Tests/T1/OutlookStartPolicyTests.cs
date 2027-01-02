@@ -7,13 +7,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins when OutlookAI may open a mailbox in an Outlook that has just started, and when "starting" has
-/// become "stuck" (Q175 (a), Q175 (e) and Q176 (c), decided by the maintainer 2026-11-18, after the hang
-/// of 2026-11-15: an Outlook OutlookAI had started over COM, with no window, deadlocked while its add-ins
-/// were still loading, because OutlookAI opened mailboxes within its first second).
+/// When OutlookAI may open a mailbox in an Outlook that has just started, and when "starting" has become "stuck". An Outlook
+/// that OutlookAI started, with no window, can deadlock when a mailbox is opened while its add-ins are still loading.
 /// <para>
-/// Every branch of <see cref="OutlookStartPolicy.Decide"/> with plain values: the waits themselves run on
-/// a real Outlook only, in the live tier, which is where their cost is measured.
+/// Every branch of <see cref="OutlookStartPolicy.Decide"/> with plain values: the waits themselves run on a real Outlook only,
+/// in the live tests.
 /// </para>
 /// </summary>
 public sealed class OutlookStartPolicyTests
@@ -35,12 +33,11 @@ public sealed class OutlookStartPolicyTests
         return OutlookStartPolicy.Decide(new OutlookStartFacts(liveness, age, stamped, idle, lockElsewhere, stepMs, finishedBefore, closing));
     }
 
-    // ------------------------------------------------------------------ the decided numbers
+    // ------------------------------------------------------------------ the numbers
 
     [Fact]
     public void TheNumbers_AreTheOnesTheMaintainerDecided()
     {
-        // Q175 (a): "Outlook at least about 20 s old". Q176 (c): "A time limit on 'starting', about 120 s".
         Assert.Equal(20_000, OutlookStartPolicy.MinimumAgeMilliseconds);
         Assert.Equal(120_000, OutlookStartPolicy.StartingLimitMilliseconds);
     }
@@ -48,8 +45,8 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void EveryWait_EndsInsideTheConnectBudget_SoTheCallerGetsAReportNotATimeout()
     {
-        // A connection that gives up at a limit answers with the report; past the 180 s connect budget the
-        // server would have reclaimed it as a bare timeout instead.
+        // A connection that gives up at a limit answers with the report. Past the connect budget of 180 s the server would have
+        // ended it as a timeout, which says nothing.
         Assert.True(OutlookStartPolicy.StartingLimitMilliseconds < ComOperationBudgets.ConnectDeadlineMs);
         Assert.True(OutlookStartPolicy.ConnectLockWaitMilliseconds < ComOperationBudgets.ConnectDeadlineMs);
 
@@ -75,7 +72,7 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void NotRunning_WhileAnotherConnectionStartsIt_Settles_RatherThanStartingASecond()
     {
-        // Q175 (e): one starter at a time, the others wait.
+        // One starter at a time, the others wait.
         OutlookStartVerdict verdict = Decide(OutlookLivenessState.NotRunning, age: null, stamped: null, lockElsewhere: true, stepMs: 1_000);
         Assert.Equal(OutlookStartState.Settling, verdict.State);
         Assert.Equal(OutlookStartPolicy.StartRetryAfterSeconds, verdict.RetryAfterSeconds);
@@ -111,8 +108,8 @@ public sealed class OutlookStartPolicyTests
     [InlineData(Old - 1, true, true)]
     public void Hung_WhileOutlookMayStillBeStarting_IsWaitedFor(long age, bool stamped, bool finishedBefore)
     {
-        // A server had started this Outlook 7 s before, its add-ins held its main thread, and the calling AI was told how to
-        // end it in Task Manager; it answered 17 s later. The add-in's stamp says that the add-in is done, not that Outlook is.
+        // The add-in's stamp says that the add-in is done, not that Outlook is: the other add-ins can hold its main thread for
+        // some time yet, and it answers by itself after that. Nobody is told to end it.
         OutlookStartVerdict verdict = Decide(
             OutlookLivenessState.Hung, age: age, stamped: stamped, finishedBefore: finishedBefore, lockElsewhere: true, stepMs: age);
         Assert.Equal((OutlookStartState.Settling, "not-answering-yet"), (verdict.State, verdict.ReasonCode));
@@ -130,8 +127,7 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void NoWindows_IsStartingWhileYoung_AndStuckPastTheLimit()
     {
-        // The hole Q176 closes: an Outlook that hangs before it has created its windows used to read as
-        // "starting" for ever, and the agent was told nothing was wrong.
+        // One that hangs before it has made its windows must not read as "starting" for ever.
         Assert.Equal(OutlookStartState.Settling, Decide(OutlookLivenessState.Starting, age: Old - 1).State);
 
         OutlookStartVerdict stuck = Decide(OutlookLivenessState.Starting, age: Old);
@@ -145,8 +141,8 @@ public sealed class OutlookStartPolicyTests
     [InlineData(Old * 100)]
     public void NoWindows_InAnOutlookThatHadThem_IsClosing_NotStuckStarting(long age)
     {
-        // The user closed Outlook and it is shutting down: no windows, an old process. Reporting that as a
-        // start that never finished would send the user to Task Manager over a normal exit.
+        // The user closed Outlook and it is shutting down: no windows, an old process. Called a start that never finished, it
+        // would send the user to Task Manager over a normal exit.
         OutlookStartVerdict verdict = Decide(OutlookLivenessState.Starting, age: age, finishedBefore: true);
         Assert.Equal(OutlookStartState.Settling, verdict.State);
         Assert.Equal("closing", verdict.ReasonCode);
@@ -155,8 +151,8 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void AnOutlookThatIsClosing_IsStuck_OnceThatHasTakenAsLongAsAStartMay()
     {
-        // One that hung on its way out was "closing" for as long as it stood there: every call waited eleven minutes for it,
-        // and nobody was told which process kept a new Outlook from starting.
+        // One that hangs on its way out must not read as "closing" for ever: it keeps a new Outlook from starting, and the user
+        // has to hear which process it is.
         Assert.Equal("closing", Decide(OutlookLivenessState.Starting, age: Old * 10, finishedBefore: true, closing: Old - 1).ReasonCode);
 
         OutlookStartVerdict stuck = Decide(OutlookLivenessState.Starting, age: Old * 10, finishedBefore: true, closing: Old);
@@ -224,7 +220,8 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void AnOutlookThatRanWhenTheClockWasSetBack_IsOldEnough_OnceItWasSeenForTwentySeconds()
     {
-        // It started in an hour from now, says the clock, and was "0 s old" for that hour: no tool reached it.
+        // By the clock it starts in an hour from now. Its age is counted from when it was first seen, so it does not stay "0 s
+        // old" for that hour, in which no tool would reach it.
         DateTime time = Now;
         OutlookSeenClock clock = new(() => time);
         Assert.Equal("young", OutlookStartPolicy.Decide(Look(clock, Now.AddHours(1)).ToFacts()).ReasonCode);
@@ -278,7 +275,7 @@ public sealed class OutlookStartPolicyTests
         Assert.Equal(OutlookStuckKind.ConnectStuck, Stuck(OutlookStartSteps.Logon));
     }
 
-    // ------------------------------------------------------------------ settling (Q175 (a))
+    // ------------------------------------------------------------------ settling
 
     [Fact]
     public void AYoungOutlook_Settles_EvenWithEveryOtherConditionMet()
@@ -314,8 +311,7 @@ public sealed class OutlookStartPolicyTests
         Assert.Equal("main-thread-busy", Decide(idle: false).ReasonCode);
         Assert.Equal(OutlookStartState.Ready, Decide(idle: true).State);
 
-        // The gate in front of each request does not take the sample; the connection does, before it
-        // opens a mailbox.
+        // The gate in front of each request does not take the sample; the connection does, before it opens a mailbox.
         Assert.Equal(OutlookStartState.Ready, Decide(idle: null).State);
     }
 
@@ -330,8 +326,8 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void AnOutlookPastTheStartingLimit_IsReady_WhateverIsStillUnmet()
     {
-        // The conditions narrow a start-up race; past the limit there is no start-up left to race, and an
-        // Outlook whose add-in is disabled must not be refused for ever.
+        // Past the limit there is no start-up left to wait for, and an Outlook whose add-in is disabled must not be refused for
+        // ever.
         OutlookStartVerdict verdict = Decide(age: Old, stamped: false, idle: false, lockElsewhere: true, stepMs: 1_000);
         Assert.Equal(OutlookStartState.Ready, verdict.State);
         Assert.True(verdict.SettledByAge);
@@ -369,7 +365,7 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void AStartRequest_IsToldToComeBackAfterTheSettleWait()
     {
-        // 15 s before the settle wait existed; the wait alone is 20 s now.
+        // A caller that comes back sooner only finds the settle wait still going.
         Assert.True(ComHostPolicy.StartingRetryAfterSeconds * 1000 > OutlookStartPolicy.MinimumAgeMilliseconds);
         Assert.Equal(OutlookStartPolicy.StartRetryAfterSeconds, ComHostPolicy.StartingRetryAfterSeconds);
     }
@@ -427,7 +423,7 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void TheOldLivenessReading_StillMeansWhatItMeant()
     {
-        // The test override and every existing caller still decide from Windows' plain verdict.
+        // The tests of the supervisor give it Windows' plain verdict through this one.
         Assert.Equal(LivenessVerdict.Proceed, ComHostPolicy.DecideLiveness(OutlookLivenessState.Responsive, long.MaxValue, true));
         Assert.Equal(LivenessVerdict.Starting, ComHostPolicy.DecideLiveness(OutlookLivenessState.Starting, long.MaxValue, true));
         Assert.Equal(LivenessVerdict.Hung, ComHostPolicy.DecideLiveness(OutlookLivenessState.Hung, long.MaxValue, true));
@@ -439,8 +435,7 @@ public sealed class OutlookStartPolicyTests
     [Fact]
     public void TheLookAtOutlook_IsTotalAndFast_WhateverTheMachine()
     {
-        // Runs on the build VM, where no Outlook exists; it must answer anywhere, never throw and never
-        // block - the gate in front of every request takes this look.
+        // The build VM has no Outlook. The look has to answer on any machine and never block: every request takes it first.
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         OutlookStartObservation observation = OutlookStartObserver.Observe();
         OutlookStartVerdict verdict = OutlookStartPolicy.Decide(observation.ToFacts());

@@ -8,8 +8,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// One Ctrl+Z for one answer of the AI pane (<see cref="OneUndoStep"/>), on a <see cref="FakeWordDocument"/>, which counts
-/// undo steps and knows Word's undo record. That Word's own record brings a draft back in one step was measured in Outlook's
-/// compose window on 2026-12-26.
+/// undo steps and knows Word's undo record. Word's own record brings a draft back in one step in Outlook's compose window too.
 /// </summary>
 public sealed class OneUndoStepTests
 {
@@ -64,8 +63,8 @@ public sealed class OneUndoStepTests
     }
 
     /// <summary>
-    /// The pictures Word links to a signature's folder are embedded, so that they leave with the mail. Until 2026-12-29 every
-    /// linked picture of the document was, the quoted mail's too, which are another person's and may be on the web.
+    /// The pictures Word links to a signature's folder are embedded, so that they leave with the mail. Those of the quoted mail
+    /// are not: they are another person's and may be on the web.
     /// </summary>
     [Fact]
     public void ThePicturesEmbedded_AreTheOnesOfTheSignature_AndNeverTheQuotedMails()
@@ -143,10 +142,9 @@ public sealed class OneUndoStepTests
     }
 
     /// <summary>
-    /// <c>update_draft</c> in a window the person types on in: his keys come between any two of its calls. A refused change is
-    /// taken back, and never the one before it, which is saved: until 2026-12-31 the steps were undone until the text was that of
-    /// right before the call, which none of them was once a key came after it, because Word undoes that together with the keys
-    /// before it.
+    /// <c>update_draft</c> in a window the person types on in: their keys come between any two of its calls. A refused change is
+    /// taken back, and never the one before it, which is saved. Word undoes a change together with the keys typed just before
+    /// it, so the text of right before the call may not come back at all, and is no sign of when to stop.
     /// </summary>
     [Theory]
     [InlineData("begin")]
@@ -231,7 +229,7 @@ public sealed class OneUndoStepTests
         Assert.Equal(asked, draft.Everything);
     }
 
-    /// <summary>The add-in is built only on the maintainer's workstation, never on the build VM, so this reads its source.</summary>
+    /// <summary>The add-in needs Visual Studio to build, and the build VM has none, so this reads its source.</summary>
     [Fact]
     public void WhatThePaneWrites_GoesThroughTheWritesThatAreOneStep()
     {

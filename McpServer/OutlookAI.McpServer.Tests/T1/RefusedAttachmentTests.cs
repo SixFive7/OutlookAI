@@ -12,9 +12,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A file that passed every check and that Outlook itself still refuses to attach: the draft stands without it, the
-/// answer - an error, for a tool that makes a draft - names it, and a file it was to replace stays on the draft. Until 2026-12-29 that old file was removed all the
-/// same, and the four tools that make a draft left the refused file unnamed.
+/// A file that passed every check and that Outlook itself still refuses to attach: the draft stands without it, the answer
+/// names it, as an error for a tool that makes a draft, and a file it was to replace stays on the draft. Otherwise the draft
+/// would have neither the old file nor the new one.
 /// </summary>
 public sealed class RefusedAttachmentTests : IDisposable
 {

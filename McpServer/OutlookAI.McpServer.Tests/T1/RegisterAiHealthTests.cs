@@ -10,10 +10,10 @@ using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// outlook_health's registration.registerAi block (Q246, Q250, Q252): the reading every process shares, at
-/// most ten minutes old, with a row for every app RegisterAI knows; the apps a person switched off; and each
-/// app's last check - built from inputs handed in, so no test reads this machine's registry or starts RegisterAI. outlook_health itself
-/// never runs RegisterAI; that rule is <see cref="McpClientStatusCacheTests"/>'s.
+/// The registration.registerAi block of outlook_health: the reading all processes share, at most ten minutes old, with a row
+/// for every app RegisterAI knows; the apps a person switched off; and each app's last check. Made from what the test hands in,
+/// so nothing here reads this machine's registry or starts RegisterAI. That outlook_health itself never runs RegisterAI is
+/// <see cref="McpClientStatusCacheTests"/>'s.
 /// </summary>
 public sealed class RegisterAiHealthTests
 {
@@ -69,7 +69,7 @@ public sealed class RegisterAiHealthTests
         Assert.Equal((null, null, "launch", "not_attempted", "Nothing was run."), (view.LastProblem!.Client, view.LastProblem.Name, view.LastProblem.Pass, view.LastProblem.Outcome, view.LastProblem.Detail));
     }
 
-    /// <summary>The settings and the records come from the registry, not from RegisterAI, so they are there whatever the reading is.</summary>
+    /// <summary>The settings and the records come from the registry, so they are there whatever the reading is.</summary>
     [Fact]
     public void TheSettingsAreThereWithoutAReading_AndNothingToSayIsNoList()
     {
@@ -85,7 +85,7 @@ public sealed class RegisterAiHealthTests
         Assert.Equal("unset", HealthReporting.ReadRegisterAi(Docs.InstallDir, Docs.Tool, none, new McpClientSettings(null, false), NoPasses, null).ToolApproval);
     }
 
-    /// <summary>The coordinator's rule of 2026-12-15: nothing older than ten minutes is shown as what an app holds.</summary>
+    /// <summary>A reading older than ten minutes is not shown as what an app holds now.</summary>
     [Fact]
     public void AnOlderReadingIsNotShown_AndTheBlockSaysANewOneIsBeingTaken()
     {

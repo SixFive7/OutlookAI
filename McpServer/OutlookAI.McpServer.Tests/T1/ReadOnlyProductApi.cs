@@ -6,20 +6,15 @@ using System.Runtime.CompilerServices;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The product members a <c>Writes=Nothing</c> live test may call - each one CHECKED, not trusted:
-/// <see cref="WritePathAnalyzer"/> stops its walk at the product boundary and asks this list, and
-/// <c>ReadOnlyLiveTestTests.EveryListedProductMember_ReachesNoWriteInsideTheProduct</c> walks INSIDE the
-/// product from every entry here and fails if any of them can reach an audit-log append (the product
-/// audits every write it makes), a late-bound COM mutation, a registry write or a file written, moved or
-/// deleted.
+/// The product members a live test marked <c>Writes=Nothing</c> may call. <see cref="WritePathAnalyzer"/> stops its walk at the
+/// product and asks this list, and <c>ReadOnlyLiveTestTests.EveryListedProductMember_ReachesNoWriteInsideTheProduct</c> walks
+/// on inside the product from every entry here. It fails when one of them can reach a line in the audit log, which every write
+/// to a mailbox has, a late-bound COM change, a registry write, or a file written, moved or deleted.
 /// <para>
-/// <b>Two kinds of entry.</b> A whole TYPE, for pure data and pure functions - request and result
-/// shapes, value objects, parsers, planners. And a single MEMBER (every overload of that name) of a type
-/// that can also write, such as <c>MailService</c> or <c>OutlookComSession</c>. Starting or attaching to
-/// Outlook counts as a read: it changes no data, and these tests have always been allowed to do it
-/// (S7/D17). A member a <c>Writes=Nothing</c> test reaches that is on neither list is a finding - a write,
-/// or a read nobody has listed yet; adding it here is a claim about product code, so it says why, and the
-/// in-product walk checks the claim.
+/// An entry is a whole type, for data and for functions that change nothing, or one member, every overload of that name, of a
+/// type that can also write, such as <c>MailService</c> or <c>OutlookComSession</c>. To start Outlook or attach to it counts as
+/// a read: it changes no data. A member that such a test reaches and that is not here is a write, or a read nobody has listed
+/// yet; to add it is to claim something about the product, so the entry says why, and the walk checks it.
 /// </para>
 /// </summary>
 internal static class ReadOnlyProductApi
@@ -29,7 +24,7 @@ internal static class ReadOnlyProductApi
     /// <summary>Product types every member of which changes nothing.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Types = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        // Snapshots handed back by the COM layer, COM-free once returned.
+        // Snapshots the COM layer hands out; they hold no COM object.
         ["OutlookAI.Core.Com.ComFolderInfo"] = Data,
         ["OutlookAI.Core.Com.ComFolderTree"] = Data,
         ["OutlookAI.Core.Com.ComMailCandidate"] = Data,
@@ -38,7 +33,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.ComOpenResult"] = Data,
         ["OutlookAI.Core.Com.ComStoreDetail"] = Data,
         ["OutlookAI.Core.Com.ComStoreInfo"] = Data,
-        // Read by the Exchange VM's test-account guards (2026-10-08) to judge an item before a write.
+        // The guards of the Exchange VM's test account read it to judge an item before a write.
         ["OutlookAI.Core.Com.ComItemDetail"] = Data,
         ["OutlookAI.Core.AddIn.ComRecipientInfo"] = Data,
         ["OutlookAI.Core.Com.ComSendableDraftState"] = Data,
@@ -58,14 +53,9 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.HitLocationResult"] = Data,
         ["OutlookAI.Core.Com.LocateFailureAdvice"] = Data,
 
-        // The non-creating special-folder resolver (Q84): reads a store's folder ids, never creates one.
         ["OutlookAI.Core.Com.SpecialFolders"] = "the Q84 non-creating resolver: reads a store's default-folder ids and never creates a folder",
-        // The shared COM plumbing the live helpers call since S5b (the survey's A05 and T14): starting or attaching to
-        // Outlook counts as a read (S7/D17), and releasing a COM reference changes no data.
+        // To start Outlook or attach to it counts as a read, and letting go of a COM reference changes no data.
         ["OutlookAI.Core.Com.OutlookAutomation"] = "starts or attaches to Outlook and finds a store by its name; it changes no data",
-        // The one walk over Outlook's store list (question 243 (b), 2026-11-30), which the find-by-name above and the live
-        // mailer's identity reading walk with: it fetches each store, keeps what one that would not open answered, and
-        // releases what it fetched.
         ["OutlookAI.Core.Com.StoreWalker"] = "walks Outlook's store list: fetches each store and releases it; it changes no data",
         ["OutlookAI.Core.Com.StoreSlot"] = "one position of a store walk: the store, or what it answered when it would not open",
         ["OutlookAI.Core.Com.IStoreList"] = "reads Outlook's store list: its count and the store at a position",
@@ -73,7 +63,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.StoreOpenFailures"] = Data,
         ["OutlookAI.Core.Com.ComSpecialFolderStore"] = "the resolver's view of one store: reads its type and its folder ids",
 
-        // The Windows Search tier: SELECT statements against the system index, and the shapes around them.
+        // Windows Search: SELECT statements to the index, and what goes with them.
         ["OutlookAI.Core.IndexSearch.IndexSearchService"] = "queries the Windows Search index with SELECT statements; it cannot write anything",
         ["OutlookAI.Core.IndexSearch.IndexClientFactory"] = "opens an index connection (OLE DB or ADO) for SELECT statements",
         ["OutlookAI.Core.IndexSearch.WorkingIndexClient"] = "asks the index with SELECT statements over the way in that answers, OLE DB or ADO",
@@ -99,7 +89,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.FindFolderOutcome"] = Data,
         ["OutlookAI.Core.Services.FolderCandidateView"] = Data,
 
-        // The service layer's request and result shapes.
+        // What the services are asked and answer.
         ["OutlookAI.Core.Services.AccountView"] = Data,
         ["OutlookAI.Core.Services.AccountsOutcome"] = Data,
         ["OutlookAI.Core.Services.AuditHealthView"] = Data,
@@ -124,7 +114,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.ThreadOutcome"] = Data,
         ["OutlookAI.Core.Services.TuningHealthView"] = Data,
 
-        // The search check's verdicts (question 260), as outlook_health reports them.
+        // What the search check says, as outlook_health reports it.
         ["OutlookAI.Core.SearchCheck.SearchCheckView"] = Data,
         ["OutlookAI.Core.SearchCheck.WindowsSearchView"] = Data,
         ["OutlookAI.Core.SearchCheck.MailboxCheckView"] = Data,
@@ -134,7 +124,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.SearchCheck.SearchCheckScope"] = Data,
         ["OutlookAI.Core.SearchCheck.NewMailRead"] = Data,
 
-        // Why a search or a thread was refused, and its words (question 260): what every live search reads before it asks again.
+        // Why a search or a thread was refused, and its words: every live search reads it before it asks again.
         ["OutlookAI.Core.SearchCheck.SearchRefusedException"] = Data,
         ["OutlookAI.Core.SearchCheck.SearchRefusal"] = Data,
         ["OutlookAI.Core.SearchCheck.SearchRefusalTexts"] = Data,
@@ -155,8 +145,8 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Mapi.MapiRows"] = "reads the rows of a MAPI table and the properties of a MAPI object, and frees what MAPI gave",
         ["OutlookAI.Core.Mapi.MapiSpecialFolderStore"] = "the resolver's view of one store opened through MAPI: reads its folder ids",
 
-        // The corpus freshness check the Phase-1 fixture runs (LiveCorpusFreshness): parses a manifest
-        // file and plans against it. Planning only - the corpus tool's write commands live elsewhere.
+        // Whether the test data is still fresh (LiveCorpusFreshness): a manifest read and a plan made of it. The commands of that
+        // tool that write are elsewhere.
         ["OutlookAI.RemediationTools.CorpusFreshness"] = Data,
         ["OutlookAI.RemediationTools.CorpusMailboxOwner"] = Data,
         ["OutlookAI.RemediationTools.CorpusManifest"] = "parses and formats a manifest the caller read; writes nothing",
@@ -252,10 +242,9 @@ internal static class ReadOnlyProductApi
     };
 
     /// <summary>
-    /// What the in-product walk may meet and still call a read - each a reviewed case, keyed by the
-    /// source member the call sits in and the late-bound member it calls, the <c>System.IO</c> call it
-    /// makes (<c>File.Replace</c>), or the product member it calls (<c>SignatureManager.WriteFileSafely</c>),
-    /// which the walk then does not follow from that member alone.
+    /// What the walk inside the product may meet and still call a read, each case reviewed. The key is the member the call is in
+    /// and what it calls: the late-bound member, the <c>System.IO</c> call (<c>File.Replace</c>), or the product member
+    /// (<c>SignatureManager.WriteFileSafely</c>), which the walk then does not follow from there, and only from there.
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> InProductExemptions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -276,10 +265,9 @@ internal static class ReadOnlyProductApi
             + "one file replace: which OutlookAI sessions are attached to Outlook and the pin they share - never the mailbox, "
             + "the profile or the user's files. A signature write through the same member is still a finding on every other path",
 
-        // The start record (Q176 (c), 2026-11-18): OutlookAI's own bookkeeping about Outlook's start, under
-        // HKCU\Software\OutlookAI\OutlookStart - which connection is in which step, who started Outlook, when it
-        // was first seen hung or with a window. Every connection and every request's gate writes it, the way
-        // attaching to Outlook has always counted as a read here: no mail, no folder, no Outlook setting.
+        // The start record: OutlookAI's own notes about Outlook's start, under HKCU\Software\OutlookAI\OutlookStart. They say
+        // which connection is in which step, who started Outlook, and when it was first seen hung or with a window. Every
+        // connection and the gate of every request writes them: no mail, no folder, no Outlook setting.
         ["OutlookAI.Core.Com.OutlookStartRecord.WriteValue|RegistryKey.CreateSubKey"] =
             "creates OutlookAI's own start-record key; no mail and no Outlook setting",
         ["OutlookAI.Core.Com.OutlookStartRecord.WriteValue|RegistryKey.SetValue"] =
@@ -287,18 +275,15 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.OutlookStartRecord.ClearNote|RegistryKey.DeleteValue"] =
             "removes the start record's not-responding note once Outlook answers again",
 
-        // The start log (Q178 (e)): rotated past about 1 MB beside the audit log, with no mail content.
+        // The start log, which holds no mail content, is moved aside when it is full.
         ["OutlookAI.Core.Com.OutlookStartLog.RotateIfFull|File.Delete"] =
             "drops the previous start log when the current one is full; OutlookAI's own diagnostics file",
         ["OutlookAI.Core.Com.OutlookStartLog.RotateIfFull|File.Move"] =
             "moves a full start log aside; OutlookAI's own diagnostics file",
 
-        // The RegisterAI status reading (Q246, 2026-12-15): OutlookAI's own record, under
-        // HKCU\Software\OutlookAI\Mcp\Clients, of what RegisterAI's status verb last said about each app. An
-        // outlook_health call that finds the reading older than ten minutes starts a refresh on the thread
-        // pool and answers at once from what is recorded; the refresh runs RegisterAI's status verb, which
-        // only reads each app's entry, and then writes this record. No mail, no Outlook setting, no app's
-        // configuration.
+        // What RegisterAI last said about each app: OutlookAI's own record, under HKCU\Software\OutlookAI\Mcp\Clients. An
+        // outlook_health that finds it older than ten minutes answers from it at once and has it read again in the background, by
+        // RegisterAI's status verb, which only reads each app's entry. No mail, no Outlook setting, no app's configuration.
         ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|RegistryKey.CreateSubKey"] =
             "creates OutlookAI's own key for the RegisterAI status reading, in a refresh a stale outlook_health call "
             + "starts on the thread pool; no mail and no Outlook setting",
@@ -306,13 +291,12 @@ internal static class ReadOnlyProductApi
             "writes one value of OutlookAI's own RegisterAI status reading, in a refresh a stale outlook_health call "
             + "starts on the thread pool; no mail and no Outlook setting",
 
-        // The mailboxes left out of searches (question 270, 2026-12-28): OutlookAI's own list, under
-        // HKCU\Software\OutlookAI\Search\LeftOut. A search that finds one of them complete again takes its mark away, so that
-        // the mailbox takes part from then on and one server says so. That does write, and it is what the person said yes to:
-        // left out until it can be searched again. A mark stands only where fix_search made one, and a machine whose profile
-        // refuses writes refuses fix_search too, so a search there finds none and changes nothing
-        // (SearchAnswerOrRefusalTests.WhereNoMailboxIsLeftOut_NoSearchChangesTheList). Only the taking back is let through, and
-        // only in these two places: leaving a mailbox out is a finding on every path.
+        // The mailboxes left out of searches: OutlookAI's own list, under HKCU\Software\OutlookAI\Search\LeftOut. A search that
+        // finds one of them complete again takes its mark away, so that it takes part from then on. That does write, and it is
+        // what the person said yes to: left out until it can be searched again. Only fix_search makes a mark, and a machine whose
+        // profile refuses writes refuses fix_search too, so a search there finds none and changes nothing
+        // (SearchAnswerOrRefusalTests.WhereNoMailboxIsLeftOut_NoSearchChangesTheList). Only the taking away is let through, in
+        // these two places: to leave a mailbox out is a finding on every path.
         ["OutlookAI.Core.Services.MailService.GoThrough|ILeftOutMailboxes.TakeBack"] =
             "takes OutlookAI's own mark away that a mailbox is left out of searches, once a search finds every mail of it; the "
             + "mark is OutlookAI's, and no mail, no folder and no Outlook setting is touched",
@@ -320,30 +304,29 @@ internal static class ReadOnlyProductApi
             "takes the same mark away of a mailbox that did not open and was known by its place in the profile alone, once one "
             + "that opens stands there",
 
-        // How long the accounts keep their mail (question 260, 2026-12-28): OutlookAI's own notes, under
-        // HKCU\Software\OutlookAI\Search\OfflinePeriods. A search that sees a shorter period than All notes which Outlook runs, so that
-        // a later one knows whether Outlook was restarted since it became All.
+        // How long the accounts keep their mail: OutlookAI's own notes, under HKCU\Software\OutlookAI\Search\OfflinePeriods. A
+        // search that sees a shorter period than All notes which Outlook runs, so that a later one knows whether Outlook was
+        // restarted after it became All.
         ["OutlookAI.Core.AddIn.OfflinePeriodHistory.Keep|IOfflinePeriodNotes.Write"] =
             "notes which Outlook ran while an account kept only a part of its mail, and when it was restarted after that; the notes are "
             + "OutlookAI's, and no mail, no folder and no Outlook setting is touched",
 
-        // The index's second way in (question 265, 2026-12-28): the time limit of one question to Windows Search.
+        // The other way into the index: the time limit of one question to Windows Search.
         ["OutlookAI.Core.IndexSearch.AdodbIndexClient.CreateConnection|" + PropertySet + "CommandTimeout"] =
             "sets how long the ADODB connection this member has just made waits for one question to the Windows Search index, "
             + "which only answers questions: Windows' own component and never an Outlook object",
     };
 
     /// <summary>
-    /// What stands before the property's name in an exemption for a late-bound property SET, so that one for a call never
-    /// covers a set.
+    /// What stands before the property's name in an exemption for a late-bound property that is set, so that one for a call
+    /// never covers it.
     /// </summary>
     internal const string PropertySet = "set ";
 
     /// <summary>
-    /// Test-side methods that name a write-capable MCP tool ONLY to refuse it before anything is sent -
-    /// keyed by the analyzer's own description of the method (<c>Type.Member</c>), each with the reason
-    /// the literal is a refusal and never a call. <c>EveryRefusalOnlyToolName_StillPointsAtRealCode</c>
-    /// keeps every key on real code.
+    /// Test members that name a tool which can write, only to refuse it before anything is sent. The key is the analyzer's own
+    /// name of the member (<c>Type.Member</c>); the reason says why it is no call.
+    /// <c>EveryRefusalOnlyToolName_StillPointsAtRealCode</c> keeps every key on real code.
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> RefusalOnlyToolNames = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -360,10 +343,11 @@ internal static class ReadOnlyProductApi
     };
 
     /// <summary>
-    /// Calls inside the test assembly the walk does not follow, keyed by the analyzer's own description of the caller and
-    /// of the callee (<c>Type.Member|Type.Member</c>): each callee returns first, before it can reach any write, on a
-    /// machine whose profile refuses every write - the machine a <c>Writes=Nothing</c> test is for. Each reason names the
-    /// gate, and <c>ReadOnlyLiveTestTests.EveryGatedTestCall_PointsAtRealCode_AndItsGateComesFirst</c> holds it there.
+    /// Calls in the test assembly that the walk does not follow, keyed by the analyzer's own names of the caller and the callee
+    /// (<c>Type.Member|Type.Member</c>). On a machine whose profile refuses every write each callee returns before it can reach
+    /// one. Each reason names that return, and
+    /// <c>ReadOnlyLiveTestTests.EveryGatedTestCall_PointsAtRealCode_AndItsGateComesFirst</c>
+    /// holds it there.
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> GatedTestCalls = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -387,8 +371,8 @@ internal static class ReadOnlyProductApi
     }
 
     /// <summary>
-    /// The source member a compiled method belongs to: the method itself, or - for a lambda, a local
-    /// function or a state machine - the member the compiler generated it from.
+    /// The member in the source that a compiled method belongs to: the method itself, or the one that the compiler made a
+    /// lambda, a local function or a state machine from.
     /// </summary>
     public static string SourceKeyOf(MethodBase method)
     {
@@ -396,8 +380,8 @@ internal static class ReadOnlyProductApi
         string name = method.Name;
         while (type != null && type.IsDefined(typeof(CompilerGeneratedAttribute), false) && type.DeclaringType != null)
         {
-            // A state machine's type is named after its method; a display class is not, and then the
-            // lambda's own name carries it.
+            // The type of a state machine is named after its method; that of a lambda is not, and then the lambda's own name has
+            // it.
             if (name == "MoveNext" && type.Name.StartsWith("<", StringComparison.Ordinal))
             {
                 name = type.Name;

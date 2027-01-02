@@ -6,8 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A write into a draft that Word or the disk refuses halfway (<see cref="ComposeDocument"/>; question 223, 2026-12-28): the
-/// marks are where they were, so a signature that is still there is still known to be one.
+/// A write into a draft that Word or the disk refuses halfway (<see cref="ComposeDocument"/>): the marks are where they were,
+/// so a signature that is still there is still known to be one.
 /// </summary>
 public sealed class RefusedDraftWriteTests
 {

@@ -7,9 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The one claim across OutlookAI's processes (Q154), and the one look whether setup or the uninstaller is at work.
-/// What each user of a claim does with it is its own test's: <see cref="OutlookStartRecordTests"/>,
-/// <see cref="AuditLogIntegrityTests"/>, <see cref="OutlookSessionRegistryTests"/>, <see cref="RuntimeSetupToolTests"/>.
+/// The claim that holds across OutlookAI's processes, and the look whether setup or the uninstaller is at work. What each user
+/// of a claim does with it is its own test's: <see cref="OutlookStartRecordTests"/>, <see cref="AuditLogIntegrityTests"/>,
+/// <see cref="OutlookSessionRegistryTests"/>, <see cref="RuntimeSetupToolTests"/>.
 /// </summary>
 public sealed class ProcessClaimTests
 {
@@ -99,10 +99,9 @@ public sealed class ProcessClaimTests
     }
 
     /// <summary>
-    /// The add-in, which is built only on the maintainer's workstation, so its source is read: a start that finds setup at
-    /// work starts nothing, looks again and runs the same start-up, and not after an uninstall. OutlookAI Settings, which opens
-    /// meanwhile, needs two things at once: the way to Outlook's own thread for a program that opens it, and Outlook's word that
-    /// it closes.
+    /// The add-in, which is not built where the tests run, so its source is read: a start that finds setup at work starts
+    /// nothing, looks again and runs the same start-up, and not after an uninstall. OutlookAI Settings, which opens meanwhile,
+    /// needs two things at once: the way to Outlook's own thread for a program that opens it, and Outlook's word that it closes.
     /// </summary>
     [Fact]
     public void AnOutlookOpenedDuringSetupStartsUpOnceSetupIsDone()

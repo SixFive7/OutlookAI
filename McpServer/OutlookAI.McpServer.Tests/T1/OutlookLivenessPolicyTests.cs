@@ -7,14 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins how Outlook's externally observed state governs a request.
-/// <para>
-/// This is the cheapest and most valuable decision in the server: Windows already knows
-/// whether Outlook is servicing its message queue, and answers in microseconds. Consulting
-/// it first turned a 30-120 s discovery (measured against a genuinely wedged Outlook on
-/// 2026-08-16) into a free one, and it is what lets a cold start return retry guidance
-/// instead of blocking a caller for a minute and a half.
-/// </para>
+/// What a request does about Outlook's state as Windows sees it. Windows says in microseconds whether Outlook answers its
+/// messages; a COM call finds out only at its deadline, 30 to 120 seconds later. It is also what lets a request that starts
+/// Outlook answer at once with when to come back.
 /// </summary>
 public sealed class OutlookLivenessPolicyTests
 {
@@ -32,7 +27,7 @@ public sealed class OutlookLivenessPolicyTests
     [Fact]
     public void Hung_IsRefusedWithoutTryingCom()
     {
-        // The whole point: no COM call, no budget spent, no child spawned.
+        // No COM call and no child process for an Outlook that cannot answer.
         Assert.Equal(
             LivenessVerdict.Hung,
             ComHostPolicy.DecideLiveness(OutlookLivenessState.Hung, long.MaxValue, MayStartOutlook));
@@ -41,8 +36,7 @@ public sealed class OutlookLivenessPolicyTests
     [Fact]
     public void Hung_IsRefusedEvenWhenStartingIsAllowed_AndWhenItIsNot()
     {
-        // A hung Outlook is hung regardless of whether we would be permitted to start one;
-        // starting a second Outlook is never the answer.
+        // Whether OutlookAI may start Outlook makes no difference: a second one beside it helps nobody.
         Assert.Equal(
             LivenessVerdict.Hung,
             ComHostPolicy.DecideLiveness(OutlookLivenessState.Hung, 0, MayNotStartOutlook));
@@ -68,9 +62,7 @@ public sealed class OutlookLivenessPolicyTests
     [Fact]
     public void NotRunning_StartIsSuppressedInsideTheCooldown()
     {
-        // The anti-churn guard, and the reason it exists: the 2026-08-16 RCA found the
-        // wedged Outlook was one WE started, 39 s after starting a previous one - almost
-        // certainly activating Outlook while the prior instance was still exiting.
+        // An Outlook that is started while the one before it is still ending can hang.
         Assert.Equal(
             LivenessVerdict.StartSuppressed,
             ComHostPolicy.DecideLiveness(
@@ -88,8 +80,7 @@ public sealed class OutlookLivenessPolicyTests
     [Fact]
     public void AutostartCooldown_IsLongEnoughToOutlastAnExitingOutlook()
     {
-        // Too short and it does not cover the exiting-instance race it exists for; too
-        // long and a legitimately closed Outlook takes ages to come back.
+        // Shorter, and the one before may still be ending; longer, and an Outlook the user closed takes too long to come back.
         Assert.True(ComHostPolicy.AutostartCooldownMilliseconds >= 10_000);
         Assert.True(ComHostPolicy.AutostartCooldownMilliseconds <= 60_000);
     }
@@ -101,8 +92,7 @@ public sealed class OutlookLivenessPolicyTests
     {
         int seconds = ComHostPolicy.RetryAfterSecondsFor(LivenessVerdict.Starting, 0);
 
-        // Must be a real, actionable number: long enough that a retry has a chance, short
-        // enough that an agent will actually wait rather than give up on the tool.
+        // Long enough for a retry to have a chance, and short enough for an agent to wait for it.
         Assert.InRange(seconds, 5, 60);
     }
 
@@ -146,9 +136,8 @@ public sealed class OutlookLivenessPolicyTests
     [Fact]
     public void Probe_IsTotalAndFastRegardlessOfMachineState()
     {
-        // Runs in CI where Outlook does not exist, and on a dev box where it may be
-        // running, starting or wedged. It must answer in all of them, never throw, and
-        // never block - it is consulted on the hot path of every COM-needing request.
+        // On the build VM there is no Outlook; on another machine it can be running, starting or stuck. The look has to answer
+        // everywhere and never block: every request that needs Outlook takes it first.
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         OutlookLivenessState state = OutlookLiveness.Probe(out string detail);
         clock.Stop();

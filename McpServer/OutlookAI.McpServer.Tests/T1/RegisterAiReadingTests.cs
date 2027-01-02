@@ -9,11 +9,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How OutlookAI reads RegisterAI and talks to it (Q246): the JSON reader the add-in and the server
-/// share (<see cref="JsonTree"/>), the command line it builds on .NET Framework, where there is no
-/// ArgumentList (<see cref="WindowsCommandLine"/>), and the schema-1 document reader
-/// (<see cref="RegisterAiDocument"/>) - against a document RegisterAI's own tests hold 1.0.1 to, and
-/// against documents built the way RegisterAI writes them.
+/// How OutlookAI reads RegisterAI and talks to it: the JSON reader the add-in and the server share (<see cref="JsonTree"/>), the
+/// command line it builds on .NET Framework, which has no ArgumentList (<see cref="WindowsCommandLine"/>), and the reader of
+/// RegisterAI's schema-1 documents (<see cref="RegisterAiDocument"/>). The documents are one that RegisterAI's own tests hold it
+/// to, and others built the way RegisterAI writes them.
 /// </summary>
 public sealed class RegisterAiReadingTests
 {
@@ -75,10 +74,7 @@ public sealed class RegisterAiReadingTests
         Assert.Throws<FormatException>(() => JsonTree.Parse(text));
     }
 
-    /// <summary>
-    /// The second half of the one grammar (Q154): McpConfigEditor walks and validates Claude Code's file with
-    /// these, where it carried a scanner of its own until 2026-12-15.
-    /// </summary>
+    /// <summary>The parts of the reader that McpConfigEditor goes through Claude Code's file with and checks it by.</summary>
     [Fact]
     public void JsonTree_SkipsAValueWithoutBuildingIt_AndReadsAStringWhereItStands()
     {
@@ -99,7 +95,7 @@ public sealed class RegisterAiReadingTests
         Assert.False(JsonTree.TryReadString("\"no end", 0, out _, out _));
     }
 
-    /// <summary>White space between tokens is what char.IsWhiteSpace says: the editor's rule since it was written, so no file it accepted reads as malformed now.</summary>
+    /// <summary>White space between tokens is what char.IsWhiteSpace says, so no file is called malformed for it.</summary>
     [Fact]
     public void JsonTree_TakesWhiteSpaceAsTheEditorAlwaysHas()
     {

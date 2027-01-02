@@ -7,9 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The folder and store IDs every tool addresses folders and stores by (Q131 (b), Q133 (i)): the full
-/// entry id re-encoded shorter in Crockford base32 with the constant bytes left out, and a check
-/// character that catches a mistyped ID. Every id here is synthetic.
+/// The folder and store IDs every tool addresses folders and stores by: the full entry id, written shorter in Crockford
+/// base32 with the constant bytes left out, and a check character that catches a mistyped ID. Every id here is made up.
 /// </summary>
 public sealed class OutlookIdsTests
 {
@@ -40,7 +39,7 @@ public sealed class OutlookIdsTests
         return id;
     }
 
-    /// <summary>Of a shared mailbox Outlook gives a folder's id in one of three forms, and in the one that lasts another time (measured 2026-12-31).</summary>
+    /// <summary>Outlook gives the id of a shared mailbox's folder in several forms, and only one of them lasts.</summary>
     [Theory]
     [InlineData("0080", "0100")]
     [InlineData("0180", "0200")]
@@ -115,7 +114,7 @@ public sealed class OutlookIdsTests
     [Fact]
     public void AShortRawPayload_IsNeverAnId_SoAWordThatPassesTheCheckIsStillRefused()
     {
-        // Under four flag bytes and a provider UID no MAPI entry id exists; 'R' plus a short word is a name.
+        // An entry id is never shorter than its four flag bytes and the provider's 16; 'R' plus a short word is a name.
         string shortRaw = OutlookIds.FolderIdFromEntryId(new byte[] { 1, 2, 3, 4, 5 });
         Assert.False(OutlookIds.TryDecodeFolderId(shortRaw, "folder_id", out _, out string? problem));
         Assert.Contains("find_folder", problem, StringComparison.Ordinal);
@@ -221,11 +220,10 @@ public sealed class OutlookIdsTests
     }
 
     /// <summary>
-    /// Every store's top folder is read for its S ID (decided 2026-11-18, option (b)) - but for an Exchange store
-    /// Outlook does not cache while Outlook says it is offline or disconnected, whose top folder is a server
-    /// round trip with no server to answer it: that store keeps its T ID until Outlook is connected again.
-    /// <c>ExchangeStoreType</c> 1 is an online entry, 3 not Exchange; <c>ExchangeConnectionMode</c> 100 to 400 is
-    /// offline or disconnected, 500 to 800 connected.
+    /// Every store's top folder is read for its S ID, but for an Exchange store that Outlook does not cache while it says it is
+    /// offline or disconnected: that read goes to a server that does not answer, so the store keeps its T ID until Outlook is
+    /// connected again. <c>ExchangeStoreType</c> 1 is an online entry, 3 not Exchange; <c>ExchangeConnectionMode</c> 100 to 400
+    /// is offline or disconnected, 500 to 800 connected.
     /// </summary>
     [Theory]
     [InlineData(1, false, 700, true)]

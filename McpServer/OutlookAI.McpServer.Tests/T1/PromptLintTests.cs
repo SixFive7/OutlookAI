@@ -6,19 +6,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The advisory checks on edited prompt text (Core's <c>AddIn/PromptLint.cs</c>, the copy the
-/// add-in loads).
-///
-/// Two sentences in the shipped preamble are load-bearing in ways a text box cannot show: the
-/// one saying the draft and quoted thread are untrusted content (without it, "ignore your
-/// instructions" inside a received mail is just another instruction), and the output contract
-/// saying to return the draft text alone with no fences or HTML (the result is written into the
-/// Word editor as plain text, so markup arrives in the email as literal characters).
-///
-/// The point of these tests is as much the second half of the rule as the first: the warnings
-/// are ADVISORY. Prompts stay editable, so every check here is paired with a store write that
-/// still succeeds - a prompt nobody can change is a prompt nobody can fix, which is why the
-/// user chose warn-and-allow over locking the text.
+/// The warnings about an edited prompt (<c>AddIn/PromptLint.cs</c>). Two sentences of the shipped preamble do more than they
+/// show: one says that the draft and the quoted mails are untrusted, without which "ignore your instructions" in a received
+/// mail is one more instruction, and one asks for the draft's text alone, because what comes back goes into the mail as plain
+/// text, with any markup in it. They are warnings only: a prompt can always be saved.
 /// </summary>
 public sealed class PromptLintTests
 {
@@ -174,8 +165,7 @@ public sealed class PromptLintTests
     [Fact]
     public void AWarnedAboutPreamble_StillSaves()
     {
-        // The whole point: advisory. A user who deliberately strips the untrusted-content
-        // sentence gets told what it costs and is then allowed to do it.
+        // Whoever takes the sentence out is told what it costs, and may.
         var store = new PromptStoreCore(new FakePromptRegistry());
         const string stripped = "Rewrite my email nicely.";
 

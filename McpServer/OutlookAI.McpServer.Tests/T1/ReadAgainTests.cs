@@ -12,8 +12,8 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A mail that is not in the index although Windows Search is done was passed over, because the helper that read it crashed or hung
-/// (measured 2026-12-28). It is read again before it is called one that cannot be read (question 260).
+/// Windows Search passes over a mail when the helper that reads it crashes or hangs. A mail that is not in the index although
+/// Windows Search is done is read again before it is called one that cannot be read.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class ReadAgainTests
@@ -60,8 +60,8 @@ public sealed class ReadAgainTests
     }
 
     /// <summary>
-    /// A mailbox that was left out of Windows Search and taken in again stays out of the index, whatever is asked for (measured 2026-12-29). A search
-    /// that calls its mails unreadable then offers to move a whole mailbox aside.
+    /// A mailbox that was left out of Windows Search and taken in again stays out of the index, whatever is asked for. To call
+    /// its mails unreadable would be to offer to move a whole mailbox aside.
     /// </summary>
     [Theory]
     [InlineData(0, 1, "It lacks 1 mail, and holds none.")]
@@ -93,7 +93,10 @@ public sealed class ReadAgainTests
         Assert.Equal(held + missing, inbox.InOutlook.Count);
     }
 
-    /// <summary>As few as can be named, or fewer than the index has of a mailbox it holds: those can be mails that Windows Search cannot read.</summary>
+    /// <summary>
+    /// As few as can be named, or fewer than the index has of a mailbox it holds: those can be mails that Windows Search cannot
+    /// read.
+    /// </summary>
     [Theory]
     [InlineData(1, 10)]
     [InlineData(12, 12)]
@@ -111,8 +114,9 @@ public sealed class ReadAgainTests
     }
 
     /// <summary>
-    /// After a rebuild and a restart of Outlook Windows Search took in a mailbox of 160,000 mails first, and a search in one of 68 offered to move its
-    /// mails: they had been asked for before the restart, and their time beside other work was over (measured 2026-12-29, with these numbers waiting).
+    /// After a rebuild Windows Search can take in a large mailbox first. The mails of a small one behind it are not unreadable,
+    /// however long ago they were asked for, and no search offers to move them. The numbers that wait are of a mailbox of
+    /// 160,000 mails.
     /// </summary>
     [Theory]
     [InlineData(0, 41, "notInTheIndex")]
@@ -150,7 +154,9 @@ public sealed class ReadAgainTests
         Assert.Equal(held == 0, after.Repair == null);
     }
 
-    /// <summary>On a PC that is busy all day one such mail kept every search from answering all day, and no repair was named.</summary>
+    /// <summary>
+    /// Otherwise, on a PC that is busy all day, one such mail keeps every search from answering, and no repair is named.
+    /// </summary>
     [Fact]
     public void WhileWindowsSearchHasOtherWork_AMailIsReadAgainToo_AndHasTheTimeOfThatWork()
     {
@@ -180,7 +186,7 @@ public sealed class ReadAgainTests
         Assert.Single(world.ReadAgain);
     }
 
-    /// <summary>That a second reading brings a mail in was measured with a Windows Search that had nothing else to do.</summary>
+    /// <summary>A second reading is known to bring a mail in only from a Windows Search that has nothing else to do.</summary>
     [Fact]
     public void AMailThatWasAskedForBesideOtherWork_IsAskedForOnceMoreWhenThatIsDone()
     {
@@ -266,7 +272,7 @@ public sealed class ReadAgainTests
         Assert.Equal(2, world.ReadAgain.Count);
     }
 
-    /// <summary>Of an account on Exchange an id can be longer, and the index then files the mail at an address nobody can make from it.</summary>
+    /// <summary>In an Exchange account an id can be longer, and nobody can make the mail's address in the index of it.</summary>
     [Fact]
     public void AMailWhoseAddressIsNotKnown_IsNotWaitedFor()
     {
@@ -291,7 +297,7 @@ public sealed class ReadAgainTests
         Assert.Equal("behind", Refused(service).Refusal.Reason);
         world.Now += DifferenceWatch.AnnouncementTime;
 
-        // The first one's time is over and the second is asked for now: neither is called unreadable before the second had its time.
+        // The first one's time is over and the second is asked for now: neither is unreadable before the second had its time.
         SearchRefusal both = Refused(service).Refusal;
         Assert.Equal(("behind", ToReadAgain, null), (both.Reason, WaitsFor(both), both.Repair));
         Assert.Equal(new[] { AddressOf(inbox, damaged), AddressOf(inbox, second) }, world.ReadAgain);
@@ -337,7 +343,7 @@ public sealed class ReadAgainTests
         Assert.Equal(new[] { "Offer 0" }, Subjects(service.Search(Request())));
     }
 
-    /// <summary>Until this they were waited for in vain for as long as Windows Search had anything to do.</summary>
+    /// <summary>Otherwise they would be waited for in vain for as long as Windows Search has anything to do.</summary>
     [Fact]
     public void ManyDraftsInDoubt_AreReadAgainWhileWindowsSearchHasOtherWorkToo()
     {
@@ -447,8 +453,8 @@ public sealed class ReadAgainTests
     }
 
     /// <summary>
-    /// The four bytes in front of the id are Windows Search's own: EF 00 00 00 in Microsoft's example, zeros in the index of the test guest. While the first was
-    /// expected no address came out there for any mail beside others, and none was asked for (measured 2026-12-29).
+    /// The four bytes in front of the id are Windows Search's own: EF 00 00 00 in Microsoft's example, zeros in the index of
+    /// Outlook's mailboxes. Any of them has to do, or no address comes out for a mail beside others.
     /// </summary>
     [Theory]
     [InlineData(0xEF, 0x00, 0x00, 0x00)]

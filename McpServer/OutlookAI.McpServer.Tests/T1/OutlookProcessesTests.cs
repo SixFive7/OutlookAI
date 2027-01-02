@@ -11,10 +11,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Only an OUTLOOK.EXE in the caller's own Windows session is this user's Outlook (decided 2026-11-18). Another
-/// user signed in to the same machine runs their own, which this server can neither attach to nor see the windows
-/// of: counted as this user's, it read as an Outlook starting with no windows, and after two minutes as a stuck
-/// one, with the other user's process ID for this user to end.
+/// Only an OUTLOOK.EXE in the caller's own Windows session is this user's Outlook. Another user signed in to the same machine
+/// runs their own, which this server can neither attach to nor see the windows of. Counted as this user's, it would read as an
+/// Outlook that is starting, then as a stuck one, with the other user's process ID for this user to end.
 /// </summary>
 public sealed class OutlookProcessesTests
 {
@@ -45,7 +44,7 @@ public sealed class OutlookProcessesTests
     [Fact]
     public void WithTheCallersOwnSessionUnknown_EveryOutlookCounts_AsBeforeTheRule()
     {
-        // Rather than report no Outlook at all - which would have the server start one beside it.
+        // Otherwise it would say that no Outlook runs, and the server would start one beside it.
         List<int> all = OutlookProcesses.InSession(Processes((4100, 1), (5200, 2)), null);
 
         Assert.Equal(new[] { 4100, 5200 }, all);
@@ -86,9 +85,8 @@ public sealed class OutlookProcessesTests
     [Fact]
     public void NoServerCode_ListsOutlookProcesses_ButThroughTheSessionFilter()
     {
-        // The rule holds by construction: a lookup of OUTLOOK.EXE anywhere else would count another user's.
-        // Process.GetProcessesByName stays allowed in the one generic helper, which health uses for the search
-        // indexer - a service, in session 0 for every user - and the image name itself only here.
+        // A lookup of OUTLOOK.EXE anywhere else would count another user's. Process.GetProcessesByName is allowed in the one
+        // general helper, which health uses for the search indexer, a service in session 0 for every user.
         Assembly[] server = { typeof(OutlookProcesses).Assembly, typeof(ComHostSupervisor).Assembly, typeof(OutlookTools).Assembly };
         List<string> listers = new();
         List<string> namers = new();
