@@ -91,8 +91,7 @@ public sealed class TripwireRetryLadderTests
     [Fact]
     public void ADeltaThatSurvivesBothReCensuses_SpendsExactlyTwoAndFails()
     {
-        // Written out, because a constant compared with itself would always agree. Two more counts of about 17 s each
-        // are little beside a live run of some 27 minutes.
+        // Written out, because a constant compared with itself would always agree.
         Assert.Equal(2, TripwireRetryLadder.MaxReCensuses);
         Assert.Equal(30, TripwireRetryLadder.ReCensusGapSeconds);
         FakeCensusSource source = new(Verdict(LostFromInbox), Verdict(LostFromInbox));

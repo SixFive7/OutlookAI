@@ -8,7 +8,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// The count behind "the run left nothing" never takes a folder of an Exchange mailbox that would not open for an empty one.
-/// The real <see cref="LiveOutlookTestMailer.CountMatchingInFolder"/> runs here on a stand-in for Outlook's store.
+/// The real <see cref="LiveOutlookTestMailer.MatchingInFolder"/> runs here on a stand-in for Outlook's store.
 /// </summary>
 public sealed class ExchangeFolderCountTests
 {
@@ -46,7 +46,7 @@ public sealed class ExchangeFolderCountTests
     }
 
     private static int Count(StandInStore store) =>
-        LiveOutlookTestMailer.CountMatchingInFolder(new object(), store, Inbox, LiveOutlookTestMailer.TagText);
+        LiveOutlookTestMailer.MatchingInFolder(new object(), store, Inbox, LiveOutlookTestMailer.TagText).Count;
 
     /// <summary>A cached Exchange store whose folder answers with the failures given, then opens. Public, because the product's code asks it too.</summary>
     public sealed class StandInStore

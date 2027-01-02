@@ -355,8 +355,7 @@ public static class TripwireRunVerdict
 /// <b>The steps.</b> The count after the run fails; then up to <see cref="MaxReCensuses"/> further counts,
 /// <see cref="ReCensusGapSeconds"/> s apart, each keeping only the losses that are still there by
 /// <see cref="TripwireFailure.Key"/>; and if any is left, the run fails. It stops as soon as nothing is left, and every step is
-/// in <see cref="TripwireRetryReport.Steps"/>. A count of a whole profile took 16.9 s for 5 stores, about 160 folders and 2,000
-/// items, against 27 minutes for the live tier.
+/// in <see cref="TripwireRetryReport.Steps"/>.
 /// </para>
 /// <para>
 /// <b>A loss that was still there at a further count never lets the run pass</b>, also when it clears later
@@ -375,8 +374,7 @@ public static class TripwireRetryLadder
     public const int MaxReCensuses = 2;
 
     /// <summary>
-    /// The seconds between two counts: long enough for a move, a sync or a rule to finish, and little against the 27 minutes of
-    /// the live tier.
+    /// The seconds between two counts: long enough for a move, a sync or a rule to finish.
     /// </summary>
     public const int ReCensusGapSeconds = 30;
 

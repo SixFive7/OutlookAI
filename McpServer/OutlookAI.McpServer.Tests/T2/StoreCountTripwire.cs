@@ -489,9 +489,20 @@ public static class StoreCountTripwire
         return folderKey != null && folderKey.StartsWith(VolatilePrefix, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// One folder's name as it stands in a key. The three characters that mean something there are written as codes, so that a
+    /// folder called <c>~Work</c> is not taken for one that Outlook empties, nor one called <c>A/B</c> for B inside A.
+    /// </summary>
+    internal static string KeyPart(string folderName)
+    {
+        return folderName.Replace("%", "%25", StringComparison.Ordinal)
+            .Replace("/", "%2F", StringComparison.Ordinal)
+            .Replace(VolatilePrefix, "%7E", StringComparison.Ordinal);
+    }
+
     private static string Display(string folderKey)
     {
-        return IsVolatile(folderKey) ? folderKey[VolatilePrefix.Length..] + " (self-pruning)" : folderKey;
+        return Uri.UnescapeDataString(IsVolatile(folderKey) ? folderKey[VolatilePrefix.Length..] + " (self-pruning)" : folderKey);
     }
 
     /// <summary>Compares two counts, by store and folder.</summary>
@@ -649,7 +660,7 @@ public static class StoreCountTripwire
         if (delta < 0 && !exempt)
         {
             failures.Add(new TripwireFailure(
-                "items-lost|" + store + "|" + folderKey,
+                ItemsGone(store, folderKey),
                 "  ITEMS LOST: store '" + store + "' folder '" + Display(folderKey) + "' "
                 + was.Count + " -> " + now.Count + " (" + delta
                 + "); counted only, so WHICH items left is not known."
@@ -662,6 +673,15 @@ public static class StoreCountTripwire
                 + " (" + (delta > 0 ? "+" : string.Empty) + delta + ")."
                 + (degraded ? CensusReadingStrength.Explain(was, now) : string.Empty));
         }
+    }
+
+    /// <summary>
+    /// The key of "items left this folder", the same whether they were listed or only counted: a folder that was listed at one
+    /// count and only counted at the next still shows the same loss.
+    /// </summary>
+    private static string ItemsGone(string store, string folderKey)
+    {
+        return "items-removed|" + store + "|" + folderKey;
     }
 
     /// <summary>
@@ -726,7 +746,7 @@ public static class StoreCountTripwire
             ? " and " + (removed.Count - MaxReportedDepartures) + " more"
             : string.Empty;
         failures.Add(new TripwireFailure(
-            "items-removed|" + store + "|" + folderKey,
+            ItemsGone(store, folderKey),
             "  ITEMS REMOVED: store '" + store + "' folder '" + Display(folderKey) + "' lost "
             + removed.Count + " item(s) (" + was.Count + " -> " + now.Count
             + ", " + arrived + " arriving): " + listed + rest + "."));
@@ -850,10 +870,10 @@ public static class StoreCountTripwire
     }
 
     /// <summary>
-    /// Where an item that left a folder can have gone: everything that arrived elsewhere in the same store, matched by
-    /// fingerprint and then by EntryID. Only arrivals count, so an item that was in Deleted Items before the run is not taken
-    /// for the one that just left the Inbox. Each arrival explains one departure at most, so one move cannot explain two
-    /// deletions.
+    /// Where an item that left a folder can have gone: everything that arrived elsewhere in the same store. Only arrivals count,
+    /// so an item that was in Deleted Items before the run is not taken for the one that just left the Inbox. Each arrival
+    /// explains one departure at most: one with an EntryID that was in this store before the run is that item, and any other is
+    /// matched by its fingerprint. So one move cannot explain two deletions.
     /// </summary>
     private sealed class RelocationIndex
     {
@@ -869,6 +889,9 @@ public static class StoreCountTripwire
             IReadOnlyDictionary<string, FolderCensus> after)
         {
             RelocationIndex index = new();
+            HashSet<string> known = new(
+                before.Values.SelectMany(folder => folder.Items ?? Array.Empty<CensusItem>()).Select(item => item.Id),
+                StringComparer.Ordinal);
             foreach (KeyValuePair<string, FolderCensus> folder in after)
             {
                 if (folder.Value.Items == null)
@@ -887,8 +910,11 @@ public static class StoreCountTripwire
                         continue;
                     }
 
-                    Add(index._byId, item.Id, folder.Key);
-                    if (item.Fingerprint != null)
+                    if (known.Contains(item.Id))
+                    {
+                        Add(index._byId, item.Id, folder.Key);
+                    }
+                    else if (item.Fingerprint != null)
                     {
                         Add(index._byFingerprint, item.Fingerprint, folder.Key);
                     }
@@ -904,13 +930,8 @@ public static class StoreCountTripwire
         /// </summary>
         public bool TryConsume(CensusItem departed, out string? folderKey)
         {
-            if (departed.Fingerprint != null && Take(_byFingerprint, departed.Fingerprint, out folderKey))
-            {
-                return true;
-            }
-
-            // Some stores keep an EntryID when an item moves, so this can still find it.
-            return Take(_byId, departed.Id, out folderKey);
+            return Take(_byId, departed.Id, out folderKey)
+                || (departed.Fingerprint != null && Take(_byFingerprint, departed.Fingerprint, out folderKey));
         }
 
         private static void Add(Dictionary<string, List<string>> index, string key, string folderKey)

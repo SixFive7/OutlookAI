@@ -98,13 +98,13 @@ public static partial class LiveOutlookTestMailer
     {
         if (depth > 32)
         {
-            return;
+            throw new InvalidOperationException("'" + parentPath + "' lies too deep to be counted, so a loss below it could go unseen.");
         }
 
         dynamic? children = null;
         try
         {
-            string name = (string)folder.Name;
+            string name = StoreCountTripwire.KeyPart((string)folder.Name);
             string path = parentPath.Length == 0 ? name : parentPath + "/" + name;
             bool isVolatile = parentIsVolatile;
             if (!isVolatile)
@@ -138,6 +138,12 @@ public static partial class LiveOutlookTestMailer
 
                 isVolatile = isVolatile || (kind == CensusFolderKind.Contacts && IsExchangesOwnContactsFolder(folder));
                 string key = (isVolatile ? StoreCountTripwire.VolatilePrefix : string.Empty) + path;
+                if (census.ContainsKey(key))
+                {
+                    // A mailbox on a server can hold two folders of one name side by side.
+                    key += " [" + (string)folder.EntryID + "]";
+                }
+
                 if (kind == CensusFolderKind.Mail)
                 {
                     census[key] = CaptureFolder(folder, key, isVolatile, plan);

@@ -349,6 +349,63 @@ public sealed class StoreCountTripwireTests
         Assert.Contains(verdict.Notes, n => n.Contains("filed (not loss)", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnArrivalThatKeptItsId_IsThatItem_AndNotAlsoTheOneThatLooksLikeIt(bool filedFirst)
+    {
+        // Two mails that look the same leave the Inbox. One comes to the Archive and keeps its id, as in a data file. The other
+        // is gone, whichever of the two is looked at first.
+        CensusItem filed = Item("id-filed", "twin");
+        CensusItem gone = Item("id-gone", "twin");
+        var baseline = Baseline();
+        SetItems(baseline, Other, "Inbox", filedFirst ? new[] { filed, gone } : new[] { gone, filed });
+        SetItems(baseline, Other, "Archive");
+
+        var after = Baseline();
+        SetItems(after, Other, "Inbox");
+        SetItems(after, Other, "Archive", filed);
+
+        TripwireVerdict verdict = StoreCountTripwire.Evaluate(baseline, after, Hub);
+
+        string failure = Assert.Single(verdict.Failures);
+        Assert.Contains("lost 1 item(s)", failure, StringComparison.Ordinal);
+        Assert.Contains("id-gone", failure, StringComparison.Ordinal);
+        Assert.DoesNotContain("id-filed", failure, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALossThatWasListedAtOneCount_AndOnlyCountedAtTheNext_IsStillThatLoss(bool listedFirst)
+    {
+        var baseline = Baseline();
+        SetItems(baseline, Other, "Inbox", Item("a"), Item("b"));
+        var listed = Baseline();
+        SetItems(listed, Other, "Inbox", Item("a"));
+        var counted = Baseline();
+        SetCount(counted, Other, "Inbox", 1);
+
+        TripwireVerdict first = StoreCountTripwire.Evaluate(baseline, listedFirst ? listed : counted, Hub);
+        TripwireVerdict again = StoreCountTripwire.Evaluate(baseline, listedFirst ? counted : listed, Hub);
+
+        Assert.True(TripwireRetryLadder.Resolve(first, new SameEveryTime(again), TripwireRetryPolicy.ReadOnlyProduction).Failed);
+    }
+
+    /// <summary>Counts again with the same outcome each time, and waits for nothing.</summary>
+    private sealed class SameEveryTime : ITripwireRetrySource
+    {
+        private readonly TripwireVerdict _verdict;
+
+        internal SameEveryTime(TripwireVerdict verdict) => _verdict = verdict;
+
+        public void Wait(TimeSpan gap)
+        {
+        }
+
+        public TripwireVerdict ReCensus(int attempt) => _verdict;
+    }
+
     [Fact]
     public void ATaggedItemLeavingAMailboxTheSuiteMayNotWriteTo_IsAttributedToTheSuite()
     {
