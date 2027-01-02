@@ -125,7 +125,10 @@ namespace OutlookAI.Core.AddIn
             if (IsBmp(data))
             {
                 width = BitConverter.ToInt32(data, 18);
-                height = Math.Abs(BitConverter.ToInt32(data, 22));
+
+                // Below zero for a picture stored from the top down.
+                int rows = BitConverter.ToInt32(data, 22);
+                height = rows == int.MinValue ? 0 : Math.Abs(rows);
                 return width > 0 && height > 0;
             }
 
