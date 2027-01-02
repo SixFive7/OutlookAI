@@ -319,9 +319,7 @@ public sealed class LiveArtifactLedgerTests
         // Handed an open mailbox, because T1 runs it on a made-up one. Its one live caller asks the guard first.
         const string onAnOpenStore = "LiveOutlookTestMailer: DeleteTaggedContacts";
 
-        // The one deletion allowed in the real mailbox, of one confirmed id, has a check of its own.
-        const string confirmed = "LiveOutlookTestMailer: RemoveConfirmedLeftover > PurgeFromDeletedItems";
-        Assert.Equal(new[] { onAnOpenStore, confirmed }, ChangesWithoutTheGuard(classes, AsksTheGuard).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { onAnOpenStore }, ChangesWithoutTheGuard(classes, AsksTheGuard));
 
         string mailer = classes.Single(c => c.Class == nameof(LiveOutlookTestMailer)).Source;
         Assert.Equal(2, classes.Sum(c => Regex.Matches(SourceText.CodeOnly(c.Source), @"\bDeleteTaggedContacts\(").Count));

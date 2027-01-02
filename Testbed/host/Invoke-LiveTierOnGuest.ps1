@@ -569,7 +569,7 @@ $FilterUnindexedExtra = '&Requires!=SearchIndex'
 # The Exchange VM with its test account as the hub: LiveRunFilters.ExchangeTestAccount, the tests that read and those
 # that write. Past Office's grace a run keeps to the ones that write nothing (Read-OfficeLicence;
 # Docs/live-tier-on-the-vm.md section 4.4a).
-$FilterExchange = 'Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox'
+$FilterExchange = 'Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=SharedMailbox'
 # The two runs in a mailbox that is not one of the user's own accounts (Docs/live-tier-on-the-vm.md section 4.21):
 # LiveRunFilters.SharedMailboxSeeds, in the VM's own Outlook profile, and LiveRunFilters.SharedMailboxProfile, in the
 # second one - and how many mails the first leaves, which the second waits for in the index (T1/LiveSharedMailboxSessionTests).
@@ -2610,8 +2610,8 @@ STACK      the faulting thread
     }
     Assert-SelfTestEqual 'the Exchange VM is the one testbed.json exchangeVm names' @('OutlookAI-Exchange', 'OAI-EXCHANGE') @([string]$testbed.exchangeVm.vmName, [string]$testbed.exchangeVm.computerName)
     Assert-SelfTestEqual 'and rests on the newest checkpoint testbed.json records for it' ([string]@($testbed.exchangeVm.checkpoints)[-1]) $Guests['OutlookAI-Exchange'].Checkpoint
-    Assert-SelfTestEqual 'LiveRunFilters.ExchangeTestAccount leaves out exactly what the Exchange VM lacks, and the one-off removal' $true $filters.Contains('new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover, SharedMailbox }')
-    Assert-SelfTestEqual 'and the filter here is that list, in that order' ('Category=Live' + ((@('LocalSignatures', 'DelegateStore', 'GeneratedPopulation', 'IdentityAccount', 'ProbePopulation', 'PstStore', 'ConfirmedLeftover', 'SharedMailbox') | ForEach-Object { '&Requires!=' + $_ }) -join '')) $FilterExchange
+    Assert-SelfTestEqual 'LiveRunFilters.ExchangeTestAccount leaves out exactly what the Exchange VM lacks, and the session of its own' $true $filters.Contains('new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, SharedMailbox }')
+    Assert-SelfTestEqual 'and the filter here is that list, in that order' ('Category=Live' + ((@('LocalSignatures', 'DelegateStore', 'GeneratedPopulation', 'IdentityAccount', 'ProbePopulation', 'PstStore', 'SharedMailbox') | ForEach-Object { '&Requires!=' + $_ }) -join '')) $FilterExchange
     $marker = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveRunMarker.cs')
     Assert-SelfTestEqual 'the run reads the marker from the variable this sets' $true ($marker.Contains('"OUTLOOKAI_LIVE_RUN_MARKER"') -and $marker.Contains('"OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS"') -and $own.Contains("`$env:OUTLOOKAI_LIVE_RUN_MARKER = '"))
     foreach ($name in $Guests.Keys) {
@@ -2642,7 +2642,7 @@ STACK      the faulting thread
     Assert-SelfTestEqual 'and the clause is the trait and value LiveRunFilters.cs names' $true ($filters.Contains('WritesTrait = "Writes"') -and $filters.Contains('WritesNothing = "Nothing"') -and $WritesNothingClause -ceq 'Writes=Nothing')
     $again = Get-OfficeLicenceFilter $past.Filter $expired
     Assert-SelfTestEqual 'a filter that already keeps to them is left as it is, and the licence did not narrow it' @("$FilterExchange&Writes=Nothing", 'False', 'True') @($again.Filter, $again.Narrowed, $again.Already)
-    Assert-SelfTestEqual 'a named filter is kept to them too' 'Category=Live&Requires=ConfirmedLeftover&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&Requires=ConfirmedLeftover' $expired).Filter
+    Assert-SelfTestEqual 'a named filter is kept to them too' 'Category=Live&Requires=Transport&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&Requires=Transport' $expired).Filter
     Assert-SelfTestEqual 'a filter with an OR goes in brackets first, as & binds before |' '(Category=Live&FullyQualifiedName~A|FullyQualifiedName~B)&Writes=Nothing' (Get-OfficeLicenceFilter 'Category=Live&FullyQualifiedName~A|FullyQualifiedName~B' $expired).Filter
     Assert-SelfTestEqual 'a Writes=Nothing beside an OR keeps nothing, so the whole goes in brackets and is kept to them' @('(Category=Live&(Writes=Nothing|FullyQualifiedName~A))&Writes=Nothing', 'True') @((Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Filter, (Get-OfficeLicenceFilter 'Category=Live&(Writes=Nothing|FullyQualifiedName~A)' $expired).Narrowed)
     Assert-SelfTestEqual 'and one inside brackets with no OR counts as kept' @('False', 'True') @((Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Narrowed, (Get-OfficeLicenceFilter 'Category=Live&(FullyQualifiedName~A&Writes=Nothing)' $expired).Already)

@@ -76,10 +76,6 @@ public sealed class LiveTierInventoryTests
         // A mailbox in a local .pst file, whose ids and names in the index are a data file's. The Exchange VM has none.
         "PstStore",
 
-        // A tagged leftover the maintainer confirmed by its EntryID for removal from a bystander (Q138): the
-        // one-off removal needs it, and no derived filter selects it - it runs only when named.
-        "ConfirmedLeftover",
-
         // The Exchange VM's shared-mailbox session: two runs of its own, in two Outlook profiles, for which the live
         // runner makes the second profile and its signature defaults. So no filter of a whole run selects it.
         "SharedMailbox",
@@ -395,31 +391,12 @@ public sealed class LiveTierInventoryTests
         // Written out, as above. It leaves out what the Exchange VM lacks, and the tests that run only when they are
         // named. LiveRunFilters.ExchangeTestAccountLacks says what those are.
         Assert.Equal(
-            "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox",
+            "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=SharedMailbox",
             LiveRunFilters.ExchangeTestAccount);
         Assert.All(LiveRunFilters.ExchangeTestAccountLacks, c => Assert.Contains(c, AllCapabilities));
         Assert.DoesNotContain(LiveRunFilters.CachedExchange, LiveRunFilters.ExchangeTestAccountLacks);
         Assert.DoesNotContain(LiveRunFilters.SearchIndex, LiveRunFilters.ExchangeTestAccountLacks);
         Assert.DoesNotContain(LiveRunFilters.AddInRegistry, LiveRunFilters.ExchangeTestAccountLacks);
-    }
-
-    [Fact]
-    public void TheConfirmedLeftoverRemoval_IsOneTest_ThatNoDerivedFilterSelects()
-    {
-        // Q138: the one write a bystander ever gets runs only when named. One method declares the capability;
-        // the PST guests leave out CachedExchange, which it also needs; the read-only Exchange filter takes only
-        // Writes=Nothing, which it does not carry; and the Exchange VM's write filter, and its narrowing past
-        // Office's grace, leave the capability out by name.
-        MethodInfo test = Assert.Single(LiveTestMethods(), m => TraitValues(m, "Requires").Contains(LiveRunFilters.ConfirmedLeftover));
-        Assert.Equal(typeof(LiveConfirmedLeftoverTests), test.DeclaringType);
-        Assert.Contains(LiveRunFilters.CachedExchange, TraitValues(test, "Requires"));
-        Assert.DoesNotContain(LiveRunFilters.WritesNothing, TraitValues(test, LiveRunFilters.WritesTrait));
-
-        Assert.Contains("Requires!=" + LiveRunFilters.CachedExchange, LiveRunFilters.Guest, StringComparison.Ordinal);
-        Assert.Contains("Requires!=" + LiveRunFilters.CachedExchange, LiveRunFilters.GuestUnindexed, StringComparison.Ordinal);
-        Assert.Contains(LiveRunFilters.WritesTrait + "=" + LiveRunFilters.WritesNothing, LiveRunFilters.ExchangeGuest, StringComparison.Ordinal);
-        Assert.Contains("Requires!=" + LiveRunFilters.ConfirmedLeftover, LiveRunFilters.ExchangeTestAccount, StringComparison.Ordinal);
-        Assert.Contains("Requires!=" + LiveRunFilters.ConfirmedLeftover, LiveRunFilters.ExchangeTestAccountWritesNothing, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -458,7 +435,7 @@ public sealed class LiveTierInventoryTests
         // narrowed to the tests that write nothing, with -FilterSuffix '&Writes=Nothing'. Written out, like the filter
         // it narrows.
         Assert.Equal(
-            "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox&Writes=Nothing",
+            "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=SharedMailbox&Writes=Nothing",
             LiveRunFilters.ExchangeTestAccountWritesNothing);
         Assert.StartsWith(LiveRunFilters.ExchangeTestAccount + "&", LiveRunFilters.ExchangeTestAccountWritesNothing, StringComparison.Ordinal);
     }

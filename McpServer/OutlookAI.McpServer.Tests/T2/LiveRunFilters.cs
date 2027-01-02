@@ -95,13 +95,6 @@ public static class LiveRunFilters
     public const string PstStore = "PstStore";
 
     /// <summary>
-    /// A tagged leftover the maintainer confirmed by its EntryID for removal from a bystander - the one write a
-    /// bystander ever gets (Q138, <see cref="T2.ConfirmedLeftover"/>). No derived filter selects a test that
-    /// needs it: the Exchange VM's filter leaves it out, and the one-off removal runs only when it is named.
-    /// </summary>
-    public const string ConfirmedLeftover = "ConfirmedLeftover";
-
-    /// <summary>
     /// The two runs of the Exchange VM for a shared mailbox (<see cref="LiveSharedMailboxTests"/>): one that puts mails
     /// in the test account, then one in a second Outlook profile, where that account is somebody else's mailbox. The
     /// live runner makes the profile and its signature defaults for those two runs alone (-SharedMailboxSeeds,
@@ -131,7 +124,7 @@ public static class LiveRunFilters
     /// runs only when it is named.
     /// </summary>
     public static IReadOnlyList<string> ExchangeTestAccountLacks { get; } =
-        new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, ConfirmedLeftover, SharedMailbox };
+        new[] { LocalSignatures, DelegateStore, GeneratedPopulation, IdentityAccount, ProbePopulation, PstStore, SharedMailbox };
 
     /// <summary>
     /// The filter of the Exchange VM with its test account as the hub that tests write in

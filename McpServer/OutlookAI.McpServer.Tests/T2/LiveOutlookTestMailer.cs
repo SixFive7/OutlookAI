@@ -445,74 +445,22 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// The one write that a mailbox other than the test mailbox ever gets: deletes one leftover test mail, which the
-    /// mailbox's owner confirmed by its EntryID, out of the Deleted Items of the Exchange VM's real mailbox, and
-    /// nothing else. <see cref="LiveStoreWriteGuard"/> refuses that mailbox and must go on doing so, so this does not
-    /// ask it. Its own gate is <see cref="ConfirmedLeftover.RefusalFor"/>: that machine's profile, the one declared
-    /// bystander and never the test mailbox. It goes by the item's EntryID and its subject together, both exactly
-    /// (<see cref="ConfirmedLeftover.IsTheItem"/>).
+    /// The purge: takes the item <paramref name="pin"/> names, by its long-term EntryID and its exact subject, out of
+    /// <paramref name="deletedItems"/> for good, and nothing else. It asks no guard itself; its caller does
+    /// (<see cref="PurgeTaggedItemFromDeletedItems"/>).
     /// <para>
-    /// Only when the item reads back as gone is the removal recorded (<see cref="ConfirmedRemovals"/>), so that the
-    /// count of every store does not take it for a lost mail. That count knows an item by the EntryID of the folder's
-    /// table, so that one is recorded. In a cached Exchange mailbox it is a short one of 24 bytes that holds for this
-    /// Outlook session; the confirmed one is the long one of 70 bytes that the item itself gives.
+    /// In a cached Exchange mailbox a folder's table gives an item a short-term EntryID of 24 bytes, valid in this session of
+    /// Outlook, while the item itself answers with its long-term one of 70 bytes. So every tagged row's item is opened for its
+    /// long-term EntryID and judged by that and by its subject. Exactly one must be the item, or nothing is written.
     /// </para>
     /// <para>
-    /// A second run finds nothing and writes nothing. It gives counts only, and nothing of any other item.
+    /// Then the folder's items are counted, and the item is opened afresh from its row: <c>Delete()</c> on a copy that a move
+    /// handed back returns without an error and purges nothing. It is judged again, its parent must be this folder, and it is
+    /// deleted. The rows and the count are read once more (<see cref="DeletedItemsPurge.ReadsGone"/>).
     /// </para>
     /// </summary>
-    public static DeletedItemsPurge RemoveConfirmedLeftover(LiveTestSettings settings, string store, ConfirmedLeftover leftover)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(leftover);
-        string? refusal = leftover.RefusalFor(settings.MachineProfile, settings.BystanderStoreDisplayNames, settings.TestHubStoreDisplayName, store);
-        if (refusal != null)
-        {
-            throw new InvalidOperationException(refusal);
-        }
-
-        return WithStore(store, "the removal of the confirmed leftover", (ns, storeObject) =>
-        {
-            object? deletedItems = null;
-            try
-            {
-                string storeId = (string)storeObject.StoreID;
-                if (ResolveWithoutCreating((object)ns, (object)storeObject, ConfirmedLeftover.DeletedItemsFolderId, out deletedItems, out _)
-                    != OutlookComSession.DefaultFolderResolution.Resolved)
-                {
-                    throw new InvalidOperationException("The bystander's Deleted Items could not be opened; nothing was removed.");
-                }
-
-                (DeletedItemsPurge purge, string? tableEntryId) = PurgeFromDeletedItems((object)ns, storeId, deletedItems!, leftover);
-                if (purge.Purged && purge.Gone && tableEntryId != null)
-                {
-                    // Under the EntryID by which the count of every store knows it: the table's, in this Outlook
-                    // session.
-                    ConfirmedRemovals.Record(new ConfirmedRemoval(store, tableEntryId));
-                }
-
-                return purge;
-            }
-            finally
-            {
-                Release(deletedItems);
-            }
-        });
-    }
-
-    /// <summary>
-    /// Deletes the item that <paramref name="pin"/> names, by its long EntryID and its exact subject, out of
-    /// <paramref name="deletedItems"/> for good, and nothing else. It has no gate of its own; both callers have one
-    /// (<see cref="RemoveConfirmedLeftover"/>, <see cref="PurgeTaggedItemFromDeletedItems"/>).
-    /// <para>
-    /// Exactly one of the folder's tagged rows must be the item, or nothing is written. The item is opened anew from
-    /// its row, checked again, and must be in this folder. It must not be the copy that a move gave back: Delete() on
-    /// that one can return without an error and leave the item where it is. At the end rows and count are read again
-    /// (<see cref="DeletedItemsPurge.ReadsGone"/>).
-    /// </para>
-    /// </summary>
-    /// <returns>What it did, and the table's EntryID of the item, or null when it deleted nothing.</returns>
-    private static (DeletedItemsPurge Purge, string? TableEntryId) PurgeFromDeletedItems(object session, string storeId, object deletedItems, ConfirmedLeftover pin)
+    /// <returns>What it did.</returns>
+    private static DeletedItemsPurge PurgeFromDeletedItems(object session, string storeId, object deletedItems, ConfirmedLeftover pin)
     {
         dynamic? item = null;
         dynamic? parent = null;
@@ -531,7 +479,7 @@ public static partial class LiveOutlookTestMailer
             {
                 int rowsNow = rows.Count(r => string.Equals(r.Subject, pin.Subject, StringComparison.Ordinal));
                 bool goneAlready = DeletedItemsPurge.ReadsGone(false, selection.Outcome, rowsNow, -1, -1);
-                return (new DeletedItemsPurge(Present: false, Purged: false, goneAlready, selection.OtherTagged, rowsNow, -1, -1), null);
+                return new DeletedItemsPurge(Present: false, Purged: false, goneAlready, selection.OtherTagged, rowsNow, -1, -1);
             }
 
             string tableEntryId = rows.First(r => SameEntryId(r.LongTermEntryId, selection.EntryId)).TableEntryId!;
@@ -563,7 +511,7 @@ public static partial class LiveOutlookTestMailer
             int rowsWithSubject = rowsAfter.Count(r => string.Equals(r.Subject, pin.Subject, StringComparison.Ordinal));
             int itemsAfter = CountItems(deletedItems);
             bool gone = DeletedItemsPurge.ReadsGone(true, after.Outcome, rowsWithSubject, itemsBefore, itemsAfter);
-            return (new DeletedItemsPurge(Present: true, Purged: true, gone, after.OtherTagged, rowsWithSubject, itemsBefore, itemsAfter), tableEntryId);
+            return new DeletedItemsPurge(Present: true, Purged: true, gone, after.OtherTagged, rowsWithSubject, itemsBefore, itemsAfter);
         }
         finally
         {
@@ -671,7 +619,7 @@ public static partial class LiveOutlookTestMailer
                     throw new InvalidOperationException("The store's Deleted Items could not be opened; nothing was purged.");
                 }
 
-                return PurgeFromDeletedItems((object)ns, storeId, deletedItems!, pin).Purge;
+                return PurgeFromDeletedItems((object)ns, storeId, deletedItems!, pin);
             }
             finally
             {

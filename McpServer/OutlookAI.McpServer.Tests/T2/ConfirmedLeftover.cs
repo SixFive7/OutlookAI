@@ -35,20 +35,6 @@ public sealed class ConfirmedLeftover
     /// <summary>The number of Deleted Items in <c>OlDefaultFolders</c>: the one folder an item is purged from.</summary>
     public const int DeletedItemsFolderId = 3;
 
-    /// <summary>
-    /// Q138's leftover, sent 2026-07-26 by a live run on the maintainer's workstation, found in the bystander's Sent
-    /// Items by the Exchange VM's read-only count on 2026-10-03, and confirmed there by the maintainer on 2026-11-18
-    /// by its 70-byte EntryID (SHA-256 e9c3c7c43ba9...). Run 10 moved it to Deleted Items that day, where it answers
-    /// with another 70-byte EntryID, read on 2026-12-15 under his answer to Q219 of that day, (a): an agent reads the
-    /// message's new ID, tries the purge on a test item in the test account first, then purges this one. This is that
-    /// id's SHA-256.
-    /// </summary>
-    public static ConfirmedLeftover Q138 { get; } = Create(
-        "Q138",
-        defaultFolderId: DeletedItemsFolderId,
-        subject: "[OutlookAI-McpTest] d3994a2ad25309442 d39 move seed",
-        entryIdSha256: "fea3c0de1d2e709084c989ee41fbc26db47fc452f88104f2023482f4e13442e7");
-
     /// <summary>A name for it, for logs and messages.</summary>
     public string Decision { get; }
 
@@ -143,40 +129,6 @@ public sealed class ConfirmedLeftover
         return new ConfirmedLeftoverSelection(outcome, matches.Count == 1 ? matches[0] : null, others);
     }
 
-    /// <summary>
-    /// Whether this run may remove it from <paramref name="store"/> at all: only on the Exchange VM's
-    /// test-account profile, whose write allowlist grants the hub alone; only when the settings declare exactly
-    /// one bystander and <paramref name="store"/> is that one; and never the hub. Null when it may.
-    /// </summary>
-    public string? RefusalFor(LiveMachineProfile profile, IReadOnlyList<string> bystanders, string hub, string store)
-    {
-        ArgumentNullException.ThrowIfNull(bystanders);
-        string prefix = "REFUSING to remove " + Decision + "'s confirmed leftover: ";
-        if (profile != LiveMachineProfile.ExchangeTestAccount)
-        {
-            return prefix + "the machine's profile is " + profile + ", and only the Exchange VM's "
-                + LiveMachineProfile.ExchangeTestAccount + " profile ever removes it.";
-        }
-
-        if (bystanders.Count != 1)
-        {
-            return prefix + "the settings declare " + bystanders.Count.ToString(CultureInfo.InvariantCulture)
-                + " bystander(s), and it lives in the one bystander of the Exchange VM.";
-        }
-
-        if (string.IsNullOrWhiteSpace(store) || !string.Equals(store, bystanders[0], StringComparison.OrdinalIgnoreCase))
-        {
-            return prefix + "'" + store + "' is not the declared bystander.";
-        }
-
-        if (string.Equals(store, hub, StringComparison.OrdinalIgnoreCase))
-        {
-            return prefix + "'" + store + "' is the hub, which a bystander never is.";
-        }
-
-        return null;
-    }
-
     /// <summary>One line for a log: its name, the folder, the subject and the first twelve characters of the hash.</summary>
     public string Describe()
     {
@@ -251,45 +203,3 @@ public sealed record DeletedItemsPurge(bool Present, bool Purged, bool Gone, int
 /// <c>Delete()</c> on the moved copy when that was asked for.
 /// </param>
 public sealed record DeletedItemsMove(string? MovedEntryId, IReadOnlyList<string?> EntryIdsInDeletedItems);
-
-/// <summary>
-/// The confirmed removals that this process made, by store and by the id under which the census knows each item; recorded
-/// once the item reads back gone. The count tripwire (<see cref="StoreCountTripwire.Evaluate"/>) notes that such an item
-/// left its folder, and does not fail on it, when the census found it tagged. Every other item that leaves fails the run.
-/// What the read-only stores held before the run goes down by it too (<see cref="LiveArtifactBaseline.AdjustedFor"/>).
-/// </summary>
-public static class ConfirmedRemovals
-{
-    private static readonly object Gate = new();
-    private static readonly List<ConfirmedRemoval> Removed = new();
-
-    /// <summary>The removals so far, oldest first.</summary>
-    public static IReadOnlyList<ConfirmedRemoval> Current
-    {
-        get
-        {
-            lock (Gate)
-            {
-                return Removed.ToList();
-            }
-        }
-    }
-
-    /// <summary>Records one removal, after the item was read back gone.</summary>
-    internal static void Record(ConfirmedRemoval removal)
-    {
-        ArgumentNullException.ThrowIfNull(removal);
-        lock (Gate)
-        {
-            Removed.Add(removal);
-        }
-    }
-}
-
-/// <summary>One confirmed removal: the store, and the id under which the count tripwire's census knows the item.</summary>
-/// <param name="Store">The store's display name, as the settings have it.</param>
-/// <param name="EntryId">
-/// The EntryID that the folder's table gave the item in this Outlook session. In a cached Exchange mailbox that is a
-/// short-term id, and not the long-term one whose hash chose the item.
-/// </param>
-public sealed record ConfirmedRemoval(string Store, string EntryId);

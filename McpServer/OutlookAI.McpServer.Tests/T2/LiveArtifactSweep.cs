@@ -568,29 +568,9 @@ public static class LiveArtifactBaseline
         {
             lock (Gate)
             {
-                return AdjustedFor(_current, ConfirmedRemovals.Current);
+                return _current;
             }
         }
-    }
-
-    /// <summary>
-    /// <paramref name="counts"/> with one less for each confirmed removal in a store, never below zero. A removal in a store
-    /// that the counts do not name changes nothing.
-    /// </summary>
-    public static IReadOnlyDictionary<string, int> AdjustedFor(IReadOnlyDictionary<string, int> counts, IEnumerable<ConfirmedRemoval> removals)
-    {
-        ArgumentNullException.ThrowIfNull(counts);
-        ArgumentNullException.ThrowIfNull(removals);
-        Dictionary<string, int> adjusted = new(counts, StringComparer.OrdinalIgnoreCase);
-        foreach (ConfirmedRemoval removal in removals)
-        {
-            if (removal != null && adjusted.TryGetValue(removal.Store, out int count))
-            {
-                adjusted[removal.Store] = Math.Max(0, count - 1);
-            }
-        }
-
-        return adjusted;
     }
 
     /// <summary>Counts the tagged items of every store the sweep may not delete from. This only reads.</summary>

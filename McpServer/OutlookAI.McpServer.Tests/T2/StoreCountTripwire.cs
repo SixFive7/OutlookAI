@@ -524,12 +524,10 @@ public static class StoreCountTripwire
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, FolderCensus>> after,
         string hubStoreDisplayName,
         IEnumerable<string>? lazyHierarchyStores = null,
-        IEnumerable<ConfirmedRemoval>? confirmedRemovals = null,
         IEnumerable<string>? testContactStores = null)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
-        ConfirmedRemovalIndex confirmed = new(confirmedRemovals);
 
         // Outlook fills in the folder list of a shared mailbox bit by bit. Measured: one count found some 160 folders, and minutes
         // later six fewer, one of them with 450 items, which were all there again afterwards. So a folder that comes or goes there
@@ -594,7 +592,7 @@ public static class StoreCountTripwire
                 else if (folder.Value.HasIdentities && current.HasIdentities)
                 {
                     EvaluateByIdentity(
-                        store.Key, folder.Key, folder.Value, current, exempt, relocations, confirmed,
+                        store.Key, folder.Key, folder.Value, current, exempt, relocations,
                         failures, notes, ref taggedDepartures, ref sawDepartures);
                 }
                 else
@@ -688,7 +686,7 @@ public static class StoreCountTripwire
     /// </summary>
     private static void EvaluateByIdentity(
         string store, string folderKey, FolderCensus was, FolderCensus now, bool exempt,
-        RelocationIndex relocations, ConfirmedRemovalIndex confirmed, List<TripwireFailure> failures, List<string> notes,
+        RelocationIndex relocations, List<TripwireFailure> failures, List<string> notes,
         ref int taggedDepartures, ref bool sawDepartures)
     {
         HashSet<string> present = new(now.Items!.Select(i => i.Id), StringComparer.Ordinal);
@@ -709,15 +707,8 @@ public static class StoreCountTripwire
         sawDepartures = true;
         List<string> filed = new();
         List<string> removed = new();
-        List<string> confirmedHere = new();
         foreach (CensusItem item in departed)
         {
-            // Removed on purpose, and with the test tag on it: it does not fail, and does not count as a test's doing.
-            if (confirmed.TryConsume(store, item))
-            {
-                confirmedHere.Add("[" + item.Id + "]");
-                continue;
-            }
 
             if (item.Tagged)
             {
@@ -738,13 +729,6 @@ public static class StoreCountTripwire
             notes.Add("  filed (not loss): store '" + store + "' folder '" + Display(folderKey) + "' "
                 + Count(filed.Count) + " item(s) moved to " + string.Join(", ", filed.Distinct(StringComparer.Ordinal))
                 + " in the same store.");
-        }
-
-        if (confirmedHere.Count > 0)
-        {
-            notes.Add("  removed as confirmed (not loss): store '" + store + "' folder '" + Display(folderKey) + "' "
-                + Count(confirmedHere.Count) + " TEST-TAGGED item(s) the maintainer confirmed by EntryID for removal, "
-                + "and nothing else: " + string.Join("; ", confirmedHere) + ".");
         }
 
         if (removed.Count == 0)
@@ -883,40 +867,6 @@ public static class StoreCountTripwire
     private static string Count(int value)
     {
         return value.ToString(CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// The removals on purpose, each of which explains one departure: the store and the EntryID have to be the same, and the
-    /// count has to have found the test tag on the item.
-    /// </summary>
-    private sealed class ConfirmedRemovalIndex
-    {
-        private readonly List<ConfirmedRemoval> _open;
-
-        internal ConfirmedRemovalIndex(IEnumerable<ConfirmedRemoval>? removals)
-        {
-            _open = (removals ?? Enumerable.Empty<ConfirmedRemoval>()).Where(r => r != null).ToList();
-        }
-
-        /// <summary>True, consuming the removal, when <paramref name="item"/> left <paramref name="store"/> as one.</summary>
-        internal bool TryConsume(string store, CensusItem item)
-        {
-            if (!item.Tagged || string.IsNullOrEmpty(item.Id))
-            {
-                return false;
-            }
-
-            int at = _open.FindIndex(r =>
-                string.Equals(r.Store, store, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(r.EntryId?.Trim(), item.Id.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (at < 0)
-            {
-                return false;
-            }
-
-            _open.RemoveAt(at);
-            return true;
-        }
     }
 
     /// <summary>
