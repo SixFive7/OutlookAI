@@ -127,7 +127,7 @@ namespace OutlookAI.Core.Com
         {
             object? inUtc = null;
             return onTheClock != null && ComObjects.TryRead(() => ComObjects.GetProperty(mail, DeliveryTimeProperty), out inUtc)
-                && ComDateValue.FromTableValue(inUtc) is DateTime moment ? moment : ComDateValue.FromItemValue(onTheClock, pcZone);
+                && ComDateValue.FromTableValue(inUtc, DeliveryTimeProperty, pcZone) is DateTime moment ? moment : ComDateValue.FromItemValue(onTheClock, pcZone);
         }
 
         /// <summary>Outlook gives the year 4501 for a time that is not set.</summary>
