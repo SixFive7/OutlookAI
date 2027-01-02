@@ -98,7 +98,7 @@ public sealed class UpdateAndDiscardDraftToolTests
 
         JsonElement error = result.GetProperty("error");
         Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
-        Assert.Contains("Nothing to update", error.GetProperty("message").GetString()!, StringComparison.Ordinal);
+        Assert.Contains("Nothing to update: supply at least one of body / body_html / ", error.GetProperty("message").GetString()!, StringComparison.Ordinal);
     }
 
     [Fact]

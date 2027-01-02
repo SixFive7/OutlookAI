@@ -6,8 +6,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The refusals of the five tools that write a draft for a text given twice, not at all, or as HTML that holds nothing, as an AI
-/// app gets them. They come before Outlook is asked.
+/// The refusals of the tools that write a draft for a text given twice, not at all, or as HTML that holds nothing, as an AI app gets
+/// them. They come before Outlook is asked. update_draft needs no text; <see cref="UpdateAndDiscardDraftToolTests"/> has its refusal
+/// of a call that changes nothing.
 /// </summary>
 [Collection(SharedServer.Collection)]
 public sealed class HtmlBodyToolShapeTests
@@ -34,7 +35,7 @@ public sealed class HtmlBodyToolShapeTests
     }
 
     [Theory]
-    [MemberData(nameof(DraftCalls.AllTools), MemberType = typeof(DraftCalls))]
+    [MemberData(nameof(DraftCalls.ToolsThatMakeADraft), MemberType = typeof(DraftCalls))]
     public async Task SupplyingNeitherBody_IsRejectedAsAStructuredError_NamingBoth(string toolName)
     {
         JsonElement result = await _server.Client.CallToolAsync(toolName, DraftCalls.Arguments(toolName));

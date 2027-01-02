@@ -14,8 +14,6 @@ internal sealed class FakePromptRegistry : FakeRegistry
 
     internal bool ThrowOnWrite { set => RefusesWrite = (_, _) => value ? new InvalidOperationException("fabricated write failure") : null; }
 
-    internal int StringWrites => Writes.Count(w => w.Value is string);
-
     internal int DwordWrites => Writes.Count(w => w.Value is int);
 
     internal int TotalWrites => Writes.Count;

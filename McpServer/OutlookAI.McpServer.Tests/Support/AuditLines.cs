@@ -16,7 +16,7 @@ internal static class AuditLines
     /// <summary>How many lines the log at <paramref name="path"/> holds; none when it is not there yet.</summary>
     public static int Count(string path)
     {
-        return Read(path).Count;
+        return Read(path).Count();
     }
 
     /// <summary>The lines added to the log at <paramref name="path"/> since it held <paramref name="skip"/>.</summary>
@@ -36,20 +36,19 @@ internal static class AuditLines
     /// The lines of a log, oldest first; none when it is not there yet. Shared for writing, because other tests and the server of
     /// a live test add lines while this reads.
     /// </summary>
-    private static List<string> Read(string path)
+    private static IEnumerable<string> Read(string path)
     {
-        List<string> lines = new List<string>();
-        if (File.Exists(path))
+        if (!File.Exists(path))
         {
-            using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using StreamReader reader = new StreamReader(stream);
-            for (string? line = reader.ReadLine(); line != null; line = reader.ReadLine())
-            {
-                lines.Add(line);
-            }
+            yield break;
         }
 
-        return lines;
+        using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using StreamReader reader = new StreamReader(stream);
+        while (reader.ReadLine() is string line)
+        {
+            yield return line;
+        }
     }
 
     /// <summary>

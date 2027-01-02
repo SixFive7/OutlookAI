@@ -36,6 +36,12 @@ public sealed class FolderScopeResolverTests
     [InlineData(DelegatePrefix + "/20251015", "/alice@example.com/Sam Delegate/20251015")]
     // A slash at the end is allowed.
     [InlineData(PrimaryPrefix + "/0/Inbox/", "/alice@example.com/Inbox")]
+    // The URL has the codes of the index for % / \ * and ?, and the path the names themselves.
+    [InlineData(PrimaryPrefix + "/0/Inbox/50%25 off", "/alice@example.com/Inbox/50% off")]
+    [InlineData(PrimaryPrefix + "/0/a%2Fb/c%5Cd", "/alice@example.com/a/b/c\\d")]
+    [InlineData(PrimaryPrefix + "/0/%252A", "/alice@example.com/%2A")]
+    [InlineData("mapi16://" + Sid + "/q99 50%25 off%2A%3Fx($5159380d)", "/q99 50% off*?x")]
+    [InlineData(PrimaryPrefix + "/1/Sam 50%25/Q%3F", "/alice@example.com/Sam 50%/Q?")]
     public void FolderPathDisplay_IsAPureStringTransformOfTheUrl(string url, string expected)
     {
         Assert.True(MapiItemUrl.TryBuildFolderPathDisplay(url, out string? path));

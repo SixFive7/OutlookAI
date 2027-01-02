@@ -93,18 +93,6 @@ public sealed class FolderNameEncodingTests
         Assert.Equal(new[] { "/q99 50% off*?x/Inbox/a*b" }, r.FolderPaths!);
     }
 
-    [Theory]
-    [InlineData(Prefix + "/0/Inbox/50%25 off", "/alice@example.com/Inbox/50% off")]
-    [InlineData(Prefix + "/0/a%2Fb/c%5Cd", "/alice@example.com/a/b/c\\d")]
-    [InlineData(Prefix + "/0/%252A", "/alice@example.com/%2A")]
-    [InlineData("mapi16://" + Sid + "/q99 50%25 off%2A%3Fx($5159380d)", "/q99 50% off*?x")]
-    [InlineData(Prefix + "/1/Sam 50%25/Q%3F", "/alice@example.com/Sam 50%/Q?")]
-    public void TheDisplayPathDerivedFromAUrl_HoldsNames(string url, string expected)
-    {
-        Assert.True(MapiItemUrl.TryBuildFolderPathDisplay(url, out string? path));
-        Assert.Equal(expected, path);
-    }
-
     // ------------------------------------------------------- the delegate half
 
     [Theory]

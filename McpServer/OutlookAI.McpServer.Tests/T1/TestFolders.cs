@@ -100,10 +100,6 @@ internal static class TestFolders
         return entryId;
     }
 
-    /// <summary>A folder's ID by its names, as the tools show it.</summary>
-    internal static string FolderIdOfNames(string store, params string[] names) =>
-        OutlookIds.FolderIdFromEntryId(FolderEntryIdOfNames(store, names))!;
-
     /// <summary>
     /// The store with a root folder: the one it was made with, which tells two stores of one name apart, or one made
     /// from its name.
