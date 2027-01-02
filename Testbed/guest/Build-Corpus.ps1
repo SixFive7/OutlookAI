@@ -2,8 +2,7 @@
 
 <#
 .SYNOPSIS
-    Plans, probes, builds and counts a measurement corpus on a test guest, with the recorded corpus
-    parameters as defaults.
+    Plans, probes, builds and counts the corpus the command line names, on a test guest.
 
 .DESCRIPTION
     Run it on the guest, in session 1: everything but the plan drives Outlook over COM, which does
@@ -42,10 +41,11 @@
     Test-IsMailAccountEntry leaves those out and counts everything else, so an unknown entry
     refuses. The tool's own count, over COM, decides; it prints it as "profile accounts: N".
 
-    THE PARAMETERS are a record, not an example: corpus id vm2, seed 7777, anchor 2026-08-19, count
-    20000 and the default shape reproduce the corpus that the published measurements describe.
-    Tools/Checks/check-testbed-references.ps1 fails when they differ from Testbed/testbed.json. A
-    corpus with other values gets another id.
+    THE CORPUS HAS NO DEFAULT. Its id, seed, anchor and count decide every item of it, so each guest
+    has its own four in Testbed/testbed.json (corpusIdConvention.assigned), and this script refuses
+    when one of them, the store or the manifest is not given. Tools/Checks/check-testbed-references.ps1
+    fails when the README's command lines differ from testbed.json. A corpus with other values gets
+    another id.
 
     ONE CORPUS ID PER GUEST, AND A MANIFEST NAMED AFTER IT, corpus-<corpusId>.jsonl: change
     -CorpusId and -Manifest together. Testbed/host/Copy-FromGuest.ps1 copies the manifests of all
@@ -80,7 +80,23 @@
     registry, lists no processes, runs no tool and needs no Outlook.
 
 .PARAMETER Store
-    Store display name. The corpus of the recorded parameters lives in 'Outlook Data File'.
+    Display name of the store to build in: 'Corpus A' on the indexed guest, 'Outlook Data File' on
+    the unindexed one.
+
+.PARAMETER CorpusId
+    The corpus's id, which stands in every item's subject and in the manifest's name.
+
+.PARAMETER Seed
+    The number every random choice of the generator starts from.
+
+.PARAMETER Anchor
+    The day the items' dates count back from, as yyyy-MM-dd.
+
+.PARAMETER Count
+    How many items.
+
+.PARAMETER Manifest
+    Where the list of the items made goes: C:\OutlookAI-Q5\corpus-<CorpusId>.jsonl.
 
 .PARAMETER WarmupSeconds
     How long OUTLOOK.EXE must have been up before this script points the tool at it. 180 s works;
@@ -102,19 +118,19 @@
     The account the guest guard accepts. The default is the guard; see OutlookMapiInterop.ps1.
 
 .EXAMPLE
-    .\Build-Corpus.ps1
-    .\Build-Corpus.ps1 -Execute
-    .\Build-Corpus.ps1 -Store "Corpus B" -CorpusId vm-unindexed -Manifest C:\OutlookAI-Q5\corpus-vm-unindexed.jsonl -Execute
+    .\Build-Corpus.ps1 -Store 'Outlook Data File' -CorpusId vm-unindexed -Seed 7777 -Anchor 2026-09-16 -Count 20000 -Manifest C:\OutlookAI-Q5\corpus-vm-unindexed.jsonl -Execute
 #>
 [CmdletBinding()]
 param(
     [string] $ToolsExe = 'C:\OutlookAI-Q5\tools\OutlookAI.RemediationTools.exe',
 
-    # --- The recorded corpus parameters; check-testbed-references.ps1 compares them. ------------
-    [string] $CorpusId = 'vm2',
-    [long]   $Seed = 7777,
-    [string] $Anchor = '2026-08-19',
-    [int]    $Count = 20000,
+    # --- Which corpus, and where: no default (check-testbed-references.ps1, check 3). ------------
+    [string] $Store,
+    [string] $CorpusId,
+    [long]   $Seed,
+    [string] $Anchor,
+    [int]    $Count,
+    [string] $Manifest,
     # ----------------------------------------------------------------------------------------
 
     [string] $LogPath = 'C:\OutlookAI-Q5\corpus-build.log',
@@ -729,11 +745,11 @@ if (-not $SkipProbe) {
     if ($probe -ne 0) {
         throw @"
 The probe did not verify a rung (exit $probe). STOP HERE.
-  * placement NOT ACHIEVABLE -> the corpus would be invisible to the freshness sweep, because
-    Outlook files unsent items in Drafts and the sweep does not cover Drafts. Measurements taken
-    against it would be measurements of an empty store.
-  * dates NOT ACHIEVABLE -> no date window selects an item, so nothing that names a window can be
-    measured.
+  * placement NOT ACHIEVABLE -> the items would stay in Drafts, which the check for new mail does
+    not read, so the live tests would find an empty store that looks like a quiet mailbox.
+  * dates NOT ACHIEVABLE -> items without a date fall outside every window, however wide, so no
+    test that asks for a period would find one.
+Testbed/README.md section 3, 'When a probe fails', says what to look at.
 "@
     }
 }
