@@ -11,8 +11,8 @@ It puts everything in `.work\media\` of the checkout, which git ignores and wher
 is the one file to get by hand (below). `Testbed/media/media.json` is the list the scripts read; the tables below say the
 same, and the script's `-SelfTest` holds the two together. A file under another hash is refused, never used.
 
-**`.work\` is no store.** The maintainer's PC clears a folder in it that nothing has touched for 31 days. Run the first
-command before a rebuild starts, not halfway through it.
+**`.work\` is no store.** It may be cleared: on the maintainer's PC a folder in it goes when nothing has touched it for 31
+days. Run the first command before a rebuild starts, not halfway through it.
 
 **Which machine takes what:**
 
@@ -32,8 +32,8 @@ tests the installed product with its mail server needs RegisterAI too (`Publish-
 | --- | --- |
 | File | `Win11_25H2_EnglishInternational_x64_v2.iso`, 8,486,862,848 bytes |
 | SHA-256 | `66b7b4b71763ed6f9b2ce29326ed9284544da6f5283d00329921540c01aaaeea` |
-| Compared with | Microsoft's own list of hashes for the 25H2 images, line "English International 64-bit". Microsoft's page shows the hashes of today's images alone; the list with this one was read on 2026-12-31 from a page that copied it |
-| From | `https://www.microsoft.com/en-us/software-download/windows11`, "Download Windows 11 Disk Image (ISO) for x64 devices": multi-edition, then the language **English International**. Take the American page: on 2026-12-31 the British one did not list that language. The page gives an address that lasts a day, so no script can fetch it |
+| Compared with | Microsoft's own list of hashes for the 25H2 images, line "English International 64-bit". Microsoft's page shows the hashes of the images it offers now; the list with this one was read from a page that copied it |
+| From | `https://www.microsoft.com/en-us/software-download/windows11`, "Download Windows 11 Disk Image (ISO) for x64 devices": multi-edition, then the language **English International**. Take the American page: the British one does not list that language. The page gives an address that lasts a day, so no script can fetch it |
 
 **Why this one.** It is the consumer image and carries Pro, the edition of the maintainer's PC. Unactivated it puts up a
 watermark and never expires, where an evaluation edition ends after 90 days. And English **International** gives the
@@ -45,19 +45,18 @@ is at hand, and otherwise the one the page gives. Compare that one with the hash
 download", put its name, length and hash in `media.json` and in the table above, and write its name for the old one in the
 lines of `Testbed/README.md` that call `New-TestbedVm.ps1`.
 
-**On 2026-12-31 the page gave Windows 11 26H2, and it works**: `Windows11_Client_x64_en-gb_26300_9457.iso`, 9,061,271,552
-bytes, SHA-256 `7e3f373bd3c2321b5d5125dfcf718dfbf1a0abc50a267118669951890df98a5d` on the page. A build VM was made from it
-on 2026-12-31 with the same scripts and the same answer file, nothing changed, up to the base every run restores. What
-differs is the build number, 10.0.26300; the languages, formats, keyboard, time zone and power settings came out the same.
-The source builds on it without a network, and the whole non-live suite and every self-test pass there: 8,659 tests at
-`f7fa319f`, the 878 that read the time zone once more in W. Europe, and 52 self-tests. **Not tried on it: Office and the
-live tests.** Windows Search is a part of Windows, so for an Outlook guest measure again what the runbook says of the index
+**The page gives Windows 11 26H2, and it works**: `Windows11_Client_x64_en-gb_26300_9457.iso`, 9,061,271,552 bytes, SHA-256
+`7e3f373bd3c2321b5d5125dfcf718dfbf1a0abc50a267118669951890df98a5d` on the page. A build VM was made from it with the same
+scripts and the same answer file, nothing changed, up to the base every run restores. What differs is the build number,
+10.0.26300; the languages, formats, keyboard, time zone and power settings came out the same. The source builds on it
+without a network, and the whole non-live suite and every self-test pass there. **Not tried on it: Office and the live
+tests.** Windows Search is a part of Windows, so for an Outlook guest measure again what the runbook says of the index
 (section 2.4), and take the machine as right once a whole run of its tests is green.
 
 ## The host configuration the guests match
 
 **The guests are made after the maintainer's own PC on purpose**, not after a tidy en-US default: most people who use
-OutlookAI have a machine like that one, and a tidy one would not show the faults they meet. Read on it on 2026-08-25:
+OutlookAI have a machine like that one, and a tidy one would not show the faults they meet. What was read on it:
 
 | Setting | Value | Read with |
 | --- | --- | --- |
@@ -75,7 +74,7 @@ OutlookAI have a machine like that one, and a tidy one would not show the faults
 | **Keyboard, both languages** | KLID **`00020409`**, United States-International | input tips `2000:00020409` and `0413:00020409` |
 | Time zone | **`W. Europe Standard Time`**, daylight saving on | `Get-TimeZone` |
 
-Windows gives en-NL a number at run time (`0x2000` today), so an answer file cannot hold it:
+Windows gives en-NL a number at run time (`0x2000` on that PC), so an answer file cannot hold it:
 `Testbed/guest/Complete-FirstLogon.ps1` sets the languages at the first logon. The guests show `4.000,50`, which is the
 point: a test that passes on an en-US machine alone hides a fault the maintainer has. The build VM differs in one thing,
 its time zone, which is UTC (`Testbed/README.md` section 1c).
@@ -93,12 +92,12 @@ Both come through Microsoft's **Office Deployment Tool**, `officedeploymenttool_
 `a8a4de8802352348c1218298cbad68c6bc4ec5fd247e9b70eba01098e121637c`, from
 `https://download.microsoft.com/download/2/7/A/27AF1BE6-DD20-4CB4-B154-EBAB8A7D4A7E/officedeploymenttool_17830-20162.exe`.
 `Get-TestbedMedia.ps1` takes `setup.exe` out of it, has that download the version the configuration names, checks every
-file, and makes one disc image of the files, `setup.exe` and the configurations. Fetched from Microsoft a second time on
-2026-12-31, every file was the same.
+file, and makes one disc image of the files, `setup.exe` and the configurations. Fetched from Microsoft a second time, every
+file was the same.
 
 **No configuration holds a product key, and none is needed.** At the first start of one of its programs, volume Office puts
 in Microsoft's public KMS client key by itself, which activates nothing without a KMS server; "The licence clocks" below says
-what that means. Installed so on a clean Windows on 2026-12-31, both versions came out as the guests have them.
+what that means. Installed so on a clean Windows, both versions came out as the guests have them.
 
 **What each choice in them is for:**
 
@@ -132,7 +131,7 @@ and Hyper-V takes some seconds to let go:
 
 ### When Microsoft no longer has a version
 
-Microsoft's content network had both versions on 2026-12-31. The day it has not, `setup.exe /download` ends with an error.
+The day Microsoft's content network no longer has a version, `setup.exe /download` ends with an error.
 Then take the newest of the same channel - Microsoft lists them under "Update history for Office LTSC 2024" and "Office LTSC
 2021", `https://learn.microsoft.com/officeupdates/update-history-office-2024` and `.../update-history-office-2021`:
 
@@ -166,11 +165,12 @@ SDK. It has to be the x64 one: the index tier reads the `Search.CollatorDSO` pro
 where they go. And the live tier needs the machine's own settings file, which `Testbed/host/New-LiveTestSettings.ps1` makes
 from `Testbed/testbed.json`; without it the tier refuses to start.
 
-**Only a revision from before 2026-11-18 needs .NET 10**, and no machine built today gets it. SDK 11 builds such a revision
-with .NET 10's packs, which SDK 10.0.404 brings: `dotnet-sdk-10.0.404-win-x64.exe`, SHA-512
+**Only an older revision of this repository, one that targets .NET 10, needs more**, and no machine gets it unless such a
+revision has to be tested. SDK 11 builds it with .NET 10's packs, which SDK 10.0.404 brings:
+`dotnet-sdk-10.0.404-win-x64.exe`, SHA-512
 `c86b0aeb8c5ce0cd6dd290fb2b10bb112302d849d05cbcbcbc0ed4e5a15f66d1376e05bc77910bf66580d6a779390ec863e2bd6e51e7e21880d587b8b30c7b08`,
-from Microsoft's .NET 10 download page, installed first
-(`Install-DotnetSdk.ps1 -InstallerPath <it> -ExpectedSdkVersionPrefix 10.0.404 -ExpectedSha512 <hash> -Execute`).
+from Microsoft's .NET 10 download page, installed first (`Install-DotnetSdk.ps1 -InstallerPath <it>
+-ExpectedSdkVersionPrefix 10.0.404 -ExpectedSha512 <hash> -Execute`).
 
 ## The mail sink
 
@@ -184,8 +184,8 @@ from Microsoft's .NET 10 download page, installed first
 
 Thirteen live tests send mail and need it to come back (runbook section 1.4), and the guests have no network, so a server on
 `127.0.0.1` takes what Outlook sends and hands it back over POP3. It is the one third-party program on the guests, an
-exception the maintainer made for this job alone (Q71, `AGENTS.md`): MIT licence, no key, no account, no telemetry found in
-its source, one program without a runtime.
+exception the maintainer made for this job alone (`AGENTS.md`, "Dependencies"): MIT licence, no key, no account, no
+telemetry found in its source, one program without a runtime.
 
 **Why Inbucket and not Mailpit or smtp4dev** (all three read at the source; runbook section 2.7 compares them): its POP3 takes
 any password and also none, where an Outlook that asks for one hangs a guest; and it files mail by recipient, where the other
@@ -202,9 +202,9 @@ a release alike. It needs two files, and holds both to this list:
 | --- | --- | --- |
 | File | `vstor_redist.exe` 10.0.60917.00, 41,828,424 bytes | RegisterAI **1.0.1**, `RegisterAI.exe`, 3,994,624 bytes |
 | SHA-256 | `cfe1a40bbe4a50022db2164abdb0154984e2cecb761a23cdc81cb5754f6e0a18` | `4da1960787b9f906e2fce7f7a454afb27b49c194bed8f66dc2368ea3093da7d6` |
-| Compared with | Microsoft's signature on the file, and the hash of Microsoft's own download on every release until 2026-10-03 | the `SHA256SUMS` of its release, and GitHub's digest of the file |
+| Compared with | Microsoft's signature on the file, and the hash of Microsoft's own download | the `SHA256SUMS` of its release, and GitHub's digest of the file |
 | From | `https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe`, never the `aka.ms` short address, which once gave a web page | `https://github.com/SixFive7/RegisterAI/releases/download/v1.0.1/RegisterAI.exe` |
-| What for | Office's runtime for add-ins like this one. The installer carries it. A guest also gets the file itself, because the installer leaves it out when it runs silently | the maintainer's own program that registers the mail server in the AI apps on a PC (Q246, `AGENTS.md`). Only a build that carries the mail server needs it: every release, and `-WithServer` |
+| What for | Office's runtime for add-ins like this one. The installer carries it. A guest also gets the file itself, because the installer leaves it out when it runs silently | the maintainer's own program that registers the mail server in the AI apps on a PC (`AGENTS.md`, "Dependencies"). Only a build that carries the mail server needs it: every release, and `-WithServer` |
 
 RegisterAI not below 1.0.0: OutlookAI names no app in its calls, and an older one refuses that. A new version of either is an
 edit of `media.json` and of this table; for the VSTO runtime of `Testbed/guest/Install-OutlookAIAddIn.ps1` as well, which
@@ -232,8 +232,8 @@ only a release needs the maintainer's certificate.
 **Windows has none**: unactivated it never expires.
 
 **Office has one, of 30 days, from the first start of one of its programs.** It is a KMS client that finds no KMS server.
-Before that first start the query below gives no row at all; a minute after it, 43,199 minutes and three re-arms left
-(measured 2026-12-31). Past the 30 days:
+Before that first start the query below gives no row at all; a minute after it, 43,199 minutes and three re-arms were left.
+Past the 30 days:
 
 | | |
 | --- | --- |
@@ -248,7 +248,7 @@ bar, and not this.
 
 **What each machine does about it:**
 
-* **The two Outlook guests** never get there: their clocks stand still inside the 30 days (Q130).
+* **The two Outlook guests** never get there: their clocks stand still inside the 30 days (runbook section 4.5).
 * **The Exchange VM's** clock is real. `C:\Program Files\Microsoft Office\Office16\OSPPREARM.EXE` starts the 30 days again, as
   often as the licence query below says is left. On the Exchange VM the way on after the last re-arm is a new build from
   its own list, which starts 30 days and the re-arms afresh: runbook section 4.4a, "When Office's licence runs out".
@@ -286,10 +286,10 @@ at the profile before the licence.
 
 ## The Office version gap between host and guest
 
-The guests run Office LTSC 2024, the maintainer's PC runs LTSC 2021 (16.0.14334), activated for good: 3,598 builds apart.
-Decided 2026-09-15, and the one place where the guests do not follow the PC. When a live test behaves otherwise on a guest
-than on that PC, suspect the Office version first. Perpetual versions only, never a subscription (decided 2026-09-24), and no
-later Office is expected (Q223). Runbook section 9 has the limit, and the image of LTSC 2021 above is there to measure it.
+The guests run Office LTSC 2024, the maintainer's PC runs LTSC 2021 (16.0.14334), activated for good: the one place where the
+guests do not follow the PC. When Outlook behaves otherwise on a guest than on a PC with the older version, suspect the
+version first. Perpetual versions only, never a subscription, and no later Office is expected (`AGENTS.md`). Runbook section
+9 has the limit, and the image of LTSC 2021 above is there to measure it.
 
 ## The rule
 
