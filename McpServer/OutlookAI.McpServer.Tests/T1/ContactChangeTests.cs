@@ -289,6 +289,7 @@ public sealed class ContactChangeTests : IDisposable
     [InlineData(Copying, null, "COM", false, "unchanged")]
     [InlineData(Copying, null, "timeout", false, "unchanged")]
     [InlineData(Changing, "FieldRefused:FullName (0x80020009)", null, false, "unchanged")]
+    [InlineData(Changing, "FieldRefusedInWindow:FullName (0x80020009)", null, false, "unchanged")]
     [InlineData(Changing, "OpenWithUnsavedEdits", null, false, "unchanged")]
     [InlineData(Changing, "ChangedSince", null, false, "unchanged")]
     [InlineData(Changing, "NotWritten:0x80004005", null, false, "unchanged")]

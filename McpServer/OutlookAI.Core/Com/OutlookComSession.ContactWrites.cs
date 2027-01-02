@@ -141,6 +141,13 @@ namespace OutlookAI.Core.Com
                     error = CheckValues(values, isGroup, out Dictionary<string, object> writes) ?? SetFields(item!, writes);
                     if (error != null)
                     {
+                        // Outlook can give the very item a window shows, and then the fields it took stand there as edits nobody saved.
+                        object contact = item!;
+                        if (ComErrorTokens.TryRead(error, ContactErrorTokens.FieldRefused, out string field) && IsOpenWithUnsavedEdits((string)((dynamic)contact).EntryID))
+                        {
+                            error = ComErrorTokens.With(ContactErrorTokens.FieldRefusedInWindow, field);
+                        }
+
                         return null;
                     }
 

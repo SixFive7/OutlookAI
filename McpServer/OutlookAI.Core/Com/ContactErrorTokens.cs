@@ -53,6 +53,12 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public const string FieldRefused = "FieldRefused";
 
+        /// <summary>
+        /// Outlook refused a field, with the same detail as <see cref="FieldRefused"/>, and the window that has the contact open now
+        /// shows the fields it took before that one, not saved.
+        /// </summary>
+        public const string FieldRefusedInWindow = "FieldRefusedInWindow";
+
         /// <summary>A call failed before the one that writes. The detail is its failure.</summary>
         public const string NotWritten = "NotWritten";
 

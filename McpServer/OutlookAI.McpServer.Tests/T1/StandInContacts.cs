@@ -312,6 +312,7 @@ public static partial class StandInContacts
         private readonly Dictionary<string, object?> _fields = new();
         private readonly Dictionary<string, object?> _savedDays = new();
         private string? _savedAddress;
+        private bool _saved = true;
 
         public Contact(string id)
         {
@@ -342,8 +343,8 @@ public static partial class StandInContacts
 
         public MapiProperties PropertyAccessor { get; }
 
-        /// <summary>Whether it has no edits that are not saved.</summary>
-        public bool Saved { get; set; } = true;
+        /// <summary>Whether it has no edits that are not saved: none it was given, and none made since.</summary>
+        public bool Saved { get => _saved && (Written.Count == 0 || Written[^1] == "Save"); set => _saved = value; }
 
         public bool ReminderSet { get; set; }
 

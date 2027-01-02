@@ -373,6 +373,30 @@ public sealed class ContactWorkTests
         Refused("COMException 0x80004005", new Contact("C1") { SaveFails = true }, ("FullName", "Jane"));
     }
 
+    /// <summary>Outlook can give the item a window shows. What it took before the field it refused then stands in that window.</summary>
+    [Fact]
+    public void AFieldRefusedAfterAnother_IsToldToStandInTheOpenWindow_AndOnlyThere()
+    {
+        string? Refusal(bool open, params (string, string)[] values)
+        {
+            Outlook outlook = OneMailbox();
+            Contact contact = outlook.Put(new Contact("C1") { Refused = "MobileTelephoneNumber" }, "F1");
+            if (open)
+            {
+                outlook.Inspectors = new ListOf<Window>(new Window { CurrentItem = contact });
+            }
+
+            Assert.Null(Work(outlook).Change("C1", null, Noon, Values(values), out string? error));
+            Assert.DoesNotContain("Save", contact.Written);
+            return error;
+        }
+
+        const string refused = "MobileTelephoneNumber (COMException 0x80004005)";
+        Assert.Equal("FieldRefusedInWindow:" + refused, Refusal(open: true, ("FullName", "Jane"), ("MobileTelephoneNumber", "1")));
+        Assert.Equal("FieldRefused:" + refused, Refusal(open: false, ("FullName", "Jane"), ("MobileTelephoneNumber", "1")));
+        Assert.Equal("FieldRefused:" + refused, Refusal(open: true, ("MobileTelephoneNumber", "1")));
+    }
+
     [Fact]
     public void AContactThatIsOpenWithoutEdits_IsChanged_AndAThousandthOfASecondIsAChange()
     {

@@ -683,6 +683,8 @@ namespace OutlookAI.Core.Services
                 ContactErrorTokens.ChangedSince => "it was changed after it was read. Read it again",
                 ContactErrorTokens.OpenWithUnsavedEdits => "it is open in Outlook with changes that are not saved. The user has to close that window first",
                 ContactErrorTokens.FieldRefused => "Outlook does not take this value of " + detail,
+                ContactErrorTokens.FieldRefusedInWindow => "Outlook does not take this value of " + detail + ". The contact is open in Outlook, and that "
+                    + "window now shows other new values, not saved. Ask the user to close it without saving",
                 ContactErrorTokens.NotWritten => "Outlook failed before it was written (" + detail + ")",
                 ContactErrorTokens.CopyFailed => NotCopied(detail),
                 _ => null,
