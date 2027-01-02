@@ -56,9 +56,9 @@ namespace OutlookAI.Core.Services
         public SearchCheckView CheckSearch()
         {
             IReadOnlyList<LeftOutMailbox> leftOut = LeftOut.Read();
-            SearchCheckView check = CheckSearch(
+            SearchCheckView check = DescribeJudgement(JudgeSearch(
                 new SearchCheckScope { LeavingOut = leftOut.Select(m => m.StoreEntryId).ToList() },
-                HealthIndexTimeoutSeconds, HealthProbeBudgetMs, HealthPerStoreIndexBudgetMs);
+                HealthIndexTimeoutSeconds, HealthProbeBudgetMs, HealthPerStoreIndexBudgetMs));
             NameLeftOut(check, leftOut);
             return check;
         }
@@ -70,12 +70,11 @@ namespace OutlookAI.Core.Services
         internal SearchCheckView CheckSearch(SearchCheckScope scope)
         {
             ForgetMailboxLists();
-            return CheckSearch(scope ?? throw new ArgumentNullException(nameof(scope)), SearchIndexTimeoutSeconds, null, null);
+            return DescribeJudgement(JudgeSearch(scope));
         }
 
-        private SearchCheckView CheckSearch(SearchCheckScope scope, int indexSeconds, int? outlookMs, int? foldersMs)
+        private SearchCheckView DescribeJudgement(SearchJudgement judged)
         {
-            SearchJudgement judged = JudgeSearch(scope, indexSeconds, outlookMs, foldersMs);
             if (!judged.Reading.Running)
             {
                 return DescribeNotRunning(judged);
@@ -92,13 +91,6 @@ namespace OutlookAI.Core.Services
                     WindowsSearch = DescribeWindowsSearch(judged.Reading, judged.Windows, TimeSpan.Zero),
                     ElapsedMs = judged.ElapsedMs,
                 };
-        }
-
-        /// <summary>The comparison itself, for whoever decides on it: a search that answers or refuses, and a repair that looks for itself.</summary>
-        internal SearchJudgement JudgeSearch(SearchCheckScope scope)
-        {
-            ForgetMailboxLists();
-            return JudgeSearch(scope ?? throw new ArgumentNullException(nameof(scope)), SearchIndexTimeoutSeconds, null, null);
         }
 
         /// <summary>
@@ -154,7 +146,9 @@ namespace OutlookAI.Core.Services
                 _index, IndexSearchService.CurrentUserMapiRoot(), indexStores, FolderWalkAbsoluteCap, indexSeconds);
         }
 
-        private SearchJudgement JudgeSearch(SearchCheckScope scope, int indexSeconds, int? outlookMs, int? foldersMs)
+        /// <summary>The comparison itself, by numbers that are all asked for now. Without limits it takes the time a search has.</summary>
+        private SearchJudgement JudgeSearch(
+            SearchCheckScope scope, int indexSeconds = SearchIndexTimeoutSeconds, int? outlookMs = null, int? foldersMs = null)
         {
             OutlookSide? outlook = null;
             return JudgeSearch(scope, indexSeconds, outlookMs, foldersMs, null, ref outlook);

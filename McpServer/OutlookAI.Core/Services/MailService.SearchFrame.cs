@@ -919,7 +919,7 @@ namespace OutlookAI.Core.Services
             {
                 Only = covered.Select(m => m.Mark.StoreEntryId).ToList(), ObstaclesFirst = true, Looks = MailByMail.OnceForTheNumbers,
             };
-            SearchStanding standing = Settle(JudgeSearch(theirs, SearchIndexTimeoutSeconds, null, null), theirs);
+            SearchStanding standing = Settle(JudgeSearch(theirs), theirs);
             foreach ((LeftOutMailbox mark, ComStoreDetail? store) in covered)
             {
                 // That it downloads headers only is what Outlook says while it is connected, and only then.

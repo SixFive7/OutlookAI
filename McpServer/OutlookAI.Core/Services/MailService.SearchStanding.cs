@@ -42,9 +42,11 @@ namespace OutlookAI.Core.Services
         /// <summary>The mailboxes left out of searches after the user's yes, which a test replaces.</summary>
         internal ILeftOutMailboxes LeftOut { get; set; } = new LeftOutMailboxesRegistry();
 
-        /// <summary>Compares the folders in <paramref name="scope"/> and says of each mailbox whether it can answer, and what helps when it cannot.</summary>
+        /// <summary>Compares the folders in <paramref name="scope"/> and says of each mailbox whether it can answer, and what helps when it cannot.
+        /// The lists of mailboxes are read anew for it.</summary>
         internal SearchStanding LookAt(SearchCheckScope scope)
         {
+            ForgetMailboxLists();
             return Settle(JudgeSearch(scope), scope);
         }
 

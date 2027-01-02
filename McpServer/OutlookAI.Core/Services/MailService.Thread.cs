@@ -309,7 +309,7 @@ namespace OutlookAI.Core.Services
                 {
                     StoreEntryId = walk.StoreEntryId, FolderEntryId = folder.EntryId, NewMail = judgedBy.NewMail, Looks = judgedBy.Looks,
                 };
-                SearchStanding standing = Settle(JudgeSearch(scope, SearchIndexTimeoutSeconds, null, null), scope);
+                SearchStanding standing = Settle(JudgeSearch(scope), scope);
                 left.AddRange(standing.Judgement.Failure == null ? standing.Mailboxes : throw SearchRefusalTexts.Of(standing));
             }
 
