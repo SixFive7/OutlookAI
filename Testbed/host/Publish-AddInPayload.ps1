@@ -13,8 +13,8 @@
     there; the guest half is Testbed/guest/Install-OutlookAIAddIn.ps1.
 
     It builds a commit, a `git archive` of it and never the working tree, and does not take a released
-    installer. The add-in and the mail server agree about those registry values through one file, Core's
-    AddIn/AddInServerContract.cs, and the suite on the guest is built from a commit by
+    installer. The add-in and the mail server agree about those registry values through one file,
+    McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs, and the suite on the guest is built from a commit by
     Testbed/host/Publish-LiveTierPayload.ps1. A released add-in beside that suite would leave a change to
     the contract untested, or let it pass for the wrong reason. The manifest this script writes records
     the commit, and the guest script compares it with the suite's.
@@ -77,9 +77,9 @@
     register it with AI apps, which a guest does not have. A test of the installed product builds with
     -WithServer, and then the installer carries both, and RegisterAI, as a release's does.
 
-    The add-in references McpServer/OutlookAI.Core, so the build restores Core's packages first and the
-    add-in's folder gets OutlookAI.Core.dll and System.Reflection.DispatchProxy.dll as well. The restore
-    writes inside the build tree and in NuGet's own caches under the user profile.
+    The add-in references McpServer/OutlookAI.Core.AddIn, so the build restores that project's packages first
+    and the add-in's folder gets OutlookAI.Core.AddIn.dll as well. The restore writes inside the build tree and
+    in NuGet's own caches under the user profile.
 
     The release build (-ReleaseSigningThumbprint) is for Tools/Publish-Release.ps1, which builds every
     release through this script, so that the three guards hold there too. It differs in this:
@@ -87,7 +87,7 @@
         private key, and no certificate is made or deleted. Guard 3 then counts the key's thumbprint and
         public key as a trace only on lines the build added, because the key belongs on the host. The
         build directory counts wherever it appears;
-      * Properties/AssemblyInfo.cs is stamped with -Version, and the OutlookAI.dll and OutlookAI.Core.dll
+      * Properties/AssemblyInfo.cs is stamped with -Version, and the OutlookAI.dll and OutlookAI.Core.AddIn.dll
         that Outlook loads must carry it, so one release has one version;
       * the MCP server is published into publish\McpServer, framework-dependent, and both of its
         executables must carry the version;
@@ -245,8 +245,8 @@ $PackageNoticesFolder = 'package-notices'
 # by it.
 $AddinRegistrationKey = 'Software\Microsoft\Office\Outlook\Addins\OutlookAI'
 
-# The files through which the add-in and the mail server agree: OutlookAI.Core's, which both use, the
-# add-in from the Core.dll beside it. The manifest carries their hashes;
+# The files through which the add-in and the mail server agree: both are in OutlookAI.Core.AddIn, which both
+# programs use. The manifest carries their hashes;
 # Testbed/guest/Install-OutlookAIAddIn.ps1 holds the same list.
 $ContractFiles = @('McpServer/OutlookAI.Core.AddIn/AddInServerContract.cs', 'McpServer/OutlookAI.Core.AddIn/OfficeSettingKeys.cs')
 

@@ -1,8 +1,8 @@
 # TODO
 
 - [ ] **GitHub Support clears the replaced commits (Q183, Q191).** The history was replaced on 2026-12-31, but GitHub still
-  serves an old commit to whoever knows its ID, until Support clears it on request. The text of the request is ready in
-  the maintainer's checkout, and it goes from his account. Done when an old ID answers 404.
+  serves an old commit to whoever knows its ID, until Support clears it. The request is with them since 2027-01-02.
+  Done when an old ID answers 404.
 
 - [ ] **After the release: "Add to a specific project..." goes through RegisterAI once RegisterAI registers at project scope.** The button
   writes the project's `.mcp.json` itself (`McpRegistrationService.TryRegisterInProject`), and sets no approval there.
@@ -18,7 +18,7 @@
 - [ ] **After the release: Reset Office's grace on the Exchange VM for the last time between 2027-01-10 and 2027-01-13
   (Q220).** Its Office is not activated, and once the grace ends, about 13:37 on
   2027-01-14, Outlook there creates no item, so every test that writes fails. The reset gives 30 days more; not
-  earlier, because the days left are lost. The steps are in the runbook, section 4.4a, "Decision 220 (a)" and "The
+  earlier, because the days left are lost. The steps are in the runbook, section 4.4a, "The
   last re-arm": lease, `OSPPREARM.EXE`, checkpoint `CP-13-OFFICE-REARMED-3`, and that name in `Testbed/testbed.json`
   and `Testbed/host/Invoke-LiveTierOnGuest.ps1`. Update Windows there first, in the same visit (section 4.23). After it no
   reset is left: from about 2027-02-13 the machine is built anew (runbook section 4.4a, "When Office's licence runs

@@ -247,7 +247,7 @@ run either script's `-SelfTest` here.
 
 ## MCP Server (`McpServer/`)
 
-- `McpServer/` holds the MCP server projects (`OutlookAI.McpServer`, `OutlookAI.ComHost`, `OutlookAI.Core`, `OutlookAI.RuntimeSetup`, `OutlookAI.McpServer.Tests`, and two tools that never ship, `OutlookAI.RemediationTools` and `OutlookAI.AuditLogStress`). Build them with `dotnet build` **by explicit csproj path** — never via `OutlookAI.slnx`, which holds the VSTO add-in (MSBuild-only) and `OutlookAI.Core`, which the add-in references, so that F5 in Visual Studio builds both (Q167 (a)).
+- `McpServer/` holds the MCP server projects (`OutlookAI.McpServer`, `OutlookAI.ComHost`, `OutlookAI.Core`, `OutlookAI.Core.AddIn`, `OutlookAI.RuntimeSetup`, `OutlookAI.McpServer.Tests`, and two tools that never ship, `OutlookAI.RemediationTools` and `OutlookAI.AuditLogStress`). Build them with `dotnet build` **by explicit csproj path** — never via `OutlookAI.slnx`, which holds the VSTO add-in (MSBuild-only) and `OutlookAI.Core.AddIn`, which the add-in references, so that F5 in Visual Studio builds both (Q167 (a)).
 - The non-live suite (`dotnet test --filter "Category!=Live"`) runs only on the build VM - the section "Tests run on the build VM" below. Tests marked `Category=Live` need Outlook and a mailbox: they run on the test VMs - the ones that need Exchange on the Exchange VM, `OutlookAI-Exchange` - and never on this workstation (Q116 (a), Mailbox Safety below).
 - Developer documentation: `McpServer/README.md`.
 
@@ -265,19 +265,18 @@ differs between those that exist still counts.
 *"refactor everything to bring this pattern everywhere relevant. I want as much code shared as
 possible. And as a rule no code duplicated."* So share code instead of copying it: before writing
 something, look for it, and use what is there. Logic that both the add-in and the MCP server use
-belongs in `McpServer/OutlookAI.Core`, which the add-in references through its net48 build, behind
+belongs in `McpServer/OutlookAI.Core.AddIn`, which the add-in references through its net48 build, behind
 a small interface - this ends the "Phase-6 no-coupling choice" that kept the add-in apart from
 Core. The refactor of November and December 2026 folded the copies that existed, in the ways Q163 to
 Q171 decided; `TODO.md` names the few left, and `McpServer/README.md`, "What stays written twice, and
 why", the ones kept on purpose.
 
-**The add-in may use one part of Core, the namespace `OutlookAI.Core.AddIn`**
-(`McpServer/OutlookAI.Core/AddIn/`; Q164 (a)). Logic only the add-in runs moves there too (Q163 (a)),
+**The add-in may use one part of Core, the project `OutlookAI.Core.AddIn`**
+(`McpServer/OutlookAI.Core.AddIn/`; Q164 (a)). Logic only the add-in runs moves there too (Q163 (a)),
 and nothing in it attaches to Outlook, starts a COM apartment thread, opens a MAPI session or opens
 the search index: the add-in runs inside Outlook's own process, where a hang or a crash in that code
-takes Outlook down. The rest of Core is public, because the server uses it, so no compiler holds the
-rule; `Tools/Checks/check-pinned-constants.ps1`, check 15, does. Code that part needs from elsewhere
-in Core moves into it, so it names no other part of Core.
+takes Outlook down. `T1/AddInCoreReferenceTests` holds that. Code that part needs from elsewhere
+in Core moves into it: it references no other project, so the compiler refuses any other part of Core.
 
 ## Tests run on the build VM, never on this workstation (Q94, Q102)
 
@@ -597,7 +596,7 @@ whichever build folder had been built last.
 2. **Agents build the add-in only through `Testbed/host/Publish-AddInPayload.ps1` or
    `Tools/Switch-AddInBuild.ps1`** (`-BuildOnly` when a build is all you need). A release builds
    through the first: `Tools/Publish-Release.ps1` calls it with `-ReleaseSigningThumbprint`. Both build a commit
-   from a `git archive`, restore the packages of `OutlookAI.Core`, which the add-in references
+   from a `git archive`, restore the packages of `OutlookAI.Core.AddIn`, which the add-in references
    (Q167 (a)), stand in the VSTO tasks that write the registry, and prove the host
    unchanged afterwards. `OutlookAI.csproj` no longer registers anything when built outside Visual
    Studio, but a commit from before that change still does — so no plain `msbuild` of the add-in,
@@ -634,9 +633,8 @@ in test mail forever"* - read, as he confirmed (Q129 (a)), as **touch nothing th
 tests create, change and delete only their own tagged items, and remove every one of them again.
 Since 2026-10-08 the VM also holds his dedicated test account, which he settled as its writable hub
 on 2026-10-11 (Q137): the live tier writes there and nowhere else, under the Phase 2 write-safety
-design as built (runbook §4.4a, profile `ExchangeTestAccount`), and the real mailbox is a read-only
-bystander no test writes - its one exception the single leftover of Q138 (c), deleted by a tested
-one-off helper once he has confirmed its id. A checkpoint undoes nothing on the
+design as built (runbook §4.4, profile `ExchangeTestAccount`), and the real mailbox is a read-only
+bystander no test writes. A checkpoint undoes nothing on the
 Exchange server: every write there is permanent, and its cleanup rests on the tested sweep alone.
 Nothing may be sent or addressed to anyone but the test account itself (Q110). The rules below bind every
 live run, on every VM.

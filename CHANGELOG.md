@@ -398,8 +398,8 @@ under the MIT License.
   subject threads. An over-long subject is refused with its length and the limit of 255.
 
 - 📝 **The README says what leaves your PC, what may still go wrong, and how to begin.**
-  It names which texts go to Claude and when, and that OutlookAI is not tested with the classic
-  Outlook of a Microsoft 365 subscription. The pictures show the pane as it is now.
+  It says each thing once. It names which texts go to Claude and when, and that OutlookAI is not tested
+  with the classic Outlook of a Microsoft 365 subscription. The pictures show the pane as it is now.
 
 - 📦 **Releases are built and signed on the maintainer's computer, and carry no GitHub attestation.**
   The installer is signed with the same OutlookAI certificate, so your copy updates itself as
@@ -407,15 +407,15 @@ under the MIT License.
   a known vulnerability, when .NET has a newer security release, or when a test fails. The release
   page lists the headline of each change, with a link to the rest.
 
-- ♻️ **The add-in and the mail server share one library, `OutlookAI.Core`, where each had its own code.**
-  Signatures, drafts, settings, texts and the check of an installer are now written once. The add-in
-  uses one part of the library, which never touches Outlook from another thread.
-  `McpServer/README.md` says what is still written twice, and why.
+- ♻️ **The add-in and the mail server share one library, where each had its own code.**
+  Signatures, drafts, settings, texts and the check of an installer are now written once. The library,
+  `OutlookAI.Core.AddIn`, is built for both programs. It refers to no other part of OutlookAI, so nothing
+  that could make Outlook hang can come into the add-in through it. `McpServer/README.md` says what is
+  still written twice, and why.
 
-- 📝 **The documents for developers are shorter, and hold the measurements the code rests on.**
-  `McpServer/README.md` was read against the code again. `Docs/research` has what was measured of
-  Outlook's hangs, its drafts, its folder IDs and Windows Search. `AGENTS.md` takes the place of
-  `CLAUDE.md`.
+- 📝 **The documents for developers say what holds now, without how it came about.**
+  So do the comments in the code. `McpServer/README.md` was read against the code again, and has what was
+  measured of Outlook and Windows Search. `AGENTS.md` takes the place of `CLAUDE.md`.
 
 ### Removed
 
