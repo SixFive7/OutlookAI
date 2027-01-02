@@ -5,9 +5,9 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.RemediationTools;
 
 /// <summary>
-/// The facts about one store that decide whether a corpus may be written into it. Every
-/// field is nullable because every one of them is a late-bound COM read that can fail,
-/// and "could not read it" must never be confused with "it is fine".
+/// The facts about one store that decide whether a corpus may be written into it. Every field is
+/// nullable because each is a late-bound COM read that can fail, and "could not read it" must never be
+/// taken for "it is fine".
 /// </summary>
 /// <param name="DisplayName">Store.DisplayName.</param>
 /// <param name="IsDataFileStore">Store.IsDataFileStore - true only for a store not tied to an account.</param>
@@ -20,33 +20,24 @@ public sealed record CorpusStoreFacts(
     string? FilePath);
 
 /// <summary>
-/// What the PROFILE looks like from the point of view of "could a build queue mail for
-/// delivery". Separate from <see cref="CorpusStoreFacts"/> because it is a fact about the
-/// profile, not about the store, and because the store half proved insufficient on its own:
-/// a local .pst can be an account's delivery store.
+/// What the profile says about whether a build could queue mail for delivery. Apart from
+/// <see cref="CorpusStoreFacts"/>, because the store alone does not say it: a local .pst can be an
+/// account's delivery store.
 /// </summary>
 /// <param name="AccountCount">Session.Accounts.Count, or null when it could not be read.</param>
 /// <param name="AccountsDeliveringToTarget">
-/// Accounts whose <c>Account.DeliveryStore</c> is the target store, compared by StoreID
-/// rather than by display name - names are user-editable and two stores may share one.
+/// Accounts whose <c>Account.DeliveryStore</c> is the target store, compared by StoreID and not by
+/// display name: a person can edit names, and two stores may share one.
 /// </param>
 /// <param name="AccountsWithUnreadableDeliveryStore">
-/// Accounts whose delivery store could not be read at all. Any of these makes the profile
-/// unprovable, because an account that cannot be examined is an account that might deliver
-/// into the target.
+/// Accounts whose delivery store could not be read. Any of these makes the profile unprovable, because
+/// an account nobody can examine might deliver into the target.
 /// </param>
 /// <param name="ProfileName">
-/// The MAPI profile this run actually bound - <c>NameSpace.CurrentProfileName</c> - or null
-/// when it could not be read.
-/// <para>
-/// It decides NOTHING, and it is here anyway, because it is the fact the operator needs and
-/// the one the refusal used to leave out. The corpus tool creates its own
-/// <c>Outlook.Application</c> and so logs on with the DEFAULT profile; it does not attach to
-/// whatever Outlook a human is looking at. On 2026-09-16 that cost five refused
-/// <c>corpus-build</c> runs before anyone worked out that the profile being vetted was not
-/// the profile on screen - all five reporting only "store '(unnamed store)' ... profile
-/// accounts: 1".
-/// </para>
+/// The MAPI profile this run is logged on to, <c>NameSpace.CurrentProfileName</c>, or null when it could
+/// not be read. It decides nothing; the refusal prints it. The corpus tool makes its own
+/// <c>Outlook.Application</c> and logs on with the default profile, which need not be the one on screen,
+/// and a refusal that names the store alone does not show that.
 /// </param>
 public sealed record CorpusProfileFacts(
     int? AccountCount,
@@ -82,16 +73,15 @@ public enum CorpusStoreRefusal
     Unprovable = 7,
 
     /// <summary>
-    /// An account in this profile delivers into the target store. Building here would create
-    /// mail inside a store a transport provider services, and an Outbox in such a store is
-    /// not inert.
+    /// An account in this profile delivers into the target store, so a transport provider services it and its
+    /// Outbox sends. Building here would put items into that Outbox.
     /// </summary>
     TargetIsAccountDeliveryStore = 8,
 
     /// <summary>
-    /// The profile has at least one account, so something in it can send. See
-    /// <see cref="CorpusSafety.EvaluateProfile"/> for why this is refused even when no
-    /// account delivers into the target.
+    /// The profile has at least one account, so something in it can send.
+    /// <see cref="CorpusSafety.EvaluateProfile"/> says why that is refused even when no account delivers into
+    /// the target.
     /// </summary>
     ProfileCanSend = 9,
 
@@ -100,34 +90,27 @@ public enum CorpusStoreRefusal
 }
 
 /// <summary>
-/// Every refusal the corpus generator makes, as pure functions over facts. Nothing here
-/// touches COM, so the T1 tier pins the answers - which matters more here than anywhere
-/// else in this project, because the thing being decided is whether it is safe to write
-/// tens of thousands of items into a mailbox.
-/// <para>
-/// The rules follow AGENTS.md's mailbox-safety section. Two of them are load-bearing and
-/// neither has an exception:
-/// </para>
+/// Every refusal the corpus generator makes, as pure functions over facts. Nothing here touches COM, so
+/// T1 pins the answers to what is decided here: whether it is safe to write tens of thousands of items
+/// into a mailbox.
+/// <para>The rules follow AGENTS.md's mailbox-safety section, and none has an exception:</para>
 /// <list type="number">
 /// <item>
-/// A write happens only into a store the CALLER named on an allowlist AND that four
-/// independent COM facts agree is a local .pst data file. The allowlist alone is not
-/// enough: display names are user-editable and a profile can carry two stores with the
-/// same one, so a typo or a renamed mailbox could otherwise put a corpus into live mail.
+/// A write happens only into a store the caller named on an allowlist and that four independent COM
+/// facts agree is a local .pst data file. The allowlist alone is not enough: a person can edit display
+/// names and a profile can carry two stores with the same one, so a typo or a renamed mailbox could put a
+/// corpus into live mail.
 /// </item>
 /// <item>
-/// A delete happens only when the item's EntryID is in the run's manifest AND the item's
-/// re-read subject carries the tags ordinally. Both, always. Rule 2 of the mailbox-safety
-/// section exists because a shell-side subject pattern - where the tag's own brackets
-/// became a character class - matched nearly every subject and destroyed real mail.
+/// A delete happens only when the item's EntryID is in the run's manifest and the item's re-read
+/// subject carries the tags, matched ordinally. A subject pattern alone can match real mail: in a
+/// PowerShell wildcard the tag's own brackets are a character class, which fits nearly every subject.
 /// </item>
 /// <item>
-/// A write happens only into a profile that has NO mail accounts at all. Added 2026-08-19
-/// after the first real build: a 40 000 item run put 5 532 items into the target store's
-/// Outbox. On that VM they were inert because the profile had no account and nothing could
-/// send - but the same build on a profile with an account would have queued 5 532 messages
-/// for delivery. The store half of this guard did not catch it, and could not: "local .pst"
-/// and "an account's delivery store" are not mutually exclusive.
+/// A write happens only into a profile that has no mail accounts at all. A build makes unsent items in
+/// bulk, and a part of them can end in the target store's Outbox; on a profile with an account they would
+/// be queued for delivery. The store rule does not cover this, because a local .pst can be an account's
+/// delivery store.
 /// </item>
 /// </list>
 /// </summary>
@@ -137,9 +120,8 @@ public static class CorpusSafety
     public const string PstExtension = ".pst";
 
     /// <summary>
-    /// Decides whether <paramref name="facts"/> describe a store a corpus may be written
-    /// into. FAIL-CLOSED: an unreadable fact refuses, because a store nothing is known
-    /// about is exactly the store that must not be written to.
+    /// Decides whether <paramref name="facts"/> describe a store a corpus may be written into. A fact that
+    /// could not be read refuses: a store nothing is known about must not be written to.
     /// </summary>
     public static CorpusStoreRefusal EvaluateStore(CorpusStoreFacts facts, IReadOnlyCollection<string>? allowlist)
     {
@@ -157,7 +139,7 @@ public static class CorpusSafety
         bool named = false;
         foreach (string allowed in allowlist)
         {
-            // Ordinal, case-insensitive, whole name - never a prefix and never a pattern.
+            // Whole name, ordinal and case-insensitive: never a prefix, never a pattern.
             if (!string.IsNullOrWhiteSpace(allowed)
                 && string.Equals(allowed.Trim(), facts.DisplayName!.Trim(), StringComparison.OrdinalIgnoreCase))
             {
@@ -195,28 +177,19 @@ public static class CorpusSafety
     }
 
     /// <summary>
-    /// Whether the PROFILE is one a corpus may be built in. The rule is: NO MAIL ACCOUNTS AT
-    /// ALL.
+    /// Whether the profile is one a corpus may be built in: only one with no mail accounts at all.
     /// <para>
-    /// That is stricter than "no account delivers into the target store", and the strictness
-    /// is forced rather than chosen. The requirement is "no account able to SEND FROM the
-    /// target store", and the object model cannot express it: a draft's location does not
-    /// constrain which account sends it, because <c>SendUsingAccount</c> is set per item and
-    /// any account may send a message that lives anywhere. So "no account can send from this
-    /// store" is, through the OM, indistinguishable from "no account can send" - which is
-    /// <c>Accounts.Count == 0</c>. Anything weaker would be a guard that reads as a proof and
-    /// is not one.
+    /// "No account delivers into the target store" would not be enough. What has to hold is that no account can
+    /// send from the target store, and the object model cannot say that: <c>SendUsingAccount</c> is set per
+    /// item, so any account may send a message that lives in any store. Only <c>Accounts.Count == 0</c> proves
+    /// it.
     /// </para>
     /// <para>
-    /// It costs nothing operationally: a measurement VM has no mail account, which is the
-    /// entire reason its Outbox is inert. There is deliberately NO override flag - the one
-    /// safety verdict this tool has already had overridden was overridden on reasoning that
-    /// turned out to be wrong, and this is the verdict where being wrong queues real mail.
+    /// There is no flag to override this, because being wrong here queues real mail. It costs nothing: a
+    /// machine for measurements needs no mail account.
     /// </para>
     /// <para>
-    /// FAIL-CLOSED, like the store facts: an account list that cannot be read, or one account
-    /// whose delivery store cannot be read, refuses. An account nothing can examine is an
-    /// account that might deliver into the target.
+    /// What cannot be read refuses, as with the store: an account list, or one account's delivery store.
     /// </para>
     /// </summary>
     public static CorpusStoreRefusal EvaluateProfile(CorpusProfileFacts facts)
@@ -227,9 +200,8 @@ public static class CorpusSafety
             return CorpusStoreRefusal.ProfileUnprovable;
         }
 
-        // Named separately from the general case even though both refuse: this is the one
-        // that actually happened, and an operator reading the message deserves to be told
-        // which of the two they are looking at.
+        // Named apart from the general case, although both refuse, so that the message says which of the two it
+        // is.
         if (facts.AccountsDeliveringToTarget > 0)
         {
             return CorpusStoreRefusal.TargetIsAccountDeliveryStore;
@@ -239,9 +211,9 @@ public static class CorpusSafety
     }
 
     /// <summary>
-    /// The whole gate: the store must pass <see cref="EvaluateStore"/> AND the profile must
-    /// pass <see cref="EvaluateProfile"/>. The store is judged first so its message is the
-    /// one an operator sees when the target is simply wrong.
+    /// The whole gate: the store must pass <see cref="EvaluateStore"/> and the profile
+    /// <see cref="EvaluateProfile"/>. The store is judged first, so that a wrong target gets the message about
+    /// the target.
     /// </summary>
     public static CorpusStoreRefusal Evaluate(
         CorpusStoreFacts storeFacts, CorpusProfileFacts profileFacts, IReadOnlyCollection<string>? allowlist)
@@ -251,20 +223,12 @@ public static class CorpusSafety
     }
 
     /// <summary>
-    /// The refusal message. Names only the offending store, never any other store's name,
-    /// subject or content - the same discipline the live tier's guard keeps.
+    /// The refusal message. Of the stores it names only the target, never another store's name, subject or
+    /// content, as the live tier's guard does.
     /// <para>
-    /// IT ALSO NAMES THE BOUND PROFILE, and that is not decoration. This tool creates its own
-    /// <c>Outlook.Application</c>, so it logs on with the DEFAULT profile and does NOT attach
-    /// to whatever Outlook is on screen - which means "which store?" and "which profile?" are
-    /// two different questions and the answer to the first is useless without the second. The
-    /// message used to answer only the first: <i>REFUSING to build a corpus in store
-    /// '(unnamed store)' ... profile accounts: 1</i>, which on 2026-09-16 cost five failed
-    /// build attempts to diagnose.
-    /// </para>
-    /// <para>
-    /// The profile facts are a REQUIRED parameter rather than an optional extra for exactly
-    /// that reason: an overload that omits them is an overload that reproduces the defect.
+    /// It names the bound profile too. This tool makes its own <c>Outlook.Application</c>, so it logs on with
+    /// the default profile and does not attach to the Outlook on screen: without the profile's name nobody can
+    /// see that the store that was vetted is not the one they are looking at.
     /// </para>
     /// </summary>
     public static string Explain(CorpusStoreRefusal refusal, CorpusStoreFacts facts, CorpusProfileFacts profile)
@@ -299,8 +263,8 @@ public static class CorpusSafety
 
         if (refusal == CorpusStoreRefusal.None)
         {
-            // The acceptance says it too: the operator who has to trust a 40 000 item write
-            // deserves to see which profile it was vetted against, not only which store.
+            // The acceptance names the profile too: somebody has to trust a write of tens of thousands of items
+            // to it.
             return $"Store '{target}' accepted as a corpus target (bound profile: '{boundProfile}').";
         }
 
@@ -321,25 +285,17 @@ public static class CorpusSafety
     }
 
     /// <summary>
-    /// The ONLY sanctioned delete predicate. True when both independent conditions hold:
-    /// the EntryID is one this run's manifest recorded creating, AND the subject just
-    /// re-read from the item carries <see cref="CorpusPlan.SubjectTag"/> and this corpus's
-    /// per-item tag, matched ordinally.
+    /// The only sanctioned delete predicate. True when both hold: the EntryID is one this run's manifest
+    /// recorded creating, and the subject just re-read from the item carries
+    /// <see cref="CorpusPlan.SubjectTag"/> and this corpus's per-item tag, matched ordinally.
     /// <para>
-    /// The tag half is the CORPUS tag, which since 2026-08-25 is deliberately not the live
-    /// tier's artifact tag: an artifact sweep must not be able to select a corpus item, and a
-    /// corpus teardown must not be able to select an artifact. Rule 2's requirement - two
-    /// independent keys, one of them an ordinal tag match - is unchanged; only which tag is
-    /// matched. A subject carrying the OLD corpus tag returns false here, deliberately.
+    /// The tag is the corpus tag, which is not the live tier's artifact tag, so that an artifact sweep cannot
+    /// select a corpus item and a corpus teardown cannot select an artifact.
     /// </para>
     /// <para>
-    /// Both are required because each covers the other's failure. An EntryID alone would
-    /// delete whatever now lives at a recycled or mistyped id; a tag alone is a content
-    /// match on user-editable text, which is the shape of the deletion that destroyed
-    /// real mail. Neither is a pattern: the tag check is
-    /// <see cref="string.Contains(string, StringComparison)"/> with
-    /// <see cref="StringComparison.Ordinal"/>, so every character - including the tag's
-    /// brackets - is a literal.
+    /// Each condition covers the other's failure. An EntryID alone would delete whatever now lives at a
+    /// mistyped id; a tag alone is a match on text a person can edit. Neither is a pattern: the tag is compared
+    /// with <see cref="StringComparison.Ordinal"/>, so its brackets are plain characters.
     /// </para>
     /// </summary>
     public static bool MayDelete(string? entryId, string? subject, ISet<string> entryIdAllowlist, string corpusId)
@@ -354,12 +310,10 @@ public static class CorpusSafety
     }
 
     /// <summary>
-    /// The only sanctioned way to build the allowlist <see cref="MayDelete"/> consults.
-    /// It exists so the comparer is not left to the call site: EntryIDs are hex and are
-    /// sometimes reported in a different case than they were recorded in, and an allowlist
-    /// built with the default comparer would silently fail to match its own entries -
-    /// which fails safe here (nothing is deleted) but leaves items behind that the operator
-    /// was told had been removed.
+    /// The only sanctioned way to build the allowlist <see cref="MayDelete"/> consults, so that the comparer is
+    /// not left to the call site. EntryIDs are hex and are sometimes reported in another case than they were
+    /// recorded in; with the default comparer the allowlist would miss its own entries and leave behind items
+    /// the operator was told are gone.
     /// </summary>
     public static HashSet<string> BuildEntryIdAllowlist(IEnumerable<string> entryIds)
     {

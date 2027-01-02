@@ -4,94 +4,77 @@ using System.Globalization;
 using OutlookAI.RemediationTools;
 
 /// <summary>
-/// Operator console for the SYNTHETIC MEASUREMENT CORPUS and the test guests' fixture populations.
-/// Its commands build, check, age and remove them in a local .pst, which is how the freshness sweep's
-/// budget gets measured against known volume instead of modelled (see
-/// Docs/corpus-measurement-plan.md), and how a test guest's hub, bystander and identity stores get
-/// their curated contents (Docs/live-tier-on-the-vm.md section 3b). It is not part of the product:
-/// the shipped MCP server keeps zero delete tools.
-///
-/// Until 2026-11-18 it also held the four commands of the July 2026 incident closure - audit, refile,
-/// purge and dedupe - and the decision rules and COM helpers only they used. The maintainer closed that
-/// incident and they were deleted (Q170 (a)); git history keeps them.
+/// Operator console for the synthetic measurement corpus and the test guests' fixture populations.
+/// Its commands build, check and remove them in a local .pst: the corpus is known volume to measure the
+/// freshness sweep's budget against, the populations are the curated contents of a test guest's hub,
+/// bystander and identity stores. It is not part of the product: the shipped MCP server has no tool that
+/// deletes.
 ///
 ///   corpus-plan     --corpus-id ... --seed N --anchor yyyy-MM-dd --count N
-///       Pure. Prints what the corpus would contain - per folder, per size class, per age
-///       band, and how many items each measurement window selects. No Outlook.
+///       Pure, no Outlook. Prints what the corpus would contain - per folder, per size class, per age
+///       band, and how many items each measurement window selects.
 ///
 ///   corpus-probe    --store ... --allow-store ... --corpus-id ... --seed N --anchor ...
-///                   [--population ...]
-///       Settles two things empirically, by writing throwaway items and reading them back,
-///       and deletes every probe it creates. PLACEMENT first: whether an item can be made to
-///       live in the folder the plan names and appear in that folder's table, which is what
-///       the freshness sweep reads. Then DATES, built with the placement that verified - the
-///       order matters, because a date probed against an item filed in another folder cannot
-///       distinguish a date that does not select from an item that is not there.
+///                   [--population ...] [--execute]
+///       Settles two things by writing throwaway items and reading them back, and deletes every probe
+///       it makes. Placement first: whether an item can be made to live in the folder the plan names
+///       and appear in that folder's table, which is what the freshness sweep reads. Then dates, built
+///       with the placement that verified: a date probed on an item filed in another folder cannot
+///       tell a date that does not select from an item that is not there.
 ///
 ///   corpus-build    ... --count N --manifest &lt;path&gt; [--execute]
-///       Creates the corpus. Resumable and idempotent - it builds the ordinals the manifest
-///       does not already record.
+///       Creates the corpus. Resumable: it builds the ordinals the manifest does not record yet.
 ///
 ///   --population hub|bystander|identity, on any corpus verb
-///       Builds a curated FIXTURE population for a test guest's hub, bystander or identity
-///       store instead of the measurement corpus (CorpusPopulation; Docs/live-tier-on-the-vm.md
-///       section 3b). Same generator, same guards, same tag, same manifest and teardown - plus
-///       senders, recipients, attachments, conversations and subfolders, each proved by a probe
-///       before the build and read back after it. Its item count is fixed by the kind, and
-///       --store is required even by corpus-plan, because the population is addressed to the
-///       store's owner. --all-kinds gives the hub or bystander its appointments, contacts and tasks
-///       (the indexed guest's populations); it is part of the shape key, so every verb that reads
-///       such a manifest needs it as well.
+///       Builds a curated fixture population (CorpusPopulation) for a test guest's hub, bystander or
+///       identity store in place of the measurement corpus. Same generator, guards, tag, manifest and
+///       teardown, plus senders, recipients, attachments, conversations and subfolders, each proved by
+///       a probe before the build and read back after it. The kind fixes the item count. Even
+///       corpus-plan needs --store, because the population is addressed to the store's owner.
+///       --all-kinds gives the hub or bystander its appointments, contacts and tasks, as on the
+///       indexed guest; it is part of the shape key, so every verb that reads such a manifest needs it.
 ///
 ///   corpus-census   --store ... --allow-store ... --corpus-id ... --count N [--manifest ...]
-///       READ-ONLY. Says whether the corpus in the store is the corpus the plan describes:
-///       right count, right folders, one copy each, and nothing stranded in Drafts or the
-///       Outbox. A build runs this on itself and fails if it is not clean.
+///       Read-only. Says whether the corpus in the store is the one the plan describes: right count,
+///       right folders, one copy each, nothing stranded in Drafts or the Outbox. A build runs this on
+///       itself and fails if it is not clean.
 ///
 ///   corpus-verify   --corpus-id ... --seed N --anchor ... --count N --manifest ... [--window N]
-///       PURE - no Outlook, nothing written. Says whether the corpus can STILL answer the
-///       questions it exists for. A corpus anchored on a fixed date stops filling the narrow
-///       measurement windows within weeks, and every test asking about them keeps passing,
-///       because selecting nothing is a valid answer about an empty window.
+///       Pure, no Outlook. Says whether the corpus can still answer the questions it exists for. A
+///       corpus anchored on a fixed date stops filling the narrow measurement windows within weeks,
+///       and a test that asks about an empty window still passes.
 ///
 ///   corpus-indexed  --population ... --store ... --corpus-id ... --seed N --anchor ...
 ///                   [--manifest ...] [--wait-seconds N]
-///       READ-ONLY, no Outlook: asks the Windows Search index whether every item of a population
-///       has a row, waiting up to --wait-seconds for the indexer. Exit 0 only when all do. What the
-///       per-run hub rebuild waits on before a live run may start.
+///       Read-only, no Outlook: asks the Windows Search index whether every item of a population has a
+///       row, waiting up to --wait-seconds for the indexer. Exit 0 only when all do. The hub rebuild of
+///       a live run waits on it.
 ///
 ///   corpus-teardown --store ... --allow-store ... --corpus-id ... --manifest ... [--execute]
-///       Removes exactly what the manifest records, by EntryID allowlist AND subject tag.
+///       Removes exactly what the manifest records, by EntryID allowlist and subject tag.
 ///
 ///   corpus-reindex  ... --manifest &lt;path&gt; [--execute]
-///       Read-only recovery: rebuilds a candidate manifest by scanning the store.
+///       Recovery: rebuilds a manifest by scanning the store, which it only reads.
 ///
-/// Every corpus command refuses any store the caller did not name on --allow-store, any
-/// store four independent COM facts do not agree is a local .pst, and any profile that has
-/// mail accounts at all. That last one has no override: a build creates unsent items in
-/// bulk, and the first real run put 5 532 of them into the target store's Outbox - inert
-/// only because that profile could not send.
+/// Every command that opens a store refuses one the caller did not name on --allow-store, one that four
+/// independent COM facts do not agree is a local .pst, and any profile that has mail accounts. The last
+/// has no override: a build makes unsent items in bulk, some can end in the store's Outbox, and only a
+/// profile that cannot send keeps them from going out.
 /// </summary>
 internal static class Program
 {
     /// <summary>
-    /// Exit code for the one failure a caller must not retry: an STA run was abandoned and
-    /// the thread did not acknowledge the stop, so a COM session may still be writing to the
-    /// store until this process exits. Everything else that fails still exits 1.
+    /// Exit code for the one failure a caller must not retry at once: a run on the STA thread was given up and
+    /// the thread did not acknowledge the stop, so a COM session may still be writing to the store until this
+    /// process exits. Every other failure exits 1.
     /// </summary>
     internal const int AbandonedStaSessionExitCode = 3;
 
     private static int Main(string[] args)
     {
-        // Every number this console prints is meant to be saved beside a measurement and
-        // compared against another machine's run. Under the machine's own culture a
-        // Dutch-locale VM writes 426.407.429 where an English one writes 426,407,429 - the
-        // same figure and not the same string - so a reader comparing two runs has to work
-        // out which convention each was written under. Several call sites already pass
-        // CultureInfo.InvariantCulture explicitly and several do not; setting it once here
-        // is what makes that impossible to get wrong in a line added later. It also makes
-        // every bare int.Parse in the option parser invariant, which is stricter than the
-        // machine default rather than looser.
+        // The numbers printed here are saved and compared with another machine's run. Under the machine's own
+        // culture a Dutch one writes 426.407.429 where an English one writes 426,407,429. Setting the culture
+        // once holds for every line, and it makes the option parser's int.Parse invariant too.
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
@@ -103,9 +86,8 @@ internal static class Program
                 return 1;
             }
 
-            // The corpus commands take their own option parser: --allow-store is repeatable,
-            // and that list is the guard deciding whether tens of thousands of items may be
-            // written into a mailbox.
+            // The corpus commands have their own option parser: --allow-store can be repeated, and that list is
+            // the guard that decides whether tens of thousands of items may be written into a mailbox.
             string command = args[0].ToLowerInvariant();
             if (!command.StartsWith("corpus-", StringComparison.Ordinal))
             {
@@ -128,11 +110,8 @@ internal static class Program
         }
         catch (ComStaTimeoutException ex)
         {
-            // Its own exit code when the STA thread did NOT stop, because "this failed" and
-            // "this failed AND something may still be writing to the store" call for opposite
-            // next moves: the first invites a re-run, and a re-run during the second is two
-            // writers against one store. Any wrapper testing for non-zero still sees a
-            // failure; one that can tell the two apart now can.
+            // Its own exit code when the STA thread did not stop: "this failed" invites a re-run, and a re-run
+            // while the first session may still be writing is two writers on one store.
             Console.Error.WriteLine($"FATAL: {ToolFailure.Describe(ex)}");
             return ex.Acknowledged ? 1 : AbandonedStaSessionExitCode;
         }

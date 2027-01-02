@@ -1,153 +1,125 @@
 # SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 #Requires -Version 5.1
+
 <#
-    ============================================================================================
-    RUN ON BOTH GUESTS, 2026-10-03. NO LIVE RUN HAS READ THE RESULT YET.
-    ============================================================================================
-
-    OAI-UNINDEXED (Docs/live-tier-on-the-vm.md section 4.1d): -SelfTest under Windows PowerShell
-    5.1 (79 assertions, 0 failures), the dry run, and -Execute through Register-InteractiveTask.ps1
-    -TimeoutSeconds 3600 at its default level, twice, each straight after
-    Testbed/host/Restart-Guest.ps1 -Execute and about seven minutes long: both profile switches, the
-    Outlook start and its 180 s, corpus-teardown (considered 112, deleted 112, 0 remaining), the
-    move into hub-history\, corpus-build against now (56 of 56, census and read-back clean), the one
-    Quit (that Outlook was not in the Running Object Table, so the attach went through the class
-    factory; OUTLOOK.EXE left 2 s after the Quit), the tier profile's Outlook started NOT elevated,
-    and the margin, opt-in and filter printed.
-    OAI-INDEXED (section 4.2c), this version: -SelfTest (99 assertions, 0 failures), the dry run and
-    -Execute at -RunLevel Limited, both Outlooks started directly and NOT elevated, the INDEX WAIT run for the first
-    time (68 of 68 in the index at its first ask, the 12 contacts with no received date), 110 minutes
-    of margin.
-    What has NOT run anywhere: -SkipRebuild, a first build from -Seed or from hub-history\, and every
-    guest-side refusal, the run-level one included. And each teardown leaves the hub's two emptied
-    subfolders in its Deleted Items (section 3b, item 7).
-    Replace this banner once a live run has read a hub this script rebuilt.
-
 .SYNOPSIS
-    Rebuilds the hub's generated population against NOW, before a live run. Guest only, in session
-    1. The step a run procedure calls FIRST - decided 2026-09-24 (question D, option (a)).
+    Rebuilds the hub's generated population against the present moment, before a live run. Guest
+    only, in session 1.
 
 .DESCRIPTION
-    RUN THIS ON THE GUEST, IN SESSION 1, RIGHT AFTER A GUEST RESTART, BEFORE EVERY LIVE RUN:
+    Run it right after a guest restart, before every live run that does not start from a frozen
+    checkpoint; Testbed/host/Invoke-LiveTierOnGuest.ps1 does. A run from a frozen checkpoint must
+    not: its clock stands just after the hub was built. By hand, on the guest, in session 1:
 
-        .\Register-InteractiveTask.ps1 -TimeoutSeconds 3600 -Script "& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute"
+        .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 3600 -Script "& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute"
 
-    WHY IT EXISTS. LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier asserts that the
-    index frontier is not in the future. A product that read the index's local time as UTC would
-    push the frontier forward by the guest's UTC offset - into the future, and so caught - ONLY
-    while the real frontier is younger than that offset less the test's five minutes of
-    tolerance: 55 minutes on a W. Europe guest in winter, 115 in summer. The hub population's
-    newest item is one minute older than the anchor it is built against, so a hub built weeks ago
-    makes the test pass whatever the product does. The maintainer decided the hub is rebuilt
-    before every run, and that the rebuild is a SCRIPT STEP a run procedure calls, not a paragraph
-    somebody has to remember - the pattern chosen for ImportPRF. The other half of that pattern is
-    the refusal: the frontier test reads the manifest this script writes
-    (hubPopulationManifestPath in the live-test settings) and FAILS on a hub nobody rebuilt,
+    WHY. LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier asserts that the newest item
+    the index reports, its frontier, is not in the future. A product that read the index's local
+    time as UTC would push the frontier forward by the guest's UTC offset. The test can only see
+    that while the real frontier is younger than that offset less the test's five minutes of
+    tolerance: 55 minutes on a W. Europe guest in winter, 115 in summer. The newest item of the hub
+    population is one minute older than the anchor it is built against, so on a hub built weeks ago
+    the test would pass whatever the product does. The test therefore reads the manifest this
+    script writes (hubPopulationManifestPath in the live-test settings) and fails on a stale hub,
     naming this script (T2/LiveHubPopulationFreshness.cs).
 
-    EVERYTHING IT NEEDS COMES FROM THE GUEST'S OWN LIVE-TEST SETTINGS. The hub is
-    testHubStoreDisplayName; the manifest is hubPopulationManifestPath, whose file name,
-    corpus-<id>.jsonl, is the population's id; whether to wait for the index is whether
-    indexedStoreDisplayNames names the hub. The seed comes from the manifest's own header line,
-    and so does the anchor the old population is torn down by - teardown refuses any other,
-    because the anchor is part of the shape key. So does which non-mail kinds the hub carries - the
-    key ends '|u:all-kinds' when it carries them, and the TEARDOWN then gets --all-kinds. The BUILD
-    does not follow the old manifest: a hub that is INDEXED here is built with all three kinds
-    (--all-kinds), one that is not with none, and the run says so when that is a change.
-    Nothing is typed on a normal run but -Execute.
+    WHAT IT READS. Everything comes from the guest's own live-test settings: the hub is
+    testHubStoreDisplayName, the manifest is hubPopulationManifestPath, whose file name,
+    corpus-<id>.jsonl, holds the population's id, and the hub is indexed when
+    indexedStoreDisplayNames names it. The seed and the anchor of the old population come from the
+    header line of its manifest; corpus-teardown refuses any other anchor, because the anchor is
+    part of the shape key. The key also says which non-mail kinds the hub carries: it ends
+    '|u:all-kinds' when it carries them, and the teardown then gets --all-kinds. The build does not
+    follow the old manifest: an indexed hub is built with all three kinds (--all-kinds), another
+    with none, and the run says so when that is a change.
 
-    ON THE INDEXED GUEST IT RUNS NOT ELEVATED - Register-InteractiveTask.ps1 -RunLevel Limited - and
-    refuses to -Execute elevated there: every Outlook start on that guest is NOT elevated, the
-    rebuild's own included, because an elevated Outlook never feeds the index. Run that way, it
-    starts both Outlooks directly, at its own level. On the unindexed guest either level works; it
-    ran at the task's default, Highest, there.
+    RUN LEVEL. Where the hub is indexed it refuses to -Execute elevated, because an elevated
+    Outlook does not feed the Windows Search index. Not elevated, it starts both Outlooks itself,
+    at its own level. Where the hub is not indexed either level works.
 
-    WHAT IT DOES, IN ORDER, with -Execute:
-
+    WHAT -Execute DOES, IN ORDER:
       0. The guest guard (Assert-TestbedGuest), before anything touches the machine.
       1. Reads the settings and the manifest's header, and refuses on anything that does not
          agree: a Production profile, no hubPopulationManifestPath, a manifest of another
          population or another store, a manifest that is not a hub population's.
-      2. Refuses unless OUTLOOK.EXE is NOT running - it never closes an Outlook it did not start
-         - and unless no Setup key holds ImportPRF (a pending import rebuilds a profile at the
-         next start, and this script starts Outlook twice).
-      3. Makes the ACCOUNT-LESS profile the default (Set-DefaultOutlookProfile.ps1): the corpus
-         tool refuses any profile that holds a mail account, and the tier profile holds the
-         dummy account the hub delivers for.
-      4. Starts Outlook and waits for it to be warm (180 s by default - the measured bar;
-         Build-Corpus.ps1 says why a cold one fails).
-      5. corpus-teardown --execute with the manifest's own anchor, and requires "0 remaining".
-         Two keys, EntryID allowlist and ordinal tag, as for every deletion in this repository.
-      6. Moves the torn-down manifest into hub-history\ beside it - named <id>.<anchor>.jsonl, so
-         Testbed/host/Copy-FromGuest.ps1's corpus-*.jsonl never mistakes it for a live one.
-      7. corpus-build --execute against NOW, to the second (UTC). The build probes, builds, and
-         runs its own census and read-back, and fails on any difference; this script requires
+      2. Refuses when OUTLOOK.EXE runs, because it closes no Outlook it did not start, and when a
+         Setup key holds ImportPRF, because a pending import rebuilds a profile at the next
+         Outlook start, and this script starts Outlook twice.
+      3. Makes the profile without accounts the default (Set-DefaultOutlookProfile.ps1): the corpus
+         tool refuses any profile that holds a mail account, and the tier profile holds the dummy
+         account the hub delivers for.
+      4. Starts Outlook and waits until it is warm (-WarmupSeconds; Build-Corpus.ps1 says why a
+         cold one fails).
+      5. Runs corpus-teardown --execute with the manifest's own anchor and requires that it
+         succeeds. It deletes by two keys, the EntryID allowlist and the ordinal tag, as every
+         deletion in this repository does.
+      6. Moves the torn-down manifest into hub-history\ beside it, named <id>.<anchor>.jsonl, so
+         that the corpus-*.jsonl of Testbed/host/Copy-FromGuest.ps1 never takes it for a live one.
+      7. Runs corpus-build --execute against now, to the second, in UTC. The build probes, builds
+         and runs its own census and read-back, and fails on any difference. This script requires
          exit 0, then reads the new manifest's header back and requires the anchor it asked for.
-      8. Quits the Outlook it started in step 4 - the only Outlook this script ever quits, under
-         mailbox-safety rule 7 (below).
-      9. Makes the TIER profile the default again, starts Outlook on it NOT ELEVATED - through
-         Start-OutlookUnelevated.ps1, because an elevated Outlook never feeds the Windows Search
-         index (measured on OutlookAI-Indexed, 2026-09-24) and the live run attaches at the user's
-         own integrity level - and on the indexed guest runs corpus-indexed until the index holds
-         every item of the new population (-IndexWaitSeconds, 900 by default). A run started on a
-         hub the indexer has half taken in measures half a hub.
-     10. Leaves Outlook running on the tier profile, warm, and prints how long the frontier test
-         can still catch a local-time misreading - the margin left for the run to reach it - with
-         this guest's opt-in value and filter for the run (Testbed/README.md section 4c).
+      8. Quits the Outlook it started in step 4, the only Outlook it ever quits (below).
+      9. Makes the tier profile the default again and starts Outlook on it not elevated, because an
+         elevated Outlook does not feed the index and a live run cannot attach to one at another
+         level. Where the hub is indexed it then runs corpus-indexed until the index holds every
+         item of the new population, for at most -IndexWaitSeconds: a run that starts earlier
+         measures part of a hub.
+     10. Leaves that Outlook running and warm, and prints how long the frontier test can still catch
+         a local time read as UTC, with this guest's opt-in value and filter for the run
+         (Testbed/README.md section 4c).
 
-    STAGE BESIDE IT in C:\OutlookAI-Q5: OutlookMapiInterop.ps1 (the guard), Set-DefaultOutlookProfile.ps1
-    and Start-OutlookUnelevated.ps1, which it calls, and Register-InteractiveTask.ps1, which runs it.
+    Without -Execute: steps 0 to 2 as a report, the population's plan sheet (corpus-plan, which
+    touches nothing), and the corpus-tool command lines -Execute would run. Nothing is written and
+    no Outlook is started.
 
-    Without -Execute: steps 0 to 2 as a report, the population's plan sheet (corpus-plan, pure),
-    and the exact corpus-tool command lines -Execute would run. Nothing written, no Outlook.
+    STAGE BESIDE IT in C:\OutlookAI-Q5: ScriptHelpers.ps1 and OutlookMapiInterop.ps1, which it
+    loads, Set-DefaultOutlookProfile.ps1 and Start-OutlookUnelevated.ps1, which it calls, and
+    Register-InteractiveTask.ps1, which runs it.
 
-    THE ONE QUIT, AND RULE 7. A profile switch needs Outlook closed (Set-DefaultOutlookProfile.ps1
-    refuses otherwise), and step 8 closes the Outlook step 4 started. Rule 7 allows a graceful
-    Application.Quit() only when no compose window is open and the Outbox is empty, with every COM
-    reference released first. So it binds, reads the bound profile's name, the open inspectors and
-    every store's Outbox - an Outbox proven present by the store's PR_VALID_FOLDER_MASK before it
-    is opened, never by the lookup that creates one - releases all of that, and quits only when the
-    profile is the account-less one, OUTLOOK.EXE is the very process it started, nothing is open,
-    and every Outbox is provably empty. Otherwise it refuses and leaves Outlook running. It then
-    releases its own reference and waits for the process to leave. If it does not within
-    -QuitTimeoutSeconds, it stops: NEVER taskkill OUTLOOK.EXE - restart the guest with
-    Testbed/host/Restart-Guest.ps1 -Execute and run this again with -SkipRebuild, which finishes
-    steps 9 and 10 against the hub already rebuilt.
+    THE ONE QUIT. Set-DefaultOutlookProfile.ps1 needs Outlook closed, so step 8 closes the Outlook
+    step 4 started. Mailbox-safety rule 7 allows a graceful Application.Quit() only when no compose
+    window is open and the Outbox is empty, with every COM reference released first. So it reads the
+    profile's name, the open item windows and every store's Outbox, releases what it read through,
+    and quits only when the profile is the one without accounts, OUTLOOK.EXE is the process it
+    started, no item window is open and every Outbox is proven empty. It opens an Outbox only after
+    the store's PR_VALID_FOLDER_MASK says there is one, because the lookup itself would create it.
+    Otherwise it refuses and leaves Outlook running. When Outlook does not leave within
+    -QuitTimeoutSeconds the script stops: never taskkill OUTLOOK.EXE, but restart the guest with
+    Testbed/host/Restart-Guest.ps1 -Execute and run this again with -SkipRebuild, which does steps
+    9 and 10 for the hub already rebuilt.
 
-    WHAT IT NEVER DOES. Kill a process. Quit an Outlook it did not start. Touch a store but the
-    hub, or delete anything except through corpus-teardown's two keys. Run a live test. Rebuild the
-    bystander or identity populations - no test reads their dates, so they are built once
+    WHAT IT NEVER DOES. Kill a process, quit an Outlook it did not start, touch a store but the
+    hub, delete anything except through corpus-teardown, run a live test, or rebuild the bystander
+    or identity populations. No test reads the dates of those two, so they are built once
     (Docs/live-tier-on-the-vm.md section 3b).
 
-    IF IT STOPS HALF WAY, running it again is the recovery, and each stop says so:
-      * stopped before the teardown finished: the manifest is where it was; the next run tears
-        down again (idempotent: "already gone" is not a failure) and builds.
+    IF IT STOPS HALF WAY, run it again:
+      * stopped before the teardown finished: the manifest is where it was, and the next run tears
+        down again, where an item already gone is no failure, and builds.
       * stopped after the teardown, before the build wrote its manifest: the hub is empty and the
-        manifest is in hub-history\; the next run takes the seed from the newest one there, says
+        manifest is in hub-history\. The next run takes the seed from the newest one there, says
         so, and builds.
-      * stopped during the build: the new manifest records what was built; the next run tears
-        that down by ITS anchor and builds again.
+      * stopped during the build: the new manifest records what was built, and the next run tears
+        that down by its anchor and builds again.
       * stopped at the quit: Testbed/host/Restart-Guest.ps1 -Execute, then -SkipRebuild.
-    Every stop but the last leaves the ACCOUNT-LESS profile the default. A live run started then
-    refuses on its own (its census does not find the tier profile's stores as named), and the
-    frontier test refuses a stale hub - but do not rely on that: re-run this script.
+    A stop between steps 3 and 9 leaves the profile without accounts the default. Start no live run
+    then: run this script again first.
 
-    TIMING. Two Outlook starts at 180 s each, a teardown and a build of 56 items with their probes,
-    one quit, and the indexer's crawl - budget 15 to 25 minutes, hence -TimeoutSeconds 3600 on the
-    interactive task. The frontier test must then run within the margin this script prints at the
-    end - 55 minutes after the newest item in a W. Europe winter - or it refuses the run as STALE.
+    TIMING. Two Outlook starts at 180 s each, a teardown and a build with their probes, one quit,
+    and the index's own wait: allow 25 minutes, hence -TimeoutSeconds 3600 on the interactive task.
+    The frontier test must run within the margin this script prints at the end, or it refuses the
+    run as stale.
 
-    WHAT IS TESTED WITHOUT A GUEST. -SelfTest exercises every decision here - the settings and
-    manifest readers, the plan with each of its refusals, the tool's argument lists, the quit's
-    preconditions, the history name, the ImportPRF check and the frontier arithmetic - against
-    synthetic inputs. It reads no file, no registry and no process list, and needs no Outlook: it
-    is safe anywhere, the maintainer's workstation included. The guard, the registry reads, the
-    profile switches, the Outlook starts, the quit and every corpus verb are guest-only.
+    -SelfTest runs every decision here - the settings and manifest readers, the plan with each of
+    its refusals, the tool's argument lists, the quit's preconditions, the history name, the
+    ImportPRF check and the frontier arithmetic - on made-up input. It reads no registry and no
+    process list, and needs no Outlook. The guard, the registry reads, the profile switches, the
+    Outlook starts, the quit and every corpus verb run on a guest only.
 
-    Windows PowerShell 5.1: no ternary, no '??', and every native call through
-    Invoke-NativeCommand - the interactive task's wrapper redirects this script's output, and
-    under 5.1 a redirected native stderr line is a terminating error. Pure ASCII.
+    Written for Windows PowerShell 5.1: no ternary, no '??', and every program through
+    Invoke-NativeCommand, because the interactive task redirects this script's output and under 5.1
+    a redirected stderr line of a program is a terminating error. Pure ASCII.
 
 .PARAMETER Execute
     Rebuild. Without it, a report of what would run.
@@ -157,52 +129,50 @@
     Outlook, wait for the index and report the margin. Needs the manifest; tears nothing down.
 
 .PARAMETER Seed
-    The population's seed, for the hub's FIRST build only - when there is no manifest and no
-    torn-down one in hub-history\. Testbed/testbed.json's corpusIdConvention.populations records
-    it (8181 for both guests' hubs). With a manifest present it must agree with the header or the
-    run refuses.
+    The population's seed, for the hub's first build only: when there is no manifest and no
+    torn-down one in hub-history\. corpusIdConvention.populations in Testbed/testbed.json records it
+    (8181 for both guests' hubs). When there is a manifest it has to agree with its header.
 
 .PARAMETER SelfTest
     Run the decision tests and exit. Touches nothing.
 
 .PARAMETER SettingsPath
-    The guest's live-test settings file - where Testbed/host/Publish-LiveTierPayload.ps1 expands
-    the suite and Testbed/host/New-LiveTestSettings.ps1 prints the copy line to.
+    The guest's live-test settings file: where Testbed/host/Publish-LiveTierPayload.ps1 expands the
+    suite, and where the copy line of Testbed/host/New-LiveTestSettings.ps1 puts it.
 
 .PARAMETER ToolsExe
-    The corpus tool, as Testbed/host/Publish-GuestPayload.ps1 stages it. It must be built from a
-    commit that knows population v2 and corpus-indexed.
+    The corpus tool, as Testbed/host/Publish-GuestPayload.ps1 stages it.
 
 .PARAMETER OutlookExe
     OUTLOOK.EXE. Default: the Office16 Click-to-Run path, 64-bit then 32-bit.
 
 .PARAMETER CorpusProfileName
-    The account-less profile the population is built in (Testbed/README.md section 1, step 4e).
+    The profile without accounts the population is built in (Testbed/README.md section 1, step 4e).
 
 .PARAMETER TierProfileName
     The profile the live tier runs in, with the dummy account (step 4c).
 
 .PARAMETER WarmupSeconds
-    How long an Outlook this script starts must be up before anything is driven at it. 180 was
-    used successfully; 75 was not always enough.
+    How long an Outlook this script starts must be up before the corpus tool is pointed at it. 180 s
+    works; 75 s was not always enough.
 
 .PARAMETER QuitTimeoutSeconds
     How long to wait for OUTLOOK.EXE to leave after the graceful Quit.
 
 .PARAMETER IndexWaitSeconds
-    How long corpus-indexed may wait for the index to hold the whole population (indexed guest).
+    How long corpus-indexed may wait for the index to hold the whole population, where the hub is
+    indexed.
 
 .PARAMETER LogPath
-    Where this run's log goes. Rewritten each run.
+    Where this run's log goes. Written anew by each run.
 
 .PARAMETER ExpectedUser
     The account the guest guard accepts. The default is the guard; see OutlookMapiInterop.ps1.
 
 .EXAMPLE
-    .\Reset-HubPopulation.ps1 -SelfTest
     .\Reset-HubPopulation.ps1
-    .\Register-InteractiveTask.ps1 -TimeoutSeconds 3600 -Script "& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute"
-    .\Register-InteractiveTask.ps1 -TimeoutSeconds 1800 -Script "& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute -SkipRebuild"
+    .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 3600 -Script "& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute"
+    .\Register-InteractiveTask.ps1 -RunLevel Limited -TimeoutSeconds 1800 -Script "& 'C:\OutlookAI-Q5\Reset-HubPopulation.ps1' -Execute -SkipRebuild"
 #>
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
@@ -230,13 +200,12 @@ $script:UtcFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
 # A manifest is corpus-<id>.jsonl (Testbed/testbed.json, corpusIdConvention.manifestFileName).
 $script:ManifestLeafPattern = '(?i)^corpus-(?<id>[A-Za-z0-9_-]+)\.jsonl$'
 
-# Where a torn-down manifest goes. Its files are named <id>.<anchor>.jsonl - never corpus-*.jsonl,
-# which Copy-FromGuest.ps1 collects as a live manifest.
+# Where a torn-down manifest goes. Its files are named <id>.<anchor>.jsonl, never corpus-*.jsonl, which
+# Copy-FromGuest.ps1 collects as live manifests.
 $script:HistoryDirectoryName = 'hub-history'
 
-# How long the move into hub-history\ keeps trying while the manifest is still held by something
-# else (Test-ManifestMoveRetryable): twice on OAI-UNINDEXED, 2026-10-03, the move straight after the
-# teardown met "being used by another process" and the run stopped with its hub torn down.
+# How long the move into hub-history\ keeps trying while another process still holds the manifest, which happens
+# straight after the teardown (Test-ManifestMoveRetryable).
 $script:ManifestMoveSeconds = 60
 
 # The two IOException results that mean "held by another process for now": ERROR_SHARING_VIOLATION
@@ -244,41 +213,41 @@ $script:ManifestMoveSeconds = 60
 $script:SharingViolationHResult = -2147024864
 $script:LockViolationHResult = -2147024863
 
-# What a hub population's shape key carries (CorpusPopulation.ShapeKeySuffixFor): '|p:hub:v<N>|o:...'.
+# What a hub population's shape key contains (CorpusPopulation.ShapeKeySuffixFor): '|p:hub:v<N>|o:...'.
 $script:HubShapeMarker = '|p:hub:v'
 
-# What it ends with when the hub carries ALL THREE non-mail kinds the indexed guest's way - D62 (b),
-# 2026-10-03 (CorpusPlanOptions.AllKindsShapeKeyMarker): every verb on such a hub needs --all-kinds.
+# What it ends with when the hub carries all three non-mail kinds (CorpusPlanOptions.AllKindsShapeKeyMarker).
+# Every verb on such a hub needs --all-kinds.
 $script:AllKindsMarker = '|u:all-kinds'
 
-# The undated kinds a hub is BUILT with, by whether it is indexed on this guest - decided 2026-10-03
-# (D62 (b); D129): all three kinds where the order-key tests can read them, none where they cannot.
+# The non-mail kinds a hub is built with: all three where the hub is indexed, because the order-key tests read
+# them from the index, and none elsewhere, where nothing reads them.
 function Get-DecidedUndatedKinds {
     param([bool] $Indexed)
     if ($Indexed) { return 'all-kinds' }
     return ''
 }
 
-# The only manifest format there is (CorpusManifest.CurrentVersion).
+# The manifest format this script reads (CorpusManifest.CurrentVersion).
 $script:ManifestVersion = 1
 
-# LiveHubPopulationFreshness.FrontierFutureTolerance - the frontier test's own five minutes.
+# LiveHubPopulationFreshness.FrontierFutureTolerance, the frontier test's own five minutes.
 $script:FrontierToleranceMinutes = 5
 
-# PR_VALID_FOLDER_MASK and its Outbox bit (Microsoft's MAPIDefS.h, FOLDER_IPM_OUTBOX_VALID), as
-# OutlookAI.Core's SpecialFolders reads them: an Outbox is proven present before it is opened.
+# PR_VALID_FOLDER_MASK and its Outbox bit (Microsoft's MAPIDefS.h, FOLDER_IPM_OUTBOX_VALID), as OutlookAI.Core's
+# SpecialFolders reads them. They prove an Outbox present before it is opened.
 $script:ValidFolderMaskSchema = 'http://schemas.microsoft.com/mapi/proptag/0x35DF0003'
 $script:FolderIpmOutboxValid = 0x04
 $script:OlFolderOutbox = 4
 
 # =============================================================================================
-# PURE DECISIONS. No file, no registry, no process, no Outlook, no output: -SelfTest decides
+# Decisions only: no file, no registry, no process, no Outlook, no output. -SelfTest decides
 # everything below exactly as a run does.
 # =============================================================================================
 
 <#
     An anchor as the manifest carries it, yyyy-MM-ddTHH:mm:ssZ, or $null. Accepts that string, the
-    date-only form, and the DateTime PowerShell 7's ConvertFrom-Json makes of an ISO string.
+    date-only form, and the DateTime that PowerShell 7's ConvertFrom-Json makes of an ISO string.
 #>
 function ConvertTo-UtcText {
     param($Value)
@@ -325,9 +294,8 @@ function Get-JsonField {
 }
 
 <#
-    What the guest's live-test settings say about the hub - read the way the loader reads them,
-    names matched ignoring case. Refuses a Production profile: that is the maintainer's machine,
-    whose hub is real mail, and nothing here is for it.
+    What the guest's live-test settings say about the hub, with names matched ignoring case, as the
+    suite's own loader matches them. A Production profile is refused: its hub is real mail.
 #>
 function Read-HubSettingsFact {
     param($Settings)
@@ -401,9 +369,9 @@ function Read-HubManifestHeader {
         $rawSeed = Get-JsonField $parsed 'Seed'
         if ($rawSeed -is [int] -or $rawSeed -is [long]) { $seedValue = [long]$rawSeed }
         else { $problems.Add("its seed '$rawSeed' is not an integer.") }
-        # Read off the LINE, not the parsed object: PowerShell 7's ConvertFrom-Json turns an ISO
-        # string into a DateTime and converts any offset away, so '...+02:00' would pass there as a
-        # UTC instant and fail under 5.1. The raw text is the same in both shells.
+        # Read off the line, not the parsed object: PowerShell 7's ConvertFrom-Json turns an ISO string into a
+        # DateTime and converts any offset away, so '...+02:00' would pass there as a UTC instant and fail under
+        # 5.1. The raw text is the same in both shells.
         $rawAnchor = [regex]::Match($HeaderLine, '"AnchorUtc"\s*:\s*"(?<a>[^"]*)"')
         if ($rawAnchor.Success) { $anchor = ConvertTo-UtcText $rawAnchor.Groups['a'].Value }
         if ($null -eq $anchor) { $problems.Add('its anchor is not a UTC instant.') }
@@ -423,7 +391,7 @@ function Read-HubManifestHeader {
 }
 
 <#
-    The newest torn-down manifest of population $CorpusId in hub-history\ - what the next run
+    The newest torn-down manifest of population $CorpusId in hub-history\, which the next run
     rebuilds from when a run stopped between its teardown and its build. Entries are
     @{ Name; HeaderLine }. $null when there is none.
 #>
@@ -449,8 +417,8 @@ function Format-HubHistoryName {
 }
 
 <#
-    The whole plan: what to tear down and by which anchor, which seed to build with, and the
-    anchor to build against - or every reason not to.
+    The whole plan - what to tear down and by which anchor, which seed to build with, and the anchor
+    to build against - or every reason not to.
 #>
 function Resolve-HubResetPlan {
     param(
@@ -475,9 +443,9 @@ function Resolve-HubResetPlan {
 
     $seedValue = $null
     $teardownAnchor = $null
-    # Which non-mail kinds the hub carries. The TEARDOWN needs what the manifest says - it is part of the
-    # shape key; the BUILD follows the decision for a hub indexed here or not (D62 (b), D129). $priorKinds
-    # is what the population being replaced carried - the manifest's, or a torn-down one's - for the note.
+    # The teardown needs the non-mail kinds the manifest names, because they are part of the shape key; the
+    # build takes those Get-DecidedUndatedKinds gives. $priorKinds is what the population being replaced
+    # carried, by its manifest or a torn-down one, for the note.
     $teardownKinds = ''
     $priorKinds = $null
     $buildKinds = Get-DecidedUndatedKinds -Indexed ([bool]$SettingsFact.Indexed)
@@ -521,8 +489,8 @@ function Resolve-HubResetPlan {
         }
     }
 
-    # The old population and the decided one disagreeing is worth a line, never a refusal: the teardown
-    # takes the old one by its own shape, and the build makes the decided one.
+    # A difference between the old population and the new one is noted, not refused: the teardown takes the old
+    # one by its own shape.
     if ($problems.Count -eq 0 -and $null -ne $seedValue -and $null -ne $priorKinds -and $priorKinds -cne $buildKinds) {
         $was = switch ($priorKinds) { 'all-kinds' { 'all three non-mail kinds (--all-kinds)' } default { 'no non-mail item' } }
         $will = if ($buildKinds -ceq 'all-kinds') {
@@ -554,9 +522,9 @@ function Resolve-HubResetPlan {
 }
 
 <#
-    One corpus verb's arguments for this population. NEVER the write flag: the call site that
-    means it appends it, where it can be read. -UndatedKinds 'all-kinds' adds --all-kinds, which every
-    verb on such a hub needs: it is part of the shape key.
+    One corpus verb's arguments for this population. Never the write flag: the call that means to
+    write adds it, where it can be read. -UndatedKinds 'all-kinds' adds --all-kinds, which every
+    verb on such a hub needs, because it is part of the shape key.
 #>
 function Get-HubToolArgument {
     param([string] $Verb, [string] $Store, [string] $CorpusId, [long] $SeedValue, [string] $Anchor, [string] $ManifestPath, [int] $WaitSeconds = -1, [string] $UndatedKinds = '')
@@ -574,12 +542,10 @@ function Get-HubToolArgument {
 }
 
 <#
-    Whether this run may start its Outlook at the integrity level it has. On a guest whose hub is
-    INDEXED every Outlook start is NOT elevated, the rebuild's own included: an elevated Outlook never
-    feeds the Windows Search index (runbook section 8 item 22), and the index there stops moving.
-    Running this script elevated would start the rebuild's Outlook elevated - and the corpus tool,
-    which runs in this script's task, attaches only to an Outlook at its own level. So on the indexed
-    guest it refuses to -Execute elevated, and says how to run it.
+    Whether this run may start its Outlook at the level it has. An elevated Outlook does not feed
+    the Windows Search index, and the corpus tool, which runs at this script's level, attaches only
+    to an Outlook at its own level. So where the hub is indexed this script refuses to -Execute
+    elevated, and says how to run it.
 #>
 function Test-HubRunLevel {
     param([bool] $Indexed, [bool] $Elevated, [bool] $Execute)
@@ -590,7 +556,7 @@ function Test-HubRunLevel {
 }
 
 <#
-    Whether the Outlook this script started may be quit - mailbox-safety rule 7. $Outboxes are
+    Whether the Outlook this script started may be quit, by mailbox-safety rule 7. $Outboxes are
     @{ Store; Count }: Count -1 for a store with no Outbox (its mask says so), $null for one whose
     Outbox could not be proven either way.
 #>
@@ -623,8 +589,8 @@ function Test-QuitPrecondition {
 
 <#
     Whether Outlook's Setup key holds ImportPRF. $Reading is @{ Path; Value }: '' absent, $null
-    unreadable. FAIL-CLOSED, as Build-Corpus.ps1's precondition 3: a pending import rebuilds a
-    profile at the next Outlook start, and this script starts Outlook twice.
+    unreadable. An unreadable value is refused too, as in Build-Corpus.ps1: a pending import rebuilds
+    a profile at the next Outlook start, and this script starts Outlook twice.
 #>
 function Test-ImportPrfReading {
     param([object] $Reading)
@@ -635,8 +601,8 @@ function Test-ImportPrfReading {
 }
 
 <#
-    How long the frontier test can still catch a local-time misreading: the hub's newest item must
-    be younger than the UTC offset less the test's tolerance when the test runs.
+    How long the frontier test can still catch a local time read as UTC: when it runs, the hub's
+    newest item must be younger than the UTC offset less the test's tolerance.
 #>
 function Get-FrontierWindow {
     param([datetime] $NewestUtc, [timespan] $UtcOffset, [datetime] $NowUtc)
@@ -652,10 +618,9 @@ function Get-FrontierWindow {
 
 <#
     Whether a failed move of the torn-down manifest into hub-history\ is worth another try: only a
-    SHARING or LOCK violation - the file still held for a moment by whatever touched it last - and
-    only before the deadline. Anything else, or the deadline passed, is not: the move then throws as
-    it always did, with the manifest where it was. PowerShell hands a .NET method's IOException over
-    wrapped in a MethodInvocationException, so the chain is walked.
+    sharing or lock violation, where another process still holds the file, and only before the
+    deadline. Anything else throws, with the manifest where it was. PowerShell wraps a .NET method's
+    IOException in a MethodInvocationException, so the chain is walked.
 #>
 function Test-ManifestMoveRetryable {
     param([System.Exception] $Exception, [datetime] $NowUtc, [datetime] $DeadlineUtc)
@@ -679,21 +644,20 @@ function Get-NewestFromPlanText {
     return ConvertTo-UtcText $match.Groups['newest'].Value
 }
 
-<# What to do when Outlook is up where it must not be, or would not leave. #>
+<# What to do when Outlook runs where it must not, or would not leave. #>
 function Format-RestartAdvice {
     param([string] $Then)
     return "Restart the guest the one way the runbook allows - from the host: Testbed/host/Restart-Guest.ps1 -VMName <this guest> -Execute. It quits Outlook gracefully first and restarts Windows unforced, and it refuses rather than force anything; if it refuses, its reason is the next thing to fix. Never a raw restart command - one with any timeout force-closes Outlook - and NEVER taskkill OUTLOOK.EXE: mailbox-safety rule 7 forbids both. Once it reports the console session Active again, $Then"
 }
 
 # =============================================================================================
-# SELF-TEST. Pure: no file, no registry, no process list, no tool, no Outlook. Runs anywhere.
+# The self-test. No registry, no process list, no tool, no Outlook.
 # =============================================================================================
 
 function Invoke-SelfTest {
     Start-SelfTest
 
-    # Compared as text with -ceq, searched with String.Contains - never -like, whose brackets are
-    # wildcards (Testbed/README.md section 4b).
+    # Compared as text with -ceq and searched with String.Contains, never -like, whose brackets are wildcards.
 
     function Test-Says {
         param([string] $What, [string[]] $Lines, [string] $Needle)
@@ -794,8 +758,8 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual '-SkipRebuild with a manifest: finish, rebuild nothing' @('True', 'False') @($finish.Proceed, $finish.Rebuild)
     Test-Says '-SkipRebuild with no manifest is refused' (Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $false -Header $null -HistorySeed $null -SeedText '8181' -SkipRebuild $true -NowUtc $now).Problems '-SkipRebuild finishes'
     Test-Says 'settings problems stop the plan, labelled' (Resolve-HubResetPlan -SettingsFact (Read-HubSettingsFact (New-Settings -MachineProfile 'Production')) -ManifestExists $true -Header $header -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now).Problems 'settings: machineProfile'
-    # The non-mail kinds (D62 (b), D129): the teardown takes the manifest's own; the build follows the
-    # decision for a hub that is indexed here or not, and a change between the two is said.
+    # The non-mail kinds: the teardown takes the manifest's own, the build takes what Get-DecidedUndatedKinds
+    # gives, and a change between the two is said.
     $withAllKinds = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $allKindsHeader -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
     Assert-SelfTestEqual 'an indexed hub built with all three kinds is torn down and rebuilt with them, and nothing is noted' @('True', 'all-kinds', 'all-kinds', '0') @($withAllKinds.Proceed, $withAllKinds.TeardownKinds, $withAllKinds.BuildKinds, @($withAllKinds.Notes).Count)
     Assert-SelfTestEqual 'an indexed hub built with NONE is rebuilt with all three kinds too' @('True', '', 'all-kinds') @($plan.Proceed, $plan.TeardownKinds, $plan.BuildKinds)
@@ -846,8 +810,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'build' @('corpus-build', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-build' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl')
     Assert-SelfTestEqual 'the plan sheet - pure, so no allowlist and no manifest' @('corpus-plan', '--population', 'hub', '--store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z') (Get-HubToolArgument -Verb 'corpus-plan' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl')
     Assert-SelfTestEqual 'the index wait - read-only, so no allowlist' @('corpus-indexed', '--population', 'hub', '--store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--manifest', 'C:\m\corpus-hub-indexed.jsonl', '--wait-seconds', '900') (Get-HubToolArgument -Verb 'corpus-indexed' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -WaitSeconds 900)
-    # Assigned first: the function returns its list as ONE object, and piping a variable is what
-    # enumerates it.
+    # Assigned first: the function returns its list as one object, and piping a variable enumerates it.
     $spaced = Get-HubToolArgument -Verb 'corpus-plan' -Store 'Tier Hub' -CorpusId 'h' -SeedValue 1 -Anchor 'a' -ManifestPath 'm'
     Assert-SelfTestEqual 'a store name with a space is one argument' 3 @($spaced | Where-Object { $_ -ceq 'Tier Hub' -or $_ -ceq '--store' -or $_ -ceq 'h' }).Count
     Assert-SelfTestEqual 'and the list is exactly as long as its parts' 11 @($spaced).Count
@@ -918,21 +881,19 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78), and the self-test asserts through the shared
-# assertions (Q232 (1)). Both are helpers the scripts share, dot-sourced from ScriptHelpers.ps1 beside
-# this script (Q154, Q166 (b), decision 215 (a)), which says why; Testbed/README.md step 4a stages the
-# two together. It defines functions and does nothing else, so it may come before the guard.
+# The helpers the scripts share: Invoke-NativeCommand, without which Windows PowerShell 5.1 ends the script on a
+# program's first stderr line, and the self-test's assertions. Staged beside this script (Testbed/README.md step
+# 4a). The file defines functions and does nothing else, so it may come before the guard.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
-# EVERYTHING BELOW TOUCHES THE MACHINE. Guest only.
+# Everything below touches the machine. Guest only.
 # =============================================================================================
 
-# THE GUARD, FIRST - before the log, the settings, the registry, the process list and the tool.
-# For vmadmin on a guest it returns without a word.
+# The guard comes first: before the log, the settings, the registry, the process list and the tool. For vmadmin
+# on a guest it returns without a word.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
@@ -943,8 +904,7 @@ function Invoke-HubTool {
     if ($Write) { $toolArguments += '--execute' }
     Write-LogLine ''
     Write-LogLine "=== $($toolArguments -join ' ')"
-    # Captured and echoed rather than streamed, so a child that outlives the call cannot hold the
-    # pipe open; every number these verbs print is meant to be kept anyway.
+    # Captured and echoed, not streamed, so a child that outlives the call cannot hold the pipe open.
     $output = Invoke-NativeCommand { & $ToolsExe @toolArguments 2>&1 }
     $code = $LASTEXITCODE
     $text = ($output | Out-String)
@@ -958,9 +918,9 @@ function Get-OutlookProcessId {
 }
 
 <#
-    Whether THIS process holds an elevated token: an administrator's full token. A task registered at
+    Whether this process holds an elevated token, an administrator's full token. A task registered at
     RunLevel Limited gets the filtered one, where the Administrators group is deny-only, so this is
-    false there - and an Outlook it starts is NOT elevated either.
+    false there, and an Outlook it starts is not elevated either.
 #>
 function Test-CurrentProcessElevated {
     $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
@@ -1000,7 +960,7 @@ function Read-ImportPrfReading {
 
 <#
     Moves the torn-down manifest into hub-history\, trying again every half second for up to
-    -Seconds while Test-ManifestMoveRetryable says the file is only held for now; returns the try
+    -Seconds while Test-ManifestMoveRetryable says another process holds the file. Returns the try
     it took. Any other failure throws at once, with the manifest where it was.
 #>
 function Move-HubManifest {
@@ -1048,22 +1008,18 @@ function Set-HubDefaultProfile {
 }
 
 <#
-    Starts Outlook on the tier profile NOT ELEVATED, through Start-OutlookUnelevated.ps1 (staged beside
-    this script), and returns @{ Id; Clock } for it. Why not Start-Process: this script runs in
-    Register-InteractiveTask.ps1's task, at RunLevel Highest, and an ELEVATED Outlook never feeds the
-    Windows Search index (measured on OutlookAI-Indexed, 2026-09-24; runbook section 8 item 22) - so on
-    the indexed guest corpus-indexed would wait for a crawl that never comes - and the live run, which
-    attaches at the user's own integrity level, could not attach to it either. The rebuild's OWN
-    Outlook (step 4) is at this task's level, on purpose: the corpus tool runs in this task too, and
-    attaches only to an Outlook at its own level. On the INDEXED guest this task is NOT elevated
-    (Test-HubRunLevel), so both Outlooks are, and this one is started directly.
+    Starts Outlook on the tier profile, not elevated, and returns @{ Id; Clock } for it. An elevated
+    Outlook does not feed the Windows Search index, and a live run, which is not elevated, could not
+    attach to it. When this script is elevated, Start-OutlookUnelevated.ps1, staged beside it, starts
+    Outlook at the user's own level. The rebuild's Outlook (step 4) keeps this script's level: the
+    corpus tool runs at that level too, and attaches only to an Outlook at its own.
 #>
 function Start-HubOutlookUnelevated {
     param([string] $ProfileName, [string] $What)
     Write-LogLine ''
     if (-not (Test-CurrentProcessElevated)) {
-        # Already NOT elevated - the indexed guest's way of running this (Test-HubRunLevel): an Outlook
-        # this process starts is at its level, so it is started directly, the way the rebuild's own is.
+        # Not elevated, as where the hub is indexed: an Outlook this process starts is at its level, so no
+        # detour is needed.
         $exe = Find-OutlookExe
         Write-LogLine "=== starting Outlook for $What, NOT elevated - this script runs NOT elevated, so directly: $exe /profile $ProfileName"
         $direct = Start-Process -FilePath $exe -ArgumentList @('/profile', ('"' + $ProfileName + '"')) -PassThru
@@ -1115,9 +1071,9 @@ function Wait-HubOutlook {
 <#
     Waits up to $Seconds for OUTLOOK.EXE to be the one process $StartedPid alone, and returns the pids
     running when it stops waiting. The corpus tool attaches to Outlook over COM, and attaching to an
-    Outlook started as a PROGRAM launches a transient 'OUTLOOK.EXE -Embedding' that hands off and
-    exits within seconds (measured on OAI-UNINDEXED, 2026-09-24) - one may still be leaving when the
-    build returns, and the quit's precondition would otherwise read it as a second Outlook.
+    Outlook started as a program launches a second 'OUTLOOK.EXE -Embedding' that hands off and exits
+    within seconds. One may still be leaving when the build returns, and the quit's precondition would
+    read it as a second Outlook.
 #>
 function Wait-OnlyStartedOutlook {
     param([int] $StartedPid, [int] $Seconds)
@@ -1130,16 +1086,15 @@ function Wait-OnlyStartedOutlook {
 }
 
 <#
-    Quits the Outlook THIS SCRIPT STARTED, gracefully, under mailbox-safety rule 7 - or refuses and
-    leaves it running. Every reference but the Application is released BEFORE the Quit; the
+    Quits the Outlook this script started, gracefully, under mailbox-safety rule 7 - or refuses and
+    leaves it running. Every reference but the Application is released before the Quit, and the
     Application's own right after it.
 
-    It attaches through the attach the scripts share, Connect-RunningOutlook in ScriptHelpers.ps1: the
-    Running Object Table first, as the build-out's quits of 2026-09-24 did (each left in about 2 s) - an
-    Outlook started as a program is registered there, and attaching that way starts nothing - and only
-    when the ROT has no Outlook, or the shell has no GetActiveObject, which PowerShell 7's .NET does not,
-    the class factory, once an OUTLOOK.EXE is seen running in this session. The process list is read
-    BEFORE either attach, so the pid check compares what was running, not what the attach started.
+    Connect-RunningOutlook in ScriptHelpers.ps1 attaches through the Running Object Table, where an
+    Outlook started as a program is registered and where attaching starts nothing. When Outlook is
+    not there, or the shell has no GetActiveObject (PowerShell 7's .NET has none), it uses the class
+    factory, once an OUTLOOK.EXE runs in this session. The process list is read before the attach,
+    so the pid check sees what was running, not what the attach started.
 #>
 function Close-HubOutlook {
     param([int] $StartedPid, [string] $ExpectedProfile, [int] $TimeoutSeconds)
@@ -1173,8 +1128,8 @@ function Close-HubOutlook {
             try { $name = [string]$store.DisplayName } catch { $name = '(unnamed)' }
             $count = $null
             try {
-                # The Outbox is proven present by the store's own mask before it is opened: on a PST
-                # the plain lookup would CREATE one the store lacks (Q84).
+                # The store's own mask proves the Outbox present before it is opened: on a PST the plain lookup
+                # creates one the store lacks.
                 $accessor = $store.PropertyAccessor
                 [void]$held.Add($accessor)
                 $mask = [int]$accessor.GetProperty($script:ValidFolderMaskSchema)
@@ -1321,7 +1276,7 @@ if (-not $Execute) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 3-8. The rebuild, in the account-less profile.
+# 3 to 8. The rebuild, in the profile without accounts.
 # ---------------------------------------------------------------------------------------------
 $anchorBuilt = $null
 $newestText = $null
@@ -1348,8 +1303,8 @@ if ($plan.Rebuild) {
         Write-LogLine "  torn-down manifest kept as $historyPath$(if ($moveTries -gt 1) { " (moved on try $moveTries - the file was still held by another process for a moment after the teardown)" })"
     }
 
-    # The anchor is taken NOW - after the warm-up and the teardown - so the newest item is as young
-    # as it can be when the run starts.
+    # The anchor is taken now, after the warm-up and the teardown, so the newest item is as young as it can be
+    # when the run starts.
     $anchorBuilt = [datetime]::UtcNow.ToString($script:UtcFormat, $script:Invariant)
     $build = Invoke-HubTool -Write -Arguments (Get-HubToolArgument -Verb 'corpus-build' -Store $plan.Store -CorpusId $plan.CorpusId -SeedValue $plan.Seed -Anchor $anchorBuilt -ManifestPath $plan.ManifestPath -UndatedKinds $plan.BuildKinds)
     if ($build.Code -ne 0) {
@@ -1366,7 +1321,7 @@ if ($plan.Rebuild) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# 9-10. Back to the tier profile, and the index.
+# 9 and 10. Back to the tier profile, and the index.
 # ---------------------------------------------------------------------------------------------
 Set-HubDefaultProfile -Name $TierProfileName
 $tierOutlook = Start-HubOutlookUnelevated -ProfileName $TierProfileName -What "the live run, on '$TierProfileName'"
@@ -1399,8 +1354,8 @@ elseif ($window.MinutesLeft -le 0) {
 }
 else {
     Write-LogLine "The frontier test can catch a local-time misreading until $($window.DeadlineUtc.ToString($script:UtcFormat, $script:Invariant)) - $($window.MinutesLeft) min from now ($($window.MarginMinutes) min on this guest's UTC offset of $offset). START THE RUN NOW, by Testbed/README.md section 4c, with:"
-    # The guest filters are derived in LiveRunFilters (T2) and pinned there: everything live except the
-    # tests naming a capability only an Exchange profile has (DelegateStore, CachedExchange - Q74 C1).
+    # Derived in T2/LiveRunFilters.cs, which a test compares with these: every live test except those that need
+    # what only an Exchange profile has (DelegateStore, CachedExchange).
     $filter = 'Category=Live&Requires!=DelegateStore&Requires!=CachedExchange'
     if (-not $plan.Indexed) { $filter = 'Category=Live&Requires!=DelegateStore&Requires!=CachedExchange&Requires!=SearchIndex' }
     Write-LogLine "  the opt-in   `$env:OUTLOOKAI_LIVE_OPT_IN = '$env:COMPUTERNAME'"

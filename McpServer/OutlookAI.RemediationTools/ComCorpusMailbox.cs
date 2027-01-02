@@ -9,32 +9,22 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.RemediationTools;
 
 /// <summary>
-/// The COM half of the corpus generator, and deliberately the ONLY half that touches a
-/// mailbox. Every decision it acts on - which store is acceptable, what item N looks like,
-/// which items may be deleted, whether the dates it wrote are real - is made by the pure
-/// types beside it (<see cref="CorpusSafety"/>, <see cref="CorpusPlan"/>,
-/// <see cref="CorpusDateFidelity"/>, <see cref="CorpusManifest"/>), which the T1 tier pins
-/// without Outlook. What is left here is the mechanics: open, create, save, read back,
-/// delete, release.
+/// The COM half of the corpus generator, and the only half that touches a mailbox. Every decision - which store
+/// is acceptable, what item N looks like, which items may be deleted, whether the dates it wrote are real - is
+/// made by the pure types beside it (<see cref="CorpusSafety"/>, <see cref="CorpusPlan"/>,
+/// <see cref="CorpusDateFidelity"/>, <see cref="CorpusManifest"/>), which T1 tests without Outlook. This class
+/// opens, creates, saves, reads back, deletes and releases.
 /// <para>
-/// The COM patterns are the project's proven ones, taken from
-/// <c>LiveOutlookTestMailer</c> (and the incident tooling's mailbox helper, deleted on 2026-11-18):
-/// a dedicated STA thread,
-/// explicit <see cref="Marshal.ReleaseComObject"/> on every reference, a
-/// <c>GetTable</c> LIKE prefilter with an ordinal re-check for anything selective, and
-/// EntryID-addressed writes. One difference from both, forced by the workload: a build of
-/// tens of thousands of items runs inside ONE STA session with the folders resolved once,
-/// because a session per item would spend more time creating Outlook Application objects
-/// than writing mail.
+/// It runs on one STA thread, releases every COM reference, selects with a <c>GetTable</c> LIKE prefilter and
+/// an ordinal re-check, and writes to items addressed by EntryID. A build of tens of thousands of items runs in
+/// one STA session with its folders resolved once: a session per item would spend more time starting Outlook
+/// objects than writing mail.
 /// </para>
 /// <para>
-/// <b>Every loop in here steps through a <see cref="ComStaCheckpoint"/>, and that is not a
-/// style.</b> The STA thread is where this process touches a mailbox, and until 2026-09-17 a
-/// run whose bound expired was simply left running: the caller was told it had failed while
-/// the thread went on creating and deleting items. Cancellation is cooperative because .NET
-/// gives no safe alternative, which means a loop that does not step cannot be stopped - so
-/// stepping is how these loops iterate rather than something added to them. See
-/// <see cref="ComStaRunner"/> for what the caller is told when a stop is not acknowledged.
+/// Every loop steps through a <see cref="ComStaCheckpoint"/>. .NET cannot stop a thread safely from outside, so
+/// a loop that does not step cannot be stopped, and would go on creating and deleting items after its caller
+/// was told the run had failed. <see cref="ComStaRunner"/> says what the caller is told when a stop is not
+/// acknowledged.
 /// </para>
 /// </summary>
 public static class ComCorpusMailbox
@@ -55,10 +45,9 @@ public static class ComCorpusMailbox
 
     private const int MsgFlagUnsent = 0x8;
 
-    // The sender and conversation properties a population writes, all through the
-    // PropertyAccessor: the object model has no setter for any of them. Both the SENDER and the
-    // SENT-REPRESENTING halves are written, because which one a reader shows - Outlook's From, the
-    // index's System.Message.FromAddress - is the reader's choice and not ours.
+    // The sender and conversation properties a population writes, all through the PropertyAccessor: the object
+    // model has no setter for any of them. Both the sender and the sent-representing half are written, because
+    // each reader - Outlook's From, the index's System.Message.FromAddress - chooses which one it shows.
     private const string PrSenderName = "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F";
     private const string PrSenderAddrType = "http://schemas.microsoft.com/mapi/proptag/0x0C1E001F";
     private const string PrSenderEmailAddress = "http://schemas.microsoft.com/mapi/proptag/0x0C1F001F";
@@ -80,18 +69,12 @@ public static class ComCorpusMailbox
     private const int DraftsFolderId = 16;
 
     /// <summary>
-    /// Folders a corpus scan walks, Deleted Items LAST because every other folder drains
-    /// into it when an item is soft-deleted.
+    /// The folders a corpus scan walks. Deleted Items comes last, because an item deleted from any other folder
+    /// moves there.
     /// <para>
-    /// DRAFTS (16) and the OUTBOX (4) are in this set and were missing from the first
-    /// version, which was a real hole rather than an oversight to note quietly: items
-    /// created by <c>Items.Add</c> + <c>Save</c> are UNSENT and Outlook files them in
-    /// Drafts, so the 40 000 items of the first real build lived in exactly the two folders
-    /// this scan did not look at. <c>corpus-reindex</c> - the recovery path for a lost
-    /// manifest - would have reported ZERO items with 40 000 in the store, and the
-    /// post-teardown "remaining" count would have said 0 for the same reason. It is the
-    /// same lesson the live tier's artifact sweep records about the Outbox:
-    /// a folder nothing sweeps is a folder items can be stranded in indefinitely.
+    /// Drafts (16) and the Outbox (4) are in the set because Outlook files unsent items there. Without them
+    /// <c>corpus-reindex</c>, the way back after a lost manifest, and the count of what a teardown left would
+    /// both miss every item that landed there.
     /// </para>
     /// </summary>
     private static readonly int[] ScanFolderIds = { DraftsFolderId, 6, 5, JunkFolderId, 4, 3 };
@@ -100,16 +83,13 @@ public static class ComCorpusMailbox
     private const int ProbeTableRowCap = 2_000;
 
     /// <summary>
-    /// How many purge passes a probe makes over the store. TWO, because
-    /// <c>MailItem.Delete()</c> is a SOFT delete: the first pass moves a probe item out of
-    /// wherever it lives and into Deleted Items under a new EntryID, and the second pass -
-    /// enumerating the store afresh, so it sees the new id - deletes it permanently from
-    /// there. A third pass has nothing to find, which is what the loop's own zero-result exit
-    /// proves on every clean run.
+    /// How many purge passes a probe makes over the store. Two, because <c>MailItem.Delete()</c> is a soft
+    /// delete: the first pass moves a probe item into Deleted Items, where it gets a new EntryID, and the
+    /// second pass scans again, finds that id and deletes the item for good.
     /// </summary>
     private const int ProbeResiduePasses = 2;
 
-    /// <summary>How many teardown passes may run before it reports what is left rather than looping.</summary>
+    /// <summary>How many passes a teardown makes before it reports what is left.</summary>
     private const int TeardownMaxPasses = 6;
 
     /// <summary>Progress during a build. Elapsed comes from a Stopwatch, never the wall clock.</summary>
@@ -139,9 +119,8 @@ public static class ComCorpusMailbox
     /// <param name="FoldersMoved">Builder-created folders it deleted, which in a data file moves them to Deleted Items.</param>
     /// <param name="RemainingInStore">Corpus items a final read-only scan still found.</param>
     /// <param name="LegacyTagged">
-    /// Items found carrying the OLD corpus tag. Non-zero means NOTHING was attempted: the
-    /// teardown refuses up front rather than walking 20 000 ids to refuse each one separately
-    /// and report it as a rule failure.
+    /// Items found with <see cref="CorpusPlan.LegacySubjectTag"/>. When there is one, the teardown
+    /// attempted nothing: every delete would be refused one by one and look like a rule failure.
     /// </param>
     public sealed record TeardownOutcome(
         int Considered,
@@ -157,44 +136,41 @@ public static class ComCorpusMailbox
     /// <param name="Ordinal">Ordinal parsed out of the subject.</param>
     /// <param name="EntryId">Its EntryID right now.</param>
     /// <param name="FolderId">
-    /// The default-folder id it was found under. For an item in a folder the builder created
-    /// because the store has no such default folder, this is the id that folder STANDS IN
-    /// FOR - so a census can compare it against the plan, which only ever speaks in default
-    /// folder ids.
+    /// The default-folder id it was found under. For an item in a stand-in - a folder the builder made
+    /// because the store has no such default folder - this is the id of the folder it stands in for, so a
+    /// census can compare it with the plan, which speaks in default-folder ids only.
     /// </param>
     public sealed record ScanRow(int Ordinal, string EntryId, int FolderId);
 
     /// <summary>
-    /// What one read-only scan of a store found: the items this build owns, and how many it
-    /// found carrying the OLD corpus tag.
+    /// What one read-only scan of a store found: the corpus items, and how many items carry the other,
+    /// older corpus tag.
     /// </summary>
     /// <param name="Items">Items whose subject parses as the current corpus's.</param>
     /// <param name="LegacyTagged">
-    /// Items carrying <see cref="CorpusPlan.LegacySubjectTag"/> and this corpus's per-item
-    /// tag - a corpus built before 2026-08-25. They are COUNTED and never returned as items,
-    /// because nothing in this build may delete or rewrite them; the count is what turns
-    /// "this tool cannot address that corpus" from silence into a sentence.
+    /// Items carrying <see cref="CorpusPlan.LegacySubjectTag"/> and this corpus's per-item tag. They are
+    /// counted and never returned as items, because this tool deletes none of them; the count lets it say
+    /// that it cannot address that corpus.
     /// </param>
     public sealed record ScanResult(IReadOnlyList<ScanRow> Items, int LegacyTagged)
     {
         /// <summary>
-        /// Every folder the scan found that a build CREATED - a stand-in for a missing default
-        /// folder, or a population's subfolder - whether or not the manifest recorded it. What
-        /// <c>corpus-reindex</c> writes into a recovered manifest, so teardown can remove the
-        /// folders as well as the items even after the original manifest is lost.
+        /// Every folder the scan found that a build created - a stand-in for a missing default folder, or a
+        /// population's subfolder - whether the manifest records it or not. <c>corpus-reindex</c> writes them
+        /// into a recovered manifest, so a teardown can remove the folders as well as the items after the
+        /// original manifest is lost.
         /// </summary>
         public IReadOnlyList<CorpusManifestFolder> Folders { get; init; } = Array.Empty<CorpusManifestFolder>();
     }
 
     /// <summary>
-    /// Whether one scanned row is a THROWAWAY PROBE ITEM rather than a corpus item: its
-    /// subject parsed to <see cref="CorpusPlan.ProbeOrdinal"/>, the reserved ordinal every
-    /// probe subject carries and no plan ever produces.
+    /// Whether one scanned row is a throwaway probe item: its subject parsed to
+    /// <see cref="CorpusPlan.ProbeOrdinal"/>, the reserved ordinal every probe subject carries and no plan
+    /// produces.
     /// <para>
-    /// This is the whole selection rule for the residue purge, and it is a pure function over
-    /// a <see cref="ScanRow"/> on purpose - the T1 tier pins it without Outlook, exactly as it
-    /// pins <see cref="CorpusSafety.MayDelete"/>. The purge is a DELETE, and the thing that
-    /// decides which items it addresses must be testable on a machine with no mailbox.
+    /// This is the whole selection rule of the residue purge. It is a pure function over a
+    /// <see cref="ScanRow"/>, because what decides which items a delete addresses has to be testable without a
+    /// mailbox.
     /// </para>
     /// </summary>
     public static bool IsProbeResidue(ScanRow row)
@@ -204,12 +180,11 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// The probe rows out of a scan, in scan order. PURE - no COM, no store, no mutation.
+    /// The probe rows out of a scan, in scan order. It touches no store.
     /// <para>
-    /// The result is what the EntryID allowlist is built from, so this is one of the two keys
-    /// <see cref="CorpusSafety.MayDelete"/> requires; the other is the ordinal tag match it
-    /// makes for itself against the subject as it reads at delete time. Nothing here matches a
-    /// subject pattern and nothing is ever selected shell-side.
+    /// The EntryID allowlist is built from the result, so this is one of the two keys
+    /// <see cref="CorpusSafety.MayDelete"/> requires. The other is its own ordinal tag match against the
+    /// subject as it reads at delete time.
     /// </para>
     /// </summary>
     public static IReadOnlyList<ScanRow> SelectProbeResidue(IEnumerable<ScanRow> rows)
@@ -221,48 +196,33 @@ public static class ComCorpusMailbox
     /// <summary>
     /// Deletes every probe item in the store, and returns how many it deleted.
     /// <para>
-    /// <b>Why a probe has to clean up after itself.</b> Each rung creates one throwaway item
-    /// and deletes it in a <c>finally</c>, and <c>MailItem.Delete()</c> is a SOFT delete - so
-    /// every "deleted" probe item became a permanent resident of Deleted Items under an
-    /// EntryID no manifest records. One <c>corpus-build --execute</c> from an empty store left
-    /// six to eight of them; the sanctioned <c>Testbed/guest/Build-Corpus.ps1 -Execute</c>
-    /// flow left twelve to sixteen, because it runs a standalone <c>corpus-probe</c> as well
-    /// as the build's own probes. They then counted as corpus items in the census the build
-    /// runs on itself, which failed the build's exit code on a perfect corpus.
+    /// Each probe rung creates one throwaway item and deletes it in a <c>finally</c>. <c>MailItem.Delete()</c>
+    /// is a soft delete, so the item then sits in Deleted Items under an EntryID no manifest records. The
+    /// census after a build reports such an item as a fault, and the build then fails.
     /// </para>
     /// <para>
-    /// <b>It runs at the START of a pass as well as after each item</b>, and the start is the
-    /// half that matters most: it is what heals a store built before this existed, and the
-    /// only thing that can recover an item stranded by a kill, by an STA run that was
-    /// abandoned without acknowledging its stop (see <see cref="ComStaRunner"/>), or by a
-    /// throw between the save and the EntryID capture.
+    /// It runs at the start of a pass as well as after each item. The run at the start removes what an earlier
+    /// run stranded: one that was killed, one whose STA thread did not acknowledge its stop (see
+    /// <see cref="ComStaRunner"/>), or one that threw between the save and the reading of the EntryID.
     /// </para>
     /// <para>
-    /// <b>Two keys, both required, same as a teardown.</b> The EntryID allowlist is built from
-    /// THIS enumeration and nothing remembered - a fresh <see cref="ScanStore"/> of the store's
-    /// own <see cref="ScanFolderIds"/>, filtered by <see cref="IsProbeResidue"/> - and
-    /// <see cref="DeleteOne"/> re-reads each subject and re-applies
-    /// <see cref="CorpusSafety.MayDelete"/> before it deletes anything. One store, no pattern
-    /// matching, nothing shell-side.
+    /// Both keys are required, as in a teardown. The EntryID allowlist comes from this enumeration alone - a
+    /// fresh <see cref="ScanStore"/>, filtered by <see cref="IsProbeResidue"/> - and <see cref="DeleteOne"/>
+    /// reads each subject again and applies <see cref="CorpusSafety.MayDelete"/> before it deletes.
     /// </para>
     /// <para>
-    /// The cost is one full corpus-tagged table walk per pass, and there are up to five of
-    /// them in the placement probe and five in the date probe. That is bounded work against a
-    /// store that is about to have tens of thousands of items written into it, and the walk
-    /// exits after one pass whenever there is no residue - which is every run after this one.
+    /// Each pass walks the corpus-tagged rows of every folder once, and the first pass that finds no residue is
+    /// the last.
     /// </para>
     /// </summary>
     private static int PurgeProbeResidue(
         dynamic store, dynamic ns, string storeId, string corpusId, ComStaCheckpoint checkpoint,
         IReadOnlyList<int>? extraFolderIds = null)
     {
-        // Never the build's manifest: a purge looks at the store's own default folders, and
-        // handing it a manifest would widen it to builder-created folders for no gain - a
-        // probe item is only ever created in the Inbox or in Drafts, and only ever soft-deleted
-        // into Deleted Items, all three of which are in ScanFolderIds. The one exception is the
-        // UNDATED probe, whose throwaway items are created in the Calendar, Contacts and Tasks -
-        // or in the stand-in for one the store lacks: it passes those folders in, and the scan
-        // walks each one and its stand-in, so a probe item it failed to delete is found where it is.
+        // No manifest: with one, the scan would also walk the builder-created folders it records. A probe item
+        // is made in the Inbox or in Drafts and soft-deleted into Deleted Items, all three in ScanFolderIds.
+        // The undated probe makes its items in the Calendar, Contacts and Tasks, or in the stand-in for one the
+        // store lacks: it passes those folder ids in, and the scan walks each folder and its stand-in.
         CorpusManifest? noManifest = null;
         int deleted = 0;
         for (int pass = 0; pass < ProbeResiduePasses; pass++)
@@ -294,39 +254,34 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// The folders <see cref="SweepProbeResidueOutsideTarget"/> reads in every store but the target:
-    /// Drafts, where an unsent item's first save lands - the DEFAULT store's, whichever store created
-    /// it - and Deleted Items, where deleting one puts it. Deleted Items LAST, as in every scan here.
+    /// The folders <see cref="SweepProbeResidueOutsideTarget"/> reads in every store but the target: Drafts,
+    /// where the default store files an unsent item's first save, whichever store's folder created it, and
+    /// Deleted Items, where deleting one puts it. Deleted Items comes last, as in every scan here.
     /// </summary>
     public static IReadOnlyList<int> CrossStoreResidueFolderIds { get; } = new[] { DraftsFolderId, CorpusPlan.DeletedItemsFolderId };
 
-    /// <summary>What the cross-store residue sweep found in one store that is NOT the target.</summary>
+    /// <summary>What the cross-store residue sweep found in one store that is not the target.</summary>
     /// <param name="Store">The store's display name.</param>
     /// <param name="Found">Probe items of this corpus it found there.</param>
     /// <param name="Deleted">How many of them it deleted, by the two-key rule.</param>
     public sealed record ResidueSweep(string Store, int Found, int Deleted);
 
     /// <summary>
-    /// Removes this corpus's PROBE items from every store of the profile EXCEPT the target - the
-    /// cleanup that sweeps every store a run may have touched. Returns one line per store it found
-    /// anything in.
+    /// Removes this corpus's probe items from every store of the profile except the target. Returns one line
+    /// for each store it found anything in.
     /// <para>
-    /// <b>Why it exists, measured on OAI-UNINDEXED 2026-09-24.</b> Outlook files a new unsent item's
-    /// first save in the profile's DEFAULT store's Drafts, whichever store's folder created it. Every
-    /// probe rung that failed between that save and its move left its item THERE - three per probe
-    /// session, twelve in all, in Corpus B's Drafts, a store no allowlist named - and the probes'
-    /// own purge looked only in the target. The probes no longer run a rung that files through
-    /// another store, and each deletes its item wherever it landed; this is the sweep behind them,
-    /// and the one that clears what older builds of this tool left.
+    /// Outlook files a new unsent item's first save in the Drafts of the profile's default store, whichever
+    /// store's folder created it. A probe rung that fails between that save and its move leaves its item there,
+    /// outside the target and outside what <see cref="PurgeProbeResidue"/> reads. The probes run no rung that
+    /// files through another store, and each deletes its item where it landed; this sweep is the safety net
+    /// behind them.
     /// </para>
     /// <para>
-    /// <b>Scope, and why that is not a licence.</b> It reads each store's Drafts and Deleted Items -
-    /// where a stranded probe item lands, and where deleting it puts it - found without creating
-    /// either, and it selects ONLY items whose subject parses as this corpus's reserved PROBE
-    /// ordinal (<see cref="IsProbeResidue"/>). Each is deleted by <see cref="DeleteOne"/>, which
-    /// re-reads the subject and re-applies <see cref="CorpusSafety.MayDelete"/> against the ids this
-    /// very scan found: two keys, the same as every delete here. A store's corpus items, and
-    /// anything that is not a probe item, are never touched.
+    /// It writes outside the target store, so its scope is narrow. It reads each store's Drafts and Deleted
+    /// Items, found without creating either, and selects only items whose subject parses as this corpus's
+    /// reserved probe ordinal (<see cref="IsProbeResidue"/>). <see cref="DeleteOne"/> deletes each by the
+    /// two-key rule against the ids this scan found. Corpus items, and anything that is not a probe item, are
+    /// never touched.
     /// </para>
     /// </summary>
     public static IReadOnlyList<ResidueSweep> SweepProbeResidueOutsideTarget(string storeDisplayName, string corpusId)
@@ -338,9 +293,7 @@ public static class ComCorpusMailbox
             (ns, stores, checkpoint) =>
             {
                 var results = new List<ResidueSweep>();
-                // Through the store walker every walk shares (question 243). A store that will not open still stops
-                // the sweep, as its unguarded fetch did: residue in a store this sweep cannot open is residue it
-                // cannot report as gone.
+                // A store that will not open stops the sweep: it cannot say that the residue there is gone.
                 foreach (StoreSlot slot in StoreWalker.Walk((object)stores))
                 {
                     if (!checkpoint.Step("residue sweep store"))
@@ -383,7 +336,7 @@ public static class ComCorpusMailbox
                             }
                             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                             {
-                                // A folder that will not open is reported by what the sweep did not find.
+                                // A folder that will not open is skipped; its probe items are not found.
                             }
                             finally
                             {
@@ -424,9 +377,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Reads the four facts <see cref="CorpusSafety.EvaluateStore"/> judges a store on.
-    /// Read-only. Each fact is read in its own try block so one unreadable property leaves
-    /// the others intact and the verdict is "unprovable" rather than an exception.
+    /// Reads the four facts <see cref="CorpusSafety.EvaluateStore"/> judges a store on. Read-only. Each fact is
+    /// read in its own try block, so one that will not read leaves the others intact and the verdict is
+    /// "unprovable" instead of an exception.
     /// </summary>
     public static CorpusStoreFacts ReadStoreFacts(string storeDisplayName)
     {
@@ -451,17 +404,16 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Reads what <see cref="CorpusSafety.EvaluateProfile"/> judges the profile on: how many
-    /// accounts exist, and how many of them deliver into the target store.
+    /// Reads what <see cref="CorpusSafety.EvaluateProfile"/> judges the profile on: how many accounts exist,
+    /// and how many of them deliver into the target store.
     /// <para>
-    /// Delivery stores are compared by <c>StoreID</c>, never by display name - names are
-    /// user-editable and a profile may mount two stores with the same one, so a name
-    /// comparison could clear an account that does deliver into the target.
+    /// Delivery stores are compared by <c>StoreID</c>, never by display name: a person can change names and a
+    /// profile may hold two stores with the same one, so a name comparison could clear an account that does
+    /// deliver into the target.
     /// </para>
     /// <para>
-    /// An account whose <c>DeliveryStore</c> cannot be read is COUNTED rather than skipped.
-    /// It is the difference between "no account delivers here" and "no account I could
-    /// examine delivers here", and only the first is a proof.
+    /// An account whose <c>DeliveryStore</c> cannot be read is counted, not skipped: "no account delivers here"
+    /// has to cover every account to prove anything.
     /// </para>
     /// </summary>
     public static CorpusProfileFacts ReadProfileFacts(string storeDisplayName)
@@ -533,25 +485,21 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Walks the store's ladder (<see cref="CorpusPlacement.LadderFor"/>) against its Inbox, one
-    /// throwaway item per rung, and reports where each one actually ended up - its folder, its
-    /// folder's table, and first of all its STORE. Every probe item is deleted before this returns,
-    /// by the same two-key rule as the teardown and in whichever store it landed - and then PURGED by
-    /// <see cref="PurgeProbeResidue"/>, because that delete is a soft one and leaves the item in
-    /// Deleted Items. The purge also runs once before the first rung, so a store carrying residue from
-    /// an older build is cleaned by the next probe that touches it.
+    /// Walks the store's ladder (<see cref="CorpusPlacement.LadderFor"/>) against its Inbox, one throwaway item
+    /// per rung, and reports where each one ended up: its store first, then its folder and its folder's table.
+    /// Every probe item is deleted before this returns, by the two-key rule and in whichever store it landed,
+    /// and then purged from Deleted Items by <see cref="PurgeProbeResidue"/>. The purge also runs once before
+    /// the first rung, for what an earlier run left.
     /// <para>
-    /// The Inbox is the right folder to probe - it is where the plan puts most of the items - but only
-    /// a VISIBLE one, found without a creating lookup. A store with none (the bystander, a PST attached
-    /// with <c>AddStoreEx</c>) is probed in the stand-in the build will then adopt. It used to take
-    /// <c>GetDefaultFolder(olFolderInbox)</c> on trust, got the bystander's invisible root, and printed
-    /// <c>target= landedIn=</c> beside VERIFIED (OAI-UNINDEXED, 2026-09-24).
+    /// The Inbox is the folder to probe, because the plan puts most of the items there - but only a visible
+    /// one, found without a creating lookup. In a store that has none, such as a PST attached with
+    /// <c>AddStoreEx</c>, <c>GetDefaultFolder(olFolderInbox)</c> hands back the PST's invisible root; such a
+    /// store is probed in the stand-in the build will adopt.
     /// </para>
     /// <para>
-    /// A store that is not the profile's default is probed with <see cref="CorpusPlacement.NonDefaultStoreLadder"/>
-    /// alone: every other rung files its item in the DEFAULT store's Drafts on the first save, and
-    /// probing them would itself write outside the target (twelve probe items were stranded in Corpus
-    /// B's Drafts that way).
+    /// A store that is not the profile's default is probed with
+    /// <see cref="CorpusPlacement.NonDefaultStoreLadder"/> alone: every other rung files its item in the
+    /// default store's Drafts on the first save, so probing it would itself write outside the target.
     /// </para>
     /// </summary>
     public static CorpusPlacementSurvey ProbePlacement(string storeDisplayName, string corpusId)
@@ -580,14 +528,11 @@ public static class ComCorpusMailbox
                     string targetName = TryRead<string>(() => (string)target!.Name) ?? string.Empty;
                     string targetFolderId = (string)target!.EntryID;
 
-                    // Before the first rung: whatever an earlier run, or an earlier build of
-                    // this tool, left lying in the store.
+                    // Before the first rung: what an earlier run left in the store.
                     PurgeProbeResidue(store!, ns!, storeId, corpusId, checkpoint);
 
-                    // The RUNG is the safe point, not anything inside it: a rung creates one
-                    // throwaway item and deletes it in its own finally, so stopping between
-                    // rungs leaves nothing behind, and stopping inside one would leave an item
-                    // no manifest records.
+                    // The safe point is between rungs. A rung creates one throwaway item and deletes it in its
+                    // own finally; stopping inside one would leave an item no manifest records.
                     foreach (CorpusPlacementMethod method in checkpoint.Steps(CorpusPlacement.LadderFor(isDefault), "placement rung"))
                     {
                         if (CorpusPlacement.CreatesInDrafts(method) && drafts == null)
@@ -601,8 +546,8 @@ public static class ComCorpusMailbox
                         probes.Add(RunOnePlacementProbe(
                             ns!, target!, drafts, storeId, targetFolderId, targetName, corpusId, method, checkpoint, targetVisible));
 
-                        // And after each rung's own delete, because that delete was a SOFT one
-                        // and the item is now sitting in Deleted Items under a new id.
+                        // After each rung too: its own delete was a soft one, so the item is in Deleted Items
+                        // under a new id.
                         PurgeProbeResidue(store!, ns!, storeId, corpusId, checkpoint);
                     }
 
@@ -637,17 +582,14 @@ public static class ComCorpusMailbox
             dynamic source = CorpusPlacement.CreatesInDrafts(method) ? drafts! : target;
             items = source.Items;
 
-            // CAPTURED THE INSTANT THE ITEM IS COMMITTED (CommitNewItem), and re-captured after the
-            // move below. The id used to be read only after ApplyMessageFlags and Move, both of
-            // which can throw - and a committed item whose id nothing holds is an item the
-            // finally block cannot delete and nothing can ever address.
+            // CommitNewItem hands out the item's id as soon as the item is saved, and it is read again after
+            // the move below. ApplyMessageFlags and Move can both throw, and the finally cannot delete an item
+            // whose id nothing holds.
             //
-            // And WHERE it was committed. Outlook files a new unsent item's first save in the profile's
-            // DEFAULT store's Drafts, whichever store's folder created it (OAI-UNINDEXED, 2026-09-24),
-            // so the item's own store is read before anything else: a save outside the target is a
-            // write no allowlist named, and the rung is unusable however the rest of it goes. The
-            // finally deletes the item where it IS - the old code addressed the target store only, and
-            // twelve probe items stayed in Corpus B's Drafts.
+            // It also says in which store the item was saved, because Outlook files a new unsent item's first
+            // save in the default store's Drafts, whichever store's folder created it. A save outside the
+            // target is a write no allowlist named, so the rung is unusable, and the finally deletes the item
+            // in the store it is in.
             mail = CommitNewItem(
                 (object)ns, (object)items!, method, ProbeSubject(corpusId, "placement " + method), "placement probe",
                 isRead: true, compose: null, storeId, out entryId, out string? savedStoreId);
@@ -663,23 +605,23 @@ public static class ComCorpusMailbox
 
             if (CorpusPlacement.RequiresMove(method))
             {
-                // Move issues a NEW EntryID, so everything after this point - including the
-                // delete in the finally block - must use the moved item's id.
+                // A move issues a new EntryID: everything after this point, the delete in the finally included,
+                // has to use the moved item's id.
                 dynamic moved = mail!.Move(target);
                 Release(mail);
                 mail = moved;
             }
 
-            // The RE-capture. Unconditional, because the pre-move id names nothing once a move
-            // has happened; if this throws, the finally still has the pre-move id, and the
-            // next probe pass's start-of-pass purge is what collects the item either way.
+            // Read again for every rung, because after a move the earlier id names nothing. When this throws,
+            // the finally holds the earlier id, and the purge at the start of the next pass finds the item
+            // either way.
             entryId = (string)mail!.EntryID;
             bool sentFlag = TryReadStruct(() => (bool)mail!.Sent) ?? false;
             Release(mail);
             mail = null;
 
-            // Re-open by EntryID: the question is where the STORE put it, not what the
-            // handle we just wrote through believes.
+            // Opened again by EntryID: the question is where the store put it, not what the handle it was
+            // written through says.
             string? parentId = null;
             string? parentName = null;
             dynamic? reopened = null;
@@ -711,9 +653,8 @@ public static class ComCorpusMailbox
             bool parentMatches = parentId != null
                 && string.Equals(parentId, targetFolderId, StringComparison.OrdinalIgnoreCase);
 
-            // The decisive check. The freshness sweep enumerates a folder through its TABLE,
-            // so an item the table does not carry does not exist as far as the measurement
-            // is concerned - however correct its Parent looks.
+            // This decides the rung. The freshness sweep enumerates a folder through its table, so an item the
+            // table does not carry is missing from the measurement, whatever its Parent says.
             TableLookup lookup = TableFind(target, ProbeSubjectFilter(corpusId), entryId!, checkpoint);
 
             return new CorpusPlacementProbe(
@@ -744,7 +685,9 @@ public static class ComCorpusMailbox
         }
     }
 
-    /// <summary>Whether the store is the profile's DEFAULT store - the one an unsent item's first save lands in.</summary>
+    /// <summary>
+    /// Whether the store is the profile's default store - the one an unsent item's first save lands in.
+    /// </summary>
     private static bool IsDefaultStore(dynamic ns, string storeId)
     {
         dynamic? defaultStore = null;
@@ -761,14 +704,13 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Makes every write a population build makes - two recipient rows, one attachment, the sender
-    /// and a conversation index - on ONE throwaway item, places it the way the build will, re-opens
-    /// it by EntryID and reads every one of them back. Deletes the item by the two-key rule and
-    /// purges the soft-delete residue, exactly like the placement probe.
+    /// Makes every write a population build makes - two recipient rows, one attachment, the sender and a
+    /// conversation index - on one throwaway item, places it the way the build will, opens it again by EntryID
+    /// and reads each of them back. Deletes the item by the two-key rule and purges what the soft delete
+    /// leaves, like the placement probe.
     /// <para>
-    /// It exists for the same reason the placement and date probes do: a write the object model
-    /// quietly declines leaves an item that looks built. Better to learn that from one throwaway
-    /// item than from a population whose sender filter has no senders in it.
+    /// Outlook can decline a write without an error, and the item then only looks built. This finds that out on
+    /// one throwaway item.
     /// </para>
     /// </summary>
     public static CorpusEnrichmentProbe ProbeEnrichment(
@@ -777,9 +719,8 @@ public static class ComCorpusMailbox
         ArgumentException.ThrowIfNullOrWhiteSpace(corpusId);
         CorpusCorrespondent from = CorpusPopulation.Correspondents[0];
 
-        // TO THE OWNER, the way every received item of a population is addressed - and the one
-        // recipient Outlook refused to resolve on OAI-UNINDEXED, 2026-09-24, while this probe, addressed
-        // only to correspondents, reported the recipients written.
+        // Addressed to the store's owner, like every received item of a population: an owner whose name is an
+        // address is the one recipient Outlook can refuse to resolve (CorpusCorrespondent.ToRecipientSpec).
         CorpusMailboxOwner owner = CorpusMailboxOwner.ForStore(storeDisplayName);
         CorpusCorrespondent to = new(owner.Name, owner.Address);
         CorpusCorrespondent cc = CorpusPopulation.Correspondents[2];
@@ -894,10 +835,10 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// READ-ONLY: opens every item the manifest records and reads back what a population wrote -
-    /// sender, recipients, attachment names, conversation index and the conversation id the store
-    /// computed from it; and for an UNDATED item, its message class, whether it carries a delivery
-    /// time and its flags. What <see cref="CorpusEnrichmentCheck.Compare"/> judges.
+    /// Read-only: opens every item the manifest records and reads back what a population wrote - sender,
+    /// recipients, attachment names, conversation index and the conversation id the store computed from it; for
+    /// an undated item its message class and its delivery time. <see cref="CorpusEnrichmentCheck.Compare"/>
+    /// judges the result.
     /// </summary>
     public static IReadOnlyList<CorpusEnrichmentObservation> ReadEnrichment(
         string storeDisplayName, CorpusManifest manifest, CorpusPlan plan)
@@ -916,9 +857,8 @@ public static class ComCorpusMailbox
                 foreach (CorpusManifestItem item in checkpoint.Steps(
                     manifest.Items.Values.OrderBy(i => i.Ordinal).ToList(), "enrichment read-back"))
                 {
-                    // A contact has no Recipients and a task no SenderEmailAddress: the mail
-                    // read-back would record every one of them as a failed read. An undated
-                    // item is read for what it is judged on instead.
+                    // A contact has no Recipients and a task no SenderEmailAddress, so the mail read-back would
+                    // record each of them as a failed read. An undated item is read for what it is judged on.
                     bool undated = item.Ordinal >= 1 && item.Ordinal <= (plan.FixedItemCount ?? 0)
                         && plan.Describe(item.Ordinal).IsUndated;
                     observations.Add(undated
@@ -1022,33 +962,29 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Creates one UNDATED item of <paramref name="spec"/>'s kind in the folder whose Items collection
-    /// is <paramref name="items"/>, saves it, and returns its EntryID, the StoreID of the store the
-    /// save actually put it in - which the caller holds against the target - and why the delivery time
-    /// could not be removed, or null. Shared by the build and the undated probe, so the probe proves
-    /// exactly the write path the build then uses.
+    /// Creates one undated item of <paramref name="spec"/>'s kind in the folder whose Items collection is
+    /// <paramref name="items"/>, saves it, and returns its EntryID, the StoreID of the store the save put it in
+    /// - the caller compares that with the target - and why the delivery time could not be removed, or null.
+    /// The build and the undated probe both call it, so the probe proves the write path the build uses.
     /// <para>
-    /// What it deliberately does NOT do is the point: no date is written, nothing is moved, no
-    /// recipient is added and nothing is sent. An appointment gets no attendees (so it is never a
-    /// meeting request) and no reminder; a task no due date and no reminder; a contact no e-mail
-    /// address.
+    /// It writes no received date, moves nothing, adds no recipient and sends nothing. An appointment gets no
+    /// attendees, so it is never a meeting request, and no reminder; a task no due date and no reminder; a
+    /// contact no e-mail address.
     /// </para>
     /// <para>
-    /// A refused removal is RETURNED, not thrown: the item is saved by then, and the caller is the one
-    /// holding what it takes to delete or record it. Thrown, it escaped the probe with the item's EntryID
-    /// unread (OAI-UNINDEXED, 2026-09-27).
+    /// A refused removal is returned, not thrown: the item is saved by then, and the caller needs its EntryID
+    /// to delete or record it.
     /// </para>
     /// <para>
-    /// <paramref name="removeDeliveryTime"/> false skips the removal altogether - for an item that must be
-    /// undated in the INDEX rather than the store (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>,
-    /// the indexed guest's contacts): a PST refuses the removal for every kind, measured, and the index
-    /// does not use a contact's delivery time, measured too (Q98 (f)).
+    /// <paramref name="removeDeliveryTime"/> false skips the removal, for an item that has to be undated in the
+    /// index and not in the store (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>). A PST refuses the
+    /// removal for every kind, and the index does not use a contact's delivery time (both seen on Office LTSC
+    /// 2024).
     /// </para>
     /// <para>
-    /// A <see cref="CorpusUndatedDetail.DeliveryUtc"/> - an all-kinds appointment or task, D62 (b) - is
-    /// WRITTEN after the first save the way a mail item's date is (<see cref="ApplyDates"/>'s
-    /// PropertyAccessor rung), saved, and read back; the read-back, or the refusal, is returned for the
-    /// caller to record before it judges it.
+    /// A <see cref="CorpusUndatedDetail.DeliveryUtc"/> - an all-kinds appointment or task has one - is written
+    /// after the first save through the PropertyAccessor, as <see cref="ApplyDates"/> dates a mail item, saved,
+    /// and read back. The caller records the read-back, or the refusal, before it judges it.
     /// </para>
     /// </summary>
     private static (string EntryId, string? SavedStoreId, string? RemovalRefused, DateTime? DeliveryReadBackUtc, string? DeliveryRefused) CreateUndatedItem(
@@ -1069,8 +1005,8 @@ public static class ComCorpusMailbox
                     item.EndUTC = start.AddMinutes(detail.AppointmentMinutes!.Value);
                     break;
                 case CorpusItemKind.Contact:
-                    // The name first, the subject after it: whichever of the two Outlook keeps as
-                    // PR_SUBJECT, both carry the tag.
+                    // The name first, the subject after it. Both carry the tag, whichever of the two Outlook
+                    // keeps as PR_SUBJECT.
                     item!.FullName = detail.ContactFullName;
                     item.Subject = spec.Subject;
                     item.Body = body;
@@ -1086,17 +1022,12 @@ public static class ComCorpusMailbox
 
             item.Save();
 
-            // Read the moment it exists, so every path below can hand it back for deletion.
+            // Read as soon as it exists, so every path below can hand it back for deletion.
             string entryId = (string)item!.EntryID;
 
-            // MEASURED on OAI-UNINDEXED, 2026-09-27: an appointment, a contact and a task saved this way
-            // into a PST CARRY PR_MESSAGE_DELIVERY_TIME after that first save - the undated probe refused
-            // all three ("it CARRIES a delivery time, so the index would date it"). An undated item exists
-            // to carry none, so the property is removed and the item saved again; the probe and the build's
-            // read-back re-open the item by EntryID and check that it stayed gone. MEASURED the same day:
-            // for an appointment the PropertyAccessor REFUSES the removal (UnauthorizedAccessException,
-            // "does not support this operation") - so the refusal is returned, and the probe reports it.
-            // Not attempted at all for an item that must be undated in the INDEX (see the remarks).
+            // A PST gives an appointment, a contact and a task PR_MESSAGE_DELIVERY_TIME at this first save, and
+            // refuses to remove it through the PropertyAccessor (UnauthorizedAccessException; both seen on
+            // Office LTSC 2024). So a refusal is returned, for the probe and the build to report.
             string? removalRefused = removeDeliveryTime ? TryRemoveDeliveryTime((object)item!) : null;
             DateTime? deliveryReadBack = null;
             string? deliveryRefused = null;
@@ -1115,11 +1046,10 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Writes <paramref name="deliveryUtc"/> as PR_MESSAGE_DELIVERY_TIME on a SAVED non-mail item, saves it,
-    /// and reads the property back - the all-kinds appointments and tasks (D62 (b)). Through the
-    /// PropertyAccessor, in UTC, exactly as <see cref="ApplyDates"/> dates a mail item. A refusal is
-    /// RETURNED as its description, never thrown, for the same reason a refused removal is: the item is
-    /// saved by then, and its caller holds what it takes to record or delete it.
+    /// Writes <paramref name="deliveryUtc"/> as PR_MESSAGE_DELIVERY_TIME on a saved appointment or task of an
+    /// all-kinds population, saves it, and reads the property back. It goes through the PropertyAccessor, in
+    /// UTC, as <see cref="ApplyDates"/> dates a mail item. A refusal is returned as its description, never
+    /// thrown: the item is saved by then, and the caller needs its EntryID to record or delete it.
     /// </summary>
     private static (DateTime? ReadBackUtc, string? Refused) WritePlannedDeliveryTime(dynamic item, DateTime deliveryUtc)
     {
@@ -1151,9 +1081,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// PR_MESSAGE_DELIVERY_TIME as the PropertyAccessor reads it - in UTC, as it writes it - or null when it
-    /// is absent or would not read. Only ever compared with a planned instant, so "could not read" and
-    /// "absent" are both simply "not the planned instant".
+    /// PR_MESSAGE_DELIVERY_TIME as the PropertyAccessor reads it - in UTC, as it writes it - or null when it is
+    /// absent or would not read. Callers only compare it with a planned instant, so the two need no telling
+    /// apart.
     /// </summary>
     private static DateTime? ReadDeliveryTime(dynamic item)
     {
@@ -1175,8 +1105,8 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// <see cref="RemoveDeliveryTime"/>, with a refusal RETURNED as its description rather than thrown -
-    /// null when the property is gone or was never there.
+    /// <see cref="RemoveDeliveryTime"/>, with a refusal returned as its description instead of thrown. Null
+    /// when the property is gone or was never there.
     /// </summary>
     private static string? TryRemoveDeliveryTime(dynamic item)
     {
@@ -1192,10 +1122,10 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Removes PR_MESSAGE_DELIVERY_TIME from a SAVED undated item and saves it again. An item that does
-    /// not carry the property is left alone and not saved twice; any other failure propagates to
-    /// <see cref="TryRemoveDeliveryTime"/>, which reports it, so the build refuses rather than file an
-    /// item the index would date.
+    /// Removes PR_MESSAGE_DELIVERY_TIME from a saved undated item and saves it again. An item that does not
+    /// carry the property is left alone and not saved twice. Any other failure goes to
+    /// <see cref="TryRemoveDeliveryTime"/>, which reports it, so the build refuses to file an item the index
+    /// would date.
     /// </summary>
     private static void RemoveDeliveryTime(dynamic item)
     {
@@ -1221,10 +1151,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Whether <paramref name="item"/> carries PR_MESSAGE_DELIVERY_TIME: true when it can be read,
-    /// false when the store says it does not exist (MAPI_E_NOT_FOUND), and null for any other
-    /// failure - "could not ask" is never reported as "absent", because "absent" is the answer an
-    /// undated item is built to give.
+    /// Whether <paramref name="item"/> carries PR_MESSAGE_DELIVERY_TIME: true when it can be read, false when
+    /// the store says it does not exist (MAPI_E_NOT_FOUND), and null for any other failure. A failed read is
+    /// never reported as "absent", because "absent" is the answer an undated item is built to give.
     /// </summary>
     private static bool? ReadDeliveryTimePresence(dynamic item)
     {
@@ -1254,27 +1183,24 @@ public static class ComCorpusMailbox
         => ex.HResult == unchecked((int)0x8004010F);
 
     /// <summary>
-    /// For each of <paramref name="kinds"/>: creates ONE throwaway undated item where the build will
-    /// file that kind - its default folder, proven present and visible without a creating lookup, or
-    /// else the stand-in <see cref="ResolveTargetFolder"/> makes and the build then adopts - with
-    /// <see cref="CreateUndatedItem"/>, the build's own write path; checks the save stayed in the
-    /// target store, re-opens it by EntryID and reads back where it is, its subject tag, its message
-    /// class and whether it carries a delivery time. Deletes it by the two-key rule - in whichever
-    /// store it landed - and purges the soft-delete residue from Deleted Items AND from the kind's own
-    /// folder, like every other probe. A store that cannot say whether it has the folder is reported
-    /// unreachable, which refuses the build.
+    /// For each of <paramref name="kinds"/>: creates one throwaway undated item where the build will file
+    /// that kind - its default folder, found visible without a creating lookup, or the stand-in
+    /// <see cref="ResolveTargetFolder"/> makes and the build then adopts - with
+    /// <see cref="CreateUndatedItem"/>, the build's own write path. It checks that the save stayed in the
+    /// target store, opens the item again by EntryID and reads back its folder, its subject tag, its
+    /// message class and its delivery time. It deletes the item by the two-key rule, in whichever store it
+    /// landed, and purges what the soft delete leaves from Deleted Items and from the kind's own folder. A
+    /// store that cannot say whether it has the folder is reported unreachable, which refuses the build.
     /// </summary>
     /// <param name="removeDeliveryTime">
-    /// Whether the write path removes the delivery time after the first save, as the build will -
-    /// false for a population whose undated items must be undated in the INDEX
-    /// (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>), so the probe proves the write path the
-    /// build then uses.
+    /// Whether to remove the delivery time after the first save, as the build will. False for a population
+    /// whose undated items have to be undated in the index
+    /// (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>).
     /// </param>
     /// <param name="plannedDeliveryUtc">
-    /// For an all-kinds population (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>, D62 (b)): the
-    /// delivery time the probe writes on its appointment and its task, as the build writes each one's
-    /// planned instant, and then reads back - so a store that will not take it refuses the build before
-    /// a single item is made. Null - the default - writes none.
+    /// For an all-kinds population: the delivery time the probe writes on its appointment and its task, as
+    /// the build writes each one's planned instant, and then reads back - so a store that will not take it
+    /// refuses the build before an item is made. Null, the default, writes none.
     /// </param>
     public static IReadOnlyList<CorpusUndatedProbe> ProbeUndated(
         string storeDisplayName,
@@ -1331,8 +1257,8 @@ public static class ComCorpusMailbox
             string? folderEntryId;
             try
             {
-                // Where the build will file this kind: the default folder when the store has a visible
-                // one, proven present without a creating lookup, else the stand-in the build adopts.
+                // Where the build will file this kind: the visible default folder, or else the stand-in the
+                // build adopts.
                 folder = ResolveTargetFolder((object)store, folderId, create: true, out _, out _);
                 if (folder == null)
                 {
@@ -1358,13 +1284,13 @@ public static class ComCorpusMailbox
                 kind == CorpusItemKind.Appointment ? 30 : null,
                 kind == CorpusItemKind.Contact ? subject : null,
                 plannedDeliveryUtc);
-            // (object): a dynamic argument would make the call - and so its tuple - dynamic.
+            // The cast to object keeps the call, and so its tuple, statically typed.
             (string createdId, string? savedStoreId, string? removalRefused, DateTime? deliveryReadBack, string? deliveryRefused) =
                 CreateUndatedItem((object)items!, spec, "undated probe", detail, removeDeliveryTime);
             entryId = createdId;
             if (savedStoreId != null && !string.Equals(savedStoreId, storeId, StringComparison.OrdinalIgnoreCase))
             {
-                // Saved into ANOTHER store: deleted there, in the finally, and the kind is refused.
+                // Saved into another store: the finally deletes it there, and the kind is refused.
                 deleteFrom = savedStoreId;
                 return new CorpusUndatedProbe(kind, true, false, false, false, false, false, null, removalRefused)
                 {
@@ -1384,8 +1310,8 @@ public static class ComCorpusMailbox
             string? messageClass = TryRead<string>(() => (string)item!.MessageClass);
             bool classMatches = CorpusMessageFlags.ClassMatches(messageClass, CorpusItemKinds.MessageClassOf(kind));
 
-            // The second read of the received date: the folder's own table, restricted by the store.
-            // (object): static binding, so the lookups come back typed rather than dynamic.
+            // A second reading of the received date, by the store: the folder's own table, restricted on it.
+            // The casts to object keep the lookups typed.
             bool? tableUndated = CorpusUndatedTable.Verdict(
                 Answer(TableFind((object)folder!, CorpusUndatedTable.Filter(corpusId, withReceivedDate: false), entryId, checkpoint)),
                 Answer(TableFind((object)folder!, CorpusUndatedTable.Filter(corpusId, withReceivedDate: true), entryId, checkpoint)));
@@ -1393,7 +1319,8 @@ public static class ComCorpusMailbox
                 kind, true, inFolder, tagParses, dated == false, classMatches, true, null, removalRefused, tableUndated)
             {
                 PlannedDeliveryUtc = plannedDeliveryUtc,
-                // Re-read on the re-opened item, not the one that wrote it: what the STORE holds.
+                // Read on the item as opened again: what the store holds, not what the handle that wrote it
+                // says.
                 DeliveryReadBackUtc = plannedDeliveryUtc == null ? deliveryReadBack : ReadDeliveryTime(item!),
                 DeliveryWriteRefused = deliveryRefused,
             };
@@ -1416,8 +1343,8 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// READ-ONLY: what an UNDATED item carries - its message class and whether it has a delivery
-    /// time. What <see cref="CorpusEnrichmentCheck.Compare"/> judges an undated ordinal on.
+    /// Read-only: what an undated item carries - its message class and its delivery time.
+    /// <see cref="CorpusEnrichmentCheck.Compare"/> judges an undated ordinal on them.
     /// </summary>
     private static CorpusEnrichmentObservation ReadOneUndated(dynamic ns, string storeId, string entryId, int ordinal)
     {
@@ -1466,14 +1393,11 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// A bracket-free DASL LIKE restriction selecting ONE probe item: the corpus tag plus
-    /// the reserved probe ordinal.
+    /// A DASL LIKE restriction without brackets that selects the probe items alone: the corpus tag and the
+    /// reserved probe ordinal.
     /// <para>
-    /// It used to select the whole corpus, and that is what broke the probe against a large
-    /// folder: with ~22 000 corpus items already in the Inbox, the walk hit its row cap long
-    /// before it reached the item it had just created, and "I stopped looking" was reported
-    /// as "it is not there". A filter that names the item cannot have that failure mode, and
-    /// the row cap goes back to being a bound on a runaway rather than a search budget.
+    /// It names the probe ordinal because a walk over the whole corpus reaches <see cref="ProbeTableRowCap"/>
+    /// in a large folder before it reaches the probe item.
     /// </para>
     /// </summary>
     private static string ProbeSubjectFilter(string corpusId)
@@ -1481,42 +1405,30 @@ public static class ComCorpusMailbox
             + CorpusPlan.DaslSubjectFragment(corpusId, CorpusPlan.ProbeOrdinal) + "%'";
 
     /// <summary>
-    /// The subject every throwaway probe item carries: both tags plus the reserved probe
-    /// ordinal, so a probe is deletable by exactly the same two-key rule as a corpus item,
-    /// findable by the same scan if this process dies between creating one and deleting it,
-    /// and selectable on its own by <see cref="ProbeSubjectFilter"/>.
+    /// The subject every throwaway probe item carries: both tags and the reserved probe ordinal. So a probe is
+    /// deletable by the same two-key rule as a corpus item, is found by the same scan when this process dies
+    /// between creating one and deleting it, and can be selected alone by <see cref="ProbeSubjectFilter"/>.
     /// </summary>
     private static string ProbeSubject(string corpusId, string what)
         => CorpusPlan.SubjectTag + CorpusPlan.CorpusTagOpen + corpusId + "#"
             + CorpusPlan.ProbeOrdinal.ToString("D7", System.Globalization.CultureInfo.InvariantCulture) + "] " + what;
 
     /// <summary>
-    /// Writes the read state, and - when the placement rung says so - clears MSGFLAG_UNSENT
-    /// so the store stops filing the item as a draft. MSGFLAG_SUBMIT is ALWAYS cleared.
+    /// Writes the read state, and clears MSGFLAG_UNSENT when the placement rung asks for it, so the store does
+    /// not file the item as a draft. MSGFLAG_SUBMIT is always cleared: it means "queued for delivery", and an
+    /// item that keeps it can end up in the Outbox.
     /// <para>
-    /// <b>Read-modify-write, and that is the fix.</b> This used to write the whole value:
-    /// <c>MSGFLAG_READ</c> for a read item and <c>0</c> for an unread one. The first real
-    /// build queued 5 532 items for delivery into the Outbox, and 5 532 is EXACTLY the
-    /// number of items the plan for that shape marks unread - so whatever the store did with
-    /// them, the unread ones are the population it did it to, and the read state is the only
-    /// thing that distinguished them. Two things follow, and both are done here rather than
-    /// one: the value is now derived from what the item already carries instead of replacing
-    /// it wholesale (a blind write destroys MSGFLAG_HASATTACH, MSGFLAG_FROMME and anything
-    /// else the store set), and MSGFLAG_SUBMIT - the bit that MEANS "queued for delivery" -
-    /// is cleared explicitly on every item, whatever set it.
+    /// The new value is derived from the flags the item already has. Writing a whole value would destroy
+    /// MSGFLAG_HASATTACH, MSGFLAG_FROMME and whatever else the store set.
     /// </para>
     /// <para>
-    /// <b>And the read state no longer goes through <c>MailItem.UnRead</c>.</b> The build
-    /// used to set that property as well, on every item, before this ran; it is the object
-    /// model's view of the same MSGFLAG_READ bit, so it was redundant, and it was applied to
-    /// exactly the affected population. One property, one writer.
+    /// This is the only place that writes the read state. <c>MailItem.UnRead</c> is the object model's view of
+    /// the same MSGFLAG_READ bit.
     /// </para>
     /// <para>
-    /// MSGFLAG_UNSENT is cleared only for the rungs that say so, because it is the bit that
-    /// decides where the item LIVES: clearing it on a control rung would make that rung stop
-    /// being a control. Writing the read bit does not move an item, so it is safe on all
-    /// four - and the corpus needs its unread population whichever rung places it, or an
-    /// unread-only filter selects nothing.
+    /// MSGFLAG_UNSENT decides which folder the item lives in, so a rung that serves as a control keeps it. The
+    /// read bit does not move an item, and it is written whichever rung places the item, because an unread-only
+    /// filter needs unread items to select.
     /// </para>
     /// </summary>
     private static void ApplyMessageFlags(dynamic mail, bool isRead, bool clearUnsent)
@@ -1547,16 +1459,14 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Walks <see cref="CorpusDateFidelity.Ladder"/> against the store's Inbox, one
-    /// throwaway item per rung, and reports what each rung actually achieved. Every probe
-    /// item is deleted before this returns, by the same two-key rule as the teardown, and
-    /// then purged from Deleted Items by <see cref="PurgeProbeResidue"/> - before the first
-    /// rung as well as after each item.
+    /// Walks <see cref="CorpusDateFidelity.Ladder"/> against the store's Inbox, one throwaway item per rung,
+    /// and reports what each rung achieved. Every probe item is deleted before this returns, by the two-key
+    /// rule, and purged from Deleted Items by <see cref="PurgeProbeResidue"/> - before the first rung and after
+    /// each item.
     /// <para>
-    /// A rung that reads back displaced by exactly the machine's UTC offset is re-tried
-    /// once with a pre-compensated write, and it is the RE-TRY that is reported - so the
-    /// caller never has to reason about the PropertyAccessor's local-time conversion, it
-    /// only sees whether the corrected write landed.
+    /// A rung that reads back displaced by exactly the machine's UTC offset is tried once more with a value
+    /// corrected for it, and the second try is what is reported. The caller sees only whether the corrected
+    /// write landed, not the PropertyAccessor's conversion to local time.
     /// </para>
     /// </summary>
     public static IReadOnlyList<CorpusDateProbe> ProbeDateFidelity(
@@ -1580,9 +1490,9 @@ public static class ComCorpusMailbox
                 {
                     string storeId = (string)store.StoreID;
 
-                    // The folder the placement probe targeted: the store's visible Inbox, or its stand-in.
-                    // NOT "always present in a PST", as this line once said: a PST attached with AddStoreEx
-                    // has none, and GetDefaultFolder handed back its invisible root (OAI-UNINDEXED, 2026-09-24).
+                    // The folder the placement probe targeted: the store's visible Inbox, or its stand-in. A
+                    // PST attached with AddStoreEx has no Inbox, and GetDefaultFolder hands back its invisible
+                    // root.
                     folder = ResolveTargetFolder((object)store, 6, create: true, out _, out _)
                         ?? throw new InvalidOperationException("The store cannot say whether it has an Inbox; nothing to probe in.");
                     drafts = CorpusPlacement.CreatesInDrafts(placement)
@@ -1590,9 +1500,8 @@ public static class ComCorpusMailbox
                             ?? throw new InvalidOperationException("The placement rung creates in Drafts and the store has no visible Drafts folder.")
                         : null;
 
-                    // Same as the placement probe: once before the first rung, to heal residue
-                    // this run did not create, and once after every throwaway item's own soft
-                    // delete has dropped it into Deleted Items under a new id.
+                    // As in the placement probe: once before the first rung, and once after each throwaway
+                    // item, whose own delete moved it into Deleted Items under a new id.
                     PurgeProbeResidue(store!, ns!, storeId, corpusId, checkpoint);
 
                     foreach (CorpusDateWriteMethod method in checkpoint.Steps(CorpusDateFidelity.Ladder, "date rung"))
@@ -1628,17 +1537,16 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Creates the missing items of <paramref name="plan"/> up to <paramref name="itemCount"/>,
-    /// in one STA session. <paramref name="record"/> is called with each created item BEFORE
-    /// the next one is started, so an interrupted build leaves a manifest that describes
-    /// everything it managed to create bar at most one item.
+    /// Creates the missing items of <paramref name="plan"/> up to <paramref name="itemCount"/>, in one STA
+    /// session. <paramref name="record"/> is called with each created item before the next one is started,
+    /// so an interrupted build leaves a manifest that describes everything it made, except at most one item.
     /// </summary>
     /// <param name="plan">The corpus shape.</param>
     /// <param name="storeDisplayName">Target store; already vetted by <see cref="CorpusSafety.EvaluateStore"/>.</param>
     /// <param name="itemCount">Build ordinals 1..itemCount, skipping those the manifest already holds.</param>
     /// <param name="dateMethod">The date-write rung the probe verified.</param>
     /// <param name="placement">The placement rung the probe verified - what makes items live where the plan says.</param>
-    /// <param name="writeShift">Pre-compensation added to every date written; <see cref="TimeSpan.Zero"/> unless the probe found an offset.</param>
+    /// <param name="writeShift">Correction added to every date written; <see cref="TimeSpan.Zero"/> unless the probe found an offset.</param>
     /// <param name="manifest">What already exists; also receives created folders.</param>
     /// <param name="record">Called with every created item; must persist it before returning.</param>
     /// <param name="recordFolder">Called with every folder the builder had to create.</param>
@@ -1666,8 +1574,7 @@ public static class ComCorpusMailbox
         List<int> todo = manifest.MissingOrdinals(itemCount).ToList();
         int skipped = itemCount - todo.Count;
 
-        // Monotonic: this number is reported as build throughput and compared against later
-        // runs, so it must come from a clock that only moves forward.
+        // Monotonic: this is reported as build throughput and compared between runs.
         Stopwatch elapsed = Stopwatch.StartNew();
 
         return WithCorpusStore<BuildOutcome>(
@@ -1687,11 +1594,9 @@ public static class ComCorpusMailbox
                 string? firstError = null;
                 try
                 {
-                    // Read before the first item is created: a store that cannot answer
-                    // this is a store nothing should be written into, and finding that out
-                    // after 40 000 items would be finding it out too late. It is also what every
-                    // item's first save is checked against: a save Outlook files in another store
-                    // is a write no allowlist named, and it stops the build.
+                    // Read before the first item is created: nothing may be written into a store that cannot
+                    // answer this. Every item's first save is checked against it, and a save that Outlook files
+                    // in another store - a write no allowlist named - stops the build.
                     string targetStoreId = (string)store.StoreID;
 
                     if (CorpusPlacement.CreatesInDrafts(placement))
@@ -1701,26 +1606,22 @@ public static class ComCorpusMailbox
                         draftsItems = draftsFolder.Items;
                     }
 
-                    // THE SAFE POINT OF A WRITE LOOP, and the reason the stop is cooperative
-                    // rather than an abort: `record` has already persisted the previous item's
-                    // manifest line by the time the next iteration begins, so a build stopped
-                    // at this boundary leaves a store the manifest describes exactly - which is
-                    // what makes it resumable and, more to the point, tearable-down.
+                    // Between two items is the safe point of this loop: `record` has saved the previous item's
+                    // manifest line by then. A build that stops here leaves a store the manifest describes
+                    // exactly, which can be resumed and torn down.
                     foreach (int ordinal in checkpoint.Steps(todo, "build item"))
                     {
                         CorpusItemSpec spec = plan.Describe(ordinal);
                         if (spec.IsUndated)
                         {
-                            // A fixture population's UNDATED item: created in its kind's own default
-                            // folder and left there - no placement rung, no move, and above all no
-                            // date write, because carrying no delivery time is what it is for.
+                            // An undated item is created in its kind's own default folder and stays there: no
+                            // placement rung and no move.
                             try
                             {
                                 if (!folderItems.TryGetValue(spec.FolderId, out dynamic? undatedItems))
                                 {
-                                    // The store's own default folder, proven present and visible
-                                    // without a creating lookup, or a recorded stand-in when the
-                                    // store has none (ResolveFolder).
+                                    // The store's own default folder, found visible without a creating lookup,
+                                    // or a stand-in when the store has none (ResolveFolder).
                                     if (!folders.TryGetValue(spec.FolderId, out dynamic? undatedFolder))
                                     {
                                         undatedFolder = ResolveFolder(store!, spec.FolderId, manifest, recordFolder);
@@ -1731,11 +1632,10 @@ public static class ComCorpusMailbox
                                     folderItems[spec.FolderId] = undatedItems!;
                                 }
 
-                                // Undated in the INDEX (the indexed guest's contacts, Q98 (f), and its
-                                // all-kinds populations, D62 (b)): no removal is attempted, so none is
-                                // refused - see CreateUndatedItem. An all-kinds appointment or task gets its
-                                // PLANNED delivery time instead, and the manifest records what the store
-                                // read back.
+                                // A population whose items have to be undated in the index gets no removal
+                                // attempt, because a PST refuses it (CreateUndatedItem). An all-kinds
+                                // appointment or task gets its planned delivery time, and the manifest records
+                                // what the store read back.
                                 bool removeDeliveryTime = CorpusUndatedCriteria.StoreMustHoldNoDate(plan.Population!.UndatedCriterion);
                                 CorpusUndatedDetail undatedDetail = plan.UndatedDetail(ordinal)!;
                                 (string undatedId, string? undatedStoreId, string? removalRefused, DateTime? deliveryReadBack, string? deliveryRefused) =
@@ -1754,8 +1654,8 @@ public static class ComCorpusMailbox
                                 created++;
                                 bytes += spec.BodyBytes;
 
-                                // RECORDED FIRST, then refused: the item is in the target store and the
-                                // manifest now names it, so corpus-teardown removes it.
+                                // Refused only after it is recorded: the item is in the target store and the
+                                // manifest names it, so corpus-teardown removes it.
                                 RequireDeliveryTimeRemoved(ordinal, removalRefused);
                                 RequirePlannedDeliveryTime(ordinal, undatedDetail.DeliveryUtc, deliveryReadBack, deliveryRefused);
                             }
@@ -1786,18 +1686,15 @@ public static class ComCorpusMailbox
                         List<string> attachmentFiles = new();
                         try
                         {
-                            // The order is load-bearing: flags and dates are written BEFORE
-                            // any move, so the item that arrives in the target folder is
-                            // already in its final state and is not re-filed as a draft on
-                            // the way in.
+                            // Flags and dates are written before any move, so the item arrives in the target
+                            // folder in its final state and is not filed as a draft again on the way.
                             //
-                            // A population item's recipients and attachments go on BEFORE the
-                            // first save, the way a person composes one - after the conversion,
-                            // for a post (CommitNewItem); its sender and conversation are properties
-                            // written after it, and saved by the flag write below. A
-                            // measurement-corpus item has none of them. On a store that is not the
-                            // profile's default the rung is PostAsNote, the one measured to keep its
-                            // first save where it is aimed (OAI-UNINDEXED, 2026-09-27).
+                            // A population item's recipients and attachments go on before the first save, the
+                            // way a person composes one - for a post, after the conversion (CommitNewItem). Its
+                            // sender and conversation are properties written after that save, and the flag
+                            // write below saves them. A measurement-corpus item has none of these. On a store
+                            // that is not the profile's default the rung is PostAsNote, whose first save stays
+                            // in the store it was aimed at.
                             CorpusItemEnrichment? enrichment = plan.Enrich(ordinal);
                             Action<dynamic>? compose = null;
                             if (enrichment != null)
@@ -1828,11 +1725,7 @@ public static class ComCorpusMailbox
                                 ApplyEnrichmentProperties(mail!, enrichment);
                             }
 
-                            // The read state is written HERE and nowhere else. It used to be
-                            // set through MailItem.UnRead as well, one line above the Save,
-                            // and the population that got UnRead = true is exactly the
-                            // population that ended up queued in the Outbox on the first
-                            // real build - see ApplyMessageFlags.
+                            // ApplyMessageFlags is the only place that writes the read state.
                             ApplyMessageFlags(mail!, spec.IsRead, CorpusPlacement.WritesSentFlag(placement));
 
                             DateTime? readBack = ApplyDates(
@@ -1840,9 +1733,9 @@ public static class ComCorpusMailbox
 
                             if (CorpusPlacement.RequiresMove(placement))
                             {
-                                // A move issues a NEW EntryID. The manifest is the teardown
-                                // allowlist, so recording the pre-move id would name nothing
-                                // and leave every item in this corpus undeletable.
+                                // A move issues a new EntryID. The manifest is the teardown's allowlist, so
+                                // with the id from before the move in it, no item of this corpus could be
+                                // deleted.
                                 dynamic moved = mail!.Move(folders[spec.FolderId]);
                                 Release(mail);
                                 mail = moved;
@@ -1900,25 +1793,20 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Removes exactly what the manifest records, and then what those removals turned into.
+    /// Removes what the manifest records, and then what those removals turned into.
     /// <para>
-    /// TWO PHASES, and the second is not optional. <c>MailItem.Delete()</c> on an item in
-    /// the Inbox, Sent Items or Junk Email SOFT-DELETES it: the item moves to Deleted Items
-    /// and is issued a NEW EntryID. So a purely manifest-driven teardown would leave a copy
-    /// of every item it "deleted" sitting in Deleted Items under an id no manifest has ever
-    /// seen. Phase 2 therefore READS the store, collects the current EntryIDs of items whose
-    /// subject parses as this corpus's, and uses that freshly-enumerated set as the
-    /// allowlist for a second delete pass - still two keys, still no pattern matching, and
-    /// still confined to the one store the caller allowlisted. The pair repeats until a
-    /// scan comes back empty or <see cref="TeardownMaxPasses"/> is spent.
+    /// <c>MailItem.Delete()</c> on an item in any folder but Deleted Items is a soft delete: the item moves to
+    /// Deleted Items and gets a new EntryID, which no manifest holds. So the second phase reads the store,
+    /// collects the current EntryIDs of the items whose subject parses as this corpus's, and uses that set as
+    /// the allowlist of another delete pass - again by the two-key rule, and in this one store. It repeats
+    /// until a scan comes back empty or <see cref="TeardownMaxPasses"/> passes are done.
     /// </para>
     /// </summary>
     public static TeardownOutcome Teardown(
         string storeDisplayName, string corpusId, CorpusManifest manifest, CorpusPopulation? population = null)
     {
-        // The population decides only which folders the scans below walk: a population's UNDATED
-        // items live in the Calendar, Contacts and Tasks, which the measurement corpus's scan never
-        // looks at - and a teardown that cannot see them cannot finish removing them.
+        // The population decides only which folders the scans below walk: a population's undated items live in
+        // the Calendar, Contacts and Tasks, which the scan for a measurement corpus does not read.
         ArgumentNullException.ThrowIfNull(manifest);
         HashSet<string> manifestIds = CorpusSafety.BuildEntryIdAllowlist(manifest.EntryIds);
 
@@ -1938,11 +1826,9 @@ public static class ComCorpusMailbox
                 int remaining;
                 string storeId = (string)store.StoreID;
 
-                // Phase 0: refuse a corpus this build cannot address. An old-tagged corpus
-                // fails the subject half of the two-key rule on every single item, so
-                // proceeding would walk the whole manifest, refuse 20 000 times, and
-                // report it as "refused by rule" - a number that also means "the ids were
-                // wrong". One count and one sentence instead.
+                // First: refuse a corpus this tool cannot address. An item with the legacy tag fails the
+                // subject half of the two-key rule, so going on would refuse every id of the manifest one by
+                // one, as if the ids were wrong.
                 ScanResult preflight = ScanStore(store!, manifest, corpusId, checkpoint, population);
                 if (preflight.LegacyTagged > 0)
                 {
@@ -1950,9 +1836,8 @@ public static class ComCorpusMailbox
                         0, 0, 0, 0, 0, 0, preflight.Items.Count, preflight.LegacyTagged);
                 }
 
-                // Phase 1: the manifest's own ids. One delete is the safe point - every id
-                // is addressed independently, so stopping between two of them leaves the
-                // rest exactly where the manifest says they are.
+                // Phase 1: the ids in the manifest. Each id is addressed on its own, so stopping between two
+                // deletes leaves the rest where the manifest says they are.
                 foreach (string entryId in checkpoint.Steps(manifestIds, "teardown delete"))
                 {
                     considered++;
@@ -1966,8 +1851,7 @@ public static class ComCorpusMailbox
                     }
                 }
 
-                // Phase 2: whatever those deletes turned into, plus anything a lost
-                // manifest line left behind.
+                // Phase 2: what those deletes turned into, and items whose manifest line was lost.
                 for (int pass = 0; pass < TeardownMaxPasses; pass++)
                 {
                     if (!checkpoint.Step("teardown pass"))
@@ -2005,10 +1889,8 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// READ-ONLY: every item in the store whose subject parses as belonging to
-    /// <paramref name="corpusId"/>, plus a count of the ones carrying the OLD corpus tag.
-    /// This is what <c>corpus-reindex</c> reports and what the teardown's second phase
-    /// consumes; it never deletes anything itself.
+    /// Read-only: every item in the store whose subject parses as belonging to <paramref name="corpusId"/>, and
+    /// how many carry the legacy corpus tag. <c>corpus-reindex</c> reports it.
     /// </summary>
     public static ScanResult Scan(
         string storeDisplayName, string corpusId, CorpusManifest? manifest, CorpusPopulation? population = null)
@@ -2048,8 +1930,7 @@ public static class ComCorpusMailbox
 
             string? subject = TryRead<string>(() => (string)item!.Subject);
 
-            // The two-key rule, re-evaluated against the subject as it reads RIGHT NOW -
-            // not against what the manifest thought it was when the item was created.
+            // The two-key rule, against the subject as it reads right now, not as the manifest recorded it.
             if (!CorpusSafety.MayDelete(entryId, subject, allowlist, corpusId))
             {
                 return DeleteVerdict.Refused;
@@ -2069,15 +1950,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// The default folders a scan walks: <see cref="ScanFolderIds"/>, plus - for a population that
-    /// carries UNDATED items, or a probe that makes one - the Calendar, Contacts and Tasks those items
-    /// live in, with Deleted Items still LAST. Never the extra folders for the measurement corpus: a
-    /// corpus store has no business being asked about a Calendar. And EVERY folder is looked up
-    /// through <see cref="CorpusDefaultFolders.Resolve"/>, never <c>GetDefaultFolder</c>: on a PST the
-    /// latter CREATES a default folder the store lacks (measured for Archive and Junk Email,
-    /// 2026-09-24, and for Drafts and Junk Email in the bystander the same day; Q84's decision (c) is
-    /// that a read-only lookup never does).
-    /// Pure, so T1 pins the order.
+    /// The default folders a scan walks: <see cref="ScanFolderIds"/>, and for a population with undated items,
+    /// or the probe that makes them, also the Calendar, Contacts and Tasks those items live in. Deleted Items
+    /// stays last. Pure, so T1 checks the order.
     /// </summary>
     public static IReadOnlyList<int> ScanFolderIdsFor(IEnumerable<int>? extraFolderIds)
     {
@@ -2117,11 +1992,9 @@ public static class ComCorpusMailbox
             dynamic? folder = null;
             try
             {
-                // Proven present AND visible first, and never asked for by the lookup that would make
-                // one (Q84 (c); OAI-UNINDEXED 2026-09-24 measured GetDefaultFolder creating Drafts and
-                // Junk Email in the bystander during a scan). Absent, unreadable or invisible, it is
-                // skipped here; the stand-in the build files that folder's items in when the store has
-                // no such folder is walked below, by name.
+                // Found visible without the lookup that would create it: on a PST, GetDefaultFolder creates a
+                // default folder the store lacks, and a scan may create nothing. A folder that is absent,
+                // unreadable or invisible is skipped here; its stand-in is walked below, by name.
                 try
                 {
                     folder = ResolveVisibleDefaultFolder((object)store, folderId, out _, out _);
@@ -2144,10 +2017,10 @@ public static class ComCorpusMailbox
             }
         }
 
-        // The STAND-INS - the root children the build files a folder's items in when the store has no
-        // such default folder, or only an invisible one - walked by name, so a scan that walks no other
-        // created folder (the probe-residue purge) still finds a probe item left in one. Recorded as
-        // walked, so neither loop below walks one twice.
+        // The stand-ins - the root children the build files a folder's items in when the store has no visible
+        // default folder of that kind - are walked by name, so the residue purge, which walks no other created
+        // folder, still finds a probe item left in one. They are noted as walked, so neither loop below walks
+        // one again.
         CollectStandIns((object)store, scanIds, corpusId, rows, createdFolders, walkedFolderIds, ref legacyTagged, checkpoint);
 
         foreach (CorpusManifestFolder created in checkpoint.Steps(
@@ -2163,16 +2036,15 @@ public static class ComCorpusMailbox
             try
             {
                 folder = store.Session.GetFolderFromID(created.EntryId);
-                // The folder id the substitute STANDS IN FOR, not 0. A census compares where
-                // an item is against where the plan puts it, and a Junk item found in the
-                // folder created because the PST has no Junk Email is where it belongs.
+                // Under the id of the folder the stand-in replaces: a census compares where an item is with
+                // where the plan puts it, and a Junk Email item in the Junk Email stand-in is where it belongs.
                 CollectCorpusItems(folder!, created.FolderId, corpusId, rows, ref legacyTagged, checkpoint);
                 walkedFolderIds.Add(created.EntryId);
                 createdFolders.Add(created);
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
-                // Folder already gone - nothing to collect.
+                // The folder is gone: nothing to collect.
             }
             finally
             {
@@ -2180,16 +2052,13 @@ public static class ComCorpusMailbox
             }
         }
 
-        // And every created folder the manifest does NOT record - which is every one of them when
-        // there is no manifest at all, the corpus-reindex case. Created folders are the stand-ins
-        // under the store root and a population's subfolders under the Inbox and Sent Items, and
-        // every one carries CreatedFolderPrefix. Without this, a reindex of a population would
-        // find none of the items filed one folder down, and hand teardown a manifest that could
-        // never remove them.
+        // Every created folder the manifest does not record, which is all of them in a corpus-reindex. Created
+        // folders are the stand-ins under the store root and a population's subfolders under the Inbox and Sent
+        // Items, and each carries CreatedFolderPrefix. Without this a reindex of a population would miss the
+        // items in its subfolders, and a teardown could never remove them.
         //
-        // The probe-residue purge skips it: a probe item is only ever created in the Inbox or in
-        // Drafts and only ever soft-deleted into Deleted Items, so a walk of created folders there
-        // would cost time on every rung and could find nothing.
+        // The residue purge skips it: a probe item is only created in a default folder or its stand-in, and
+        // only soft-deleted into Deleted Items.
         if (walkCreatedFolders)
         {
             CollectUnrecordedCreatedFolders(
@@ -2200,9 +2069,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Walks the direct children of the store root, the Inbox and Sent Items for folders whose
-    /// name carries <see cref="CorpusManifest.CreatedFolderPrefix"/> and that were not already
-    /// walked, collects their corpus items, and reports each folder. READ-ONLY.
+    /// Walks the direct children of the store root, the Inbox and Sent Items for folders whose name carries
+    /// <see cref="CorpusManifest.CreatedFolderPrefix"/> and that were not walked yet, collects their corpus
+    /// items, and reports each folder. Read-only.
     /// </summary>
     private static void CollectUnrecordedCreatedFolders(
         dynamic store,
@@ -2214,8 +2083,8 @@ public static class ComCorpusMailbox
         ref int legacyTagged,
         ComStaCheckpoint checkpoint)
     {
-        // The root, and each parent a population's subfolders hang under - the default folder when the
-        // store has a visible one, its stand-in otherwise - found without creating anything.
+        // The root, and each parent of a population's subfolders - the visible default folder and its stand-in
+        // - found without creating anything.
         var parents = new List<(int? ParentId, bool StandIn)> { (null, false) };
         foreach (int id in CreatedFolderParentIds)
         {
@@ -2244,7 +2113,7 @@ public static class ComCorpusMailbox
                         parent = ResolveTargetFolder((object)store, parentId.Value, create: false, out bool isStandIn, out _);
                         if (parent != null && !isStandIn)
                         {
-                            // The default folder itself, already walked as the non-stand-in entry.
+                            // The default folder itself, which the entry that is not a stand-in covers.
                             Release(parent);
                             parent = null;
                         }
@@ -2285,7 +2154,7 @@ public static class ComCorpusMailbox
                     }
                     catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                     {
-                        // A child that cannot be opened is reported by its absence, like any folder.
+                        // A child that cannot be opened is skipped; the scan does not report it.
                     }
                     finally
                     {
@@ -2302,13 +2171,12 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// The store's default folder <paramref name="folderId"/> - looked up WITHOUT EVER CREATING IT
+    /// The store's default folder <paramref name="folderId"/>, looked up without creating it
     /// (<see cref="CorpusDefaultFolders.Resolve"/>, over the product's <see cref="SpecialFolders"/>) and
-    /// returned only when a person can SEE it (<see cref="IsVisibleFolder"/>). Null otherwise:
-    /// <paramref name="resolution"/> says whether the store has no such folder, could not say, or - with
-    /// <paramref name="invisible"/> - named one that is not in the visible tree, which on a PST attached
-    /// with <c>AddStoreEx</c> is what the Inbox resolves to (its nameless non-IPM root; OAI-UNINDEXED,
-    /// 2026-09-24). The caller releases what it gets.
+    /// returned only when a person can see it (<see cref="IsVisibleFolder"/>). Null otherwise:
+    /// <paramref name="resolution"/> says whether the store has no such folder or could not say, and
+    /// <paramref name="invisible"/> that it named one outside the visible tree, which is what the Inbox of a
+    /// PST attached with <c>AddStoreEx</c> resolves to. The caller releases what it gets.
     /// </summary>
     private static dynamic? ResolveVisibleDefaultFolder(
         object storeObject, int folderId, out OutlookComSession.DefaultFolderResolution resolution, out bool invisible)
@@ -2343,10 +2211,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Whether <paramref name="folderObject"/> is a named folder under the store's root folder - the
-    /// facts <see cref="CorpusFolderVisibility.IsVisible"/> decides on, collected by walking
-    /// <c>Folder.Parent</c> up until the root folder, or anything that is not a folder, is reached.
-    /// READ-ONLY.
+    /// Whether <paramref name="folderObject"/> is a named folder under the store's root folder. It collects
+    /// what <see cref="CorpusFolderVisibility.IsVisible"/> decides on by walking <c>Folder.Parent</c> up to the
+    /// root folder, or to anything that is not a folder. Read-only.
     /// </summary>
     private static bool IsVisibleFolder(object storeObject, object folderObject)
     {
@@ -2396,22 +2263,19 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// The folder a build files default folder <paramref name="folderId"/>'s items in, and never by a
-    /// lookup that creates one: the store's own default folder when it is present AND visible
+    /// The folder a build files default folder <paramref name="folderId"/>'s items in, never by a lookup that
+    /// creates one: the store's own default folder when it is visible
     /// (<see cref="ResolveVisibleDefaultFolder"/>); else the root child named
-    /// <see cref="CorpusFolderIds.StandInName"/> for it; else - only when <paramref name="create"/> - a
-    /// new such stand-in: a Calendar, Contacts or Tasks folder for an undated kind, a mail folder for
-    /// the rest. Null when the store cannot say whether it has the default folder, or has neither and
-    /// nothing was to be created. <paramref name="isStandIn"/> says which was returned; the caller
-    /// releases it.
+    /// <see cref="CorpusFolderIds.StandInName"/> for it; else, only when <paramref name="create"/>, a new such
+    /// stand-in - a Calendar, Contacts or Tasks folder for an undated kind, a mail folder for the rest. Null
+    /// when the store cannot say whether it has the default folder, or has neither and nothing was to be
+    /// created. <paramref name="isStandIn"/> says which was returned; the caller releases it.
     /// <para>
-    /// This is how a store keeps its own shape. The bystander, a PST attached with <c>AddStoreEx</c>,
-    /// has no Inbox, Sent Items, Drafts, Junk Email, Calendar, Contacts or Tasks - it is the testbed's
-    /// absent-arrival-folders store - and <c>Store.GetDefaultFolder</c> would have created some of them
-    /// and handed back its invisible root for another (OAI-UNINDEXED, 2026-09-24). A stand-in is made in
-    /// the open instead, visible, named with <see cref="CorpusManifest.CreatedFolderPrefix"/> - which
-    /// nothing but this builder writes - and recorded in the manifest by the build so teardown removes
-    /// it. The probes make the same stand-in when they need a target, and the build adopts it by name.
+    /// So a store keeps its own shape. The bystander, a PST attached with <c>AddStoreEx</c>, is the testbed's
+    /// store without arrival folders, and <c>Store.GetDefaultFolder</c> would create some of them in it. A
+    /// stand-in is a visible folder whose name carries <see cref="CorpusManifest.CreatedFolderPrefix"/>, which
+    /// only this builder writes, and the build records it in the manifest so a teardown removes it. A probe
+    /// makes the same stand-in when it needs a target, and the build adopts it by name.
     /// </para>
     /// </summary>
     private static dynamic? ResolveTargetFolder(
@@ -2434,7 +2298,7 @@ public static class ComCorpusMailbox
             return null;
         }
 
-        // Absent, or present and invisible: either way the build files in a stand-in, never there.
+        // Absent or invisible: either way the build files in a stand-in.
         _ = invisible;
         isStandIn = true;
         string name = CorpusFolderIds.StandInName(folderId);
@@ -2461,8 +2325,8 @@ public static class ComCorpusMailbox
                 return null;
             }
 
-            // Folders.Add with the kind's own OlDefaultFolders value - 9, 10 or 13 - makes the stand-in
-            // a Calendar, Contacts or Tasks folder; every other stand-in is a plain mail folder.
+            // Folders.Add with the kind's own OlDefaultFolders value - 9, 10 or 13 - makes the stand-in a
+            // Calendar, Contacts or Tasks folder. Every other stand-in is a plain mail folder.
             return CorpusItemKinds.UndatedKindOfFolder(folderId) != null
                 ? children.Add(name, folderId)
                 : children.Add(name);
@@ -2475,11 +2339,10 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Stops a build whose item's first save landed in ANOTHER store - after deleting that item where
-    /// it landed, by the two-key rule. A probe that verified the placement rung makes this unreachable;
-    /// it is here because "unreachable" is what the old code believed about the default store's Drafts
-    /// (OAI-UNINDEXED, 2026-09-24: twelve probe items stranded there). A store id that will not read
-    /// is not treated as a move - the census would find the item missing from its folder and fail.
+    /// Stops a build when an item's first save landed in another store, after deleting that item where it
+    /// landed, by the two-key rule. The probe of the placement rung checks the same on a throwaway item first,
+    /// so this should never throw. A store id that will not read does not count as another store: the census
+    /// would find the item missing from its folder and fail.
     /// </summary>
     private static void RequireSavedInTarget(
         dynamic ns, string? entryId, string? savedStoreId, string targetStoreId, int ordinal, string corpusId)
@@ -2502,11 +2365,10 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Refuses the build when an all-kinds appointment or task (D62 (b)) does not carry its PLANNED delivery
-    /// time in the store: the write was refused, or the store reads back another instant. Called after the
-    /// item is recorded, like <see cref="RequireDeliveryTimeRemoved"/>, so teardown still removes it. A
-    /// planned instant the store did not keep would put the item somewhere in the index's order the plan
-    /// did not choose - the nondeterminism D62 (b) was decided against.
+    /// Refuses the build when an all-kinds appointment or task does not carry its planned delivery time in the
+    /// store: the write was refused, or the store reads back another instant. Called after the item is
+    /// recorded, like <see cref="RequireDeliveryTimeRemoved"/>, so a teardown still removes it. An item with
+    /// another instant would stand in the index's order where the plan did not put it.
     /// </summary>
     private static void RequirePlannedDeliveryTime(int ordinal, DateTime? planned, DateTime? readBack, string? refused)
     {
@@ -2532,9 +2394,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// The build's stop when the write path could not remove an undated item's delivery time: the item
-    /// is already in the target store and recorded in the manifest, so the refusal leaves nothing
-    /// teardown cannot reach. The undated probe checks exactly this first, so a build should never get here.
+    /// Stops the build when an undated item's delivery time could not be removed. The item is in the target
+    /// store and recorded in the manifest by then, so a teardown removes it. The undated probe checks the same
+    /// first, so a build should never get here.
     /// </summary>
     private static void RequireDeliveryTimeRemoved(int ordinal, string? removalRefused)
     {
@@ -2551,11 +2413,11 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Writes PR_MESSAGE_FLAGS on an item that has NEVER been saved: MSGFLAG_UNSENT and MSGFLAG_SUBMIT
-    /// cleared, MSGFLAG_READ as asked - read-modify-write, like <see cref="ApplyMessageFlags"/>, but with
-    /// no save. MAPI lets MSGFLAG_UNSENT change only before a message's first save, which is why this
-    /// runs there; an item that is not unsent is one Outlook has no reason to file as a draft in the
-    /// default store (<see cref="CorpusPlacementMethod.InPlaceReceived"/>).
+    /// Writes PR_MESSAGE_FLAGS on an item that has never been saved: MSGFLAG_UNSENT and MSGFLAG_SUBMIT cleared,
+    /// MSGFLAG_READ as asked. Like <see cref="ApplyMessageFlags"/> it derives the value from the current flags,
+    /// but it does not save. MAPI lets MSGFLAG_UNSENT change only before a message's first save, and an item
+    /// that is not unsent is one Outlook has no reason to file as a draft in the default store
+    /// (<see cref="CorpusPlacementMethod.InPlaceReceived"/>).
     /// </summary>
     private static void WriteFlagsBeforeFirstSave(dynamic mail, bool isRead)
     {
@@ -2578,19 +2440,18 @@ public static class ComCorpusMailbox
     private const int OlPostItem = 6;
 
     /// <summary>
-    /// Creates ONE dated item in the folder whose <c>Items</c> collection is <paramref name="itemsObject"/>,
-    /// the way <paramref name="placement"/> makes one, and commits it with its first save - returning the
-    /// handle every later write goes through, a mail item whatever the rung. <paramref name="compose"/>
-    /// adds a population item's recipients and attachments: before the first save for a mail rung, the
-    /// way a person composes; after the conversion for <see cref="CorpusPlacementMethod.PostAsNote"/>,
-    /// which has no recipients until it is a mail item. The later flag write's save commits them.
+    /// Creates one dated item in the folder whose <c>Items</c> collection is <paramref name="itemsObject"/>,
+    /// the way <paramref name="placement"/> makes one, and commits it with its first save. It returns the
+    /// handle every later write goes through, a mail item whatever the rung. <paramref name="compose"/> adds a
+    /// population item's recipients and attachments: before the first save for a mail rung, and after the
+    /// conversion for <see cref="CorpusPlacementMethod.PostAsNote"/>, which has no recipients until it is a
+    /// mail item. The save of the later flag write commits them.
     /// <para>
-    /// <paramref name="entryId"/> is read the instant the item is committed and
-    /// <paramref name="savedStoreId"/> - the store it was committed IN - straight after, before anything
-    /// that could throw: an item whose id nothing holds cannot be deleted, and an item Outlook filed in
-    /// another store (every unsent mail item on a non-default store, OAI-UNINDEXED 2026-09-24) must be
-    /// deleted THERE. When the first save landed outside <paramref name="targetStoreId"/> the post is not
-    /// converted: the caller refuses the rung, or the build, and deletes it where it is.
+    /// <paramref name="entryId"/> is read as soon as the item is committed, and
+    /// <paramref name="savedStoreId"/>, the store it was committed in, straight after, before anything that
+    /// could throw: an item whose id nothing holds cannot be deleted, and an item Outlook filed in another
+    /// store has to be deleted there. When the first save landed outside <paramref name="targetStoreId"/> the
+    /// post is not converted; the caller refuses the rung, or the build, and deletes it where it is.
     /// </para>
     /// </summary>
     private static dynamic CommitNewItem(
@@ -2641,8 +2502,8 @@ public static class ComCorpusMailbox
                 return handle;
             }
 
-            // The conversion, then a fresh handle: the one held is a PostItem, and it is re-opened by
-            // EntryID so what comes back is whatever the store now says the item is - a MailItem.
+            // The handle still is a PostItem after the conversion. Opening the item again by EntryID gives the
+            // MailItem the store now holds.
             handle.MessageClass = "IPM.Note";
             handle.Save();
             Release(handle);
@@ -2653,14 +2514,16 @@ public static class ComCorpusMailbox
         }
         catch
         {
-            // The caller holds nothing yet, so the handle is released here; entryId and savedStoreId
-            // are already the caller's (out), which is what lets its finally delete a committed item.
+            // The caller has no handle yet, so this one is released here. It already has entryId and
+            // savedStoreId (out), so its finally can delete a committed item.
             Release(handle);
             throw;
         }
     }
 
-    /// <summary>The StoreID of the store a saved item actually sits in - its parent folder's - or null when that will not read.</summary>
+    /// <summary>
+    /// The StoreID of the store a saved item is in - its parent folder's - or null when that will not read.
+    /// </summary>
     private static string? SavedItemStoreId(dynamic item)
     {
         dynamic? parent = null;
@@ -2677,9 +2540,9 @@ public static class ComCorpusMailbox
 
     /// <summary>
     /// Walks the stand-in of each default folder in <paramref name="folderIds"/> - the root child named
-    /// <see cref="CorpusFolderIds.StandInName"/> - that has not been walked already, collects its
-    /// corpus items under that folder id, and reports the folder. READ-ONLY: it lists the root's
-    /// children and asks for no folder by id.
+    /// <see cref="CorpusFolderIds.StandInName"/> - that has not been walked yet, collects its corpus items
+    /// under that folder id, and reports the folder. Read-only: it lists the root's children and asks for no
+    /// folder by id.
     /// </summary>
     private static void CollectStandIns(
         object storeObject,
@@ -2738,7 +2601,7 @@ public static class ComCorpusMailbox
                 }
                 catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
                 {
-                    // A child that cannot be opened is reported by its absence, like any folder.
+                    // A child that cannot be opened is skipped; the scan does not report it.
                 }
                 finally
                 {
@@ -2754,12 +2617,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Adds every item of one folder whose subject parses as this corpus's, and counts the
-    /// ones carrying the OLD corpus tag. A <c>GetTable</c> LIKE prefilter narrows the walk -
-    /// the bracket-free fragment is a SUPERSET of real matches by construction, and it is a
-    /// superset of the legacy generation too, because the per-item tag it matches never
-    /// changed - and the authoritative decision is always the ordinal parse on the row's own
-    /// subject.
+    /// Adds every item of one folder whose subject parses as this corpus's, and counts those with the legacy
+    /// corpus tag. A <c>GetTable</c> LIKE prefilter narrows the walk: its fragment holds no brackets and is in
+    /// every subject of either kind. The ordinal parse of the row's own subject decides.
     /// </summary>
     private static void CollectCorpusItems(
         dynamic folder,
@@ -2776,10 +2636,8 @@ public static class ComCorpusMailbox
             table = folder.GetTable(
                 "@SQL=\"urn:schemas:httpmail:subject\" LIKE '%" + CorpusPlan.DaslCountFragment + "%'");
 
-            // Per ROW, because this is the longest-running read in the tool: a 40 000 item
-            // store walked folder by folder is where a run goes quiet for minutes at a time,
-            // and a row is a safe point for a read by construction - it collects, it does not
-            // write. An abandoned walk simply returns what it had.
+            // A step per row, because walking a store of tens of thousands of items takes minutes. Every row is
+            // a safe point: the walk only reads, and when it is stopped it returns what it has.
             while (!(bool)table.EndOfTable && checkpoint.Step("scan row"))
             {
                 dynamic? row = null;
@@ -2807,22 +2665,20 @@ public static class ComCorpusMailbox
         }
         catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
         {
-            // A folder that cannot be tabled is reported by its absence from the scan, and
-            // the teardown's final remaining-count is what fails the run loudly.
+            // A folder whose table will not open is skipped; the teardown's final count is what fails the run.
         }
         finally
         {
-            // Added even on the COM-failure path: a partial walk that saw legacy items still
-            // knows something the caller must be told, and dropping it would report zero.
+            // Added when the walk failed halfway too: a partial count still tells the caller that there are
+            // such items.
             legacyTagged += legacyHere;
             Release(table);
         }
     }
 
     /// <summary>
-    /// Removes folders the builder created, deepest names last, and only when BOTH keys
-    /// agree: the folder's EntryID is one the manifest recorded creating AND its name
-    /// ordinal-contains <see cref="CorpusManifest.CreatedFolderPrefix"/>.
+    /// Removes the folders the builder created, and only when both keys agree: the folder's EntryID is one the
+    /// manifest records creating, and its name contains <see cref="CorpusManifest.CreatedFolderPrefix"/>.
     /// </summary>
     private static int RemoveCreatedFolders(
         dynamic ns, string storeId, CorpusManifest manifest, ComStaCheckpoint checkpoint)
@@ -2850,8 +2706,7 @@ public static class ComCorpusMailbox
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
-                // Already gone, or wedged by the documented same-session Folders.Remove
-                // limitation; either way it is reported by not being counted.
+                // Already gone, or Outlook refused the delete. Either way it is not counted.
             }
             finally
             {
@@ -2863,16 +2718,13 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// The folder a build files default folder <paramref name="folderId"/>'s items in: the stand-in
-    /// the manifest already records for it; else what <see cref="ResolveTargetFolder"/> finds or makes -
-    /// the store's own default folder when it is present and VISIBLE, or a stand-in under the store
-    /// root, recorded in the manifest BEFORE any item is filed into it so the teardown can remove it.
-    /// A population's subfolder is <see cref="ResolvePopulationFolder"/>'s.
+    /// The folder a build files default folder <paramref name="folderId"/>'s items in: the stand-in the
+    /// manifest already records for it, else what <see cref="ResolveTargetFolder"/> finds or makes. A stand-in
+    /// is recorded in the manifest before any item is filed into it, so a teardown can remove it. A
+    /// population's subfolder comes from <see cref="ResolvePopulationFolder"/>.
     /// <para>
-    /// It used to ask <c>Store.GetDefaultFolder</c> and trust the answer, and on a PST attached with
-    /// <c>AddStoreEx</c> the answer for the Inbox was the PST's invisible root (OAI-UNINDEXED,
-    /// 2026-09-24). Throws when the store cannot say whether it has the folder: what cannot be proven
-    /// absent is not assumed absent.
+    /// Throws when the store cannot say whether it has the folder: what cannot be proven absent is not assumed
+    /// absent.
     /// </para>
     /// </summary>
     private static dynamic ResolveFolder(
@@ -2923,15 +2775,14 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// A population's subfolder: the one the manifest already records, else an existing child of
-    /// the parent default folder with exactly that name, else a new one - recorded in the manifest
-    /// in the last two cases, BEFORE any item is filed into it, so teardown can remove it.
+    /// A population's subfolder: the one the manifest already records, else a child of the parent default
+    /// folder with exactly that name, else a new one. In the last two cases it is recorded in the manifest
+    /// before any item is filed into it, so a teardown can remove it.
     /// <para>
-    /// Reusing an existing child is safe for the same reason the stand-in is: the name carries
-    /// <see cref="CorpusManifest.CreatedFolderPrefix"/>, which nothing but this builder writes, and
-    /// only a build interrupted between creating a folder and flushing its manifest line leaves one
-    /// that no manifest records. Teardown removes a created folder only when it is EMPTY and its
-    /// EntryID is recorded AND its name carries the prefix - both keys, as for items.
+    /// An existing child can be reused because its name carries
+    /// <see cref="CorpusManifest.CreatedFolderPrefix"/>, which only this builder writes: a build that stopped
+    /// between creating a folder and writing its manifest line leaves one that no manifest records. A teardown
+    /// removes a created folder only when it is empty, its EntryID is recorded and its name carries the prefix.
     /// </para>
     /// </summary>
     private static dynamic ResolvePopulationFolder(
@@ -2992,14 +2843,13 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Adds the planned To/Cc rows to an item before its first save - or, for a post converted to a
-    /// note (<see cref="CorpusPlacementMethod.PostAsNote"/>), straight after the conversion - each as
-    /// <see cref="CorpusCorrespondent.ToRecipientSpec"/> resolved to a one-off entry - the bare
-    /// address for the store's owner, whose name IS an address and whose <c>Name &lt;address&gt;</c>
-    /// spec Outlook refused to resolve on OAI-UNINDEXED, 2026-09-24. The addresses are all under
-    /// <c>.invalid</c>, and the profile a population is built in has no mail account, so nothing here
-    /// can send - a resolved recipient is only what makes the index record the address. Whether each
-    /// row resolved is judged by the read-back, which compares the addresses the rows carry.
+    /// Adds the planned To and Cc rows to an item before its first save, or, for a post converted to a note
+    /// (<see cref="CorpusPlacementMethod.PostAsNote"/>), straight after the conversion. Each is a
+    /// <see cref="CorpusCorrespondent.ToRecipientSpec"/> resolved to a one-off entry; for the store's owner,
+    /// whose name is an address, that is the bare address, because Outlook refuses to resolve
+    /// <c>Name &lt;address&gt;</c> for it. Every address is under <c>.invalid</c> and a population is built in
+    /// a profile without a mail account, so nothing here can send; resolving is what makes the index record the
+    /// address. The read-back judges whether each row resolved, by comparing addresses.
     /// </summary>
     private static void AddRecipients(dynamic mail, CorpusItemEnrichment enrichment)
     {
@@ -3029,9 +2879,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Attaches the planned files by value. Each is written to <paramref name="directory"/> under its
-    /// own file name - Outlook names the attachment after the file - and returned so the caller can
-    /// delete it once the item is SAVED, not before.
+    /// Attaches the planned files by value. Each is written to <paramref name="directory"/> under its own file
+    /// name, because Outlook names the attachment after the file, and returned so the caller can delete it once
+    /// the item is saved.
     /// </summary>
     private static List<string> AddAttachments(dynamic mail, CorpusItemEnrichment enrichment, string directory)
     {
@@ -3070,9 +2920,8 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Writes the sender and, for a conversation member, the conversation topic and index - every
-    /// one of them through the PropertyAccessor, since the object model has no setter for any. The
-    /// caller saves (the flag write that follows saves the item).
+    /// Writes the sender and, for an item in a conversation, the conversation topic and index, all through the
+    /// PropertyAccessor: the object model has no setter for them. The flag write that follows saves the item.
     /// </summary>
     private static void ApplyEnrichmentProperties(dynamic mail, CorpusItemEnrichment enrichment)
     {
@@ -3122,7 +2971,7 @@ public static class ComCorpusMailbox
             }
             catch (IOException)
             {
-                // Left in the run's own scratch directory, which is removed at the end anyway.
+                // It stays in the run's own scratch directory, which is removed at the end.
             }
             catch (UnauthorizedAccessException)
             {
@@ -3145,10 +2994,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Writes the dates for one already-saved item using <paramref name="method"/> and
-    /// returns the received time the item reports afterwards (null when it cannot be read).
-    /// Throws when the rung fails, so a build cannot silently degrade to undated items
-    /// halfway through - the probe already established that this rung works on this store.
+    /// Writes the dates of one saved item with <paramref name="method"/> and returns the received time the item
+    /// reports afterwards, or null when it cannot be read. Throws when the rung fails: the probe showed that it
+    /// works on this store, and a build must not go on with undated items.
     /// </summary>
     private static DateTime? ApplyDates(
         dynamic mail, CorpusDateWriteMethod method, DateTime receivedUtc, DateTime sentUtc)
@@ -3159,18 +3007,14 @@ public static class ComCorpusMailbox
                 break;
 
             case CorpusDateWriteMethod.ObjectModel:
-                // SentOn is read-only in the object model, so this rung carries only the
-                // delivery half. Deliberately not wrapped in a try: the probe proved this
-                // works here, so a failure now is a real change of state, not noise.
+                // SentOn is read-only in the object model, so this rung writes only the delivery half.
                 mail.ReceivedTime = receivedUtc;
                 mail.Save();
                 break;
 
             default:
-                // Dates only. The MSGFLAG_UNSENT write that used to live here has moved to
-                // ApplySentFlag, because it decides where an item LIVES rather than what it
-                // is dated - and while the two shared a rung, overriding the date refusal
-                // silently disabled the placement fix as well.
+                // Dates only. ApplyMessageFlags writes MSGFLAG_UNSENT, which decides which folder an item lives
+                // in and not how it is dated.
                 dynamic? accessor = null;
                 try
                 {
@@ -3191,9 +3035,9 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// One rung, one throwaway item: create, date, save, re-open by EntryID, read the date
-    /// back, then ask a DASL restriction on either side of the instant whether it selects
-    /// the item. Deletes the probe before returning, by the two-key rule.
+    /// One rung, one throwaway item: create, date, save, open again by EntryID, read the date back, then ask
+    /// with a DASL restriction on either side of the instant whether it selects the item. Deletes the probe
+    /// item before returning, by the two-key rule.
     /// </summary>
     private static CorpusDateProbe RunOneProbe(
         dynamic ns,
@@ -3213,25 +3057,15 @@ public static class ComCorpusMailbox
         string deleteFrom = storeId;
         try
         {
-            // Built with the SAME placement the build will use, and that is not a detail.
-            // The first version created the probe straight into the Inbox and then asked the
-            // Inbox's table about it; because an unsent item is filed into Drafts, the table
-            // never held it, and the probe reported daslIn=False - which reads as "the date
-            // does not drive selection" when the real cause was "the item is in another
-            // folder". The two failures were indistinguishable in the output, and the date
-            // verdict taken from that run cannot be trusted. Placement is settled first now,
-            // and the date probe inherits it.
+            // Made with the placement the build will use. An unsent item is filed in Drafts, so the Inbox's
+            // table would not hold it, and "the date does not select it" would be indistinguishable from "it is
+            // in another folder".
             dynamic source = CorpusPlacement.CreatesInDrafts(placement) ? drafts! : folder;
             items = source.Items;
 
-            // Captured the instant the item is committed - see RunOnePlacementProbe for why.
-            // ApplyMessageFlags, ApplyDates and Move all sit between here and the re-capture
-            // below, and all three can throw.
-            //
-            // And where: a save outside the target store is deleted THERE (see RunOnePlacementProbe).
-            // It was this rung's ObjectModel run that left the third stranded item per probe session in
-            // Corpus B's Drafts - the date write threw between the save and the move, and the delete
-            // looked for the item in the target store.
+            // The id is read as soon as the item is committed, because ApplyMessageFlags, ApplyDates and Move
+            // can all throw before it is read again below. An item saved outside the target store is deleted
+            // there. RunOnePlacementProbe says more about both.
             mail = CommitNewItem(
                 (object)ns, (object)items!, placement, ProbeSubject(corpusId, "date " + method), "date fidelity probe",
                 isRead: true, compose: null, storeId, out entryId, out string? savedStoreId);
@@ -3251,7 +3085,6 @@ public static class ComCorpusMailbox
             }
             catch (Exception ex) when (OutlookComSession.IsComCallFailure(ex))
             {
-                // No id capture here any more: it already happened, above the call that threw.
                 return new CorpusDateProbe(method, requestedUtc, writeUtc, null, false, false, ex.Message);
             }
 
@@ -3262,13 +3095,13 @@ public static class ComCorpusMailbox
                 mail = moved;
             }
 
-            // The re-capture: a move issues a new EntryID.
+            // Read again: a move issues a new EntryID.
             entryId = (string)mail!.EntryID;
             Release(mail);
             mail = null;
 
-            // Re-open by EntryID rather than trusting the handle we just wrote through: the
-            // question is what the STORE holds, not what the in-memory item says.
+            // Opened again by EntryID: the question is what the store holds, not what the handle it was written
+            // through says.
             dynamic? reopened = null;
             try
             {
@@ -3293,9 +3126,8 @@ public static class ComCorpusMailbox
                 folder, DateWindowFilter(corpusId, requestedUtc.AddDays(2), null), entryId!, checkpoint);
             if (inside == TableLookup.Inconclusive || outside == TableLookup.Inconclusive)
             {
-                // Reported as an ERROR rather than as a negative result. A date rung that
-                // could not be checked is not a rung that failed, and treating it as one
-                // sends the ladder down to a worse method for no reason.
+                // An error and not a negative result: a rung that could not be checked did not fail, and
+                // calling it a failure would send the ladder on to a worse method.
                 return new CorpusDateProbe(
                     method, requestedUtc, writeUtc, readBack, false, false,
                     "the folder table could not answer whether the item is in the window "
@@ -3323,18 +3155,14 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// A DASL restriction on the received date, narrowed to corpus subjects so a probe
-    /// never has to walk a whole folder. Date literals come from
-    /// <see cref="DaslDateLiteral"/> - the year-first form, because Outlook parses these in
-    /// the MACHINE locale and a day-first literal silently returns the wrong rows.
+    /// A DASL restriction on the received date, narrowed to this corpus's probe items. Date literals come from
+    /// <see cref="DaslDateLiteral"/>, in the year-first form: Outlook parses them in the machine's locale, and
+    /// a day-first literal returns the wrong rows without an error.
     /// </summary>
     private static string DateWindowFilter(string corpusId, DateTime fromUtc, DateTime? toUtc)
     {
-        // Narrowed to the ONE probe ordinal, not to the whole corpus. The wide form had the
-        // same defect as the placement check: against a populated store the open-ended
-        // "everything newer than X" restriction returns thousands of rows, the walk stops at
-        // its cap, and "not found" is then indistinguishable from "not reached" - which is
-        // how the exclusion half of this probe could report a pass it had not proved.
+        // Narrowed to the probe ordinal, not to the whole corpus. In a large store an open-ended "newer than X"
+        // returns thousands of rows, the walk stops at its cap, and "not found" would mean "not reached".
         string received = "\"urn:schemas:httpmail:datereceived\"";
         string filter = "@SQL=(\"urn:schemas:httpmail:subject\" LIKE '%"
             + CorpusPlan.DaslSubjectFragment(corpusId, CorpusPlan.ProbeOrdinal) + "%')"
@@ -3357,11 +3185,9 @@ public static class ComCorpusMailbox
         NotFound,
 
         /// <summary>
-        /// The question was not answered: the row cap was reached with rows still to come, or
-        /// the table could not be read. Kept distinct from <see cref="NotFound"/> because
-        /// collapsing the two is what made a large folder look like a placement failure - a
-        /// probe gave up after 2 000 rows of a 22 000-row table, reported the item ABSENT,
-        /// and the build refused a placement that worked.
+        /// The question was not answered: the row cap was reached with rows still to come, or the table could
+        /// not be read. Kept apart from <see cref="NotFound"/>, because an item that was not reached is not an
+        /// item that is absent, and reading it as absent refuses a placement that works.
         /// </summary>
         Inconclusive,
     }
@@ -3376,10 +3202,9 @@ public static class ComCorpusMailbox
         };
 
     /// <summary>
-    /// Asks a folder's table whether it carries one specific item. The FILTER is expected to
-    /// be selective enough to return roughly that one item - <see cref="ProbeTableRowCap"/>
-    /// is a bound on a runaway walk, not a search budget - and reaching it is reported as
-    /// <see cref="TableLookup.Inconclusive"/> rather than as an answer.
+    /// Asks a folder's table whether it carries one specific item. The filter has to return roughly that one
+    /// item: <see cref="ProbeTableRowCap"/> only bounds a runaway walk, and reaching it is reported as
+    /// <see cref="TableLookup.Inconclusive"/>.
     /// </summary>
     private static TableLookup TableFind(
         dynamic folder, string filter, string entryId, ComStaCheckpoint checkpoint)
@@ -3391,9 +3216,7 @@ public static class ComCorpusMailbox
             int walked = 0;
             while (walked < ProbeTableRowCap)
             {
-                // A walk the run was asked to abandon has not ANSWERED the question, and
-                // Inconclusive is the value that says so. Returning NotFound here would be the
-                // same conflation that once made a large folder look like a placement failure.
+                // A walk that was told to stop has not answered the question.
                 if (!checkpoint.Step("table row"))
                 {
                     return TableLookup.Inconclusive;
@@ -3463,12 +3286,9 @@ public static class ComCorpusMailbox
     /// <summary>
     /// The store with this display name, or null.
     /// <para>
-    /// DELIBERATELY NOT a <see cref="ComStaCheckpoint"/> loop, unlike every other loop in this
-    /// file. A profile mounts a handful of stores, so it is not a walk anything can get lost
-    /// in - and a cancelled FindStore would have to return null, which every caller turns into
-    /// "Store not found", a sentence that is false and would arrive as the cause of the
-    /// timeout the run is already reporting. Nothing here is silent for long enough to need a
-    /// liveness tick, and a wrong answer is worse than none.
+    /// It takes no <see cref="ComStaCheckpoint"/>, unlike the loops in this class. A profile holds a handful of
+    /// stores, so the walk is short, and a cancelled one would have to return null, which callers report as
+    /// "Store not found" - a false cause for a run that timed out.
     /// </para>
     /// </summary>
     private static dynamic? FindStore(dynamic stores, string storeDisplayName) =>
@@ -3477,10 +3297,10 @@ public static class ComCorpusMailbox
     private static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
 
     /// <summary>
-    /// The one way a corpus operation reaches Outlook (the code-sharing refactor's S5b, the survey's S14): on the STA,
-    /// under <paramref name="workSilence"/>, Outlook, its namespace bound for the cold start and the profile's stores,
-    /// handed to <paramref name="work"/> and released afterwards, whatever it did. All thirteen operations wrote this
-    /// out; what else one of them opens it releases itself.
+    /// The one way a corpus operation reaches Outlook: on the STA, under <paramref name="workSilence"/>, with
+    /// Outlook, its namespace bound for the cold start and the profile's stores, handed to
+    /// <paramref name="work"/> and released afterwards, whatever it did. What else an operation opens it
+    /// releases itself.
     /// </summary>
     private static T WithOutlook<T>(string operation, TimeSpan? workSilence, Func<dynamic, dynamic, ComStaCheckpoint, T> work)
     {
@@ -3505,10 +3325,11 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// <see cref="WithOutlook"/> for the twelve operations that work in one store: the store called
-    /// <paramref name="storeDisplayName"/>, refused as "Store not found for <paramref name="notFound"/>." when it is
-    /// missing and <paramref name="notFound"/> is given, handed to <paramref name="work"/> as null otherwise, and
-    /// released before the stores, the namespace and Outlook.
+    /// <see cref="WithOutlook"/> for an operation that works in one store: the store called
+    /// <paramref name="storeDisplayName"/>, handed to <paramref name="work"/> and released before the stores,
+    /// the namespace and Outlook. When it is missing and <paramref name="notFound"/> is given, the run is
+    /// refused as "Store not found for <paramref name="notFound"/>."; without it, <paramref name="work"/> gets
+    /// null.
     /// </summary>
     private static T WithCorpusStore<T>(
         string operation,
@@ -3527,7 +3348,7 @@ public static class ComCorpusMailbox
                     throw new InvalidOperationException("Store not found for " + notFound + ".");
                 }
 
-                // Null only when notFound is null: the two operations that report a missing store themselves.
+                // Null only when notFound is null: those operations report a missing store themselves.
                 return work((object)ns, store!, checkpoint);
             }
             finally
@@ -3538,44 +3359,35 @@ public static class ComCorpusMailbox
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> on a dedicated STA thread under two bounds: a cold-start
-    /// allowance, and <paramref name="workSilence"/> - how long the run may go without
-    /// reporting a safe point ONCE OUTLOOK HAS ANSWERED. See <see cref="ComStaBudget"/> for
-    /// why the two are separate, and <see cref="ComStaRunner"/> for what happens when one
-    /// expires (it signals the thread and waits for it, rather than walking away from a live
-    /// COM session).
+    /// Runs <paramref name="work"/> on its own STA thread under two bounds: a cold-start allowance, and
+    /// <paramref name="workSilence"/>, how long the run may go without a safe point once Outlook has answered.
+    /// <see cref="ComStaBudget"/> says why the two are separate, and <see cref="ComStaRunner"/> what happens
+    /// when one expires.
     /// <para>
-    /// <paramref name="workSilence"/> is nullable and the BUILD, TEARDOWN and SCAN
-    /// pass null on purpose: a corpus of tens of thousands of items legitimately runs for
-    /// hours, and abandoning one mid-write is what leaves a half-written PST with no manifest
-    /// line for the item in flight. They are still held to the cold-start allowance, which
-    /// costs them nothing - no item has been written at that point - and turns an Outlook that
-    /// never answers from an unbounded wait into a sentence.
+    /// The build, the teardown, the scan and the enrichment read-back pass null: a corpus of tens of thousands
+    /// of items takes hours, and abandoning a build in the middle of a write leaves an item without a manifest
+    /// line. They still have the cold-start allowance, so an Outlook that never answers ends in an error and
+    /// not in an endless wait.
     /// </para>
     /// </summary>
     private static T RunSta<T>(string operation, TimeSpan? workSilence, Func<ComStaCheckpoint, T> work)
         => ComStaRunner.Run(operation, ComStaBudget.For(workSilence), work);
 
     /// <summary>
-    /// Binds the MAPI namespace, reads the profile it bound, and tells
-    /// <paramref name="checkpoint"/> the cold start is over.
+    /// Binds the MAPI namespace, reads the name of the profile it bound, and tells
+    /// <paramref name="checkpoint"/> that the cold start is over.
     /// <para>
-    /// ONE place does this, for two reasons that turn out to be the same reason. It is the
-    /// moment the cold-start allowance must give way to the work bound - a run that forgot to
-    /// say so would be judged by the wrong clock. And it is where the PROFILE NAME comes from:
-    /// this tool logs on with the DEFAULT profile and does not attach to whatever Outlook a
-    /// human happens to be looking at, so "which profile did it bind?" is the first question a
-    /// refusal has to answer. On 2026-09-16 it did not, and five corpus builds were refused
-    /// before anybody worked out which profile was being vetted.
+    /// From then on the work bound counts instead of the cold-start allowance. The profile name goes along
+    /// because this tool logs on with the default profile and not with whatever Outlook a person has open, so a
+    /// refusal has to say which profile it judged.
     /// </para>
     /// </summary>
     private static dynamic BindNamespace(dynamic app, ComStaCheckpoint checkpoint)
     {
         dynamic ns = app.GetNamespace("MAPI");
 
-        // Read INSIDE the cold-start phase and TryRead-guarded: the first property read off a
-        // just-started Outlook is part of the start, and a profile name that cannot be read is
-        // reported as unknown rather than failing a run over a diagnostic string.
+        // Read inside the cold start, because the first property read off a just-started Outlook is part of the
+        // start. A name that cannot be read is reported as unknown and does not fail the run.
         checkpoint.OutlookBound(TryRead<string>(() => (string)ns.CurrentProfileName));
         return ns;
     }

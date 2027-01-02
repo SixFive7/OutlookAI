@@ -11,22 +11,19 @@ public enum CorpusFreshnessVerdict
     Fresh = 0,
 
     /// <summary>
-    /// At least one window under test selects NOTHING, while the widest still selects
-    /// something. This is the state the check exists for: the narrow windows have gone
-    /// quiet while every test asking about them still passes.
+    /// At least one window under test selects nothing, while the widest still selects something. Every test
+    /// that asks about the empty window still passes.
     /// </summary>
     WindowsEmptied = 1,
 
     /// <summary>
-    /// The newest item is older than the WIDEST window under test, so no window selects
-    /// anything. The corpus is a store full of mail that no measurement can see.
+    /// The newest item is older than the widest window under test, so no window selects anything.
     /// </summary>
     Dead = 2,
 
     /// <summary>
-    /// The check could not be made: the manifest records no received instants, or too few
-    /// of them agree on one shift to call it. Deliberately NOT treated as fresh - an
-    /// unprovable freshness claim is exactly the silence this check replaces.
+    /// The check could not be made: the manifest records no received instants, or too few of them agree on one
+    /// shift. Not treated as fresh, because nothing proves that it is.
     /// </summary>
     Unprovable = 3,
 }
@@ -34,13 +31,13 @@ public enum CorpusFreshnessVerdict
 /// <summary>One measurement window, and what the corpus can still offer it.</summary>
 /// <param name="Days">Window width in days, measured back from the moment of the check.</param>
 /// <param name="PlannedCount">How many items the plan puts in a window this wide, measured back from the anchor.</param>
-/// <param name="StillInWindow">How many items are still inside it today, given the shift already applied.</param>
+/// <param name="StillInWindow">How many items are inside it now, given the shift the store carries.</param>
 public sealed record CorpusWindowFreshness(int Days, int PlannedCount, int StillInWindow);
 
-/// <summary>Everything the freshness check found, so a failure names its own remedy.</summary>
-/// <param name="PlanAnchorUtc">The anchor the corpus was generated against. Never changes; it is half of the seed's identity.</param>
+/// <summary>Everything the freshness check found.</summary>
+/// <param name="PlanAnchorUtc">The anchor the corpus was generated against.</param>
 /// <param name="AppliedShiftSeconds">How far the store's dates are from the plan's, in seconds.</param>
-/// <param name="EffectiveAnchorUtc">Where the corpus's newest edge actually sits now: the plan anchor plus the applied shift.</param>
+/// <param name="EffectiveAnchorUtc">Where the corpus's newest edge sits: the plan's anchor plus the shift.</param>
 /// <param name="AsOfUtc">The instant the check was made against.</param>
 /// <param name="AgeSeconds">How far the effective anchor has fallen behind <paramref name="AsOfUtc"/>.</param>
 /// <param name="Windows">Per-window findings, narrowest first.</param>
@@ -54,7 +51,7 @@ public sealed record CorpusFreshnessReport(
     IReadOnlyList<CorpusWindowFreshness> Windows,
     CorpusFreshnessVerdict Verdict)
 {
-    /// <summary>The shift already applied, as a span.</summary>
+    /// <summary>The shift the store carries, as a span.</summary>
     public TimeSpan AppliedShift => TimeSpan.FromSeconds(AppliedShiftSeconds);
 
     /// <summary>How far the corpus has fallen behind, as a span.</summary>
@@ -68,51 +65,39 @@ public sealed record CorpusFreshnessReport(
 /// <summary>
 /// Whether a generated corpus can still answer the questions it was built to answer.
 /// <para>
-/// <b>Why this exists.</b> The corpus is generated against a FIXED anchor, and every test
-/// asking about "the last N days" selects against the CLOCK. The two diverge from the
-/// moment the corpus is written. About six weeks after generation a seven-day window
-/// selects nothing at all - and every test asking about that window still PASSES, because
-/// "no mail in the last seven days" is a valid answer about an empty window. The corpus
-/// does not break loudly; it quietly stops being a corpus, and the suite keeps reporting
-/// green over a measurement that is no longer being taken.
+/// <b>Why this exists.</b> The corpus is generated against a fixed anchor, and a test that asks about "the last
+/// N days" selects against the clock. Once N days have passed since the anchor that window selects nothing, and
+/// the test still passes, because "no mail in the last seven days" is a valid answer about an empty window.
+/// This check turns that silence into a failure that names the remedy: build the corpus again against a new
+/// anchor. The same seed gives the same population.
 /// </para>
 /// <para>
-/// <b>What it does about it.</b> Nothing here repairs anything - it converts the silence
-/// into a failure that names the remedy, which is to build the corpus again against a new anchor.
-/// The same seed gives the same population, so only the anchor moves.
-/// </para>
-/// <para>
-/// <b>Why it is stricter than "older than the widest window".</b> A corpus whose newest item
-/// has fallen past the widest window is DEAD - no window selects anything - and that is the
-/// floor. But the failure being fixed happens long before the floor is reached: the 7-day
-/// window empties at six weeks while the 365-day window still selects 22 000 items, and a
-/// test asserting on the 7-day window is a lie from the moment it empties. So any window
-/// under test that selects nothing fails the check, and the report names which ones.
+/// <b>Why one empty window is enough.</b> A narrow window empties long before the widest does, and a test that
+/// asserts on it says nothing from that moment on. So any window under test that selects nothing fails the
+/// check, and the report names which ones.
 /// </para>
 /// </summary>
 public static class CorpusFreshness
 {
     /// <summary>
-    /// The share of dated manifest entries that must agree on one shift before the answer is
-    /// trusted. Below it the corpus is not one corpus with one shift - it is a store whose
-    /// dates nobody can account for, and guessing a shift there would produce a freshness
-    /// verdict about a corpus that does not exist.
+    /// The share of dated manifest entries that must agree on one shift before the answer is trusted. Below it
+    /// nobody can account for the store's dates, and a freshness verdict on a guessed shift would be about a
+    /// corpus that does not exist.
     /// </summary>
     public const double ShiftAgreementFloor = 0.90;
 
     /// <summary>
-    /// What shift the store is already carrying, derived from the manifest rather than
-    /// recorded anywhere. For each dated entry it compares the instant Outlook reported
-    /// after the write against the instant the plan asked for; the MODE of those differences
-    /// is the answer, because a handful of items whose date write failed must not drag it.
+    /// The shift the store carries, derived from the manifest. For each dated entry it compares the instant
+    /// Outlook reported after the write with the instant the plan asked for; the most frequent difference is
+    /// the answer, so that a few items whose date write failed do not move it.
     /// </summary>
     /// <param name="plan">The corpus shape.</param>
     /// <param name="manifest">What the build recorded.</param>
     /// <param name="agreeing">How many dated entries carry the returned shift.</param>
     /// <param name="dated">How many entries carried a received instant at all.</param>
     /// <returns>
-    /// The shift, and whether it is provable - false when nothing is dated, or when fewer
-    /// than <see cref="ShiftAgreementFloor"/> of the dated entries agree.
+    /// The shift, and whether it is provable: false when nothing is dated, or when fewer than
+    /// <see cref="ShiftAgreementFloor"/> of the dated entries agree.
     /// </returns>
     public static (TimeSpan Shift, bool Provable) DeriveAppliedShift(
         CorpusPlan plan, CorpusManifest manifest, out int agreeing, out int dated)
@@ -157,24 +142,21 @@ public static class CorpusFreshness
         return (TimeSpan.FromSeconds(mode), (double)best / dated >= ShiftAgreementFloor);
     }
 
-    /// <summary>
-    /// Evaluates a corpus against the clock.
-    /// </summary>
-    /// <param name="plan">The corpus shape - the source of every item's intended received instant.</param>
+    /// <summary>Evaluates a corpus against the clock.</summary>
+    /// <param name="plan">The corpus shape: the source of every item's intended received instant.</param>
     /// <param name="itemCount">How many ordinals the corpus holds.</param>
     /// <param name="appliedShift">
     /// How far the store's dates are from the plan's, as <see cref="DeriveAppliedShift"/> derives it
     /// from the manifest. <see cref="TimeSpan.Zero"/> for a corpus that carries the dates of its plan.
     /// </param>
-    /// <param name="asOfUtc">The instant to measure against - the caller's clock, never taken here.</param>
+    /// <param name="asOfUtc">The instant to measure against: the caller's clock, never taken here.</param>
     /// <param name="windowDays">
-    /// The windows under test. Defaults to <see cref="CorpusPlan.MeasurementWindowDays"/>.
-    /// The caller passes its own set when it knows it tests fewer: a suite that never asks
-    /// about a one-day window should not be stopped by a one-day window having emptied.
+    /// The windows under test, <see cref="CorpusPlan.MeasurementWindowDays"/> by default. A caller that
+    /// tests fewer passes its own, so that a window it never asks about does not stop it.
     /// </param>
     /// <param name="shiftProvable">
-    /// False when the manifest could not tell us what shift is already applied. The verdict
-    /// is then <see cref="CorpusFreshnessVerdict.Unprovable"/> whatever the counts say.
+    /// False when the manifest could not tell which shift the store carries. The verdict is then
+    /// <see cref="CorpusFreshnessVerdict.Unprovable"/> whatever the counts say.
     /// </param>
     public static CorpusFreshnessReport Evaluate(
         CorpusPlan plan,
@@ -205,9 +187,8 @@ public static class CorpusFreshness
         var live = new int[marks.Count];
         for (int ordinal = 1; ordinal <= itemCount; ordinal++)
         {
-            // An undated item is in no window, at the anchor or now - it has no received instant.
-            // Skipped explicitly rather than left to its placeholder, which is out of every
-            // window too, because an explicit rule is the one a reader can check.
+            // An undated item has no received instant, so it is in no window. Its placeholder lies outside
+            // every window too, but this says it.
             CorpusItemSpec spec = plan.Describe(ordinal);
             if (spec.IsUndated)
             {
@@ -218,10 +199,8 @@ public static class CorpusFreshness
             DateTime actual = intended + appliedShift;
             for (int i = 0; i < marks.Count; i++)
             {
-                // "Planned" is the sheet: what a window this wide selected on the day the
-                // corpus was anchored. "Live" is what it selects now. Reporting both is what
-                // turns "the 7-day window is empty" into "the 7-day window held 3 180 items
-                // and now holds none", which is the difference between a number and a cause.
+                // Both counts are reported: "the 7-day window held 3,180 items and now holds none" names a
+                // cause, "it is empty" does not.
                 if (intended > planAnchor.AddDays(-marks[i]))
                 {
                     planned[i]++;
@@ -269,10 +248,8 @@ public static class CorpusFreshness
     }
 
     /// <summary>
-    /// Whether a run may proceed on this corpus, and what to print either way. The message
-    /// states the consequence as a COUNT and names the command that repairs it, for the same
-    /// reason the placement guard does: the date guard's original prose refusal invited a
-    /// reasonable inference that happened to be wrong, and an operator overrode it.
+    /// Whether a run may proceed on this corpus, and what to print either way. The message states the
+    /// consequence as a count and names the command that repairs it.
     /// </summary>
     public static (bool Proceed, string Message) Decide(CorpusFreshnessReport report)
     {
@@ -315,7 +292,7 @@ public static class CorpusFreshness
             + "seed and the ordinal, with no clock in it, so only the anchor moves.");
     }
 
-    /// <summary>Renders a span as days and hours, which is the resolution this decision is made at.</summary>
+    /// <summary>Renders a span in days and hours, or in hours and minutes when it is under a day.</summary>
     private static string FormatAge(TimeSpan span)
     {
         CultureInfo invariant = CultureInfo.InvariantCulture;

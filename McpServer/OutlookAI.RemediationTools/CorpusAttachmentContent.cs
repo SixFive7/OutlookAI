@@ -7,21 +7,16 @@ using OutlookAI.Core.Audit;
 namespace OutlookAI.RemediationTools;
 
 /// <summary>
-/// The bytes of a population's attachments, built by hand so that they are byte-for-byte
-/// reproducible on any machine and any runtime.
+/// The bytes of a population's attachments, built by hand so that they are the same on any machine and any
+/// runtime.
 /// <para>
-/// <b>Why the PNG writer does not compress.</b> A PNG's pixel data is a zlib stream, and .NET's
-/// deflate implementation has changed underneath the same API before (zlib-ng replaced zlib in .NET
-/// 9), so the same pixels could compress to different bytes on a different runtime - and "a
-/// from-scratch rebuild reproduces it byte-for-byte" would then be true on one machine only. So the
-/// image data goes into STORED deflate blocks (BTYPE 00): valid zlib that any decoder reads, whose
-/// every byte is decided here. CRC-32 and Adler-32 are computed by hand for the same reason - the
-/// CRC-32 by OutlookAI.Core's <see cref="AuditCrc32"/>, the one the audit log uses.
+/// <b>Why the PNG writer does not compress.</b> A PNG's pixel data is a zlib stream, and .NET's deflate may
+/// change under the same API (zlib-ng replaced zlib in .NET 9), so the same pixels could compress to other
+/// bytes on another runtime. So the image data goes into stored deflate blocks (BTYPE 00): valid zlib that any
+/// decoder reads, with every byte decided here. Adler-32 is computed here for the same reason, and CRC-32 by
+/// OutlookAI.Core's <see cref="AuditCrc32"/>, the one the audit log uses.
 /// </para>
-/// <para>
-/// Text kinds are pure ASCII with CRLF line ends, which is what the formats specify and what makes
-/// the byte count independent of the platform that wrote them.
-/// </para>
+/// <para>Text kinds are pure ASCII with CRLF line ends, as their formats specify.</para>
 /// </summary>
 public static class CorpusAttachmentContent
 {
@@ -113,8 +108,8 @@ public static class CorpusAttachmentContent
     public static byte[] Text(string text) => Ascii(text);
 
     /// <summary>
-    /// CRC-32 as PNG and zlib's gzip wrapper define it (polynomial 0xEDB88320, reflected). Public so
-    /// T1 can check a population image the way a decoder would.
+    /// CRC-32 as PNG defines it (polynomial 0xEDB88320, reflected). Public so T1 can check a population image
+    /// the way a decoder would.
     /// </summary>
     public static uint Crc32(ReadOnlySpan<byte> data) => AuditCrc32.Compute(data.ToArray(), 0, data.Length);
 

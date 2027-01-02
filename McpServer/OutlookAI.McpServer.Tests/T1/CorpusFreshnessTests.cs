@@ -80,8 +80,7 @@ public class CorpusFreshnessTests
         // The remedy is a rebuild, and this message is where an operator meets it.
         Assert.Contains("REBUILD", message, StringComparison.Ordinal);
         Assert.Contains("corpus-build", message, StringComparison.Ordinal);
-        // The refusal must state the consequence as a count, never as prose: the date guard's
-        // prose refusal is what once invited an operator to override it and lose a build.
+        // The refusal states the consequence as a count, so an operator sees what a stale corpus costs.
         Assert.Contains("select 0 items", message, StringComparison.Ordinal);
     }
 

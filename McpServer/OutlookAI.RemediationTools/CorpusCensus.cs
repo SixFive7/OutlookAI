@@ -16,10 +16,7 @@ public sealed record CorpusSighting(int Ordinal, int FolderId);
 /// <param name="Observed">How many the scan found here.</param>
 public sealed record CorpusCensusFolder(int FolderId, string Name, int Planned, int Observed);
 
-/// <summary>
-/// What a corpus actually looks like in the store, measured against what it was supposed to
-/// look like.
-/// </summary>
+/// <summary>What a corpus in the store looks like, measured against its plan.</summary>
 /// <param name="PlannedItems">Ordinals the plan covers.</param>
 /// <param name="PlannedUnread">How many of those the plan wants left unread.</param>
 /// <param name="Sightings">Total items found, copies included.</param>
@@ -27,28 +24,18 @@ public sealed record CorpusCensusFolder(int FolderId, string Name, int Planned, 
 /// <param name="DuplicatedOrdinals">Ordinals found more than once - one item existing twice.</param>
 /// <param name="MissingOrdinals">Ordinals the plan covers that the scan did not find anywhere.</param>
 /// <param name="Misplaced">Sightings in a folder the plan does not put that ordinal in.</param>
-/// <param name="Folders">Per-folder planned/observed, including the two folders nothing is ever planned into.</param>
-/// <param name="StrayOutboxPlannedUnread">Outbox sightings whose ordinal the plan wants UNREAD.</param>
+/// <param name="Folders">Per-folder planned and observed, also for a folder nothing is planned into.</param>
+/// <param name="StrayOutboxPlannedUnread">Outbox sightings whose ordinal the plan wants unread.</param>
 /// <param name="StrayOutboxPlannedRead">Outbox sightings whose ordinal the plan wants read.</param>
 /// <param name="LegacyTagged">
-/// Items found carrying the OLD corpus tag (<see cref="CorpusPlan.LegacySubjectTag"/>). They
-/// are NOT sightings - nothing in this build may address them - so without this count they
-/// would show up only as an equal number of missing ordinals, which reads as "the build never
-/// happened" rather than "this corpus predates the tag split".
+/// Items found carrying <see cref="CorpusPlan.LegacySubjectTag"/>. They are not sightings, because this
+/// build may not touch them. Without this count they would show only as missing ordinals, which reads as
+/// a build that never happened.
 /// </param>
 /// <param name="ProbeItems">
-/// Throwaway items the placement and date probes create, carrying
-/// <see cref="CorpusPlan.ProbeOrdinal"/>. Like <paramref name="LegacyTagged"/> these are NOT
-/// sightings and are excluded from every other number on this record - <paramref name="Sightings"/>,
-/// <paramref name="DistinctOrdinals"/>, <paramref name="DuplicatedOrdinals"/>,
-/// <paramref name="Misplaced"/> and the per-folder observed counts included.
-/// <para>
-/// They used to be counted as ordinary sightings, and every number they touched was then
-/// false. The 20,000-item build of 2026-09-16 produced a perfect corpus and a census saying
-/// "1 ordinal(s) exist more than once, so the corpus holds more items than the plan describes
-/// and every per-item number measured against it is wrong" - thirteen probe items, all
-/// carrying the one reserved ordinal, read as one corpus ordinal existing thirteen times.
-/// </para>
+/// Throwaway items of the probes, carrying <see cref="CorpusPlan.ProbeOrdinal"/>. They are not sightings
+/// and are left out of every other number here: they all carry the one reserved ordinal, so counted as
+/// sightings a few of them would read as a duplicated and misplaced corpus item.
 /// </param>
 public sealed record CorpusCensusReport(
     int PlannedItems,
@@ -68,70 +55,50 @@ public sealed record CorpusCensusReport(
     public int StrayOutbox => StrayOutboxPlannedUnread + StrayOutboxPlannedRead;
 
     /// <summary>
-    /// Items sitting in Drafts that the plan puts somewhere ELSE - the failure mode of the first
-    /// real build, where every item meant for the Inbox was filed as a draft. Nothing is planned
-    /// into Drafts today (population version 2 dropped its undated drafts - see
-    /// <see cref="CorpusItemKind"/>), so every corpus item found there is a stray; the per-sighting
-    /// count still compares against the plan, so a plan that did put an item there would not be
-    /// counted against itself.
+    /// Items sitting in Drafts that the plan puts somewhere else: where Outlook files an item it takes for an
+    /// unsent message. Nothing is planned into Drafts, so every corpus item found there is a stray.
     /// </summary>
     public int StrayDrafts
         => StrayDraftSightings
             ?? Folders.Where(f => f.FolderId == CorpusCensus.DraftsFolderId).Sum(f => f.Observed);
 
     /// <summary>
-    /// The exact count behind <see cref="StrayDrafts"/>, per sighting: found in Drafts, planned
-    /// elsewhere. Null only on a report built by hand, where the per-folder total stands in for it -
-    /// which is exact whenever nothing is planned into Drafts, the measurement corpus's case.
+    /// The count behind <see cref="StrayDrafts"/>, per sighting: found in Drafts, planned elsewhere. Null only
+    /// on a report made by hand, where the folder's total stands in for it.
     /// </summary>
     public int? StrayDraftSightings { get; init; }
 }
 
 /// <summary>
-/// Counts what a build actually produced and says so out loud.
+/// Counts what is in the store and compares it with the plan.
 /// <para>
-/// <b>Why this exists.</b> The first real build of 40 000 items had three faults and the
-/// build reported success on all three. Every item was filed in Drafts, so the measurement
-/// the corpus exists for selected six items instead of forty thousand. And 5 532 items were
-/// additionally QUEUED FOR DELIVERY into the Outbox - inert only because that profile could
-/// not send. Nothing in the tool noticed either; both were found by a person looking at
-/// Outlook. This turns both into a number the build prints and a non-zero exit code.
+/// <b>Why this exists.</b> A build can go through without an error and still leave its items where Outlook
+/// chose to file them: in Drafts, where the freshness sweep does not look, or queued for delivery in the
+/// Outbox, where only a profile without accounts keeps them from going out. This turns both into a number the
+/// build prints and a failing exit code.
 /// </para>
 /// <para>
-/// <b>The Outbox split is a diagnosis, not decoration.</b> 5 532 is exactly the number of
-/// items the plan for that shape marks UNREAD (seed 4242, 40 000 items - the plan report
-/// prints it), and unread items are the only ones the builder treats differently. So the
-/// census reports Outbox strays SPLIT by the plan's intended read state: if the next build
-/// strays and the split is all-unread, the read-state write is the cause and nothing else
-/// needs eliminating; if it strays evenly, that explanation is dead. One small build now
-/// settles what a 12-minute build previously only hinted at.
+/// <b>Why the Outbox count is split.</b> The plan marks a known part of the items unread. When every stray is
+/// one of those, the write of the read state is the cause; when strays are spread evenly, it is not.
 /// </para>
 /// </summary>
 public static class CorpusCensus
 {
-    /// <summary>
-    /// Outlook default-folder id for Drafts. Nothing is planned here: not by the measurement corpus,
-    /// and - since population version 2 - not by a fixture population either.
-    /// </summary>
+    /// <summary>Outlook default-folder id for Drafts. Nothing is planned here.</summary>
     public const int DraftsFolderId = 16;
 
-    /// <summary>Outlook default-folder id for the Outbox. Nothing is ever planned here either.</summary>
+    /// <summary>Outlook default-folder id for the Outbox. Nothing is planned here either.</summary>
     public const int OutboxFolderId = 4;
 
-    /// <summary>
-    /// Compares a read-only scan against the plan.
-    /// </summary>
-    /// <param name="plan">The corpus shape - the authority on where each ordinal belongs.</param>
+    /// <summary>Compares a read-only scan against the plan.</summary>
+    /// <param name="plan">The corpus shape: the authority on where each ordinal belongs.</param>
     /// <param name="itemCount">How many ordinals the corpus is supposed to hold.</param>
     /// <param name="sightings">
-    /// Every item a scan found, one entry per copy. Probe items are passed in with everything
-    /// else and separated HERE, not by the caller - see
-    /// <see cref="CorpusCensusReport.ProbeItems"/>.
+    /// Every item a scan found, one entry per copy. Probe items come in with everything else and are
+    /// separated here - see <see cref="CorpusCensusReport.ProbeItems"/>.
     /// </param>
     /// <param name="legacyTagged">
-    /// How many items the same scan found carrying the OLD corpus tag. Defaulted so the pure
-    /// tests that only exercise the plan-vs-sightings arithmetic stay unchanged; the COM scan
-    /// always passes the real number.
+    /// How many items the same scan found carrying <see cref="CorpusPlan.LegacySubjectTag"/>.
     /// </param>
     public static CorpusCensusReport Compare(
         CorpusPlan plan, int itemCount, IEnumerable<CorpusSighting> sightings, int legacyTagged = 0)
@@ -167,15 +134,9 @@ public static class CorpusCensus
         int strayDrafts = 0;
         foreach (CorpusSighting sighting in sightings)
         {
-            // A PROBE ITEM IS NOT A CORPUS ITEM, and it is separated here rather than filtered
-            // by the caller so that no caller can forget. It carries CorpusPlan.ProbeOrdinal -
-            // int.MaxValue, which is never a planned ordinal - so every number it was
-            // previously folded into said something false: thirteen of them, all carrying the
-            // one reserved ordinal, reported as "1 ordinal(s) exist more than once" plus
-            // twelve items "in a folder the plan does not put them in", about a corpus in
-            // which every ordinal existed exactly once where the plan names. It is excluded
-            // from the per-folder observed counts too, because a probe item stranded in Drafts
-            // is litter rather than a corpus item the freshness sweep cannot see.
+            // A probe item is not a corpus item. It is separated here and not by the caller, so that no caller
+            // can forget. It is left out of the per-folder counts too: one stranded in Drafts is litter, not a
+            // corpus item the freshness sweep cannot see.
             if (sighting.Ordinal == CorpusPlan.ProbeOrdinal)
             {
                 probeItems++;
@@ -191,8 +152,7 @@ public static class CorpusCensus
             {
                 misplaced++;
 
-                // A draft the plan wanted elsewhere - never one of a population's own drafts,
-                // which the plan puts exactly here.
+                // A draft the plan wanted elsewhere.
                 if (sighting.FolderId == DraftsFolderId)
                 {
                     strayDrafts++;
@@ -250,9 +210,8 @@ public static class CorpusCensus
     }
 
     /// <summary>
-    /// Whether the corpus is what it claims to be, and what to print either way. Every
-    /// consequence is a COUNT, never a description - the same correction the placement guard
-    /// carries, made for the same reason.
+    /// Whether the corpus is what it claims to be, and what to print either way. Every consequence is stated as
+    /// a count.
     /// </summary>
     public static (bool Clean, string Message) Decide(CorpusCensusReport report)
     {
@@ -260,8 +219,8 @@ public static class CorpusCensus
         CultureInfo invariant = CultureInfo.InvariantCulture;
         var faults = new List<string>();
 
-        // First, because it EXPLAINS the faults underneath it. An old-tagged corpus otherwise
-        // reports as "every ordinal missing", which reads as a build that never ran.
+        // First, because it explains the faults below it: a corpus under this tag otherwise reports as "every
+        // ordinal missing", which reads as a build that never ran.
         if (report.LegacyTagged > 0)
         {
             faults.Add($"{report.LegacyTagged.ToString("N0", invariant)} item(s) carry the OLD corpus tag "
@@ -271,10 +230,8 @@ public static class CorpusCensus
                 + "remove the .pst and build a fresh corpus, which is the supported way to deal with a stale one");
         }
 
-        // Second, and for the same reason: these are not corpus items either, and every count
-        // in this line already excludes them. Said out loud because the alternative is
-        // silence - the previous behaviour folded them into the duplicate and misplaced
-        // counts, where they described a corruption that had not happened.
+        // Second, for the same reason: these are not corpus items either, and every other count in the line
+        // leaves them out.
         if (report.ProbeItems > 0)
         {
             faults.Add($"{report.ProbeItems.ToString("N0", invariant)} throwaway probe item(s) were left behind - "

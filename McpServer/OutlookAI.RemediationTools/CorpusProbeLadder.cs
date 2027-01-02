@@ -5,8 +5,7 @@ namespace OutlookAI.RemediationTools;
 /// <summary>
 /// How the corpus tool picks the way it writes, once it has tried each: the first rung of a ladder, in the
 /// ladder's own order, that a probe found usable. The date writer (<see cref="CorpusDateFidelity"/>) and the
-/// item placement (<see cref="CorpusPlacement"/>) both climb one; each kept a copy until the code-sharing
-/// refactor's stage S6.
+/// item placement (<see cref="CorpusPlacement"/>) each climb one.
 /// </summary>
 internal static class CorpusProbeLadder
 {

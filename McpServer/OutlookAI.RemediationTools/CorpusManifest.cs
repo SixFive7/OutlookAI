@@ -7,23 +7,22 @@ using System.Text.Json.Serialization;
 namespace OutlookAI.RemediationTools;
 
 /// <summary>
-/// First line of a manifest: what corpus this file records, and where. Everything here
-/// except <see cref="StoreFilePath"/> and <see cref="DateWriteMethod"/> participates in
-/// the compatibility check that guards a resumed or extended run.
+/// First line of a manifest: what corpus this file records, and where. The version, the corpus id, the
+/// shape key and the store's name decide whether a run may resume it
+/// (<see cref="CorpusManifest.CheckCompatible"/>); the seed and the anchor are part of the shape key.
 /// </summary>
 /// <param name="Version">Manifest format version.</param>
 /// <param name="CorpusId">The corpus id embedded in every subject.</param>
 /// <param name="Seed">The generator seed.</param>
-/// <param name="AnchorUtc">The anchor, round-tripped as an ISO-8601 UTC string.</param>
+/// <param name="AnchorUtc">The anchor, as an ISO-8601 UTC string.</param>
 /// <param name="ShapeKey">Digest of the whole shape - see <see cref="CorpusPlanOptions.ShapeKey"/>.</param>
 /// <param name="StoreDisplayName">The store the items were written into.</param>
-/// <param name="StoreFilePath">The .pst backing that store, recorded so a manifest can be matched to a file.</param>
+/// <param name="StoreFilePath">The .pst backing that store, so a manifest can be matched to a file.</param>
 /// <param name="DateWriteMethod">Which date-write rung the build verified before it started.</param>
 /// <param name="PlacementMethod">
-/// Which placement rung the build verified. Recorded because it decides whether the corpus
-/// is measurable at all: a corpus placed as drafts is invisible to the freshness sweep, and
-/// a measurement taken against one would otherwise look like a measurement of an empty
-/// store. Null in manifests written before placement was probed.
+/// Which placement rung the build verified. A corpus placed as drafts is invisible to the freshness
+/// sweep, so a measurement against one would look like a measurement of an empty store. Null when the
+/// manifest does not say.
 /// </param>
 public sealed record CorpusManifestHeader(
     int Version,
@@ -38,9 +37,9 @@ public sealed record CorpusManifestHeader(
 
 /// <summary>One item this build created. The EntryID half of the teardown's two-key rule.</summary>
 /// <param name="Ordinal">The item's ordinal in the plan.</param>
-/// <param name="EntryId">EntryID as returned by Outlook after Save().</param>
+/// <param name="EntryId">The item's EntryID where it ended up.</param>
 /// <param name="FolderId">Outlook default-folder id it was created in.</param>
-/// <param name="BodyBytes">Body length actually written.</param>
+/// <param name="BodyBytes">Body length written.</param>
 /// <param name="ReceivedUtc">The received instant Outlook reported after the write, or null when unverified.</param>
 public sealed record CorpusManifestItem(
     int Ordinal,
@@ -75,25 +74,22 @@ public enum CorpusManifestMismatch
 }
 
 /// <summary>
-/// The append-only record of what a corpus build actually created: one JSON object per
-/// line, header first. It is three things at once, and all three matter.
+/// The append-only record of what a corpus build created: one JSON object per line, header first. It is
+/// three things at once:
 /// <list type="number">
 /// <item><b>The teardown's allowlist.</b> Nothing is ever deleted that is not recorded here.</item>
-/// <item><b>The resume point.</b> A build reads it, sees which ordinals exist, and creates only the rest - so an interrupted build is restarted rather than repeated, and a completed one re-run is a no-op.</item>
-/// <item><b>The proof of shape.</b> The header carries the plan digest, so a run cannot append items from a different seed or anchor to an existing corpus and leave a file that describes neither.</item>
+/// <item><b>The resume point.</b> A build reads it and creates only the ordinals that are missing, so an interrupted build goes on and a completed one run again does nothing.</item>
+/// <item><b>The proof of shape.</b> The header carries the plan digest, so a run cannot append items of another seed or anchor and leave a file that describes neither.</item>
 /// </list>
 /// <para>
-/// JSON Lines rather than one JSON document, deliberately: a build of tens of thousands
-/// of items will be interrupted, and a half-written array is unreadable while a
-/// half-written last line costs exactly one item. Parsing and rendering are pure and take
-/// strings, so the T1 tier pins the format without touching a disk.
+/// JSON Lines and not one JSON document: a build of tens of thousands of items can be interrupted, and a
+/// half-written array is unreadable while a half-written last line costs one item. Parsing and rendering
+/// are pure and take strings, so T1 pins the format without a disk.
 /// </para>
 /// <para>
-/// <b>If the manifest is lost, teardown cannot run.</b> That is the intended failure, not
-/// an oversight - the alternative is deleting by subject match alone, which is the thing
-/// the mailbox-safety rules forbid outright. <c>corpus-reindex</c> exists for that case:
-/// it READS the store and writes a fresh candidate manifest, which an operator inspects
-/// before handing it to teardown.
+/// <b>Without the manifest, teardown cannot run.</b> The other way would be to delete by subject alone,
+/// which the mailbox-safety rules forbid. For a lost manifest there is <c>corpus-reindex</c>: it reads
+/// the store and writes a candidate manifest, which an operator inspects before giving it to teardown.
 /// </para>
 /// </summary>
 public sealed class CorpusManifest
@@ -140,24 +136,13 @@ public sealed class CorpusManifest
     }
 
     /// <summary>
-    /// Reads a manifest from disk, TOLERATING A WRITER THAT STILL HOLDS THE FILE.
+    /// Reads a manifest from disk while a writer may still hold the file: <c>corpus-build</c> keeps it open for
+    /// append for the whole run, and its own census reads it back. So it opens with <c>FileShare.ReadWrite</c>;
+    /// <see cref="File.ReadLines(string)"/> opens with <c>FileShare.Read</c>, which fails beside an open write
+    /// handle.
     /// <para>
-    /// <b>Why this exists, measured 2026-09-16.</b> A 20,000-item build on the test VM wrote
-    /// every item, then died with <c>IOException: the process cannot access the file ...
-    /// because it is being used by another process</c> and returned exit 1. The cause was its
-    /// own handle: <c>corpus-build</c> holds the manifest open for append for the whole run,
-    /// and then runs a census that read it back with <see cref="File.ReadLines(string)"/>.
-    /// That overload opens <c>FileAccess.Read, FileShare.Read</c> - a share mode that refuses
-    /// to coexist with an existing WRITE handle - so the read could never succeed while the
-    /// build was the one asking. The census is the guard that exists to catch a build which
-    /// creates every item in the wrong folder and reports success, so for as long as this
-    /// stood, that guard had never once run inside a build.
-    /// </para>
-    /// <para>
-    /// Opening <c>FileShare.ReadWrite</c> makes the read succeed whoever else holds the file.
-    /// A manifest is append-only and flushed per line, so a concurrent reader sees a prefix of
-    /// the truth - never a corrupt one - and a torn trailing line is already handled by
-    /// <see cref="Parse"/> rather than thrown.
+    /// A manifest is append-only and flushed per line, so a reader beside a writer sees a prefix of it, and
+    /// <see cref="Parse"/> takes a torn last line.
     /// </para>
     /// </summary>
     public static CorpusManifest ReadFile(string path)
@@ -178,9 +163,9 @@ public sealed class CorpusManifest
     }
 
     /// <summary>
-    /// Parses a manifest from its lines. A trailing partial line - the shape an interrupted
-    /// build leaves - is reported in <see cref="UnparseableLines"/> rather than throwing,
-    /// because losing one item's record must not make the other 40 000 unreadable.
+    /// Parses a manifest from its lines. A line that is not whole, as an interrupted build leaves at the end,
+    /// is reported in <see cref="UnparseableLines"/> and does not throw: one item's lost record must not make
+    /// the others unreadable.
     /// </summary>
     public static CorpusManifest Parse(IEnumerable<string> lines)
     {
@@ -267,10 +252,9 @@ public sealed class CorpusManifest
     public static string RenderLine(CorpusManifestFolder folder) => JsonSerializer.Serialize(folder, Json);
 
     /// <summary>
-    /// Whether a run described by <paramref name="options"/> against
-    /// <paramref name="storeDisplayName"/> may append to this manifest. The requested item
-    /// COUNT is deliberately not part of the comparison: item N's description does not
-    /// depend on it, so "build 20 000 more" is a legal continuation of the same corpus.
+    /// Whether a run described by <paramref name="options"/> against <paramref name="storeDisplayName"/> may
+    /// append to this manifest. The item count is not compared: item N's description does not depend on it, so
+    /// "build 20,000 more" continues the same corpus.
     /// </summary>
     public CorpusManifestMismatch CheckCompatible(CorpusPlanOptions options, string storeDisplayName)
     {
@@ -311,11 +295,9 @@ public sealed class CorpusManifest
     };
 
     /// <summary>
-    /// The ordinals in 1..<paramref name="itemCount"/> that are NOT yet recorded, in order.
-    /// This is the whole of resumption: it is derived from the manifest rather than from a
-    /// saved cursor, so an interrupted build restarts correctly even if it died between
-    /// creating an item and recording it (that item is simply created again - the plan is
-    /// deterministic, so the duplicate is an identical item, and it too is recorded).
+    /// The ordinals in 1..<paramref name="itemCount"/> that are not recorded yet, in order. Resuming rests on
+    /// this alone. When a build died between creating an item and recording it, that item is created again, and
+    /// the census reports the copy the manifest does not know.
     /// </summary>
     public IEnumerable<int> MissingOrdinals(int itemCount)
     {

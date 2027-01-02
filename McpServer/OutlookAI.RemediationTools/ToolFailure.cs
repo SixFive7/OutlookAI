@@ -3,11 +3,9 @@
 namespace OutlookAI.RemediationTools;
 
 /// <summary>
-/// How the tool's last-resort FATAL line names a failure: the whole chain of inner exceptions, not
-/// only the outermost. Added 2026-09-27 on OAI-UNINDEXED, where <c>corpus-probe</c> ended in
-/// <c>FATAL: InvalidOperationException: corpus undated probe failed.</c> and nothing else - the STA
-/// runner wraps whatever the session threw (<see cref="ComStaRunner"/>), and the cause, which was the
-/// only thing worth reading, was dropped on the floor. Pure, so T1 pins it.
+/// How the tool's last-resort FATAL line names a failure: the whole chain of inner exceptions. The outermost
+/// alone says too little, because the STA runner (<see cref="ComStaRunner"/>) wraps whatever the session threw
+/// and the cause is inside. Pure, so T1 pins it.
 /// </summary>
 public static class ToolFailure
 {

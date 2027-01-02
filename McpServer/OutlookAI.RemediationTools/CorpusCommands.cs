@@ -5,11 +5,9 @@ using System.Globalization;
 namespace OutlookAI.RemediationTools;
 
 /// <summary>
-/// Parsed command line for the corpus commands. Its own parser rather than the console's
-/// shared one because <c>--allow-store</c> is REPEATABLE: the allowlist is the guard that
-/// decides whether tens of thousands of items may be written into a mailbox, and squeezing
-/// several store names into one comma-separated value would put a delimiter inside a name
-/// that users are free to put commas in.
+/// Parsed command line for the corpus commands. <c>--allow-store</c> can be repeated and does not take a
+/// comma-separated list: it is the guard that decides whether tens of thousands of items may be written into a
+/// mailbox, and a store's name may have a comma in it.
 /// </summary>
 public sealed class CorpusOptions
 {
@@ -45,37 +43,33 @@ public sealed class CorpusOptions
     public int ProgressEvery { get; private set; } = 250;
 
     /// <summary>
-    /// The windows a freshness check judges the corpus against, in days. Repeatable, and
-    /// empty means <see cref="CorpusPlan.MeasurementWindowDays"/> - a caller that names its
-    /// own set is saying which questions it actually asks.
+    /// The windows a freshness check judges the corpus against, in days. Repeatable; empty means
+    /// <see cref="CorpusPlan.MeasurementWindowDays"/>.
     /// </summary>
     public List<int> Windows { get; } = new();
 
-    /// <summary>Actually write; without it every command dry-runs, as the rest of this console does.</summary>
+    /// <summary>Actually write; without it every command that would write is a dry run.</summary>
     public bool Execute { get; private set; }
 
     /// <summary>
-    /// Build a curated fixture POPULATION rather than the measurement corpus - <c>hub</c>,
-    /// <c>bystander</c> or <c>identity</c>. The population is addressed to the owner of
-    /// <see cref="Store"/>, so a population plan needs <c>--store</c> even for the pure commands,
-    /// and its item count is fixed by the kind. See <see cref="CorpusPopulation"/>.
+    /// Build a curated fixture population and not the measurement corpus: <c>hub</c>, <c>bystander</c> or
+    /// <c>identity</c>. The population is addressed to the owner of <see cref="Store"/>, so its plan needs
+    /// <c>--store</c> even for the pure commands, and the kind fixes its item count. See
+    /// <see cref="CorpusPopulation"/>.
     /// </summary>
     public CorpusPopulationKind? Population { get; private set; }
 
     /// <summary>
-    /// How long <c>corpus-indexed</c> keeps asking the index before it gives up, in seconds. Zero -
-    /// the default - asks once. The indexer takes a freshly built population in over minutes, and
-    /// only while Outlook runs.
+    /// How long <c>corpus-indexed</c> keeps asking the index before it gives up, in seconds. Zero, the default,
+    /// asks once. The indexer takes minutes over a freshly built population, and only works while Outlook runs.
     /// </summary>
     public int WaitSeconds { get; private set; }
 
     /// <summary>
-    /// <c>--all-kinds</c>: the hub or bystander population with ALL THREE non-mail kinds the indexed guest's
-    /// way - decided 2026-10-03 (D62 (b); <see cref="CorpusPlanOptions.IncludeAllKinds"/>): the contacts
-    /// undated in the index, the appointments and tasks dated at planned instants older than every mail
-    /// item. Part of the shape key, so every verb that reads such a population's manifest - teardown,
-    /// census, reindex, the index wait - needs it too, and a verb without it is refused as another
-    /// population. Needs <c>--population hub</c> or <c>bystander</c>.
+    /// <c>--all-kinds</c>: the hub or bystander population with appointments, contacts and tasks, as on the
+    /// indexed guest (<see cref="CorpusPlanOptions.IncludeAllKinds"/>). Part of the shape key, so every verb
+    /// that reads such a population's manifest - teardown, census, reindex, the index wait - needs it too, and
+    /// a verb without it is refused as another population.
     /// </summary>
     public bool AllKinds { get; private set; }
 
@@ -227,10 +221,9 @@ public sealed class CorpusOptions
     }
 
     /// <summary>
-    /// Reads the anchor as UTC under the INVARIANT culture. Both properties matter: a
-    /// machine-locale parse would read 2026-05-09 as 9 May here and 5 September elsewhere -
-    /// the exact defect that once blew this project's sweep budget - and a local-time anchor
-    /// would move the whole corpus when the VM's time zone or DST changed.
+    /// Reads the anchor as UTC under the invariant culture. A parse under the machine's own culture can read a
+    /// date as another day, and a local-time anchor would move the whole corpus when the VM's time zone or DST
+    /// changed.
     /// </summary>
     public static DateTime ParseAnchor(string value)
     {
@@ -248,16 +241,14 @@ public sealed class CorpusOptions
 }
 
 /// <summary>
-/// The corpus commands of the operator console. Each one prints what it decided before it
-/// does anything, and each writes only after <c>--execute</c>, which is the same discipline
-/// the incident-remediation commands beside them keep.
+/// The corpus commands of the operator console. Each prints what it decided before it does anything, and writes
+/// only after <c>--execute</c>.
 /// </summary>
 public static class CorpusCommands
 {
     /// <summary>
-    /// <c>corpus-plan</c>: prints what the corpus WOULD be. Pure - no Outlook, no store, no
-    /// writes. Run this first: it is the sheet a measurement is read against, and it costs
-    /// nothing to get wrong here rather than after four hours of building.
+    /// <c>corpus-plan</c>: prints what the corpus would be. Pure: no Outlook, no store, no writes. Run it
+    /// first, because a mistake found here costs nothing and a build takes hours.
     /// </summary>
     public static int RunPlan(CorpusOptions options, TextWriter output)
     {
@@ -271,10 +262,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// How many ordinals a command works over. A measurement corpus takes <c>--count</c>, which is
-    /// required. A population FIXES its own count - which ordinal is threaded and which carries which
-    /// attachment is part of its structure - so <c>--count</c> may be left out, and a different
-    /// number is refused rather than quietly building part of one or asking for items it does not have.
+    /// How many ordinals a command works over. A measurement corpus takes <c>--count</c>, which is required. A
+    /// population fixes its own count, because which ordinal is threaded and which carries which attachment is
+    /// part of its structure: <c>--count</c> may be left out, and another number is refused.
     /// </summary>
     public static int EffectiveCount(CorpusOptions options, CorpusPlan plan)
     {
@@ -304,14 +294,8 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// Renders a plan report. Shared by <c>corpus-plan</c> and the build's preamble.
-    /// <para>
-    /// Numbers are formatted under the INVARIANT culture, not the machine's. This output is
-    /// meant to be saved beside the measurement results and compared across machines, and a
-    /// Dutch-locale VM would otherwise write 426.407.429 where an English one writes
-    /// 426,407,429 - the same figure, but not the same string, and a reader comparing two
-    /// runs should not have to work out which convention each was written under.
-    /// </para>
+    /// Renders a plan report, for <c>corpus-plan</c> and for the start of a build. Numbers are formatted under
+    /// the invariant culture, because this output is compared with another machine's.
     /// </summary>
     public static void WriteReport(CorpusPlan plan, CorpusPlanReport report, TextWriter output)
     {
@@ -341,8 +325,7 @@ public static class CorpusCommands
             + string.Join(", ", report.WithinDays.Select(kv => kv.Key + "d=" + kv.Value.ToString("N0", invariant))));
         if (report.UndatedItems > 0)
         {
-            // Printed only when there are any, so the measurement corpus's sheet - which every
-            // published measurement is read against - does not change by a single line.
+            // Only when there are any: a measurement corpus has none.
             output.WriteLine("  undated               : " + report.UndatedItems.ToString("N0", invariant)
                 + "  (no received date - in the folder counts, in none of the date lines above)");
         }
@@ -351,10 +334,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// What a population carries beyond the corpus basics, for the plan sheet: who owns it, its
-    /// conversations and attachments, and - for the hub - the probe coordinates the live-test
-    /// settings must name. Printed so the values an operator copies into a settings file come off
-    /// the plan rather than out of somebody's memory.
+    /// What a population carries beyond the corpus basics, for the plan sheet: who owns it, its conversations
+    /// and attachments, and, for the hub, the values the live-test settings must name, so that an operator
+    /// copies them from the plan.
     /// </summary>
     public static void WritePopulationReport(CorpusPlan plan, CorpusPlanReport report, TextWriter output)
     {
@@ -438,9 +420,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// <c>corpus-probe</c>: settles whether this store will accept back-dated mail, and
-    /// prints every rung's result. Creates and deletes a handful of throwaway items and
-    /// nothing else. Always safe to run before a build - and the build runs it anyway.
+    /// <c>corpus-probe</c>: settles whether this store accepts mail placed and dated as the plan wants, and
+    /// prints every rung's result. Creates and deletes a handful of throwaway items and nothing else. A build
+    /// runs the same probes itself.
     /// </summary>
     public static int RunProbe(CorpusOptions options, TextWriter output)
     {
@@ -452,19 +434,16 @@ public static class CorpusCommands
             return 1;
         }
 
-        // Residue an older build of this tool stranded in ANOTHER store is cleared before anything
-        // new is written, so a probe never reports on top of somebody else's leftovers.
+        // Probe items an earlier run left in another store are cleared before anything new is written.
         SweepOtherStores(options, planOptions.CorpusId, output, "before the probes");
 
-        // The sweep after the probes runs even when a probe THROWS. On OAI-UNINDEXED, 2026-09-27,
-        // the undated probe threw and the sweep after it never ran, so the one check that a probe
-        // left nothing in another store was skipped on exactly the run that needed it.
+        // The sweep after the probes runs also when a probe throws: that is the run that can leave something in
+        // another store.
         try
         {
-            // Placement FIRST, and the date probe inherits it. Probing dates against an item
-            // that was filed somewhere other than the folder being queried cannot distinguish
-            // "the date does not drive selection" from "the item is not in this folder", and the
-            // first version of this tool reported the second as if it were the first.
+            // Placement first, and the date probe uses what verified: a date probed on an item filed in another
+            // folder than the one queried cannot tell "the date does not drive selection" from "the item is not
+            // in this folder".
             CorpusPlacementSurvey survey = ComCorpusMailbox.ProbePlacement(options.Store!, planOptions.CorpusId);
             CorpusPlacementMethod placement = ReportPlacementProbes(survey, output);
             (bool placementOk, string placementMessage) = CorpusPlacement.Decide(
@@ -499,8 +478,8 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// Runs the undated probe for every undated kind the population carries, and reports it. Shared
-    /// by <c>corpus-probe</c> and <c>corpus-build</c>. A population with no undated item probes nothing.
+    /// Runs the undated probe for every undated kind the population carries, and reports it. Shared by
+    /// <c>corpus-probe</c> and <c>corpus-build</c>. A population with no undated item probes nothing.
     /// </summary>
     private static (bool Proceed, string Message) ProbeUndated(CorpusOptions options, CorpusPlan plan, TextWriter output)
     {
@@ -516,9 +495,9 @@ public static class CorpusCommands
             ? DateTime.SpecifyKind(plan.Options.AnchorUtc, DateTimeKind.Utc).AddSeconds(-(plan.Population!.OldestDatedAgeSeconds + 86_400L))
             : null;
 
-        // All three kinds the indexed guest's way (D62 (b)): the appointment and the task are given a delivery
-        // time the way the build gives each one its planned instant - the youngest instant the plan uses - and
-        // must read it back; the contact keeps the delivery time a PST gives it and Outlook will not remove.
+        // An all-kinds population: the appointment and the task get a delivery time the way the build gives
+        // each its planned instant - the youngest instant the plan uses - and must read it back. The contact
+        // keeps the delivery time a PST gives it and Outlook will not remove.
         if (plannedDelivery != null)
         {
             output.WriteLine("  held to the INDEX kind by kind (D62 (b)): the appointment and the task are DATED "
@@ -552,9 +531,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// Every probe <c>corpus-build</c> runs before it writes a single corpus item - placement, dates,
-    /// and for a population its enrichment and undated kinds - each printed, and the first refusal
-    /// ending it. False means REFUSE: nothing is to be built.
+    /// Every probe <c>corpus-build</c> runs before it writes a corpus item - placement, dates, and for a
+    /// population its enrichment and undated kinds - each printed, the first refusal ending it. False means
+    /// that nothing is to be built.
     /// </summary>
     private static bool RunBuildProbes(
         CorpusOptions options,
@@ -588,9 +567,9 @@ public static class CorpusCommands
             return false;
         }
 
-        // A population is built only where one throwaway item proved every one of its own writes
-        // lands - sender, the owner as a RESOLVED recipient, attachment and conversation index. No
-        // override, like the store guard: a population missing any of them is one its tests would misread.
+        // A population is built only where one throwaway item proved that every one of its own writes lands:
+        // sender, the owner as a resolved recipient, attachment and conversation index. No override, like the
+        // store guard: the live tests would misread a population that misses any of them.
         if (planOptions.Population != null)
         {
             (bool enrichmentOk, string enrichmentMessage) = ProbeEnrichment(options, planOptions, placement, output);
@@ -600,8 +579,9 @@ public static class CorpusCommands
                 return false;
             }
 
-            // And every UNDATED kind the population carries, one throwaway item each: that it lands
-            // in its own folder of the TARGET store, keeps its tag, and carries no delivery time.
+            // And one throwaway item of every undated kind the population carries: that it lands in its own
+            // folder of the target store, keeps its tag, and has the date, or none, that the population's
+            // criterion asks for.
             (bool undatedOk, string undatedMessage) = ProbeUndated(options, plan, output);
             output.WriteLine(undatedMessage);
             if (!undatedOk)
@@ -614,10 +594,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// <c>corpus-build</c>: creates the corpus. Vets the store, probes the dates, prints the
-    /// plan, and only then - and only with <c>--execute</c> - writes anything. Resumable:
-    /// it builds the ordinals the manifest does not already record, so re-running it after
-    /// an interruption continues, and re-running it after completion does nothing.
+    /// <c>corpus-build</c>: creates the corpus. Vets the store, prints the plan, and only with <c>--execute</c>
+    /// probes placement and dates and then writes. Resumable: it builds the ordinals the manifest does not
+    /// record yet, so running it again after an interruption continues, and after completion does nothing.
     /// </summary>
     public static int RunBuild(CorpusOptions options, TextWriter output)
     {
@@ -660,10 +639,9 @@ public static class CorpusCommands
             return 0;
         }
 
-        // Every probe below writes throwaway items, and on OAI-UNINDEXED (2026-09-24) twelve of an
-        // older build's were stranded in another store's Drafts. Every store but the target is
-        // swept of this corpus's probe items before the probes and again once they are done -
-        // whether they passed or not - so a refused build leaves nothing behind either.
+        // Every probe below writes throwaway items, and one that fails can leave its item in another store's
+        // Drafts. So every store but the target is swept of this corpus's probe items before the probes and
+        // again after them, whether they passed or not.
         CorpusPlacementMethod placement;
         IReadOnlyList<CorpusDateProbe> probes;
         CorpusDateWriteMethod chosen;
@@ -696,10 +674,7 @@ public static class CorpusCommands
         CorpusManifest manifest = existing ?? CorpusManifest.Create(
             ManifestHeader(planOptions, options, facts, chosen.ToString(), placement.ToString()));
 
-        // SCOPED, not a using declaration. The census below reads this manifest back, and it
-        // must read a file nobody is holding open for write - see CorpusManifest.ReadFile for
-        // what a method-scoped writer cost. ReadFile now tolerates a live writer as well; both
-        // halves are kept, because the census should in any case be reading a finished file.
+        // Closed before the census below, which reads this manifest back and should read a finished file.
         ComCorpusMailbox.BuildOutcome outcome;
         using (StreamWriter writer = OpenManifest(options.ManifestPath!, existing == null, manifest.Header))
         {
@@ -713,9 +688,8 @@ public static class CorpusCommands
                 manifest,
                 item =>
                 {
-                    // Flushed per item on purpose. A build runs for hours and will be
-                    // interrupted; the cost of a flush is nothing beside a COM item write, and
-                    // an unflushed line is an item nothing can ever delete.
+                    // Flushed per item: a build runs for hours and can be interrupted, and an item without its
+                    // line is one nothing can ever delete. A flush costs nothing beside a COM item write.
                     writer.WriteLine(CorpusManifest.RenderLine(item));
                     writer.Flush();
                 },
@@ -738,21 +712,18 @@ public static class CorpusCommands
             output.WriteLine($"  first failure: {outcome.FirstError}");
         }
 
-        // A build that reports success is not a build that produced a corpus. The first real
-        // one created 40 000 items with zero failures and put every one of them in Drafts,
-        // plus 5 532 copies in the Outbox, and said nothing. The census is a read-only scan
-        // of what is now in the store, compared against the plan, and it decides the exit
-        // code alongside the failure count.
+        // No failure while creating items does not mean that the corpus is there: Outlook can have filed every
+        // item elsewhere. The census scans the store and compares it with the plan, and decides the exit code
+        // together with the failure count.
         bool clean = RunCensusPass(options, plan, count, output);
         return outcome.Failed == 0 && clean ? 0 : 1;
     }
 
     /// <summary>
-    /// <c>corpus-census</c>: READ-ONLY. Scans the store and says whether the corpus that is
-    /// there is the corpus the plan describes - right count, right folders, one copy each,
-    /// and nothing stranded in Drafts or the Outbox. Safe at any time; it is what a build
-    /// runs on itself. For a population it also reads every item back and checks the sender,
-    /// recipients, attachments and conversation the plan gave it.
+    /// <c>corpus-census</c>: read-only. Scans the store and says whether the corpus there is the one the plan
+    /// describes: right count, right folders, one copy each, nothing stranded in Drafts or the Outbox. A build
+    /// runs it on itself. For a population it also reads every item back and checks the sender, recipients,
+    /// attachments and conversation the plan gave it.
     /// </summary>
     public static int RunCensus(CorpusOptions options, TextWriter output)
     {
@@ -791,10 +762,9 @@ public static class CorpusCommands
             return clean;
         }
 
-        // The census proves the items are there, once each, where the plan files them. A
-        // population also has to CARRY what its tests read, and a write Outlook declined leaves an
-        // item the census cannot tell from a good one - so every item is read back. It needs the
-        // manifest's EntryIDs; without one there is nothing to read back by, and that is a fault.
+        // A population also has to carry what its tests read, and the census cannot tell an item from which
+        // Outlook declined a write from a good one. So every item is read back, by the manifest's EntryIDs;
+        // without a manifest there is nothing to read back by, and that is a fault.
         if (manifest == null)
         {
             output.WriteLine("Population read-back: SKIPPED - no manifest, so no EntryID to read any item back by. "
@@ -811,8 +781,8 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// The four values a test guest's <c>subjectOnlyProbe</c> settings block must carry, printed by
-    /// the build and the census of a hub population so they are copied, not remembered.
+    /// The values a test guest's settings must carry, <c>probeTerm</c> and the <c>subjectOnlyProbe</c> block,
+    /// printed by the build and the census of a hub population so that they can be copied.
     /// </summary>
     private static void WriteSubjectOnlyProbeLine(CorpusPlan plan, CorpusOptions options, TextWriter output)
     {
@@ -828,16 +798,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// <c>corpus-verify</c>: PURE. Reads the manifest, works out what shift the store already
-    /// carries, and says whether the corpus can still answer the questions it exists for.
-    /// No Outlook, no store, nothing written - so it can run anywhere, including as the first
-    /// thing a test run does.
-    /// <para>
-    /// This is the check that converts a silent lie into a loud failure. A corpus anchored on
-    /// a fixed date stops filling the narrow measurement windows a few weeks later, and every
-    /// test asking about those windows keeps PASSING, because selecting nothing is a valid
-    /// answer about an empty window.
-    /// </para>
+    /// <c>corpus-verify</c>: pure. Reads the manifest, works out what shift the store carries, and says whether
+    /// the corpus can still answer the questions it exists for (<see cref="CorpusFreshness"/>). No Outlook, no
+    /// store, nothing written, so it can run anywhere.
     /// </summary>
     public static int RunVerify(CorpusOptions options, TextWriter output)
     {
@@ -874,9 +837,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// <c>corpus-teardown</c>: removes exactly what the manifest records, then whatever
-    /// those deletions turned into. Refuses without a manifest - deleting by subject alone
-    /// is the thing the mailbox-safety rules forbid, and there is no flag for it.
+    /// <c>corpus-teardown</c>: removes exactly what the manifest records, then whatever those deletions turned
+    /// into. Refuses without a manifest: the mailbox-safety rules forbid deleting by subject alone, and there
+    /// is no flag for it.
     /// </summary>
     public static int RunTeardown(CorpusOptions options, TextWriter output)
     {
@@ -907,8 +870,8 @@ public static class CorpusCommands
 
         output.WriteLine($"Manifest records {manifest.Items.Count:N0} item(s) and {manifest.Folders.Count} created folder(s).");
 
-        // A population's undated items live in the Calendar, Contacts and Tasks; the scans below
-        // walk those folders only when they know the population is there.
+        // A population's undated items live in the Calendar, Contacts and Tasks. The scans below walk those
+        // folders only when they know the population.
         CorpusPopulation? population = planOptions.Population == null ? null : new CorpusPlan(planOptions).Population;
         if (!options.Execute)
         {
@@ -929,8 +892,8 @@ public static class CorpusCommands
             ComCorpusMailbox.Teardown(options.Store!, planOptions.CorpusId, manifest, population);
         if (outcome.LegacyTagged > 0)
         {
-            // Reported instead of the counts, not beside them: nothing was attempted, so a
-            // "considered 0, deleted 0" line would read as a corpus that was already gone.
+            // Reported in place of the counts: nothing was attempted, and "considered 0, deleted 0" would read
+            // as a corpus that was already gone.
             output.WriteLine(LegacyCorpusRefusal(outcome.LegacyTagged));
             return 1;
         }
@@ -938,19 +901,19 @@ public static class CorpusCommands
         output.WriteLine(TeardownLine(outcome));
         output.WriteLine($"Post-teardown scan finds {outcome.RemainingInStore:N0} corpus item(s) remaining (expected 0).");
 
-        // And every OTHER store this corpus's probes could have written into. A probe item is never
-        // in the manifest - it is not a corpus item - so the teardown above cannot reach one that a
-        // probe stranded outside the target, and on OAI-UNINDEXED (2026-09-24) twelve were.
+        // And every other store this corpus's probes could have written into. A probe item is never in the
+        // manifest, so the teardown above cannot reach one that a probe left outside the target.
         SweepOtherStores(options, planOptions.CorpusId, output, "teardown");
         return outcome.RemainingInStore == 0 && outcome.Failed == 0 ? 0 : 1;
     }
 
     /// <summary>
-    /// The counts a teardown ends with. The folders are said to be MOVED: in a data file, deleting a folder moves it to
-    /// Deleted Items (runbook section 3b, item 7).
+    /// The counts a teardown ends with. The folders are said to be moved: in a data file, deleting a folder
+    /// moves it to Deleted Items.
     /// </summary>
     public static string TeardownLine(ComCorpusMailbox.TeardownOutcome outcome)
-        // Invariant explicitly, for the reason LegacyCorpusRefusal gives.
+        // Invariant here and not through Program.Main's culture, because a test compares this text and a test
+        // host runs under the machine's own culture.
         => string.Create(
             CultureInfo.InvariantCulture,
             $"Teardown: considered {outcome.Considered:N0}, deleted {outcome.Deleted:N0}, refused by rule {outcome.RefusedByRule:N0}, "
@@ -958,14 +921,11 @@ public static class CorpusCommands
             + $"folders moved to Deleted Items {outcome.FoldersMoved}.");
 
     /// <summary>
-    /// What a command says when the store holds a corpus built before the tag split. Shared,
-    /// because a refusal an operator meets in three different commands must not be three
-    /// different sentences.
+    /// What a command says when the store holds a corpus under the live tier's artifact tag. One sentence for
+    /// the three commands that can meet it.
     /// </summary>
     public static string LegacyCorpusRefusal(int legacyTagged)
-        // Invariant explicitly, not by inheriting Program.Main's thread culture: this string is
-        // pinned by a test, and a test host runs under the machine's own culture - where a
-        // Dutch-locale VM writes 20.000 for the same number an English one writes 20,000.
+        // Invariant here, for the reason TeardownLine gives.
         => $"REFUSING: {legacyTagged.ToString("N0", CultureInfo.InvariantCulture)} item(s) in this store carry the OLD corpus tag "
             + $"'{CorpusPlan.LegacySubjectTag}' rather than '{CorpusPlan.SubjectTag}'. That is a corpus built "
             + "before 2026-08-25, when the corpus shared the live tier's artifact tag. This build's delete and "
@@ -975,21 +935,20 @@ public static class CorpusCommands
             + "keyed on the artifact tag. Delete the .pst and build a fresh corpus.";
 
     /// <summary>
-    /// How often <c>corpus-indexed</c> asks the index again while it waits. The indexer takes a
-    /// population of a few dozen items in over minutes; asking more often only adds load.
+    /// How often <c>corpus-indexed</c> asks the index again while it waits. The indexer takes minutes over a
+    /// population of a few dozen items; asking more often only adds load.
     /// </summary>
     public static readonly TimeSpan IndexedPollInterval = TimeSpan.FromSeconds(15);
 
     /// <summary>
-    /// <c>corpus-indexed</c>: READ-ONLY, and it never opens Outlook - it asks the Windows Search
-    /// index, the way the product does, whether every item of a POPULATION has a row there, and
-    /// with <c>--wait-seconds</c> keeps asking until it has or the time is up. Exit 0 only when
-    /// the whole population is indexed.
+    /// <c>corpus-indexed</c>: read-only, and it never opens Outlook. It asks the Windows Search index, the way
+    /// the product does, whether every item of a population has a row there, and with <c>--wait-seconds</c>
+    /// keeps asking until it has or the time is up. Exit 0 only when the whole population is indexed.
     /// <para>
-    /// It exists for the per-run hub rebuild (<c>Testbed/guest/Reset-HubPopulation.ps1</c>): a live
-    /// run started on a hub the indexer has only half taken in measures half a hub, and every index
-    /// test reads the hub. The received dates are compared with the store's and any systematic
-    /// difference is printed with its size (<see cref="CorpusIndexCoverage"/>).
+    /// The hub rebuild of a live run (<c>Testbed/guest/Reset-HubPopulation.ps1</c>) waits on it: every index
+    /// test reads the hub, and a run started before the indexer is done measures half of it. The received dates
+    /// are compared with the store's, and a systematic difference is printed with its size
+    /// (<see cref="CorpusIndexCoverage"/>).
     /// </para>
     /// </summary>
     public static int RunIndexed(CorpusOptions options, TextWriter output)
@@ -1011,8 +970,8 @@ public static class CorpusCommands
             OutlookAI.Core.IndexSearch.IndexSearchService.CreateDefault(out string provider);
         output.WriteLine("Index provider: " + provider);
 
-        // Monotonic: the wait is a duration, and a clock step on the guest must not end it early
-        // or stretch it (T1/LiveTierClockDriftTests holds the live tier to the same rule).
+        // Monotonic: the wait is a duration, and a clock step on the guest must not end it early or stretch it.
+        // T1/LiveTierClockDriftTests holds the live tier to the same rule.
         var waited = System.Diagnostics.Stopwatch.StartNew();
         TimeSpan budget = TimeSpan.FromSeconds(options.WaitSeconds);
         while (true)
@@ -1040,9 +999,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// One pass of <see cref="RunIndexed"/>: finds the store's index scope - by the 2000-row sample,
-    /// then by mail addressed to it, exactly as the live tier does - and reads every message row
-    /// under it whose subject parses as this population's.
+    /// One pass of <see cref="RunIndexed"/>: finds the store's index scope, by the 2000-row sample and then by
+    /// mail addressed to it, as the live tier does, and reads every message row under it whose subject parses
+    /// as this population's.
     /// </summary>
     private static CorpusIndexCoverageReport MeasureIndexCoverage(
         OutlookAI.Core.IndexSearch.IndexSearchService service, CorpusPlan plan, int count, string store, CorpusManifest? manifest)
@@ -1073,10 +1032,10 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// <c>corpus-reindex</c>: READ-ONLY. Walks the store, finds every item whose subject
-    /// parses as this corpus's, and writes a fresh manifest of what it found. The recovery
-    /// path for a lost or truncated manifest - and it is deliberately a separate command
-    /// producing a file a human can look at, rather than something teardown does for itself.
+    /// <c>corpus-reindex</c>: walks the store, which it only reads, finds every item whose subject parses as
+    /// this corpus's, and writes a fresh manifest of what it found: the recovery for a lost or truncated
+    /// manifest. A command of its own and not something teardown does by itself, so that somebody can look at
+    /// the file first.
     /// </summary>
     public static int RunReindex(CorpusOptions options, TextWriter output)
     {
@@ -1100,8 +1059,7 @@ public static class CorpusCommands
             + $"across {rows.Select(r => r.FolderId).Distinct().Count()} folder(s).");
         if (scan.LegacyTagged > 0)
         {
-            // A reindex is read-only, so it says what it saw rather than refusing to look -
-            // but it does not write a manifest for a corpus teardown will not accept.
+            // No manifest is written for a corpus teardown will not accept.
             output.WriteLine(LegacyCorpusRefusal(scan.LegacyTagged));
             return 1;
         }
@@ -1115,9 +1073,8 @@ public static class CorpusCommands
         CorpusManifestHeader header = ManifestHeader(planOptions, options, facts, "reindexed", "reindexed");
         using (StreamWriter writer = OpenManifest(options.ManifestPath!, writeHeader: true, header))
         {
-            // The created folders first, as a build writes them: teardown removes a folder only
-            // when the manifest records its EntryID, so a recovered manifest that left them out
-            // would strand every folder the build made, empty but permanent.
+            // The created folders first, as a build writes them: teardown removes a folder only when the
+            // manifest records its EntryID, so a manifest without them would leave every folder the build made.
             foreach (CorpusManifestFolder folder in scan.Folders)
             {
                 writer.WriteLine(CorpusManifest.RenderLine(folder));
@@ -1137,14 +1094,8 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// The gate every corpus command passes through: the caller's allowlist AND four
-    /// independent COM facts must agree the target is a local .pst. Prints the verdict
-    /// either way.
-    /// </summary>
-    /// <summary>
-    /// The header a manifest opens with: the plan it was built from and the store it was built in, then
-    /// how dates were written and items placed. A build and a re-index each wrote it out until the
-    /// code-sharing refactor's stage S6.
+    /// The header a manifest opens with: the plan it was built from and the store it was built in, then how
+    /// dates were written and items placed.
     /// </summary>
     private static CorpusManifestHeader ManifestHeader(
         CorpusPlanOptions planOptions, CorpusOptions options, CorpusStoreFacts facts, string dateWriteMethod, string placementMethod) =>
@@ -1159,6 +1110,10 @@ public static class CorpusCommands
             dateWriteMethod,
             placementMethod);
 
+    /// <summary>
+    /// The gate of every command that opens a store: the caller's allowlist, four independent COM facts that say the
+    /// target is a local .pst, and a profile with no mail accounts. Prints the verdict either way.
+    /// </summary>
     private static bool Vet(CorpusOptions options, TextWriter output, out CorpusStoreFacts facts)
     {
         if (string.IsNullOrWhiteSpace(options.Store))
@@ -1171,8 +1126,8 @@ public static class CorpusCommands
         CorpusStoreRefusal refusal = CorpusSafety.Evaluate(facts, profile, options.AllowStores);
         output.WriteLine(CorpusSafety.Explain(refusal, facts, profile));
 
-        // The profile NAME leads this line, because it is the fact that decides whether the
-        // rest of it is about the store the operator has in mind - see CorpusSafety.Explain.
+        // The profile's name comes first, because it says whether the rest of the line is about the store the
+        // operator has in mind - see CorpusSafety.Explain.
         output.WriteLine($"  bound profile: {profile.ProfileName ?? "(unreadable)"}"
             + $", profile accounts: {(profile.AccountCount == null ? "(unreadable)" : profile.AccountCount)}"
             + $", delivering into this store: {profile.AccountsDeliveringToTarget}"
@@ -1187,9 +1142,8 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// Prints every placement rung's result and returns the one to build with. The
-    /// "landed in" column is the useful one when a rung fails: it says where the store put
-    /// the item instead, which is the difference between a diagnosis and a shrug.
+    /// Prints every placement rung's result and returns the one to build with. When a rung fails, "landedIn"
+    /// says where the store put the item.
     /// </summary>
     private static CorpusPlacementMethod ReportPlacementProbes(
         CorpusPlacementSurvey survey, TextWriter output)
@@ -1220,10 +1174,9 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// Runs the cross-store residue sweep (<see cref="ComCorpusMailbox.SweepProbeResidueOutsideTarget"/>)
-    /// and says what it found - every store but the target, cleared of this corpus's probe items. It runs
-    /// before and after the probes, so residue an older build of this tool stranded is cleared by the next
-    /// probe, and anything this one strands despite everything is cleared before it returns.
+    /// Runs the cross-store residue sweep (<see cref="ComCorpusMailbox.SweepProbeResidueOutsideTarget"/>),
+    /// which clears every store but the target of this corpus's probe items, and says what it found. It runs
+    /// before and after the probes, so what one run leaves the next one clears.
     /// </summary>
     private static void SweepOtherStores(CorpusOptions options, string corpusId, TextWriter output, string when)
     {
@@ -1260,9 +1213,8 @@ public static class CorpusCommands
     }
 
     /// <summary>
-    /// The correction the chosen rung needed, if any: the difference between what the probe
-    /// asked for and what it had to write to get it. Zero on a store that stores what it is
-    /// given.
+    /// The correction the chosen rung needed: the difference between what the probe wrote and what it asked
+    /// for. Zero on a store that stores what it is given.
     /// </summary>
     private static TimeSpan ShiftFrom(IReadOnlyList<CorpusDateProbe> probes, CorpusDateWriteMethod chosen)
     {
@@ -1284,9 +1236,8 @@ public static class CorpusCommands
             return null;
         }
 
-        // NOT File.ReadLines: that overload's FileShare.Read refuses to open a file another
-        // handle holds for WRITE, and the caller that matters most - a build reading its own
-        // manifest back for the census - is exactly that case. See CorpusManifest.ReadFile.
+        // Not File.ReadLines, which refuses a file that another handle holds open for write - see
+        // CorpusManifest.ReadFile.
         CorpusManifest manifest = CorpusManifest.ReadFile(path);
         if (manifest.UnparseableLines.Count > 0)
         {

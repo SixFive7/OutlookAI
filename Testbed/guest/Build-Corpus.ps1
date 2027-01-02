@@ -2,205 +2,104 @@
 
 <#
 .SYNOPSIS
-    preflight -> plan -> probe -> build -> census, with the committed corpus parameters as
-    defaults.
+    Plans, probes, builds and counts a measurement corpus on a test guest, with the recorded corpus
+    parameters as defaults.
 
 .DESCRIPTION
-    RUN THIS ON THE GUEST, IN SESSION 1. Everything except the plan step drives Outlook over COM,
-    and COM does not work in session 0. Reach session 1 with Register-InteractiveTask.ps1:
+    Run it on the guest, in session 1: everything but the plan drives Outlook over COM, which does
+    not work in session 0.
 
         .\Register-InteractiveTask.ps1 -Script ".\Build-Corpus.ps1 -Execute"
 
-    Windows PowerShell 5.1 - no ternary, no `??`.
+    In order: the expectation sheet (corpus-plan), three preconditions, the placement and date
+    probes, the build, and a census of what landed. Written for Windows PowerShell 5.1: no ternary,
+    no '??'.
 
-    ============================================================================================
-    THE PREFLIGHT'S FIRST GUEST RUN, OAI-UNINDEXED 2026-09-24, FROM CP-05
-    ============================================================================================
+    THREE PRECONDITIONS are checked before anything drives Outlook. None repairs itself, and this
+    script repairs none: it refuses, says which one failed and prints the commands that repair it.
+    Changing the default profile would change the machine for the next step, because the live tests
+    need the tier profile as the default; and Outlook has to be warm, not merely started.
 
-      both failing     default OutlookAI-Tier, Outlook closed, -Execute: REFUSED with BOTH
-                       reasons, and wrote nothing - the manifest's SHA-256 and line count, the
-                       corpus .pst's size AND last-write time, DefaultProfile, PickLogonProfile and
-                       ImportPRF all read the same before and after. Only this run's own log was
-                       rewritten, which the refusal used to deny; it now says so.
-      the good case    default CorpusProfile, Outlook up 210 s: REFUSED - "it has 2 account entries
-                       under ...\CorpusProfile\9375CFF0413111d3B88A00104B2A6676". That profile has
-                       no mail account (COM: Accounts.Count 0, "profile accounts: 0"); the two
-                       entries are its data file and its address book, which Outlook lists in the
-                       same key. The preflight would have refused every correct build. Fixed:
-                       Test-IsMailAccountEntry, below, and the measured shapes are in -SelfTest.
-      after the fix    fresh CP-05, default CorpusProfile, Outlook up 208 s: the preflight PASSED -
-                       "mail accounts : 0", "ImportPRF : <not set>", then "OK - the default profile
-                       has no accounts, Outlook is up and warm, and ImportPRF is not set." - and
-                       the whole pipeline ran against this guest's corpus (vm-unindexed, seed 7777,
-                       anchor 2026-09-16, 20,000 items, store 'Outlook Data File', its existing
-                       manifest): both probes VERIFIED (DraftsThenMoveWithSentFlag,
-                       PropertyAccessorDates), "Build finished: created 0, already present 20,000,
-                       failed 0", and the census "20,000 item(s) found for 20,000 planned ...
-                       Every ordinal exists exactly once, in the folder the plan names." Exit 0,
-                       1,490 s wall clock, the manifest's SHA-256 unchanged.
-      ImportPRF set    on top of both failures above: REFUSED with THREE reasons; with
-                       -SkipPreflight it still REFUSED, on ImportPRF alone; nothing written either
-                       time. New-OutlookProfile.ps1 -ClearImportPrf -Execute then removed the
-                       value, read back absent.
+      1. The default Outlook profile has no mail account. The corpus tool logs on with the default
+         profile, not with whatever Outlook is running, and no option points it elsewhere. Its own
+         store guard refuses a profile with an account, without an override, because a build
+         creates unsent items in bulk, and on a profile that can send those could go out.
+      2. Outlook is running, and warm. With nothing running the tool's COM activation starts a cold
+         Outlook on its own STA thread, which can take longer than the tool waits for an answer, and
+         the run ends in a TimeoutException.
+      3. ImportPRF is not set in Outlook's Setup key. The profile scripts build profiles by pointing
+         it at a .prf with OverwriteProfile=Yes, and a profile imported again is rebuilt from that
+         file: a store attached or filled since is no longer part of it. Outlook removes the value
+         itself when it imports, so this seldom refuses. A value that cannot be read refuses too,
+         and -SkipPreflight does not skip this one, because nothing later checks it.
 
-    ============================================================================================
-    THREE PRECONDITIONS. THE FIRST TWO COST FIVE FAILED BUILDS TO ESTABLISH (2026-09-16).
-    ============================================================================================
+    The preflight reads the registry and the process list, and makes no COM call: a check that could
+    hang, or start Outlook itself, would be the fault it looks for. It counts the mail accounts
+    under the profile's account-manager key (9375CFF0413111d3B88A00104B2A6676), where Outlook lists
+    every MAPI service of a profile it has opened, its data files and address book included.
+    Test-IsMailAccountEntry leaves those out and counts everything else, so an unknown entry
+    refuses. The tool's own count, over COM, decides; it prints it as "profile accounts: N".
 
-    A corpus build succeeds only if BOTH of the first two hold before it starts. Neither is a
-    nicety and neither auto-repairs, so this script CHECKS both and REFUSES with the remedy rather
-    than letting the tool discover them one expensive attempt at a time. The third is different in
-    kind - it protects a corpus rather than predicting a build - and is described where it is
-    listed.
+    THE PARAMETERS are a record, not an example: corpus id vm2, seed 7777, anchor 2026-08-19, count
+    20000 and the default shape reproduce the corpus that the published measurements describe.
+    Tools/Checks/check-testbed-references.ps1 fails when they differ from Testbed/testbed.json. A
+    corpus with other values gets another id.
 
-    1. THE DEFAULT OUTLOOK PROFILE MUST BE THE ACCOUNT-LESS ONE. The corpus tool LOGS ON with the
-       DEFAULT profile - it does not attach to whatever Outlook happens to be running, and there
-       is no flag that points it at a profile. With the wrong default, the store guard refuses
-       with "REFUSING to build a corpus in store '(unnamed store)' ... profile accounts: 1".
+    ONE CORPUS ID PER GUEST, AND A MANIFEST NAMED AFTER IT, corpus-<corpusId>.jsonl: change
+    -CorpusId and -Manifest together. Testbed/host/Copy-FromGuest.ps1 copies the manifests of all
+    guests into one folder, so of two guests with the same id the second would replace the first's
+    manifest, and without its manifest a corpus cannot be torn down. Testbed/README.md section 3 has
+    the names.
 
-    2. OUTLOOK MUST ALREADY BE RUNNING, AND WARM. The tool COM-activates Outlook.Application
-       (Type.GetTypeFromProgID + Activator.CreateInstance). With nothing running, that starts a
-       COLD Outlook inside the tool's own STA thread, which blocks past the three-minute bound on
-       ReadStoreFacts / ReadProfileFacts and comes back as
-       "FATAL: TimeoutException: Corpus STA operation timed out".
+    WHAT TO CHECK IN THE OUTPUT. The run stops when one of these is wrong:
+      * the store line and the profile line both say accepted, with "profile accounts: 0"
+      * the placement probe named a verified rung
+      * the date probe named a verified rung
+    Placement is settled before dates, because a date probed on an item filed in the wrong folder
+    cannot tell "the date does not select it" from "it is not there".
 
-    THE ONLY BUILD THAT EVER SUCCEEDED SATISFIED BOTH BY ACCIDENT, because an earlier task had
-    left an Outlook running on the corpus profile. That is exactly why it looked reproducible and
-    was not - and it is why this check exists rather than a paragraph in a runbook.
+    TIME. 20,000 items take about 13 minutes with DraftsThenMoveWithSentFlag, which writes every
+    item twice, besides the probes and the census. The build creates the ordinals the manifest
+    lacks, so an interrupted run is finished by running it again, and running a finished one again
+    creates nothing.
 
-    3. NOTHING MAY BE WAITING TO REBUILD THE PROFILE - ImportPRF must not be set. Added 2026-09-24
-       (Q66), and unlike the two above it protects the CORPUS rather than predicting the build.
-       The profile scripts build profiles by pointing ImportPRF at a .prf carrying
-       OverwriteProfile=Yes, and a re-import rebuilds the profile from the file - a store attached
-       or filled since stops being part of it. Outlook DOES remove the value itself when it
-       imports (measured on OAI-UNINDEXED 2026-09-24: gone within 5 s of the start that imported
-       it), so on the normal path this never fires; it is here for the abnormal one, because a
-       corpus is thirteen minutes and twenty thousand items to lose. It is FAIL-CLOSED - an
-       unreadable value refuses - because nothing downstream ever re-checks it, and -SkipPreflight
-       does NOT skip it. The remedy is printed: the -Verify of the script that wrote the value
-       removes it once its import has run, and New-OutlookProfile.ps1 -ClearImportPrf -Execute
-       removes it unconditionally.
+    AFTERWARDS:
+      1. Copy the manifest off the guest (Testbed/host/Copy-FromGuest.ps1, on the host). It is the
+         only thing that can tear the corpus down: teardown deletes by EntryID allowlist and subject
+         tag, and the mailbox-safety rules allow no other way.
+      2. The Outbox has to be empty. As many items in it as the plan has unread ones mean that
+         MSGFLAG_SUBMIT was not cleared on them (ComCorpusMailbox.ApplyMessageFlags).
 
-    THE PREFLIGHT DOES NOT FIX EITHER OF THEM, DELIBERATELY. A script that silently rewrites the
-    DefaultProfile value changes the machine out from under the next step - the tier tests need
-    the TIER profile as the default - and one that starts Outlook for you hides the cold-start
-    cost it is meant to be avoiding. It refuses, says which precondition failed, and prints the
-    exact commands that repair it.
+    STAGE BESIDE IT ScriptHelpers.ps1 and OutlookMapiInterop.ps1, which it loads (Testbed/README.md
+    section 1, step 4a). The second has the guest guard, Assert-TestbedGuest, which runs before
+    anything touches the machine; only -SelfTest runs ahead of it.
 
-    WHAT THE PREFLIGHT READS. The registry (which profile is default, which profiles exist, how
-    many account entries the default profile has) and the process list (is OUTLOOK.EXE up, and for
-    how long). It makes NO COM call of its own: a preflight that could itself hang, or could
-    itself start Outlook, would be the very fault it is checking for. The authoritative account
-    count is still the tool's own - it prints "profile accounts: N" from COM when it vets the
-    store - and this is only the early, cheap version of the same question.
-
-    THE ACCOUNT COUNT IS THE MAIL ACCOUNTS under the profile's account-manager key
-    (9375CFF0413111d3B88A00104B2A6676) - NOT its subkey count, which is what it was until the
-    first guest run of this preflight, 2026-09-24, refused the real corpus profile with "2 account
-    entries". Outlook lists every MAPI service of a profile there once it has opened it: the
-    account-less CorpusProfile, whose COM Accounts.Count is 0, holds its data file and its address
-    book as two {ED475414-...} wrappers, and the tier profile holds the same two plus its POP3
-    account ({ED475411-...}). The old "zero subkeys is the account-less shape" was measured on a
-    profile Outlook had never opened - which also holds the key empty. Test-IsMailAccountEntry
-    now excludes only a wrapper around a data file or an address book, and counts everything else,
-    so an unknown shape refuses rather than slips through. If the read fails for any reason the
-    preflight says so and does NOT refuse on it - the tool's COM count is the one that decides.
-
-    THE PARAMETERS ARE NOT AN EXAMPLE. corpusId vm2, seed 7777, anchor 2026-08-19, count 20000,
-    default shape: those four values reproduce the corpus that every published sweep and frame
-    measurement in this repository is a statement about. They are pinned equal here, in
-    Testbed/testbed.json and in Docs/corpus-measurement-plan.md, and Tools/Checks/check-testbed-references.ps1
-    fails the build when the three stop agreeing. Change them only if you mean to build a
-    DIFFERENT corpus, and give it a different id when you do.
-
-    ONE CORPUS ID PER GUEST, AND THE MANIFEST IS NAMED AFTER IT. The ids for the two guests being
-    built are vm-indexed and vm-unindexed, and a manifest is corpus-<corpusId>.jsonl. That is not
-    tidiness: Testbed/host/Copy-FromGuest.ps1 pulls every guest's MANIFEST into one shared
-    directory - deliberately, so that a reused id still collides where a human can see it - so two
-    guests sharing an id means the second pull replaces the first's manifest, and a manifest is
-    the only thing corpus-teardown can remove a corpus with. Change -CorpusId and -Manifest
-    together, always. Testbed/README.md section 3 carries the convention and why these names.
-
-    THE PROFILE MUST HAVE NO MAIL ACCOUNTS. There is no override. A build creates unsent items in
-    bulk; the first real run put 5,532 of them into the target store's Outbox, inert only because
-    that profile could not send. On a profile with an account those are 5,532 real messages queued
-    for delivery. So corpus work happens in the no-accounts profile and the tier runs in the other
-    one, and switching between them is a restart of Outlook.
-
-    WHAT TO CHECK IN THE OUTPUT before letting a build proceed - the script prints these and stops
-    on any of them:
-
-      * the store line and the profile line both say accepted, and `profile accounts: 0`
-      * the PLACEMENT probe named a verified rung. On this corpus it was DraftsThenMoveWithSentFlag.
-      * the DATE probe named a verified rung. On this corpus it was PropertyAccessorDates.
-
-    A build that had to be talked past either probe is a build whose measurements mean something
-    other than what they say. Placement is settled before dates on purpose: a date probed against
-    an item filed in the wrong folder cannot tell "the date does not select" from "the item is not
-    there", and that confusion is exactly what made the first run's verdict worthless.
-
-    COST, from the 2026-08-19 build of these exact parameters: 20,000 items, 225,282,619 body
-    bytes, 13m25s, 24.8 items/s. That rate is the WITH-MOVE figure - DraftsThenMoveWithSentFlag
-    writes every item twice. The build is resumable and idempotent: it creates the ordinals the
-    manifest lacks, so an interrupted run is finished by running it again, and a finished one
-    re-run is a no-op.
-
-    AFTERWARDS, TWO THINGS.
-
-    1. COPY THE MANIFEST OFF THE GUEST. It is the only thing that can tear the corpus down -
-       teardown deletes by EntryID allowlist AND subject tag, and there is no second route the
-       mailbox-safety rules permit. Host-side: Testbed/host/Copy-FromGuest.ps1.
-    2. EXPECT THE OUTBOX TO BE EMPTY. The 2026-08-19 build left 2,761 items there, which is
-       EXACTLY the plan's unread count - the MSGFLAG_SUBMIT defect, since fixed. The count is
-       predictable in advance, so a non-empty Outbox after a rebuild is a specific signal that
-       the fix did not take, not a mystery.
-
-    WHAT IS TESTED WITHOUT A GUEST. -SelfTest exercises every preflight decision and the whole
-    refusal text against synthetic facts. It reads no registry, lists no processes, runs no tool
-    and needs no Outlook, so it is safe anywhere - the maintainer's workstation included.
-
-    THE GUEST GUARD, SINCE 2026-09-24. Until then this script never asked which machine it was
-    on. The workstation was covered, but not by a guard: the maintainer's profile holds several
-    mail accounts, the preflight refuses a default profile holding any, and the tool's own store
-    guard refuses again with no override - but -SkipPreflight removes the first of those two. It now
-    dot-sources OutlookMapiInterop.ps1 and calls Assert-TestbedGuest, the guard every other
-    writing script here uses, BEFORE ANYTHING TOUCHES THE MACHINE: before the log is rewritten,
-    before the expectation sheet launches the tool, before the preflight reads the profile
-    registry, and before the dry run - which vets the store over COM. Only -SelfTest runs ahead
-    of it, because -SelfTest touches nothing. STAGE OutlookMapiInterop.ps1 BESIDE THIS SCRIPT
-    (Testbed/README.md section 1, step 4a); copied alone it now fails loudly on the dot-source,
-    which is the intended failure. Proven on the maintainer's workstation the same day, under
-    Windows PowerShell 5.1: the dry run, -Execute and -SkipPreflight -Execute each stopped at
-    "REFUSING TO RUN. This session is logged on as ..." with zero calls reaching a tripwire that
-    stood in for every write command and New-Object, and the Outlook profile keys unchanged. On
-    a guest, for vmadmin, the guard returns without a word; that half has not been run since.
+    -SelfTest runs every preflight decision and the refusal text on made-up facts. It reads no
+    registry, lists no processes, runs no tool and needs no Outlook.
 
 .PARAMETER Store
-    Store display name. `Outlook Data File` is what the measured corpus lives in; the
-    three-store layout in Docs/live-tier-on-the-vm.md calls it `Corpus A`.
+    Store display name. The corpus of the recorded parameters lives in 'Outlook Data File'.
 
 .PARAMETER WarmupSeconds
-    How long OUTLOOK.EXE must have been up before this script will drive the tool at it. 180 was
-    used successfully; 75 was NOT always enough. Lower it only with a measurement in hand.
+    How long OUTLOOK.EXE must have been up before this script points the tool at it. 180 s works;
+    75 s was not always enough.
 
 .PARAMETER SkipPreflight
-    Run without checking preconditions 1 and 2 (the default profile, a warm Outlook). This does NOT
-    weaken any safety guard - the tool's own store guard still refuses a profile that can send, and
-    that guard is what protects the mailbox - and it does NOT skip precondition 3, the ImportPRF
-    check, which is the only thing that stands between a corpus and a profile rebuild. Use it when
-    the preflight is wrong about this machine, and say so in the run log.
+    Run without checking preconditions 1 and 2, for a machine they read wrongly; say so in the run's
+    record. The tool's own store guard, which protects the mailbox, still refuses a profile that can
+    send, and precondition 3 is still checked.
 
 .PARAMETER SelfTest
     Run the preflight decision tests and exit. Touches nothing.
 
 .PARAMETER Execute
-    Without it: plan and a dry-run build, and NEITHER probe runs (both create items).
+    Probe and build. Without it: the plan and a dry-run build, and no probe, because both create
+    items.
 
 .PARAMETER ExpectedUser
     The account the guest guard accepts. The default is the guard; see OutlookMapiInterop.ps1.
 
 .EXAMPLE
-    .\Build-Corpus.ps1 -SelfTest
     .\Build-Corpus.ps1
     .\Build-Corpus.ps1 -Execute
     .\Build-Corpus.ps1 -Store "Corpus B" -CorpusId vm-unindexed -Manifest C:\OutlookAI-Q5\corpus-vm-unindexed.jsonl -Execute
@@ -210,7 +109,7 @@ param(
     [string] $ToolsExe = 'C:\OutlookAI-Q5\tools\OutlookAI.RemediationTools.exe',
     [string] $Store = 'Outlook Data File',
 
-    # --- pinned corpus parameters; see check-testbed-references.ps1 --------------------------
+    # --- The recorded corpus parameters; check-testbed-references.ps1 compares them. ------------
     [string] $CorpusId = 'vm2',
     [long]   $Seed = 7777,
     [string] $Anchor = '2026-08-19',
@@ -230,36 +129,26 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# The per-account container inside a profile. An Outlook-internal GUID, stable across every
-# Outlook version this product supports: OutlookProfileRegistry.AccountsSubKeyName.
+# The account-manager key inside a profile, an Outlook GUID that is the same in every Outlook version this
+# product supports (OutlookProfileRegistry.AccountsSubKeyName).
 $script:AccountsSubKeyName = '9375CFF0413111d3B88A00104B2A6676'
 
 # =============================================================================================
-# PURE PREFLIGHT DECISIONS. No registry, no processes, no tool, no Outlook, no output.
+# Preflight decisions only. No registry, no processes, no tool, no Outlook, no output.
 # =============================================================================================
 
 <#
-    Precondition 3, and the one that protects the CORPUS rather than predicting the build.
+    Precondition 3: returns the refusal text, or $null. A function of its own because -SkipPreflight
+    does not skip it, so the script calls it on that path too.
 
-    Returns the refusal text, or $null. Pure, and deliberately a function of its own: it is the one
-    check -SkipPreflight does NOT skip, so the script calls it on that path too.
+    Outlook acts on ImportPRF at a start where First-Run is absent, and a profile it imports again
+    is rebuilt from the file, without the stores attached since - the corpus is one.
 
-    THE HAZARD. The profile scripts build profiles by pointing ImportPRF at a .prf that carries
-    OverwriteProfile=Yes. Outlook acts on ImportPRF at a start where First-Run is absent - and a
-    profile it re-imports is REBUILT from the file, so a store attached or filled since is no
-    longer part of it. The corpus is exactly such a store: twenty thousand items, about thirteen
-    minutes to rebuild. Building one while ImportPRF is set is building it under a value that can
-    detach it.
+    An unreadable value refuses, unlike for the other two preconditions: those predict whether the
+    build succeeds, which the tool's own guards decide, while nothing later looks at ImportPRF.
 
-    WHY IT IS FAIL-CLOSED WHEN THE OTHER TWO ARE NOT. Preconditions 1 and 2 predict whether the
-    build will SUCCEED, and the tool's own guards decide that authoritatively, so an unreadable
-    fact there is a note. Nothing downstream ever looks at ImportPRF - the tool vets accounts and
-    stores, not the Setup key - so if this cannot prove the value absent, nothing will, and it
-    refuses.
-
-    First-Run's state changes the WORDING, not the verdict. Present, Outlook ignores ImportPRF for
-    now and the hazard is latent; absent, the very next start acts on it. Either way the remedy is
-    the same and it is one command.
+    First-Run changes the wording, not the verdict: with it present Outlook ignores ImportPRF until
+    something removes First-Run, and without it the next start acts on it. The remedy is the same.
 #>
 function Test-CorpusImportPrfGuard {
     param([psobject] $Facts)
@@ -278,18 +167,12 @@ function Test-CorpusImportPrfGuard {
 }
 
 <#
-    All three preconditions, judged against facts somebody else gathered.
+    All three preconditions, judged on facts gathered elsewhere. Returns Ok, Problems (every reason
+    to refuse, so one run names them all) and Notes (what is worth saying and no reason to refuse).
 
-    Returns Ok, Problems (each one a refusal reason, all of them collected rather than the first -
-    an operator who has to fix them one run at a time is exactly what this replaces) and Notes
-    (things worth saying that do not justify refusing).
-
-    WHAT IS A PROBLEM AND WHAT IS A NOTE. For preconditions 1 and 2, a problem is a fact that
-    PROVES the build will fail, and a note is a fact this preflight could not read, or one that is
-    merely unusual. Unreadable is never a refusal for those two: the tool's own guards are the
-    ones that protect the mailbox, and a preflight that blocked a good build over a registry read
-    it could not make would cost more than it saves. Precondition 3 is the exception and says why
-    - see Test-CorpusImportPrfGuard.
+    For preconditions 1 and 2 a problem is a fact that proves the build will fail. A fact that could
+    not be read is a note: the tool's own guards protect the mailbox, and a registry read that fails
+    must not stop a good build. Precondition 3 is the exception (Test-CorpusImportPrfGuard).
 #>
 function Test-CorpusPrecondition {
     param([psobject] $Facts)
@@ -297,7 +180,7 @@ function Test-CorpusPrecondition {
     $problems = @()
     $notes = @()
 
-    # ---- precondition 1: the default profile is the account-less one -------------------------
+    # --- precondition 1: the default profile has no mail account -------------------------------
     if ([string]::IsNullOrWhiteSpace($Facts.DefaultProfile)) {
         $problems += "There is no DefaultProfile value under $($Facts.HivePath). The corpus tool LOGS ON with the default profile, so with nothing named there it gets whatever MAPI decides - which is not something to find out during a 20,000-item build."
     }
@@ -319,7 +202,7 @@ function Test-CorpusPrecondition {
         $problems += "The default profile is '$($Facts.DefaultProfile)', and it has $($Facts.AccountEntryCount) mail $plural$named under $($Facts.AccountsKeyPath) - data files and address books listed there are not counted. The corpus tool refuses ANY profile holding a mail account, with no override: a build creates unsent items in bulk, and a real one put 5,532 of them into the target store's Outbox - inert only because that profile could not send. Make the ACCOUNT-LESS profile the default."
     }
 
-    # ---- precondition 2: Outlook is already running, and warm --------------------------------
+    # --- precondition 2: Outlook is running, and warm ------------------------------------------
     if ($Facts.OutlookProcessCount -lt 1) {
         $problems += "OUTLOOK.EXE is not running. The corpus tool COM-activates Outlook.Application, so with nothing running it starts a COLD Outlook inside its own STA thread - which blocks past the three-minute bound and returns 'FATAL: TimeoutException: Corpus STA operation timed out'."
     }
@@ -345,7 +228,7 @@ function Test-CorpusPrecondition {
         }
     }
 
-    # ---- precondition 3: nothing is waiting to rebuild the profile ---------------------------
+    # --- precondition 3: nothing is waiting to rebuild the profile -----------------------------
     $importProblem = Test-CorpusImportPrfGuard -Facts $Facts
     if ($null -ne $importProblem) { $problems += $importProblem }
 
@@ -357,8 +240,8 @@ function Test-CorpusPrecondition {
 }
 
 <#
-    The refusal, in full, with the remedy. Separate from the judging above so the text can be
-    asserted without inventing a machine state to produce it.
+    The refusal, in full, with the remedy. Apart from the judging above, so the self-test can check
+    the text.
 #>
 function Format-CorpusPreflightRefusal {
     param([string[]] $Problems)
@@ -413,7 +296,7 @@ could detach. It does hand back the five failed builds this preflight was writte
 }
 
 # =============================================================================================
-# SELF-TEST. Pure: no registry, no processes, no tool, no Outlook. Runs anywhere.
+# The self-test. No registry, no processes, no tool, no Outlook.
 # =============================================================================================
 
 function New-PreflightFact {
@@ -429,8 +312,7 @@ function New-PreflightFact {
         $OutlookResponding = $true,
         [string] $OutlookCommandLine = '',
         [int] $WarmupSeconds = 180,
-        # '' = absent, $null = could not be read. Untyped on purpose: a [string] parameter would
-        # turn $null into '' and the unreadable case could not be expressed at all.
+        # '' = absent, $null = could not be read. Untyped, because a [string] parameter turns $null into ''.
         $ImportPrfValue = '',
         $FirstRunPresent = $true,
         [string] $SetupKeyPath = 'HKCU:\Software\Microsoft\Office\16.0\Outlook\Setup'
@@ -607,19 +489,18 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# The Outlook profile helpers are among the helpers the scripts share, dot-sourced from ScriptHelpers.ps1
-# beside this script (Q154, Q166 (b), decision 215 (a)) - before the self-test, which holds them too.
+# The helpers the scripts share, staged beside this script: the Outlook profile helpers, the self-test's
+# assertions and Invoke-NativeCommand.
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
-# EVERYTHING BELOW TOUCHES THE MACHINE.
+# Everything below touches the machine.
 # =============================================================================================
 
-# THE GUARD, FIRST - before the tools check, the log, the expectation sheet, the preflight and the
-# dry run, which vets the store over COM. On the maintainer's workstation the profile every one
-# of those reads or drives is a real one. See THE GUEST GUARD in the banner.
+# The guard comes first: before the tools check, the log, the expectation sheet, the preflight and the dry run,
+# which vets the store over COM.
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
 Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
@@ -645,11 +526,9 @@ function Invoke-Corpus {
     Write-Host "=== $line"
     Add-Content -LiteralPath $LogPath -Value "`r`n=== $line"
 
-    # Output is captured and echoed rather than streamed, so a child that outlives the call
-    # cannot hold the pipe open. Every number these verbs print is meant to be kept anyway.
-    # Through Invoke-NativeCommand because this runs on the guests' Windows PowerShell 5.1: until
-    # it did, one line on the tool's stderr - an unhandled exception's report, say - surfaced as a
-    # NativeCommandError here, and the tool's own exit code and message were never read.
+    # Captured and echoed, not streamed, so a child that outlives the call cannot hold the pipe open. Through
+    # Invoke-NativeCommand, because Windows PowerShell 5.1 would end the script on the tool's first stderr line,
+    # before its exit code and message are read.
     $output = Invoke-NativeCommand { & $ToolsExe $Verb @Arguments 2>&1 }
     $code = $LASTEXITCODE
     $text = ($output | Out-String)
@@ -662,11 +541,8 @@ function Invoke-Corpus {
 }
 
 <#
-    Gathers what Test-CorpusPrecondition judges. READ-ONLY, and it makes no COM call: a preflight
-    that could itself start Outlook, or itself hang, would be the very fault it checks for.
-
-    Anything unreadable comes back as $null rather than as a guess, and the judging above knows
-    the difference between "no accounts" and "no accounts I could count".
+    Gathers what Test-CorpusPrecondition judges. Read-only, without a COM call. What cannot be read
+    comes back as $null, so the judging can tell "no accounts" from "no accounts I could count".
 #>
 function Get-CorpusPreflightFact {
     param([int] $WarmupSecondsWanted)
@@ -679,8 +555,8 @@ function Get-CorpusPreflightFact {
 
     $defaultProfile = (Get-ItemProperty -Path $hivePath -Name 'DefaultProfile' -ErrorAction SilentlyContinue).DefaultProfile
 
-    # ImportPRF and First-Run. An absent Setup key is an ANSWER (nothing set), not a failure to
-    # read one; only an exception leaves $importPrfValue at $null, which precondition 3 refuses.
+    # ImportPRF and First-Run. An absent Setup key is an answer: nothing is set. Only an exception leaves
+    # $importPrfValue at $null, which precondition 3 refuses.
     $setupKeyPath = Join-Path $hivePath 'Setup'
     try {
         $importPrfValue = ''
@@ -707,7 +583,8 @@ function Get-CorpusPreflightFact {
         $accountsKeyPath = Join-Path (Join-Path $profilesKeyPath $defaultProfile) $script:AccountsSubKeyName
         try {
             if (Test-Path -LiteralPath $accountsKeyPath) {
-                # MAIL accounts, not entries: Test-IsMailAccountEntry (ScriptHelpers.ps1) says why the two differ.
+                # Mail accounts, not entries: Test-IsMailAccountEntry (ScriptHelpers.ps1) says how the two
+                # differ.
                 $accountEntryCount = 0
                 foreach ($entry in @(Get-ChildItem -LiteralPath $accountsKeyPath -ErrorAction Stop)) {
                     $clsid = [string] $entry.GetValue('clsid', '')
@@ -719,10 +596,7 @@ function Get-CorpusPreflightFact {
                 }
             }
             else {
-                # The key is absent, which is not a failure to read: a profile that never had
-                # an account never had the container either. Measured 2026-09-15 on this
-                # project's guest - New-TierProfile.ps1 -Verify found NOTHING under it on a
-                # profile that had a PST and no internet account.
+                # An absent key is an answer too: a profile that never had an account does not have it.
                 $accountEntryCount = 0
             }
         }
@@ -743,7 +617,7 @@ function Get-CorpusPreflightFact {
                 if ($process.StartTime -lt $oldest.StartTime) { $oldest = $process }
             }
             catch {
-                # A start time this session cannot read tells us nothing about which is oldest.
+                # A start time this session cannot read says nothing about which process is the oldest.
             }
         }
 
@@ -777,20 +651,14 @@ function Get-CorpusPreflightFact {
 
 Remove-Item -LiteralPath $LogPath -Force -ErrorAction SilentlyContinue
 
-# --- 0. the expectation sheet. Pure: no Outlook. The tool's corpus-plan verb runs anywhere,
-#        the host included - run it there directly, because this script's guard refuses the
-#        host before any step. ------------------------------------------------------------------
-# Save this. Every measurement taken later is a ratio against one of these numbers, and computing
-# them afterwards from the store is both slower and less trustworthy than reading them off the
-# plan that produced it.
-#
-# It runs BEFORE the preflight on purpose: it is the one step that touches nothing, it is what the
-# header tells an operator to read before building, and a machine that fails the preflight should
-# still hand back the expectation sheet rather than nothing at all.
+# --- 0. The expectation sheet: what the plan will make. corpus-plan touches nothing, so it runs
+# before the preflight, and a machine that fails the preflight still prints the sheet. Keep it: every
+# measurement on the corpus is compared with one of its numbers. On the host, run the tool's
+# corpus-plan itself: this script's guard refuses the host.
 Invoke-Corpus -Verb 'corpus-plan' -Arguments $identity -Fatal | Out-Null
 
-# --- 0b. the three preconditions. Everything after this line drives Outlook over COM, including
-#         the dry run - corpus-build vets the store whether or not --execute is passed. ---------
+# --- 0b. The three preconditions. Everything after this drives Outlook over COM, the dry run too:
+# corpus-build vets the store with or without --execute.
 $facts = Get-CorpusPreflightFact -WarmupSecondsWanted $WarmupSeconds
 $importText = '(unreadable)'
 if ($null -ne $facts.ImportPrfValue) {
@@ -800,9 +668,7 @@ if ($null -ne $facts.ImportPrfValue) {
 }
 
 if ($SkipPreflight) {
-    # Preconditions 1 and 2 predict whether the build SUCCEEDS, and -SkipPreflight exists for a
-    # machine they read wrongly. Precondition 3 protects the corpus, and nothing downstream
-    # re-checks it - so it is not skipped. See Test-CorpusImportPrfGuard.
+    # Precondition 3 still counts: Test-CorpusImportPrfGuard says why.
     Write-LogLine ''
     Write-LogLine '=== preflight SKIPPED (-SkipPreflight) for the default profile and warmth. The tool''s own'
     Write-LogLine '    store guard still applies, and the ImportPRF check below is NOT skipped.'
@@ -852,7 +718,7 @@ if (-not $Execute) {
     return
 }
 
-# --- 1. placement, then dates. Cheap; creates and deletes a handful of throwaway items. -------
+# --- 1. Placement, then dates. Creates and deletes a handful of throwaway items.
 if (-not $SkipProbe) {
     $probe = Invoke-Corpus -Verb 'corpus-probe' -Arguments ($target + $identity + @('--execute'))
     if ($probe -ne 0) {
@@ -868,13 +734,12 @@ The probe did not verify a rung (exit $probe). STOP HERE.
     }
 }
 
-# --- 2. build. Resumable and idempotent. ------------------------------------------------------
+# --- 2. The build. It creates only the ordinals the manifest lacks.
 Invoke-Corpus -Verb 'corpus-build' `
     -Arguments ($target + $identity + @('--manifest', $Manifest, '--progress-every', "$ProgressEvery", '--execute')) `
     -Fatal | Out-Null
 
-# --- 3. what actually landed. Read-only; the build runs this on itself, and it is repeated here
-#        so an operator sees it as its own line rather than buried in build output. -------------
+# --- 3. What landed. Read-only. The build runs the same census on itself; here it stands on its own.
 Invoke-Corpus -Verb 'corpus-census' -Arguments ($target + $identity + @('--manifest', $Manifest)) | Out-Null
 
 Write-Host ''

@@ -13,8 +13,8 @@ public sealed record CorpusIndexedRow(int Ordinal, DateTime? DateReceivedUtc);
 /// <param name="Planned">Ordinals the population holds.</param>
 /// <param name="Indexed">Distinct planned ordinals the index returned at least one message row for.</param>
 /// <param name="Missing">Planned ordinals the index returned no row for, in order.</param>
-/// <param name="UndatedPlanned">Planned UNDATED ordinals.</param>
-/// <param name="UndatedIndexedWithADate">Undated ordinals the index nevertheless gave a received date.</param>
+/// <param name="UndatedPlanned">Planned ordinals without a date.</param>
+/// <param name="UndatedIndexedWithADate">Of those, the ones the index gave a received date all the same.</param>
 /// <param name="DatedCompared">Dated ordinals whose index date could be compared with what the store holds.</param>
 /// <param name="DatedMismatched">Of those, how many differ by more than <see cref="CorpusIndexCoverage.DateTolerance"/>.</param>
 /// <param name="ModalMismatchSeconds">The most common difference among the mismatches, index minus store, in seconds; null when none.</param>
@@ -33,16 +33,15 @@ public sealed record CorpusIndexCoverageReport(
     DateTime? NewestPlannedUtc)
 {
     /// <summary>
-    /// Planned UNDATED ordinals the index returned a row for - with <see cref="UndatedIndexedWithADate"/>,
-    /// how many of the undated rows the order-key tests will actually find undated
-    /// (the indexed guest's contacts, Q98 (f)).
+    /// Planned undated ordinals the index returned a row for. Less <see cref="UndatedIndexedWithADate"/>, it is
+    /// how many undated rows the order-key tests will find.
     /// </summary>
     public int UndatedIndexed { get; init; }
 
     /// <summary>
-    /// Non-mail ordinals the plan DATES - an all-kinds population's appointments and tasks
-    /// (<see cref="CorpusUndatedDetail.DeliveryUtc"/>, D62 (b)). Not counted in <see cref="UndatedPlanned"/>:
-    /// the index dates them, and must date them where the plan does.
+    /// Non-mail ordinals the plan dates: an all-kinds population's appointments and tasks
+    /// (<see cref="CorpusUndatedDetail.DeliveryUtc"/>). Not counted in <see cref="UndatedPlanned"/>, because
+    /// the index must date them where the plan does.
     /// </summary>
     public int PlannedDated { get; init; }
 
@@ -50,9 +49,9 @@ public sealed record CorpusIndexCoverageReport(
     public int PlannedDatedAsPlanned { get; init; }
 
     /// <summary>
-    /// Of <see cref="PlannedDated"/>, those the index returned a row for with ANOTHER date, or none - not yet
-    /// re-read after the delivery-time write, or dated by something other than the delivery time. Until it
-    /// is zero the population's order is not the plan's, so the index is not ready.
+    /// Of <see cref="PlannedDated"/>, those the index returned a row for with another date, or none: not read
+    /// again since the delivery time was written, or dated by something else. Until it is zero the population's
+    /// order is not the plan's, so the index is not ready.
     /// </summary>
     public int PlannedDatedMismatched { get; init; }
 
@@ -61,17 +60,17 @@ public sealed record CorpusIndexCoverageReport(
 }
 
 /// <summary>
-/// Whether the Windows Search index has taken a freshly built population in - the question the
-/// per-run hub rebuild has to answer before a live run may start, because every index test reads
-/// the hub and a hub the indexer has not reached is one they would measure half of.
+/// Whether the Windows Search index has taken a freshly built population in. The hub rebuild of a live run asks
+/// it before the run may start: every index test reads the hub, and would measure half of one the indexer has
+/// not finished.
 /// <para>
-/// <b>Coverage decides; the dates are REPORTED.</b> The build is complete when every planned
-/// ordinal has a message row. The received dates the index returns are compared with what the store
-/// holds - the manifest's read-back where there is one, the plan otherwise - and a systematic
-/// difference is printed with its size, because a difference equal to the machine's UTC offset is
-/// exactly the local-time misreading <c>LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier</c>
-/// exists to catch. It is that test's to fail, not this check's: this one only says when the index
-/// is ready to be measured.
+/// <b>Coverage decides; the dates of the mail are reported.</b> The index is ready when every planned ordinal
+/// has a message row and every appointment and task the plan dates has its planned date. For the mail, the
+/// received dates are compared with what the store holds - the manifest's read-back where there is one, the
+/// plan otherwise - and a systematic difference is printed with its size. A difference equal to the machine's
+/// UTC offset is the local-time misreading that
+/// <c>LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier</c> looks for; that test fails on it, this
+/// check does not.
 /// </para>
 /// <para>Pure: rows in, a report out. The index query that produces the rows is the command's.</para>
 /// </summary>
@@ -130,8 +129,8 @@ public static class CorpusIndexCoverage
             DateTime? plannedDelivery = spec.IsUndated ? plan.UndatedDetail(ordinal)?.DeliveryUtc : null;
             if (plannedDelivery != null)
             {
-                // An all-kinds appointment or task (D62 (b)): the index dates it, and must date it at the
-                // instant the plan gave it. Missing like any other ordinal until the index has a row for it.
+                // An all-kinds appointment or task: the index must date it at the instant the plan gave it.
+                // Missing like any other ordinal until the index has a row for it.
                 plannedDated++;
                 if (!byOrdinal.TryGetValue(ordinal, out List<CorpusIndexedRow>? plannedRows))
                 {
@@ -232,8 +231,7 @@ public static class CorpusIndexCoverage
     {
         ArgumentNullException.ThrowIfNull(report);
         CultureInfo invariant = CultureInfo.InvariantCulture;
-        // How many undated rows the index HOLDS undated - the number LiveOrderKeyCollationTests can
-        // measure - said in so many words whenever the population plans any (Q98 (f)).
+        // How many undated rows the index holds undated is the number LiveOrderKeyCollationTests can measure.
         string undatedRows = report.UndatedPlanned == 0
             ? string.Empty
             : $"; {report.UndatedIndexed.ToString(invariant)} of those in the index, "
