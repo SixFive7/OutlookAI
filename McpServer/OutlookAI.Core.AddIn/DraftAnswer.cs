@@ -21,6 +21,9 @@ namespace OutlookAI.Core.AddIn
         private static readonly Regex AloneOnItsLine = new Regex(
             @"(?m)^[ \t]*" + Removal + @"[ \t]*(\r?\n|\z)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
 
+        private static readonly Regex MarkerAloneOnItsLine = new Regex(
+            @"(?m)^[ \t]*" + ObjectTokens.Any + @"[ \t]*(\r?\n|\z)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+
         private static readonly Regex Link = new Regex(
             DraftMarkdown.LinkEnd, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
 
@@ -68,13 +71,40 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Puts the answer in the draft of <paramref name="document"/>: in the place of <paramref name="selection"/>, or without
         /// one in the place of all the text above the signature and the quoted mail. One undo step, taken back when it fails.
+        /// <para>
+        /// A request to take a picture out can bring the line that does so and no text. The text then stays as it is. Only a new
+        /// draft has none to keep, and is refused.
+        /// </para>
         /// </summary>
         public (bool Written, string? Error) PutIn(object document, DraftSelection? selection, out DraftWriteReport report)
         {
+            string text = Text;
+            if (Remove.Count > 0 && string.IsNullOrWhiteSpace(text))
+            {
+                report = DraftWriteReport.Nothing;
+                if (_startsOver)
+                    return (false, "Claude wrote no text");
+                try
+                {
+                    text = WithoutWhatGoes(selection?.Text ?? ComposeDocument.ReadDraftText(document));
+                }
+                catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+                {
+                    return (false, ComObjects.DescribeFailure(ex));
+                }
+            }
+
             return selection != null
-                ? selection.Replace(document, Text, Options, out report)
+                ? selection.Replace(document, text, Options, out report)
                 : ComposeDocument.WriteDraftText(
-                    document, Text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, Options, out report);
+                    document, text, DraftTextLayout.Paragraphs, replaceToEndWhenNoBoundary: true, Options, out report);
+        }
+
+        /// <summary>The text of a draft without the markers that the answer takes out, and without the lines they stand on alone.</summary>
+        private string WithoutWhatGoes(string draft)
+        {
+            string Left(Match m) => Remove.Contains(NameOf(m.Value)) ? string.Empty : m.Value;
+            return ObjectTokens.Any.Replace(MarkerAloneOnItsLine.Replace(draft, Left), Left);
         }
 
         /// <summary>
