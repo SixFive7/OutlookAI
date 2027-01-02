@@ -9,12 +9,9 @@ using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>
-    /// One signature as installed in the Outlook Signatures folder (data only).
-    /// </summary>
+    /// <summary>One signature as installed in the folder Outlook keeps them in.</summary>
     public sealed class SignatureInfo
     {
-        /// <summary>Creates a signature descriptor.</summary>
         public SignatureInfo(
             string name,
             string? excerpt,
@@ -33,37 +30,32 @@ namespace OutlookAI.Core.AddIn
             PictureCount = pictureCount;
         }
 
-        /// <summary>Signature name (file base name - what Outlook shows in its pickers).</summary>
+        /// <summary>The files' name without its extension, which is what Outlook shows.</summary>
         public string Name { get; }
 
-        /// <summary>Short plain-text excerpt (first lines) for language/purpose detection.</summary>
+        /// <summary>The first lines of its text, to tell its language and purpose by.</summary>
         public string? Excerpt { get; }
 
-        /// <summary>Full path of the .htm rendition (preferred for insertion), when present.</summary>
         public string? HtmlPath { get; }
 
-        /// <summary>Full path of the .rtf rendition, when present.</summary>
         public string? RtfPath { get; }
 
-        /// <summary>Full path of the .txt rendition, when present.</summary>
         public string? TextPath { get; }
 
-        /// <summary>The folder holding the HTML rendition's pictures (<see cref="SignaturePictureFolder"/>), when it exists.</summary>
+        /// <summary>The folder with the HTML's pictures (<see cref="SignaturePictureFolder"/>), when it exists.</summary>
         public string? ResourceDirectory { get; }
 
-        /// <summary>How many picture files <see cref="ResourceDirectory"/> holds.</summary>
         public int PictureCount { get; }
 
-        /// <summary>The best rendition for Word InsertFile: .htm, then .rtf, then .txt.</summary>
+        /// <summary>The file that goes into a mail: the .htm, else the .rtf, else the .txt.</summary>
         public string? PreferredFilePath => HtmlPath ?? RtfPath ?? TextPath;
 
         /// <summary>
-        /// The account this signature belongs to when its name is shaped like Outlook's local copy of
-        /// a roaming signature, <c>Name (address)</c>; null for a signature of this device.
+        /// The account this signature belongs to by its name, <c>Name (address)</c>, as Outlook's copy of a roaming
+        /// one has it; null for one of this PC.
         /// </summary>
         public string? ScopeAccount => SignatureRoaming.AccountSuffixOf(Name);
 
-        /// <summary>The renditions present, in the answers' vocabulary: html, rtf, text.</summary>
         public IReadOnlyList<string> Formats
         {
             get
@@ -89,34 +81,31 @@ namespace OutlookAI.Core.AddIn
         }
     }
 
-    /// <summary>The three renditions Outlook keeps of a signature, one per mail format, by name.</summary>
+    /// <summary>The three files Outlook keeps of a signature, one per mail format, by name.</summary>
     public static class SignatureFormats
     {
-        /// <summary>The .htm rendition, used by HTML mail.</summary>
+        /// <summary>The .htm, for HTML mail.</summary>
         public const string Html = "html";
 
-        /// <summary>The .rtf rendition, used by Rich Text mail.</summary>
+        /// <summary>The .rtf, for rich-text mail.</summary>
         public const string Rtf = "rtf";
 
-        /// <summary>The .txt rendition, used by plain-text mail.</summary>
+        /// <summary>The .txt, for plain-text mail.</summary>
         public const string Text = "text";
 
-        /// <summary>All three, in the order they are reported.</summary>
         public static readonly IReadOnlyList<string> All = Array.AsReadOnly(new[] { Html, Rtf, Text });
     }
 
     /// <summary>
-    /// Reads the signature files in the folder Outlook uses (<see cref="SignatureFolder"/>): names,
-    /// renditions, pictures and short plain-text excerpts. Content is never logged. Pure
-    /// filesystem - no COM, no registry beyond the folder value, safe on any machine, host-neutral.
-    /// Which account uses which signature is <see cref="SignatureEnvironment"/>.
+    /// Reads the signature files in the folder Outlook uses (<see cref="SignatureFolder"/>): names, formats, pictures and
+    /// short excerpts. Nothing of their content is logged. Which account uses which signature is
+    /// <see cref="SignatureEnvironment"/>.
     /// </summary>
     public static class SignatureCatalog
     {
-        /// <summary>Maximum excerpt length (payload discipline).</summary>
         public const int ExcerptMaxChars = 160;
 
-        /// <summary>Prefix of the throwaway test signatures live tests may create (S3 cleanup set).</summary>
+        /// <summary>How the name of every signature that the live tests make begins; what they clean up is known by it.</summary>
         public const string TestSignaturePrefix = "OutlookAI-McpTest-";
 
         private static readonly string[] SignatureExtensions = { ".htm", ".html", ".rtf", ".txt" };
@@ -126,13 +115,9 @@ namespace OutlookAI.Core.AddIn
             ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".emf", ".wmf", ".emz", ".wmz", ".svg", ".webp",
         };
 
-        /// <summary>
-        /// The Outlook signatures directory, resolved NOW from the value Outlook records
-        /// (<see cref="SignatureFolder"/>) - <c>%APPDATA%\Microsoft\Signatures</c> only when none is.
-        /// </summary>
+        /// <summary>The folder Outlook uses at this moment (<see cref="SignatureFolder"/>).</summary>
         public static string DefaultSignatureDirectory => SignatureFolder.CurrentPath;
 
-        /// <summary>True when a file name is a picture by its extension.</summary>
         public static bool IsPictureFile(string? fileName)
         {
             string extension = Path.GetExtension(fileName ?? string.Empty);
@@ -154,8 +139,7 @@ namespace OutlookAI.Core.AddIn
             && Path.GetFileNameWithoutExtension(file).Length > 0;
 
         /// <summary>
-        /// Enumerates the installed signatures (name-sorted). Missing directory =>
-        /// empty list. <paramref name="directory"/> overrides the resolved folder for tests.
+        /// The installed signatures, sorted by name; none when the folder is not there. <paramref name="directory"/> is for tests.
         /// </summary>
         public static IReadOnlyList<SignatureInfo> ListSignatures(string? directory = null)
         {
@@ -201,10 +185,7 @@ namespace OutlookAI.Core.AddIn
             return result;
         }
 
-        /// <summary>
-        /// Resolves a signature by name (case-insensitive). Returns null when no
-        /// signature of that name exists.
-        /// </summary>
+        /// <summary>By its name, in any case; null when there is none of that name.</summary>
         public static SignatureInfo? TryResolve(string name, string? directory = null)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -217,10 +198,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Short plain-text excerpt of a signature: the first two non-empty lines of the .txt
-        /// rendition, else of the HTML converted to text, else of the RTF's text - each decoded the
-        /// way it was written (<see cref="SignatureText"/>). Capped at <see cref="ExcerptMaxChars"/>.
-        /// Null when nothing is readable.
+        /// The first two lines with text of the .txt, else of the HTML, else of the RTF, no longer than
+        /// <see cref="ExcerptMaxChars"/>. Null when none can be read.
         /// </summary>
         public static string? TryReadExcerpt(string? textPath, string? htmlPath, string? rtfPath = null)
         {
@@ -253,8 +232,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// One rendition's whole text, decoded the way it was written (<see cref="SignatureText"/>): the .txt as it is,
-        /// the HTML and the RTF converted. Null when the file is absent or cannot be read.
+        /// One file's whole text, decoded the way it was written (<see cref="SignatureText"/>): the .txt as it is, the HTML and
+        /// the RTF converted. Null when the file is absent or cannot be read.
         /// </summary>
         public static string? TryReadPlainText(string? path) => TryReadPlainText(path, out _);
 

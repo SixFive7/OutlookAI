@@ -10,15 +10,13 @@ namespace OutlookAI.Core.AddIn
     public enum SignatureAutoChoiceOutcome
     {
         /// <summary>
-        /// The AI's choice goes in, from <see cref="SignatureAutoChoicePlan.Candidates"/>: replacing the draft's signature,
-        /// or added where it has none (Q226). One candidate is the choice without asking the AI.
+        /// The AI's choice goes in, from <see cref="SignatureAutoChoicePlan.Candidates"/>: replacing the draft's signature, or
+        /// added where it has none. One candidate is the choice without asking the AI.
         /// </summary>
         Choose,
 
-        /// <summary>The tick box is off.</summary>
         SettingOff,
 
-        /// <summary>Policy disables signatures: nothing may be inserted.</summary>
         SignaturesDisabled,
 
         /// <summary>
@@ -34,49 +32,38 @@ namespace OutlookAI.Core.AddIn
         NothingToChooseBetween,
     }
 
-    /// <summary>The add-in's plan for one draft: choose, among which signatures, or leave it, and why.</summary>
+    /// <summary>What the add-in does about one draft's signature: choose, among which signatures, or leave it, and why.</summary>
     public sealed class SignatureAutoChoicePlan
     {
-        /// <summary>Creates the plan.</summary>
         public SignatureAutoChoicePlan(SignatureAutoChoiceOutcome outcome, IReadOnlyList<SignatureInfo> candidates)
         {
             Outcome = outcome;
             Candidates = candidates ?? Array.Empty<SignatureInfo>();
         }
 
-        /// <summary>Choose, or why not.</summary>
         public SignatureAutoChoiceOutcome Outcome { get; }
 
-        /// <summary>The signatures the AI may choose among; empty unless <see cref="Outcome"/> is Choose.</summary>
+        /// <summary>Empty unless <see cref="Outcome"/> is Choose.</summary>
         public IReadOnlyList<SignatureInfo> Candidates { get; }
     }
 
     /// <summary>
-    /// The add-in's own choice of a draft's signature (Q158, Q162 (b), decided 2026-11-17; narrowed by Q225, Q226 and
-    /// Q231): under the tick box "Allow the AI to automatically choose the correct signature", on by default, the AI
-    /// picks the signature - by the language of the mail being answered, for one - when the task pane has written or
-    /// rewritten the body, and only then: nothing about a signature happens as a person opens, starts or edits a mail
-    /// in Outlook by hand. It chooses from the signatures the sending account can use, may add one to a draft that has
-    /// none (Q226), and chooses for that one message also while a policy or a deployed setting names a default, as
-    /// Outlook lets a person do (Q231); the stored signatures and defaults it never changes, nor a mail as it is sent.
-    /// With the box on, the signature in the draft may be replaced whoever chose it - the account's default, an agent's,
-    /// one a person picked before the pane was used (Q248, the maintainer's words of 2026-12-21: "the signature may be
-    /// changed. Even if the current version was chosen by an agent before"). Left alone is what a person changed after
-    /// the pane put one in or while it was writing, a signature that holds words no signature file has
-    /// (<see cref="MayBeReplaced"/>), and one that is the AI's choice already. The signatures
-    /// come from <see cref="SignatureSelector.Candidates"/>, the rule the MCP server's drafts use; what is here is what
-    /// only the add-in decides. Pure but for <see cref="MayBeReplaced"/> and <see cref="GoesIn"/>, which read the
-    /// signature files, so T1 pins it (Q163 (a)).
+    /// What only the add-in decides about a draft's signature, under the tick box "Allow the AI to automatically choose the
+    /// correct signature". Once the task pane has written or rewritten the body, and only then, the AI picks the signature from
+    /// those the sending account can use (<see cref="SignatureSelector.Candidates"/>), by the language of the mail being
+    /// answered, for one. It may add one to a draft that has none, and chooses for that one message also while an administrator
+    /// names a default, as Outlook lets a person do. The stored signatures and defaults never change by it.
+    /// <para>
+    /// The signature in the draft may be replaced whoever chose it: the account's default, an agent, or a person before the
+    /// pane was used. Left alone is what a person changed after the pane put one in or while it was writing, a signature that
+    /// holds words no signature file has (<see cref="MayBeReplaced"/>), and one that is the AI's choice already.
+    /// </para>
     /// </summary>
     public static class SignatureAutoChoice
     {
-        /// <summary>
-        /// The tick box's value under <c>HKCU\Software\OutlookAI</c>: a DWORD, 0 for off. Absent is on -
-        /// the maintainer's "(on by default)".
-        /// </summary>
+        /// <summary>The tick box's value under <c>HKCU\Software\OutlookAI</c>: a DWORD, 0 for off. Absent is on.</summary>
         public const string SettingValueName = "AutoChooseSignature";
 
-        /// <summary>Whether the tick box is on: anything but a stored 0.</summary>
         public static bool IsOn(int? storedValue) => storedValue != 0;
 
         /// <summary>
@@ -120,15 +107,11 @@ namespace OutlookAI.Core.AddIn
             || ReadingAs(region, candidates).Any();
 
         /// <summary>
-        /// Whether the AI's choice goes into the draft, asked once the AI has answered (Q248): yes, whoever put the
-        /// signature that is there - Outlook, as the account's default, an agent, or a person before the pane was used -
-        /// unless it may hold a person's own words (<see cref="MayBeReplaced"/>), or it is the AI's choice already. That is
-        /// the signature this pane put in, <paramref name="namePut"/>, or one whose words are those of the chosen
-        /// signature's file and of no other candidate's: the letters and digits in order, since Word lays out spacing and
-        /// punctuation its own way. Put in over itself, a signature would gain nothing and add steps to
-        /// Word's undo list. Two signatures with the same words and as many pictures cannot be told
-        /// apart in the draft, and a signature without words reads as none: the AI's choice goes in. Reads the
-        /// candidates' files (<see cref="SignatureCatalog.TryReadPlainText"/>).
+        /// Whether the AI's choice goes into the draft, asked once the AI has answered: yes, unless the signature there may hold a
+        /// person's own words (<see cref="MayBeReplaced"/>) or is the AI's choice already, which would gain nothing and add steps
+        /// to Word's undo list. That is the signature this pane put in, <paramref name="namePut"/>, or one whose words are those of
+        /// the chosen signature's file and of no other candidate's. Two signatures with the same words and as many pictures cannot
+        /// be told apart in the draft, and a signature without words reads as none: the AI's choice goes in.
         /// </summary>
         public static bool GoesIn(
             SignatureInfo chosen, string? regionNow, string? regionBefore, string? namePut, IReadOnlyList<SignatureInfo> candidates)
@@ -149,10 +132,7 @@ namespace OutlookAI.Core.AddIn
                 && string.Equals(readAs[0].Name, chosen.Name, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>
-        /// Whether to put the AI's choice in, and from which signatures. Pure. The pane asks it after it wrote the body,
-        /// and nothing else does (Q225).
-        /// </summary>
+        /// <summary>Whether to put the AI's choice in, and from which signatures; asked after the pane wrote the body.</summary>
         public static SignatureAutoChoicePlan Plan(
             bool settingOn, SignatureCandidates candidates, bool draftHasSignature, bool changedByPerson)
         {
@@ -233,7 +213,10 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static int Pictures(string? text) => (text ?? string.Empty).Count(c => c is '/' or '\u0001' or '\uFFFC');
 
-        /// <summary>The letters and digits in order, and an emoji, which is two characters that are neither.</summary>
+        /// <summary>
+        /// The letters and digits in order, since Word lays out spacing and punctuation its own way, and an emoji, which is two
+        /// characters that are neither.
+        /// </summary>
         private static string Words(string? text) =>
             new string((text ?? string.Empty).Where(c => char.IsLetterOrDigit(c) || char.IsSurrogate(c)).ToArray());
     }

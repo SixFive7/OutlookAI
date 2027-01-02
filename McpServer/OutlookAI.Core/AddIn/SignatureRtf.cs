@@ -11,10 +11,8 @@ using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>One picture inside an RTF signature (data only).</summary>
     public sealed class RtfPicture
     {
-        /// <summary>Creates the description.</summary>
         public RtfPicture(int number, int start, int length, string kind, int byteCount, int? widthTwips, int? heightTwips, string sha256, bool hasFallback)
         {
             Number = number;
@@ -28,38 +26,36 @@ namespace OutlookAI.Core.AddIn
             HasFallback = hasFallback;
         }
 
-        /// <summary>1-based position among the document's pictures - the N of <c>[[picture:N]]</c>.</summary>
+        /// <summary>Its position among the document's pictures, from 1: the N of <c>[[picture:N]]</c>.</summary>
         public int Number { get; }
 
         /// <summary>Where the picture's whole construct starts in the RTF.</summary>
         public int Start { get; }
 
-        /// <summary>The construct's length - a <c>{\pict}</c> group, or a <c>{\*\shppict}</c> group with its <c>{\nonshppict}</c> fallback.</summary>
+        /// <summary>The construct's length: a <c>{\pict}</c> group, or a <c>{\*\shppict}</c> group with its <c>{\nonshppict}</c> fallback.</summary>
         public int Length { get; }
 
         /// <summary>png, jpeg, emf, wmf, bitmap or unknown.</summary>
         public string Kind { get; }
 
-        /// <summary>The picture's own bytes (decoded from hex).</summary>
+        /// <summary>How many bytes the picture itself has, not its hex.</summary>
         public int ByteCount { get; }
 
-        /// <summary>Displayed width (<c>\picwgoal</c>, twips), when recorded.</summary>
+        /// <summary>The width it is shown at (<c>\picwgoal</c>, twips), when recorded.</summary>
         public int? WidthTwips { get; }
 
-        /// <summary>Displayed height (<c>\pichgoal</c>, twips), when recorded.</summary>
+        /// <summary>The height it is shown at (<c>\pichgoal</c>, twips), when recorded.</summary>
         public int? HeightTwips { get; }
 
-        /// <summary>SHA-256 of the picture's bytes, hex.</summary>
         public string Sha256 { get; }
 
-        /// <summary>True when the construct carries a <c>\nonshppict</c> fallback copy for old readers.</summary>
+        /// <summary>Whether the construct has a <c>\nonshppict</c> copy for old readers.</summary>
         public bool HasFallback { get; }
     }
 
-    /// <summary>The result of one find/replace over one rendition.</summary>
+    /// <summary>The result of one find and replace in one file of a signature.</summary>
     public sealed class SignatureTextReplacement
     {
-        /// <summary>Creates the result.</summary>
         public SignatureTextReplacement(string content, int replaced, int leftSplit)
         {
             Content = content;
@@ -67,35 +63,29 @@ namespace OutlookAI.Core.AddIn
             LeftSplit = leftSplit;
         }
 
-        /// <summary>The rendition after the replacement (unchanged when nothing was replaced).</summary>
         public string Content { get; }
 
-        /// <summary>How many occurrences were replaced.</summary>
         public int Replaced { get; }
 
         /// <summary>
-        /// How many more the visible text shows that formatting splits in the source (a bold word in the
-        /// middle, a spelling mark): none of those is replaced, because replacing across the formatting
-        /// would move or drop it.
+        /// How many more the visible text shows that formatting splits in the source (a bold word in the middle, a spelling mark).
+        /// None of those is replaced, because that would move or drop the formatting.
         /// </summary>
         public int LeftSplit { get; }
 
-        /// <summary>True when the visible text contains the phrase and formatting splits it every time.</summary>
         public bool FoundButSplit => Replaced == 0 && LeftSplit > 0;
     }
 
     /// <summary>
-    /// The RTF rendition, edited in place (Q159). Outlook's .rtf is what Rich Text mail inserts, with
-    /// its pictures EMBEDDED as hex - typically a <c>{\*\shppict{\pict ... \pngblip ...}}</c> followed by
-    /// a <c>{\nonshppict{\pict ... \wmetafile8 ...}}</c> fallback for old readers. Nothing here rebuilds
-    /// the RTF from another format: reading elides each picture to a <c>[[picture:N]]</c> token so the
-    /// text can be read and edited without shipping kilobytes of hex, and writing puts the original
-    /// construct back byte for byte wherever its token still stands.
+    /// A signature's .rtf, which goes into rich-text mail, edited in place: nothing here makes it anew from another format.
+    /// Its pictures are in it as hex, usually as <c>{\*\shppict{\pict ... \pngblip ...}}</c> with a
+    /// <c>{\nonshppict{\pict ... \wmetafile8 ...}}</c> copy for old readers behind it. Reading puts a token in the place of each,
+    /// so that the text can be read and edited without kilobytes of hex, and writing puts the original back byte for byte
+    /// where its token stands.
     /// <para>
-    /// Tokens: <c>[[picture:N]]</c> is the document's N-th picture as it was; <c>[[picture-file:NAME]]</c>
-    /// or <c>[[picture-file:NAME|WIDTHxHEIGHT]]</c> is a NEW picture from a PNG or JPEG file (in the
-    /// signature's picture folder, or an absolute path), at that size in pixels or its own.
-    /// Leaving a token out removes the picture; moving it moves it.
+    /// <c>[[picture:N]]</c> is the document's N-th picture as it was; <c>[[picture-file:NAME]]</c> or
+    /// <c>[[picture-file:NAME|WIDTHxHEIGHT]]</c> is a new one from a PNG or JPEG file (in the signature's picture folder, or an
+    /// absolute path), at that size in pixels or its own. Leaving a token out removes the picture; moving it moves it.
     /// </para>
     /// </summary>
     public static class SignatureRtf
@@ -107,8 +97,8 @@ namespace OutlookAI.Core.AddIn
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5));
 
         /// <summary>
-        /// Destinations whose text is not the document's text: tables, document info, pictures,
-        /// objects, field instructions, shapes. A <c>{\*\...}</c> group is skipped whatever it is.
+        /// Destinations whose text is not the document's: tables, document info, pictures, objects, field instructions, shapes. A
+        /// <c>{\*\...}</c> group is skipped whatever it is.
         /// </summary>
         private static readonly HashSet<string> SkippedDestinations = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -120,7 +110,6 @@ namespace OutlookAI.Core.AddIn
 
         // ------------------------------------------------------------------ pictures
 
-        /// <summary>The pictures of an RTF document, in order. Pure.</summary>
         public static IReadOnlyList<RtfPicture> FindPictures(string rtf)
         {
             if (rtf == null)
@@ -144,8 +133,8 @@ namespace OutlookAI.Core.AddIn
                     break;
                 }
 
-                // The construct: a {\*\shppict ...} parent holding only this picture, plus a
-                // {\nonshppict ...} fallback right after it; or the bare {\pict ...} group.
+                // The construct: a {\*\shppict ...} parent that holds only this picture, with a {\nonshppict ...} copy right
+                // after it; or the {\pict ...} group alone.
                 int start = pict;
                 int end = pictEnd;
                 bool hasFallback = false;
@@ -183,7 +172,7 @@ namespace OutlookAI.Core.AddIn
             return pictures;
         }
 
-        /// <summary>The RTF with every picture construct replaced by its <c>[[picture:N]]</c> token. Pure.</summary>
+        /// <summary>The RTF with <c>[[picture:N]]</c> in the place of every picture.</summary>
         public static string Elide(string rtf)
         {
             IReadOnlyList<RtfPicture> pictures = FindPictures(rtf);
@@ -206,11 +195,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Puts pictures back into an edited RTF: <c>[[picture:N]]</c> becomes the original's N-th
-        /// construct byte for byte, <c>[[picture-file:...]]</c> a new picture group from
-        /// <paramref name="pictureFile"/> (the file's bytes, or null when there is no such file).
-        /// Refuses (ArgumentException) a token naming a picture or file that does not exist, or a new
-        /// picture that is not PNG or JPEG. Pure over the resolver.
+        /// Puts pictures back into an edited RTF: for <c>[[picture:N]]</c> the original's N-th byte for byte, for
+        /// <c>[[picture-file:...]]</c> a new one from <paramref name="pictureFile"/> (the file's bytes, or null when there is no
+        /// such file). Throws an ArgumentException for a picture or file that does not exist, or a new picture that is not PNG or
+        /// JPEG.
         /// </summary>
         public static string Expand(string editedRtf, string originalRtf, Func<string, byte[]?> pictureFile)
         {
@@ -252,9 +240,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// An RTF picture group for a PNG or JPEG: <c>\picw</c>/<c>\pich</c> in HIMETRIC and
-        /// <c>\picwgoal</c>/<c>\pichgoal</c> in twips (at 96 dpi), as Word writes them. The size is the
-        /// one asked for in pixels, else the picture's own. Refuses any other format.
+        /// An RTF picture group for a PNG or JPEG, as Word writes one: <c>\picw</c>/<c>\pich</c> in HIMETRIC,
+        /// <c>\picwgoal</c>/<c>\pichgoal</c> in twips, at 96 dpi. Without a size in pixels it has the picture's own.
         /// </summary>
         public static string PictureGroup(byte[] image, int? widthPixels, int? heightPixels)
         {
@@ -279,7 +266,6 @@ namespace OutlookAI.Core.AddIn
                 .Append(@"\picwgoal").Append((width * 15).ToString(CultureInfo.InvariantCulture))
                 .Append(@"\pichgoal").Append((height * 15).ToString(CultureInfo.InvariantCulture))
                 .Append('\\').Append(blip).Append("\r\n");
-            // Sixty-four bytes a line, in lowercase hex, and a line break after every full line.
             for (int i = 0; i < image.Length; i += 64)
             {
                 int count = Math.Min(64, image.Length - i);
@@ -296,7 +282,7 @@ namespace OutlookAI.Core.AddIn
 
         // ------------------------------------------------------------------ text
 
-        /// <summary>The document's visible text: paragraphs as line breaks, tables and pictures skipped. Pure.</summary>
+        /// <summary>The document's visible text: paragraphs as line breaks, tables and pictures skipped.</summary>
         public static string ToPlainText(string rtf)
         {
             if (rtf == null)
@@ -316,7 +302,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Whether an RTF document has more than its text: bold, italic, underlined or coloured letters, a list, a table or a picture.
-        /// The font and its size do not count, because every document has them. Pure.
+        /// The font and its size do not count, because every document has them.
         /// </summary>
         public static bool HasFormatting(string rtf)
         {
@@ -365,7 +351,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Replaces visible text in place: every occurrence of <paramref name="find"/> (<see cref="SignatureText.Finder"/>)
         /// that sits whole inside one run of text (line breaks in the source allowed) becomes <paramref name="replace"/>,
-        /// escaped for RTF. An occurrence split by formatting is not touched and is counted. Pure.
+        /// escaped for RTF. An occurrence split by formatting is not touched and is counted.
         /// </summary>
         public static SignatureTextReplacement ReplaceText(string rtf, string find, string replace)
         {
@@ -469,8 +455,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A whole RTF document made 7-bit: binary (<c>\bin</c>) data kept as it is, every other character
-        /// above 0x7F escaped. What <see cref="SignatureText.EncodeRtf"/> writes.
+        /// A whole RTF document made 7-bit: binary (<c>\bin</c>) data kept as it is, every other character above 0x7F escaped.
         /// </summary>
         public static string EscapeNonAscii(string rtf)
         {
@@ -483,9 +468,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The bytes above 0x7F that a file holds outside binary data - letters in the document's code page that some
-        /// writer did not escape - as <c>\'xx</c>. <paramref name="rtf"/> holds each byte as the character of the same
-        /// value. A letter of two bytes keeps both: the second may well be a backslash.
+        /// The bytes above 0x7F that a file holds outside binary data, letters in the document's code page that some writer did
+        /// not escape, as <c>\'xx</c>. <paramref name="rtf"/> holds each byte as the character of the same value. A letter of two
+        /// bytes keeps both: the second may well be a backslash.
         /// </summary>
         internal static string EscapeRawBytes(string rtf)
         {
@@ -549,19 +534,17 @@ namespace OutlookAI.Core.AddIn
             return result.ToString();
         }
 
-        /// <summary>A minimal RTF document from plain text (Calibri 11), used only to create a missing rendition.</summary>
+        /// <summary>A minimal RTF document from plain text (Calibri 11), for a signature that has no .rtf yet.</summary>
         public static string FromText(string text)
         {
             return Header + EscapeText(text ?? string.Empty) + "}";
         }
 
         /// <summary>
-        /// A minimal RTF document from HTML - used only when a NEW signature is created without an RTF
-        /// rendition, so Rich Text mail does not lose the signature. Keeps paragraphs and line breaks,
-        /// bold, italic and underline, links (as hyperlink fields) and pictures (embedded from
-        /// <paramref name="pictureFile"/>, PNG and JPEG); drops the rest. Never used on an existing
-        /// signature: an update edits each rendition in place. The address of each picture it had to
-        /// drop goes into <paramref name="leftOut"/>.
+        /// A minimal RTF document from HTML, for a new signature that comes without an .rtf, so that rich-text mail has it too; an
+        /// update edits each file in place. Keeps paragraphs and line breaks, bold, italic and underline, links (as hyperlink
+        /// fields) and pictures (from <paramref name="pictureFile"/>, PNG and JPEG), and drops the rest. The address of each
+        /// picture it had to drop goes into <paramref name="leftOut"/>.
         /// </summary>
         public static string FromHtml(string html, Func<string, byte[]?> pictureFile, ICollection<string>? leftOut = null)
         {
@@ -601,12 +584,12 @@ namespace OutlookAI.Core.AddIn
                 HexValue = hexValue;
             }
 
-            /// <summary>The control word's letters, or null for a control symbol.</summary>
+            /// <summary>The control word's letters; null for a control symbol.</summary>
             public string? Word { get; }
 
             public int? Parameter { get; }
 
-            /// <summary>The control symbol's character (<c>'</c> for a hex escape), or null for a word.</summary>
+            /// <summary>The control symbol's character (<c>'</c> for a hex escape); null for a word.</summary>
             public char? Symbol { get; }
 
             /// <summary>The index just past the token, its delimiter space included.</summary>
@@ -770,8 +753,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The characters a reader shows, in order, each with its place in the source. The one way through the
-        /// document: what is shown, what is found and what may be rewritten follow from the same walk.
+        /// The characters a reader shows, in order, each with its place in the source. What is shown, what is found and what may
+        /// be rewritten all follow from this one walk, so they agree.
         /// </summary>
         private static List<VisibleCharacter> ReadVisible(string rtf, Encoding ansi)
         {
@@ -1057,7 +1040,7 @@ namespace OutlookAI.Core.AddIn
             return string.Equals(token.Word, word, StringComparison.Ordinal);
         }
 
-        /// <summary>The index of the brace closing the group that opens at <paramref name="open"/>, or -1.</summary>
+        /// <summary>The brace that closes the group opening at <paramref name="open"/>, or -1.</summary>
         private static int FindGroupEnd(string rtf, int open)
         {
             int depth = 0;
@@ -1098,8 +1081,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The <c>{\*\shppict</c> group directly enclosing a picture group - only when the picture is
-        /// its sole content, so eliding the parent elides nothing else - or -1.
+        /// The <c>{\*\shppict</c> group directly around a picture group, or -1. Only when the picture is all it holds, so that
+        /// taking it out takes nothing else.
         /// </summary>
         private static int EnclosingShppict(string rtf, int pictStart, int pictEnd)
         {
@@ -1109,7 +1092,6 @@ namespace OutlookAI.Core.AddIn
                 i--;
             }
 
-            // Expect "{\*\shppict" right before, possibly with whitespace.
             const string head = @"\shppict";
             int headStart = i - head.Length + 1;
             if (headStart < 0 || string.CompareOrdinal(rtf, headStart, head, 0, head.Length) != 0)
@@ -1145,7 +1127,7 @@ namespace OutlookAI.Core.AddIn
             return i;
         }
 
-        /// <summary>The picture's bytes: the hex digits at the picture group's own level (nested groups skipped), or its \bin data.</summary>
+        /// <summary>The picture's bytes: the hex digits at the picture group's own level (nested groups skipped), or its <c>\bin</c> data.</summary>
         private static byte[] PictureBytes(string rtf, int pictStart, int pictEnd)
         {
             List<byte> bytes = new List<byte>();

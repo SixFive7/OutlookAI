@@ -7,20 +7,18 @@ using System.Linq;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>What a draft tool's <c>signature</c> argument asks for (Q157 (a)).</summary>
+    /// <summary>What a draft tool's <c>signature</c> argument asks for.</summary>
     public enum SignatureRequestKind
     {
-        /// <summary>Left out: the sending account's effective default (update_draft: keep the draft's signature).</summary>
+        /// <summary>Left out: the sending account's default; in update_draft the draft keeps its signature.</summary>
         AccountDefault,
 
-        /// <summary>"none": no signature (update_draft: remove the draft's signature).</summary>
+        /// <summary>"none": no signature; update_draft takes the draft's away.</summary>
         None,
 
-        /// <summary>A signature by name.</summary>
         Named,
     }
 
-    /// <summary>A parsed <c>signature</c> argument.</summary>
     public sealed class SignatureRequest
     {
         private SignatureRequest(SignatureRequestKind kind, string? name)
@@ -29,19 +27,14 @@ namespace OutlookAI.Core.AddIn
             Name = name;
         }
 
-        /// <summary>The account's effective default.</summary>
         public static SignatureRequest AccountDefault { get; } = new SignatureRequest(SignatureRequestKind.AccountDefault, null);
 
-        /// <summary>No signature.</summary>
         public static SignatureRequest NoSignature { get; } = new SignatureRequest(SignatureRequestKind.None, null);
 
-        /// <summary>What was asked for.</summary>
         public SignatureRequestKind Kind { get; }
 
-        /// <summary>The name, for <see cref="SignatureRequestKind.Named"/>.</summary>
         public string? Name { get; }
 
-        /// <summary>A signature by name.</summary>
         public static SignatureRequest Named(string name)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -52,10 +45,10 @@ namespace OutlookAI.Core.AddIn
             return new SignatureRequest(SignatureRequestKind.Named, name.Trim());
         }
 
-        /// <summary>The reserved word the draft tools read as "no signature"; never a signature name.</summary>
+        /// <summary>What the draft tools read as "no signature"; never a signature's name.</summary>
         public const string NoSignatureKeyword = "none";
 
-        /// <summary>Null or blank is the default, "none" (any case) is no signature, anything else a name. Pure.</summary>
+        /// <summary>Null or blank is the default, "none" in any case is no signature, anything else a name.</summary>
         public static SignatureRequest Parse(string? argument)
         {
             if (string.IsNullOrWhiteSpace(argument))
@@ -73,36 +66,30 @@ namespace OutlookAI.Core.AddIn
     /// <summary>The account a draft is written in, as Outlook names it.</summary>
     public sealed class SignatureSendingAccount
     {
-        /// <summary>Creates the description.</summary>
         public SignatureSendingAccount(string? smtpAddress, string? displayName)
         {
             SmtpAddress = string.IsNullOrWhiteSpace(smtpAddress) ? null : smtpAddress!.Trim();
             DisplayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName!.Trim();
         }
 
-        /// <summary><c>Account.SmtpAddress</c>.</summary>
         public string? SmtpAddress { get; }
 
         /// <summary>
-        /// <c>Account.DisplayName</c> - for an Exchange account the name its profile entry carries as
-        /// <c>Account Name</c>, which is how an account signed in under an alias is still found.
+        /// <c>Account.DisplayName</c>. An Exchange account's entry in the profile has it as <c>Account Name</c>, so an account
+        /// that is signed in under an alias is found by it.
         /// </summary>
         public string? DisplayName { get; }
 
-        /// <summary>The address to show: the SMTP address, else the display name.</summary>
         public string Label => SmtpAddress ?? DisplayName ?? "(unknown account)";
     }
 
-    /// <summary>
-    /// What goes into a draft, and why (Q155 (c), Q156, Q157 (a), Q160) - the answer every draft
-    /// result carries and the instruction the COM host composes by.
-    /// </summary>
+    /// <summary>What goes into a draft, and why: every draft tool's answer carries it, and the COM host writes the draft by it.</summary>
     public sealed class SignatureDecision
     {
-        /// <summary>The draft signature came from the agent's choice.</summary>
+        /// <summary>The AI named it.</summary>
         public const string SourceRequested = "requested";
 
-        /// <summary>The draft signature is the sending account's own default in the profile.</summary>
+        /// <summary>It is the sending account's own default.</summary>
         public const string SourceAccountDefault = "accountDefault";
 
 
@@ -133,7 +120,6 @@ namespace OutlookAI.Core.AddIn
             RemoveExisting = removeExisting;
         }
 
-        /// <summary>What the agent asked for.</summary>
         public SignatureRequestKind Requested { get; }
 
         /// <summary>The signature to insert, or null for none.</summary>
@@ -142,13 +128,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Its file to insert (.htm preferred), or null.</summary>
         public string? FilePath { get; }
 
-        /// <summary>
-        /// requested | accountDefault | none. (policyDefault, a policy's or deployed default, is gone since 2026-11-18:
-        /// Outlook was measured not to use one, <see cref="SignaturePolicy.EffectiveDefault"/>.)
-        /// </summary>
+        /// <summary><see cref="SourceRequested"/>, <see cref="SourceAccountDefault"/> or <see cref="SourceNone"/>.</summary>
         public string Source { get; }
 
-        /// <summary>Why, in one sentence a person can read.</summary>
         public string Reason { get; }
 
         /// <summary>The Outlook profile whose defaults were consulted, or null when none could be.</summary>
@@ -157,44 +139,34 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The sending account's own default when the draft got something else, or null.</summary>
         public string? Suggestion { get; }
 
-        /// <summary>Why <see cref="Suggestion"/> is suggested.</summary>
         public string? SuggestionReason { get; }
 
-        /// <summary>Set when the request is refused: the message, and nothing may be composed.</summary>
+        /// <summary>Why the request is refused, and then nothing is written; null when it is not.</summary>
         public string? Refusal { get; }
 
         /// <summary>True when the draft's existing signature must go (signature="none").</summary>
         public bool RemoveExisting { get; }
 
-        /// <summary>True when the signature is a default rather than the agent's pick (Outlook's own injection then stands).</summary>
+        /// <summary>Whether it is a default: when Outlook put one in the draft itself, that one then stands.</summary>
         public bool IsDefault => Source == SourceAccountDefault;
     }
 
     /// <summary>
-    /// The signature a draft gets - one rule for the server's draft tools now and the add-in's
-    /// language pick later (Q158/Q162 (b): it will call <see cref="Candidates"/> and <see cref="Decide"/>
-    /// once the add-in references Core).
-    /// <list type="bullet">
-    /// <item><b>Left out</b>: the sending account's EFFECTIVE default for new mail or for replies and
-    /// forwards - its own in the profile Outlook is RUNNING (else the recorded default profile), whatever a
-    /// policy or deployed setting names, as Outlook does (<see cref="SignaturePolicy.EffectiveDefault"/>).</item>
-    /// <item><b>"none"</b>: no signature.</item>
-    /// <item><b>A name</b>: that signature - only one the sending account can use: any signature of
-    /// this device, and a roaming copy only for its own account.</item>
-    /// </list>
-    /// Policy (Q156): no signature at all while signatures are disabled. Under a forced default one message may
-    /// still have another signature or none, because Outlook's own compose window allows both: its Signature button
-    /// stays open (measured 2026-11-18, Q200 (a), <c>Docs/live-tier-on-the-vm.md</c> section 4.14).
-    /// Mail in a delegate or shared mailbox (Q160): the account Outlook answers with decides, as in Outlook itself, which puts
-    /// that account's own default in there (measured 2026-12-29, runbook section 4.21).
+    /// The signature a draft gets. Left out, that is the sending account's own default, for new mail or for replies and
+    /// forwards, in the profile Outlook runs on. A name is a signature of this PC, or a roaming copy for its own account only.
+    /// <para>
+    /// While a policy disables signatures there is none. A default that an administrator names limits nothing here: Outlook's
+    /// own compose window lets one message have another signature, or none (<see cref="SignaturePolicy"/>). For mail in a
+    /// mailbox that is somebody else's, the account Outlook answers with decides, as in Outlook itself.
+    /// </para>
     /// </summary>
     public static class SignatureSelector
     {
         /// <summary>
-        /// The decision for one draft. <paramref name="sendingAccount"/> is null for mail in a store no
-        /// account delivers to and for which Outlook names no account either. <paramref name="runningProfile"/> is the
-        /// profile Outlook runs on, when known. <paramref name="replyOrForward"/> is null when it is
-        /// not known (update_draft): then a policy forcing either default is honoured. Pure.
+        /// The decision for one draft. <paramref name="sendingAccount"/> is null for mail in a store no account delivers to and
+        /// for which Outlook names no account either, <paramref name="runningProfile"/> when the profile Outlook runs on is not
+        /// known, and <paramref name="replyOrForward"/> for a draft that was there already: the default is then the one for new
+        /// mail.
         /// </summary>
         public static SignatureDecision Decide(
             SignatureEnvironment environment,
@@ -268,7 +240,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     if (effective.Name == null)
                     {
-                        // Q155 (c): suggest what matches the sending account - its own roaming signature, when it has one.
+                        // Worth naming: the sending account's own roaming signature, when it has one.
                         SignatureInfo? own = sendingAccount?.SmtpAddress == null || !environment.Roaming.MayRoamFor(sendingAccount.SmtpAddress)
                             ? null
                             : environment.Signatures.FirstOrDefault(
@@ -292,13 +264,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Checks a request BEFORE any COM work, as far as it can be checked without Outlook: that a
-        /// named signature exists, that policy allows it, and - when the sending account is already
-        /// known (new_draft) - that the account can use it. With the account not known yet (a reply, a
-        /// forward, update_draft), a roaming signature passes here as its own account's: whose draft it
-        /// is, only the COM host learns, and it refuses there, by the same rule and before anything is
-        /// saved. Throws the refusal as an <see cref="ArgumentException"/>; returns the signature to hand
-        /// the COM host.
+        /// Checks a request before Outlook is asked anything: that a named signature exists, that policy allows it and, when the
+        /// sending account is known (new_draft), that the account can use it. When it is not (a reply, a forward, update_draft), a
+        /// roaming signature passes here as its own account's; the COM host, which learns whose draft it is, refuses by the same
+        /// rule before anything is saved. Throws the refusal; returns the signature for the COM host.
         /// </summary>
         public static SignatureInfo? Validate(
             SignatureEnvironment environment, SignatureRequest request, string? knownSendingAccount, bool? replyOrForward)
@@ -325,11 +294,7 @@ namespace OutlookAI.Core.AddIn
             return named;
         }
 
-        /// <summary>
-        /// The signatures an account can use, and whether policy disables signatures - what the add-in's
-        /// own choice chooses from (Q158, Q162 (b)). A setting that names a default limits nothing here:
-        /// it shuts what is stored, not one message's signature (Q231). Pure.
-        /// </summary>
+        /// <summary>The signatures an account can use, and whether policy disables signatures: what the add-in's own choice chooses from.</summary>
         public static SignatureCandidates Candidates(SignatureEnvironment environment, SignatureSendingAccount? sendingAccount)
         {
             if (environment == null)
@@ -362,8 +327,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The profile whose defaults apply: the running one, else the recorded default, else the
-        /// only one. Null - with the reason - when none of those exists.
+        /// The profile whose defaults apply: the running one, else the recorded default, else the only one. Null, with the
+        /// reason, when there is none of those.
         /// </summary>
         private static string? ProfileFor(SignatureEnvironment environment, string? runningProfile, out string note)
         {
@@ -395,9 +360,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The sending account's entry in one profile: by its address first, then - for an Exchange
-        /// account whose profile entry is named after another address of the mailbox (an alias) - by
-        /// the name Outlook shows it under. Null, with the reason, when neither finds exactly one.
+        /// The sending account's entry in one profile: by its address, or, for an Exchange account whose entry has another address
+        /// of the mailbox (an alias), by the name Outlook shows it under. Null, with the reason, when neither finds exactly one.
         /// </summary>
         private static ProfileAccountEntry? FindAccountEntry(
             SignatureEnvironment environment, string profile, SignatureSendingAccount account, out string? note)
@@ -528,31 +492,22 @@ namespace OutlookAI.Core.AddIn
         }
     }
 
-    /// <summary>
-    /// What one account can choose from (data only) - the input of the add-in's own choice (Q158,
-    /// Q162 (b)): the signatures it may use, with their excerpts for the language, and whether policy
-    /// leaves any choice at all.
-    /// </summary>
     public sealed class SignatureCandidates
     {
-        /// <summary>Creates the description.</summary>
         public SignatureCandidates(IReadOnlyList<SignatureInfo> usable, bool signaturesDisabled)
         {
             Usable = usable;
             SignaturesDisabled = signaturesDisabled;
         }
 
-        /// <summary>The signatures the account may use (empty when policy disables signatures).</summary>
         public IReadOnlyList<SignatureInfo> Usable { get; }
 
-        /// <summary>True when policy disables signatures: nothing may be inserted.</summary>
         public bool SignaturesDisabled { get; }
     }
 
-    /// <summary>A manage_signature refusal made for a reason outside the request's own shape: policy, roaming.</summary>
+    /// <summary>A signature refused for a reason outside the request itself, such as a policy or roaming.</summary>
     public sealed class SignatureRefusedException : ArgumentException
     {
-        /// <summary>Creates the refusal.</summary>
         public SignatureRefusedException(string reason, string message)
             : base(message)
         {
@@ -560,11 +515,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Machine-readable reason: <c>signatures_disabled_by_policy</c>; <c>default_set_by_policy</c>, which since
-        /// Q228 (b) refuses every manage_signature write while a policy or a deployed setting names a default (until
-        /// then a default change only, and <c>signature_forced_by_policy</c> deleting the signature it named);
-        /// <c>managed_in_mailbox</c>; <c>account_may_roam</c>; <c>signature_of_another_account</c>; and
-        /// <c>signature_not_usable</c>, a draft's signature the sending account cannot use.
+        /// One word for a program: <c>signatures_disabled_by_policy</c>; <c>default_set_by_policy</c>, for every write of
+        /// manage_signature while an administrator names a default; <c>managed_in_mailbox</c>; <c>account_may_roam</c>;
+        /// <c>signature_of_another_account</c>; and <c>signature_not_usable</c>, for a draft's signature that does not exist or
+        /// that the sending account cannot use.
         /// </summary>
         public string Reason { get; }
     }

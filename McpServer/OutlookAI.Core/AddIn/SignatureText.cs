@@ -11,7 +11,6 @@ namespace OutlookAI.Core.AddIn
     /// <summary>A signature file decoded: its text and how it was stored, so a rewrite can store it the same way.</summary>
     public sealed class DecodedSignatureText
     {
-        /// <summary>Creates the description.</summary>
         public DecodedSignatureText(string text, string encodingName, int codePage, bool hasBom, long byteLength)
         {
             Text = text;
@@ -21,36 +20,32 @@ namespace OutlookAI.Core.AddIn
             ByteLength = byteLength;
         }
 
-        /// <summary>The decoded text.</summary>
         public string Text { get; }
 
         /// <summary>The encoding's web name: utf-8, utf-16, windows-1252, us-ascii...</summary>
         public string EncodingName { get; }
 
-        /// <summary>The encoding's code page (65001 UTF-8, 1200 UTF-16 LE, 1252 ...).</summary>
+        /// <summary>65001 for UTF-8, 1200 for UTF-16 LE, 1252 for a Western file, and so on.</summary>
         public int CodePage { get; }
 
         /// <summary>True when the file started with a byte order mark.</summary>
         public bool HasBom { get; }
 
-        /// <summary>The file's size.</summary>
         public long ByteLength { get; }
     }
 
     /// <summary>
-    /// Reads and writes the three signature renditions in the encodings they are stored in (Q159:
-    /// "without breaking or converting anything"). The rules, per file:
+    /// Reads and writes the three files of a signature in the encodings they are stored in, so that a rewrite changes nothing
+    /// but what it is for:
     /// <list type="bullet">
-    /// <item><b>.htm</b> - a byte order mark wins; else the <c>charset</c> the document declares
-    /// (Word writes <c>windows-1252</c> for a Western signature); else UTF-8 when the bytes are valid
-    /// UTF-8; else the ANSI code page. A rewrite keeps the declared charset, writing any character it
-    /// cannot hold as a numeric character reference rather than switching encodings; a document that
-    /// declares none gets a <c>utf-8</c> declaration only when it needs one (non-ASCII text).</item>
-    /// <item><b>.txt</b> - a byte order mark wins; else UTF-8 when valid; else ANSI. A rewrite keeps
-    /// the encoding, and moves to UTF-16 LE with a mark (what Outlook writes) only when the text no
-    /// longer fits the old one.</item>
-    /// <item><b>.rtf</b> - 7-bit by definition; anything else is written as <c>\uN?</c>. A byte above 0x7F that a
-    /// file holds all the same is a letter of its code page and is read as <c>\'xx</c>, the same letter.</item>
+    /// <item><b>.htm</b>: a byte order mark decides, else the <c>charset</c> the document declares (Word writes
+    /// <c>windows-1252</c> for a Western signature), else it is UTF-8 when the bytes are that, else the ANSI code page. A
+    /// rewrite keeps the declared charset and writes a character that has no place in it as a numeric character reference; a
+    /// document that declares none gets a <c>utf-8</c> declaration once it holds more than ASCII.</item>
+    /// <item><b>.txt</b>: a byte order mark decides, else it is UTF-8 when the bytes are that, else ANSI. A rewrite keeps
+    /// that, and goes to UTF-16 LE with a mark, as Outlook writes it, when the text no longer fits.</item>
+    /// <item><b>.rtf</b>: 7-bit; anything else is written as <c>\uN?</c>. A byte above 0x7F that a file holds all the same is
+    /// a letter of its code page and is read as <c>\'xx</c>, the same letter.</item>
     /// </list>
     /// </summary>
     public static class SignatureText
@@ -62,8 +57,7 @@ namespace OutlookAI.Core.AddIn
 #if !NETFRAMEWORK
         static SignatureText()
         {
-            // The ANSI code pages are not in .NET's box until the provider is registered; on .NET
-            // Framework they always are.
+            // .NET knows the Windows code pages only after this; the .NET Framework always does.
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         }
 #endif
@@ -78,14 +72,12 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Reads an .htm rendition.</summary>
         public static DecodedSignatureText ReadHtml(string path)
         {
             byte[] bytes = File.ReadAllBytes(path);
             return DecodeHtml(bytes);
         }
 
-        /// <summary>Reads a .txt rendition.</summary>
         public static DecodedSignatureText ReadText(string path)
         {
             byte[] bytes = File.ReadAllBytes(path);
@@ -93,10 +85,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Reads an .rtf rendition as the 7-bit text it is. Its two exceptions: the raw data after <c>\binN</c> must
-        /// survive a rewrite unchanged, so each of its bytes becomes the one character of the same value (ISO-8859-1); and a
-        /// letter some writer left as a raw byte becomes <c>\'xx</c>. So a character above 0x7F outside <c>\bin</c> data
-        /// always is a real one, that an edit put in.
+        /// Reads an .rtf as the 7-bit text it is, with two exceptions. The raw data after <c>\binN</c> must survive a rewrite
+        /// unchanged, so each of its bytes becomes the one character of the same value (ISO-8859-1); and a letter some writer left
+        /// as a raw byte becomes <c>\'xx</c>. So a character above 0x7F outside <c>\bin</c> data always is a real one, that an edit
+        /// put in.
         /// </summary>
         public static DecodedSignatureText ReadRtf(string path)
         {
@@ -107,11 +99,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A code page by its number. The one way in for all of Core and the server, with
-        /// <see cref="StrictCodePage"/>: .NET knows the Windows code pages only once this class has
-        /// registered them, so a caller that asks <see cref="Encoding"/> itself is refused when it is the
-        /// first to need one in its process - as <c>manage_signature</c>'s create was.
-        /// <c>T1/SignatureCodePageTests</c> fails on a second way in.
+        /// A code page by its number. All of Core and the server goes through here or through <see cref="StrictCodePage"/>: .NET
+        /// knows the Windows code pages only once this class has registered them, so <see cref="Encoding"/> itself refuses whoever
+        /// is the first to need one in its process. SignatureCodePageTests fails on another way in.
         /// </summary>
         internal static Encoding CodePage(int codePage) => Encoding.GetEncoding(codePage);
 
@@ -119,12 +109,11 @@ namespace OutlookAI.Core.AddIn
         internal static Encoding StrictCodePage(int codePage) =>
             Encoding.GetEncoding(codePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
 
-        /// <summary>ISO-8859-1: the byte-for-byte mapping the RTF rendition is read and written through.</summary>
+        /// <summary>ISO-8859-1: each byte the character of the same value, for reading and writing RTF.</summary>
         public static Encoding Latin1 => Encoding.GetEncoding(28591);
 
         /// <summary>
-        /// Wraps an HTML fragment into a minimal document with a utf-8 charset meta;
-        /// a full document (contains &lt;html&gt;) is written as-is.
+        /// An HTML fragment as a whole document that declares utf-8; a document (one with &lt;html&gt;) stays as it is.
         /// </summary>
         public static string EnsureHtmlDocument(string html)
         {
@@ -138,7 +127,6 @@ namespace OutlookAI.Core.AddIn
                 + "\r\n</body></html>";
         }
 
-        /// <summary>Decodes .htm bytes by mark, declared charset, UTF-8 validity, then ANSI. Pure.</summary>
         public static DecodedSignatureText DecodeHtml(byte[] bytes)
         {
             if (bytes == null)
@@ -161,7 +149,6 @@ namespace OutlookAI.Core.AddIn
             return DecodePlain(bytes);
         }
 
-        /// <summary>Decodes .txt bytes by mark, UTF-8 validity, then ANSI. Pure.</summary>
         public static DecodedSignatureText DecodePlain(byte[] bytes)
         {
             if (bytes == null)
@@ -192,8 +179,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The bytes to store an .htm rendition as. <paramref name="previous"/> is how the file was
-        /// stored before (null for a new signature). Pure.
+        /// The bytes to store an .htm as. <paramref name="previous"/> is how the file was stored before, null for a new signature.
         /// </summary>
         public static byte[] EncodeHtml(string html, DecodedSignatureText? previous)
         {
@@ -225,8 +211,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The bytes to store a .txt rendition as: the old encoding when the text still fits it,
-        /// UTF-16 LE with a mark (Outlook's own choice) otherwise and for a new signature. Pure.
+        /// The bytes to store a .txt as: in the old encoding when the text still fits it, else, and for a new signature, UTF-16 LE
+        /// with a mark, as Outlook writes it.
         /// </summary>
         public static byte[] EncodeText(string text, DecodedSignatureText? previous)
         {
@@ -255,14 +241,13 @@ namespace OutlookAI.Core.AddIn
                 }
                 catch (EncoderFallbackException)
                 {
-                    // The text no longer fits: Outlook's own encoding, marked, which every reader takes.
+                    // The text no longer fits.
                 }
             }
 
             return WithPreamble(Encoding.Unicode, Encoding.Unicode.GetBytes(text));
         }
 
-        /// <summary>The bytes of an .rtf rendition: 7-bit, anything else as <c>\uN?</c>. Pure.</summary>
         public static byte[] EncodeRtf(string rtf)
         {
             if (rtf == null)
@@ -293,9 +278,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// An HTML document that declares UTF-8: one that declares nothing gets the declaration in its
-        /// head (or a minimal head when it has none); one that already declares a charset keeps its
-        /// own. Pure.
+        /// The document with a declaration of UTF-8 in its head, which is made when there is none. One that declares a charset
+        /// already stays as it is.
         /// </summary>
         public static string EnsureUtf8Declaration(string html)
         {
@@ -329,9 +313,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The white space inside a line that counts as one and the same when text is looked for: space, tab, no-break
-        /// space and the spaces of a fixed width. One rule for all three renditions, because each spells it its own way.
-        /// As the inside of a regular expression's square brackets.
+        /// The white space inside a line that counts as one and the same when text is looked for: space, tab, no-break space and
+        /// the spaces of a fixed width, which the three files of a signature each spell their own way. As the inside of a regular
+        /// expression's square brackets.
         /// </summary>
         internal const string Spaces = @" \t\u00A0\u2002-\u200A\u202F";
 
@@ -378,7 +362,6 @@ namespace OutlookAI.Core.AddIn
             return new Regex(pattern.ToString(), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
         }
 
-        /// <summary>True when every character is 7-bit.</summary>
         public static bool IsAscii(string text)
         {
             foreach (char c in text)

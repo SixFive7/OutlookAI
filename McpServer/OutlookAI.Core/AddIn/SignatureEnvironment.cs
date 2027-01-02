@@ -9,31 +9,29 @@ using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>Which registry hive a signature setting lives in.</summary>
     public enum SignatureRegistryHive
     {
-        /// <summary>HKEY_CURRENT_USER - every per-user Outlook and Office setting, policy included.</summary>
+        /// <summary>HKEY_CURRENT_USER: every per-user Outlook and Office setting, policy included.</summary>
         CurrentUser,
 
-        /// <summary>HKEY_LOCAL_MACHINE - only the Click-to-Run configuration (the Office build and product).</summary>
+        /// <summary>HKEY_LOCAL_MACHINE: only the Click-to-Run configuration (the Office build and product).</summary>
         LocalMachine,
     }
 
     /// <summary>
-    /// Read-only access to the registry values the signature model reads - the T1 seam. The live
-    /// implementation is <see cref="LiveSignatureSettingsRegistry"/>; nothing here ever writes, and
-    /// no policy value is ever written by this product.
+    /// Read-only access to the registry values that decide about signatures, so that tests can give their own. OutlookAI never
+    /// writes a policy value.
     /// </summary>
     public interface ISignatureSettingsRegistry
     {
         /// <summary>
-        /// A value as stored - a string for REG_SZ (REG_EXPAND_SZ expanded), an int for REG_DWORD,
-        /// a byte array for REG_BINARY - or null when the key or the value is absent or unreadable.
+        /// A value as stored: a string for REG_SZ (REG_EXPAND_SZ expanded), an int for REG_DWORD, a byte array for REG_BINARY, or
+        /// null when the key or the value is absent or cannot be read.
         /// </summary>
         object? ReadValue(SignatureRegistryHive hive, string keyPath, string valueName);
     }
 
-    /// <summary>The live registry, read-only. Unreadable counts as absent: a key that cannot be read is not one we can honour.</summary>
+    /// <summary>The registry of this PC. What cannot be read counts as absent.</summary>
     public sealed class LiveSignatureSettingsRegistry : ISignatureSettingsRegistry
     {
         /// <inheritdoc />
@@ -55,7 +53,6 @@ namespace OutlookAI.Core.AddIn
     /// <summary>Where the signature files are, and why there (list_signatures' <c>folder</c>).</summary>
     public sealed class SignatureFolderInfo
     {
-        /// <summary>Creates the description.</summary>
         public SignatureFolderInfo(string path, bool fromRegistry, string? recordedValue)
         {
             Path = path;
@@ -63,39 +60,31 @@ namespace OutlookAI.Core.AddIn
             RecordedValue = recordedValue;
         }
 
-        /// <summary>The folder, absolute.</summary>
         public string Path { get; }
 
         /// <summary>True when Outlook's recorded <c>Common\General\Signatures</c> value named it; false for the default.</summary>
         public bool FromRegistry { get; }
 
-        /// <summary>The recorded value as written, when there is one.</summary>
         public string? RecordedValue { get; }
     }
 
-    /// <summary>
-    /// The signature folder, resolved fresh on every call from the value Outlook records - the one
-    /// rule the add-in and the server share (<see cref="SignatureFolderLocation"/>).
-    /// </summary>
+    /// <summary>The signature folder by the value Outlook records (<see cref="SignatureFolderLocation"/>), read on every call.</summary>
     public static class SignatureFolder
     {
-        /// <summary>HKCU path of the key whose <c>Signatures</c> value names the folder, for the detected Office.</summary>
+        /// <summary>The key under HKCU whose <c>Signatures</c> value names the folder.</summary>
         public static string RegistryKeyPath => SignatureFolderLocation.GeneralKeyPath;
 
-        /// <summary>The value name (<c>Signatures</c>).</summary>
         public const string RegistryValueName = SignatureFolderLocation.ValueName;
 
-        /// <summary>The folder Outlook uses now.</summary>
         public static string CurrentPath => Current().Path;
 
-        /// <summary>The folder Outlook uses now, with where that came from.</summary>
         public static SignatureFolderInfo Current()
         {
             return Read(new LiveSignatureSettingsRegistry(),
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
         }
 
-        /// <summary>The folder a registry names, for one %APPDATA%. Pure over the seam.</summary>
+        /// <summary>The folder that <paramref name="registry"/> names.</summary>
         public static SignatureFolderInfo Read(ISignatureSettingsRegistry registry, string appDataRoaming)
         {
             if (registry == null)
@@ -110,58 +99,50 @@ namespace OutlookAI.Core.AddIn
         }
     }
 
-    /// <summary>Where a signature policy value came from, strongest first.</summary>
+    /// <summary>Where a rule came from, strongest first.</summary>
     public enum SignaturePolicySource
     {
-        /// <summary>Cloud Policy (<c>HKCU\Software\Policies\Microsoft\Cloud\Office\16.0</c>) - overrides Group Policy.</summary>
+        /// <summary>Cloud Policy (<c>HKCU\Software\Policies\Microsoft\Cloud\Office\16.0</c>), which overrides Group Policy.</summary>
         CloudPolicy,
 
         /// <summary>Group Policy (<c>HKCU\Software\Policies\Microsoft\Office\16.0</c>).</summary>
         GroupPolicy,
 
         /// <summary>
-        /// A deployed preference (<c>HKCU\Software\Microsoft\Office\16.0\Common\MailSettings</c>) - not a
-        /// policy, but Outlook's own Signatures dialog treats it as one: it shuts the dialog under it and rewrites every
-        /// account's own defaults to it as it opens (measured 2026-11-18, <see cref="SignaturePolicy.LocksSignatures"/>).
+        /// A deployed preference (<c>HKCU\Software\Microsoft\Office\16.0\Common\MailSettings</c>). It is no policy, but Outlook's
+        /// own Signatures dialog treats it as one (<see cref="SignaturePolicy.LocksSignatures"/>).
         /// </summary>
         Preference,
     }
 
     /// <summary>
-    /// The administrator's signature rules (Q156), as far as the registry carries them. Read-only:
-    /// this product never writes a policy or a deployed preference.
+    /// The administrator's signature rules in the registry.
     /// <list type="bullet">
-    /// <item><c>DisableSignatures</c> (DWORD 1, the Group Policy "Do not allow signatures for e-mail
-    /// messages") - no signature at all.</item>
-    /// <item><c>NewSignature</c> / <c>ReplySignature</c> (a string, a signature name) - a default an administrator
-    /// names for new mail and for replies and forwards, from a policy source or from the preference key, where it is a
-    /// deployed default. Under either manage_signature writes nothing (Q156, Q228 (b)), as Outlook's own Signatures
-    /// dialog lets a user change nothing (<see cref="LocksSignatures"/>).</item>
+    /// <item><c>DisableSignatures</c> (DWORD 1, the Group Policy "Do not allow signatures for e-mail messages"): no
+    /// signature at all.</item>
+    /// <item><c>NewSignature</c> / <c>ReplySignature</c> (a string, a signature's name): the default an administrator names
+    /// for new mail and for replies and forwards, in a policy or in the preference key. Under either of them
+    /// manage_signature writes nothing (<see cref="LocksSignatures"/>).</item>
     /// </list>
-    /// Precedence among them: Cloud Policy over Group Policy (documented, ms-cloudpol) over the preference. But they
-    /// do not decide which signature a draft gets. MEASURED 2026-11-18 on Office LTSC 2024 (Q200 (a), Q201;
-    /// <c>Docs/live-tier-on-the-vm.md</c> section 4.14), with the values set before Outlook started: Outlook put an
-    /// account's own default in a new mail, a reply and a forward, not theirs - as REG_SZ and as REG_EXPAND_SZ - put
-    /// nothing in a new mail, a reply or a forward of an account with no default of its own for it, under the policy and
-    /// under the deployed setting alike, and kept its Signature button open (<see cref="EffectiveDefault"/>). Outlook's
-    /// Signatures dialog, opened under either, rewrites every account's own defaults to the setting's: from then on the
-    /// account's own is the setting's, and OutlookAI, reading the account's own, follows.
+    /// Cloud Policy goes before Group Policy, and that before the preference.
+    /// <para>
+    /// A default that an administrator names does not decide which signature a draft gets. Outlook (Office LTSC 2024) puts the
+    /// account's own default in a new mail, a reply and a forward, nothing when the account has none, and keeps its Signature
+    /// button open. But its Signatures dialog, once opened under such a setting, rewrites every account's own defaults to the
+    /// setting's, and OutlookAI, which reads the account's own, then follows.
+    /// </para>
     /// </summary>
     public sealed class SignaturePolicy
     {
-        /// <summary>The value forbidding signatures.</summary>
         public const string DisableSignaturesValueName = "DisableSignatures";
 
-        /// <summary>The value naming the new-mail default.</summary>
         public const string NewSignatureValueName = "NewSignature";
 
-        /// <summary>The value naming the reply/forward default.</summary>
         public const string ReplySignatureValueName = "ReplySignature";
 
-        /// <summary>No policy and no preference: per-account defaults decide.</summary>
+        /// <summary>No policy and no preference.</summary>
         public static readonly SignaturePolicy None = new SignaturePolicy(false, null, null, null, null, null);
 
-        /// <summary>Creates the policy view.</summary>
         public SignaturePolicy(
             bool signaturesDisabled,
             SignaturePolicySource? disabledBy,
@@ -178,63 +159,47 @@ namespace OutlookAI.Core.AddIn
             ReplyForwardSource = replyForwardSource;
         }
 
-        /// <summary>True when policy forbids signatures altogether.</summary>
         public bool SignaturesDisabled { get; }
 
-        /// <summary>Which policy forbids them.</summary>
         public SignaturePolicySource? DisabledBy { get; }
 
-        /// <summary>The new-mail default the policy or preference names, for every account.</summary>
+        /// <summary>The default for new mail that a policy or the preference names, for every account.</summary>
         public string? NewMessage { get; }
 
-        /// <summary>Where <see cref="NewMessage"/> came from.</summary>
         public SignaturePolicySource? NewMessageSource { get; }
 
-        /// <summary>The reply/forward default the policy or preference names, for every account.</summary>
+        /// <summary>The same for replies and forwards.</summary>
         public string? ReplyForward { get; }
 
-        /// <summary>Where <see cref="ReplyForward"/> came from.</summary>
         public SignaturePolicySource? ReplyForwardSource { get; }
 
-        /// <summary>True when the new-mail default is forced by a POLICY (not a preference).</summary>
+        /// <summary>Whether a policy, and not the preference, names the default for new mail.</summary>
         public bool NewMessageForced => NewMessage != null && IsPolicy(NewMessageSource);
 
-        /// <summary>True when the reply/forward default is forced by a POLICY.</summary>
+        /// <summary>The same for replies and forwards.</summary>
         public bool ReplyForwardForced => ReplyForward != null && IsPolicy(ReplyForwardSource);
 
-        /// <summary>True when a policy or a deployed setting names a default for new mail, for replies and forwards, or both.</summary>
+        /// <summary>Whether a policy or the preference names a default, for new mail, for replies and forwards, or for both.</summary>
         public bool AnyDefaultSet => NewMessage != null || ReplyForward != null;
 
-        /// <summary>The default named for one scope (new mail or replies), or null.</summary>
         public string? DefaultFor(bool replyOrForward) => replyOrForward ? ReplyForward : NewMessage;
 
-        /// <summary>Where that default came from.</summary>
         public SignaturePolicySource? SourceFor(bool replyOrForward) => replyOrForward ? ReplyForwardSource : NewMessageSource;
 
-        /// <summary>True when that default is forced by policy.</summary>
         public bool ForcedFor(bool replyOrForward) => replyOrForward ? ReplyForwardForced : NewMessageForced;
 
         /// <summary>
-        /// The default a draft of an account gets for one scope, given the account's own (null for none, or for no
-        /// account): the account's own, whatever a policy or deployed setting names - what Outlook does (measured
-        /// 2026-11-18, Q200 (a), Q201; see the class). The ONE rule the draft tools (<see cref="SignatureSelector"/>),
-        /// list_signatures and manage_signature share (Q154), so a later Outlook that uses these values changes one place.
+        /// The default a draft of an account gets, given the account's own (null for none): the account's own, whatever an
+        /// administrator names, as in Outlook itself.
         /// </summary>
         public string? EffectiveDefault(bool replyOrForward, string? accountsOwn) => accountsOwn;
 
         /// <summary>
-        /// True when an administrator's setting - a policy or a deployed default - names a default signature, for new mail,
-        /// for replies and forwards or for both, so manage_signature writes nothing at all: it creates, changes and deletes
-        /// no signature, and so renames none, and sets or clears no default (Q228 (b)). That is what Outlook's
-        /// own Signatures dialog lets a user do under such a setting. MEASURED 2026-11-18 (Q156 (d),
-        /// <c>Docs/live-tier-on-the-vm.md</c> section 4.14): under Group Policy and under the deployed setting alike that
-        /// dialog shuts its account, New messages and Replies/forwards boxes, its signature list and its New, Delete, Save
-        /// and Rename buttons, and rewrites every account's own defaults to the setting's as it opens; with no setting it
-        /// opens all of them and changes nothing. Every setting measured named both scopes: one that names a single scope
-        /// was not measured, and is taken to shut the dialog the same way. A value that is empty, blank or not a string
-        /// names nothing (<see cref="Read"/>). The ONE rule manage_signature, list_signatures and the live tier's contract
-        /// with that dialog share (Q154). It limits what is stored, never one message: a draft may still get another
-        /// signature, or none, as Outlook's compose window allows (Q200 (a), Q231).
+        /// Whether an administrator names a default signature, for new mail, for replies and forwards or for both. Then
+        /// manage_signature creates, changes, renames and deletes no signature, and sets or clears no default, as Outlook's own
+        /// Signatures dialog allows nothing of it: that shuts its boxes, its list and its buttons (Office LTSC 2024, seen with both
+        /// scopes named; one scope is taken to do the same). It limits what is stored, never one message: a draft may still get
+        /// another signature, or none, as Outlook's compose window allows.
         /// </summary>
         public bool LocksSignatures => AnyDefaultSet;
 
@@ -262,7 +227,6 @@ namespace OutlookAI.Core.AddIn
                     + " " + forReply;
         }
 
-        /// <summary>The source in words, for answers and refusals.</summary>
         public static string Describe(SignaturePolicySource? source)
         {
             switch (source)
@@ -278,7 +242,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The short token the answers carry: cloudPolicy, groupPolicy, preference.</summary>
+        /// <summary>The word for it in the tools' answers.</summary>
         public static string? Token(SignaturePolicySource? source)
         {
             switch (source)
@@ -294,7 +258,6 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>HKCU path of the MailSettings key of one source.</summary>
         public static string KeyPath(SignaturePolicySource source)
         {
             var keys = new OfficeSettingKeys(@"Common\MailSettings");
@@ -309,7 +272,6 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Reads the policy. Never throws for an absent key: absent is no rule.</summary>
         public static SignaturePolicy Read(ISignatureSettingsRegistry registry)
         {
             if (registry == null)
@@ -328,7 +290,7 @@ namespace OutlookAI.Core.AddIn
             {
                 string key = KeyPath(source);
 
-                // DisableSignatures is a POLICY: the preference location carries no such switch.
+                // Only the two policies have this switch.
                 if (!disabled && source != SignaturePolicySource.Preference
                     && IsOn(registry.ReadValue(SignatureRegistryHive.CurrentUser, key, DisableSignaturesValueName)))
                 {
@@ -384,13 +346,10 @@ namespace OutlookAI.Core.AddIn
     /// <summary>The Office build and product, as Click-to-Run records them.</summary>
     public sealed class OfficeBuildInfo
     {
-        /// <summary>The C2R configuration key under HKLM.</summary>
         public const string ClickToRunConfigurationKey = @"SOFTWARE\Microsoft\Office\ClickToRun\Configuration";
 
-        /// <summary>Nothing known.</summary>
         public static readonly OfficeBuildInfo Unknown = new OfficeBuildInfo(null, null);
 
-        /// <summary>Creates the description.</summary>
         public OfficeBuildInfo(string? version, string? productReleaseIds)
         {
             Version = string.IsNullOrWhiteSpace(version) ? null : version!.Trim();
@@ -398,22 +357,19 @@ namespace OutlookAI.Core.AddIn
             Build = ParseBuild(Version);
         }
 
-        /// <summary><c>VersionToReport</c>, e.g. 16.0.17932.20884.</summary>
         public string? Version { get; }
 
         /// <summary><c>ProductReleaseIds</c>, e.g. ProPlus2024Volume or O365ProPlusRetail.</summary>
         public string? ProductReleaseIds { get; }
 
-        /// <summary>The build number - the third part of the version - or null.</summary>
         public int? Build { get; }
 
-        /// <summary>True when a product id is a Microsoft 365 Apps subscription (O365... / Microsoft365...).</summary>
         public bool IsMicrosoft365 => ProductReleaseIds != null
             && ProductReleaseIds.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
                 .Any(id => id.Trim().StartsWith("O365", StringComparison.OrdinalIgnoreCase)
                     || id.Trim().StartsWith("Microsoft365", StringComparison.OrdinalIgnoreCase));
 
-        /// <summary>Reads Click-to-Run's configuration. Unreadable is unknown.</summary>
+        /// <summary>Reads Click-to-Run's configuration. What cannot be read is unknown.</summary>
         public static OfficeBuildInfo Read(ISignatureSettingsRegistry registry)
         {
             if (registry == null)
@@ -440,13 +396,12 @@ namespace OutlookAI.Core.AddIn
         }
     }
 
-    /// <summary>Whether this Outlook roams signatures through the mailbox (Q152).</summary>
+    /// <summary>Whether this Outlook keeps signatures in the mailbox and brings them to every PC.</summary>
     public enum SignatureRoamingState
     {
         /// <summary>
-        /// It does not, as far as can be told: switched off, an Office that predates the feature, or a
-        /// perpetual Office (LTSC, retail) showing no sign of it. The signature files on this machine are
-        /// authoritative.
+        /// It does not, as far as can be told: switched off, an Office older than the feature, or an Office bought once (LTSC,
+        /// retail) without a sign of it. The signature files on this PC are the signatures.
         /// </summary>
         Off,
 
@@ -454,32 +409,22 @@ namespace OutlookAI.Core.AddIn
         Possible,
 
         /// <summary>
-        /// Outlook keeps local copies of roaming signatures here - signatures named
-        /// <c>Name (address)</c> after an Exchange account of this computer's profiles - whatever the
-        /// Office: those accounts' signatures live in their mailboxes.
+        /// Outlook keeps local copies of roaming signatures here, named <c>Name (address)</c> after an Exchange account of this
+        /// PC's profiles: those accounts' signatures live in their mailboxes, whatever the Office.
         /// </summary>
         Evident,
     }
 
     /// <summary>
-    /// Roaming signatures, as far as this machine can say without the mailbox (Q152 (a)). Microsoft:
-    /// "available for Outlook build 2303 or higher", for "mailboxes on Microsoft 365 or Outlook.com",
-    /// switched off by <c>DisableRoamingSignatures</c> (DWORD 1) under <c>Outlook\Setup</c> or its policy
-    /// copy; <c>DisableRoamingSignaturesTemporaryToggle</c> is the earlier name and "either key works"
-    /// (slipstick). Outlook keeps a local copy of each roaming signature named
-    /// <c>&lt;name&gt; (&lt;address&gt;)</c>.
+    /// Roaming signatures, as far as this PC can say without the mailbox. Microsoft names build 2303 as the first that has them,
+    /// for mailboxes on Microsoft 365 and Outlook.com. <c>DisableRoamingSignatures</c> (DWORD 1) under <c>Outlook\Setup</c> or
+    /// its policy copy switches them off, and so does the older name <c>DisableRoamingSignaturesTemporaryToggle</c>. Outlook
+    /// keeps a local copy of each, named <c>&lt;name&gt; (&lt;address&gt;)</c>.
     /// <para>
-    /// <b>Generic on purpose (2026-11-17).</b> Office LTSC 2024 showed no sign of roaming on the
-    /// Exchange test machine - Outlook's classic Signatures dialog, no account selector, no copies
-    /// (stream A's R1) - but that was the testbed's four connected-experience policy values, not the
-    /// Office version: with them removed, the same Office had a signature made in Outlook on the web
-    /// within about three minutes, as a <c>&lt;name&gt; (&lt;address&gt;)</c> copy, and made it the
-    /// account's default for new mail; with them in place nothing came (stream E2's R3 run 2,
-    /// 2026-11-18, decision 194 (b)). So a perpetual Office is OFF only until Outlook's own copies say
-    /// otherwise: <see cref="WithEvidence"/> turns it EVIDENT for exactly the Exchange accounts that
-    /// have them, which told it both ways in that run. Microsoft 365 Apps is POSSIBLE on Microsoft's
-    /// word alone. Switched off, or an Office too old for the feature, stays off whatever files lie
-    /// about.
+    /// The Office version does not settle it: Office LTSC 2024 roams too where the policies for connected experiences allow
+    /// it. So an Office bought once counts as off until Outlook's own copies say otherwise, and then as evident for exactly the
+    /// Exchange accounts that have them (<see cref="WithEvidence"/>). Microsoft 365 Apps counts as possible on Microsoft's word
+    /// alone. Switched off, or an Office too old, stays off whatever files there are.
     /// </para>
     /// </summary>
     public sealed class SignatureRoaming
@@ -487,13 +432,11 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The first build that roams: Version 2303 is build 16227.</summary>
         public const int FirstRoamingBuild = 16227;
 
-        /// <summary>The switch, current name.</summary>
         public const string DisableValueName = "DisableRoamingSignatures";
 
-        /// <summary>The switch, early-testing name - still honoured.</summary>
+        /// <summary>The switch's older name, which Outlook still follows.</summary>
         public const string DisableTemporaryToggleValueName = "DisableRoamingSignaturesTemporaryToggle";
 
-        /// <summary>Creates the view.</summary>
         public SignatureRoaming(
             SignatureRoamingState state,
             string reason,
@@ -510,33 +453,29 @@ namespace OutlookAI.Core.AddIn
             EvidentAccounts = evidentAccounts ?? Array.Empty<string>();
         }
 
-        /// <summary>The verdict.</summary>
         public SignatureRoamingState State { get; }
 
-        /// <summary>Why, in words.</summary>
         public string Reason { get; }
 
-        /// <summary>The key and value that switched it off, when that is the reason.</summary>
+        /// <summary>The key and value that switched it off; null when none did.</summary>
         public string? SwitchedOffAt { get; }
 
-        /// <summary>What Click-to-Run says this Office is.</summary>
         public OfficeBuildInfo Build { get; }
 
-        /// <summary>True when Outlook's own local copies decide it - a perpetual Office, or an unreadable build.</summary>
+        /// <summary>Whether Outlook's own local copies decide it: an Office bought once, or a build that could not be read.</summary>
         public bool EvidenceDecides { get; }
 
         /// <summary>The Exchange accounts with local copies of roaming signatures on this computer.</summary>
         public IReadOnlyList<string> EvidentAccounts { get; }
 
-        /// <summary>True when any account's signatures may live in its mailbox.</summary>
         public bool MayRoam => State != SignatureRoamingState.Off;
 
-        /// <summary>The state in the answers' vocabulary: off, possible, evident.</summary>
+        /// <summary>The word for it in the tools' answers.</summary>
         public string Token => State == SignatureRoamingState.Off ? "off" : State == SignatureRoamingState.Possible ? "possible" : "evident";
 
         /// <summary>
-        /// True when THIS account's signatures may live in its mailbox: every account where roaming is
-        /// possible, only the accounts with copies where it is evident.
+        /// Whether this account's signatures may live in its mailbox: every account where roaming is possible, only the accounts
+        /// with copies where it is evident.
         /// </summary>
         public bool MayRoamFor(string? account)
         {
@@ -544,13 +483,13 @@ namespace OutlookAI.Core.AddIn
                 || (State == SignatureRoamingState.Evident && EvidentAccounts.Any(a => ProfileAccountEntries.AddressEquals(a, account)));
         }
 
-        /// <summary>HKCU paths of the Setup keys that can carry the switch, the one that decides first.</summary>
+        /// <summary>The keys under HKCU that can have the switch, the one that decides first.</summary>
         public static IReadOnlyList<string> SwitchKeyPaths()
         {
             return new OfficeSettingKeys(@"Outlook\Setup").InOrder;
         }
 
-        /// <summary>Reads and decides, before any evidence.</summary>
+        /// <summary>What the settings say, before any local copy is looked at.</summary>
         public static SignatureRoaming Read(ISignatureSettingsRegistry registry)
         {
             if (registry == null)
@@ -582,7 +521,6 @@ namespace OutlookAI.Core.AddIn
                 : value is string text && string.Equals(text.Trim(), "1", StringComparison.Ordinal);
         }
 
-        /// <summary>The decision from the settings alone. Pure.</summary>
         public static SignatureRoaming Decide(OfficeBuildInfo build, string? switchedOffAt)
         {
             if (build == null)
@@ -622,10 +560,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// This verdict with Outlook's own local copies taken into account: where the files decide, a
-        /// signature named after an EXCHANGE account of this computer's profiles - <c>Name (address)</c>,
-        /// the only accounts that roam - makes it EVIDENT for those accounts. A final verdict (switched
-        /// off, too old, Microsoft 365) is returned unchanged. Pure.
+        /// The same with Outlook's own local copies taken into account: where those decide, a signature named after an Exchange
+        /// account of this PC's profiles, the only accounts that roam, makes it evident for that account.
         /// </summary>
         public SignatureRoaming WithEvidence(IEnumerable<string> signatureNames, IEnumerable<string> exchangeAccounts)
         {
@@ -653,10 +589,7 @@ namespace OutlookAI.Core.AddIn
                 SwitchedOffAt, Build, evidenceDecides: true, evidentAccounts: evident);
         }
 
-        /// <summary>
-        /// The account a signature name belongs to when it is shaped like Outlook's local copy of a
-        /// roaming signature - <c>Name (address)</c> - or null for a plain name. Pure.
-        /// </summary>
+        /// <summary>The address in a name of the form <c>Name (address)</c>, as Outlook names its copy of a roaming signature; null for any other name.</summary>
         public static string? AccountSuffixOf(string? signatureName)
         {
             if (string.IsNullOrWhiteSpace(signatureName))
@@ -683,10 +616,9 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// Everything the signature model reads, read once and fresh: the folder, the profiles and their
-    /// mail accounts, the policy, roaming, and the signatures in the folder. The read model behind
-    /// list_signatures, manage_signature's refusals and every draft's signature decision. Never
-    /// throws for a part that cannot be read: it comes back empty and is named in <see cref="Problems"/>.
+    /// Everything that decides about signatures, read once: the folder, the profiles and their mail accounts, the policy,
+    /// roaming, and the signatures in the folder. list_signatures, manage_signature's refusals and the signature of every draft
+    /// go by it. A part that cannot be read comes back empty and is named in <see cref="Problems"/>.
     /// </summary>
     public sealed class SignatureEnvironment
     {
@@ -708,22 +640,16 @@ namespace OutlookAI.Core.AddIn
             Problems = problems;
         }
 
-        /// <summary>The signature folder.</summary>
         public SignatureFolderInfo Folder { get; }
 
-        /// <summary>Every profile, and the recorded default.</summary>
         public ProfileList Profiles { get; }
 
-        /// <summary>Every account-manager entry of every profile, classified, each with its profile.</summary>
         public IReadOnlyList<ProfileAccountEntry> Entries { get; }
 
-        /// <summary>The administrator's rules.</summary>
         public SignaturePolicy Policy { get; }
 
-        /// <summary>Whether signatures can roam.</summary>
         public SignatureRoaming Roaming { get; }
 
-        /// <summary>The signatures in <see cref="Folder"/>, name-sorted.</summary>
         public IReadOnlyList<SignatureInfo> Signatures { get; }
 
         /// <summary>Parts that could not be read, in words (empty when everything was).</summary>
@@ -747,7 +673,6 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The mail accounts of one profile - never of any other.</summary>
         public IReadOnlyList<ProfileAccountEntry> MailAccountsOf(string? profile)
         {
             return Entries
@@ -755,7 +680,7 @@ namespace OutlookAI.Core.AddIn
                 .ToList();
         }
 
-        /// <summary>The profile's name as recorded, matched case-insensitively, or null when there is no such profile.</summary>
+        /// <summary>The profile's name as recorded, found in any case; null when there is no such profile.</summary>
         public string? FindProfile(string? profile)
         {
             if (string.IsNullOrWhiteSpace(profile))
@@ -766,7 +691,7 @@ namespace OutlookAI.Core.AddIn
             return ProfileNames.FirstOrDefault(n => ProfileAccountEntries.ProfileEquals(n, profile));
         }
 
-        /// <summary>A signature of the folder by name, case-insensitively, or null.</summary>
+        /// <summary>By its name, in any case; null when there is none.</summary>
         public SignatureInfo? FindSignature(string? name)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -779,15 +704,14 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// True when a signature is Outlook's local copy of a signature kept in a mailbox: its name
-        /// carries an account suffix and roaming is not ruled out on this machine (Q152 (a)).
+        /// Whether a signature is Outlook's local copy of one that is kept in a mailbox: its name ends with an account's address,
+        /// and that account's signatures may roam.
         /// </summary>
         public bool IsManagedInMailbox(SignatureInfo signature)
         {
             return signature != null && signature.ScopeAccount != null && Roaming.MayRoamFor(signature.ScopeAccount);
         }
 
-        /// <summary>The live environment, read now.</summary>
         public static SignatureEnvironment ReadCurrent(string? directoryOverride = null)
         {
             return Read(
@@ -797,7 +721,7 @@ namespace OutlookAI.Core.AddIn
                 directoryOverride);
         }
 
-        /// <summary>Reads everything through the seams. <paramref name="directoryOverride"/> replaces the resolved folder (T1).</summary>
+        /// <summary><paramref name="directoryOverride"/> takes the folder's place, for tests.</summary>
         public static SignatureEnvironment Read(
             ISignatureSettingsRegistry settings,
             IProfileAccountRegistry accounts,
@@ -832,7 +756,7 @@ namespace OutlookAI.Core.AddIn
             return new SignatureEnvironment(folder, profiles, entries, policy, roaming, signatures, problems);
         }
 
-        /// <summary>The addresses of every profile's Exchange accounts - the only ones whose signatures roam.</summary>
+        /// <summary>The addresses of every profile's Exchange accounts: no other account's signatures roam.</summary>
         public static IEnumerable<string> ExchangeAddresses(IEnumerable<ProfileAccountEntry> entries)
         {
             return entries

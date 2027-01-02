@@ -8,36 +8,31 @@ using System.Linq;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>Pictures a signature can carry: sniffing, sizes and the limits a new one is held to.</summary>
+    /// <summary>The pictures a signature can have: what kind one is, its size, and the limits a new one is held to.</summary>
     public static class SignaturePictures
     {
-        /// <summary>The largest picture accepted into a signature: 2 MB. A signature rides on every message.</summary>
+        /// <summary>The largest picture accepted into a signature, which goes along with every mail.</summary>
         public const int MaxPictureBytes = 2 * 1024 * 1024;
 
-        /// <summary>The picture formats a new picture may be: PNG, JPEG, GIF, BMP.</summary>
         public static readonly IReadOnlyList<string> AcceptedExtensions = Array.AsReadOnly(new[] { ".png", ".jpg", ".jpeg", ".gif", ".bmp" });
 
-        /// <summary>PNG signature bytes.</summary>
         public static bool IsPng(byte[] data)
         {
             return data != null && data.Length >= 8 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
                 && data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A;
         }
 
-        /// <summary>JPEG start-of-image.</summary>
         public static bool IsJpeg(byte[] data)
         {
             return data != null && data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF;
         }
 
-        /// <summary>GIF87a / GIF89a.</summary>
         public static bool IsGif(byte[] data)
         {
             return data != null && data.Length >= 6 && data[0] == (byte)'G' && data[1] == (byte)'I' && data[2] == (byte)'F'
                 && data[3] == (byte)'8' && (data[4] == (byte)'7' || data[4] == (byte)'9') && data[5] == (byte)'a';
         }
 
-        /// <summary>A Windows bitmap.</summary>
         public static bool IsBmp(byte[] data)
         {
             return data != null && data.Length >= 26 && data[0] == (byte)'B' && data[1] == (byte)'M';
@@ -62,7 +57,6 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>The MIME type for a picture file name.</summary>
         public static string ContentType(string fileName)
         {
             switch (Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant())
@@ -104,7 +98,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         internal static bool IsHostAddress(string path) => path.StartsWith("//", StringComparison.Ordinal);
 
-        /// <summary>The picture's size in pixels from its header (PNG, JPEG, GIF, BMP); false when unreadable.</summary>
+        /// <summary>The size in pixels by the header of a PNG, JPEG, GIF or BMP; false when it cannot be read.</summary>
         public static bool TryReadSize(byte[] data, out int width, out int height)
         {
             width = 0;
@@ -169,10 +163,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Reads a picture an agent named by absolute path, held to the rules every new picture is:
-        /// an existing file, not empty, at most <see cref="MaxPictureBytes"/>, a PNG, JPEG, GIF or BMP
-        /// whose bytes are what its extension says. Throws ArgumentException naming the path and the
-        /// rule broken; nothing has been written when it does.
+        /// Reads a picture an agent named by absolute path, held to the rules for a new one: an existing file, not empty, at most
+        /// <see cref="MaxPictureBytes"/>, a PNG, JPEG, GIF or BMP whose bytes are what its extension says. Throws an
+        /// ArgumentException that names the path and the rule.
         /// </summary>
         public static byte[] ReadNewPicture(string path, string targetFileName)
         {
