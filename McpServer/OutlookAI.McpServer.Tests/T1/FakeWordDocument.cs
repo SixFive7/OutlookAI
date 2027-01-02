@@ -8,12 +8,11 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A Word document as far as <c>ComposeDocument</c> uses one, for tests of what a write does when it is refused, or fails
-/// halfway: Word itself fails only when it wants to. Every change can be made to fail (<see cref="FailChange"/>) and every
-/// read of one kind (<see cref="FailReads"/>), and it keeps an undo list and undo records. The positions and texts are the
-/// ones measured in Outlook's compose window on 2026-12-26: a cell mark is one position
-/// and two characters, an inline picture is a slash, an Office object is a field whose code the text does not show. What
-/// Word really does is <c>LiveDraftEditTests</c>' to say, never this one's.
+/// A Word document as far as <c>ComposeDocument</c> uses one, for tests of a write that is refused or fails halfway, which Word
+/// itself does only when it wants to. Every change can be made to fail (<see cref="FailChange"/>) and every read of one kind
+/// (<see cref="FailReads"/>), and it keeps an undo list and undo records. The positions and texts are those of Outlook's compose
+/// window: a cell mark is one position and two characters, an inline picture is a slash, an Office object is a field whose code
+/// the text does not show. What Word really does is for <c>T2/LiveDraftEditTests</c> to say, never for this one.
 /// </summary>
 public sealed class FakeWordDocument
 {

@@ -7,10 +7,9 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A registry in a dictionary, for the add-in's tuning logic (<c>TuningReconciler</c>,
-/// <c>CachedModeSettings</c>, <c>EarlierPolicyRemoval</c>, all in <c>OutlookAI.Core.AddIn\</c>). A write
-/// or a delete under a denied prefix throws what .NET throws for a key the token may not write;
-/// reads never throw, like the add-in's own store.
+/// A registry in a dictionary, for the add-in's tuning logic (<c>TuningReconciler</c>, <c>CachedModeSettings</c>,
+/// <c>EarlierPolicyRemoval</c>). A refused write or delete throws what .NET throws for it; reads never throw, like the add-in's
+/// own store.
 /// </summary>
 internal sealed class FakeTuningStore : ITuningStore
 {

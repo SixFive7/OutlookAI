@@ -8,25 +8,14 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's tuning reconcile, <c>OutlookAI.Core.AddIn\TuningReconciler.cs</c> - the copy the add-in
-/// loads - run against a fabricated registry.
-///
+/// How the add-in puts its Outlook settings in place (<c>TuningReconciler</c>), over a made-up registry
+/// and with the add-in's own <see cref="TuningCatalog"/>.
 /// <para>
-/// WHAT IT PINS. (1) Q128, decided 2026-10-03: the walk used to sit in one try block, so the first
-/// write that threw ended it - measured on a guest, where the first write under
-/// <c>HKCU\Software\Policies</c> was refused and nothing after it was written. A refused value is now
-/// skipped and listed in NeedsAdministrator, every other value is still applied, and the bookkeeping
-/// - LastReconcileUtc last - is always written. (2) Q145 (a), decided by the maintainer: no
-/// administrator, ever. The walk writes only the user's own settings and NEVER anything under
-/// <c>HKCU\Software\Policies</c>; a value Microsoft 365 Cloud Policy or Group Policy sets - an
-/// organization's, or one an earlier OutlookAI wrote - is left alone and listed in PolicyConflicts,
-/// found by reading both policy keys rather than by seeing an applied value reverted. (3) Q143: a
-/// desired number that is not one the product writes is never written.
-/// </para>
-///
-/// <para>
-/// The catalog is the add-in's own (<see cref="TuningCatalog"/>), so what a policy may set and what is
-/// written where is the product's.
+/// A value that Windows refuses to write is passed over and listed in NeedsAdministrator, and every other value is
+/// still written. What the run did is always written down, with LastReconcileUtc last. OutlookAI never asks for an
+/// administrator: it writes only the person's own settings and nothing under <c>HKCU\Software\Policies</c>. A value
+/// that Cloud Policy or Group Policy sets is left alone and listed in PolicyConflicts, which is found by reading both
+/// policy keys. A number that OutlookAI does not offer is never written.
 /// </para>
 /// </summary>
 public sealed class TuningReconcilerTests

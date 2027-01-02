@@ -6,14 +6,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's MCP configuration surgery (<c>OutlookAI.Core.AddIn/McpConfigEditor.cs</c>, the copy the
-/// add-in loads). It writes a project's <c>.mcp.json</c>, a file the add-in does not own, and reads
-/// Claude Code's user configuration for <c>outlook_health</c>; until 2026-12-15 it wrote that one too.
-/// A bad splice silently destroys settings the user cannot get back, so every branch that decides to
-/// write — and every branch that decides to refuse — is pinned here.
-///
-/// Line endings are normalized on both sides of every comparison: the source file's own
-/// endings must not decide whether these tests pass.
+/// How the mail server is put into a project's <c>.mcp.json</c>, a file that is not the add-in's own. A bad edit
+/// destroys settings that the user cannot get back, so every case that decides to write, and every one that decides to
+/// refuse, is held here.
+/// <para>
+/// Every comparison makes the line ends of both sides equal first: those of this source file must not decide whether a
+/// test passes.
+/// </para>
 /// </summary>
 public sealed class McpConfigEditorTests
 {

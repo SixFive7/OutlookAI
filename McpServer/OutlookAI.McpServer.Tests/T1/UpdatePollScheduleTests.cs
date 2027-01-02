@@ -8,25 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in updater's poll schedule: how long it waits before its first check, and how far
-/// it backs off while it cannot reach GitHub.
-///
-/// <para>
-/// WHY THIS IS TESTABLE AT ALL. <c>UpdateService</c> is an <c>HttpClient</c>, a
-/// <c>System.Threading.Timer</c> and Outlook's process lifetime, none of which this host has,
-/// and it is the add-in's, net48/VSTO, which no test can load. The schedule was split into
-/// <c>UpdatePollSchedule</c> precisely so the one part with a right answer could be pinned; it is
-/// in <c>OutlookAI.Core.AddIn</c>, so what runs below is the code the add-in ships and not a
-/// re-implementation of it.
-/// </para>
-///
-/// <para>
-/// WHAT WOULD BE LOST WITHOUT IT. The old behaviour was a <c>TimeSpan.Zero</c> due time and no
-/// backoff: an offline machine asked GitHub 144 times a day, for ever. Both halves of the fix
-/// are numbers nobody can check by reading - a curve that is one doubling too shallow still
-/// looks like a backoff, and a cap two hours too high still looks bounded - and neither has a
-/// visible symptom on a healthy machine, which is every machine anyone tests on.
-/// </para>
+/// When the add-in looks for an update: how long it waits before the first check, and how the time between two checks
+/// grows while they fail. Without that growth a PC that is offline would ask GitHub 144 times a day. A wrong number
+/// here shows nowhere on a PC where the checks succeed.
 /// </summary>
 public sealed class UpdatePollScheduleTests
 {
