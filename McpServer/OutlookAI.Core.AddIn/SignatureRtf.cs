@@ -1292,10 +1292,13 @@ namespace OutlookAI.Core.AddIn
                         continue;
                     }
 
-                    string text = Regex.Replace(WebUtility.HtmlDecode(token.Groups["text"].Value), @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(2));
+                    // HTML's own white space, which shows as one space. A no-break space is a letter like any other: a blank
+                    // line is a paragraph with one in it.
+                    string text = Regex.Replace(
+                        WebUtility.HtmlDecode(token.Groups["text"].Value), @"[ \t\r\n\f]+", " ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
                     if (lastWasBreak)
                     {
-                        text = text.TrimStart();
+                        text = text.TrimStart(' ');
                     }
 
                     if (text.Length > 0)
