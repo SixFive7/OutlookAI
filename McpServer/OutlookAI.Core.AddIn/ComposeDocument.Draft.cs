@@ -652,16 +652,7 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
-                try
-                {
-                    File.Delete(path);
-                }
-                catch (IOException)
-                {
-                }
-                catch (UnauthorizedAccessException)
-                {
-                }
+                TryToDelete(path);
             }
         }
 
@@ -685,7 +676,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Deletes the files with the text of a draft that are an hour old or older: a run that was ended while Word took the text
-        /// in left them. Best effort. The mail server asks for it as it starts, because nobody may write such a draft again.
+        /// in left them. Best effort: one that is in use stays, for the next time. The mail server asks for it as it starts, because
+        /// nobody may write such a draft again.
         /// </summary>
         public static void RemoveOldBodies()
         {
@@ -701,7 +693,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     if (File.GetLastWriteTimeUtc(stale) < cutoff)
                     {
-                        File.Delete(stale);
+                        TryToDelete(stale);
                     }
                 }
             }
@@ -713,5 +705,18 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        private static void TryToDelete(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
     }
 }
