@@ -94,7 +94,7 @@
     Release, as a live run builds the suite, or Debug.
 
 .PARAMETER ProbeDir
-    Where rung 2 writes its throwaway project. Removed afterwards unless -KeepProbe.
+    Where rung 2 writes its throwaway project. Removed afterwards.
 
 .PARAMETER ExpectedUser
     The users this runs for. The default is the guard: do not widen it.
@@ -119,9 +119,6 @@
     With -Execute: stop after the install, without the rungs. For a guest whose clock is frozen, where every
     second between the restore and the next checkpoint moves the moment it is frozen at: take the checkpoint
     first, then run -Verify.
-
-.PARAMETER KeepProbe
-    Leave rung 2's project behind.
 
 .PARAMETER LogPath
     The transcript. What dotnet printed is written beside it.
@@ -156,7 +153,6 @@ param(
     [switch]   $Execute,
     [switch]   $Verify,
     [switch]   $SkipVerify,
-    [switch]   $KeepProbe,
     [string]   $LogPath                   = 'C:\OutlookAI-Q5\install-dotnet-sdk.log'
 )
 
@@ -273,9 +269,47 @@ function Get-SmokeFilter {
     return "Category!=Live&FullyQualifiedName~$SmokeTestFilter"
 }
 
-# Runs dotnet with its output in files, which are read back afterwards. Never through a pipe: a build's child
-# process can hold a pipe open long after the build has ended, and then the time limit never fires. MSBuild's
-# workers do not stay behind either: they would end up in a checkpoint of the guest.
+# A program with a time limit, its output in files. Never through a pipe: a build's child process can hold a pipe open
+# long after the build has ended, and then the time limit never fires.
+function Invoke-Logged {
+    param(
+        [Parameter(Mandatory = $true)] [string] $FilePath,
+        [Parameter(Mandatory = $true)] [string[]] $ArgumentList,
+        [Parameter(Mandatory = $true)] [string] $LogStem,
+        [int] $TimeoutMinutes = 20,
+        [string] $WorkingDirectory
+    )
+    $out = "$LogStem.out.txt"
+    $err = "$LogStem.err.txt"
+    foreach ($f in @($out, $err)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    $startArgs = @{
+        FilePath               = $FilePath
+        ArgumentList           = ($ArgumentList -join ' ')
+        RedirectStandardOutput = $out
+        RedirectStandardError  = $err
+        NoNewWindow            = $true
+        PassThru               = $true
+    }
+    if ($WorkingDirectory) { $startArgs['WorkingDirectory'] = $WorkingDirectory }
+    $p = Start-Process @startArgs
+    $null = $p.Handle
+    $exited = $p.WaitForExit($TimeoutMinutes * 60 * 1000)
+    if ($exited) { $p.WaitForExit() }
+    if (-not $exited) {
+        try { $p.Kill() } catch { }
+        return [pscustomobject]@{ ExitCode = -1; TimedOut = $true; Out = $out; Err = $err }
+    }
+    return [pscustomobject]@{ ExitCode = $p.ExitCode; TimedOut = $false; Out = $out; Err = $err }
+}
+
+function Format-Argument([string] $Value) {
+    if ($Value -match '\s') { return '"' + $Value + '"' }
+    return $Value
+}
+
+# Runs dotnet and reads back what it printed. Neither MSBuild's workers nor the compiler server (VBCSCompiler) stay
+# behind: the workers would end up in a checkpoint of the guest, and the server, which lives on for ten idle minutes,
+# holds this tree when the next run renames it.
 function Invoke-Dotnet {
     param(
         [Parameter(Mandatory = $true)] [string]   $DotnetPath,
@@ -289,67 +323,20 @@ function Invoke-Dotnet {
     if (-not $logDir) { $logDir = '.' }
     if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
 
-    $outFile = Join-Path $logDir ("dotnet-$LogName.out.txt")
-    $errFile = Join-Path $logDir ("dotnet-$LogName.err.txt")
-    foreach ($f in @($outFile, $errFile)) {
-        if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force }
-    }
-
     $env:MSBUILDDISABLENODEREUSE = '1'
-    # Nor does the compiler server (VBCSCompiler), which lives on for ten idle minutes and holds this tree when
-    # the next run renames it.
     $env:UseSharedCompilation = 'false'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:DOTNET_NOLOGO = '1'
 
-    # Start-Process joins the arguments with spaces and quotes nothing, so a path with a space in it would
-    # become two arguments.
-    $quoted = @()
-    foreach ($a in $Arguments) {
-        if ($a -match '\s') { $quoted += ('"' + $a + '"') } else { $quoted += $a }
-    }
-
-    $startArgs = @{
-        FilePath               = $DotnetPath
-        ArgumentList           = $quoted
-        RedirectStandardOutput = $outFile
-        RedirectStandardError  = $errFile
-        NoNewWindow            = $true
-        PassThru               = $true
-    }
-    if ($WorkingDirectory) { $startArgs['WorkingDirectory'] = $WorkingDirectory }
-
     Say ("    dotnet " + ($Arguments -join ' '))
-    $process = Start-Process @startArgs
-    # Read .Handle before waiting. Without that, the object Start-Process returns has nothing left to read the
-    # exit code from once the process has ended, and ExitCode is $null.
-    $null = $process.Handle
-    $exited = $process.WaitForExit($TimeoutMinutes * 60 * 1000)
-    # The call without a limit waits until the redirected output is written out.
-    if ($exited) { $process.WaitForExit() }
-
-    if (-not $exited) {
-        try { $process.Kill() } catch { }
-        return [pscustomobject]@{
-            ExitCode = -1
-            TimedOut = $true
-            Output   = (Get-DotnetLogText $outFile $errFile)
-            OutFile  = $outFile
-        }
-    }
-
-    return [pscustomobject]@{
-        ExitCode = $process.ExitCode
-        TimedOut = $false
-        Output   = (Get-DotnetLogText $outFile $errFile)
-        OutFile  = $outFile
-    }
+    $ran = Invoke-Logged -FilePath $DotnetPath -ArgumentList @($Arguments | ForEach-Object { Format-Argument $_ }) -LogStem (Join-Path $logDir "dotnet-$LogName") -TimeoutMinutes $TimeoutMinutes -WorkingDirectory $WorkingDirectory
+    return [pscustomobject]@{ ExitCode = $ran.ExitCode; TimedOut = $ran.TimedOut; Output = (Get-DotnetLogText $ran.Out $ran.Err); OutFile = $ran.Out }
 }
 
 # Whether a dotnet call did what a rung asks: exit code 0, or no exit code while the output itself shows the
 # work was done ($OutputProves). A process that ends before its .Handle is read leaves no code, which happens on
 # a host whose processors are all busy. The output then decides, and without that proof it is a failure; a call
-# over its time limit always is one. Process.Start would keep the code, but needs pipes: see Invoke-Dotnet.
+# over its time limit always is one. Process.Start would keep the code, but needs pipes: see Invoke-Logged.
 function Test-DotnetSucceeded {
     param($Result, [bool] $OutputProves)
     if ($null -eq $Result -or $Result.TimedOut) { return $false }
@@ -483,12 +470,7 @@ System.Console.WriteLine("$sentinel " + System.Environment.Version + " " + (Syst
         $script:notes += 'The SDK itself is not working. Nothing about the staged feed or the source can explain this one.'
     }
 
-    if (-not $KeepProbe) {
-        Remove-Item -LiteralPath $ProbeDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    else {
-        Say "  probe kept at $ProbeDir"
-    }
+    Remove-Item -LiteralPath $ProbeDir -Recurse -Force -ErrorAction SilentlyContinue
     return $ok
 }
 
@@ -573,12 +555,8 @@ SHA-512, and update Testbed/MEDIA.md so the next rebuilder is not doing this aga
 
         # Never with -Verb RunAs: that takes the keyboard focus, even with a hidden window. The session is
         # elevated already.
-        $installerArgs = @()
-        foreach ($a in $arguments) {
-            if ($a -match '\s') { $installerArgs += ('"' + $a + '"') } else { $installerArgs += $a }
-        }
-        $installer = Start-Process -FilePath $InstallerPath -ArgumentList $installerArgs -PassThru -NoNewWindow
-        $null = $installer.Handle   # as in Invoke-Dotnet: without this, ExitCode reads $null
+        $installer = Start-Process -FilePath $InstallerPath -ArgumentList @($arguments | ForEach-Object { Format-Argument $_ }) -PassThru -NoNewWindow
+        $null = $installer.Handle   # as in Invoke-Logged: without this, ExitCode reads $null
         $exited = $installer.WaitForExit($InstallTimeoutMinutes * 60 * 1000)
         if ($exited) { $installer.WaitForExit() }
         if (-not $exited) {
@@ -599,7 +577,7 @@ SHA-512, and update Testbed/MEDIA.md so the next rebuilder is not doing this aga
             # Put together first: PowerShell does not parse an expression in brackets over several lines after
             # throw.
             $emptyCodeMessage = "The installer exit code came back EMPTY, which is not the same as a failure - "
-            $emptyCodeMessage += "it is this script failing to read it. See the .Handle note in Invoke-Dotnet. "
+            $emptyCodeMessage += "it is this script failing to read it. It reads .Handle before it waits, for this. "
             $emptyCodeMessage += "Check $installLog and run dotnet --list-sdks before assuming the install went wrong."
             throw $emptyCodeMessage
         }
