@@ -46,8 +46,7 @@ namespace OutlookAI.ComHost
             }
 
             using ComGateway gateway = new ComGateway();
-            IOutlookSession session = GatewayRoutingProxy.Create(gateway);
-            ComHostServer server = new ComHostServer(pipe, session, typeof(IOutlookSession));
+            ComHostServer server = new ComHostServer(pipe, gateway);
 
             // So that the parent drops what it remembers of this Outlook at once, and not at its next call.
             gateway.OutlookGone += () => _ = server.SendEventAsync(ComHostEvents.OutlookGone);

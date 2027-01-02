@@ -188,6 +188,12 @@ namespace OutlookAI.ComHost.Protocol
 
         /// <summary>The arguments by name, or null for an operation that has none.</summary>
         public JsonElement? Arguments { get; set; }
+
+        /// <summary>
+        /// Whether Outlook is not to be started for it: a question about how things are, or a step of a reading beside the
+        /// tools. The parent looks whether Outlook runs, and it can close between that look and this request.
+        /// </summary>
+        public bool OnlyWhileOutlookRuns { get; set; }
     }
 
     /// <summary>The child's answer, or an event that answers no request when <see cref="Event"/> is set.</summary>

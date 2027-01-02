@@ -22,12 +22,12 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// its message, its HRESULT and its reason. An agent that reads "no such folder, use list_folders" does that; one that reads
 /// "something went wrong" only tries again.
 /// <para>
-/// A failure passes two calls by reflection on its way, and each can wrap it in a
-/// <see cref="TargetInvocationException"/> with a message that says nothing. So every method of <see cref="IOutlookSession"/> is asked, and the list comes from the
+/// A failure passes a call by reflection on its way, which can wrap it in a <see cref="TargetInvocationException"/> with a
+/// message that says nothing. So every method of <see cref="IOutlookSession"/> is asked, and the list comes from the
 /// interface, so that a new one is asked too.
 /// </para>
 /// <para>
-/// The child's side is the real one: the routing, the server, the frames and the JSON, over a named pipe inside this process,
+/// The child's side is the real one: the server, the frames and the JSON, over a named pipe inside this process,
 /// and the parent's own <see cref="ComHostErrorMapper"/> makes the exception again. There is no Outlook and no second
 /// process.
 /// </para>
@@ -131,6 +131,45 @@ public sealed class ComHostErrorFidelityTests
 
         Assert.Equal("not_created_by_this_server", surfaced.Reason);
         Assert.Equal(raised.Message, surfaced.Message);
+    }
+
+    /// <summary>Which failures have a reason is written twice, where it is sent and where it is read: here they are held together.</summary>
+    [Fact]
+    public async Task EveryFailureThatHasAReason_ArrivesWithIt_AndOneWithoutStaysWithout()
+    {
+        Exception[] raised =
+        {
+            new SendRefusedException("recipients_unread", "Not sent."),
+            new DraftRefusedException("not_created_by_this_server", "Not discarded."),
+            new OutlookUnavailableException("No Outlook.", "not_installed"),
+            new OutlookUnavailableException("No Outlook."),
+        };
+        foreach (Exception each in raised)
+        {
+            await using Boundary boundary = await Boundary.StartAsync(ScriptedSession.Create(_ => each));
+            Exception surfaced = await boundary.FailureOfAsync(nameof(IOutlookSession.GetProfileName));
+
+            Assert.Equal(each.GetType(), surfaced.GetType());
+            Assert.Equal(ReasonOf(each), ReasonOf(surfaced));
+        }
+
+        // A type that the other side does not know carries no reason, also when it has a property of that name.
+        await using Boundary unknown = await Boundary.StartAsync(ScriptedSession.Create(_ => new WithAReasonOfItsOwn()));
+        ComHostResponse response = await unknown.CallAsync(nameof(IOutlookSession.GetProfileName));
+        Assert.Equal((nameof(WithAReasonOfItsOwn), null), (response.Error!.Type, response.Error.Reason));
+
+        static string? ReasonOf(Exception ex) => ex switch
+        {
+            SendRefusedException refused => refused.Reason,
+            DraftRefusedException refused => refused.Reason,
+            OutlookUnavailableException away => away.Reason,
+            _ => "another type",
+        };
+    }
+
+    private sealed class WithAReasonOfItsOwn : Exception
+    {
+        public static string Reason => "its own";
     }
 
     [Fact]
@@ -336,8 +375,8 @@ public sealed class ComHostErrorFidelityTests
     }
 
     /// <summary>
-    /// The child's real side of the pipe, in this process: <see cref="GatewayRoutingProxy"/> over a stand-in session, served
-    /// by the real <see cref="ComHostServer"/>. The parent's end uses the real frames.
+    /// The child's real side of the pipe, in this process: a stand-in session served by the real <see cref="ComHostServer"/>.
+    /// The parent's end uses the real frames.
     /// </summary>
     private sealed class Boundary : IAsyncDisposable
     {
@@ -371,8 +410,7 @@ public sealed class ComHostErrorFidelityTests
             await parentEnd.ConnectAsync((int)Patience.TotalMilliseconds).ConfigureAwait(false);
             await listening.WaitAsync(Patience).ConfigureAwait(false);
 
-            ComHostServer server = new ComHostServer(
-                childEnd, GatewayRoutingProxy.Create(new DirectGateway(session)), typeof(IOutlookSession), maxFrameBytes);
+            ComHostServer server = new ComHostServer(childEnd, new DirectGateway(session), maxFrameBytes);
 
             CancellationTokenSource shutdown = new CancellationTokenSource();
             Task serving = server.ServeAsync(shutdown.Token);

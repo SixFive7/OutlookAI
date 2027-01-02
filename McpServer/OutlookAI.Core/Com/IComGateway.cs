@@ -17,13 +17,12 @@ namespace OutlookAI.Core.Com
         None = 0,
 
         /// <summary>
-        /// Once. Only for a caller that knows the operation is a single read (<c>GatewayRoutingProxy</c>).
+        /// Once. Only for a caller that knows the operation is a single read (<c>ComHostServer.Run</c>).
         /// </summary>
         RebuildOnce = 1,
 
         /// <summary>
-        /// As <see cref="RebuildOnce"/>, but only while Outlook runs; it is never started for it
-        /// (<see cref="ComSessionOperations.NeverStartsOutlook"/>).
+        /// As <see cref="RebuildOnce"/>, but only while Outlook runs; it is never started for it.
         /// </summary>
         WhileOutlookRuns = 2,
     }
@@ -67,14 +66,13 @@ namespace OutlookAI.Core.Com
         T Run<T>(Func<IOutlookSession, T> operation, ComSessionRecovery recovery);
 
         /// <summary>
-        /// Runs <paramref name="operation"/> within a time budget of its own, which holds for the whole lambda.
-        /// outlook_health uses it: it has to answer quickly when Outlook does not. The COM host is ended when the budget
-        /// runs out; a session in this process is only kept from starting another call.
+        /// Runs <paramref name="operation"/> within a time budget of its own, which holds for the whole lambda. The COM host
+        /// is ended when the budget runs out; a session in this process is only kept from starting another call.
         /// </summary>
         /// <param name="allowConnectFloor">
-        /// Whether the budget is for this operation's own work alone, so that connecting to Outlook on a new COM host gets
-        /// more time. False for health. True for the check of recent mail, whose first run would otherwise have to fit the
-        /// connection into its budget.
+        /// False for a question about how things are, as outlook_health asks: it has to be answered within the budget, and
+        /// Outlook is never started for it. True for work whose budget is for that work alone, as the check of recent mail:
+        /// connecting to Outlook, which may have to start, gets more time.
         /// </param>
         T Run<T>(Func<IOutlookSession, T> operation, int budgetMilliseconds, bool allowConnectFloor = false);
 

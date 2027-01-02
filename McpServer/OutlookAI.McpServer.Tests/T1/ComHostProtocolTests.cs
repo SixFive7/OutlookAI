@@ -766,18 +766,19 @@ public sealed class ComHostProtocolTests
 
     // ------------------------------------------------- what the child puts on the wire
     //
-    // The proxy in the child calls the session by reflection, and reflection wraps what the session throws. The
-    // wrapper says "Exception has been thrown by the target of an invocation" and has no HRESULT and no reason, so
-    // the real failure has to come out of it before it is sent.
+    // The child calls the session by reflection, and reflection can wrap what the session throws. The wrapper says
+    // "Exception has been thrown by the target of an invocation" and has no HRESULT and no reason, so the real failure
+    // has to come without it.
+
+    private static object? AskForTheProfile(IComGateway gateway) => ComHostServer.Run(
+        gateway, typeof(IOutlookSession).GetMethod(nameof(IOutlookSession.GetProfileName))!, Array.Empty<object?>(), onlyWhileOutlookRuns: false);
 
     [Fact]
-    public void AFailureFromTheSession_CrossesTheRoutingProxyAsItself()
+    public void AFailureFromTheSession_ComesOutOfTheCallAsItself()
     {
         IOutlookSession failing = ComHostFaultInjection.FaultingSession.Create("com");
-        RecordingGateway gateway = new RecordingGateway(failing);
-        IOutlookSession proxy = GatewayRoutingProxy.Create(gateway);
 
-        COMException thrown = Assert.Throws<COMException>(() => proxy.GetProfileName());
+        COMException thrown = Assert.Throws<COMException>(() => AskForTheProfile(new RecordingGateway(failing)));
 
         Assert.Equal(ComHostFaultInjection.SessionComMessage, thrown.Message);
         Assert.Equal(ComHostFaultInjection.SessionComHResult, thrown.HResult);
@@ -791,9 +792,8 @@ public sealed class ComHostProtocolTests
         // the server until it is restarted as well.
         IOutlookSession failing = ComHostFaultInjection.FaultingSession.Create("com");
         RecordingGateway gateway = new RecordingGateway(failing);
-        IOutlookSession proxy = GatewayRoutingProxy.Create(gateway);
 
-        _ = Assert.Throws<COMException>(() => proxy.GetProfileName());
+        _ = Assert.Throws<COMException>(() => AskForTheProfile(gateway));
 
         Assert.NotNull(gateway.Observed);
         COMException observed = Assert.IsType<COMException>(gateway.Observed);
@@ -801,14 +801,13 @@ public sealed class ComHostProtocolTests
     }
 
     [Fact]
-    public void UnwrappingAFailure_KeepsTheStackItWasThrownWith()
+    public void AFailureFromTheSession_KeepsTheStackItWasThrownWith()
     {
         // The stack inside the session is the only record of where a failure happened, and the COM host writes it to
         // its log.
         IOutlookSession failing = ComHostFaultInjection.FaultingSession.Create("folder");
-        IOutlookSession proxy = GatewayRoutingProxy.Create(new RecordingGateway(failing));
 
-        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() => proxy.GetProfileName());
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() => AskForTheProfile(new RecordingGateway(failing)));
 
         Assert.Equal(ComHostFaultInjection.SessionFolderMessage, thrown.Message);
         Assert.Contains(

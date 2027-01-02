@@ -74,8 +74,7 @@ namespace OutlookAI.ComHost.Client
             }
             catch (Exception)
             {
-                // No answer in time, no child or a dead Outlook: each means "not connected". LastFailureMessage has the
-                // reason.
+                // No answer in time, no child, or an Outlook that closed: each means "not connected".
                 return false;
             }
         }
@@ -101,8 +100,8 @@ namespace OutlookAI.ComHost.Client
 
         /// <inheritdoc />
         /// <remarks>
-        /// <paramref name="recovery"/> is not used: nothing is run again on this side. The COM host's <c>GatewayRoutingProxy</c>
-        /// decides it for each call.
+        /// <paramref name="recovery"/> is not used: nothing is run again on this side. The COM host decides it for each call
+        /// (<c>ComHostServer.Run</c>).
         /// </remarks>
         public T Run<T>(Func<IOutlookSession, T> operation, ComSessionRecovery recovery)
         {

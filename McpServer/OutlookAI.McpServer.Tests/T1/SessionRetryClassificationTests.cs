@@ -23,8 +23,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// sent twice cannot be called back.
 /// </para>
 /// <para>
-/// Two things are held: the table names every call of the contract exactly once, and the routing proxy asks for what the
-/// table says.
+/// Two things are held: the table names every call of the contract exactly once, and the helper asks for what the table says.
 /// </para>
 /// </summary>
 public sealed class SessionRetryClassificationTests
@@ -179,6 +178,27 @@ public sealed class SessionRetryClassificationTests
         Assert.Equal(3, connected);
     }
 
+    /// <summary>
+    /// outlook_health and its like ask how things are, and a person who closed Outlook does not want it back for that. Work with a
+    /// limit, as the check of recent mail, may start it.
+    /// </summary>
+    [Fact]
+    public void AQuestionWithALimit_StartsNoOutlook_AndWorkWithALimitMay()
+    {
+        List<bool> mayStart = new();
+        foreach (bool works in new[] { false, true })
+        {
+            using ComGateway gateway = new(allowStartingOutlook: true, (may, _) =>
+            {
+                mayStart.Add(may);
+                return SessionOn(new OutlookThatCanCrash("profile"));
+            });
+            Assert.Equal("profile", gateway.Run(session => session.GetProfileName(), 5_000, allowConnectFloor: works));
+        }
+
+        Assert.Equal(new[] { false, true }, mayStart);
+    }
+
     private static string ProfileOf(IOutlookSession session) => ((OutlookComSession)session).GetProfileName();
 
     /// <summary>A session as a connection leaves it, on an Outlook that is not there: only what is asked of it is made up.</summary>
@@ -200,14 +220,15 @@ public sealed class SessionRetryClassificationTests
             Crashed ? throw new COMException("The RPC server is unavailable.", unchecked((int)0x800706BA)) : profile;
     }
 
-    [Fact]
-    public void TheRoutingProxy_AsksForTheRebuildOnEveryRead_AndOnNoWrite()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheHelper_AsksForTheRebuildOnEveryRead_AndOnNoWrite_AndStartsNoOutlookForAQuestionThatMayNot(bool onlyWhileOutlookRuns)
     {
-        // Every call of the contract goes through the real proxy to a session that fails as it does when Outlook is gone. What is
-        // looked at is the recovery the proxy asked for, before the call ran.
+        // Every call of the contract runs as the helper runs it, on a session that fails as it does when Outlook is gone. What is
+        // looked at is the recovery that was asked for, before the call ran.
         IOutlookSession failing = ComHostFaultInjection.FaultingSession.Create("com");
         RecordingGateway gateway = new RecordingGateway(failing);
-        IOutlookSession proxy = GatewayRoutingProxy.Create(gateway);
 
         int reads = 0;
         int writes = 0;
@@ -215,14 +236,11 @@ public sealed class SessionRetryClassificationTests
         {
             gateway.Forget();
 
-            TargetInvocationException thrown = Assert.Throws<TargetInvocationException>(
-                () => method.Invoke(proxy, DefaultArgumentsFor(method)));
-            _ = Assert.IsType<COMException>(thrown.InnerException);
+            _ = Assert.Throws<COMException>(() => ComHostServer.Run(gateway, method, DefaultArgumentsFor(method), onlyWhileOutlookRuns));
 
             bool retryable = ComSessionOperations.IsRetryable(method.Name);
             Assert.Equal(
-                !retryable ? ComSessionRecovery.None
-                    : method.Name == nameof(IOutlookSession.ReadFolderRows) ? ComSessionRecovery.WhileOutlookRuns : ComSessionRecovery.RebuildOnce,
+                !retryable ? ComSessionRecovery.None : onlyWhileOutlookRuns ? ComSessionRecovery.WhileOutlookRuns : ComSessionRecovery.RebuildOnce,
                 gateway.RequestedRecovery);
 
             if (retryable)

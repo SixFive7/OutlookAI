@@ -26,15 +26,15 @@ namespace OutlookAI.ComHost.Host
     /// </list>
     /// </para>
     /// <para>
-    /// The first four act in <see cref="ComHostServer"/>, before the routing proxy. The <c>session</c> kinds take the
-    /// session's place behind it, so their failure crosses the same reflective call as a real one; one raised before it
-    /// would not show that the message is lost there. <c>OUTLOOKAI_COMHOST_EXIT_DELAY_MS</c> makes the process slow to end
+    /// The first four act before the session is called. The <c>session</c> kinds take its place, so their failure crosses
+    /// the same call by reflection as a real one (<see cref="ComHostServer.Run"/>); one raised before it would not show that
+    /// the message is lost there. <c>OUTLOOKAI_COMHOST_EXIT_DELAY_MS</c> makes the process slow to end
     /// (<see cref="ApplyExitDelay"/>).
     /// </para>
     /// </summary>
     internal static class ComHostFaultInjection
     {
-        /// <summary>The kind that fails behind the routing proxy.</summary>
+        /// <summary>The kind that fails in the session's place.</summary>
         internal const string SessionThrowKind = "sessionthrow";
 
         /// <summary>The kind that answers in the session's place, after a wait.</summary>

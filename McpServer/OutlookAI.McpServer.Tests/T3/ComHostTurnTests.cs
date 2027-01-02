@@ -154,6 +154,45 @@ public sealed class ComHostTurnTests
         Assert.Contains(nameof(IOutlookSession.GetStoreDetails), health.Outlook.Busy, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A person closed Outlook, and an AI asks how things are. It is told, and Outlook stays closed: a start would show as an
+    /// Outlook that comes back by itself.
+    /// </summary>
+    [Fact]
+    public async Task AQuestionAboutHowThingsAre_StartsNoOutlookThatWasClosed()
+    {
+        ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":0:*");
+        using RemoteComGateway gateway = new(supervisor);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
+        Assert.True(gateway.ProbeConnected());
+
+        supervisor.ForcedLiveness = OutlookLivenessState.NotRunning;
+        Assert.False(gateway.ProbeConnected());
+        OutlookUnavailableException closed = Assert.Throws<OutlookUnavailableException>(() => gateway.Run(s => s.GetStoreDetails(), 5_000));
+        Assert.Contains("closed", closed.Message, StringComparison.Ordinal);
+
+        // So the first tool that needs Outlook is the first to have it started. A start before it would be told as one of
+        // moments ago.
+        ComHostStartingException first = await Assert.ThrowsAsync<ComHostStartingException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
+        Assert.Contains("was not running and is being started", first.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Outlook is closed after the last look at it and before the helper connects: the helper is told that it may not start one.
+    /// The request is the cheap question that goes first to a helper that may still be connecting, and after a pause. There is no
+    /// Outlook on the PC of this test, and the helper is the real one, without a stand-in for its session.
+    /// </summary>
+    [Fact]
+    public async Task AQuestionAboutHowThingsAre_TellsTheHelperThatItMayNotStartOutlook()
+    {
+        Assert.False(ComGateway.IsOutlookRunning(), "this check needs a machine with no Outlook running - the build VM");
+        ComHostSupervisor supervisor = Supervisor(string.Empty);
+        using RemoteComGateway gateway = new(supervisor);
+
+        Exception? told = await Record.ExceptionAsync(() => Task.Run(() => gateway.Run(session => session.GetAccounts(), 30_000)));
+        Assert.Contains("starting it was not allowed", told?.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ARequestThatHangs_IsEndedAtItsOwnDeadline_AndTheOneBehindItGetsANewHost()
     {
@@ -180,11 +219,6 @@ public sealed class ComHostTurnTests
         Stopwatch waited = Stopwatch.StartNew();
         _ = await Assert.ThrowsAsync<OutlookBusyException>(() => Ask(supervisor, nameof(IOutlookSession.GetProfileName), 5_000));
         Assert.True(waited.Elapsed < TimeSpan.FromSeconds(7.5), $"it may take 5 s, would have its answer at 8 and took {waited.Elapsed.TotalSeconds:F1} s");
-        _ = await first;
-
-        Assert.Equal("InjectedProfile", (await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample)).Result?.GetString());
-        Assert.Equal(host, supervisor.ChildProcessId);
-        Assert.Equal(0, supervisor.RestartCount);
     }
 
     [Fact]

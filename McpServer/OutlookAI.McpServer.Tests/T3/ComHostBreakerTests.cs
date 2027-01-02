@@ -133,6 +133,33 @@ public sealed class ComHostBreakerTests
         Assert.Empty(await Task.Run(() => gateway.Run(session => session.GetStoreDetails(), 5_000)));
     }
 
+    /// <summary>
+    /// After a pause two cheap questions can be asked before the request itself. Both are on the caller's one limit: a limit for
+    /// each would make the 5 s of outlook_health 10.
+    /// </summary>
+    [Fact]
+    public async Task TheFirstCallWithALimit_AfterAPause_HasThatLimitOnce()
+    {
+        ComHostSupervisor supervisor = new(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [ComHostFaultInjection.Variable] = ComHostFaultInjection.SessionAnswerKind + ":3000:" + TheQuestion + ";"
+                    + ComHostFaultInjection.SessionAnswerKind + ":4000:" + nameof(IOutlookSession.GetStoreDetails) + ";"
+                    + ComHostFaultInjection.SessionAnswerKind + ":0:*",
+            },
+            OutlookLivenessState.Responsive);
+        using RemoteComGateway gateway = new(supervisor);
+        _ = await Ask(supervisor, nameof(IOutlookSession.GetAccounts));
+        int? helper = supervisor.ChildProcessId;
+        TwoDeadlinesPassed(supervisor);
+
+        Stopwatch waited = Stopwatch.StartNew();
+        Exception? told = await Record.ExceptionAsync(() => Task.Run(() => gateway.Run(session => session.GetStoreDetails(), 5_000)));
+        Assert.True(waited.Elapsed < TimeSpan.FromSeconds(6.5), $"its limit is 5 s, its answer came at 7 and it took {waited.Elapsed.TotalSeconds:F1} s");
+        _ = Assert.IsType<ComHostTimeoutException>(told);
+        Assert.Equal((helper, 0), (supervisor.ChildProcessId, supervisor.RestartCount));
+    }
+
     /// <summary>What went wrong with the connection is told, and the request is not sent after it.</summary>
     [Fact]
     public async Task ACallWithALimit_IsToldWhyTheHelperCouldNotConnect()

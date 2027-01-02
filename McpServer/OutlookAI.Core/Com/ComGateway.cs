@@ -263,7 +263,8 @@ namespace OutlookAI.Core.Com
         /// Runs with a time budget, which is looked at between calls only: this process cannot end a COM call that hangs in
         /// it (<see cref="BudgetedSessionProxy"/>). Only the server can, by ending the COM host.
         /// <para>
-        /// <paramref name="allowConnectFloor"/> does nothing here: the clock starts after the connection is made.
+        /// The clock starts after the connection is made, so <paramref name="allowConnectFloor"/> gives no more time here. It
+        /// says whether Outlook may be started.
         /// </para>
         /// </summary>
         public T Run<T>(Func<IOutlookSession, T> operation, int budgetMilliseconds, bool allowConnectFloor = false)
@@ -278,7 +279,7 @@ namespace OutlookAI.Core.Com
                 throw new ObjectDisposedException(nameof(ComGateway));
             }
 
-            OutlookComSession session = GetOrConnect();
+            OutlookComSession session = GetOrConnect(mayStartOutlook: allowConnectFloor);
             IOutlookSession budgeted = BudgetedSessionProxy.Wrap(session, budgetMilliseconds);
             try
             {

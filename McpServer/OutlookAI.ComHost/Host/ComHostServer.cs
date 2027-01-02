@@ -5,14 +5,15 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using OutlookAI.ComHost.Protocol;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.Services;
 
 namespace OutlookAI.ComHost.Host
 {
     /// <summary>
     /// The child's side of the pipe: reads requests, runs them on the COM session and writes the answers back.
     /// <para>
-    /// Requests are found by reflection over the contract interface that both ends share, so a method added to it can be
-    /// called without a second list of names.
+    /// Requests are found by reflection over <see cref="IOutlookSession"/>, which both ends share, so a method added to it
+    /// can be called without a second list of names.
     /// </para>
     /// <para>
     /// One request at a time. All Outlook work runs on one STA thread anyway, and it tells the parent something simple and
@@ -22,23 +23,20 @@ namespace OutlookAI.ComHost.Host
     internal sealed class ComHostServer
     {
         private readonly Stream _pipe;
-        private readonly object _target;
-        private readonly Type _contract;
+        private readonly IComGateway _gateway;
         private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
         private readonly Dictionary<string, MethodInfo> _operations;
         private readonly int _maxFrameBytes;
 
         /// <param name="pipe">The connected pipe to the parent.</param>
+        /// <param name="gateway">What the requests run on.</param>
         /// <param name="maxFrameBytes">Test seam: a lower limit than <see cref="ComHostProtocol.MaxFrameBytes"/>.</param>
-        /// refusal path below without building a 64 MB answer to provoke it.
-        /// </param>
-        internal ComHostServer(Stream pipe, object target, Type contract, int maxFrameBytes = ComHostProtocol.MaxFrameBytes)
+        internal ComHostServer(Stream pipe, IComGateway gateway, int maxFrameBytes = ComHostProtocol.MaxFrameBytes)
         {
             _pipe = pipe;
-            _target = target;
-            _contract = contract;
+            _gateway = gateway;
             _maxFrameBytes = maxFrameBytes;
-            _operations = contract
+            _operations = typeof(IOutlookSession)
                 .GetMethods()
                 .GroupBy(m => m.Name, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -150,7 +148,7 @@ namespace OutlookAI.ComHost.Host
                 return Failure(
                     request.Id,
                     nameof(MissingMethodException),
-                    $"Operation '{request.Operation}' is not part of {_contract.Name}.");
+                    $"Operation '{request.Operation}' is not part of {nameof(IOutlookSession)}.");
             }
 
             object?[] arguments;
@@ -169,8 +167,7 @@ namespace OutlookAI.ComHost.Host
                 // the deadline, the kill and the new child can be tested without one.
                 ComHostFaultInjection.Apply(request.Operation);
 
-                // A failure comes as it was thrown, because its type, message, HRESULT and reason are all that crosses the pipe.
-                object? result = method.Invoke(_target, BindingFlags.DoNotWrapExceptions, null, arguments, null);
+                object? result = Run(_gateway, method, arguments, request.OnlyWhileOutlookRuns);
                 JsonElement? encoded = null;
                 if (method.ReturnType != typeof(void) && result != null)
                 {
@@ -189,6 +186,36 @@ namespace OutlookAI.ComHost.Host
             {
                 return FromException(request.Id, ex);
             }
+        }
+
+        /// <summary>
+        /// Runs one operation of the session as one <c>ComGateway.Run</c>, for the recovery there: a session is built again
+        /// once when Outlook went away under it. Which operation may then run again is decided here: a read may, a change
+        /// may not (<see cref="ComSessionOperations"/>). <paramref name="arguments"/> has the values of its <c>out</c>
+        /// parameters afterwards.
+        /// </summary>
+        /// <param name="onlyWhileOutlookRuns"><see cref="ComHostRequest.OnlyWhileOutlookRuns"/>.</param>
+        internal static object? Run(IComGateway gateway, MethodInfo operation, object?[] arguments, bool onlyWhileOutlookRuns)
+        {
+            // Test seam: does nothing unless OUTLOOKAI_COMHOST_FAULT names a session fault.
+            if (ComHostFaultInjection.TrySessionFault(operation.Name, out IOutlookSession? faulted))
+            {
+                return OnSession(faulted!);
+            }
+
+            // The one place that may ask for the second run, because the lambda is exactly one call of the session and its
+            // name is known. RPC_S_CALL_FAILED is among the disconnects and means that the call may have run already:
+            // TrySendDraft run again would send a second mail, past the approval that the server checked.
+            ComSessionRecovery recovery = !ComSessionOperations.IsRetryable(operation.Name)
+                ? ComSessionRecovery.None
+                : onlyWhileOutlookRuns ? ComSessionRecovery.WhileOutlookRuns : ComSessionRecovery.RebuildOnce;
+
+            return gateway.Run(OnSession, recovery);
+
+            // A failure comes as it was thrown, with its stack: the gateway looks at its type to see a disconnect, and its
+            // type, message, HRESULT and reason are all that crosses the pipe.
+            object? OnSession(IOutlookSession session) =>
+                operation.Invoke(session, BindingFlags.DoNotWrapExceptions, null, arguments, null);
         }
 
         private static object?[] BindArguments(MethodInfo method, JsonElement? argumentObject)
@@ -266,24 +293,21 @@ namespace OutlookAI.ComHost.Host
                     Type = ex.GetType().Name,
                     Message = ex.Message,
                     HResult = ex is COMException com ? com.HResult : null,
-                    Reason = TryReadReason(ex),
+                    Reason = ReasonOf(ex),
                 },
             };
         }
 
-        /// <summary>
-        /// The machine-readable reason that draft and send refusals carry. Read by reflection, so that their types are not
-        /// named here.
-        /// </summary>
-        private static string? TryReadReason(Exception ex)
+        /// <summary>The machine-readable reason, for the failures that <c>ComHostErrorMapper</c> makes again with theirs.</summary>
+        private static string? ReasonOf(Exception ex)
         {
-            PropertyInfo? property = ex.GetType().GetProperty("Reason", BindingFlags.Public | BindingFlags.Instance);
-            if (property == null || property.PropertyType != typeof(string))
+            return ex switch
             {
-                return null;
-            }
-
-            return property.GetValue(ex) as string;
+                SendRefusedException refused => refused.Reason,
+                DraftRefusedException refused => refused.Reason,
+                OutlookUnavailableException away => away.Reason,
+                _ => null,
+            };
         }
 
         private static ComHostResponse Failure(long id, string type, string message)

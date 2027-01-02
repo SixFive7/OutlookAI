@@ -60,14 +60,15 @@ namespace OutlookAI.ComHost.Client
                     + "to Outlook - earlier steps of the same call used it up. Ask for less (fewer ids, one folder) and call again.");
             }
 
-            // A caller that gave the whole call a limit gets its answer within it: outlook_health. Every other waits for
-            // an Outlook that is starting and for its turn. A budget with the connect floor is one for the work alone.
+            // A caller that gave the whole call a limit asks how things are, as outlook_health: it gets its answer within
+            // the limit, and Outlook is not started for it. Every other waits for an Outlook that is starting and for its
+            // turn. A budget with the connect floor is one for the work alone.
             object? sent = arguments.Count == 0 ? null : arguments;
-            bool answersWithinItsLimit = ComHostRequestContext.DeadlineOverrideMilliseconds is > 0 && !ComHostRequestContext.AllowConnectFloor;
-            ComHostInvocationResult invocation = (answersWithinItsLimit
+            bool asksHowThingsAre = ComHostRequestContext.DeadlineOverrideMilliseconds is > 0 && !ComHostRequestContext.AllowConnectFloor;
+            ComHostInvocationResult invocation = (asksHowThingsAre
                     ? _supervisor.InvokeAsync(
                         targetMethod.Name, sent, operationClass, effectiveDeadline, allowConnectFloor: false, ComHostRequestContext.Token,
-                        connectsFirst: true)
+                        asksHowThingsAre: true)
                     : _supervisor.InvokeWhenReadyAsync(
                         targetMethod.Name, sent, operationClass, effectiveDeadline, ComHostRequestContext.AllowConnectFloor, ComHostRequestContext.Token))
                 .GetAwaiter()
