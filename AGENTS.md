@@ -296,7 +296,7 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'T
 
 - **It tests a commit.** Uncommitted changes are not in the run, which says how many it left out:
   commit first - a work-in-progress commit is fine.
-- **The exit code is the verdict:** 0 pass; 1 a test or self-test failed - in the suite or the zone
+- **The exit code is the verdict:** 0 pass; 1 a test or self-test failed or was skipped - in the suite or the zone
   pass - the suite hung, or the filter selected nothing; 2 the revision does not build; 3 not
   tested (the VM, the lock, a time limit); 4 refused. Results land in `.work\build-vm-runs\<run>\`
   of the checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx` - and
