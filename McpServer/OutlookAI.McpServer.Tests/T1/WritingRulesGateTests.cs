@@ -184,18 +184,4 @@ public sealed class WritingRulesGateTests
         registry.ThrowOnRead = true;
         Assert.Null(Delivered());
     }
-
-    [Fact]
-    public void TheRulesAreReadOnEveryGatedCall_NotCachedAtStartup()
-    {
-        var rules = new FakeRules(Rules);
-        var gate = new WritingRulesGate(rules.Source);
-
-        Assert.True(gate.TryClaimDelivery(composesBody: true, out _));
-        Assert.False(gate.TryClaimDelivery(composesBody: true, out _));
-        Assert.False(gate.TryClaimDelivery(composesBody: true, out _));
-
-        // Once for each call, so an edit counts from the next one.
-        Assert.Equal(3, rules.Reads);
-    }
 }

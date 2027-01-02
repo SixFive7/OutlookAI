@@ -54,80 +54,25 @@ public sealed class SweepSortWalkTests
 
     // ================================================================== walking the ladder
 
-    /// <summary>The first property that goes on the table and sorts it is the last one tried.</summary>
-    [Fact]
-    public void TheFirstAcceptedSpelling_EndsTheLadder()
-    {
-        StandInTable table = new StandInTable();
-
-        (bool columnAdded, bool sortApplied) = Order(table, Arrival, ArrivalNamespace);
-
-        Assert.True(columnAdded);
-        Assert.True(sortApplied);
-        Assert.Equal(new[] { Arrival }, table.ColumnsAdded);
-        Assert.Equal(new[] { Arrival }, table.Sorted);
-    }
-
     /// <summary>
-    /// A property the table does not take is not sorted by, because that could only fail and count as a refusal. The
-    /// next one is tried.
+    /// The first property that goes on the table and sorts it is the last one tried. One that the table does not take is not
+    /// sorted by, because that could only fail and count as a refusal. A table that takes none is not asked to sort, which is
+    /// no refusal either. One that takes them and sorts by none is, and <c>sweep.sortRefusedFolders</c> counts it.
     /// </summary>
-    [Fact]
-    public void ASpellingTheTableWillNotCarry_IsNeverSorted_AndTheNextRungIsTried()
+    [Theory]
+    [InlineData(new string[0], new string[0], true, true, new[] { Arrival }, new[] { Arrival })]
+    [InlineData(new[] { Arrival }, new string[0], true, true, new[] { Arrival, ArrivalNamespace }, new[] { ArrivalNamespace })]
+    [InlineData(new[] { Arrival, ArrivalNamespace }, new string[0], false, false, new[] { Arrival, ArrivalNamespace }, new string[0])]
+    [InlineData(new string[0], new[] { Arrival }, true, true, new[] { Arrival, ArrivalNamespace }, new[] { Arrival, ArrivalNamespace })]
+    [InlineData(new string[0], new[] { Arrival, ArrivalNamespace }, true, false, new[] { Arrival, ArrivalNamespace }, new[] { Arrival, ArrivalNamespace })]
+    public void TheProperties_AreTriedUntilOneSortsTheTable(
+        string[] refusedAsColumn, string[] refusedAsSort, bool columnAdded, bool sortApplied, string[] added, string[] sorted)
     {
-        StandInTable table = new StandInTable(refuseColumn: new[] { Arrival });
+        StandInTable table = new StandInTable(refusedAsColumn, refusedAsSort);
 
-        (bool columnAdded, bool sortApplied) = Order(table, Arrival, ArrivalNamespace);
-
-        Assert.True(columnAdded);
-        Assert.True(sortApplied);
-        Assert.Equal(new[] { Arrival, ArrivalNamespace }, table.ColumnsAdded);
-        Assert.Equal(new[] { ArrivalNamespace }, table.Sorted);
-    }
-
-    /// <summary>
-    /// A table that takes none of them says so and is not asked to sort. That is no refusal, and
-    /// <c>sweep.sortRefusedFolders</c> does not count it.
-    /// </summary>
-    [Fact]
-    public void ATableThatCarriesNoSpelling_ReportsNoColumnAndAsksForNoSort()
-    {
-        StandInTable table = new StandInTable(refuseColumn: new[] { Arrival, ArrivalNamespace });
-
-        (bool columnAdded, bool sortApplied) = Order(table, Arrival, ArrivalNamespace);
-
-        Assert.False(columnAdded);
-        Assert.False(sortApplied);
-        Assert.Equal(new[] { Arrival, ArrivalNamespace }, table.ColumnsAdded);
-        Assert.Empty(table.Sorted);
-    }
-
-    /// <summary>A refused sort is no end: the next property is tried.</summary>
-    [Fact]
-    public void ARefusedSort_FallsThroughToTheNextSpelling()
-    {
-        StandInTable table = new StandInTable(refuseSort: new[] { Arrival });
-
-        (bool columnAdded, bool sortApplied) = Order(table, Arrival, ArrivalNamespace);
-
-        Assert.True(columnAdded);
-        Assert.True(sortApplied);
-        Assert.Equal(new[] { Arrival, ArrivalNamespace }, table.Sorted);
-    }
-
-    /// <summary>
-    /// Every property went on the table and Outlook would sort by none: that is a refusal, which the check reports.
-    /// </summary>
-    [Fact]
-    public void ASortRefusedOnEverySpelling_ReportsTheColumnWentOnAndTheSortDidNot()
-    {
-        StandInTable table = new StandInTable(refuseSort: new[] { Arrival, ArrivalNamespace });
-
-        (bool columnAdded, bool sortApplied) = Order(table, Arrival, ArrivalNamespace);
-
-        Assert.True(columnAdded);
-        Assert.False(sortApplied);
-        Assert.Equal(new[] { Arrival, ArrivalNamespace }, table.Sorted);
+        Assert.Equal((columnAdded, sortApplied), Order(table, Arrival, ArrivalNamespace));
+        Assert.Equal(added, table.ColumnsAdded);
+        Assert.Equal(sorted, table.Sorted);
     }
 
     /// <summary>

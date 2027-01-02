@@ -17,104 +17,65 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class ShowMeExplorerPinTests
 {
+    private readonly FakeFolder _inbox = new("Inbox");
+    private readonly FakeFolder _top = new("top folder");
+
     [Fact]
     public void OnTheLtsc2024Shape_AShowMeCallForThePinnedFolder_GetsANewExplorer_NeverThePin()
     {
-        FakeFolder inbox = new FakeFolder("Inbox");
-        FakeFolder top = new FakeFolder("top folder");
-        FakeExplorers explorers = new FakeExplorers { DedupeByFolder = true };
-        object? pin = ComposeSurface.TryPinProcess(new FakeApplication(explorers), new FakeNamespace(inbox), out string? pinError);
-        try
+        WithThePin(dedupe: true, (explorers, pin) =>
         {
-            Assert.Null(pinError);
-            Assert.True(ComposeSurface.IsPin(pin), "the fake pin must be registered the way the product registers one");
-
-            object? shown = ComposeSurface.AddShowMeExplorer(
-                f => explorers.Add(f, 0), () => explorers.Count, inbox, () => top, out bool rerouted, out string? error);
+            FakeExplorer? shown = Shown(explorers, _inbox, () => _top, out bool rerouted, out string? error);
 
             Assert.Null(error);
             Assert.NotNull(shown);
             Assert.NotSame(pin, shown);
             Assert.False(ComposeSurface.IsPin(shown));
             Assert.True(rerouted, "the caller must be told to navigate the window back to the folder asked for");
-            Assert.Same(top, ((FakeExplorer)shown!).Folder);
+            Assert.Same(_top, shown.Folder);
             Assert.Equal(2, explorers.Count);
-        }
-        finally
-        {
-            ComposeSurface.ForgetPin(pin);
-        }
+        });
     }
 
     [Fact]
     public void Control_WithoutTheGuard_TheLtsc2024ShapeHandsBackThePin()
     {
         // A plain Add on the pinned folder gives the pin, so the fakes do show the fault that the test above looks for.
-        FakeFolder inbox = new FakeFolder("Inbox");
-        FakeExplorers explorers = new FakeExplorers { DedupeByFolder = true };
-        object? pin = ComposeSurface.TryPinProcess(new FakeApplication(explorers), new FakeNamespace(inbox), out _);
-        try
+        WithThePin(dedupe: true, (explorers, pin) =>
         {
-            object plain = explorers.Add(inbox, 0);
-            Assert.Same(pin, plain);
-            Assert.True(ComposeSurface.IsPin(plain));
+            Assert.Same(pin, explorers.Add(_inbox, 0));
             Assert.Equal(1, explorers.Count);
-        }
-        finally
-        {
-            ComposeSurface.ForgetPin(pin);
-        }
+        });
     }
 
     [Fact]
     public void OnTheOlderShape_AddMakesANewExplorer_SoNothingIsRerouted()
     {
-        FakeFolder inbox = new FakeFolder("Inbox");
-        FakeExplorers explorers = new FakeExplorers { DedupeByFolder = false };
-        object? pin = ComposeSurface.TryPinProcess(new FakeApplication(explorers), new FakeNamespace(inbox), out _);
-        int alternateCalls = 0;
-        try
+        WithThePin(dedupe: false, (explorers, pin) =>
         {
-            object? shown = ComposeSurface.AddShowMeExplorer(
-                f => explorers.Add(f, 0),
-                () => explorers.Count,
-                inbox,
-                () => { alternateCalls++; return new FakeFolder("top folder"); },
-                out bool rerouted,
-                out string? error);
+            int alternateCalls = 0;
+            FakeExplorer? shown = Shown(explorers, _inbox, () => { alternateCalls++; return _top; }, out bool rerouted, out string? error);
 
             Assert.Null(error);
             Assert.False(rerouted);
             Assert.NotSame(pin, shown);
-            Assert.Same(inbox, ((FakeExplorer)shown!).Folder);
+            Assert.Same(_inbox, shown!.Folder);
             Assert.Equal(0, alternateCalls);
-        }
-        finally
-        {
-            ComposeSurface.ForgetPin(pin);
-        }
+        });
     }
 
     [Fact]
     public void AnotherFolder_GetsItsOwnExplorer_OnTheLtsc2024ShapeToo()
     {
-        FakeFolder inbox = new FakeFolder("Inbox");
-        FakeFolder sent = new FakeFolder("Sent Items");
-        FakeExplorers explorers = new FakeExplorers { DedupeByFolder = true };
-        object? pin = ComposeSurface.TryPinProcess(new FakeApplication(explorers), new FakeNamespace(inbox), out _);
-        try
+        WithThePin(dedupe: true, (explorers, _) =>
         {
-            object? shown = ComposeSurface.AddShowMeExplorer(
-                f => explorers.Add(f, 0), () => explorers.Count, sent, () => new FakeFolder("top folder"), out bool rerouted, out string? error);
+            var sent = new FakeFolder("Sent Items");
+            FakeExplorer? shown = Shown(explorers, sent, () => _top, out bool rerouted, out string? error);
 
             Assert.Null(error);
             Assert.False(rerouted);
-            Assert.Same(sent, ((FakeExplorer)shown!).Folder);
-        }
-        finally
-        {
-            ComposeSurface.ForgetPin(pin);
-        }
+            Assert.Same(sent, shown!.Folder);
+        });
     }
 
     [Fact]
@@ -122,57 +83,47 @@ public sealed class ShowMeExplorerPinTests
     {
         // The pin of another server's session has another pointer here, so this registry does not know it, and the count has to
         // show it.
-        FakeFolder inbox = new FakeFolder("Inbox");
-        FakeFolder top = new FakeFolder("top folder");
         FakeExplorers explorers = new FakeExplorers { DedupeByFolder = true };
-        object unregistered = explorers.Add(inbox, 0);
+        object unregistered = explorers.Add(_inbox, 0);
         Assert.False(ComposeSurface.IsPin(unregistered));
 
-        object? shown = ComposeSurface.AddShowMeExplorer(
-            f => explorers.Add(f, 0), () => explorers.Count, inbox, () => top, out bool rerouted, out string? error);
+        FakeExplorer? shown = Shown(explorers, _inbox, () => _top, out bool rerouted, out string? error);
 
         Assert.Null(error);
         Assert.True(rerouted);
         Assert.NotSame(unregistered, shown);
-        Assert.Same(top, ((FakeExplorer)shown!).Folder);
+        Assert.Same(_top, shown!.Folder);
     }
 
-    [Fact]
-    public void NoAlternateFolder_IsAnError_AndThePinIsNeverReturned()
+    [Theory]
+    [InlineData(false, "already existed")]
+    [InlineData(true, "every folder tried")]
+    public void WithoutAnotherFolderThatIsNew_ItIsAnError_AndThePinIsNeverReturned(bool thePinnedOneAgain, string said)
     {
-        FakeFolder inbox = new FakeFolder("Inbox");
-        FakeExplorers explorers = new FakeExplorers { DedupeByFolder = true };
-        object? pin = ComposeSurface.TryPinProcess(new FakeApplication(explorers), new FakeNamespace(inbox), out _);
-        try
+        WithThePin(dedupe: true, (explorers, _) =>
         {
-            object? shown = ComposeSurface.AddShowMeExplorer(
-                f => explorers.Add(f, 0), () => explorers.Count, inbox, () => null, out bool rerouted, out string? error);
+            FakeExplorer? shown = Shown(explorers, _inbox, () => thePinnedOneAgain ? _inbox : null, out bool rerouted, out string? error);
 
             Assert.Null(shown);
             Assert.False(rerouted);
-            Assert.Contains("already existed", error, StringComparison.Ordinal);
-        }
-        finally
-        {
-            ComposeSurface.ForgetPin(pin);
-        }
-    }
-
-    [Fact]
-    public void AnAlternateThatAlsoComesBackExisting_IsAnError()
-    {
-        FakeFolder inbox = new FakeFolder("Inbox");
-        FakeExplorers explorers = new FakeExplorers { DedupeByFolder = true };
-        object? pin = ComposeSurface.TryPinProcess(new FakeApplication(explorers), new FakeNamespace(inbox), out _);
-        try
-        {
-            object? shown = ComposeSurface.AddShowMeExplorer(
-                f => explorers.Add(f, 0), () => explorers.Count, inbox, () => inbox, out bool rerouted, out string? error);
-
-            Assert.Null(shown);
-            Assert.False(rerouted);
-            Assert.Contains("every folder tried", error, StringComparison.Ordinal);
+            Assert.Contains(said, error, StringComparison.Ordinal);
             Assert.Equal(1, explorers.Count);
+        });
+    }
+
+    private static FakeExplorer? Shown(FakeExplorers explorers, FakeFolder asked, Func<FakeFolder?> alternate, out bool rerouted, out string? error) =>
+        (FakeExplorer?)ComposeSurface.AddShowMeExplorer(f => explorers.Add(f, 0), () => explorers.Count, asked, alternate, out rerouted, out error);
+
+    /// <summary>Runs <paramref name="test"/> while the Inbox is pinned, as the product pins it.</summary>
+    private void WithThePin(bool dedupe, Action<FakeExplorers, object> test)
+    {
+        FakeExplorers explorers = new FakeExplorers { DedupeByFolder = dedupe };
+        object? pin = ComposeSurface.TryPinProcess(new FakeApplication(explorers), new FakeNamespace(_inbox), out string? error);
+        try
+        {
+            Assert.Null(error);
+            Assert.True(ComposeSurface.IsPin(pin), "the fake pin must be registered the way the product registers one");
+            test(explorers, pin!);
         }
         finally
         {

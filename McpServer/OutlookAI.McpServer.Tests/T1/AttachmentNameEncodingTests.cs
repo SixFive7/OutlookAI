@@ -18,30 +18,17 @@ public sealed class AttachmentNameEncodingTests
     [InlineData("OutlookAI 50% off.txt")]
     [InlineData("OutlookAI %2A look-alike.txt")]
     [InlineData("OutlookAI %25 already.txt")]
-    public void AnAttachmentsFileName_IsTakenAsTheIndexWritesIt_NeverDecoded(string fileName)
-    {
-        // Windows writes the '%' of an attachment's file name as '%', and that of a folder's or a mailbox's name as '%25'.
-        // Decoding the file name would turn "%2A look-alike" into "* look-alike"; the folders of the same address are
-        // decoded.
-        string url = StorePrefix + "/0/Projects/50%25 off/" + EntryIdCodecTests.SyntheticEncodedTail()
-            + "/at=" + EntryIdCodec.EncodeBytes(new byte[] { 0x05, 0x14, 0x21, 0x00 }) + ":" + fileName;
-
-        Assert.True(MapiItemUrl.TryParse(url, out MapiItemUrl? parsed));
-        Assert.True(parsed!.IsAttachment);
-        Assert.Equal(fileName, parsed.AttachmentFileName);
-        Assert.Equal(new[] { "Projects", "50% off" }, parsed.FolderSegments);
-    }
-
-    [Theory]
     [InlineData("offer 1/2.pdf")]
     [InlineData("/starts and ends/")]
     [InlineData(@"C:\fake\path.txt")]
     [InlineData("why*?.txt")]
     [InlineData("a/at=b/c.txt")]
-    public void AnAttachmentsFileName_MayHoldASlash_AndTheMailItIsOnIsStillFound(string fileName)
+    public void AnAttachmentsFileName_IsTakenAsTheIndexWritesIt_AndTheMailItIsOnIsStillFound(string fileName)
     {
-        // Another program can give a name that Windows would not take. Everything after the attachment's own code is its
-        // name, so a '/' in it starts no new part, and the folders and the mail stay what they are.
+        // Windows writes the '%' of an attachment's file name as '%', and that of a folder's or a mailbox's name as '%25'.
+        // Decoding the file name would turn "%2A look-alike" into "* look-alike"; the folders of the same address are
+        // decoded. Another program can give a name that Windows would not take. Everything after the attachment's own code is
+        // its name, so a '/' in it starts no new part, and the folders and the mail stay what they are.
         string mail = StorePrefix + "/0/Projects/50%25 off/" + EntryIdCodecTests.SyntheticEncodedTail();
         string url = mail + "/at=" + EntryIdCodec.EncodeBytes(new byte[] { 0x05, 0x14, 0x21, 0x00 }) + ":" + fileName;
 

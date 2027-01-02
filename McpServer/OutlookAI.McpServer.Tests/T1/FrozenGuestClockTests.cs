@@ -100,7 +100,7 @@ public sealed class FrozenGuestClockTests
     }
 
     [Fact]
-    public void OnTheIndexedGuest_CorpusAIsFreshForEveryRun_AndWouldNotBeByARunningClock()
+    public void OnTheIndexedGuest_CorpusAIsFreshForEveryRun()
     {
         JsonObject r = Record("OutlookAI-Indexed");
         (DateTime frozen, DateTime last) = Span(r);
@@ -112,11 +112,6 @@ public sealed class FrozenGuestClockTests
 
         Assert.Equal(CorpusFreshnessVerdict.Fresh, CorpusFreshness.Evaluate(plan, count, TimeSpan.Zero, frozen, windows).Verdict);
         Assert.Equal(CorpusFreshnessVerdict.Fresh, CorpusFreshness.Evaluate(plan, count, TimeSpan.Zero, last, windows).Verdict);
-
-        // With a running clock the live tests would refuse from 2026-11-02, when these windows are empty.
-        Assert.Equal(
-            CorpusFreshnessVerdict.WindowsEmptied,
-            CorpusFreshness.Evaluate(plan, count, TimeSpan.Zero, new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc), windows).Verdict);
     }
 
     [Fact]

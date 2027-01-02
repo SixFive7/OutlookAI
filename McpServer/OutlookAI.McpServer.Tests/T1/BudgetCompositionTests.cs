@@ -127,58 +127,26 @@ public sealed class BudgetCompositionTests
     }
 
     /// <summary>
-    /// How many attachments a draft takes and how large they may be together. Above either limit nothing is attached at all,
-    /// so a wrong number in the description leads an agent to a call that cannot work.
+    /// How many attachments a draft takes, how large they may be together, and the longest path of one: 304 characters were
+    /// refused by Outlook. Beyond any of them nothing is attached at all, so a wrong number in the description leads an agent
+    /// to a call that cannot work.
     /// </summary>
-    [Fact]
-    public void AttachmentCaps_AreQuotedTruthfullyInTheToolSurface()
+    [Theory]
+    [InlineData(nameof(OutlookTools.NewDraft))]
+    [InlineData(nameof(OutlookTools.ReplyDraft))]
+    [InlineData(nameof(OutlookTools.ReplyAllDraft))]
+    [InlineData(nameof(OutlookTools.ForwardDraft))]
+    [InlineData(nameof(OutlookTools.UpdateDraft))]
+    public void TheLimitsOfAttachments_AreTheOnesTheDescriptionNames(string tool)
     {
-        string expected = "Max " + DraftAttachments.MaxFiles.ToString(CultureInfo.InvariantCulture)
-            + " files and " + (DraftAttachments.MaxTotalBytes / (1024 * 1024)).ToString(CultureInfo.InvariantCulture)
-            + " MB";
+        string hint = ParameterDescription(tool, "attachments");
 
-        foreach (string tool in new[]
-                 {
-                     nameof(OutlookTools.NewDraft),
-                     nameof(OutlookTools.ReplyDraft),
-                     nameof(OutlookTools.ReplyAllDraft),
-                     nameof(OutlookTools.ForwardDraft),
-                     nameof(OutlookTools.UpdateDraft),
-                 })
-        {
-            string hint = ParameterDescription(tool, "attachments");
-            Assert.True(
-                hint.Contains(expected, System.StringComparison.Ordinal),
-                $"{tool}'s 'attachments' description must quote DraftAttachments.MaxFiles ({DraftAttachments.MaxFiles}) "
-                + $"and MaxTotalBytes ({DraftAttachments.MaxTotalBytes} bytes) as \"{expected}\", because those are the "
-                + $"limits the validation actually refuses on. The description reads: \"{hint}\"");
-        }
-    }
-
-    /// <summary>
-    /// The longest path of an attachment that the draft tools take. Outlook does not attach a file with a longer one: 304
-    /// characters were refused.
-    /// </summary>
-    [Fact]
-    public void AttachmentPathLimit_IsQuotedTruthfullyInTheToolSurface()
-    {
-        string expected = "a path longer than " + WindowsFileNames.MaxPathChars.ToString(CultureInfo.InvariantCulture) + " characters";
-
-        foreach (string tool in new[]
-                 {
-                     nameof(OutlookTools.NewDraft),
-                     nameof(OutlookTools.ReplyDraft),
-                     nameof(OutlookTools.ReplyAllDraft),
-                     nameof(OutlookTools.ForwardDraft),
-                     nameof(OutlookTools.UpdateDraft),
-                 })
-        {
-            string hint = ParameterDescription(tool, "attachments");
-            Assert.True(
-                hint.Contains(expected, System.StringComparison.Ordinal),
-                $"{tool}'s 'attachments' description must quote WindowsFileNames.MaxPathChars as \"{expected}\", because "
-                + $"that is the length the validation refuses above. The description reads: \"{hint}\"");
-        }
+        Assert.Contains(
+            FormattableString.Invariant($"Max {DraftAttachments.MaxFiles} files and {DraftAttachments.MaxTotalBytes / (1024 * 1024)} MB"),
+            hint, StringComparison.Ordinal);
+        Assert.Contains(
+            FormattableString.Invariant($"a path longer than {WindowsFileNames.MaxPathChars} characters"),
+            hint, StringComparison.Ordinal);
     }
 
     /// <summary>

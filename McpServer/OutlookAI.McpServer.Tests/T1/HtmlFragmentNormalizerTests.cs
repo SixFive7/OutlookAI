@@ -21,22 +21,29 @@ public sealed class HtmlFragmentNormalizerTests
     // ---------------------------------------------------------------- allowed constructs
 
     [Theory]
-    [InlineData("<h1>Title</h1>", "<h1>Title</h1>")]
-    [InlineData("<h2>A</h2><h3>B</h3><h4>C</h4><h5>D</h5><h6>E</h6>", "<h2>A</h2><h3>B</h3><h4>C</h4><h5>D</h5><h6>E</h6>")]
-    [InlineData("<p>Dear Sir,</p>", "<p>Dear Sir,</p>")]
-    [InlineData("<p>one<br>two</p>", "<p>one<br>two</p>")]
-    [InlineData("<hr>", "<hr>")]
-    [InlineData("<strong>bold</strong> and <b>bold</b>", "<strong>bold</strong> and <b>bold</b>")]
-    [InlineData("<em>it</em> and <i>it</i> and <u>u</u>", "<em>it</em> and <i>it</i> and <u>u</u>")]
-    [InlineData("<ul><li>a</li><li>b</li></ul>", "<ul><li>a</li><li>b</li></ul>")]
-    [InlineData("<ol><li>a</li></ol>", "<ol><li>a</li></ol>")]
-    [InlineData("<blockquote><p>quoted</p></blockquote>", "<blockquote><p>quoted</p></blockquote>")]
-    [InlineData("<sub>x</sub><sup>y</sup><small>z</small>", "<sub>x</sub><sup>y</sup><small>z</small>")]
-    [InlineData("<pre><code>x</code></pre>", "<pre><code>x</code></pre>")]
-    [InlineData("<dl><dt>t</dt><dd>d</dd></dl>", "<dl><dt>t</dt><dd>d</dd></dl>")]
-    public void AllowedElements_SurviveUnchanged(string input, string expected)
+    [InlineData("<h1>Title</h1>")]
+    [InlineData("<h2>A</h2><h3>B</h3><h4>C</h4><h5>D</h5><h6>E</h6>")]
+    [InlineData("<p>Dear Sir,</p>")]
+    [InlineData("<p>one<br>two</p>")]
+    [InlineData("<hr>")]
+    [InlineData("<strong>bold</strong> and <b>bold</b>")]
+    [InlineData("<em>it</em> and <i>it</i> and <u>u</u>")]
+    [InlineData("<ul><li>a</li><li>b</li></ul>")]
+    [InlineData("<ol><li>a</li></ol>")]
+    [InlineData("<blockquote><p>quoted</p></blockquote>")]
+    [InlineData("<sub>x</sub><sup>y</sup><small>z</small>")]
+    [InlineData("<pre><code>x</code></pre>")]
+    [InlineData("<dl><dt>t</dt><dd>d</dd></dl>")]
+    [InlineData("<a href=\"https://example.com/x\">site</a>")]
+    [InlineData("<a href=\"mailto:a@b.example\">mail</a>")]
+    [InlineData("<a href=\"tel:+3110\">call</a>")]
+    [InlineData("<p style=\"color: #123456; font-weight: bold\">x</p>")]
+    [InlineData("<span style=\"font-family:Calibri\">x</span>")]
+    [InlineData("a &amp; b")]
+    [InlineData("&#8364;5 &#x20AC;5 &nbsp;")]
+    public void WhatABodyMayHold_StaysAsItIs(string html)
     {
-        Assert.Equal(expected, Normalize(input));
+        Assert.Equal(html, Normalize(html));
     }
 
     [Fact]
@@ -46,34 +53,6 @@ public sealed class HtmlFragmentNormalizerTests
             + "<tbody><tr><td colspan=\"2\" align=\"right\">Total</td></tr></tbody></table>";
 
         Assert.Equal(Input, Normalize(Input));
-    }
-
-    [Fact]
-    public void Links_KeepSafeSchemesOnly()
-    {
-        Assert.Equal("<a href=\"https://example.com/x\">site</a>", Normalize("<a href=\"https://example.com/x\">site</a>"));
-        Assert.Equal("<a href=\"mailto:a@b.example\">mail</a>", Normalize("<a href=\"mailto:a@b.example\">mail</a>"));
-        Assert.Equal("<a href=\"tel:+3110\">call</a>", Normalize("<a href=\"tel:+3110\">call</a>"));
-    }
-
-    [Fact]
-    public void InlineStyle_IsKept_BecauseFormattingIsThePoint()
-    {
-        Assert.Equal(
-            "<p style=\"color: #123456; font-weight: bold\">x</p>",
-            Normalize("<p style=\"color: #123456; font-weight: bold\">x</p>"));
-        // What a style declares stays as it was written.
-        Assert.Equal(
-            "<span style=\"font-family:Calibri\">x</span>",
-            Normalize("<span style=\"font-family:Calibri\">x</span>"));
-    }
-
-    [Fact]
-    public void EntitiesAndAmpersands_AreLeftValid()
-    {
-        Assert.Equal("a &amp; b", Normalize("a & b"));
-        Assert.Equal("a &amp; b", Normalize("a &amp; b"));
-        Assert.Equal("&#8364;5 &#x20AC;5 &nbsp;", Normalize("&#8364;5 &#x20AC;5 &nbsp;"));
     }
 
     // ---------------------------------------------------------------- dropped constructs
@@ -95,21 +74,13 @@ public sealed class HtmlFragmentNormalizerTests
     [InlineData("<p>Hi</p><iframe src=\"http://evil\">fallback</iframe>", "<p>Hi</p>", "iframe")]
     [InlineData("<object data=\"x\">o</object><p>Hi</p>", "<p>Hi</p>", "object")]
     [InlineData("<p>Hi</p><link rel=\"stylesheet\" href=\"http://x\">", "<p>Hi</p>", "link")]
+    [InlineData("<p>See <img src=\"https://x/y.png\"> here</p>", "<p>See  here</p>", "img")]
     public void CodeAndRemoteLoadingElements_AreDroppedWithTheirContent(string input, string expected, string reported)
     {
         HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize(input);
 
         Assert.Equal(expected, result.Html);
         Assert.Contains(result.Adjustments, a => a.Contains("<" + reported + ">", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void Images_AreRemoved_TheyWouldMeanARemoteOrAttachedResource()
-    {
-        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<p>See <img src=\"https://x/y.png\"> here</p>");
-
-        Assert.Equal("<p>See  here</p>", result.Html);
-        Assert.Contains(result.Adjustments, a => a.Contains("<img>", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -121,15 +92,6 @@ public sealed class HtmlFragmentNormalizerTests
         Assert.Contains(result.Adjustments, a => a.Contains("unwrapped unsupported <button>", StringComparison.Ordinal));
         Assert.Contains(result.Adjustments, a => a.Contains("unwrapped unsupported <font>", StringComparison.Ordinal));
         Assert.Contains(result.Adjustments, a => a.Contains("unwrapped unsupported <marquee>", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void EventHandlers_AreRemoved()
-    {
-        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<p onclick=\"steal()\" onmouseover=\"x\">Hi</p>");
-
-        Assert.Equal("<p>Hi</p>", result.Html);
-        Assert.Contains(result.Adjustments, a => a.Contains("onclick", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -146,25 +108,6 @@ public sealed class HtmlFragmentNormalizerTests
     }
 
     [Fact]
-    public void DangerousHrefSchemes_LoseTheLinkButKeepTheText()
-    {
-        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<a href=\"javascript:steal()\">click</a>");
-
-        Assert.Equal("<a>click</a>", result.Html);
-        Assert.Contains(result.Adjustments, a => a.Contains("unsupported URL scheme", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void StyleDeclarationsThatFetchOrExecute_AreDropped_TheRestOfTheStyleSurvives()
-    {
-        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize(
-            "<p style=\"color:red; background:url(http://evil/x.png); font-size:12pt\">x</p>");
-
-        Assert.Equal("<p style=\"color:red; font-size:12pt\">x</p>", result.Html);
-        Assert.Contains(result.Adjustments, a => a.Contains("loads or executes", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public void ClassAttributesAndComments_AreRemoved()
     {
         HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<!-- note --><p class=\"MsoNormal\">Hi</p>");
@@ -176,44 +119,20 @@ public sealed class HtmlFragmentNormalizerTests
 
     // ---------------------------------------------------------------- broken input is repaired
 
-    [Fact]
-    public void UnclosedTags_AreClosed_SoTheyCannotSwallowTheSignature()
+    /// <summary>An open tag would go on into the signature below the body.</summary>
+    [Theory]
+    [InlineData("<p onclick=\"steal()\" onmouseover=\"x\">Hi</p>", "<p>Hi</p>", "onclick")]
+    [InlineData("<a href=\"javascript:steal()\">click</a>", "<a>click</a>", "unsupported URL scheme")]
+    [InlineData("<p style=\"color:red; background:url(http://evil/x.png); font-size:12pt\">x</p>", "<p style=\"color:red; font-size:12pt\">x</p>", "loads or executes")]
+    [InlineData("<p><b>bold text", "<p><b>bold text</b></p>", "unclosed <b>")]
+    [InlineData("</div><p>Hi</p></span>", "<p>Hi</p>", "stray </div>")]
+    [InlineData("<p>5 < 6 and 10 <= 20</p>", "<p>5 &lt; 6 and 10 &lt;= 20</p>", "stray")]
+    public void WhatIsTakenOutOrRepaired_IsNamed(string input, string expected, string named)
     {
-        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<p><b>bold text");
+        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize(input);
 
-        Assert.Equal("<p><b>bold text</b></p>", result.Html);
-        Assert.Contains(result.Adjustments, a => a.Contains("unclosed <b>", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void MisNestedTags_AreUnwound()
-    {
-        Assert.Equal("<b>a<i>b</i></b>", Normalize("<b>a<i>b</b></i>"));
-    }
-
-    [Fact]
-    public void StrayEndTags_AreDropped()
-    {
-        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("</div><p>Hi</p></span>");
-
-        Assert.Equal("<p>Hi</p>", result.Html);
-        Assert.Contains(result.Adjustments, a => a.Contains("stray </div>", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void StrayLessThan_IsEscaped_NotTreatedAsATag()
-    {
-        HtmlNormalizationResult result = HtmlFragmentNormalizer.Normalize("<p>5 < 6 and 10 <= 20</p>");
-
-        Assert.Equal("<p>5 &lt; 6 and 10 &lt;= 20</p>", result.Html);
-        Assert.Contains(result.Adjustments, a => a.Contains("stray", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void LessThanFollowedByALetter_IsATag_LikeInEveryHtmlParser_AndStaysWellFormed()
-    {
-        // "a<b" is an opening <b> to every HTML parser, so it is one here. It is closed, so nothing leaks past the body.
-        Assert.Equal("<p>a<b></b></p>", Normalize("<p>a<b</p>"));
+        Assert.Equal(expected, result.Html);
+        Assert.Contains(result.Adjustments, a => a.Contains(named, StringComparison.Ordinal));
     }
 
     [Theory]
@@ -221,31 +140,20 @@ public sealed class HtmlFragmentNormalizerTests
     [InlineData("<ul><li>a<li>b</ul>", "<ul><li>a</li><li>b</li></ul>")]
     [InlineData("<table><tr><td>a<td>b</tr></table>", "<table><tr><td>a</td><td>b</td></tr></table>")]
     [InlineData("<p>a<h1>b</h1>", "<p>a</p><h1>b</h1>")]
-    public void ImplicitCloses_MatchWhatABrowserWouldDo(string input, string expected)
+    [InlineData("<b>a<i>b</b></i>", "<b>a<i>b</i></b>")]
+    // "a<b" is an opening <b> to every HTML parser, so it is one here.
+    [InlineData("<p>a<b</p>", "<p>a<b></b></p>")]
+    [InlineData("<li>a</li>", "<ul><li>a</li></ul>")]
+    [InlineData("<tr><td>a</td></tr>", "<table><tr><td>a</td></tr></table>")]
+    [InlineData("<td>a</td>", "<table><tr><td>a</td></tr></table>")]
+    [InlineData("<ul>loose</ul>", "<ul><li>loose</li></ul>")]
+    [InlineData("<table>loose</table>", "<table><tr><td>loose</td></tr></table>")]
+    [InlineData("<p>a<br/>b</p>", "<p>a<br>b</p>")]
+    [InlineData("<div/>", "<div></div>")]
+    [InlineData("a & b", "a &amp; b")]
+    public void HtmlThatIsNotWellFormed_ComesOutWellFormed(string input, string expected)
     {
         Assert.Equal(expected, Normalize(input));
-    }
-
-    [Fact]
-    public void StrayListAndTableParts_GetTheAncestorsTheyNeed()
-    {
-        Assert.Equal("<ul><li>a</li></ul>", Normalize("<li>a</li>"));
-        Assert.Equal("<table><tr><td>a</td></tr></table>", Normalize("<tr><td>a</td></tr>"));
-        Assert.Equal("<table><tr><td>a</td></tr></table>", Normalize("<td>a</td>"));
-    }
-
-    [Fact]
-    public void LooseTextInsideAListOrTable_IsGivenACellOrItem()
-    {
-        Assert.Equal("<ul><li>loose</li></ul>", Normalize("<ul>loose</ul>"));
-        Assert.Equal("<table><tr><td>loose</td></tr></table>", Normalize("<table>loose</table>"));
-    }
-
-    [Fact]
-    public void SelfClosingForms_AreHandled()
-    {
-        Assert.Equal("<p>a<br>b</p>", Normalize("<p>a<br/>b</p>"));
-        Assert.Equal("<div></div>", Normalize("<div/>"));
     }
 
     [Fact]
