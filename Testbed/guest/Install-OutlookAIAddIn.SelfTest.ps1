@@ -44,7 +44,7 @@ function Get-ContractChecks {
         @{ File = 'Installer.iss'; Needle = 'PrivilegesRequired=lowest'; Why = 'per-user, so every key is this user''s' }
         @{ File = 'Installer.iss'; Needle = 'if IsNetFramework48Installed and (not IsVstoInstalled) then'; Why = 'the runtime step' }
         @{ File = 'Installer.iss'; Needle = "RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\VSTO Runtime Setup\v4R', 'Version', version)"; Why = 'the runtime is detected by the 32-bit v4R key, as here' }
-        @{ File = 'Installer.iss'; Needle = 'certutil'', ExpandConstant(''-f -user -addstore TrustedPublisher'; Why = 'the installer imports the certificate for this user' }
+        @{ File = 'Installer.iss'; Needle = 'certutil.exe''), ExpandConstant(''-f -user -addstore TrustedPublisher'; Why = 'the installer imports the certificate for this user' }
         @{ File = 'Installer.iss'; Needle = 'Subkey: "Software\Microsoft\Office\16.0\Outlook\Resiliency\DoNotDisableAddinList"; ValueType: dword; ValueName: "OutlookAI"'; Why = 'the slow-add-in exemption' }
         @{ File = 'AddInAutomation.cs'; Needle = 'bool GetRestartNeeded();'; Why = 'the call INTO the add-in the first run makes' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T3\Phase7LiveMcpToolShapeTests.cs'; Needle = 'Assert.True(report.GetProperty("tuning").GetProperty("managed").GetBoolean());'; Why = 'what Phase7LiveMcpToolShapeTests asserts' }
