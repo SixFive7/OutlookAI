@@ -166,10 +166,10 @@ namespace OutlookAI.Core.AddIn
             var result = new List<DraftFile>(files.Count);
             foreach (DraftFile file in files)
             {
-                string name = file.Name;
-                for (int i = 2; !taken.Add(name); i++)
-                    name = file.Name + " (" + i.ToString(CultureInfo.InvariantCulture) + ")";
-                result.Add(name == file.Name ? file : file.Named(name));
+                DraftFile own = file;
+                for (int i = 2; !taken.Add(own.Name); i++)
+                    own = file.Numbered(i);
+                result.Add(own);
             }
 
             return result;

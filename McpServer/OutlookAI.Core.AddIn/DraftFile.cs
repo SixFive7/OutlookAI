@@ -97,6 +97,12 @@ namespace OutlookAI.Core.AddIn
             return new DraftFile(name, InText, Size, Key, What, Content, Text, Pages, Weight, OnlyName);
         }
 
+        /// <summary>The same one with a number behind its name, for which a long name makes room.</summary>
+        internal DraftFile Numbered(int number)
+        {
+            return Named(TextCut.Start(Name, LongestName - 20, "...") + " (" + Number(number) + ")");
+        }
+
         /// <summary>What a page of a PDF takes, about: its text and a picture of it.</summary>
         private const int TokensPerPage = 3000;
 
