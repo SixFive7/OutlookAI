@@ -32,7 +32,7 @@ public sealed class CorpusUndatedWritePathTests
         int save = body.IndexOf("item.Save();", StringComparison.Ordinal);
         int entryId = body.IndexOf("string entryId = (string)item!.EntryID;", StringComparison.Ordinal);
         int remove = body.IndexOf("TryRemoveDeliveryTime(", StringComparison.Ordinal);
-        Assert.True(save >= 0, "CreateUndatedItem no longer saves the item");
+        Assert.True(save >= 0, "CreateUndatedItem must save the item");
         Assert.True(entryId > save, "the EntryID must be read right after the first save");
         Assert.True(
             remove > entryId,
@@ -78,7 +78,7 @@ public sealed class CorpusUndatedWritePathTests
     {
         string source = Source();
         int create = source.IndexOf("CreateUndatedItem((object)undatedItems!", StringComparison.Ordinal);
-        Assert.True(create >= 0, "the build no longer creates undated items through CreateUndatedItem");
+        Assert.True(create >= 0, "the build must create undated items through CreateUndatedItem");
         int record = source.IndexOf("record(undatedLine);", create, StringComparison.Ordinal);
         int refuse = source.IndexOf("RequireDeliveryTimeRemoved(ordinal, removalRefused);", create, StringComparison.Ordinal);
         Assert.True(record > create, "the build must record the undated item it created");

@@ -41,7 +41,7 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Equal(1, Count(body, "ComposeReopened(ref mail, "));
         foreach (string work in InspectorWork)
         {
-            Assert.False(body.Contains(work, StringComparison.Ordinal), creator + " does inspector work itself (" + work + ") - on the object its creator returned, which is what crashed Outlook");
+            Assert.False(body.Contains(work, StringComparison.Ordinal), creator + " does inspector work itself (" + work + ") - on the object its creator returned, which crashes Outlook");
         }
     }
 
@@ -357,7 +357,7 @@ public sealed class ComposeOnReopenedDraftTests
         // Connecting makes no hidden window: the pin is made when the first draft needs it. This looks at every
         // overload.
         List<string> bodies = MemberBodies("Connect");
-        Assert.True(bodies.Count >= 2, "fewer Connect overloads than this test was written against - it has stopped proving anything");
+        Assert.True(bodies.Count >= 2, "fewer than two Connect overloads were found - this test has stopped proving anything");
         foreach (string body in bodies)
         {
             Assert.DoesNotContain("EnsureComposeSurfacePin(", CodeOnly(body), StringComparison.Ordinal);
