@@ -194,33 +194,19 @@ namespace OutlookAI.Core.Com
             {
                 List<ComMailBrief> drafts = new List<ComMailBrief>();
                 object? folder = null;
-                object? table = null;
                 try
                 {
                     folder = OpenFolderByEntryId(_namespace!, folderEntryId, storeEntryId)
                         ?? throw new InvalidOperationException("Outlook opens no folder with this id.");
                     object opened = folder;
                     string? folderName = TryGetString(() => (string?)((dynamic)opened).Name);
-                    table = ((dynamic)folder).GetTable();
-                    dynamic t = table!;
-                    SetTableColumns(table!, new[] { "EntryID" });
-                    List<string> here = new List<string>();
-                    while (!(bool)t.EndOfTable)
-                    {
-                        Array page = ReadTableRows(t, TableRowsPerCall);
-                        for (int r = page.GetLowerBound(0); r <= page.GetUpperBound(0); r++)
-                        {
-                            if (IdText(page.GetValue(r, page.GetLowerBound(1))) is string id && asked.Contains(id))
-                            {
-                                here.Add(id);
-                            }
-                        }
-                    }
+                    HashSet<string> here = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    ReadItemIds(folder, here);
 
                     // Only for the size of the answer. So few drafts need no clock, though one to many people takes
                     // half a second.
                     SweepTally tally = new SweepTally(timeBudgetMs: 0);
-                    foreach (string id in here)
+                    foreach (string id in here.Where(asked.Contains))
                     {
                         object? item = null;
                         try
@@ -245,7 +231,6 @@ namespace OutlookAI.Core.Com
                 }
                 finally
                 {
-                    Release(table);
                     Release(folder);
                 }
             });

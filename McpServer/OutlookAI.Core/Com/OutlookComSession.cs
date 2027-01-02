@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 
 using OutlookAI.Core.AddIn;
@@ -804,7 +805,9 @@ namespace OutlookAI.Core.Com
             }
             catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException != null)
             {
-                throw ex.InnerException;
+                // Keeps where the failure came from, which a plain throw would lose.
+                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
             }
         }
 

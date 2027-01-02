@@ -13,6 +13,14 @@ namespace OutlookAI.Core.Com
     // The check for new mail: it reads the newest mail of folders from Outlook itself.
     public sealed partial class OutlookComSession
     {
+        // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk. Above the kinds, which are
+        // read from it when the class is set up.
+        internal static readonly IReadOnlyList<(int FolderId, string Kind)> DefaultSweepFolders = new[]
+        {
+            (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"), (SpecialFolders.OlFolderOutbox, WholeSweptFolderKind),
+            (SpecialFolders.OlFolderDrafts, DraftsFolderKind),
+        };
+
         /// <summary>
         /// The folders a check for new mail covers when no folder was asked for. Mail arrives in Inbox, Sent Items,
         /// Deleted Items and Junk Email without anybody moving it. Outbox and Drafts are read whole
@@ -22,17 +30,7 @@ namespace OutlookAI.Core.Com
         /// search.
         /// </para>
         /// </summary>
-        public static readonly IReadOnlyList<string> DefaultSweepFolderKinds = new[]
-        {
-            "inbox", "sent", "deleted", "junk", WholeSweptFolderKind, DraftsFolderKind,
-        };
-
-        // 6 = olFolderInbox, 5 = olFolderSentMail, 3 = olFolderDeletedItems, 23 = olFolderJunk.
-        internal static readonly IReadOnlyList<(int FolderId, string Kind)> DefaultSweepFolders = new[]
-        {
-            (6, "inbox"), (5, "sent"), (3, "deleted"), (23, "junk"), (SpecialFolders.OlFolderOutbox, WholeSweptFolderKind),
-            (SpecialFolders.OlFolderDrafts, DraftsFolderKind),
-        };
+        public static readonly IReadOnlyList<string> DefaultSweepFolderKinds = DefaultSweepFolders.Select(f => f.Kind).ToArray();
 
         /// <summary>
         /// How many folders a check of one folder and those below it opens at most (<see cref="ScopedSweepBound"/>).
@@ -532,11 +530,6 @@ namespace OutlookAI.Core.Com
                 new Dictionary<string, DateTime>(perStoreSinceUtc.Count, StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, DateTime> entry in perStoreSinceUtc)
             {
-                if (entry.Key == null)
-                {
-                    continue;
-                }
-
                 if (normalized.TryGetValue(entry.Key, out DateTime existing) && existing <= entry.Value)
                 {
                     continue;
@@ -554,11 +547,6 @@ namespace OutlookAI.Core.Com
         public static DateTime WindowFor(
             IReadOnlyDictionary<string, DateTime> windows, string storeEntryId, DateTime fallbackUtc)
         {
-            if (windows == null)
-            {
-                throw new ArgumentNullException(nameof(windows));
-            }
-
             return storeEntryId != null && windows.TryGetValue(storeEntryId, out DateTime since)
                 ? since
                 : fallbackUtc;
