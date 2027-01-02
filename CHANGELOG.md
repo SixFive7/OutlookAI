@@ -682,19 +682,26 @@ under the MIT License.
   file and report that it was set. The account then had none. It is now written to the account alone
   and read back. If an AI set a default for such an account with 3.1.0.325, have it set again.
 
+- 🐛 **"Select the best signature" puts in only a signature that the sending account can use.**
+  It chose from every signature in Outlook, so with two accounts the one of the other account could
+  go in. It looks again right before it puts one in, because you can choose another From while
+  Claude thinks. When there is none for this account, it says so.
+
 - 🐛 **"Select the best signature" asks before it replaces something you typed in the signature.**
   Word counts a line right in front of a signature as part of it, and the button replaced that line
-  without a word. The first press now says so, and a second one replaces it. A signature whose name
+  without a word. The first press now says so, and a second one replaces it. A phone number, a price
+  or a mail address that you changed in the signature counts as yours too. A signature whose name
   ends in a full stop, such as `Example B.V.`, can be chosen as well. In a reply, the signature of
   the person you answer is never taken for yours.
 
 - 🐛 **A formatted draft shows everything an AI wrote in it, so you can check it before you send.**
   HTML can hold text that does not show: hidden by its style, white on white, too small to read, in
-  characters without a shape, or in a field code of Word. It stayed in the draft, and nobody said so.
-  Hidden text now shows, and the rest is taken out, as are links to a file on another computer; the
-  answer tells the AI what was changed. White text on a dark background stays white. A mistake in the
-  HTML no longer costs text either: a tag that was not closed could take the rest of the mail with it,
-  and two words in a table cell could run together.
+  characters without a shape, in a font of signs such as Wingdings, in a line too low for its
+  letters, beside the window, or in a field code of Word. It stayed in the draft, and nobody said
+  so. Hidden text now shows, and the rest is taken out, as are links to a file on another computer;
+  the answer tells the AI what was changed. White text on a dark background stays white. A mistake
+  in the HTML no longer costs text either: a tag that was not closed could take the rest of the mail
+  with it, and two words in a table cell could run together.
 
 - 🐛 **A reply that goes to another address than the mail came from says so.**
   A mail can ask for answers at another address, and Outlook follows that. The AI then told you that
@@ -848,6 +855,12 @@ under the MIT License.
   A path that begins with `\\?\` crashed Outlook 4 times out of 4. Refused as well are a file named
   after a Windows device, such as `CON.txt`, a `:` that belongs to no drive, and a path of more than
   259 characters.
+
+- 🔒 **An AI cannot write a signature that makes Outlook fetch a file from another computer.**
+  Outlook fetches such a file each time the signature goes into a mail, and offers that computer
+  your Windows sign-in. `manage_signature` refuses it in HTML and in Rich Text, along with Word
+  fields and objects that bring in files. Pictures on the web stay allowed, and so does what your
+  signature had already.
 
 - 🔒 **Setup removes what is left of the trust in OutlookAI's old signing key, which leaked.**
   It signed v1.0.0.1 to v2.3.1.111, and anybody can sign with it. Every install, update and
