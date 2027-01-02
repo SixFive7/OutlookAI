@@ -6,26 +6,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 
-using Microsoft.Win32;
-
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>The registry values behind <see cref="LeftOutMailboxesRegistry"/>, which a test replaces.</summary>
-    public interface ILeftOutMailboxValues
-    {
-        /// <summary>Every value that is a list of lines, by its name. Never throws: what does not read is not there.</summary>
-        IReadOnlyDictionary<string, string[]> ReadAll();
-
-        /// <summary>Writes one, whole. Throws when it could not be written.</summary>
-        void Write(string name, string[] lines);
-
-        /// <summary>
-        /// Deletes one. Of several callers at the same moment, in one process or in several, true for the one that took it
-        /// away; false when it was not there. Throws when it could not be deleted.
-        /// </summary>
-        bool Delete(string name);
-    }
-
     /// <summary>
     /// The mailboxes left out of searches, under <see cref="AddInServerContract.LeftOutKeyPath"/>: the mail server of every
     /// session and OutlookAI Settings share this list. What does not read as a mark is skipped, so nothing that stands there
@@ -33,25 +15,25 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public sealed class LeftOutMailboxesRegistry : ILeftOutMailboxes
     {
-        private readonly ILeftOutMailboxValues _values;
+        private readonly IWindowsRegistry _registry;
 
         /// <summary>The list of the user this runs as.</summary>
         public LeftOutMailboxesRegistry()
-            : this(new HkcuLeftOutMailboxValues())
+            : this(WindowsRegistry.Live)
         {
         }
 
-        /// <summary>The list in <paramref name="values"/>.</summary>
-        public LeftOutMailboxesRegistry(ILeftOutMailboxValues values)
+        /// <summary>The list in <paramref name="registry"/>.</summary>
+        public LeftOutMailboxesRegistry(IWindowsRegistry registry)
         {
-            _values = values ?? throw new ArgumentNullException(nameof(values));
+            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         }
 
         /// <inheritdoc/>
         public IReadOnlyList<LeftOutMailbox> Read()
         {
-            return _values.ReadAll()
-                .Select(value => Parse(value.Key, value.Value))
+            return _registry.TryValueNames(AddInServerContract.LeftOutKeyPath)
+                .Select(name => Parse(name, _registry.TryRead(AddInServerContract.LeftOutKeyPath, name) as string[]))
                 .OfType<LeftOutMailbox>()
                 .OrderBy(mailbox => mailbox.Name, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(mailbox => mailbox.StoreEntryId, StringComparer.Ordinal)
@@ -76,7 +58,7 @@ namespace OutlookAI.Core.AddIn
 
             string id = NameOf(mailbox.StoreEntryId);
             DateTime since = DateTime.SpecifyKind(Read().Of(id)?.SinceUtc ?? mailbox.SinceUtc, DateTimeKind.Utc);
-            _values.Write(id, new[]
+            _registry.Write(AddInServerContract.LeftOutKeyPath, id, new[]
             {
                 Line(AddInServerContract.LeftOutNameField, mailbox.Name),
                 Line(AddInServerContract.LeftOutReasonField, mailbox.Reason),
@@ -94,7 +76,7 @@ namespace OutlookAI.Core.AddIn
 
             try
             {
-                return _values.Delete(NameOf(storeEntryId));
+                return _registry.Delete(AddInServerContract.LeftOutKeyPath, NameOf(storeEntryId));
             }
             catch (Exception ex)
             {
@@ -115,8 +97,13 @@ namespace OutlookAI.Core.AddIn
         // Windows ends a line at a NUL, so one in a name would cut off what comes after it.
         private static string Line(string field, string value) => field + "=" + value.Replace('\0', ' ');
 
-        private static LeftOutMailbox? Parse(string storeEntryId, string[] lines)
+        private static LeftOutMailbox? Parse(string storeEntryId, string[]? lines)
         {
+            if (lines == null)
+            {
+                return null;
+            }
+
             string? name = Field(lines, AddInServerContract.LeftOutNameField);
             string? reason = Field(lines, AddInServerContract.LeftOutReasonField);
             return IsStoreId(storeEntryId) && !string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(reason)
@@ -137,72 +124,6 @@ namespace OutlookAI.Core.AddIn
         {
             string start = field + "=";
             return lines.FirstOrDefault(line => line != null && line.StartsWith(start, StringComparison.Ordinal))?.Substring(start.Length);
-        }
-    }
-
-    /// <summary>The values in the registry of the user this runs as.</summary>
-    public sealed class HkcuLeftOutMailboxValues : ILeftOutMailboxValues
-    {
-        /// <inheritdoc/>
-        public IReadOnlyDictionary<string, string[]> ReadAll()
-        {
-            Dictionary<string, string[]> values = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.LeftOutKeyPath))
-                {
-                    foreach (string name in key?.GetValueNames() ?? Array.Empty<string>())
-                    {
-                        if (key!.GetValue(name) is string[] lines)
-                        {
-                            values[name] = lines;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("HkcuLeftOutMailboxValues.ReadAll: " + ex.Message);
-            }
-
-            return values;
-        }
-
-        /// <inheritdoc/>
-        public void Write(string name, string[] lines)
-        {
-            using (RegistryKey? key = Registry.CurrentUser.CreateSubKey(AddInServerContract.LeftOutKeyPath))
-            {
-                if (key == null)
-                {
-                    throw new InvalidOperationException("Could not open HKCU\\" + AddInServerContract.LeftOutKeyPath + " for writing.");
-                }
-
-                key.SetValue(name, lines, RegistryValueKind.MultiString);
-            }
-        }
-
-        /// <inheritdoc/>
-        public bool Delete(string name)
-        {
-            using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.LeftOutKeyPath, writable: true))
-            {
-                if (key == null)
-                {
-                    return false;
-                }
-
-                try
-                {
-                    key.DeleteValue(name, throwOnMissingValue: true);
-                    return true;
-                }
-                catch (ArgumentException)
-                {
-                    // The value is not there: another caller was first.
-                    return false;
-                }
-            }
         }
     }
 }

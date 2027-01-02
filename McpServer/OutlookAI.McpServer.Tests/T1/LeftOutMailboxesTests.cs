@@ -9,7 +9,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// The list of mailboxes left out of searches, which every mail server and OutlookAI Settings read and write: what is kept of
 /// a mailbox, that only one hears that it took it back when several do so at the same moment, and that nothing that stands
-/// there can stop a search. Over values in memory; that Windows itself deletes a value once is not shown here.
+/// there can stop a search. Over a registry in memory; WindowsRegistryTests holds what the real one does with two deletes.
 /// </summary>
 public sealed class LeftOutMailboxesTests
 {
@@ -21,62 +21,29 @@ public sealed class LeftOutMailboxesTests
         StoreEntryId = id ?? Id, Name = name, Reason = "notInTheIndex", SinceUtc = Since,
     };
 
-    /// <summary>Values in memory, by the rules of the registry: names in any case, and one delete that finds the value.</summary>
-    private sealed class Values : ILeftOutMailboxValues
-    {
-        internal Dictionary<string, string[]> All { get; } = new(StringComparer.OrdinalIgnoreCase);
+    private const string List = AddInServerContract.LeftOutKeyPath;
 
-        /// <summary>What Windows answers instead of writing or deleting.</summary>
-        internal Exception? Refusal { get; set; }
-
-        /// <summary>Runs once, before the next delete.</summary>
-        internal Action? BeforeDelete { get; set; }
-
-        public IReadOnlyDictionary<string, string[]> ReadAll() => new Dictionary<string, string[]>(All, StringComparer.OrdinalIgnoreCase);
-
-        public void Write(string name, string[] lines)
-        {
-            ThrowIfRefused();
-            All[name] = lines;
-        }
-
-        public bool Delete(string name)
-        {
-            Action? before = BeforeDelete;
-            BeforeDelete = null;
-            before?.Invoke();
-            ThrowIfRefused();
-            return All.Remove(name);
-        }
-
-        private void ThrowIfRefused()
-        {
-            if (Refusal != null)
-            {
-                throw Refusal;
-            }
-        }
-    }
+    private static string[] OnlyMark(FakeRegistry registry) => (string[])registry.Get(List, Assert.Single(registry.ValueNames(List)))!;
 
     [Fact]
     public void WhatIsKeptOfAMailbox_ComesBackAsItWas()
     {
-        Values values = new();
+        FakeRegistry registry = new();
         LeftOutMailbox given = Mark(Id.ToLowerInvariant(), "Archive = \"old\" & more");
-        new LeftOutMailboxesRegistry(values).LeaveOut(given);
+        new LeftOutMailboxesRegistry(registry).LeaveOut(given);
 
         // Another process reads the same list.
-        LeftOutMailbox read = Assert.Single(new LeftOutMailboxesRegistry(values).Read());
+        LeftOutMailbox read = Assert.Single(new LeftOutMailboxesRegistry(registry).Read());
         Assert.Equal((Id, given.Name, given.Reason), (read.StoreEntryId, read.Name, read.Reason));
         Assert.Equal((Since, DateTimeKind.Utc), (read.SinceUtc, read.SinceUtc.Kind));
 
         // One value per mailbox, named by the store id.
-        Assert.Equal(Id, Assert.Single(values.All).Key);
+        Assert.Equal(Id, Assert.Single(registry.ValueNames(List)));
     }
 
     private static IReadOnlyList<LeftOutMailbox> ReadOne(LeftOutMailbox mailbox)
     {
-        LeftOutMailboxesRegistry list = new(new Values());
+        LeftOutMailboxesRegistry list = new(new FakeRegistry());
         list.LeaveOut(mailbox);
         return list.Read();
     }
@@ -103,16 +70,16 @@ public sealed class LeftOutMailboxesTests
     public void ANulInAName_CutsNothingOff()
     {
         // Windows ends each line of such a value at a NUL.
-        Values values = new();
-        new LeftOutMailboxesRegistry(values).LeaveOut(Mark(name: "Arch\0ive"));
-        Assert.All(Assert.Single(values.All).Value, line => Assert.DoesNotContain('\0', line));
-        Assert.Equal("Arch ive", Assert.Single(new LeftOutMailboxesRegistry(values).Read()).Name);
+        FakeRegistry registry = new();
+        new LeftOutMailboxesRegistry(registry).LeaveOut(Mark(name: "Arch\0ive"));
+        Assert.All(OnlyMark(registry), line => Assert.DoesNotContain('\0', line));
+        Assert.Equal("Arch ive", Assert.Single(new LeftOutMailboxesRegistry(registry).Read()).Name);
     }
 
     [Fact]
     public void OneLeftOutAgain_KeepsItsDate_AndTakesTheRestAsItIsNow()
     {
-        LeftOutMailboxesRegistry list = new(new Values());
+        LeftOutMailboxesRegistry list = new(new FakeRegistry());
         list.LeaveOut(Mark());
         list.LeaveOut(new LeftOutMailbox { StoreEntryId = Id.ToLowerInvariant(), Name = "Archive 2026", Reason = "notOpened", SinceUtc = Since.AddDays(5) });
 
@@ -123,14 +90,18 @@ public sealed class LeftOutMailboxesTests
     [Fact]
     public void OfTwoThatTakeOneBackAtTheSameMoment_OneHearsThatItDid()
     {
-        Values values = new();
-        LeftOutMailboxesRegistry one = new(values), other = new(values);
+        FakeRegistry registry = new();
+        LeftOutMailboxesRegistry one = new(registry), other = new(registry);
         one.LeaveOut(Mark());
         one.LeaveOut(Mark("BB20", "Projects"));
 
         // The other one comes in between: after this one set out to take the mark away, and before it does.
         bool otherTookIt = false;
-        values.BeforeDelete = () => otherTookIt = other.TakeBack(Id);
+        registry.BeforeWrite = () =>
+        {
+            registry.BeforeWrite = null;
+            otherTookIt = other.TakeBack(Id);
+        };
         bool tookIt = one.TakeBack(Id);
         Assert.Equal((true, false), (otherTookIt, tookIt));
 
@@ -144,13 +115,13 @@ public sealed class LeftOutMailboxesTests
     [Fact]
     public void ManyAtOnce_StillGiveOne()
     {
-        LockedValues values = new();
-        new LeftOutMailboxesRegistry(values).LeaveOut(Mark());
+        FakeRegistry registry = new();
+        new LeftOutMailboxesRegistry(registry).LeaveOut(Mark());
         using Barrier together = new(8);
         int took = 0;
         Thread[] servers = Enumerable.Range(0, 8).Select(_ => new Thread(() =>
         {
-            LeftOutMailboxesRegistry list = new(values);
+            LeftOutMailboxesRegistry list = new(registry);
             together.SignalAndWait();
             if (list.TakeBack(Id))
             {
@@ -162,54 +133,24 @@ public sealed class LeftOutMailboxesTests
         Assert.Equal(1, took);
     }
 
-    /// <summary>The registry serves one caller at a time.</summary>
-    private sealed class LockedValues : ILeftOutMailboxValues
-    {
-        private readonly Values _values = new();
-
-        public IReadOnlyDictionary<string, string[]> ReadAll()
-        {
-            lock (_values)
-            {
-                return _values.ReadAll();
-            }
-        }
-
-        public void Write(string name, string[] lines)
-        {
-            lock (_values)
-            {
-                _values.Write(name, lines);
-            }
-        }
-
-        public bool Delete(string name)
-        {
-            lock (_values)
-            {
-                return _values.Delete(name);
-            }
-        }
-    }
-
     [Fact]
     public void WhatDoesNotReadAsAMark_IsSkipped_AndTheOthersAreRead()
     {
-        Values values = new();
-        LeftOutMailboxesRegistry list = new(values);
+        FakeRegistry registry = new();
+        LeftOutMailboxesRegistry list = new(registry);
         list.LeaveOut(Mark(name: "Archive"));
-        string[] whole = Assert.Single(values.All).Value;
-        values.All["not a store id"] = whole;
-        values.All[string.Empty] = whole;
-        values.All["CC01"] = Array.Empty<string>();
-        values.All["CC02"] = new[] { "one line of something else" };
+        string[] whole = OnlyMark(registry);
+        registry.Set(List, "not a store id", whole);
+        registry.Set(List, string.Empty, whole);
+        registry.Set(List, "CC01", Array.Empty<string>());
+        registry.Set(List, "CC02", new[] { "one line of something else" });
         for (int missing = 0; missing < whole.Length; missing++)
         {
-            values.All["DD0" + missing] = whole.Where((_, i) => i != missing).ToArray();
+            registry.Set(List, "DD0" + missing, whole.Where((_, i) => i != missing).ToArray());
         }
 
-        values.All["EE01"] = whole.Select(l => l.StartsWith(AddInServerContract.LeftOutSinceField, StringComparison.Ordinal) ? "SinceUtc=last Tuesday" : l).ToArray();
-        values.All["EE02"] = whole.Select(l => l.StartsWith(AddInServerContract.LeftOutNameField, StringComparison.Ordinal) ? "Name=" : l).ToArray();
+        registry.Set(List, "EE01", whole.Select(l => l.StartsWith(AddInServerContract.LeftOutSinceField, StringComparison.Ordinal) ? "SinceUtc=last Tuesday" : l).ToArray());
+        registry.Set(List, "EE02", whole.Select(l => l.StartsWith(AddInServerContract.LeftOutNameField, StringComparison.Ordinal) ? "Name=" : l).ToArray());
         Assert.Equal("Archive", Assert.Single(list.Read()).Name);
 
         // A mark somebody spoiled can still be taken away.
@@ -219,10 +160,10 @@ public sealed class LeftOutMailboxesTests
     [Fact]
     public void WhereWindowsRefuses_LeavingOutSaysSo_AndTakingBackIsNotClaimed()
     {
-        Values values = new();
-        LeftOutMailboxesRegistry list = new(values);
+        FakeRegistry registry = new();
+        LeftOutMailboxesRegistry list = new(registry);
         list.LeaveOut(Mark());
-        values.Refusal = new UnauthorizedAccessException("Access is denied.");
+        registry.RefusesWrite = (_, _) => new UnauthorizedAccessException("Access is denied.");
 
         Assert.Throws<UnauthorizedAccessException>(() => list.LeaveOut(Mark("BB20")));
         Assert.False(list.TakeBack(Id));
@@ -233,12 +174,13 @@ public sealed class LeftOutMailboxesTests
     [Fact]
     public void APersonWhoTakesOneBack_IsToldYes_AlsoWhenASearchWasFirst()
     {
-        Values values = new();
-        LeftOutMailboxesRegistry list = new(values);
+        FakeRegistry registry = new();
+        LeftOutMailboxesRegistry list = new(registry);
         list.LeaveOut(Mark());
-        values.BeforeDelete = () => values.All.Clear();
+        registry.BeforeWrite = () => registry.Unset(List, Id);
         Assert.True(list.TakeBackNow(Id));
 
+        registry.BeforeWrite = null;
         list.LeaveOut(Mark());
         Assert.True(list.TakeBackNow(Id.ToLowerInvariant()));
         Assert.Empty(list.Read());
@@ -250,18 +192,18 @@ public sealed class LeftOutMailboxesTests
     [InlineData("ABC")]
     public void OnlyAStoreIdIsTakenForOne(string id)
     {
-        Values values = new();
-        LeftOutMailboxesRegistry list = new(values);
+        FakeRegistry registry = new();
+        LeftOutMailboxesRegistry list = new(registry);
         Assert.Throws<ArgumentException>(() => list.LeaveOut(Mark(id)));
-        values.All[id] = new[] { "Name=x" };
+        registry.Set(List, id, new[] { "Name=x" });
         Assert.False(list.TakeBack(id));
-        Assert.Single(values.All);
+        Assert.Single(registry.ValueNames(List));
     }
 
     [Fact]
     public void TheListIsInOrderOfName()
     {
-        LeftOutMailboxesRegistry list = new(new Values());
+        LeftOutMailboxesRegistry list = new(new FakeRegistry());
         foreach ((string id, string name) in new[] { ("AA01", "projects"), ("AA02", "Archive"), ("AA03", "Sales") })
         {
             list.LeaveOut(Mark(id, name));
