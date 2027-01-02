@@ -138,7 +138,7 @@ public sealed class StoreWalkPinTests
             @"\bRelease\(\s*" + v + @"\s*\)",
             @"\bStoreWalker\.(?:Walk|Count)\(\s*(?:\(object\)\s*)?" + v + @"!?\s*\)",
             @"\bStoreWalker\.Open\(\s*" + v + @"\s*,",
-            @"\bHoldStoreEntries\(\s*(?:object\s+)?" + v + @"\s*\)",
+            @"\bHoldStoreEntries\(\s*(?:object\s+)?" + v + @"\s*(?:\)|,)",
             @"\bFindStore\(\s*(?:\(object\)\s*|object\s+|dynamic\s+)?" + v + @"!?\s*,",
             @"\bwork\(\s*ns!?,\s*" + v + @"!?,\s*checkpoint\s*\)",
             @"\(\s*ns,\s*" + v + @",\s*checkpoint\s*\)\s*=>",

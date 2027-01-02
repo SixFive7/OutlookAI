@@ -92,82 +92,16 @@ namespace OutlookAI.Core.Com
             EnsureNotDisposed();
             return _runner.Run(() =>
             {
-                dynamic ns = _namespace!;
-                List<ComStoreDetail> result = new List<ComStoreDetail>();
-                int? connectionMode = TryReadConnectionMode((object)ns);
-                object stores = ns.Stores;
+                object stores = ((dynamic)_namespace!).Stores;
                 try
                 {
-                    foreach (StoreSlot slot in StoreWalker.Walk(stores))
-                    {
-                        int i = slot.Position;
-
-                        if (!slot.Opened)
-                        {
-                            result.Add(UnopenedStoreDetail(i, slot.OpenFailure!));
-                            continue;
-                        }
-
-                        dynamic store = slot.Store!;
-                        try
-                        {
-                            // The name and the StoreID are read apart, so a store of which one does not read is still
-                            // listed.
-                            string? readName = TryGetString(() => (string?)store.DisplayName);
-                            bool nameUnreadable = string.IsNullOrEmpty(readName);
-                            string displayName = nameUnreadable
-                                ? StoreNaming.LabelForUnnamedStore(i)
-                                : readName!;
-
-                            // Nothing in this store can be opened without the id. Empty when it did not read, so the
-                            // store still counts.
-                            string storeId = TryGetString(() => (string?)store.StoreID) ?? string.Empty;
-                            int? exchangeType = ComObjects.TryGetValue(() => (int)store.ExchangeStoreType);
-                            bool? cached = ComObjects.TryGetValue(() => (bool)store.IsCachedExchange);
-
-                            // What ties the store to its part of the search index (StoreHash): the path of its data
-                            // file, which is in the entry id of a cached Exchange store, and the two values from which
-                            // Microsoft documents the hash of a cached Exchange store. A data file needs only its
-                            // StoreID. A store that does not give one of these is still listed.
-                            string? filePath = TryGetString(() => (string?)store.FilePath);
-                            if (string.IsNullOrEmpty(filePath))
-                            {
-                                filePath = null;
-                            }
-
-                            bool mayBeExchange = exchangeType != StoreTypes.NotExchange;
-                            string? mappingSignature = mayBeExchange ? TryGetPropertyBinaryHex(store, MappingSignatureSchema) : null;
-                            string? profileSection = mayBeExchange ? TryGetPropertyBinaryHex(store, ExchangeProfileSectionSchema) : null;
-
-                            // The name of the top folder is the one the index files a store under, and the store's ID
-                            // is made from that folder's entry id. Reading it takes one call to the server for an
-                            // Exchange store that is not cached (2 to 3 ms). A store whose top folder does not read
-                            // gets an ID made from its whole StoreID, which changes with its caching mode
-                            // (OutlookIds.StoreIdOf), and is tied to no part of the index by its name.
-                            string? ownName = null;
-                            string? rootFolderEntryId = null;
-                            if (ReadsTopFolder(exchangeType, cached, connectionMode))
-                            {
-                                TryReadRootFolder((object)store, out ownName, out rootFolderEntryId);
-                            }
-
-                            result.Add(new ComStoreDetail(
-                                displayName, storeId, exchangeType, cached, nameUnreadable, filePath, mappingSignature, profileSection,
-                                ownName, rootFolderEntryId, profilePosition: i));
-                        }
-                        catch (Exception ex) when (IsRefusal(ex))
-                        {
-                            // The store opened and then answered nothing at all: listed as one that did not open.
-                            result.Add(UnopenedStoreDetail(i, DescribeComFailure(ex)));
-                        }
-                    }
+                    using HeldStores held = HoldStoreEntries(stores, forIndex: true);
+                    return held.Entries;
                 }
                 finally
                 {
                     Release(stores);
                 }
-
-                return (IReadOnlyList<ComStoreDetail>)result;
             });
         }
 
@@ -277,7 +211,11 @@ namespace OutlookAI.Core.Com
         /// read is left empty. A store that does not open keeps its place under a label, so that positions stay those
         /// of the profile. Runs on the STA thread.
         /// </summary>
-        private HeldStores HoldStoreEntries(object stores)
+        /// <param name="stores">Outlook's list of the stores.</param>
+        /// <param name="forIndex">
+        /// Whether to read also what ties a store to its part of the search index, which costs three calls more for each that may be at Exchange, and one for another.
+        /// </param>
+        private HeldStores HoldStoreEntries(object stores, bool forIndex = false)
         {
             int? connectionMode = TryReadConnectionMode(_namespace!);
             List<ComStoreDetail> entries = new List<ComStoreDetail>();
@@ -297,21 +235,7 @@ namespace OutlookAI.Core.Com
                     object probe = slot.Take();
                     try
                     {
-                        string? readName = TryGetString(() => (string?)((dynamic)probe).DisplayName);
-                        bool unnamed = string.IsNullOrEmpty(readName);
-                        string name = unnamed ? StoreNaming.LabelForUnnamedStore(i) : readName!;
-                        string storeId = TryGetString(() => (string?)((dynamic)probe).StoreID) ?? string.Empty;
-                        int? type = ComObjects.TryGetValue(() => (int)((dynamic)probe).ExchangeStoreType);
-                        bool? cached = ComObjects.TryGetValue(() => (bool)((dynamic)probe).IsCachedExchange);
-
-                        string? rootEntryId = null;
-                        if (ReadsTopFolder(type, cached, connectionMode))
-                        {
-                            TryReadRootFolder(probe, out _, out rootEntryId);
-                        }
-
-                        entries.Add(new ComStoreDetail(
-                            name, storeId, type, cached, nameUnreadable: unnamed, rootFolderEntryId: rootEntryId, profilePosition: i));
+                        entries.Add(ReadStoreDetail(probe, i, connectionMode, forIndex));
                         objects.Add(probe);
                     }
                     catch (Exception ex) when (IsRefusal(ex))
@@ -333,6 +257,44 @@ namespace OutlookAI.Core.Com
             }
 
             return new HeldStores(entries, objects);
+        }
+
+        /// <summary>What is known of a store that opened. Runs on the STA thread.</summary>
+        private static ComStoreDetail ReadStoreDetail(object storeObject, int position, int? connectionMode, bool forIndex)
+        {
+            dynamic store = storeObject;
+
+            // The name and the StoreID are read apart, so a store of which one does not read is still listed.
+            string? name = TryGetString(() => (string?)store.DisplayName);
+            bool unnamed = string.IsNullOrEmpty(name);
+
+            // Nothing in this store can be opened without the id. Empty when it did not read, so the store still counts.
+            string storeId = TryGetString(() => (string?)store.StoreID) ?? string.Empty;
+            int? type = ComObjects.TryGetValue(() => (int)store.ExchangeStoreType);
+            bool? cached = ComObjects.TryGetValue(() => (bool)store.IsCachedExchange);
+
+            // What ties the store to its part of the search index (StoreHash): the path of its data file, which is in the entry
+            // id of a cached Exchange store, and the two values from which Microsoft documents the hash of a cached Exchange
+            // store. A data file needs only its StoreID. A store that does not give one of these is still listed.
+            string? filePath = forIndex ? TryGetNonEmptyString(() => (string?)store.FilePath) : null;
+            bool mayBeExchange = forIndex && type != StoreTypes.NotExchange;
+            string? mappingSignature = mayBeExchange ? TryGetPropertyBinaryHex(storeObject, MappingSignatureSchema) : null;
+            string? profileSection = mayBeExchange ? TryGetPropertyBinaryHex(storeObject, ExchangeProfileSectionSchema) : null;
+
+            // The name of the top folder is the one the index files a store under, and the store's ID is made from that folder's
+            // entry id. Reading it takes one call to the server for an Exchange store that is not cached (2 to 3 ms). A store
+            // whose top folder does not read gets an ID made from its whole StoreID, which changes with its caching mode
+            // (OutlookIds.StoreIdOf), and is tied to no part of the index by its name.
+            string? ownName = null;
+            string? rootEntryId = null;
+            if (ReadsTopFolder(type, cached, connectionMode))
+            {
+                TryReadRootFolder(storeObject, out ownName, out rootEntryId);
+            }
+
+            return new ComStoreDetail(
+                unnamed ? StoreNaming.LabelForUnnamedStore(position) : name!, storeId, type, cached, unnamed, filePath, mappingSignature,
+                profileSection, ownName, rootEntryId, profilePosition: position);
         }
 
         /// <summary>PR_MAPPING_SIGNATURE.</summary>
