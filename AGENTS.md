@@ -310,7 +310,7 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'T
   a run also waits while the testbed is paused or the host is too busy with work at normal priority, up
   to its `-QueueTimeoutMinutes` (the section on test VMs below). Never use a VM by hand while runs
   may happen; to hold runs off one, take a lease on it with
-  `Testbed/host/Set-TestbedLease.ps1 -VMName <vm>` and release it after.
+  `Testbed/host/Set-TestbedLease.ps1 -VMName <vm> -Reason <why>` and release it after.
 - **It runs in UTC** (Q126 (a), decided by the maintainer 2026-10-03), not in this workstation's
   W. Europe: with GitHub's UTC runner gone, it is where a zone-dependent test fails. A failure
   there that W. Europe would not show is a time-zone bug until shown otherwise - fix it with a T1

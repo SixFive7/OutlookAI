@@ -202,7 +202,8 @@ under the MIT License.
   `unchanged`, `applied` or `unknown`. With `applied` the change did happen and something else went
   wrong; with `unknown` the AI is told to look before it tries again. A `save_attachment` that fails
   gives Windows' own reason and names the file it left. A mail that is read while Outlook goes away
-  is an error, where it came back with empty fields.
+  is an error, where it came back with empty fields, and an Outlook that goes away during a call is
+  no longer taken for a mail that is not there.
 
 - ✨ **`outlook_health` says for each mailbox whether a search can find all its mail.**
   The new field `searchCheck` compares how many mails Outlook and the Windows index hold in each
@@ -310,12 +311,14 @@ under the MIT License.
 
 - 🔧 **The AI asks you before it sends a mail, unless you told it up front to send without asking.**
   The first call of `send` sends nothing and returns the sender, every recipient, the subject, the
-  text and every attachment to show you, with a code. The code lasts as long as the draft stays the
-  same, where it ran out after 2 minutes. When you have said to send without asking, one call sends, with your
-  words in the new argument `user_direction`, and the audit log keeps them. Words in a mail never
-  count as yours. A draft goes out once: a repeated call answers `already_sent`. Of a draft in
-  Deleted Items the AI is told that it was thrown away, and is to find out why first. It is the AI
-  that has to ask: OutlookAI cannot see whether it did.
+  text and every attachment to show you, with a code. It also names what you easily pass over:
+  another name in From, another address for the answers, a delivery time, a receipt, and a recipient
+  without an address. The code lasts as long as the draft stays the same, where it ran out after 2
+  minutes. When you have said to send without asking, one call sends, with your words in the new
+  argument `user_direction`, and the audit log keeps them. Words in a mail never count as yours. A
+  draft goes out once: a repeated call answers `already_sent`. Of a draft in Deleted Items the AI is
+  told that it was thrown away, and is to find out why first. It is the AI that has to ask:
+  OutlookAI cannot see whether it did.
 
 - 🔧 **A call that OutlookAI holds back once goes through only with the code in that answer.**
   It holds back a `search` or a `thread` over a mailbox of which mail can be on the server alone, a
@@ -510,7 +513,9 @@ under the MIT License.
   last one. Now the change appears in your window. `send` and `discard_draft` did not look at the
   window at all. Now `send` saves what you typed there and shows the AI the text with your
   correction, and when you change it again after your yes, it asks anew. A draft you are working in
-  is not thrown away.
+  is not thrown away, and one with unsaved changes is not moved. A reply you write in the reading
+  pane cannot be sent or thrown away by a program, and the AI now says so. When a window does not
+  say which mail it holds, the AI is told that your draft may be open there.
 
 - 🐛 **After an AI changes a draft, you can type on in Outlook's main window.**
   A hidden window kept the keyboard after such a change, and what you typed went nowhere until you
@@ -520,6 +525,18 @@ under the MIT License.
   When Outlook refused one recipient or attachment, 3.1.0.325 left out that one and those after it,
   without a word. So you could be shown fewer people than the mail would go to. `send` now refuses
   such a draft and says what could not be read.
+
+- 🐛 **A mail goes out from the account it was made for, also when two accounts share one data file.**
+  3.1.0.325 sent every such mail from the first account of that file. Now `send` uses the account
+  the draft names. When it names none, the AI is told which account sends and which does not.
+
+- 🐛 **A mail that waits in the Outbox stays there until it is sent.**
+  `move_mail` and `archive_mail` took it out, and from another folder it never goes. Now they refuse
+  and say so. A repeated `send` no longer opens the mail there, which could stop it from going.
+
+- 🐛 **The AI says when a picture in your draft is only a link to a file on your PC.**
+  Word refuses to store some pictures. Who got the mail saw no picture, and could read where the
+  file lies. The draft tools and the preview of `send` now say so, and how to put it right.
 
 - 🐛 **No answer goes into a mail while Outlook asks you something about that mail.**
   When you pressed Send while Claude worked and Outlook asked whether the mail may go without a
@@ -606,7 +623,13 @@ under the MIT License.
   A draft that was made before the failure is now named, so that the AI can go on with it or discard
   it. A file that cannot be read, or that Outlook refuses, is named, and the file it was to replace
   stays. `update_draft` can be called again after Outlook broke off. Drafts outside your main
-  account can be changed and discarded too; that failed with an error code.
+  account can be changed and discarded too; that failed with an error code. A draft that was saved
+  but that Outlook does not show in a window is no longer reported as failed. And taking back a
+  discarded draft brings back that draft, and no other with the same title.
+
+- 🐛 **`archive_mail` puts nothing in an Archive folder that is in Deleted Items.**
+  Outlook still gives that folder after you deleted it, and mail archived there went when Deleted
+  Items was emptied. Now the AI is told so and nothing is moved.
 
 - 🐛 **Changing a signature keeps its pictures and its other versions.**
   3.1.0.325 deleted the pictures and made the Rich Text version anew from plain text. It used a
@@ -636,7 +659,8 @@ under the MIT License.
 
 - 🐛 **A reply that goes to another address than the mail came from says so.**
   A mail can ask for answers at another address, and Outlook follows that. The AI then told you that
-  it answered the sender. Now it gets a sentence with both addresses.
+  it answered the sender. Now it gets a sentence with both addresses. It also hears when a reply
+  goes to nobody but you, as a reply to a mail you sent does.
 
 - 🐛 **A name with a comma in to, cc or bcc is one recipient.**
   An AI that wrote `Jansen, Piet <piet@example.com>`, as an address book writes a name, gave the draft
