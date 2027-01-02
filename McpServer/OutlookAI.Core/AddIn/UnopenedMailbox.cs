@@ -6,14 +6,14 @@ using System.Globalization;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// What stands for a mailbox Outlook lists and does not open (question 270). It gives no id and no name, so it goes by
-    /// what is the same again after a restart of Outlook: its place in the list, and the error it answers with. One that fails in
-    /// another way is not taken for it. Another mailbox that comes to that place and gives the same error is: nothing tells the two
-    /// apart, and a yes given for the one covers the other. Every answer names the place it leaves out. Pure.
+    /// What stands for a mailbox that Outlook lists and does not open. Such a mailbox gives no id and no name, so it goes by
+    /// what is the same after a restart of Outlook: its place in the list, and the error it answers with. Another mailbox that
+    /// comes to that place with the same error cannot be told from it, and a yes given for the one covers the other; that is
+    /// why every answer names the place it leaves out. Pure.
     /// </summary>
     public static class UnopenedMailbox
     {
-        // Capitals, as the list of mailboxes left out writes its ids.
+        // Capitals, because the list of mailboxes left out writes its ids in capitals.
         private const string Start = "UNOPENED:";
 
         private const string NameStart = "a mailbox that Outlook does not open (";

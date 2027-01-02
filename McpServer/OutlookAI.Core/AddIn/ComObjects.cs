@@ -7,10 +7,8 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The one way OutlookAI.Core and the add-in let go of a COM reference and tell a failed COM call
-    /// from a bug (the code-sharing refactor's stage S4, survey group A05). Until then the add-in kept
-    /// its own release, which skipped the <see cref="Marshal.IsComObject"/> test, and OutlookComSession
-    /// kept the rest; OutlookComSession's members of the same names forward here.
+    /// How OutlookAI lets go of a COM object, reads a value Outlook may refuse, and tells a failed call from an Outlook that
+    /// went away and from a bug.
     /// </summary>
     public static class ComObjects
     {
@@ -27,22 +25,16 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Late-bound COM failures do not always surface as COMException: the dynamic
-        /// binder maps E_INVALIDARG to ArgumentException, E_POINTER to
-        /// ArgumentNullException, and binding problems to RuntimeBinderException. Optional
-        /// COM paths must treat all of these as "that call did not work here". Every
-        /// caller with an optional COM path (Phase 2 fact 2) uses this same test.
+        /// Whether a call to Outlook failed, for a path that can do without it. A late-bound call does not always fail with a
+        /// COMException: the dynamic binder makes E_INVALIDARG an ArgumentException, E_POINTER an ArgumentNullException, and a
+        /// name the object does not have a RuntimeBinderException.
         /// </summary>
         public static bool IsCallFailure(Exception ex)
         {
-            // MissingMemberException: the dynamic COM binder's shape for a failed
-            // GetIDsOfNames ("Could not get dispatch ID for X") - live-observed with
-            // 0x800706BA (RPC_S_SERVER_UNAVAILABLE) when Outlook exited mid-call
-            // (soak, 2026-07-24). InvalidComObjectException: a detached RCW - what a
-            // released-by-the-exit-watcher reference throws when used mid-flight
-            // (ComGateway already treats it as a disconnect shape).
-            // UnauthorizedAccessException: what .NET makes of E_ACCESSDENIED, a mail or folder the
-            // profile may not write (measured on a test guest, 2026-09-27).
+            // MissingMemberException: the binder could not ask for the name at all ("Could not get dispatch ID for X"), as when
+            // Outlook exits in the middle of the call (0x800706BA). InvalidComObjectException: a reference that was let go of
+            // when Outlook ended, used in flight. UnauthorizedAccessException: what .NET makes of E_ACCESSDENIED, a mail or
+            // folder the profile may not write.
             return ex is COMException
                 || ex is ArgumentException
                 || ex is InvalidCastException
@@ -53,8 +45,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether Outlook went away under a call: it exited, or is exiting, under a live reference. The references that were
-        /// let go of when it ended are among it.
+        /// Whether Outlook went away under a call: it exited, or is exiting. The references that were let go of when it ended
+        /// count too.
         /// </summary>
         public static bool IsDisconnect(Exception ex)
         {
@@ -78,11 +70,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether Outlook refused this one call and is still there: a store or a folder that does not open, a property that does
-        /// not read. Whoever reads on past it names what it passed over, or leaves it unknown. An Outlook that went away is no
-        /// refusal: it leaves whatever is being read, so that half of it is never taken for the whole, and the gateway sees it. The
-        /// dynamic binder's <see cref="MissingMemberException"/> is one too: a name the object does not have comes as another
-        /// exception, and this one when the question itself did not get through (<see cref="IsCallFailure"/>).
+        /// Whether Outlook refused this one call and is still there: a store or a folder that does not open, a property that
+        /// does not read. Whoever reads on names what it passed over, or leaves it unknown. An Outlook that went away is no
+        /// refusal, so that half of what is being read is never taken for the whole. Nor is a
+        /// <see cref="MissingMemberException"/>, which says that the question did not get through (<see cref="IsCallFailure"/>).
         /// </summary>
         public static bool IsRefusal(Exception ex)
         {
@@ -90,9 +81,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Reads one value Outlook may refuse, and says whether it gave it. Every reader that passes over a failed call goes through
-        /// here, so that one field that does not read never costs the rest of a mail, and an Outlook that went away is an error and
-        /// never a mail without values (<see cref="IsRefusal"/>).
+        /// Reads one value Outlook may refuse, and says whether it gave it: one field that does not read does not cost the rest
+        /// of a mail, and an Outlook that went away stays an error and is never a mail without values (<see cref="IsRefusal"/>).
         /// </summary>
         public static bool TryRead<T>(Func<T> read, out T value)
         {
@@ -123,7 +113,7 @@ namespace OutlookAI.Core.AddIn
             return TryRead(read, out T value) ? value : (T?)null;
         }
 
-        /// <summary>How many there are in one of Outlook's lists, which is given back; null when it refuses the list or its count.</summary>
+        /// <summary>How many there are in one of Outlook's lists; null when it refuses the list or its count.</summary>
         public static int? TryCount(Func<object?> list)
         {
             object? all = null;
@@ -138,8 +128,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A property of a store, a folder, an item or an attachment by its MAPI name. Fails as Outlook does, also for one the object
-        /// does not have (<see cref="TryRead"/>).
+        /// A property of a store, a folder, an item or an attachment by its MAPI name. Fails as Outlook does, also for one the
+        /// object does not have.
         /// </summary>
         public static object? GetProperty(object owner, string schemaName)
         {
@@ -155,7 +145,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Writes one, which fails as Outlook does.</summary>
+        /// <summary>Writes such a property. Fails as Outlook does.</summary>
         public static void SetProperty(object owner, string schemaName, object value)
         {
             object? accessor = null;
@@ -171,11 +161,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The pointer that identifies a COM object: its IUnknown. Two references to one object - two
-        /// runtime callable wrappers, or one object reached through two interfaces - give the same pointer,
-        /// which makes it the only sound COM identity test. The pointer is released before it is returned:
-        /// it is a value to compare, never one to call through, and it identifies the object only while a
-        /// reference keeps the object alive. Zero for null and when the object cannot give one.
+        /// The pointer that identifies a COM object, its IUnknown: the same for every reference to one object, also through
+        /// another interface. It is already released when it is returned: a value to compare, never one to call through, and
+        /// it identifies the object only while a reference keeps the object alive. Zero for null and when there is none.
         /// </summary>
         public static IntPtr IdentityOf(object? comObject)
         {
@@ -229,9 +217,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The HRESULT a failure <see cref="DescribeFailure"/> wrote carries - <c>COMException 0x80040111</c> carries
-        /// 0x80040111, also inside a longer message - or null when it names none. The one reader of that token: what a
-        /// store that would not open answered, and whether a draft failed because Outlook went away, are both read here.
+        /// The HRESULT in what <see cref="DescribeFailure"/> wrote, also inside a longer message: 0x80040111 for
+        /// <c>COMException 0x80040111</c>. Null when it names none.
         /// </summary>
         public static int? HResultOf(string? failure)
         {

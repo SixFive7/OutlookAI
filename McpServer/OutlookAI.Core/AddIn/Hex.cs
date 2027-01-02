@@ -7,12 +7,8 @@ using System.Security.Cryptography;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// Hexadecimal, read and written - what the server and the add-in each wrote over and over until
-    /// the code-sharing refactor (Q154): stage S6 folded four checks of a string's digits, one of a
-    /// single character and two writers of a random token into it, and the hex stage after it nine
-    /// writers of bytes, six of a SHA-256, two of a number and three readers. Every writer
-    /// names its case, and each caller keeps the case its readers compare: uppercase for an id, as
-    /// Outlook writes an entry id, and lowercase for the hashes and tokens that were lowercase before.
+    /// Hexadecimal, read and written. Every writer names its case: uppercase for an id, as Outlook writes an entry id, and
+    /// lowercase for hashes and tokens. What is stored is compared in the case it was written in.
     /// </summary>
     public static class Hex
     {
@@ -20,14 +16,14 @@ namespace OutlookAI.Core.AddIn
         public static bool IsDigit(char c) => DigitValue(c) >= 0;
 
         /// <summary>
-        /// Whether <paramref name="c"/> is one of the sixteen lowercase hexadecimal digits: all a token
-        /// or a CRC this code wrote holds, so a reader of one refuses an uppercase digit.
+        /// Whether <paramref name="c"/> is a digit as this code writes one in a token or a CRC: lowercase, so a reader of
+        /// those refuses an uppercase one.
         /// </summary>
         public static bool IsLowerDigit(char c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
 
         /// <summary>
-        /// Whether every character of <paramref name="value"/> is a hexadecimal digit. True for an
-        /// empty string: a caller that needs at least one digit, or an even count, says so itself.
+        /// Whether every character is a hexadecimal digit. True for an empty string: whoever needs a digit, or an even
+        /// number of them, checks that itself.
         /// </summary>
         public static bool IsAllDigits(string value)
         {
@@ -63,30 +59,21 @@ namespace OutlookAI.Core.AddIn
             return -1;
         }
 
-        /// <summary>
-        /// <paramref name="bytes"/> as uppercase hexadecimal, two digits a byte: the case Outlook writes an
-        /// entry id in, and every id this code makes of bytes.
-        /// </summary>
+        /// <summary><paramref name="bytes"/> as uppercase hexadecimal, two digits a byte: the case of an entry id.</summary>
         public static string Upper(byte[] bytes) => Write(bytes, 0, bytes.Length, 'A');
 
-        /// <summary>
-        /// <paramref name="count"/> bytes of <paramref name="bytes"/> from <paramref name="offset"/>, as
-        /// uppercase hexadecimal.
-        /// </summary>
+        /// <summary><paramref name="count"/> bytes from <paramref name="offset"/>, as uppercase hexadecimal.</summary>
         public static string Upper(byte[] bytes, int offset, int count) => Write(bytes, offset, count, 'A');
 
         /// <summary><paramref name="bytes"/> as lowercase hexadecimal, two digits a byte.</summary>
         public static string Lower(byte[] bytes) => Write(bytes, 0, bytes.Length, 'a');
 
-        /// <summary>
-        /// <paramref name="count"/> bytes of <paramref name="bytes"/> from <paramref name="offset"/>, as
-        /// lowercase hexadecimal.
-        /// </summary>
+        /// <summary><paramref name="count"/> bytes from <paramref name="offset"/>, as lowercase hexadecimal.</summary>
         public static string Lower(byte[] bytes, int offset, int count) => Write(bytes, offset, count, 'a');
 
         /// <summary>
-        /// <paramref name="value"/> as lowercase hexadecimal, padded with zeros to
-        /// <paramref name="digits"/> digits: a CRC-32 in eight, a file's id in sixteen.
+        /// <paramref name="value"/> as lowercase hexadecimal, filled up with zeros to <paramref name="digits"/> digits: a
+        /// CRC-32 in eight, a file's id in sixteen.
         /// </summary>
         public static string Lower(ulong value, int digits) =>
             value.ToString("x" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
@@ -98,9 +85,8 @@ namespace OutlookAI.Core.AddIn
         public static string Sha256Lower(byte[] data) => Lower(Sha256(data));
 
         /// <summary>
-        /// Reads hexadecimal back into bytes, two digits a byte, in either case. False - and no bytes -
-        /// for null, an empty string, an odd number of characters, or any character that is not a
-        /// digit, a space included, so a value that would not read is not matched on garbage.
+        /// Reads hexadecimal back into bytes, in either case. False, and no bytes, for null, an empty string, an odd number
+        /// of characters, or any character that is no digit, a space included.
         /// </summary>
         public static bool TryDecode(string? hex, out byte[] bytes)
         {
@@ -128,9 +114,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// <paramref name="byteCount"/> random bytes from the system's cryptographic generator,
-        /// written as lowercase hexadecimal - twice as many characters. What a send confirmation
-        /// is made of.
+        /// <paramref name="byteCount"/> random bytes from Windows' cryptographic generator, as lowercase hexadecimal.
         /// </summary>
         public static string NewRandom(int byteCount)
         {

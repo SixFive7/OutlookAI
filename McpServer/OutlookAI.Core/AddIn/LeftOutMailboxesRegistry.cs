@@ -27,9 +27,9 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The mailboxes left out of searches (question 270), under <see cref="AddInServerContract.LeftOutKeyPath"/>: the list
-    /// the mail server of every session and OutlookAI Settings share. What does not read as a mark is skipped, so nothing
-    /// that stands there can stop a search.
+    /// The mailboxes left out of searches, under <see cref="AddInServerContract.LeftOutKeyPath"/>: the mail server of every
+    /// session and OutlookAI Settings share this list. What does not read as a mark is skipped, so nothing that stands there
+    /// can stop a search.
     /// </summary>
     public sealed class LeftOutMailboxesRegistry : ILeftOutMailboxes
     {
@@ -59,8 +59,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Leaves one out from now on; one that is left out already keeps its date. Throws when it could not be written:
-        /// nobody is to be told that a mailbox is left out when it is not.
+        /// Leaves one out from now on; one that is left out already keeps its date. Throws when it could not be written, so
+        /// that nobody hears that a mailbox is left out when it is not.
         /// </summary>
         public void LeaveOut(LeftOutMailbox mailbox)
         {
@@ -106,7 +106,10 @@ namespace OutlookAI.Core.AddIn
 
         private static bool IsStoreId(string? storeEntryId) => Hex.TryDecode(storeEntryId, out _) || UnopenedMailbox.PlaceOf(storeEntryId) != null;
 
-        /// <summary>A value's name is the store id itself: a name may have 16,383 characters, and an id with a file's path in it has some 1,200.</summary>
+        /// <summary>
+        /// A value's name is the store id itself: Windows allows 16,383 characters, and an id with a file's path in it has
+        /// some 1,200.
+        /// </summary>
         private static string NameOf(string storeEntryId) => storeEntryId.ToUpperInvariant();
 
         // Windows ends a line at a NUL, so one in a name would cut off what comes after it.
@@ -196,7 +199,7 @@ namespace OutlookAI.Core.AddIn
                 }
                 catch (ArgumentException)
                 {
-                    // Windows' own answer that the value is not there, which every caller but the first one gets.
+                    // The value is not there: another caller was first.
                     return false;
                 }
             }

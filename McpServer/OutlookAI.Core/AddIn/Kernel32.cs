@@ -6,9 +6,8 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// Closing a process or a thread handle, which <see cref="ProcessStamp"/> and the start observer do, declared
-    /// once (the code-sharing refactor's S5a, Q154). The current process's id is <see cref="NativeWindows"/>', whose
-    /// window calls need it too.
+    /// Closing a handle of a process or a thread. The id of this process is in <see cref="NativeWindows"/>, whose window
+    /// calls need it too.
     /// </summary>
     internal static class Kernel32
     {

@@ -6,17 +6,17 @@ using System.Globalization;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// What a person reads about a mailbox left out of searches (question 270): the mail server's answers and OutlookAI
-    /// Settings say it in the same words. Pure.
+    /// What a person reads about a mailbox left out of searches, in the same words in the mail server's answers and in
+    /// OutlookAI Settings. Pure.
     /// </summary>
     public static class LeftOutTexts
     {
-        /// <summary>When it ends. Not as soon as it can be searched in part: while Outlook may still be fetching its older mail it stays out.</summary>
+        /// <summary>When it ends. A mailbox that can be searched in part stays out: Outlook may still be fetching its older mail.</summary>
         public const string BackByItself = "It takes part again by itself as soon as all its mail can be searched";
 
         /// <summary>
-        /// Why a mailbox cannot be searched, as a clause, for a refusal's reason word (<c>SearchRemedies</c>): every reason a
-        /// mailbox can be left out for has one. Another word stays as it is.
+        /// Why a mailbox cannot be searched, as a clause, for the reason word of a refusal (<c>SearchRemedies</c>). A word
+        /// without a clause stays as it is.
         /// </summary>
         public static string Why(string reason)
         {

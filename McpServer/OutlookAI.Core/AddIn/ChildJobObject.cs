@@ -9,22 +9,12 @@ using System.Threading;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// A Windows Job Object with KILL_ON_JOB_CLOSE, used to guarantee the COM child dies
-    /// with its parent, and a pane request's Claude Code with Outlook.
+    /// A Windows job that ends every process in it when its last handle closes: the mail server's Outlook process goes with
+    /// the server, and a pane request's Claude Code with Outlook. A killed or crashed parent runs no cleanup of its own,
+    /// so Windows has to do it.
     /// <para>
-    /// This closes a leak observed in the field on 2026-08-15: 18 orphaned
-    /// OutlookAI.McpServer processes were found on one machine, one of them wedged
-    /// holding Outlook COM references. A killed or crashed parent cannot run cleanup
-    /// code, so process-tree lifetime has to be enforced by the kernel rather than by
-    /// anything we remember to call. The handle is closed when the parent exits by any
-    /// means, including a hard kill, and Windows then terminates every process in the
-    /// job.
-    /// </para>
-    /// <para>
-    /// Best-effort by construction: on a system where job assignment fails (an existing
-    /// job with incompatible limits, or a restricted token) the supervisor still works -
-    /// it simply loses the belt-and-braces guarantee and relies on its own teardown plus
-    /// the child's own orphan check.
+    /// Without a job - Windows refuses one under a job with other limits, or with a restricted token - everything works,
+    /// and only the parent's own clean-up and the child's own check on its parent are left.
     /// </para>
     /// </summary>
     public sealed class ChildJobObject : IDisposable
@@ -37,13 +27,10 @@ namespace OutlookAI.Core.AddIn
             _handle = handle;
         }
 
-        /// <summary>True when a real job object backs this instance.</summary>
+        /// <summary>Whether there is a job behind this instance.</summary>
         public bool IsActive => _handle != IntPtr.Zero;
 
-        /// <summary>
-        /// Creates a kill-on-close job, or an inert instance when the OS refuses. Never
-        /// throws: losing the job must not prevent the server from working.
-        /// </summary>
+        /// <summary>A job, or an instance that does nothing when Windows refuses one. Never throws.</summary>
         public static ChildJobObject CreateOrInert()
         {
             try
@@ -64,16 +51,12 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception)
             {
-                // DllNotFound / EntryPointNotFound / security failures all degrade the
-                // same way: no job, everything else still works.
+                // Losing the job must not keep the server from working.
                 return new ChildJobObject(IntPtr.Zero);
             }
         }
 
-        /// <summary>
-        /// Puts <paramref name="process"/> in the job. Returns false when the process
-        /// could not be assigned, which is informational only.
-        /// </summary>
+        /// <summary>Puts <paramref name="process"/> in the job. False when it could not, which stops nobody.</summary>
         public bool TryAssign(Process process)
         {
             if (process == null)
@@ -94,7 +77,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (InvalidOperationException)
             {
-                // The process exited between spawn and assignment.
+                // The process ended before it was put in.
                 return false;
             }
         }
@@ -145,7 +128,6 @@ namespace OutlookAI.Core.AddIn
             IntPtr handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
             if (handle != IntPtr.Zero)
             {
-                // Closing the last handle terminates every process still in the job.
                 _ = NativeMethods.CloseHandle(handle);
             }
         }

@@ -6,11 +6,9 @@ using System.IO;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// OutlookAI's own per-user folder, <c>%LOCALAPPDATA%\OutlookAI</c>, which the
-    /// mail server and the add-in share: the audit log, the Outlook session registry, Outlook's start
-    /// log, attachment downloads, signature backups, the add-in's temporary HTML and the server's private
-    /// .NET runtime all live under it. Each of them built the path for itself until the code-sharing
-    /// refactor's stage S6 (Q154).
+    /// OutlookAI's own folder for each user, which the mail server and the add-in share: the audit log, the Outlook session
+    /// registry, Outlook's start log, attachment downloads, signature backups, the add-in's temporary HTML and the server's
+    /// private .NET runtime are in it.
     /// </summary>
     public static class SharedState
     {

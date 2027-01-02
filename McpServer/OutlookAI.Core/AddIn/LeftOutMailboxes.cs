@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace OutlookAI.Core.AddIn
 {
-    /// <summary>One mailbox that is left out of searches after the user's yes (question 270).</summary>
+    /// <summary>One mailbox that is left out of searches after the user's yes.</summary>
     public sealed class LeftOutMailbox
     {
         /// <summary>
@@ -21,7 +21,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Why it could not be searched, as a refusal's reason word.</summary>
         public string Reason { get; set; } = string.Empty;
 
-        /// <summary>Since when.</summary>
+        /// <summary>When it was left out.</summary>
         public DateTime SinceUtc { get; set; }
     }
 
@@ -35,8 +35,8 @@ namespace OutlookAI.Core.AddIn
         void LeaveOut(LeftOutMailbox mailbox);
 
         /// <summary>
-        /// Takes one back. True for the caller that took the mark away: of several servers that find it searchable at the
-        /// same moment one says so.
+        /// Takes one back. True only for the caller that took the mark away: of several servers that find the mailbox
+        /// searchable at the same moment, one tells the user.
         /// </summary>
         bool TakeBack(string storeEntryId);
     }
@@ -51,8 +51,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Takes one back because a person asked. True when it is not left out any more, also when a search or another window
-        /// was first; false when the list could not be changed.
+        /// Takes one back because a person asked. True when it is left out no more, also when a search or another window was
+        /// first; false when the list could not be changed.
         /// </summary>
         public static bool TakeBackNow(this ILeftOutMailboxes leftOut, string storeEntryId)
         {

@@ -6,17 +6,13 @@ using System.Text;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// A list of arguments written as one Windows command line that the program started with it splits
-    /// back into exactly that list - by the rules of <c>CommandLineToArgvW</c> and the C runtime, which
-    /// .NET's own startup follows. .NET Framework 4.8 has no <c>ProcessStartInfo.ArgumentList</c>, and the
-    /// add-in starts RegisterAI on it (Q246), with paths under a profile folder that can hold a space, so
-    /// the line is built here rather than by joining with spaces.
+    /// Writes a list of arguments as one Windows command line that the program started with it splits back into exactly that
+    /// list, by the rules of <c>CommandLineToArgvW</c> and the C runtime, which .NET follows too. The add-in needs this to
+    /// start RegisterAI with paths that hold a space: .NET Framework 4.8 has no <c>ProcessStartInfo.ArgumentList</c>.
     /// <para>
-    /// The rules: an argument with no space, tab, line feed, vertical tab or double quote, and not empty,
-    /// is written as it is. Anything else goes in double quotes; inside them a run of backslashes is
-    /// written as it is, unless a double quote follows it - then it is doubled and the quote escaped - or
-    /// the closing quote does, when it is doubled. So <c>C:\a b\</c> becomes <c>"C:\a b\\"</c>, not
-    /// <c>"C:\a b\"</c>, which would read as an escaped quote and swallow the next argument. Pure.
+    /// An argument that is empty or holds a space, tab, line feed, vertical tab or double quote goes in double quotes. In
+    /// them, backslashes before a quote are doubled, the closing quote included: <c>C:\a b\</c> becomes <c>"C:\a b\\"</c>,
+    /// because in <c>"C:\a b\"</c> the last quote would be escaped and the next argument swallowed. Pure.
     /// </para>
     /// </summary>
     public static class WindowsCommandLine

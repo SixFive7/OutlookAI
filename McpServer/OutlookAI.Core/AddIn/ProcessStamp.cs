@@ -8,9 +8,9 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// A process, told apart from a later one that reuses its id by its start time (UTC ticks). The start time is the
-    /// kernel's creation time, read as UTC (<c>GetProcessTimes</c>): <see cref="Process.StartTime"/> converts it to the
-    /// machine's local time, and back would read the machine's time zone, which nothing here needs (Q144).
+    /// A process, told apart by its start time from a later one with the same id. The start time is read as UTC
+    /// (<c>GetProcessTimes</c>): <see cref="Process.StartTime"/> converts it to local time, and the way back depends on the
+    /// machine's time zone.
     /// </summary>
     public readonly struct ProcessStamp : IEquatable<ProcessStamp>
     {
@@ -88,8 +88,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether the process this stamp names is still running: a process with its id that started at its time.
-        /// A process this one may not read counts as running - nothing is ever closed on a guess.
+        /// Whether the process this stamp names still runs: one with its id that started at its time. One that may not be
+        /// read counts as running, so that nothing is closed on a guess.
         /// </summary>
         public static bool IsRunning(ProcessStamp stamp)
         {
@@ -102,7 +102,7 @@ namespace OutlookAI.Core.AddIn
                 NativeMethods.ProcessQueryLimitedInformation | NativeMethods.Synchronize, false, stamp.Pid);
             if (handle == IntPtr.Zero)
             {
-                // No process with that id - or one this process may not open, which counts as running.
+                // No process with that id, or one this process may not open.
                 return Marshal.GetLastWin32Error() == NativeMethods.ErrorAccessDenied;
             }
 
