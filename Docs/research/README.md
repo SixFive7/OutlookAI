@@ -19,8 +19,6 @@ decision lives and leave the note as the historical record of what was known whe
 
 | File | Question it answered | Decision resting on it |
 | --- | --- | --- |
-| `pop3-account-routes.md` | Three routes to creating a POP3 account without a paid component: PRF, requirement analysis, UI Automation. | That the requirement is far smaller than assumed: one account of any type reaches 26 of 34 blocked tests, and exactly **one** test needs mail on the wire. |
-| `profile-automation-research.md` | Can Outlook profiles, PST stores and per-account signatures be created programmatically? | Extended MAPI for profiles and stores, with `PR_DISPLAY_NAME` set at creation. |
 | `q149-draft-text/` | How the text of a draft is written in an Outlook without a window: how the measurement is run again, and its results. | The hidden window that keeps Outlook up, and one activation at most for each Outlook. |
 | `outlook-start-hang-2026-11-15.md` | Why did Outlook not start on 2026-11-15, and what did OutlookAI's server have to do with it? The timeline, the deadlock as far as it was established, what was ruled out, and what the settle wait costs. | Q175 to Q182: the settle wait and the start lock, the 120 s limit, the hang report and the start log, a cancel that keeps its deadline, a retry that only attaches, and no warm-up at Outlook start. |
 
