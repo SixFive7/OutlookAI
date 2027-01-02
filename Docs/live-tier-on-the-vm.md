@@ -1703,6 +1703,10 @@ where not said otherwise, on LTSC 2021:
   and every later one was answered, also before anything was written. So a floating picture can be `[[drawing:1]]` and
   `[[picture:1]]` within one call, and the one is taken for the other (`DraftObject.Missing`, `ObjectTokens.IndexOf`). Two
   floating drawings in one paragraph can come back in the other order, so each is found by its size too.
+* **Word tracks nothing that is done in a mail** (LTSC 2024 alone). A mail window has no button for Track Changes, and
+  Ctrl+Shift+E and `TrackRevisions = true` leave it off, in an HTML mail and in a rich-text one. A mail whose own HTML has
+  `<w:TrackRevisions/>` opens with it on, and with the tracked changes that the HTML holds. What is then written there is no
+  tracked change, and what it replaces is gone. `Revisions.Count` does not show this: it is 1 in every mail.
 * **Two tables that touch are kept apart by a hidden paragraph** that `Range.Text` leaves out, and text written there is
   hidden too until it is made visible.
 * **A file Outlook does not take**: one of 21 MB or more is refused with "bigger than the server allows" and the mail stays

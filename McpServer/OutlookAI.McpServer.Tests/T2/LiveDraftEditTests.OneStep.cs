@@ -9,13 +9,20 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// What one change of a mail (<see cref="OneUndoStep"/>) is for the person who undoes it, where Word has more to do than
-/// that one change: another mail that is worked in, and Track Changes.
+/// What one change of a mail (<see cref="OneUndoStep"/>) is for the person who undoes it, while another mail is worked in and
+/// where Word's Track Changes is on.
 /// </summary>
 public sealed partial class LiveDraftEditTests
 {
     /// <summary>A number, because Outlook corrects none while it is typed.</summary>
     private const string TypedInTheOther = "4711";
+
+    /// <summary>A mail that has Track Changes on, with one word that is taken out and one that is put in, as Word writes them.</summary>
+    private const string HtmlWithTrackChangesOn =
+        "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:w=\"urn:schemas-microsoft-com:office:word\" xmlns=\"http://www.w3.org/TR/REC-html40\">"
+        + "<head><!--[if gte mso 9]><xml><w:WordDocument><w:View>Normal</w:View><w:TrackRevisions/></w:WordDocument></xml><![endif]--></head>"
+        + "<body><div class=WordSection1><p class=MsoNormal>Line <del cite=\"mailto:Jane\" datetime=\"2026-01-01T10:00\">zero</del>"
+        + "<ins cite=\"mailto:Jane\" datetime=\"2026-01-01T10:00\">one</ins></p><p class=MsoNormal>Line two</p></div></body></html>";
 
     /// <summary>
     /// The undo record is the one of all of Word, and what somebody does in another mail can end it. So while another mail is in
@@ -85,45 +92,68 @@ public sealed partial class LiveDraftEditTests
     }
 
     /// <summary>
-    /// With Word's Track Changes on, what a change replaces is gone and does not stay struck through, one undo brings it back,
-    /// one that fails is taken back, and Track Changes is on afterwards, as the person had it.
+    /// Word tracks nothing that is done in a mail. A program cannot turn Track Changes on there, and in a mail whose own HTML has it
+    /// on, what is replaced, put in, taken out or typed is no tracked change either. So what a change replaces is gone and not
+    /// struck through, and the product has nothing to turn off before it writes.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Requires", "MailAccount")]
-    public void AChangeWithTrackChangesOn_StandsAsItIsWritten_AndIsOneUndo()
+    [Trait("Requires", "InteractiveDesktop")]
+    public void WordTracksNothingInAMail_AlsoWhereTrackChangesIsOn(bool byItsHtml)
     {
-        WithDraft("tracked", "none", "<p>Line one</p><p>Line two</p>", draft => In(draft, document =>
+        WithDraft("tracked", "none", "<p>Line one</p><p>Line two</p>", draft =>
         {
-            ((dynamic)document).TrackRevisions = true;
-            foreach (string? failure in new[] { "refused", null })
+            if (byItsHtml)
             {
-                string what = failure == null ? "a change that is made with Track Changes on" : "a change that fails with Track Changes on";
-                string before = OpenDraftDocument.Whole(document);
-                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, "test", () =>
+                In(draft, _ => { }, saveAndClose: true);
+                LiveOutlookTestMailer.SetDraftHtmlBody(Hub, draft.EntryId, Marker, HtmlWithTrackChangesOn);
+                _ = Service.OpenInOutlook(draft.EntryId);
+            }
+
+            In(draft, document =>
+            {
+                Say("as it is opened: " + Tracking(document) + ", read as " + OpenDraftDocument.Escaped(ComposeDocument.ReadDraftText(document)));
+                if (!byItsHtml)
                 {
-                    _ = Write(document, "New one\nNew two");
-                    if (failure != null)
-                    {
-                        throw new DraftWriteException(failure);
-                    }
-                });
-                string made = OpenDraftDocument.Whole(document);
-                int tracked = TrackedChanges(document);
-                Say(what + ": " + (outcome.Error ?? "no error") + ", " + tracked.ToString(CultureInfo.InvariantCulture) + " tracked change(s): " + made);
-                Check(outcome.Error == failure && !outcome.PartlyChanged, "the outcome of " + what);
-                Check(tracked == 0, what + " leaves nothing struck through");
-                Check((bool)((dynamic)document).TrackRevisions, "Track Changes is on again after " + what);
-                if (failure != null)
-                {
-                    Same(before, document, what + " leaves the mail as it was");
-                    continue;
+                    ((dynamic)document).TrackRevisions = true;
                 }
 
-                Check(made.Contains("New one", StringComparison.Ordinal) && !made.Contains("Line one", StringComparison.Ordinal), what + " takes the place of the text");
-                Undo(document, before, what);
-                Check((bool)((dynamic)document).TrackRevisions && TrackedChanges(document) == 0, "and the undo leaves Track Changes on and nothing struck through");
-            }
-        }));
+                Check((bool)((dynamic)document).TrackRevisions == byItsHtml, "Track Changes is on where the mail's HTML has it on, and only there");
+                string before = OpenDraftDocument.Whole(document);
+
+                OneUndoStep.Outcome outcome = OneUndoStep.Run(document, "test", () => _ = Write(document, "New one\nNew two"));
+
+                NothingIsTracked(document, "a change", "New one\\x0DNew two", without: "Line");
+                Check(outcome.Error == null, "the change goes through: " + outcome.Error);
+                Undo(document, before, "the change");
+                Check(OneUndoStep.Run(document, "test", () => _ = Write(document, "New one\nNew two")).Error == null, "the change is made again");
+
+                TypeAt(document, 0, "Added. ");
+                WithRange(document, 0, 5, range => range.Text = "More");
+                (int start, int end) = OpenDraftDocument.Find(document, "two");
+                Delete(document, start, end);
+                NothingIsTracked(document, "a row of small edits", "More. New one\\x0DNew ", without: "two");
+                OpenDraftDocument.Select(document, 0, 4);
+            });
+
+            IntPtr window = LiveOutlookTestMailer.ReadOpenDraft(Hub, draft.EntryId, Marker)!.Window;
+            TestWin32.TakeForeground(window);
+            Thread.Sleep(500);
+            Assert.True(TestInput.Type(window, '7'), "the mail's window did not get the key");
+            Thread.Sleep(1000);
+            In(draft, document => NothingIsTracked(document, "a key typed over a word", "7. New one", without: "More"));
+        });
+    }
+
+    private void NothingIsTracked(object document, string what, string holds, string without)
+    {
+        string tracking = Tracking(document);
+        string now = OpenDraftDocument.Whole(document);
+        Say(what + ": " + tracking + ": " + now);
+        Check(now.Contains(holds, StringComparison.Ordinal) && !now.Contains(without, StringComparison.Ordinal), what + " takes the place of the old text");
+        Check(tracking.EndsWith("put in 0, taken out 0", StringComparison.Ordinal), what + " is no tracked change");
     }
 
     /// <summary>Types in the other mail as a person does, and waits until it stands there.</summary>
@@ -160,17 +190,22 @@ public sealed partial class LiveDraftEditTests
         }
     }
 
-    private static int TrackedChanges(object document)
+    /// <summary>Whether Track Changes is on, and how many tracked changes Word writes in the mail's XML.</summary>
+    /// <remarks>Its list of them, <c>Revisions</c>, says nothing of this: in every mail it holds one, over all of the text.</remarks>
+    private static string Tracking(object document)
     {
-        object? changes = null;
+        object? all = null;
         try
         {
-            changes = ((dynamic)document).Revisions;
-            return (int)((dynamic)changes!).Count;
+            all = ((dynamic)document).Content;
+            string xml = (string)((dynamic)all!).WordOpenXML;
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"on {(bool)((dynamic)document).TrackRevisions}, put in {Regex.Count(xml, "<w:ins ")}, taken out {Regex.Count(xml, "<w:del ")}");
         }
         finally
         {
-            ComObjects.Release(changes);
+            ComObjects.Release(all);
         }
     }
 }

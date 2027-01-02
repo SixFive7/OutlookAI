@@ -354,36 +354,6 @@ public sealed class OneUndoStepTests
         Assert.DoesNotContain(OneUndoStep.Mark, draft.Everything, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// With Word's Track Changes on, the words that an answer replaces would stay in the mail, struck through, and no answer
-    /// would fit its place. So it is off while a change is made, and on again after it, also after one that failed.
-    /// </summary>
-    [Fact]
-    public void WithTrackChangesOn_AnAnswerGoesInAsInAnyMail_AndItIsOnAgainAfterwards()
-    {
-        FakeWordDocument draft = FakeWordDocument.Draft("Old words|", Signature);
-        string before = draft.Everything;
-        draft.TrackRevisions = true;
-
-        Assert.Equal((true, null), WriteAnswer(draft));
-
-        Assert.StartsWith("New\rwords\rKind regards,", draft.Content.Text, StringComparison.Ordinal);
-        Assert.True(draft.TrackRevisions);
-        Assert.Equal(1, draft.UndoSteps);
-        Assert.True(draft.Undo(1));
-        Assert.Equal(before, draft.Everything);
-
-        draft.CountFrom();
-        draft.FailChange = 3;
-        Assert.False(WriteAnswer(draft).Inserted);
-        Assert.Equal(before, draft.Everything);
-        Assert.True(draft.TrackRevisions);
-
-        FakeWordDocument unsaid = FakeWordDocument.Draft("Old words|", Signature);
-        _ = unsaid.FailReads.Add("TrackRevisions");
-        Assert.Equal((true, null), WriteAnswer(unsaid));
-    }
-
     /// <summary>The add-in needs Visual Studio to build, and the build VM has none, so this reads its source.</summary>
     [Fact]
     public void WhatThePaneWrites_GoesThroughTheWritesThatAreOneStep()

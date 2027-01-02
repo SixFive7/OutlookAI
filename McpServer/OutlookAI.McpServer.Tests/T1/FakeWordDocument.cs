@@ -50,7 +50,7 @@ public sealed class FakeWordDocument
     public Func<Exception>? FailsWith { get; set; }
 
     /// <summary>The members that fail: "InlineShapes", "OMaths", "Tables", "WordOpenXML", "EnhMetaFileBits", "AnchorID",
-    /// "UndoRecord", "Undo", "Split", "Style", "TrackRevisions".</summary>
+    /// "UndoRecord", "Undo", "Split", "Style".</summary>
     public HashSet<string> FailReads { get; } = new();
 
     /// <summary>
@@ -58,24 +58,6 @@ public sealed class FakeWordDocument
     /// record is the one of all of Word, and a key typed in another mail is in it.
     /// </summary>
     public bool RecordGroups { get; set; } = true;
-
-    /// <summary>Word's "Track Changes": what is taken out then stays in the document, struck through.</summary>
-    public bool TrackRevisions
-    {
-        get
-        {
-            FailIf("TrackRevisions");
-            return _tracks;
-        }
-
-        set
-        {
-            FailIf("TrackRevisions");
-            _tracks = value;
-        }
-    }
-
-    private bool _tracks;
 
     /// <summary>How many characters of text Word was asked for.</summary>
     public long CharactersRead { get; private set; }
@@ -528,7 +510,6 @@ public sealed class FakeWordDocument
     /// </remarks>
     private void Replace(int start, int end, IReadOnlyList<Mark> marks)
     {
-        start = _tracks ? end : start;
         int moved = marks.Count - (end - start);
         int Shift(int at) => at >= end && at > start ? at + moved : Math.Min(at, start + marks.Count);
         Change(now => new State(

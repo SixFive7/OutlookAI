@@ -28,10 +28,6 @@ namespace OutlookAI.Core.AddIn
     /// and never is a step undone below it: that is theirs, or a change made before this one. What they typed while the change was
     /// made goes with it.
     /// </para>
-    /// <para>
-    /// Word's Track Changes is off meanwhile, and on again afterwards. With it on, what a rewrite replaces stays in the draft,
-    /// struck through, and the new text stands beside it.
-    /// </para>
     /// </summary>
     internal static class OneUndoStep
     {
@@ -104,12 +100,6 @@ namespace OutlookAI.Core.AddIn
 
             // Read before anything is touched: a document that cannot be read is not written into either.
             string before = WordRange.ReadWholeText(document);
-            bool tracked = Tracks(document);
-            if (tracked)
-            {
-                Track(document, false);
-            }
-
             bool recording = StartRecord(document, name);
             bool begun = false;
 
@@ -152,10 +142,6 @@ namespace OutlookAI.Core.AddIn
             finally
             {
                 _running = false;
-                if (tracked)
-                {
-                    Track(document, true);
-                }
             }
 
             return new Outcome(null, partlyChanged: false);
@@ -333,31 +319,6 @@ namespace OutlookAI.Core.AddIn
             finally
             {
                 ComObjects.Release(bookmarks);
-            }
-        }
-
-        /// <summary>Whether Word tracks changes in this mail; no when it does not say.</summary>
-        private static bool Tracks(object document)
-        {
-            try
-            {
-                return (bool)((dynamic)document).TrackRevisions;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
-                return false;
-            }
-        }
-
-        /// <summary>Best effort: the change says itself when it does not come out as it should.</summary>
-        private static void Track(object document, bool on)
-        {
-            try
-            {
-                ((dynamic)document).TrackRevisions = on;
-            }
-            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-            {
             }
         }
 
