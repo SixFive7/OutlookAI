@@ -1101,9 +1101,9 @@ test after it that needs the same Outlook. Read the first of them.
 
 **What the remedy of the first row rests on**: an inspector on an item that was opened by its EntryID never crashed, in
 thousands of drafts, and whatever was done in the inspector on the creator's object did not matter. Outlook puts an
-account's default signature in only on the creator's object, so the tools put it in themselves, from the default profile's
-settings. And the hidden inspector of a reopened draft takes an edit only after it was activated, so a window is parked off
-the screen for it.
+account's default signature in only on the creator's object, so the tools put it in themselves, from the settings of the
+profile Outlook runs on. And Word's editor comes straight from the hidden inspector of the reopened draft once Outlook has
+loaded Word. When that is refused, the hidden window is activated for a moment and hidden again (`ComposeSurface`).
 
 ### 4.7 The pools: clones of the test machines
 
