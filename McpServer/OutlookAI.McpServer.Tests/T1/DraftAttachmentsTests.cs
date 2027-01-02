@@ -118,7 +118,7 @@ public sealed class DraftAttachmentsTests : IDisposable
     }
 
     [Fact]
-    public void AnyPathOutsideAFolderIsFine_TheGrantHasNoDirectoryRestriction()
+    public void AFileInAnyFolder_IsAccepted()
     {
         string nested = Path.Combine(_directory, "sub", "deep");
         Directory.CreateDirectory(nested);

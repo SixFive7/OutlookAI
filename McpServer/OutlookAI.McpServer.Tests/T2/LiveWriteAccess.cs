@@ -62,9 +62,9 @@ public static class LiveWriteAccess
         if (profile == LiveMachineProfile.ExchangeGuest)
         {
             return ReadOnlyMachine + ": these live-test settings declare machineProfile " + declared
-                + " - the Exchange test VM, whose one mailbox is real mail. It is read-only for live tests until "
-                + "the maintainer approves the write-safety design of its Phase 2, which no change to a settings file can "
-                + "stand in for (Testbed/README.md section 4e). On it only tests carrying Writes=Nothing are selected.";
+                + " - the Exchange test VM with its real mailbox alone, which no test may write to. Tests that write run there "
+                + "under 'ExchangeTestAccount', with the test account as the mailbox they write to (Testbed/README.md section "
+                + "4e). Under this profile only tests carrying Writes=Nothing are selected.";
         }
 
         return ReadOnlyMachine + ": these live-test settings declare machineProfile " + declared

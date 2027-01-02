@@ -84,7 +84,7 @@ public sealed class CorpusProbeResidueCensusTests
     /// before it ended between making an item and writing its line in the manifest.
     /// </summary>
     [Fact]
-    public void ARealDoubleCreateAndProbeResidueNowRaiseDifferentFaults()
+    public void ARealDoubleCreateAndProbeResidueRaiseDifferentFaults()
     {
         CorpusPlan plan = Plan();
         var planned = new List<CorpusSighting>(ItemCount);

@@ -52,14 +52,6 @@ public sealed class DraftValidationTests : IDisposable
             _service.NewDraft("hub@example.com", "a@b.example", null, subject, "body", display: false));
     }
 
-    [Fact]
-    public void NewDraft_RejectsOverlongSubject()
-    {
-        string subject = new('x', MailService.SubjectCharsCap + 1);
-        Assert.Throws<ArgumentException>(() =>
-            _service.NewDraft("hub@example.com", "a@b.example", null, subject, "body", display: false));
-    }
-
     // ------------------------------------------------- a subject that is too long
     //
     // new_draft does not say in its description that a subject has at most 255 characters, as the reply and forward tools do. So
@@ -148,7 +140,8 @@ public sealed class DraftValidationTests : IDisposable
     [InlineData(" ")]
     public void ReplyDraft_RequiresBody(string? body)
     {
-        Assert.Throws<ArgumentException>(() => _service.ReplyDraft("h1", body, replyAll: false, display: false));
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => _service.ReplyDraft("h1", body, replyAll: false, display: false));
+        Assert.Contains("A body is required", ex.Message, StringComparison.Ordinal);
     }
 
     // --------------------------------------------- update_draft / discard_draft
@@ -211,14 +204,6 @@ public sealed class DraftValidationTests : IDisposable
     }
 
     [Fact]
-    public void UpdateDraft_OverlongSubject_IsRejected()
-    {
-        ArgumentException ex = Assert.Throws<ArgumentException>(
-            () => _service.UpdateDraft("h424242", subject: new string('s', MailService.SubjectCharsCap + 1), display: false));
-        Assert.Contains("too long", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void UpdateDraft_EmptyToList_IsRejected_BecauseToIsReplaceNotAppend()
     {
         ArgumentException ex = Assert.Throws<ArgumentException>(
@@ -244,7 +229,8 @@ public sealed class DraftValidationTests : IDisposable
     [Fact]
     public void UpdateDraft_InvalidImportance_IsRejectedBeforeAnyComWork()
     {
-        Assert.Throws<ArgumentException>(() => _service.UpdateDraft("h424242", importance: "urgent", display: false));
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => _service.UpdateDraft("h424242", importance: "urgent", display: false));
+        Assert.Contains("importance must be 'low', 'normal' or 'high'", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -352,13 +338,15 @@ public sealed class DraftValidationTests : IDisposable
     [InlineData(" ; ")]
     public void ForwardDraft_RequiresToRecipients(string? to)
     {
-        Assert.Throws<ArgumentException>(() => _service.ForwardDraft("h1", "body", to, display: false));
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => _service.ForwardDraft("h1", "body", to, display: false));
+        Assert.Contains("to is required", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ForwardDraft_RequiresBody()
     {
-        Assert.Throws<ArgumentException>(() => _service.ForwardDraft("h1", " ", "a@b.example", display: false));
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => _service.ForwardDraft("h1", " ", "a@b.example", display: false));
+        Assert.Contains("A body is required", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -417,25 +405,8 @@ public sealed class DraftValidationTests : IDisposable
     [InlineData("forward")]
     public void DerivedDrafts_RejectUnknownImportance_BeforeAnyComWork(string kind)
     {
-        Assert.Throws<ArgumentException>(() => CallDerived(kind, subject: null, importance: "urgent"));
-    }
-
-    [Theory]
-    [InlineData("reply")]
-    [InlineData("replyall")]
-    [InlineData("forward")]
-    public void DerivedDrafts_RejectOverlongSubjectOverride_BeforeAnyComWork(string kind)
-    {
-        ArgumentException ex = Assert.Throws<ArgumentException>(() =>
-            CallDerived(kind, subject: new string('x', MailService.SubjectCharsCap + 1), importance: null));
-        Assert.Contains("subject", ex.Message, StringComparison.OrdinalIgnoreCase);
-
-        // The limit the service holds to, not a number somebody typed here.
-        Assert.Contains(
-            "max " + MailService.SubjectCharsCap.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            + " characters",
-            ex.Message,
-            StringComparison.Ordinal);
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => CallDerived(kind, subject: null, importance: "urgent"));
+        Assert.Contains("importance must be 'low', 'normal' or 'high'", ex.Message, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -78,7 +78,9 @@ public sealed class ContactChangeTests : IDisposable
             new[] { Creating, Copying, Changing, Copying, Moving, Copying, Moving },
             _contacts.Calls.SkipWhile(c => c != Creating).Where(c => c is Creating or Copying or Changing or Moving).Take(7));
 
-        Assert.Equal(DateTime.UtcNow.AddDays(90).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), done.UndoUntil);
+        // Ninety days from the day of the change, which may have been yesterday by now.
+        Assert.Contains(done.UndoUntil, new[] { 89, 90 }.Select(days =>
+            DateTime.UtcNow.AddDays(days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
         IReadOnlyList<string> audited = AuditLines.After(AuditLog.EffectiveLogPath, auditLines).Where(line => line.Contains(done.Run!, StringComparison.Ordinal)).ToList();
         Assert.Equal(4, audited.Count);
         Assert.All(audited, line => Assert.DoesNotContain("Example", line, StringComparison.OrdinalIgnoreCase));
@@ -760,17 +762,13 @@ public sealed class ContactChangeTests : IDisposable
             "move" => Move(bo, "Contacts/Suppliers"),
             _ => Entry(action, bo),
         };
-        if (action == "change")
-        {
-            Assert.Equal(written ? 2 : 1, Change(Entry("change", ana, ("JobTitle", "Planner")), second).Done);
-        }
-        else
-        {
-            Assert.Equal(written ? 2 : 1, Change(Entry("delete", ana), second).Done);
-        }
+        ContactChangeRequest first = action == "change" ? Entry("change", ana, ("JobTitle", "Planner")) : Entry("delete", ana);
+        ContactChangesOutcome done = Change(first, second);
+        Assert.Equal(written ? 2 : 1, done.Done);
 
         _contacts.Fails = null;
-        string run = CutOffTheLastLine();
+        string run = done.Run!;
+        CutOffTheLastLine(run);
         _service.Dispose();
         _service = NewService();
         Assert.Equal(1, Assert.Single(_service.ListContactRuns().Runs, r => r.Run == run).NotKnown);
@@ -979,17 +977,15 @@ public sealed class ContactChangeTests : IDisposable
         };
     }
 
-    /// <summary>Takes the last line off the newest journal, and gives its run.</summary>
-    private static string CutOffTheLastLine()
+    /// <summary>Takes the last line off the journal of a run.</summary>
+    private static void CutOffTheLastLine(string run)
     {
-        string folder = Directory.GetDirectories(ContactCopyFolder.Root).MaxBy(d => File.GetLastWriteTimeUtc(Path.Combine(d, "journal.jsonl")))!;
-        string journal = Path.Combine(folder, "journal.jsonl");
+        string journal = Path.Combine(ContactCopyFolder.OfRun(run), "journal.jsonl");
         string[] lines = File.ReadAllLines(journal);
         Assert.Contains("\"outcome\"", lines[^1], StringComparison.Ordinal);
 
         // Half of it, as a PC that loses its power leaves it.
         File.WriteAllText(journal, string.Join("\n", lines[..^1]) + "\n" + lines[^1][..(lines[^1].Length / 2)]);
-        return Path.GetFileName(folder);
     }
 
     /// <summary>Every contact with its folder and values.</summary>

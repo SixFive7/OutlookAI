@@ -40,7 +40,7 @@ public sealed class DiscardReLocateTests
     }
 
     [Fact]
-    public void AStoreOfUnknownKind_ReLocatesExactlyAsBefore()
+    public void AStoreOfUnknownKind_CountsAsExchange()
     {
         // Where the kind cannot be read the store counts as Exchange: there the old id can still open for a moment.
         string text = CoreSource();

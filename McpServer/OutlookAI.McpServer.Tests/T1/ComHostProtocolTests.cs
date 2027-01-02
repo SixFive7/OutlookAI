@@ -175,21 +175,21 @@ public sealed class ComHostProtocolTests
 
     // --------------------------------------------------------------- frame size meter
 
+    /// <summary>A text that makes a frame larger than any this process has seen, so that the meter has to move for it.</summary>
+    private static string LargerThanAnyFrameSoFar() => new string('m', (int)ComHostFrameMeter.Shared.LargestFrameBytes + 1024);
+
     [Fact]
     public void EncodingAFrame_RecordsHowBigItWas()
     {
         // outlook_health reports the largest frame beside the limit, which shows how much room the limit leaves.
-        string body = new string('m', 96 * 1024);
         byte[] frame = ComHostProtocol.EncodeFrame(new ComHostResponse
         {
             Id = 1,
             Ok = true,
-            Result = JsonSerializer.SerializeToElement(body, ComHostProtocol.Json),
+            Result = JsonSerializer.SerializeToElement(LargerThanAnyFrameSoFar(), ComHostProtocol.Json),
         });
 
-        Assert.True(
-            ComHostFrameMeter.Shared.LargestFrameBytes >= frame.Length - 4,
-            "the meter must have seen a frame at least as big as the one just encoded");
+        Assert.Equal(frame.Length - 4, ComHostFrameMeter.Shared.LargestFrameBytes);
     }
 
     [Fact]
@@ -233,19 +233,21 @@ public sealed class ComHostProtocolTests
     public async Task ReadingAFrame_RecordsItToo_BecauseTheBigOnesAreBuiltInTheOtherProcess()
     {
         // The large answers are built in the child, whose counts end with it. The server sees their size only when it
-        // reads them.
-        byte[] frame = ComHostProtocol.EncodeFrame(
+        // reads them. The frame is made by hand here, because EncodeFrame would record it in this process.
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(
             new ComHostResponse
             {
                 Id = 5,
                 Ok = true,
-                Result = JsonSerializer.SerializeToElement(new string('w', 192 * 1024), ComHostProtocol.Json),
-            });
+                Result = JsonSerializer.SerializeToElement(LargerThanAnyFrameSoFar(), ComHostProtocol.Json),
+            },
+            ComHostProtocol.Json);
+        Assert.NotEqual(payload.Length, ComHostFrameMeter.Shared.LargestFrameBytes);
 
-        using MemoryStream stream = new MemoryStream(frame);
+        using MemoryStream stream = new MemoryStream([.. BitConverter.GetBytes((uint)payload.Length), .. payload]);
         _ = await ComHostProtocol.ReadFrameAsync<ComHostResponse>(stream, CancellationToken.None);
 
-        Assert.True(ComHostFrameMeter.Shared.LargestFrameBytes >= frame.Length - 4);
+        Assert.Equal(payload.Length, ComHostFrameMeter.Shared.LargestFrameBytes);
     }
 
     // ------------------------------------------------------- ComDraftBody round-trip

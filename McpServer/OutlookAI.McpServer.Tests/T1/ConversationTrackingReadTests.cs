@@ -17,27 +17,16 @@ public sealed class ConversationTrackingReadTests
     [Fact]
     public void NoProductSource_ReadsConversationIndexTracking()
     {
-        List<string> offenders = new List<string>();
-        int scanned = 0;
-        foreach (string file in new[] { "OutlookAI.Core", "OutlookAI.Core.AddIn" }
-            .SelectMany(project => Directory.EnumerateFiles(Path.Combine(RepoPaths.RepoRoot(), "McpServer", project), "*.cs", SearchOption.AllDirectories)))
-        {
-            if (file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                || file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
+        string root = RepoPaths.RepoRoot();
+        string[] files = new[] { "McpServer/OutlookAI.Core", "McpServer/OutlookAI.Core.AddIn", "McpServer/OutlookAI.ComHost", "McpServer/OutlookAI.McpServer", "Services", "TaskPane" }
+            .SelectMany(folder => Directory.GetFiles(Path.Combine(root, folder), "*.cs", SearchOption.AllDirectories))
+            .Concat(Directory.GetFiles(root, "*.cs"))
+            .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(part => part is "obj" or "bin"))
+            .ToArray();
+        Assert.Contains(files, file => SourceText.TypeIn(file) == "OutlookComSession");
+        Assert.Contains(files, file => SourceText.TypeIn(file) == "ThisAddIn");
 
-            scanned++;
-            string text = File.ReadAllText(file);
-            if (text.Contains("0x3016", StringComparison.OrdinalIgnoreCase)
-                || text.Contains("ConversationIndexTracking", StringComparison.Ordinal))
-            {
-                offenders.Add(Path.GetFileName(file));
-            }
-        }
-
-        Assert.True(scanned > 50, "only " + scanned + " Core source file(s) found - this test has stopped proving anything");
-        Assert.Empty(offenders);
+        Assert.DoesNotContain(files, file => File.ReadAllText(file) is string text
+            && (text.Contains("0x3016", StringComparison.OrdinalIgnoreCase) || text.Contains("ConversationIndexTracking", StringComparison.Ordinal)));
     }
 }

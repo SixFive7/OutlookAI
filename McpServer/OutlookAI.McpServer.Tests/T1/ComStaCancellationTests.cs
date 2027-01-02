@@ -241,10 +241,10 @@ public class ComStaCancellationTests
     [Fact]
     public void ColdStart_IsNotChargedToTheWorkBound()
     {
-        // The start takes five times the limit for the work and the run still succeeds: the clock for the work begins
-        // when Outlook has answered. BudgetedSessionProxy keeps the same rule in the product.
-        TimeSpan coldStart = TimeSpan.FromMilliseconds(1000);
-        TimeSpan workBound = TimeSpan.FromMilliseconds(200);
+        // The start alone takes longer than the limit for the work, and the run still succeeds: the clock for the work
+        // begins when Outlook has answered. BudgetedSessionProxy keeps the same rule in the product.
+        TimeSpan coldStart = TimeSpan.FromMilliseconds(1200);
+        TimeSpan workBound = TimeSpan.FromMilliseconds(1000);
 
         int answer = ComStaRunner.Run(
             "corpus store facts",

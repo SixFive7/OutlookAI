@@ -126,10 +126,11 @@ public sealed class ComHostPolicyTests
     [Fact]
     public void Budgets_AreFiniteAndOrdered()
     {
-        // A deadline that is missing anywhere here lets one call hang the server.
-        Assert.True(ComHostPolicy.HealthProbeDeadlineMilliseconds > 0);
-        Assert.True(ComHostPolicy.ConnectDeadlineMilliseconds > 0);
-        Assert.True(ComHostPolicy.DefaultOperationDeadlineMilliseconds > 0);
+        // A deadline that is missing anywhere here lets one call hang the server. A health check answers before a start of
+        // Outlook is given up, and the check of recent mail, which reads many folders, has the longest time.
+        Assert.InRange(ComHostPolicy.HealthProbeDeadlineMilliseconds, 1, ComHostPolicy.ConnectDeadlineMilliseconds - 1);
+        Assert.InRange(ComHostPolicy.ConnectDeadlineMilliseconds, 1, ComHostPolicy.DefaultOperationDeadlineMilliseconds);
+        Assert.InRange(ComHostPolicy.DefaultOperationDeadlineMilliseconds, 1, ComHostPolicy.FreshnessSweepDeadlineMilliseconds);
         Assert.True(ComHostPolicy.StartBackoffMilliseconds > 0);
         Assert.True(ComHostPolicy.StartFailureBackoffThreshold > 0);
     }

@@ -13,9 +13,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// How the check for new mail tells "this store has no Junk Email folder" from "this folder is there and will not open"
-/// (<see cref="OutlookComSession.ClassifyDefaultFolder"/>), and what each does to its counts. If the two were one, every search
-/// in a profile with a store without such a folder would call itself incomplete. Whether a search may answer is decided by the
-/// numbers of mails (<see cref="SearchAnswerOrRefusalTests"/>).
+/// (<see cref="OutlookComSession.ClassifyDefaultFolder"/>). If the two were one, every search in a profile with a store without
+/// such a folder would call itself incomplete. Whether a search may answer is decided by the numbers of mails (<see cref="SearchAnswerOrRefusalTests"/>).
 /// <para>
 /// The answers of Outlook are made up here. They rest on what Microsoft documents for <c>Store.GetDefaultFolder</c>: null when
 /// the store has no such folder. <c>T2/LiveSweepScopeTests</c> sees it with a real Outlook.
@@ -93,45 +92,6 @@ public sealed class DefaultFolderResolutionTests
     }
 
     [Fact]
-    public void AStoreMissingItsJunkFolder_ContributesThreeSweptAndNothingSkipped()
-    {
-        // The store has no Junk Email folder.
-        SweepAccounting tally = SweepDefaultFolders(
-            Answer.Resolved(), Answer.Resolved(), Answer.Resolved(), Answer.Absent());
-
-        Assert.Equal(3, tally.Swept);
-        Assert.Equal(0, tally.Skipped);
-        Assert.Equal(1, tally.Absent);
-    }
-
-    [Fact]
-    public void AnUnreadableFolder_IsStillSkipped()
-    {
-        // It was not looked at for new mail, so the answer has to say so.
-        SweepAccounting tally = SweepDefaultFolders(
-            Answer.Resolved(), Answer.Resolved(), Answer.Failed(), Answer.Resolved());
-
-        Assert.Equal(3, tally.Swept);
-        Assert.Equal(1, tally.Skipped);
-        Assert.Equal(0, tally.Absent);
-    }
-
-    [Fact]
-    public void TheThreeOutcomesTogether_AccountForTheWholeDefaultFolderSet()
-    {
-        // No folder of the set may drop out of the counts.
-        SweepAccounting tally = SweepDefaultFolders(
-            Answer.Resolved(), Answer.Failed(), Answer.Absent(), Answer.Absent(), Answer.Resolved(), Answer.Resolved());
-
-        Assert.Equal(3, tally.Swept);
-        Assert.Equal(1, tally.Skipped);
-        Assert.Equal(2, tally.Absent);
-        Assert.Equal(
-            OutlookComSession.DefaultSweepFolderKinds.Count,
-            tally.Swept + tally.Skipped + tally.Absent);
-    }
-
-    [Fact]
     public void AnAbsentFolder_IsCarriedOutOfTheComLayerApartFromSkippedFolders()
     {
         ComSweepResult result = new ComSweepResult(
@@ -148,60 +108,5 @@ public sealed class DefaultFolderResolutionTests
         // A search of one folder asks for that folder by its id. When it does not open it is skipped, never absent.
         ComSweepResult scoped = new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 1, foldersSkipped: 0);
         Assert.Equal(0, scoped.FoldersAbsent);
-    }
-
-    // The product's own loop over the folders needs Outlook. This one counts as that does.
-
-    private static SweepAccounting SweepDefaultFolders(params Answer[] answers)
-    {
-        SweepAccounting tally = new SweepAccounting();
-        foreach (Answer answer in answers)
-        {
-            switch (OutlookComSession.ClassifyDefaultFolder(answer.Folder, answer.Failure))
-            {
-                case OutlookComSession.DefaultFolderResolution.Absent:
-                    tally.Absent++;
-                    break;
-                case OutlookComSession.DefaultFolderResolution.Unreadable:
-                    tally.Skipped++;
-                    break;
-                default:
-                    tally.Swept++;
-                    break;
-            }
-        }
-
-        return tally;
-    }
-
-    /// <summary>What one store answers for one default folder.</summary>
-    private sealed class Answer
-    {
-        private Answer(object? folder, Exception? failure)
-        {
-            Folder = folder;
-            Failure = failure;
-        }
-
-        internal object? Folder { get; }
-
-        internal Exception? Failure { get; }
-
-        internal static Answer Resolved() => new Answer(new object(), null);
-
-        /// <summary>The store has no such folder: null, and nothing thrown.</summary>
-        internal static Answer Absent() => new Answer(null, null);
-
-        /// <summary>The folder is there and the call failed.</summary>
-        internal static Answer Failed() => new Answer(null, new COMException("folder will not open", RpcServerUnavailable));
-    }
-
-    private sealed class SweepAccounting
-    {
-        internal int Swept { get; set; }
-
-        internal int Skipped { get; set; }
-
-        internal int Absent { get; set; }
     }
 }

@@ -13,7 +13,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class DraftReadPromotionTests
 {
     /// <summary>The marker every kept promotion carries, in its member's documentation or in a comment before the call.</summary>
-    private const string KeptMarker = "PROMOTED ON PURPOSE";
+    private const string KeptMarker = "Activated because";
 
     /// <summary>
     /// Every member of the live tests that may promote an inspector, by class: the readers of Outlook's own signature
@@ -87,7 +87,7 @@ public sealed class DraftReadPromotionTests
                 Assert.True(
                     KeptPromotions.Contains((type, member)),
                     type + ", in " + member + ", promotes an inspector: read the editor directly, or say why it must"
-                        + " promote under '" + KeptMarker + "' and add the member to " + nameof(KeptPromotions) + " (runbook 4.15)");
+                        + " promote under '" + KeptMarker + "' and add the member to " + nameof(KeptPromotions) + " (activating the window of draft after draft crashes Outlook)");
 
                 // A member's documentation stands at the end of the one before it.
                 IEnumerable<string> documentation = SourceText.Lines(members[i - 1].Text).Reverse().TakeWhile(IsComment);

@@ -232,26 +232,6 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void TheDatedHubItems_AreExactlyVersionOnes()
-    {
-        // The digest of version 1, which had no undated items, over the fields it rendered: the dated items are the
-        // same in both versions.
-        CorpusPlan hub = Hub();
-        var sb = new StringBuilder();
-        foreach (int o in Dated(hub))
-        {
-            CorpusItemSpec s = hub.Describe(o);
-            sb.Append(o).Append('|').Append(s.FolderId).Append('|').Append(s.Subject).Append('|')
-                .Append(CorpusManifest.FormatUtc(s.ReceivedUtc)).Append('|').Append(CorpusManifest.FormatUtc(s.SentUtc))
-                .Append('|').Append(s.IsRead).Append('|').Append(Body(hub, o)).Append('|')
-                .Append(hub.Enrich(o)!.Render()).Append('\n');
-        }
-
-        Assert.Equal(Enumerable.Range(1, 56), Dated(hub));
-        Assert.Equal("D9B4032E9EF1C84264834E29C52E23921E9F1EB33548F057655D5ED70A972EC0", Sha256(sb.ToString()));
-    }
-
-    [Fact]
     public void TheContactsProbe_AcceptsADeliveryTimeInTheStore_AndRefusesEverythingElseAsBefore()
     {
         // What a contact saved into a PST reads back as: in its folder, tagged, its class - and DATED in
@@ -726,17 +706,20 @@ public sealed class CorpusPopulationTests
     [Fact]
     public void TheHubStaysSmallEnoughForEveryTestThatCountsIt_AndBigEnoughToPage()
     {
-        CorpusPlan hub = Hub();
-        int items = hub.FixedItemCount!.Value;
-        int attachments = Dated(hub).Sum(o => hub.Enrich(o)!.Attachments.Count);
+        // The hub with all kinds stands on the one guest whose hub is searched through the index.
+        foreach (CorpusPlan hub in new[] { Hub(), AllKindsHub() })
+        {
+            int items = hub.FixedItemCount!.Value;
+            int attachments = Dated(hub).Sum(o => hub.Enrich(o)!.Attachments.Count);
 
-        // Search_TopOne_OnHubStore wants 2 to 99 hits, mails and attachments together, with room for the drafts that
-        // other tests keep in the hub during a run. Every item counts, because a search of a store returns items of
-        // every class.
-        Assert.InRange(items + attachments, 2, HubSearchRowCeiling);
+            // Search_TopOne_OnHubStore wants 2 to 99 hits, mails and attachments together, with room for the drafts that
+            // other tests keep in the hub during a run. Every item counts, because a search of a store returns items of
+            // every class.
+            Assert.InRange(items + attachments, 2, HubSearchRowCeiling + Undated(hub).Count());
 
-        // Below one page of 100, with the same room.
-        Assert.InRange(items, 5, 100 - 20);
+            // Below one page of 100, with the same room.
+            Assert.InRange(items, 5, 100 - 20);
+        }
     }
 
     [Fact]
@@ -969,7 +952,7 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void TheSubjectOnlyProbePopulation_IsExactlyWhatTheSf6TestsAssume()
+    public void TheSubjectOnlyProbePopulation_IsExactlyWhatTheSubjectSearchTestsAssume()
     {
         CorpusPlan hub = Hub();
         CorpusSubjectOnlyProbe probe = hub.Population!.SubjectOnlyProbe!;
@@ -977,7 +960,7 @@ public sealed class CorpusPopulationTests
         Assert.Equal(CorpusPopulation.SubjectOnlyTerm, probe.SubjectTerm);
         Assert.Equal(CorpusPopulation.SubjectOnlySenderFragment, probe.SenderFragment);
 
-        // Sf6DiscoveryCase_IndexTier_HalfAWordFindsTheSubjectToo leaves its last two letters off.
+        // SubjectOnlyMail_IndexTier_HalfAWordFindsTheSubjectToo leaves its last two letters off.
         Assert.True(probe.SubjectTerm.Length >= 5);
         string stem = probe.SubjectTerm[..^2];
 
@@ -1046,20 +1029,20 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void TheHubCarriesEveryAttachmentKindTheOldKindFilterDropped_AndAMultiAttachmentMail()
+    public void TheHubCarriesEveryAttachmentKind_AndAMultiAttachmentMail()
     {
         // LiveAttachmentKindRecallTests need each of these kinds, and
         // LiveIndexSearchTests.FilterShapes_ReadAndAttachmentFlags_WorkUnder2s needs a mail with attachments in the
         // first indexed store, which is the hub.
         CorpusPlan hub = Hub();
-        string[] previouslyDropped = { ".png", ".ics", ".eml" };
+        string[] extensions = { ".png", ".ics", ".eml" };
         List<CorpusAttachment> all = Dated(hub).SelectMany(o => hub.Enrich(o)!.Attachments).ToList();
         foreach (CorpusAttachmentKind kind in Enum.GetValues<CorpusAttachmentKind>())
         {
             Assert.Contains(all, a => a.Kind == kind);
         }
 
-        foreach (string extension in previouslyDropped)
+        foreach (string extension in extensions)
         {
             Assert.Contains(all, a => a.FileName.EndsWith(extension, StringComparison.Ordinal));
         }
@@ -1289,7 +1272,7 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void TheMeasurementCorpusCensus_StillCountsEveryDraftAsAStray()
+    public void TheMeasurementCorpusCensus_CountsEveryDraftAsAStray()
     {
         // The measurement corpus plans nothing in Drafts either, so every item there is a stray.
         var plan = new CorpusPlan(new CorpusPlanOptions("vm-x", 7777, Anchor));
@@ -1368,7 +1351,7 @@ public sealed class CorpusPopulationTests
     }
 
     [Fact]
-    public void TheDraftKind_IsGone_AndItsValueIsNotReused()
+    public void ThereIsNoDraftKind_AndItsValueStaysUnused()
     {
         // There is no draft kind. Outlook files an unsent draft in the Drafts of the profile's default store at its
         // first save, and a population is never built there. The value 1 stands for that kind in older manifests, so

@@ -31,13 +31,13 @@ public sealed class DraftOutcomeOrderTests
     };
 
     [Fact]
-    public void ADraftResult_KeepsTodaysFieldOrder()
+    public void ADraftResult_HasItsFieldsInTheirOrder()
     {
         Assert.Equal(DraftOrder, KeysOf(Filled<DraftOutcome>()));
     }
 
     [Fact]
-    public void AnUpdateResult_KeepsTodaysFieldOrder()
+    public void AnUpdateResult_HasItsFieldsInTheirOrder()
     {
         Assert.Equal(UpdateOrder, KeysOf(Filled<UpdateDraftOutcome>()));
     }

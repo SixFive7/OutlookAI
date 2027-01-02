@@ -66,7 +66,7 @@ public sealed class DraftWriteTests
     }
 
     [Fact]
-    public void ADraftOfNothingButText_IsWrittenAsBefore()
+    public void ADraftOfNothingButText_IsWrittenWhole()
     {
         FakeWordDocument document = FakeWordDocument.Draft("Old|", Signature);
 

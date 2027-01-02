@@ -318,7 +318,7 @@ public sealed class StdioHubOnlyGateTests
     [InlineData("delete")]
     [InlineData("set_default")]
     [InlineData("")]
-    public void ManageSignature_IsRefused_WhateverItsAction_UntilRoamingIsMeasured(string action)
+    public void ManageSignature_IsRefused_WhateverItsAction(string action)
     {
         // Office LTSC 2024 can carry a signature, and a default set on the test account, into the mailbox, where no sweep removes
         // it. The whole tool is refused, so that a new action gets no further either.

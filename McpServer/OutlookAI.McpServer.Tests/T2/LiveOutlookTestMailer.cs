@@ -4130,7 +4130,7 @@ public static partial class LiveOutlookTestMailer
                         "Refusing to open the item: its subject does not carry both the test tag and this run's marker.");
                 }
 
-                // PROMOTED ON PURPOSE: what Outlook's signature engine reports is known only for a compose window that
+                // Activated because what Outlook's signature engine reports is known only for a compose window that
                 // was activated. Reading a product's draft this way is a step that the crash in mso40uiwin32client.dll
                 // needs (runbook 4.15), so T1 DraftReadPromotionTests lists each place that does it.
                 inspector = item.GetInspector;
@@ -4314,7 +4314,7 @@ public static partial class LiveOutlookTestMailer
 
                 // Outlook puts in the default signature here: in the inspector of an object that it has just made, and
                 // only there (runbook 4.6).
-                // PROMOTED ON PURPOSE: what Outlook puts in is known only for a compose window that was activated. T1
+                // Activated because what Outlook puts in is known only for a compose window that was activated. T1
                 // DraftReadPromotionTests lists each place that activates one.
                 inspector = item.GetInspector;
                 string? promoteError = null;
@@ -4508,7 +4508,7 @@ public static partial class LiveOutlookTestMailer
     /// (<see cref="ComposeSurface.PromoteForWordEditor(object, out string?)"/>): the inspector is activated and hidden
     /// again.
     /// <para>
-    /// PROMOTED ON PURPOSE, for the one test of it in <c>LiveDraftTests</c>: the product promotes the first draft of
+    /// Activated because the one test of it in <c>LiveDraftTests</c> needs that: the product promotes the first draft of
     /// every Outlook that has no window. A reply or a forward made after it in the same Outlook can meet the crash in
     /// mso40uiwin32client.dll (runbook 4.15).
     /// </para>

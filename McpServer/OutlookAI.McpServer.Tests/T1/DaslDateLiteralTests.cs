@@ -36,8 +36,6 @@ public sealed class DaslDateLiteralTests
         string literal = DaslDateLiteral.FormatUtc(utc);
 
         Assert.Equal("2026-08-05 07:09:03", literal);
-        Assert.DoesNotContain("/", literal, StringComparison.Ordinal);
-        Assert.StartsWith("2026-", literal, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -76,9 +74,6 @@ public sealed class DaslDateLiteralTests
     public void Format_IsYearFirstWithAFourDigitYear()
     {
         Assert.Equal("yyyy-MM-dd HH:mm:ss", DaslDateLiteral.Format);
-        Assert.StartsWith("yyyy", DaslDateLiteral.Format, StringComparison.Ordinal);
-        Assert.DoesNotContain("MM/dd", DaslDateLiteral.Format, StringComparison.Ordinal);
-        Assert.DoesNotContain("dd/MM", DaslDateLiteral.Format, StringComparison.Ordinal);
     }
 
     [Fact]

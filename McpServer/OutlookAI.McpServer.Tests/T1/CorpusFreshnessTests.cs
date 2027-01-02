@@ -150,7 +150,7 @@ public class CorpusFreshnessTests
     }
 
     [Fact]
-    public void Freshness_PlannedCountsAgreeWithThePlanReportItselfl()
+    public void Freshness_PlannedCountsAgreeWithThePlanReportItself()
     {
         // The plan's report and this check both count the items of a period. If their counts could differ, the check
         // would speak of numbers that the corpus never held.
@@ -389,7 +389,7 @@ public class CorpusFreshnessTests
     }
 
     [Fact]
-    public void Placement_DefaultsToConclusiveSoOlderCallSitesKeepTheirMeaning()
+    public void Placement_ATableCheckIsConclusiveUnlessSaidOtherwise()
     {
         var probe = new CorpusPlacementProbe(
             CorpusPlacementMethod.InPlaceWithSentFlag, "Inbox", true, true, true, "Inbox", null);
@@ -503,7 +503,8 @@ public class CorpusFreshnessTests
         // A sink that takes mail and cannot hand it back would leave the tests waiting, so the message names that
         // half, also when it is the second one asked.
         using var submit = new LoopbackListener();
-        int deadPort = LoopbackListener.ReserveAndRelease();
+        using var dead = new DeadPort();
+        int deadPort = dead.Port;
         (bool reachable, string message) = LiveMailSink.Probe(new MailSinkSettings
         {
             SubmitPort = submit.Port,
@@ -521,8 +522,10 @@ public class CorpusFreshnessTests
     [Fact]
     public void Sink_ProbeReportsBothHalvesWhenNeitherAnswers()
     {
-        int a = LoopbackListener.ReserveAndRelease();
-        int b = LoopbackListener.ReserveAndRelease();
+        using var first = new DeadPort();
+        using var second = new DeadPort();
+        int a = first.Port;
+        int b = second.Port;
         (bool reachable, string message) = LiveMailSink.Probe(new MailSinkSettings
         {
             SubmitPort = a,
@@ -579,17 +582,20 @@ public class CorpusFreshnessTests
 
         internal int Port { get; }
 
-        /// <summary>An ephemeral port that was bound and released - so nothing is listening on it now.</summary>
-        internal static int ReserveAndRelease()
-        {
-            var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            return port;
-        }
-
         public void Dispose() => _listener.Stop();
+    }
+
+    /// <summary>A port that refuses every connection: a socket holds its number, so no other program takes it, and does not listen.</summary>
+    private sealed class DeadPort : IDisposable
+    {
+        private readonly System.Net.Sockets.Socket _held = new(
+            System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+
+        internal DeadPort() => _held.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+
+        internal int Port => ((System.Net.IPEndPoint)_held.LocalEndPoint!).Port;
+
+        public void Dispose() => _held.Dispose();
     }
 
     [Fact]

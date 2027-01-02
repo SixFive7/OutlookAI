@@ -88,7 +88,7 @@ public sealed class DraftHandoverTests
     }
 
     [Fact]
-    public void OneIsRemoved_AsInTheMaintainersExample()
+    public void WhatWasRemoved_IsSaidBesideWhatIsUnchanged()
     {
         DraftHandover had = Pack(DraftHandover.Nothing, Pdf("offerte.pdf", 1), Picture(1, 2), Picture(2, 3), Pdf("prijs.pdf", 4)).Next;
         Assert.Equal(

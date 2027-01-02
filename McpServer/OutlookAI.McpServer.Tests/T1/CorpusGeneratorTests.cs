@@ -56,29 +56,14 @@ public class CorpusGeneratorTests
     }
 
     [Fact]
-    public void Describe_DoesNotDependOnHowManyItemsWereAskedFor()
-    {
-        // Nothing in the making of item N knows how many items were asked for, so a corpus can be added to.
-        CorpusPlan plan = Plan();
-        CorpusPlanReport small = plan.Report(1, 100);
-        CorpusPlanReport large = plan.Report(1, 50_000);
-        for (int ordinal = 1; ordinal <= 100; ordinal++)
-        {
-            Assert.Equal(plan.Describe(ordinal), Plan().Describe(ordinal));
-        }
-
-        Assert.Equal(100, small.ItemCount);
-        Assert.Equal(50_000, large.ItemCount);
-    }
-
-    [Fact]
     public void Draw_PinsItsSequence()
     {
-        // The same arguments give the same number, and each of them counts.
-        Assert.Equal(CorpusPlan.Draw(1, 1, 1), CorpusPlan.Draw(1, 1, 1));
-        Assert.NotEqual(CorpusPlan.Draw(1, 1, 1), CorpusPlan.Draw(1, 1, 2));
-        Assert.NotEqual(CorpusPlan.Draw(1, 1, 1), CorpusPlan.Draw(1, 2, 1));
-        Assert.NotEqual(CorpusPlan.Draw(1, 1, 1), CorpusPlan.Draw(2, 1, 1));
+        // Worked out outside OutlookAI, from SplitMix64 as it is published. Another generator would pass every test of the
+        // distributions, and an older measurement corpus could then no longer be continued.
+        Assert.Equal(0xE88CAADE3BE4BBD0UL, CorpusPlan.Draw(1, 1, 1));
+        Assert.Equal(0x079D139BD4CBB59BUL, CorpusPlan.Draw(4242, 1, 0));
+        Assert.Equal(0x0F7E3EB2FDE33561UL, CorpusPlan.Draw(4242, 50_000, 7));
+        Assert.Equal(0x2C407DE20A469F8DUL, CorpusPlan.Draw(-1, 1, 100_000));
     }
 
     [Fact]
@@ -123,13 +108,6 @@ public class CorpusGeneratorTests
         Assert.Contains(CorpusPlan.CorpusTagOpen, subject, StringComparison.Ordinal);
         Assert.True(CorpusPlan.TryParseOrdinal(subject, "vm1", out int ordinal));
         Assert.Equal(1234, ordinal);
-    }
-
-    [Fact]
-    public void SubjectTag_IsNotTheLiveTiersArtifactTag()
-    {
-        // The live tests' sweep may never select a corpus item. CorpusTagSeparationTests holds the whole rule.
-        Assert.NotEqual(LiveOutlookTestMailer.SubjectTag, CorpusPlan.SubjectTag);
     }
 
     // ----------------------------------------------------------- size distribution
@@ -606,6 +584,9 @@ public class CorpusGeneratorTests
         Assert.True(CorpusPlacement.IsUsable(PlacementProbe(CorpusPlacementMethod.InPlaceWithSentFlag)));
         Assert.False(CorpusPlacement.IsUsable(
             PlacementProbe(CorpusPlacementMethod.InPlaceWithSentFlag, parentMatches: false)));
+
+        // An item can have the right parent and still be missing from the table that the check of recent mail reads.
+        // Such a corpus looks right in Outlook and measures as an empty store.
         Assert.False(CorpusPlacement.IsUsable(
             PlacementProbe(CorpusPlacementMethod.InPlaceWithSentFlag, inTable: false)));
         Assert.False(CorpusPlacement.IsUsable(
@@ -618,15 +599,6 @@ public class CorpusGeneratorTests
         // What counts is that the item is in the folder and in its table, not how it came there.
         Assert.True(CorpusPlacement.IsUsable(
             PlacementProbe(CorpusPlacementMethod.DraftsThenMove, sentFlag: false)));
-    }
-
-    [Fact]
-    public void Placement_FolderTableIsTheDecidingSignal()
-    {
-        // An item can have the right parent and still be missing from the table that the check of recent mail reads.
-        // Such a corpus looks right in Outlook and measures as an empty store.
-        Assert.False(CorpusPlacement.IsUsable(
-            PlacementProbe(CorpusPlacementMethod.InPlaceWithSentFlag, parentMatches: true, inTable: false)));
     }
 
     [Fact]
@@ -820,7 +792,7 @@ public class CorpusGeneratorTests
     }
 
     [Fact]
-    public void Placement_WhatTheHubProbeMeasured_DecidesPostAsNote()
+    public void Placement_APostThatStayed_IsChosenOverAWriteOutside()
     {
         // One whose first save went to another store, and the post that stayed: the build goes on with the post.
         CorpusPlacementProbe inPlace = new(
@@ -1072,17 +1044,10 @@ public class CorpusGeneratorTests
         Assert.False(CorpusDateFidelity.IsUsable(Probe(CorpusDateWriteMethod.ObjectModel, null)));
         Assert.False(CorpusDateFidelity.IsUsable(Probe(CorpusDateWriteMethod.ObjectModel, Anchor.AddDays(3))));
         Assert.False(CorpusDateFidelity.IsUsable(Probe(CorpusDateWriteMethod.ObjectModel, Anchor, selected: false)));
+
+        // A date that reads back and does not select: every measurement over a period would be wrong.
         Assert.False(CorpusDateFidelity.IsUsable(Probe(CorpusDateWriteMethod.ObjectModel, Anchor, excluded: false)));
         Assert.False(CorpusDateFidelity.IsUsable(Probe(CorpusDateWriteMethod.ObjectModel, Anchor, error: "refused")));
-    }
-
-    [Fact]
-    public void DateProbe_ExclusionIsWhatProvesTheDateActuallySelects()
-    {
-        // A date that reads back and does not select would pass a check of the reading alone, and every measurement
-        // over a period would be wrong.
-        Assert.False(CorpusDateFidelity.IsUsable(
-            Probe(CorpusDateWriteMethod.PropertyAccessorDates, Anchor, selected: true, excluded: false)));
     }
 
     [Fact]
@@ -1160,7 +1125,7 @@ public class CorpusGeneratorTests
     }
 
     [Fact]
-    public void DateLadder_NoLongerCarriesTheMessageFlagWrite()
+    public void DateLadder_HasNoMessageFlagWrite()
     {
         // The message flag decides where an item lives, not what date it has. As a step of this ladder it would be
         // left out together with the dates, and every item would be filed as a draft.

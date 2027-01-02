@@ -777,7 +777,7 @@ public sealed class LiveQ149WindowlessComposeTests
                             inspector = item.GetInspector;
                             if (d == 1)
                             {
-                                // PROMOTED ON PURPOSE: W6 and W7 measure the promotion itself.
+                                // Activated because W6 and W7 measure the promotion itself.
                                 document = ComposeSurface.PromoteForWordEditor((object)inspector, out string? error, out bool windowless);
                                 attempt.Set("promotionError", error).Set("windowlessAtPromotion", windowless);
                             }

@@ -79,7 +79,7 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_NeverEmitsUnqualifiedContains_Sf6RecallBug()
+    public void Build_NeverEmitsUnqualifiedContains()
     {
         // A CONTAINS without a column looks in System.Search.Contents alone, which has no subject: about 3.4% of the
         // mails are not found by a word that stands in their subject. So every condition names where it looks.

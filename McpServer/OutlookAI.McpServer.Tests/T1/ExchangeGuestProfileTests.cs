@@ -51,7 +51,7 @@ public sealed class ExchangeGuestProfileTests
         string reason = LiveWriteAccess.ReadOnlyReason(LiveMachineProfile.ExchangeGuest);
         Assert.StartsWith(LiveWriteAccess.ReadOnlyMachine, reason, StringComparison.Ordinal);
         Assert.Contains("'ExchangeGuest'", reason, StringComparison.Ordinal);
-        Assert.Contains("Phase 2", reason, StringComparison.Ordinal);
+        Assert.Contains("'ExchangeTestAccount'", reason, StringComparison.Ordinal);
         Assert.Contains("Testbed/README.md section 4e", reason, StringComparison.Ordinal);
         Assert.Contains("Writes=Nothing", reason, StringComparison.Ordinal);
 

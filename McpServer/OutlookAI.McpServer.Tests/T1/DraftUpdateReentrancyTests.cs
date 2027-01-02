@@ -54,7 +54,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     // ---------------------------------------------------------------- what a repeat still has to do
 
     [Fact]
-    public void AFirstAttempt_IsTheIdentityCase_SoNothingAboutOrdinaryUpdatesChanges()
+    public void AFirstAttempt_RemovesEveryMatch_AndAddsEveryFile()
     {
         // Nothing is applied yet, so what was on the draft is what is on it: every match goes and every file comes.
         string[] onTheDraft = { "offer.pdf", "terms.txt" };
@@ -143,13 +143,11 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     [Theory]
     // With nothing applied the old copy stands alone, and with everything applied the new one does. Nothing tells those two
     // apart, so the plan has to be right for both.
-    [InlineData("nothing applied, or fully applied", new[] { "offer.pdf" }, 1)]
+    [InlineData(new[] { "offer.pdf" }, 1)]
     // Killed between the addition and the removal.
-    [InlineData("added, not yet removed", new[] { "offer.pdf", "offer.pdf" }, 2)]
-    public void ReplacingAFile_ConvergesFromEveryStateTheKillCanLeave(string state, string[] namesNow, int expectedRemovals)
+    [InlineData(new[] { "offer.pdf", "offer.pdf" }, 2)]
+    public void ReplacingAFile_ConvergesFromEveryStateTheKillCanLeave(string[] namesNow, int expectedRemovals)
     {
-        Assert.NotEmpty(state);
-
         // The old copy and the new one have the same name, so the names from before do not help. Every copy goes and the file
         // is attached again, which is right from each of these states and safe, because the source is a file on disk.
         DraftAttachmentWork plan = DraftAttachmentPlan.Build(
@@ -163,7 +161,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     }
 
     [Fact]
-    public void RemovalsAreCountedAgainstTheDraftBeforeTheAdditions_WhichIsWhatMakesTheNewOrderSafe()
+    public void RemovalsAreCountedBeforeAnythingIsAttached()
     {
         // Files are added first, so that a kill in between leaves one twice and none lost. That is right only because
         // Attachments.Add appends, and the plan takes the copies with the lowest index, counted before anything is attached.
@@ -199,7 +197,7 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
     }
 
     [Fact]
-    public void WithAResume_TheRECORDEDNamesAreThePreImage()
+    public void WithAResume_TheRecordedNamesAreThePreImage()
     {
         DraftAttachmentWork plan = DraftAttachmentPlan.BuildForAttempt(
             new ComDraftUpdateResume(Array.Empty<string>()),
@@ -234,11 +232,34 @@ public sealed class DraftUpdateReentrancyTests : IDisposable
         Assert.Equal(KeyFor("hello"), KeyFor("hello"));
     }
 
-    [Theory]
-    [InlineData("a different body")]
-    public void AnyChangedArgument_IsANewRequestRatherThanARepeat(string body)
+    /// <summary>
+    /// What a person or an agent can ask of update_draft is in the key, each by its value. Two requests with one key would be
+    /// taken for the same one, and the second would finish the first.
+    /// </summary>
+    [Fact]
+    public void AnyChangedArgument_IsANewRequestRatherThanARepeat()
     {
-        Assert.NotEqual(KeyFor("hello"), KeyFor(body));
+        string Key(
+            ComDraftBody? body = null, string? subject = null, string[]? to = null, string[]? cc = null, string[]? bcc = null,
+            int? importance = null, bool? receipt = null, ComSignatureOverride? signature = null, string[]? attach = null,
+            string[]? remove = null, bool display = true, string draft = DraftId) =>
+            DraftUpdateIntents.KeyFor(draft, body, subject, to, cc, bcc, importance, receipt, signature, attach ?? [], remove ?? [], display);
+
+        string[] keys =
+        [
+            Key(), Key(draft: DraftId + "00"), Key(display: false),
+            Key(ComDraftBody.FromText("one")), Key(ComDraftBody.FromText("two")), Key(ComDraftBody.FromHtml("one")),
+            Key(subject: "one"), Key(subject: "two"),
+            Key(to: ["a@example.com"]), Key(to: ["b@example.com"]), Key(to: ["a@example.com", "b@example.com"]),
+            Key(cc: ["a@example.com"]), Key(bcc: ["a@example.com"]),
+            Key(importance: 0), Key(importance: 2), Key(receipt: true), Key(receipt: false),
+            Key(signature: new ComSignatureOverride("one", @"C:\x\one.htm")), Key(signature: new ComSignatureOverride("two", @"C:\x\one.htm")),
+            Key(signature: ComSignatureOverride.NoSignature()),
+            Key(attach: [@"C:\x\one.pdf"]), Key(attach: [@"C:\x\two.pdf"]),
+            Key(remove: ["one.pdf"]), Key(remove: ["two.pdf"]),
+        ];
+
+        Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]

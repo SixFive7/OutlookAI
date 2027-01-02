@@ -203,8 +203,8 @@ public sealed class DraftFileScanTests
         }
 
         Assert.Equal(1 + 2 + 2 + 2, steps);
+        Assert.Equal(2, mail.Read);
         int asked = document.Slow.Count;
-        Assert.Equal((asked, 2), (document.Slow.Count, mail.Read));
         Assert.Equal(9, Read(document, mail).Length);
         Assert.Equal((asked, 2), (document.Slow.Count, mail.Read));
 

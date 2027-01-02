@@ -103,9 +103,15 @@ public sealed class DraftStartOverTests
                 return;
             }
 
-            if (!inserted)
+            Assert.False(report.PartlyChanged);
+            if (inserted)
             {
-                Assert.False(report.PartlyChanged);
+                // The change that failed was one the draft can do without.
+                Assert.Contains("New", document.Everything, StringComparison.Ordinal);
+                Assert.DoesNotContain("Old", document.Everything, StringComparison.Ordinal);
+            }
+            else
+            {
                 Assert.Equal(before, document.Everything);
             }
         }
@@ -115,15 +121,15 @@ public sealed class DraftStartOverTests
 
     /// <summary>What an answer would be refused for is said before the AI works, so that nobody waits for nothing.</summary>
     [Theory]
-    [InlineData("Text{F}|", null, null)]
-    [InlineData("Text|{T a;b}", "From: x|", null)]
-    [InlineData("Text|{P}|", null, null)]
-    public void WhetherAnAnswerCanGoIn_IsKnownBeforeTheAIIsAsked(string draft, string? quote, string? whyNot)
+    [InlineData("Text{F}|", null)]
+    [InlineData("Text|{T a;b}", "From: x|")]
+    [InlineData("Text|{P}|", null)]
+    public void WhetherAnAnswerCanGoIn_IsKnownBeforeTheAIIsAsked(string draft, string? quote)
     {
         FakeWordDocument document = FakeWordDocument.Draft(draft, quote: quote);
 
-        Assert.Equal(whyNot, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: false));
-        Assert.Equal(whyNot, ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: true));
+        Assert.Null(ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: false));
+        Assert.Null(ComposeDocument.WhyNoAnswerGoesIn(document, startsOver: true));
         Assert.Equal(0, document.Changes);
 
         document.Float(2);
