@@ -147,7 +147,7 @@ public sealed class TwoMailboxesOfOneNameTests
     [Fact]
     public void AMailboxListedTwiceUnderOneId_StaysOne()
     {
-        SearchWorld world = SearchAnswerOrRefusalTests.ListedTwice(out Mailbox own, out Mailbox view);
+        SearchWorld world = SearchWorld.ListedTwice(out Mailbox own, out Mailbox view);
         Folder inbox = own.Holding(world, "Inbox", 3);
         world.Leftover(view.Holding(world, "Inbox", 0), "an old mail", Noon.AddDays(-2));
         world.Put(inbox, "invoice of this minute");

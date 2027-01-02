@@ -574,7 +574,7 @@ public sealed class LeaveMailboxOutTests
     [Fact]
     public void AMailboxOutlookListsTwice_IsLeftOutAndTakenBackAsOne_ByItsOneId()
     {
-        SearchWorld world = SearchAnswerOrRefusalTests.ListedTwice(out Mailbox own, out _);
+        SearchWorld world = SearchWorld.ListedTwice(out Mailbox own, out _);
         world.PutIndexed(own.Holding(world, "Inbox", 3), "invoice one", Noon.AddDays(-2));
         world.PutIndexed(world.DataFile("Mail").Holding(world, "Inbox", 3), "invoice in order", Noon.AddDays(-2));
         world.InWindowsSearchScope = url => !url.Contains("info@example.com", StringComparison.Ordinal);

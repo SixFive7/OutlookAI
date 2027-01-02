@@ -22,7 +22,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// Nobody is shown these texts, so a cut is not like the window of <c>read</c>, which the next call continues: a cut can hide a
 /// word that is there. So each cut mail is marked as cut, and a search refuses for one that does not match and is not in the
-/// index yet (<see cref="SearchAnswerOrRefusalTests"/>).
+/// index yet (<see cref="NewMailSearchTests"/>).
 /// </para>
 /// </summary>
 public sealed class SweepBodyCapTests

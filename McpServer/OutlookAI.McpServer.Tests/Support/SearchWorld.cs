@@ -439,6 +439,23 @@ internal sealed class SearchWorld
         return copy;
     }
 
+    /// <summary>
+    /// One mailbox is an account of its own and, listed first and by another name, a shared mailbox of another account. Outlook gives
+    /// both entries one StoreID and one top folder.
+    /// </summary>
+    internal static SearchWorld ListedTwice(out Mailbox own, out Mailbox view)
+    {
+        SearchWorld world = new();
+        string top = TestFolders.RootEntryId("info@example.com");
+        Mailbox account = world.Account("alice@example.com", "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        view = world.Add(new Mailbox(new ComStoreDetail("Info", "AA80", 1, false, rootFolderEntryId: top), account.IndexPrefix, account.IndexName, account));
+        own = world.Add(new Mailbox(
+            new ComStoreDetail("info@example.com", "AA80", 4, true, mappingSignatureHex: SignatureOf("3c4d"), rootFolderEntryId: top),
+            OutlookAI.Core.IndexSearch.IndexSearchService.CurrentUserMapiRoot() + "info@example.com($3c4d)", "info@example.com", null));
+        return world;
+    }
+
     /// <summary>One data file with an Inbox of <paramref name="mails"/>.</summary>
     internal static SearchWorld OneDataFile(out Folder inbox, int mails = 5)
     {

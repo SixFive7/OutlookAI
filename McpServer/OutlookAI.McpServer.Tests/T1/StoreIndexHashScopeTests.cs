@@ -148,7 +148,7 @@ public sealed class StoreIndexHashScopeTests
     {
         // After an .ost is rebuilt, Windows Search keeps the old copy of the mailbox as a second place of the same name and
         // folder paths (seen with an Exchange mailbox). The mailbox is tied to the live one by its hash, so the other is the
-        // stale one. Where nothing ties it, it is refused: SearchAnswerOrRefusalTests.
+        // stale one. Where nothing ties it, it is refused: SearchedMailboxesTests.
         SearchWorld world = new();
         Mailbox alice = world.Account("alice@example.com", "AA10", "b37770e");
         world.PutIndexed(alice.Holding(world, "Inbox", 3), "invoice that is there", Noon.AddDays(-3));

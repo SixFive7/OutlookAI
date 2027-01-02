@@ -67,7 +67,7 @@ public sealed class WholeMailboxCountTests
     [InlineData(true, true)]
     public void AMailboxOutlookListsTwice_IsCountedFromTheCopyOnThisPc(bool oneFolder, bool opensAnother)
     {
-        SearchWorld world = SearchAnswerOrRefusalTests.ListedTwice(out Mailbox own, out _);
+        SearchWorld world = SearchWorld.ListedTwice(out Mailbox own, out _);
         Folder inbox = own.Holding(world, "Inbox", 3);
         world.PutIndexed(inbox, "invoice one", Noon.AddDays(-2));
         string name = own.Name;

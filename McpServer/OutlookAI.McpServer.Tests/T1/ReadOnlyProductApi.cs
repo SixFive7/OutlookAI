@@ -296,7 +296,7 @@ internal static class ReadOnlyProductApi
         // finds one of them complete again takes its mark away, so that it takes part from then on. That does write, and it is
         // what the person said yes to: left out until it can be searched again. Only fix_search makes a mark, and a machine whose
         // profile refuses writes refuses fix_search too, so a search there finds none and changes nothing
-        // (SearchAnswerOrRefusalTests.WhereNoMailboxIsLeftOut_NoSearchChangesTheList). Only the taking away is let through, in
+        // (SearchedMailboxesTests.WhereNoMailboxIsLeftOut_NoSearchChangesTheList). Only the taking away is let through, in
         // these two places: to leave a mailbox out is a finding on every path.
         ["OutlookAI.Core.Services.MailService.GoThrough|ILeftOutMailboxes.TakeBack"] =
             "takes OutlookAI's own mark away that a mailbox is left out of searches, once a search finds every mail of it; the "
