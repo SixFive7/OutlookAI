@@ -159,7 +159,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>A folder's id as a refusal gives it, the same one whichever way its entry id was read.</summary>
-        private static string FolderIdOf(string entryId) => OutlookIds.FolderIdFromEntryId(OutlookIds.LastingFolderId(entryId)) ?? entryId;
+        private static string FolderIdOf(string entryId) => OutlookIds.FolderIdFromEntryId(entryId) ?? entryId;
 
         /// <summary>
         /// Settles one folder. What the index holds of mail that is gone is subtracted from its number, once it was

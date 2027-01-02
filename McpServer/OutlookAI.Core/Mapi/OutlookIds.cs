@@ -193,10 +193,13 @@ namespace OutlookAI.Core.Mapi
             public int GetHashCode(string? obj) => obj == null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(LastingFolderId(obj)!);
         }
 
-        /// <summary>The folder ID for a folder's entry id in hex; null when it is not hex.</summary>
+        /// <summary>
+        /// The folder ID for a folder's entry id in hex; null when it is not hex. The same one for every form of the id
+        /// (<see cref="LastingFolderId"/>), so that an AI that compares two answers sees one folder.
+        /// </summary>
         public static string? FolderIdFromEntryId(string? entryIdHex)
         {
-            return Hex.TryDecode(entryIdHex, out byte[] bytes) && bytes.Length > 0 && bytes.Length <= MaxEntryIdBytes
+            return Hex.TryDecode(LastingFolderId(entryIdHex), out byte[] bytes) && bytes.Length > 0 && bytes.Length <= MaxEntryIdBytes
                 ? FolderIdFromEntryId(bytes)
                 : null;
         }

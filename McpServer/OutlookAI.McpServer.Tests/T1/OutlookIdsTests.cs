@@ -51,6 +51,7 @@ public sealed class OutlookIdsTests
         string given = lasting[..40] + kind + lasting[44..88] + end;
 
         Assert.Equal(lasting, OutlookIds.LastingFolderId(given));
+        Assert.Equal(OutlookIds.FolderIdFromEntryId(lasting), OutlookIds.FolderIdFromEntryId(given));
         Assert.True(OutlookIds.OneFolder.Equals(given.ToLowerInvariant(), lasting));
         Assert.Equal(OutlookIds.OneFolder.GetHashCode(lasting), OutlookIds.OneFolder.GetHashCode(given.ToLowerInvariant()));
         Assert.False(OutlookIds.OneFolder.Equals(given, Convert.ToHexString(ExchangeFolder(0x2B))));
