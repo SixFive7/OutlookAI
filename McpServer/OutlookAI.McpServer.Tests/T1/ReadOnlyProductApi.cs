@@ -242,7 +242,7 @@ internal static class ReadOnlyProductApi
     /// <summary>
     /// What the walk inside the product may meet and still call a read, each case reviewed. The key is the member the call is in
     /// and what it calls: the late-bound member, the <c>System.IO</c> call (<c>File.Replace</c>), or the product member
-    /// (<c>SignatureManager.WriteFileSafely</c>), which the walk then does not follow from there, and only from there.
+    /// (<c>SignatureFiles.WriteFileSafely</c>), which the walk then does not follow from there, and only from there.
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> InProductExemptions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -257,7 +257,7 @@ internal static class ReadOnlyProductApi
             "closes the pin another OutlookAI session made, found among Outlook's Explorers by the window handle the session "
             + "registry recorded, and only while that window is hidden: a window OutlookAI owns, never an item, a folder or a "
             + "window a person can see",
-        ["OutlookAI.Core.Com.OutlookSessionRegistry.TrySave|SignatureManager.WriteFileSafely"] =
+        ["OutlookAI.Core.Com.OutlookSessionRegistry.TrySave|SignatureFiles.WriteFileSafely"] =
             "writes OutlookAI's own session registry, %LOCALAPPDATA%\\OutlookAI\\outlook-sessions.txt, through Core's "
             + "one file replace: which OutlookAI sessions are attached to Outlook and the pin they share - never the mailbox, "
             + "the profile or the user's files. A signature write through the same member is still a finding on every other path",

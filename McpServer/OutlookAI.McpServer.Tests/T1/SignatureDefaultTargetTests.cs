@@ -36,8 +36,8 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     private const string LdapClsid = "{4DB5CBF2-3B77-4852-BC8E-BB81908861F3}";
     private const string HotmailClsid = "{4DB5CBF0-3B77-4852-BC8E-BB81908861F3}";
 
-    private const string NewSig = SignatureManager.NewSignatureValueName;
-    private const string ReplySig = SignatureManager.ReplyForwardSignatureValueName;
+    private const string NewSig = SignatureDefaults.NewSignatureValueName;
+    private const string ReplySig = SignatureDefaults.ReplyForwardSignatureValueName;
 
     /// <summary>The tier profile's account-manager key, as the live reader spells an entry's handle.</summary>
     private static readonly string AccountList =

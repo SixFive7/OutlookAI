@@ -207,7 +207,7 @@ public sealed class ReadOnlyLiveTestTests
         Assert.Empty(WritePathAnalyzer.WalkProduct(new[] { (save, "control") }).Findings);
 
         // The exemption is the registry's alone: the file replace it shares with the signatures is a write on every other path.
-        MethodBase replace = typeof(OutlookAI.Core.Services.SignatureManager).GetMethod("WriteFileSafely", Everything)!;
+        MethodBase replace = typeof(OutlookAI.Core.Services.SignatureFiles).GetMethod("WriteFileSafely", Everything)!;
         Assert.Contains(
             WritePathAnalyzer.WalkProduct(new[] { (replace, "control") }).Findings,
             f => f.Reason.Contains("writes the file system (File.Replace)", StringComparison.Ordinal));

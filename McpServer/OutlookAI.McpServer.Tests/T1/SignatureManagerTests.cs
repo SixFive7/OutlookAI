@@ -809,7 +809,7 @@ public sealed class SignatureManagerTests : IDisposable
 
             FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com");
             Manage(SetDefault(name, Profile, "jan@example.com"), store);
-            Assert.Equal(new[] { ("k", SignatureManager.NewSignatureValueName, name) }, store.Writes);
+            Assert.Equal(new[] { ("k", SignatureDefaults.NewSignatureValueName, name) }, store.Writes);
 
             Manage(new ManageSignatureRequest { Action = "delete", Name = name });
             Assert.Empty(Directory.GetFileSystemEntries(Dir));
@@ -840,7 +840,7 @@ public sealed class SignatureManagerTests : IDisposable
             Assert.Contains("before are in " + backup + ".", stopped.Message, StringComparison.Ordinal);
 
             // No file of the signature is left, so nothing may go on naming it - and the name is free again.
-            Assert.Equal(new[] { ("k", SignatureManager.NewSignatureValueName) }, store.Clears);
+            Assert.Equal(new[] { ("k", SignatureDefaults.NewSignatureValueName) }, store.Clears);
             Assert.Contains("No default names the signature any more", stopped.Message, StringComparison.Ordinal);
             ManageSignatureOutcome again = Manage(new ManageSignatureRequest { Action = "create", Name = "Doomed", BodyText = "x" });
             Assert.True(File.Exists(Path.Combine(again.BackupPath!, "Doomed_files", "img.png")), "the folder that was left is backed up too");
@@ -944,8 +944,8 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Equal("both", outcome.DefaultSetScope);
         Assert.Null(outcome.BackupPath);
         Assert.Null(outcome.FilesWritten);
-        Assert.Contains(("key-hub", SignatureManager.NewSignatureValueName, "Steered"), store.Writes);
-        Assert.Contains(("key-hub", SignatureManager.ReplyForwardSignatureValueName, "Steered"), store.Writes);
+        Assert.Contains(("key-hub", SignatureDefaults.NewSignatureValueName, "Steered"), store.Writes);
+        Assert.Contains(("key-hub", SignatureDefaults.ReplyForwardSignatureValueName, "Steered"), store.Writes);
         SignatureDefaultChange newChange = Assert.Single(outcome.DefaultsChanged!, c => c.Scope == "new");
         Assert.Equal("Previous", newChange.Previous);
         Assert.Equal("Steered", newChange.Now);
@@ -954,8 +954,8 @@ public sealed class SignatureManagerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("new", SignatureManager.NewSignatureValueName)]
-    [InlineData("reply", SignatureManager.ReplyForwardSignatureValueName)]
+    [InlineData("new", SignatureDefaults.NewSignatureValueName)]
+    [InlineData("reply", SignatureDefaults.ReplyForwardSignatureValueName)]
     public void SetDefault_WithACreate_SingleScope_WritesOnlyThatValue(string scope, string expectedValueName)
     {
         FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "a@b.example");
@@ -995,7 +995,7 @@ public sealed class SignatureManagerTests : IDisposable
 
         // The same address in two profiles: only the named profile's entry is written.
         Manage(SetDefault("S", "Work", "jan@example.com"), store);
-        Assert.Equal(new[] { ("k2", SignatureManager.NewSignatureValueName, "S") }, store.Writes);
+        Assert.Equal(new[] { ("k2", SignatureDefaults.NewSignatureValueName, "S") }, store.Writes);
     }
 
     [Fact]
@@ -1030,7 +1030,7 @@ public sealed class SignatureManagerTests : IDisposable
             Action = "clear_default", Name = "current", DefaultForProfile = Profile, DefaultForAccount = "jan@example.com", DefaultForScope = "new",
         }, store);
 
-        Assert.Equal(new[] { ("k", SignatureManager.NewSignatureValueName) }, store.Clears);
+        Assert.Equal(new[] { ("k", SignatureDefaults.NewSignatureValueName) }, store.Clears);
         SignatureDefaultChange change = Assert.Single(cleared.DefaultsChanged!);
         Assert.Equal("Current", change.Previous);
         Assert.Null(change.Now);
@@ -1182,7 +1182,7 @@ public sealed class SignatureManagerTests : IDisposable
         Manage(new ManageSignatureRequest { Action = "delete", Name = "Mine" }, store, settings: settings);
 
         Assert.False(File.Exists(Path.Combine(Dir, "Mine.htm")));
-        Assert.Contains(("k", SignatureManager.NewSignatureValueName, "Mine"), store.Writes);
+        Assert.Contains(("k", SignatureDefaults.NewSignatureValueName, "Mine"), store.Writes);
     }
 
     // ------------------------------------------------------------------ roaming
@@ -1227,7 +1227,7 @@ public sealed class SignatureManagerTests : IDisposable
         // Office LTSC 2024 with no copies of Outlook's own: the local files decide, so the default is written.
         Manage(SetDefault("S", Profile, "jan@example.com"), store, settings: new FakeSignatureSettings().Ltsc2024());
         Assert.Equal(
-            new[] { ("k2", SignatureManager.NewSignatureValueName, "S"), ("k1", SignatureManager.NewSignatureValueName, "S") },
+            new[] { ("k2", SignatureDefaults.NewSignatureValueName, "S"), ("k1", SignatureDefaults.NewSignatureValueName, "S") },
             store.Writes);
 
         // ...until Outlook keeps a copy of a roaming signature for that account: then the mailbox has them.

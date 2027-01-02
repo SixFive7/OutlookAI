@@ -199,7 +199,8 @@ other name is left alone. The folder all of this stands in is the one Outlook re
 
 `list_signatures` (`SignatureListing`) and `manage_signature` (`SignatureManager`) work on files and the registry
 alone and never start Outlook. Their descriptions say what they take and give, the comment on `SignatureManager` what
-is refused. An `update` never makes one format from another, because that would cost the pictures and the layout; a
+is refused. It checks the request; `SignatureContentPlan` works out what the files will hold, `SignatureFiles` copies,
+writes and deletes them, and `SignatureDefaults` has the accounts' default signatures. An `update` never makes one format from another, because that would cost the pictures and the layout; a
 `create` has to. A `delete` also clears the signature as a default, in every profile.
 
 An `update` changes the content in two ways:

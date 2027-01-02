@@ -273,7 +273,7 @@ internal static class WritePathAnalyzer
                 if (ProductAssemblies.Contains(name))
                 {
                     // A reviewed call of a product member that writes, by caller and callee
-                    // ("...TrySave|SignatureManager.WriteFileSafely"). From every other caller it is followed, and its
+                    // ("...TrySave|SignatureFiles.WriteFileSafely"). From every other caller it is followed, and its
                     // writes are found.
                     if (ReadOnlyProductApi.InProductExemptions.ContainsKey(
                         ReadOnlyProductApi.SourceKeyOf(method) + "|" + target.DeclaringType!.Name + "." + target.Name))

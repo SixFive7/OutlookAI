@@ -164,7 +164,7 @@ public sealed class LiveManageSignatureTests
         string? originalNew = hubRow.NewSignature;
         string? originalReply = hubRow.ReplyForwardSignature;
         RawRegistryValues originals = RawRegistryValues.Capture(
-            hubRow.Key, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
+            hubRow.Key, SignatureDefaults.NewSignatureValueName, SignatureDefaults.ReplyForwardSignatureValueName);
         _output.WriteLine($"hub originals in '{profile}': new={(originalNew ?? "<absent>")} reply={(originalReply ?? "<absent>")}");
         List<string> backupsToCleanUp = new();
 

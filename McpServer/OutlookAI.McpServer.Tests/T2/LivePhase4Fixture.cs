@@ -111,7 +111,7 @@ public sealed class LivePhase4Fixture : IDisposable
     /// <summary>The entry's two default values exactly as they stand (kind and data, or absent), for a test to put back.</summary>
     internal static RawRegistryValues CaptureDefaults(ProfileAccountEntry row)
     {
-        return RawRegistryValues.Capture(row.Key, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
+        return RawRegistryValues.Capture(row.Key, SignatureDefaults.NewSignatureValueName, SignatureDefaults.ReplyForwardSignatureValueName);
     }
 
     /// <summary>Fails unless the product reads the entry's defaults as it did before the test.</summary>

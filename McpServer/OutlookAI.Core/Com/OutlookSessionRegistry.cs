@@ -735,7 +735,7 @@ namespace OutlookAI.Core.Com
         {
             try
             {
-                Services.SignatureManager.WriteFileSafely(_path, new UTF8Encoding(false).GetBytes(SessionRegistryRules.Format(state)));
+                Services.SignatureFiles.WriteFileSafely(_path, new UTF8Encoding(false).GetBytes(SessionRegistryRules.Format(state)));
                 return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PlatformNotSupportedException)
