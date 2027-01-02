@@ -2,7 +2,7 @@
 
 using System;
 
-namespace OutlookAI.Core.Services
+namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// The names and paths Windows treats specially: device names, device-namespace paths, a ':' that names a stream,
@@ -100,8 +100,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(path));
             }
 
-            bool drive = path.Length >= 3 && IsAsciiLetter(path[0]) && path[1] == ':' && IsSeparator(path[2]);
-            return path.IndexOf(':', drive ? 2 : 0) >= 0;
+            return path.IndexOf(':', StartsWithDrive(path) ? 2 : 0) >= 0;
         }
 
         /// <summary>
@@ -119,10 +118,14 @@ namespace OutlookAI.Core.Services
             return name.Length > 0 && (name[name.Length - 1] == '.' || name[name.Length - 1] == ' ');
         }
 
-        /// <summary>A drive letter: A to Z, either case, and nothing else.</summary>
-        internal static bool IsAsciiLetter(char c)
+        /// <summary>
+        /// True when <paramref name="path"/> starts at the root of a drive, as <c>C:\</c> and <c>c:/</c> do: a letter from A to
+        /// Z and no other, a ':' and a separator.
+        /// </summary>
+        internal static bool StartsWithDrive(string path)
         {
-            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+            return path.Length >= 3 && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'))
+                && path[1] == ':' && IsSeparator(path[2]);
         }
 
         private static bool IsSeparator(char c)

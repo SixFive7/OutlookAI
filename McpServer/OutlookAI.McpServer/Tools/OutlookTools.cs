@@ -643,8 +643,8 @@ public static partial class OutlookTools
         + "call. All are checked first: when one is missing, empty, unreadable, a directory or refused, NOTHING is "
         + "attached, no draft is made or changed, and the error gives each bad path with its reason. Refused: a path "
         + "starting with \\\\?\\, a file named after a Windows device (CON, NUL, COM1), an alternate data stream "
-        + "(file.txt:stream) and a path longer than 259 characters. Copy such a file to another name or a shorter path and "
-        + "attach the copy. The answer lists the files on the saved draft and names one that Outlook itself refused.";
+        + "(file.txt:stream), a path longer than 259 characters, and a file on a computer that Windows does not count among the "
+        + "user's own network. Copy such a file to this PC, another name or a shorter path and attach the copy. The answer lists the files on the saved draft and names one that Outlook itself refused.";
 
     // The sentence on conversationId: measured on a POP3 data file under Office LTSC 2024, Outlook gives a renamed
     // reply the id it derives from the kept topic and not the original's, and refuses a write to it. Exchange keeps the

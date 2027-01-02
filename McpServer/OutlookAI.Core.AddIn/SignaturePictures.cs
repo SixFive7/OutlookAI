@@ -93,10 +93,13 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether a path is a web address written without its beginning, <c>//host/logo.png</c>. Windows takes that for a file
-        /// on the computer 'host' and asks it, with the person's sign-in if it wants one - so nothing may even look for it.
+        /// Why nothing may even look for a picture at this path, as words that follow it; null when it may. A web address written
+        /// without its beginning, <c>//host/logo.png</c>, is one: Windows takes that for a file on the computer 'host'. The others
+        /// are <see cref="NetworkPaths"/>'s.
         /// </summary>
-        internal static bool IsHostAddress(string path) => path.StartsWith("//", StringComparison.Ordinal);
+        internal static string? WhyNotLookedFor(string path) => path.StartsWith("//", StringComparison.Ordinal)
+            ? "is a web address without https: or http:, not a file"
+            : NetworkPaths.WhyNotAsked(path);
 
         /// <summary>The size in pixels by the header of a PNG, JPEG, GIF or BMP; false when it cannot be read.</summary>
         public static bool TryReadSize(byte[] data, out int width, out int height)
@@ -177,9 +180,9 @@ namespace OutlookAI.Core.AddIn
                 throw new ArgumentException("picture path '" + path + "' must be an absolute path to a file on this machine. Nothing was written.");
             }
 
-            if (IsHostAddress(path))
+            if (WhyNotLookedFor(path) is string why)
             {
-                throw new ArgumentException("picture path '" + path + "' is a web address without https: or http:, not a file. Nothing was written.");
+                throw new ArgumentException("picture path '" + path + "' " + why + ". Nothing was written.");
             }
 
             if (Directory.Exists(path))

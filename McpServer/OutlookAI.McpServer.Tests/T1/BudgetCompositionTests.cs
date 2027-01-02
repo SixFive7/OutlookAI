@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Reflection;
 
 using OutlookAI.ComHost.Supervision;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;

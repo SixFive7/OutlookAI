@@ -745,6 +745,35 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(Dir));
     }
 
+    /// <summary>
+    /// The same for a picture that is named by its path, in every spelling Windows takes for another computer: as a picture of the
+    /// signature, and as one in its RTF.
+    /// </summary>
+    [Theory]
+    [InlineData("//host.example/share/logo.png", "is a web address without https: or http:, not a file")]
+    [InlineData(@"\\host.example\share\logo.png", "is on 'host.example', a computer that Windows does not count among the user's own network")]
+    [InlineData(@"/\host.example\share\logo.png", "is on 'host.example', a computer that Windows does not count among the user's own network")]
+    [InlineData(@"\/host.example/share/logo.png", "is on 'host.example', a computer that Windows does not count among the user's own network")]
+    [InlineData(@"\\?\UNC\host.example\share\logo.png", "is on 'host.example', a computer that Windows does not count among the user's own network")]
+    [InlineData(@"\pictures\logo.png", "is not a full path")]
+    public void APictureOnAnotherComputer_IsRefused_AndNobodyIsAskedForIt(string path, string why)
+    {
+        foreach (ManageSignatureRequest request in new[]
+        {
+            new ManageSignatureRequest
+            {
+                Action = "create", Name = "Host", BodyHtml = "<p>Jan</p>", Pictures = new[] { new SignaturePictureChange { File = "logo.png", Path = path } },
+            },
+            new ManageSignatureRequest { Action = "create", Name = "Host", BodyHtml = "<p>Jan</p>", BodyRtf = @"{\rtf1 Jan [[picture-file:" + path + "]]}" },
+        })
+        {
+            ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(request));
+
+            Assert.Contains("picture path '" + path + "' " + why, refusal.Message, StringComparison.Ordinal);
+            Assert.Empty(Directory.GetFileSystemEntries(Dir));
+        }
+    }
+
     [Fact]
     public void Create_SaysWhichPicturesTheRtfMadeFromTheHtmlLeavesOut()
     {

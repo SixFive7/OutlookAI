@@ -2,6 +2,7 @@
 
 using System.Globalization;
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tests.T1;
 

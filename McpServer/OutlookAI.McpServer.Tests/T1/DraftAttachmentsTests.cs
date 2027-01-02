@@ -232,11 +232,24 @@ public sealed class DraftAttachmentsTests : IDisposable
     }
 
     [Fact]
-    public void RemoveNames_AreTrimmedAndDeduplicated()
+    public void RemoveNames_AreTakenAsTheyStand_EachOnce()
     {
-        IReadOnlyList<string> names = DraftAttachments.ValidateRemoveNames(new[] { " a.pdf ", "A.PDF", "b.txt" });
+        // Windows allows a name that starts with a space or ends in a wide one, and that is another file than the one without it.
+        IReadOnlyList<string> names = DraftAttachments.ValidateRemoveNames(new[] { "a.pdf", "A.PDF", " a.pdf", "a.pdf\u3000", "b.txt" });
 
-        Assert.Equal(new[] { "a.pdf", "b.txt" }, names);
+        Assert.Equal(new[] { "a.pdf", " a.pdf", "a.pdf\u3000", "b.txt" }, names);
+    }
+
+    [Fact]
+    public void AFileWhoseNameEndsInAWideSpace_IsTheOneAttached()
+    {
+        // Around a path only what an agent may have put there goes: spaces, tabs and line ends.
+        string plain = WriteFile("plan", "1");
+        string wide = WriteFile("plan\u3000", "22");
+
+        IReadOnlyList<DraftAttachmentFile> files = DraftAttachments.Validate(new[] { " " + plain + "\r\n", "\t" + wide + " " });
+
+        Assert.Equal(new[] { (plain, 1L), (wide, 2L) }, files.Select(f => (f.Path, f.SizeBytes)));
     }
 
     [Fact]
@@ -252,6 +265,24 @@ public sealed class DraftAttachmentsTests : IDisposable
     public void RemoveNames_NullIsEmpty()
     {
         Assert.Empty(DraftAttachments.ValidateRemoveNames(null));
+    }
+
+    // ------------------------------------------------------------------ the paths nothing may be asked about
+
+    /// <summary>
+    /// On the text alone, so that no other computer is asked for the file. <see cref="NetworkPathsTests"/> has every spelling.
+    /// </summary>
+    [Theory]
+    [InlineData(@"\\files.example\share\offer.pdf", "is on 'files.example', a computer that Windows does not count among the user's own network")]
+    [InlineData("//files.example/share/offer.pdf", "is on 'files.example', a computer that Windows does not count among the user's own network")]
+    [InlineData(@"\work\offer.pdf", "is not a full path")]
+    [InlineData("/work/offer.pdf", "is not a full path")]
+    public void APathToAnotherComputer_OrThatStartsNowhere_IsRefused(string asked, string why)
+    {
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => DraftAttachments.Validate(new[] { asked }));
+
+        Assert.Contains("'" + asked + "': " + why, refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no draft was changed", refused.Message, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ the paths Outlook cannot be handed

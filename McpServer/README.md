@@ -616,6 +616,14 @@ nothing is attached, no draft is made or changed, and the error names every bad 
 misses a file the agent believes it sent. The check reads each file to its end: with a file on it of which another
 program has locked a part, Outlook can no longer save the mail.
 
+**No other computer on the internet is asked for a file** (`NetworkPaths`). Windows connects to the computer in a path
+and offers it the user's sign-in, also when a program only asks whether the file is there, and the path can come from
+a mail an agent read. So before the first such question the computer's name goes to Windows' own `MapUrlToZone`, which
+asks nobody anything: this PC, the intranet and the trusted sites pass, and everything else is refused. A name without
+a dot is intranet. A name with one, or an address in numbers, is so only when the user added it to the local intranet
+sites. The Linux systems of this PC and a mapped drive pass. A path that starts from whatever drive is current
+(`\work\plan.pdf`) is refused too. The same check stands before a signature's picture and a contact's photo.
+
 Some paths are refused on their text, because Outlook cannot be handed them (measured, `Docs/live-tier-on-the-vm.md`
 section 4.11):
 
@@ -667,7 +675,8 @@ written (`SaveFolderRefused`).
 or 8.3 name leads out, and never replaces a file: a taken name gets ` (2)`. The server checks the folder, the COM host
 again before it opens the mail, and the writer before and after it makes the folder. Each gets the folder as it was
 asked, not the final path of the one before: the download folder may stand on a network share, and a share is refused
-in what a caller asks. `WindowsFileNames` has the rules for names, which `attachments` and `manage_signature` share.
+in what a caller asks. `WindowsFileNames`, in `OutlookAI.Core.AddIn`, has the rules for names, which `attachments` and
+`manage_signature` share.
 
 A save that fails says why in Windows' or Outlook's own words (`WhyNotSaved`). Its outcome is `unchanged` when it left
 no file, and `unknown`, with the file's path, when it left one.

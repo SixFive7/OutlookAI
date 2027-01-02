@@ -80,8 +80,8 @@ namespace OutlookAI.Core.Services
                     return File.ReadAllBytes(Path.Combine(resourceDirectory, file));
                 }
 
-                // ReadNewPicture refuses an address that names a host, so it goes there before anything looks for the file.
-                if (Path.IsPathRooted(reference) && (SignaturePictures.IsHostAddress(reference) || File.Exists(reference)))
+                // ReadNewPicture refuses a path that leads to another computer, so it goes there before anything looks for the file.
+                if (Path.IsPathRooted(reference) && (SignaturePictures.WhyNotLookedFor(reference) != null || File.Exists(reference)))
                 {
                     return SignaturePictures.ReadNewPicture(reference, Path.GetFileName(reference));
                 }

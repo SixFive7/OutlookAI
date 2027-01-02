@@ -49,6 +49,10 @@ namespace OutlookAI.Core.Services
     /// a drive and is refused, and so is a <c>\??\</c> path to a name ending in a dot or a space, which only such a
     /// path can reach.
     /// </para>
+    /// <para>
+    /// <b>Paths that lead to a computer outside the person's own network</b> are refused on their text too, for the sake
+    /// of the sign-in that Windows would offer it (<see cref="NetworkPaths"/>).
+    /// </para>
     /// </summary>
     public static class DraftAttachments
     {
@@ -92,7 +96,9 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                string path = raw.Trim();
+                // No other white space goes: a file's name can end in a wide space (U+3000), and another file can have that name
+                // without it.
+                string path = raw.Trim(' ', '\t', '\r', '\n');
                 string? problem = Describe(path, out string fullPath, out string fileName, out long size);
                 if (problem != null)
                 {
@@ -133,7 +139,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Checks update_draft's <c>remove_attachments</c>: file names as read and the draft tools give them. They come
-        /// back trimmed, each once, whatever the case.
+        /// back as they were given, each once, whatever the case: with a space taken off, a name can be another file's.
         /// </summary>
         public static IReadOnlyList<string> ValidateRemoveNames(IReadOnlyList<string>? names, string parameterName = "remove_attachments")
         {
@@ -150,7 +156,7 @@ namespace OutlookAI.Core.Services
                     parameterName);
             }
 
-            List<string> cleaned = new List<string>();
+            List<string> wanted = new List<string>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string raw in names)
             {
@@ -161,14 +167,13 @@ namespace OutlookAI.Core.Services
                         parameterName);
                 }
 
-                string name = raw.Trim();
-                if (seen.Add(name))
+                if (seen.Add(raw))
                 {
-                    cleaned.Add(name);
+                    wanted.Add(raw);
                 }
             }
 
-            return cleaned;
+            return wanted;
         }
 
         public static long TotalBytes(IReadOnlyList<DraftAttachmentFile> files)
@@ -225,7 +230,7 @@ namespace OutlookAI.Core.Services
                 // On the text first, before the disk is asked anything, and again on the full path Windows makes of it,
                 // which can be a device: C:\x\NUL becomes \\.\NUL on Windows 11, and C:\x\CON.txt becomes \\.\CON on
                 // Windows 10.
-                string? refused = RefuseOnItsText(path);
+                string? refused = RefuseOnItsText(path) ?? NetworkPaths.WhyNotAsked(path);
                 if (refused != null)
                 {
                     return refused;
@@ -332,7 +337,7 @@ namespace OutlookAI.Core.Services
                 }
 
                 string rest = path.Substring(4);
-                if (!StartsWithDrive(rest))
+                if (!WindowsFileNames.StartsWithDrive(rest))
                 {
                     return @"is a device path that names no file on a drive - a pipe, a device, a volume or a share reached through \\.\ "
                         + @"or \??\ - give the file's ordinary path, such as 'C:\folder\file.pdf' or '\\server\share\file.pdf'";
@@ -373,7 +378,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private static string? OrdinaryPathOf(string rest)
         {
-            if (StartsWithDrive(rest))
+            if (WindowsFileNames.StartsWithDrive(rest))
             {
                 return rest;
             }
@@ -392,14 +397,9 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private static string OnItsDrive(string fullPath)
         {
-            return WindowsFileNames.IsDeviceNamespacePath(fullPath) && StartsWithDrive(fullPath.Substring(4))
+            return WindowsFileNames.IsDeviceNamespacePath(fullPath) && WindowsFileNames.StartsWithDrive(fullPath.Substring(4))
                 ? fullPath.Substring(4)
                 : fullPath;
-        }
-
-        private static bool StartsWithDrive(string path)
-        {
-            return path.Length >= 3 && WindowsFileNames.IsAsciiLetter(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/');
         }
     }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using OutlookAI.Core.Services;
+using OutlookAI.Core.AddIn;
 
 using Xunit;
 
@@ -71,6 +71,21 @@ public sealed class WindowsFileNamesTests
     public void ADrivesOwnColon_OrNone_IsNot(string path)
     {
         Assert.False(WindowsFileNames.HasColonBeyondTheDrive(path));
+    }
+
+    [Theory]
+    [InlineData(@"C:\x\offer.pdf", true)]
+    [InlineData("z:/", true)]
+    [InlineData("C:offer.pdf", false)]
+    [InlineData("C:", false)]
+    [InlineData("\u00C9:/x/offer.pdf", false)]
+    [InlineData(@"1:\x\offer.pdf", false)]
+    [InlineData(@"\x\offer.pdf", false)]
+    [InlineData(@"\\server\share\offer.pdf", false)]
+    [InlineData("", false)]
+    public void ADriveIsALetterFromAToZ_WithItsColonAndASeparator(string path, bool starts)
+    {
+        Assert.Equal(starts, WindowsFileNames.StartsWithDrive(path));
     }
 
     [Theory]

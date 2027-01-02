@@ -305,7 +305,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            bool absolute = path.Length >= 3 && WindowsFileNames.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == Separator;
+            bool absolute = WindowsFileNames.StartsWithDrive(path);
             if (WindowsFileNames.HasColonBeyondTheDrive(path))
             {
                 throw Refuse(
@@ -447,12 +447,12 @@ namespace OutlookAI.Core.Services
             parts = new List<string>();
             string normalized = path.Replace('/', Separator);
             string rest;
-            if (normalized.Length >= 3 && WindowsFileNames.IsAsciiLetter(normalized[0]) && normalized[1] == ':' && normalized[2] == Separator)
+            if (WindowsFileNames.StartsWithDrive(normalized))
             {
                 prefix = char.ToUpperInvariant(normalized[0]) + ":";
                 rest = normalized.Substring(3);
             }
-            else if (normalized.Length == 2 && WindowsFileNames.IsAsciiLetter(normalized[0]) && normalized[1] == ':')
+            else if (normalized.Length == 2 && WindowsFileNames.StartsWithDrive(normalized + Separator))
             {
                 prefix = char.ToUpperInvariant(normalized[0]) + ":";
                 rest = string.Empty;

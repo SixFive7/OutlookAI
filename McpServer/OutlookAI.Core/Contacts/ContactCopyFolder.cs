@@ -3,6 +3,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Services;
 
