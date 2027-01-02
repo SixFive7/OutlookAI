@@ -347,7 +347,7 @@ $script:Catalogue = @(
         -Description 'backoff after repeated start failures.'),
     (New-SourceConstant -Id 'source.AutostartCooldownMs' -File $Policy -Pattern 'AutostartCooldownMilliseconds\s*=\s*([0-9_]+)' `
         -Description 'cooldown between autostart attempts.'),
-    (New-SourceConstant -Id 'source.MinimumDispatchDeadlineMs' -File $Policy -Pattern 'MinimumDispatchDeadlineMilliseconds\s*=\s*([0-9_]+)' `
+    (New-SourceConstant -Id 'source.MinimumDispatchDeadlineMs' -File $Budgets -Pattern 'MinimumDispatchDeadlineMs\s*=\s*([0-9_]+)' `
         -Description 'floor under any dispatch deadline.'),
     (New-SourceConstant -Id 'source.CleanExitGraceMs' -File $Supervisor -Pattern 'CleanExitGraceMilliseconds\s*=\s*([0-9_]+)' `
         -Description 'grace given to a COM host asked to exit.'),

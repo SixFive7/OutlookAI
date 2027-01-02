@@ -79,12 +79,6 @@ namespace OutlookAI.ComHost.Supervision
         internal const long HandshakeFloorMilliseconds = 10_000;
 
         /// <summary>
-        /// The shortest deadline a request is sent with. A few milliseconds left of an aggregate budget would end a healthy
-        /// host before it can answer; below this the caller is told that its budget is spent.
-        /// </summary>
-        internal const long MinimumDispatchDeadlineMilliseconds = 1_000;
-
-        /// <summary>
         /// How long the start of a child may take for an operation with this deadline.
         /// <para>
         /// <paramref name="callerDeclaredBudget"/> takes the floor away: a caller that set the limit itself has to be
@@ -125,7 +119,7 @@ namespace OutlookAI.ComHost.Supervision
                 return callDeadlineMilliseconds;
             }
 
-            if (remaining < MinimumDispatchDeadlineMilliseconds)
+            if (remaining < ComOperationBudgets.MinimumDispatchDeadlineMs)
             {
                 return 0;
             }
@@ -221,8 +215,8 @@ namespace OutlookAI.ComHost.Supervision
 
         /// <summary>
         /// How long a caller still waits for its request once it has its turn. A request that only reads takes no longer
-        /// than its deadline in all, and with less than <see cref="MinimumDispatchDeadlineMilliseconds"/> left it is not
-        /// worth sending: 0. One that changes something keeps the whole deadline.
+        /// than its deadline in all, and with less than
+        /// <see cref="ComOperationBudgets.MinimumDispatchDeadlineMs"/> left it is not worth sending: 0. One that changes something keeps the whole deadline.
         /// </summary>
         internal static long PatienceAfterQueue(bool readsOnly, long deadlineMilliseconds, long queuedMilliseconds)
         {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Reflection;
-using System.Runtime.ExceptionServices;
 using OutlookAI.Core.Com;
 
 namespace OutlookAI.ComHost.Host
@@ -40,7 +39,7 @@ namespace OutlookAI.ComHost.Host
             // Test seam: does nothing unless OUTLOOKAI_COMHOST_FAULT names a session fault.
             if (ComHostFaultInjection.TrySessionFault(targetMethod.Name, out IOutlookSession? faulted))
             {
-                return InvokeSession(targetMethod, faulted!, args);
+                return CallSession(targetMethod, faulted!, args);
             }
 
             // The one place that may ask for the second run, because the lambda is exactly one contract call and its name
@@ -50,26 +49,16 @@ namespace OutlookAI.ComHost.Host
                 ? ComSessionRecovery.None
                 : ComSessionOperations.NeverStartsOutlook(targetMethod.Name) ? ComSessionRecovery.WhileOutlookRuns : ComSessionRecovery.RebuildOnce;
 
-            return _gateway.Run<object?>(session => InvokeSession(targetMethod, session, args), recovery);
+            return _gateway.Run<object?>(session => CallSession(targetMethod, session, args), recovery);
         }
 
         /// <summary>
-        /// Calls one contract method on the session and throws what the session threw, without the
-        /// <see cref="TargetInvocationException"/> around it: <c>ComGateway.Run</c> looks at the type to see a disconnect,
-        /// and the message of the wrapper says nothing. <see cref="ExceptionDispatchInfo"/> keeps the stack inside the
-        /// session.
+        /// Calls one contract method on the session. A failure comes as the session threw it, with its stack:
+        /// <c>ComGateway.Run</c> looks at the type to see a disconnect.
         /// </summary>
-        private static object? InvokeSession(MethodInfo targetMethod, IOutlookSession session, object?[]? args)
+        private static object? CallSession(MethodInfo targetMethod, IOutlookSession session, object?[]? args)
         {
-            try
-            {
-                return targetMethod.Invoke(session, args);
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException != null)
-            {
-                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw; // Unreachable - Throw() does not return, but the compiler cannot know.
-            }
+            return targetMethod.Invoke(session, BindingFlags.DoNotWrapExceptions, null, args, null);
         }
     }
 }

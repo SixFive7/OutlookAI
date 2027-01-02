@@ -53,6 +53,12 @@ namespace OutlookAI.Core.Com
         public const int ResultReturnHeadroomMs = 15_000;
 
         /// <summary>
+        /// The least that has to be left of a budget to send a call. A deadline of a few milliseconds would end a healthy
+        /// host before it can answer; below this the caller is told that its budget is spent.
+        /// </summary>
+        public const int MinimumDispatchDeadlineMs = 1_000;
+
+        /// <summary>
         /// The budget of the check of recent mail. A ceiling and no measured need: completeness comes before speed. It is
         /// longer than <see cref="OperationDeadlineMs"/>, so the check has a class of its own, and the other tools still
         /// find a hang after 300 s.

@@ -22,8 +22,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// its message, its HRESULT and its reason. An agent that reads "no such folder, use list_folders" does that; one that reads
 /// "something went wrong" only tries again.
 /// <para>
-/// A failure passes two calls by reflection on its way, and each wraps it in a <see cref="TargetInvocationException"/> with a
-/// message that says nothing. So every method of <see cref="IOutlookSession"/> is asked, and the list comes from the
+/// A failure passes two calls by reflection on its way, and each can wrap it in a
+/// <see cref="TargetInvocationException"/> with a message that says nothing. So every method of <see cref="IOutlookSession"/> is asked, and the list comes from the
 /// interface, so that a new one is asked too.
 /// </para>
 /// <para>

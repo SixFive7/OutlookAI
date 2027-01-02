@@ -169,7 +169,8 @@ namespace OutlookAI.ComHost.Host
                 // the deadline, the kill and the new child can be tested without one.
                 ComHostFaultInjection.Apply(request.Operation);
 
-                object? result = method.Invoke(_target, arguments);
+                // A failure comes as it was thrown, because its type, message, HRESULT and reason are all that crosses the pipe.
+                object? result = method.Invoke(_target, BindingFlags.DoNotWrapExceptions, null, arguments, null);
                 JsonElement? encoded = null;
                 if (method.ReturnType != typeof(void) && result != null)
                 {
@@ -255,37 +256,18 @@ namespace OutlookAI.ComHost.Host
 
         private static ComHostResponse FromException(long id, Exception ex)
         {
-            Exception actual = Unwrap(ex);
-            string? reason = TryReadReason(actual);
             return new ComHostResponse
             {
                 Id = id,
                 Ok = false,
                 Error = new ComHostError
                 {
-                    Type = actual.GetType().Name,
-                    Message = actual.Message,
-                    HResult = actual is COMException com ? com.HResult : null,
-                    Reason = reason,
+                    Type = ex.GetType().Name,
+                    Message = ex.Message,
+                    HResult = ex is COMException com ? com.HResult : null,
+                    Reason = TryReadReason(ex),
                 },
             };
-        }
-
-        /// <summary>
-        /// Takes the reflection wrappers off a failure before it becomes the wire error. Only type, message, HRESULT and
-        /// reason cross the pipe, and a <see cref="TargetInvocationException"/> has nothing useful in any of them.
-        /// </summary>
-        private static Exception Unwrap(Exception ex)
-        {
-            const int MaxDepth = 8;
-            Exception current = ex;
-            int depth = 0;
-            while (depth++ < MaxDepth && current is TargetInvocationException { InnerException: { } inner })
-            {
-                current = inner;
-            }
-
-            return current;
         }
 
         /// <summary>

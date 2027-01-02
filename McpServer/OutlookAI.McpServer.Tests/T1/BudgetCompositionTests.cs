@@ -304,8 +304,8 @@ public sealed class BudgetCompositionTests
     // The call's own time counts when it is the shorter of the two.
     [InlineData(5_000L, 30_000L, 5_000L)]
     // At the least time a call is sent with, and below it.
-    [InlineData(120_000L, ComHostPolicy.MinimumDispatchDeadlineMilliseconds, ComHostPolicy.MinimumDispatchDeadlineMilliseconds)]
-    [InlineData(120_000L, ComHostPolicy.MinimumDispatchDeadlineMilliseconds - 1, 0L)]
+    [InlineData(120_000L, (long)ComOperationBudgets.MinimumDispatchDeadlineMs, (long)ComOperationBudgets.MinimumDispatchDeadlineMs)]
+    [InlineData(120_000L, ComOperationBudgets.MinimumDispatchDeadlineMs - 1L, 0L)]
     [InlineData(120_000L, 0L, 0L)]
     public void EffectiveDeadline_ShrinksToTheAggregateAndRefusesBelowTheDispatchFloor(
         long callDeadline, long? remainingAggregate, long expected)

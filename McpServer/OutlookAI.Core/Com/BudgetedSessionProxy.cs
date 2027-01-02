@@ -3,7 +3,6 @@
 using System;
 using System.Diagnostics;
 using System.Reflection;
-using System.Runtime.ExceptionServices;
 
 namespace OutlookAI.Core.Com
 {
@@ -17,12 +16,6 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public class BudgetedSessionProxy : DispatchProxy
     {
-        /// <summary>
-        /// The least that has to be left to start a call; the same as
-        /// <c>ComHostPolicy.MinimumDispatchDeadlineMilliseconds</c>.
-        /// </summary>
-        public const int MinimumRemainingMilliseconds = 1_000;
-
         private IOutlookSession _inner = null!;
         private long _startTimestamp;
         private long _budgetMilliseconds;
@@ -61,7 +54,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Whether a call may still be started.</summary>
         public static bool CanDispatch(long budgetMilliseconds, long elapsedMilliseconds)
         {
-            return RemainingMilliseconds(budgetMilliseconds, elapsedMilliseconds) >= MinimumRemainingMilliseconds;
+            return RemainingMilliseconds(budgetMilliseconds, elapsedMilliseconds) >= ComOperationBudgets.MinimumDispatchDeadlineMs;
         }
 
         /// <summary>What a caller reads when the budget is spent. Public, so that T1 holds it.</summary>
@@ -85,16 +78,8 @@ namespace OutlookAI.Core.Com
                 throw new TimeoutException(BudgetExhaustedMessage(targetMethod.Name, _budgetMilliseconds));
             }
 
-            try
-            {
-                return targetMethod.Invoke(_inner, args);
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException != null)
-            {
-                // Without the wrapper: the tool layer and ComGateway go by the exception's type and HRESULT.
-                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw; // Unreachable; the line above always throws.
-            }
+            // A failure comes as the session threw it: the tool layer and ComGateway go by its type and HRESULT.
+            return targetMethod.Invoke(_inner, BindingFlags.DoNotWrapExceptions, null, args, null);
         }
     }
 }

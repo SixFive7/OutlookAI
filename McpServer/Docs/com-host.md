@@ -342,17 +342,13 @@ machine-readable body.
 An exception cannot cross a process. The child renders it as four fields - type name, message, HRESULT and the reason
 of a refusal - and the parent rebuilds the closest type from the switch in `ComHostErrorMapper`.
 
-Two reflective hops sit in series (`ComHostServer.Invoke`, then `GatewayRoutingProxy.Invoke`), and each wraps what its
-target throws in a `TargetInvocationException`. A wrapper that gets through is silent: every deliberate message
+A call passes two hops by reflection (`ComHostServer.Invoke`, then `GatewayRoutingProxy.Invoke`), and .NET can wrap what
+the target throws in a `TargetInvocationException`. A wrapper that gets through is silent: every deliberate message
 becomes "Exception has been thrown by the target of an invocation.", and the rebuild after a disconnect, which looks
-at the type, never runs. Three things prevent that, independent on purpose:
-
-- **The routing proxy unwraps its own hop** with `ExceptionDispatchInfo`, so that the gateway's exception filter,
-  which sits between the two hops, sees the real failure.
-- **The server unwraps in a loop**, so a reflective layer added below it changes nothing.
-- **T1 `ComHostErrorFidelityTests` checks the outcome** for every operation of `IOutlookSession`. It checks both ways
-  a failure travels, because most of the contract does not throw: it returns null and sets `out string? error`, inside
-  a frame that succeeded, and the service layer decides by that token.
+at the type, never runs. So each of them calls with `BindingFlags.DoNotWrapExceptions`, and T1
+`ComHostErrorFidelityTests` checks the outcome for every operation of `IOutlookSession`. It checks both ways a failure
+travels, because most of the contract does not throw: it returns null and sets `out string? error`, inside a frame that
+succeeded, and the service layer decides by that token.
 
 **A new exception type in the COM layer needs its `case` in `ComHostErrorMapper`.** No compiler relates the two, so
 `check-pinned-constants.ps1`, check 10, compares the switch with every `throw new` under `Core/Com`, `Core/Text` and

@@ -33,9 +33,9 @@ public sealed class InProcessBudgetTests
     // Comfortably inside.
     [InlineData(180_000L, 0L, true)]
     // Exactly the least that has to be left: still started.
-    [InlineData(180_000L, 180_000L - BudgetedSessionProxy.MinimumRemainingMilliseconds, true)]
+    [InlineData(180_000L, 180_000L - ComOperationBudgets.MinimumDispatchDeadlineMs, true)]
     // One millisecond less: refused, because nothing finishes in that time and the refusal says more than a timeout.
-    [InlineData(180_000L, 180_000L - BudgetedSessionProxy.MinimumRemainingMilliseconds + 1, false)]
+    [InlineData(180_000L, 180_000L - ComOperationBudgets.MinimumDispatchDeadlineMs + 1, false)]
     [InlineData(180_000L, 180_000L, false)]
     public void DispatchFloor_RefusesARemainderTooSmallToFinishAnything(long budget, long elapsed, bool expected)
     {
