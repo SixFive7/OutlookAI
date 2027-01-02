@@ -11,7 +11,6 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -336,18 +335,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>The version in Windows' list of programs; null when OutlookAI is not in it.</summary>
-        private Version? InstalledVersion()
-        {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(_pc.UninstallKey))
-                    return Version.TryParse(key?.GetValue("DisplayVersion") as string, out Version? version) ? version : null;
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
-            {
-                return null;
-            }
-        }
+        private Version? InstalledVersion() =>
+            Version.TryParse(WindowsRegistry.Live.TryReadText(_pc.UninstallKey, "DisplayVersion"), out Version? version) ? version : null;
 
         /// <summary>Whether a program of this name runs in this user's session. What another user of the PC runs does not count.</summary>
         private static bool IsRunning(string program)
