@@ -609,9 +609,6 @@ function New-RenderedDocument {
     if ($testAccount) {
         $document['_exchangeTestAccount'] = 'The Exchange test VM: two real Exchange mailboxes in one profile. The test account is the hub, the one mailbox the suite may write to (machineProfile ExchangeTestAccount). The real mailbox is a read-only bystander, which the count tripwire watches. Mail goes to the hub alone (the recipient allowlist), every item carries the tag and the run marker the host records, and the sweep deletes only items of a recorded run. No sink, no corpus and no generated population.'
     }
-    elseif ($ExchangeGuest) {
-        $document['_exchangeGuest'] = 'The Exchange test VM: one real Exchange mailbox, which is also the hub, and read-only: machineProfile ExchangeGuest refuses every write. No sink, no corpus and no generated population.'
-    }
     if ($Resolved.Omitted -contains 'mailSink' -and $testAccount) {
         $document['_mailSink'] = 'Absent: the Exchange VM has no mail sink. Its transport is Exchange itself, and a test sends only to the test account (RecipientAllowlist).'
     }
@@ -822,7 +819,6 @@ $script:TestAccountAloneNote = 'An Outlook profile of the Exchange test VM that 
 # What the second profile's file carries that the template has no field for: its note, and the nested folder.
 function Add-SharedMailboxFields {
     param([System.Collections.IDictionary] $Document, [string] $SharedMailboxName)
-    $Document.Remove('_exchangeGuest')
     $Document['_sharedMailbox'] = 'The second Outlook profile of the Exchange test VM (New-LiveTestSettings.ps1 -SharedMailboxName): the real mailbox''s account alone, and the test account''s mailbox opened as somebody else''s, through the Full Access the real mailbox has to it. machineProfile ExchangeGuest refuses every write, in both.'
     $Document['delegateNestedFolderProbe'] = [ordered]@{ storeDisplayName = $SharedMailboxName; folderName = $script:SharedNestedFolder; comParentPath = $script:SharedParentFolder }
 }
@@ -872,11 +868,11 @@ function Add-ExchangeTestAccountProblems {
         $Problems.Add('expectedDelegateStoreDisplayNames: must be empty in the profile that holds the test account - its mailbox is somebody else''s only in the second profile, which -SharedMailboxName renders.')
     }
 
-    $machineAccounts = Get-FieldValue $Settings 'hubPopulationManifestPath'
-    if (-not $machineAccounts.Present) {
+    $population = Get-FieldValue $Settings 'hubPopulationManifestPath'
+    if (-not $population.Present) {
         $Problems.Add('hubPopulationManifestPath: missing. On the Exchange VM it is null: every population a test needs is built by the run and removed again.')
     }
-    elseif ($null -ne $machineAccounts.Value) {
+    elseif ($null -ne $population.Value) {
         $Problems.Add('hubPopulationManifestPath: must be null on the Exchange VM - no generated population is kept in its test account; a run builds what it needs and removes it.')
     }
 
@@ -1551,23 +1547,14 @@ function Get-GitProvenance {
     $inside = @($Inputs | Where-Object { -not [System.IO.Path]::IsPathRooted($_) })
     $outside = @($Inputs | Where-Object { [System.IO.Path]::IsPathRooted($_) })
 
-    # Under 'Stop', Windows PowerShell 5.1 ends the script on the first line a program writes to stderr,
-    # also when it is redirected, and git writes warnings there. So each git call runs under 'Continue',
-    # put back in a finally, and $LASTEXITCODE alone says whether it worked.
     $text = $null
     try {
-        $saved = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try { $head = @(& git -C $Root rev-parse HEAD 2>$null) }
-        finally { $ErrorActionPreference = $saved }
+        $head = @(Invoke-NativeCommand { & git -C $Root rev-parse HEAD 2>$null })
         if ($LASTEXITCODE -ne 0 -or $head.Count -eq 0) { $text = 'an unknown repository commit (git did not answer)' }
         else {
             $text = "repository commit $(([string]$head[0]).Trim())"
             if ($inside.Count -gt 0) {
-                $saved = $ErrorActionPreference
-                $ErrorActionPreference = 'Continue'
-                try { $dirty = @(& git -C $Root status --porcelain -- $inside 2>$null) }
-                finally { $ErrorActionPreference = $saved }
+                $dirty = @(Invoke-NativeCommand { & git -C $Root status --porcelain -- $inside 2>$null })
                 if ($LASTEXITCODE -eq 0 -and $dirty.Count -gt 0) {
                     $text += " WITH UNCOMMITTED CHANGES to $($inside -join ' or '), so that commit does not fully describe these values"
                 }
@@ -1669,11 +1656,7 @@ function Resolve-ExchangeAddressPlaceholders {
 # gitignored credential files stand there, and a worktree has none.
 function Get-MainCheckout {
     param([string] $Root)
-    # Under 'Continue' and judged by its exit code, as in Get-GitProvenance.
-    $saved = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try { $common = @(& git -C $Root rev-parse --path-format=absolute --git-common-dir 2>$null) }
-    finally { $ErrorActionPreference = $saved }
+    $common = @(Invoke-NativeCommand { & git -C $Root rev-parse --path-format=absolute --git-common-dir 2>$null })
     if ($LASTEXITCODE -ne 0 -or $common.Count -eq 0) { throw "REFUSING: $Root is not a git checkout, so the main checkout that holds the Exchange VM's credential files is unknown. Pass -CredentialRoot." }
     return (Split-Path -Parent ([System.IO.Path]::GetFullPath(([string]$common[0]).Trim())))
 }
@@ -1698,11 +1681,12 @@ function Invoke-SelfTest {
         Assert-SelfTestTrue $What $refused
     }
 
+    # $Count is how many problems the change gives in all, so that a rule that fires where it should not is seen too.
+    # 0 leaves the number open.
     function Test-HasProblem {
-        param([string] $What, [string[]] $Problems, [string] $Needle)
-        $hit = $false
-        foreach ($problem in $Problems) { if ($problem.Contains($Needle)) { $hit = $true } }
-        if (-not $hit) { Write-Host ("       (problems were: {0})" -f ($Problems -join ' | ')) }
+        param([string] $What, [string[]] $Problems, [string] $Needle, [int] $Count = 0)
+        $hit = @($Problems | Where-Object { $_.Contains($Needle) }).Count -gt 0 -and ($Count -eq 0 -or @($Problems).Count -eq $Count)
+        if (-not $hit) { Write-Host ("       ({0} problem(s): {1})" -f @($Problems).Count, ($Problems -join ' | ')) }
         Assert-SelfTestEqual $What $true $hit
     }
 
@@ -2046,7 +2030,6 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'its population path is null in the file' $true ($null -eq $parsed.hubPopulationManifestPath)
     Assert-SelfTestEqual 'its blocks are absent from the file' 'False|False|False' ('{0}|{1}|{2}' -f ($null -ne (Get-ExactProperty $parsed 'corpus')), ($null -ne (Get-ExactProperty $parsed 'mailSink')), ($null -ne (Get-ExactProperty $parsed 'subjectOnlyProbe')))
     Assert-SelfTestEqual 'a note says why it has no sink' $true ([string]$parsed._mailSink).Contains('the Exchange VM has no mail sink')
-    Assert-SelfTestEqual 'and a note says it is read-only' $true ([string]$parsed._exchangeGuest).Contains('read-only')
     $found = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName $exchangeVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $exchangeVm
     Assert-SelfTestEqual 'and the rendered file breaks no rule' '' ($found -join ' | ')
@@ -2079,7 +2062,6 @@ function Invoke-SelfTest {
     $parsed = ConvertFrom-JsonText -Text $text -What 'the rendered test-account text'
     Assert-SelfTestEqual 'it renders the test-account profile' 'ExchangeTestAccount' $parsed.machineProfile
     Assert-SelfTestEqual 'a note says the hub is the test account and the real mailbox a bystander' $true ([string]$parsed._exchangeTestAccount).Contains('read-only bystander')
-    Assert-SelfTestEqual 'and no read-only note is left on it' $true ($null -eq (Get-ExactProperty $parsed '_exchangeGuest'))
     $found = New-Object System.Collections.Generic.List[string]
     Add-SettingsProblems -Settings $parsed -VMName $exchangeVm -Assigned $assigned -Populations $populations -Problems $found -ExchangeVmName $exchangeVm -ExchangeAccounts $accounts
     Assert-SelfTestEqual 'and the rendered test-account file breaks no rule' '' ($found -join ' | ')
@@ -2104,7 +2086,7 @@ function Invoke-SelfTest {
     }
     $parsed = ConvertFrom-JsonText -Text $sharedText -What 'the rendered second profile'
     Assert-SelfTestEqual 'the rendered file names the folder in a folder of that mailbox' "Test Mailbox|$script:SharedNestedFolder|$script:SharedParentFolder" (@($parsed.delegateNestedFolderProbe.storeDisplayName, $parsed.delegateNestedFolderProbe.folderName, $parsed.delegateNestedFolderProbe.comParentPath) -join '|')
-    Assert-SelfTestEqual 'a note says what it is, and the first profile''s is not left on it' @('True', 'True') @(([string]$parsed._sharedMailbox).Contains('somebody else'), ($null -eq (Get-ExactProperty $parsed '_exchangeGuest')))
+    Assert-SelfTestEqual 'a note says what it is' $true ([string]$parsed._sharedMailbox).Contains('somebody else')
     Assert-SelfTestEqual 'and it breaks no rule' '' ((Get-SharedProblems { param($s) }) -join ' | ')
     Test-HasProblem 'the same file without the name asked for is refused' (Get-SharedProblems { param($s) } -Name '') 'delegateNestedFolderProbe: not a field this script has a rule for'
     Test-HasProblem 'another mailbox than the one asked for is refused' (Get-SharedProblems { param($s) } -Name 'Another Mailbox') 'must name the mailbox given as -SharedMailboxName'
@@ -2165,20 +2147,20 @@ function Invoke-SelfTest {
     }
 
     Test-HasProblem 'a blank hub is refused' (Get-RuleProblems { param($s) $s.testHubStoreDisplayName = ' ' }) 'empty store name'
-    Test-HasProblem 'a hub that is not an address is refused' (Get-RuleProblems { param($s) $s.testHubStoreDisplayName = 'Hub Store'; $s.expectedStoreDisplayNames = @('Hub Store', 'Synthetic Corpus', 'Synthetic Bystander') }) 'not shaped like an SMTP address'
+    Test-HasProblem 'a hub that is not an address is refused' (Get-RuleProblems { param($s) $s.testHubStoreDisplayName = 'Hub Store' }) 'not shaped like an SMTP address' -Count 1
     Test-HasProblem 'a hub with a trailing space is refused' (Get-RuleProblems { param($s) $s.testHubStoreDisplayName = 'hub@render.invalid ' }) 'leading or trailing whitespace'
-    Test-HasProblem 'a hub missing from the census list is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('Synthetic Corpus', 'Synthetic Bystander') }) 'does not name the hub'
+    Test-HasProblem 'a hub missing from the census list is refused, there and as an indexed store nobody watches' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('Synthetic Corpus', 'bystander@render.invalid') }) 'does not name the hub' -Count 2
     Test-HasProblem 'an empty census list is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @() }) 'expectedStoreDisplayNames: is empty'
     Test-HasProblem 'a census list that is not a list is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = 'hub@render.invalid' }) 'must be a list'
-    Test-HasProblem 'a store named twice is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus', 'synthetic corpus', 'Synthetic Bystander') }) 'twice'
-    Test-HasProblem 'a store name with a slash is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus', 'Synthetic Bystander', 'A/B') }) 'contains a slash'
+    Test-HasProblem 'a store named twice is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus', 'synthetic corpus', 'bystander@render.invalid') }) 'twice' -Count 1
+    Test-HasProblem 'a store name with a slash is refused' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus', 'bystander@render.invalid', 'A/B') }) 'contains a slash' -Count 1
     Test-HasProblem 'a bystander missing from the census list is refused - the guest convention' (Get-RuleProblems { param($s) $s.expectedStoreDisplayNames = @('hub@render.invalid', 'Synthetic Corpus') }) "'bystander@render.invalid' is not ALSO in expectedStoreDisplayNames"
-    Test-HasProblem 'the hub declared a bystander is refused' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @('Synthetic Bystander', 'Synthetic Corpus', 'hub@render.invalid') }) 'names the hub'
+    Test-HasProblem 'the hub declared a bystander is refused' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @('bystander@render.invalid', 'Synthetic Corpus', 'hub@render.invalid') }) 'names the hub' -Count 1
     Test-HasProblem 'no bystander at all is refused, in the tier''s own words' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @(); $s.corpus = $null }) 'NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE'
     Test-HasProblem 'a delegate that is also in the census list is refused' (Get-RuleProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('identity@render.invalid') }) 'inside the identity-draft grant'
     Test-HasProblem 'the hub declared a delegate is refused' (Get-RuleProblems { param($s) $s.expectedDelegateStoreDisplayNames = @('hub@render.invalid') }) 'names the hub'
-    Test-HasProblem 'a corpus store that is not a bystander is refused' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @('Synthetic Bystander') }) 'is not declared in bystanderStoreDisplayNames'
-    Test-HasProblem 'a corpus store outside the census list is refused' (Get-RuleProblems { param($s) $s.corpus.storeDisplayName = 'Elsewhere'; $s.bystanderStoreDisplayNames = @('Synthetic Bystander', 'Elsewhere') }) "corpus.storeDisplayName: 'Elsewhere' is not in expectedStoreDisplayNames"
+    Test-HasProblem 'a corpus store that is not a bystander is refused' (Get-RuleProblems { param($s) $s.bystanderStoreDisplayNames = @('bystander@render.invalid') }) 'is not declared in bystanderStoreDisplayNames' -Count 1
+    Test-HasProblem 'a corpus store outside the census list is refused, as the corpus and as a bystander' (Get-RuleProblems { param($s) $s.corpus.storeDisplayName = 'Elsewhere'; $s.bystanderStoreDisplayNames = @('bystander@render.invalid', 'Elsewhere'); $s.indexedStoreDisplayNames = @('hub@render.invalid', 'bystander@render.invalid') }) "corpus.storeDisplayName: 'Elsewhere' is not in expectedStoreDisplayNames" -Count 2
     Test-HasProblem 'a manifest not named after its corpus is refused' (Get-RuleProblems { param($s) $s.corpus.manifestPath = 'C:\OutlookAI-Q5\vm-synthetic.jsonl' }) 'must be named corpus-vm-synthetic.jsonl'
     Test-HasProblem 'a relative manifest path is refused' (Get-RuleProblems { param($s) $s.corpus.manifestPath = 'corpus-vm-synthetic.jsonl' }) 'must be an absolute path'
     Test-HasProblem 'a corpus id with a space is refused' (Get-RuleProblems { param($s) $s.corpus.corpusId = 'vm synthetic' }) 'ASCII letters, digits'
@@ -2259,7 +2241,7 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# The helpers the scripts share: the self-test's assertions.
+# The helpers the scripts share: Invoke-NativeCommand and the self-test's assertions.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
