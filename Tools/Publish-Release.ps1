@@ -75,7 +75,9 @@
           to the stamp commit.
 
     Everything lands in <WorkRoot>\v<version>\, and release.json there is the record of the run: what
-    step 10 says of the tests is testCounts, liveTests and rehearsal in it.
+    step 10 says of the tests is testCounts, liveTests and rehearsal in it. A path of a file in that
+    folder is written from the folder, so it stays right when the folder goes aside. With -Execute the
+    record is written before the push and after every step that cannot be taken back.
 
     It needs both PowerShell 7 and Windows PowerShell 5.1, and runs under either. It also needs Visual
     Studio with the Office workload, Inno Setup 6, the Windows SDK's signtool, the .NET 11 SDK, gh
@@ -92,17 +94,16 @@
     Publish. Without it the run is a dry run (above).
 
 .PARAMETER VstoRuntimePath
-    The staged VSTO runtime redistributable. Default: .work\media\vstor_redist.exe, then
-    Redist\vstor_redist.exe, where it was staged until 2026-12-31 (Testbed/MEDIA.md).
+    The staged VSTO runtime redistributable. Default: .work\media\vstor_redist.exe, the place
+    Testbed/MEDIA.md names. Publish-AddInPayload.ps1 holds it to its pinned SHA-256 and length.
 
 .PARAMETER RegisterAiPath
-    The staged RegisterAI.exe. Default: .work\media\RegisterAI.exe, the place Testbed/MEDIA.md names.
-    Publish-AddInPayload.ps1 holds it to its pinned SHA-256 and length.
+    The staged RegisterAI.exe. Default: .work\media\RegisterAI.exe, held to its pin in the same way.
 
 .PARAMETER WorkRoot
     Where releases are built: <WorkRoot>\v<version>. A folder of that name from an earlier run goes
-    aside first, as v<version>-before-<time>, because it is the record of what that run did. Default
-    .work\release, which git ignores.
+    aside first, as v<version>-before-<time>, because it is the record of what that run did. While that
+    run still goes, a second one of the same version refuses. Default .work\release, which git ignores.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to the folder above this script's.
@@ -145,6 +146,9 @@ $ErrorActionPreference = 'Stop'
 if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
+# One culture for every date and number this script writes: a PC with another calendar would date the release
+# in another century.
+[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
 # The running edition's own Security and Utility modules, by path: OwnEditionModules.ps1 says why.
 . (Join-Path $PSScriptRoot '..\Testbed\host\OwnEditionModules.ps1')
 
@@ -160,8 +164,8 @@ $Remote = 'origin'
 $ReleaseBranch = 'master'
 
 # The largest installer that version 3.1.0.325 accepts. A larger one would end automatic updates on every
-# PC that still has that version, without a word. The updater of later versions takes more
-# (UpdateCheck.MaxDownloadBytes), and check-pinned-constants.ps1 holds that this is never over it.
+# PC that still has that version, without a word. check-pinned-constants.ps1 holds that this is never over
+# it, nor over what the updater of this version takes (UpdateCheck.MaxDownloadBytes).
 $InstallerCapMB = 50
 
 # RFC 3161 timestamp servers, tried in order, so one server's outage does not fail a release.
@@ -236,8 +240,10 @@ $CompareSwitch = 'CompareInstalledTargets'
 $BuildScript = 'Testbed\host\Publish-AddInPayload.ps1'
 $TestRunner = 'Testbed\host\Invoke-TestsOnBuildVm.ps1'
 
-# What a live run proves nothing about, as paths for git: a change in these leaves its verdict as good as it was.
-$NotProvenLive = @('Testbed', 'Tools', 'Docs', '*.md', 'McpServer/OutlookAI.McpServer.Tests/T1', 'McpServer/OutlookAI.McpServer.Tests/T3', 'McpServer/OutlookAI.RemediationTools', 'McpServer/OutlookAI.AuditLogStress')
+# What is neither the product nor the live tests, as paths for git: a change in these leaves the verdict of a
+# live run as good as it was. Testbed file by file, because the product compiles one of its C# files.
+$NotProvenLive = @('Testbed/host', 'Testbed/media', 'Testbed/*.json', 'Testbed/guest/*.ps1', 'Testbed/guest/*.prf', 'Testbed/guest/*.xml', 'Testbed/guest/OpenChat.cs',
+    'Tools', 'Docs', '*.md', 'McpServer/OutlookAI.McpServer.Tests/T1', 'McpServer/OutlookAI.McpServer.Tests/T3', 'McpServer/OutlookAI.RemediationTools', 'McpServer/OutlookAI.AuditLogStress')
 
 # Step 7. It takes -OutDir, so its record lands with the release's.
 $VulnerablePackagesScript = 'Tools\Test-VulnerablePackages.ps1'
@@ -245,7 +251,7 @@ $VulnerablePackagesScript = 'Tools\Test-VulnerablePackages.ps1'
 # Every program call goes through Invoke-NativeCommand (ScriptHelpers.ps1), so that Windows PowerShell
 # 5.1 cannot end the script on a program's first stderr line.
 . (Join-Path $PSScriptRoot '..\Testbed\guest\ScriptHelpers.ps1')
-# Get-RunRoots: where the runs of every checkout are.
+# Get-RunRoots, where the runs of every checkout are, and Lock-RunFolder.
 . (Join-Path $PSScriptRoot '..\Testbed\host\RunCopies.ps1')
 
 # =============================================================================================
@@ -257,16 +263,15 @@ function Test-VersionBumpText {
     param([string] $Bump)
     if (-not $Bump) { return '-VersionBump is required: major.minor.patch, e.g. 0.0.1 for a patch, 0.1.0 for a minor, 1.0.0 for a major release.' }
     if ($Bump -notmatch '^\d+\.\d+\.\d+$') { return "Invalid -VersionBump '$Bump'. It must be major.minor.patch (e.g. 1.0.0, 0.1.0, 0.0.1)." }
-    if ($Bump -eq '0.0.0') { return 'A -VersionBump of 0.0.0 is not valid: every release must bump at least the patch version (e.g. 0.0.1).' }
+    if ($Bump -match '^[0.]+$') { return "A -VersionBump of $Bump is not valid: every release must bump at least the patch version (e.g. 0.0.1)." }
     return $null
 }
 
-# The base version a release tag carries: v3.1.0.325 -> 3.1.0. A tag that is not one, or no release at
-# all, is 0.0.0.
+# The base version a release tag carries: v3.1.0.325 -> 3.1.0. $null for a tag that is no release's.
 function Get-BaseVersionFromTag {
     param([string] $Tag)
-    if ($Tag -match '^v?(\d+\.\d+\.\d+)') { return $Matches[1] }
-    return '0.0.0'
+    if ($Tag -match '^v?(\d+\.\d+\.\d+)\.\d+$') { return $Matches[1] }
+    return $null
 }
 
 # A major bump resets minor and patch, a minor bump resets patch, a patch bump adds.
@@ -293,7 +298,6 @@ function Get-FullVersion {
     }
     return $full
 }
-
 
 # A body GitHub would refuse. New-ReleaseBody has already dropped the per-entry links, so here the
 # headlines alone do not fit. Publishing refuses it; a dry run notes it and goes on.
@@ -495,11 +499,12 @@ function Get-SharedOpeningWords {
     return $n
 }
 
-# What is wrong with one entry, given its joined text and the line it starts on. The icon is compared
-# ordinally: a culture comparison ignores the variation selector that three of the icons carry.
+# What is wrong with one entry. The icon is compared ordinally: a culture comparison ignores the variation
+# selector that three of the icons carry.
 function Get-EntryProblems {
-    param([string] $Joined, [int] $Line)
-    $where = "CHANGELOG.md:$Line"
+    param($Entry)
+    $Joined = Join-ChangelogEntry $Entry
+    $where = "CHANGELOG.md:$($Entry.First)"
     $excerpt = $Joined
     if ($excerpt.Length -gt 90) { $excerpt = $excerpt.Substring(0, 90) + '...' }
     $e = Split-ChangelogEntry $Joined
@@ -513,6 +518,13 @@ function Get-EntryProblems {
     if ($h.Length -gt $HeadlineBudget) { $problems += "${where}: the headline is $($h.Length) characters, over the $HeadlineBudget a headline may be - $h" }
     $shared = Get-SharedOpeningWords $h $e.Detail
     if ($shared -gt $RestatementBudget) { $problems += "${where}: the detail opens with $shared of the headline's own words in a row, which is the headline said twice - $excerpt" }
+    if (-not $e.Detail) { $problems += "${where}: a headline with no detail under it - $h" }
+    elseif ($Entry.Lines[0] -notmatch '\*\*\s*$') { $problems += "${where}: the headline does not stand alone on the entry's first line - $excerpt" }
+    for ($k = 1; $k -lt $Entry.Lines.Count; $k++) {
+        $line = [string]$Entry.Lines[$k]
+        if ($line.Trim() -and $line -notmatch '^  \S') { $problems += "CHANGELOG.md:$($Entry.First + $k): a line of a detail is indented by two spaces - $($line.Trim())" }
+        elseif ($line -match '^  (?:([-+*]|#+|\d+[.)])(?:\s|$)|>)') { $problems += "CHANGELOG.md:$($Entry.First + $k): Markdown reads the start of this line as a list, a quote or a heading; break the line elsewhere - $($line.Trim())" }
+    }
     return $problems
 }
 
@@ -559,41 +571,12 @@ function Test-UnreleasedSection {
     $problems += @($section.Problems)
     $problems += @(Get-GroupProblems $section.Groups $section.Heading)
     foreach ($e in @($section.Entries)) {
-        $joined = Join-ChangelogEntry $e
-        $problems += @(Get-EntryProblems -Joined $joined -Line $e.First)
-        $parts = Split-ChangelogEntry $joined
+        $problems += @(Get-EntryProblems $e)
+        $parts = Split-ChangelogEntry (Join-ChangelogEntry $e)
         if ($null -ne $parts) { $problems += @(Get-UntypedCharacterProblems $parts.Headline "The headline at CHANGELOG.md:$($e.First)") }
     }
     if ($section.Preamble) { $problems += @(Get-UntypedCharacterProblems $section.Preamble "The Unreleased section's preamble") }
     return [pscustomobject]@{ Problems = $problems; Entries = @($section.Entries).Count; Preamble = $section.Preamble }
-}
-
-# The anchor GitHub gives a heading: code spans lose their angle brackets, a link becomes its text, inline
-# HTML goes, and so do code and emphasis marks; then letters, digits, hyphens and underscores stay, in
-# lower case, a space becomes a hyphen, and the rest goes.
-function Get-GitHubAnchor {
-    param([string] $Heading)
-    $text = $Heading
-    $spans = [regex]::Matches($text, '`([^`]*)`')
-    for ($k = $spans.Count - 1; $k -ge 0; $k--) {
-        $s = $spans[$k]
-        $text = $text.Substring(0, $s.Index) + ($s.Groups[1].Value -replace '[<>]', '') + $text.Substring($s.Index + $s.Length)
-    }
-    $text = [regex]::Replace($text, '\[([^\]]*)\]\([^)]*\)', '$1')
-    $text = [regex]::Replace($text, '<[^>]*>', '')
-    $text = [regex]::Replace($text, '[`*]', '')
-    $slug = New-Object System.Text.StringBuilder
-    foreach ($ch in $text.Trim().ToCharArray()) {
-        if ([char]::IsLetterOrDigit($ch) -or $ch -eq [char]'-' -or $ch -eq [char]'_') { $null = $slug.Append([char]::ToLowerInvariant($ch)) }
-        elseif ($ch -eq [char]' ' -or $ch -eq [char]"`t") { $null = $slug.Append('-') }
-        else {
-            $category = [System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($ch)
-            if ($category -eq [System.Globalization.UnicodeCategory]::NonSpacingMark -or
-                $category -eq [System.Globalization.UnicodeCategory]::SpacingCombiningMark -or
-                $category -eq [System.Globalization.UnicodeCategory]::EnclosingMark) { $null = $slug.Append($ch) }
-        }
-    }
-    return $slug.ToString()
 }
 
 # The GitHub release body for $Version, made from the stamped changelog - the text the stamp commit carries
@@ -624,7 +607,8 @@ function New-ReleaseBody {
         return $result
     }
     $file = $RepositoryUrl + '/blob/v' + $Version + '/CHANGELOG.md'
-    $anchor = Get-GitHubAnchor ($section.Heading -replace '^##\s+', '')
+    # What GitHub makes of "## v<version> - <date>", the heading Set-ChangelogStamp writes.
+    $anchor = $section.Heading.Substring('## '.Length).Replace('.', '').Replace(' ', '-')
     $paragraphs = @()
     if ($section.Preamble) {
         $paragraphs = @(($section.Preamble -split "\n[ \t]*\n") | ForEach-Object { ($_ -replace '\s+', ' ').Trim() } | Where-Object { $_.Length -gt 0 })
@@ -768,6 +752,24 @@ function Get-GhReleaseArgumentList {
         '--title', "OutlookAI $Tag", '--notes-file', $NotesFile)
 }
 
+# A command as somebody can paste it into PowerShell: an argument with a space or another character that
+# PowerShell reads stands between single quotes.
+function Format-Command {
+    param([string[]] $Words)
+    return (@($Words | ForEach-Object { if ($_ -match '^[A-Za-z0-9_./\\:=-]+$') { $_ } else { "'" + $_.Replace("'", "''") + "'" } }) -join ' ')
+}
+
+# What the build script is started with. The media are named only when the caller named them: it knows where
+# they are staged, and holds them to their pins. They are named from PowerShell's own folder, and the build
+# script runs in another.
+function Get-BuildArgumentList {
+    param([string] $Root, [string] $Commit, [string] $Version, [string] $OutDir, [string] $Thumbprint, [string] $VstoRuntime, [string] $RegisterAi)
+    $list = @('-RepoRoot', (Format-Argument $Root), '-Ref', $Commit, '-Version', $Version, '-OutDir', (Format-Argument $OutDir), '-ReleaseSigningThumbprint', $Thumbprint)
+    if ($VstoRuntime) { $list += @('-VstoRuntimePath', (Format-Argument $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($VstoRuntime))) }
+    if ($RegisterAi) { $list += @('-RegisterAiPath', (Format-Argument $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RegisterAi))) }
+    return $list
+}
+
 # The pinned thumbprint, as OutlookAI.csproj holds it. check-pinned-constants.ps1 holds the updater's copy
 # equal to it.
 function Get-PinnedThumbprint {
@@ -778,16 +780,27 @@ function Get-PinnedThumbprint {
 }
 
 # An empty folder for this run. One that an earlier run of the same version left goes aside, whole, and its
-# new path is returned; '' when there was none.
+# new path is returned; '' when there was none. A run that still goes holds its lock file open, and Windows
+# renames no folder with an open file in it.
 function New-ReleaseDirectory {
     param([string] $Path, [DateTime] $Now)
     $aside = ''
     if (Test-Path -LiteralPath $Path) {
         $aside = "$Path-before-$($Now.ToString('yyyyMMdd-HHmmss'))"
-        Rename-Item -LiteralPath $Path -NewName ([System.IO.Path]::GetFileName($aside))
+        try { Rename-Item -LiteralPath $Path -NewName ([System.IO.Path]::GetFileName($aside)) }
+        catch { throw "REFUSING: $Path cannot go aside, so another run of this version still goes, or a program has a file in it open: $($_.Exception.Message)" }
     }
     [void](New-Item -ItemType Directory -Force -Path $Path)
     return $aside
+}
+
+# Writes the run's record, with how far publishing came.
+function Save-ReleaseRecord {
+    param([System.Collections.IDictionary] $Record, [string] $Path, [bool] $Published, [string] $Publication)
+    $Record['finished'] = (Get-Date).ToString('o')
+    $Record['published'] = $Published
+    $Record['publication'] = $Publication
+    Set-Content -LiteralPath $Path -Value ($Record | ConvertTo-Json -Depth 6) -Encoding UTF8
 }
 
 # The results folder Invoke-TestsOnBuildVm.ps1 names in its log ("results   <dir>").
@@ -813,8 +826,18 @@ function Find-NewestRun {
     return $null
 }
 
+# Where the rehearsals of every checkout are, from the lines of `git worktree list --porcelain`.
+function Get-RehearsalRoots {
+    param([string[]] $WorktreeLines)
+    return @($WorktreeLines | Where-Object { $_ -cmatch '^worktree \S' } | ForEach-Object { Join-Path $_.Substring('worktree '.Length).Replace('/', '\') '.work\release-rehearsals' })
+}
+
 # A live run or a rehearsal that says something of the whole: it left nothing out, and came to its end.
 $WholeRunWithVerdict = { param($Said) $Said.narrowed -eq $false -and @('PASS', 'FAIL') -ccontains $Said.verdict }
+
+# A run on the build VM that passed with nothing left out. Its summary says whether only some self-tests were
+# asked for; one that does not say it counts for nothing here.
+$WholePassedRun = { param($Said) $Said.verdict -ceq 'PASS' -and $Said.filter -ceq 'Category!=Live' -and [int]$Said.selfTests.run -gt 0 -and $Said.selfTests.narrowed -eq $false }
 
 # How much ran in a run on the build VM, from its summary.json. Nothing at all gives zeros.
 function Get-TestCounts {
@@ -845,7 +868,7 @@ function Get-TestCountWords {
 }
 
 # One line on a live run or a rehearsal: how it ended, when, and how far its commit is from this release's.
-# -FilesChanged is the number of files it proves something about that differ, $null when git cannot say.
+# -FilesChanged is the number of files of the product and the live tests that differ, $null when git cannot say.
 function Get-RunWords {
     param([object] $Said, [string] $Head, [object] $FilesChanged)
     if ($null -eq $Said) { return 'NONE FOUND: no record of a whole one is kept on this PC' }
@@ -855,7 +878,7 @@ function Get-RunWords {
     if ($sha -ceq $Head) { return "$words, of this commit" }
     if (-not $sha -or $null -eq $FilesChanged) { return "$words, of another commit, and git cannot say how far it is from this one" }
     $words += ", of $($sha.Substring(0, 12)); "
-    if ($FilesChanged -eq 0) { return $words + 'nothing it proves something about has changed since' }
+    if ($FilesChanged -eq 0) { return $words + 'no file of the product or the live tests has changed since' }
     return $words + "$FilesChanged file(s) of the product or the live tests have changed since"
 }
 
@@ -1023,13 +1046,17 @@ Say ''
 Say '== 2. Version =='
 $latest = Invoke-Gh -Arguments @('release', 'view', '--repo', $repository, '--json', 'tagName', '-q', '.tagName')
 if ($latest.ExitCode -ne 0) {
-    # Only "there is no release yet" may count as 0.0.0: a network failure read that way would release
-    # 0.0.1.<n>.
-    if ($latest.Text -match 'release not found') { $latestTag = '' }
-    else { throw "REFUSING: gh could not read the latest release (exit $($latest.ExitCode)): $($latest.Text)" }
+    # Only "there is no release yet" may count as 0.0.0: a network failure read that way, or a tag that is no
+    # version, would release 0.0.1.<n>, which no installed copy takes for an update.
+    if ($latest.Text -notmatch 'release not found') { throw "REFUSING: gh could not read the latest release (exit $($latest.ExitCode)): $($latest.Text)" }
+    $latestTag = ''
+    $currentBase = '0.0.0'
 }
-else { $latestTag = $latest.Text }
-$currentBase = Get-BaseVersionFromTag $latestTag
+else {
+    $latestTag = $latest.Text
+    $currentBase = Get-BaseVersionFromTag $latestTag
+    if (-not $currentBase) { throw "REFUSING: the latest release on GitHub is tagged '$latestTag', not v<major>.<minor>.<patch>.<number>, so it says no version to count on from." }
+}
 $base = Get-NextBaseVersion -Current $currentBase -Bump $VersionBump
 $count = [int](Invoke-Git -Arguments @('rev-list', '--count', $head)).Text
 $version = Get-FullVersion -Base $base -CommitCount $count
@@ -1046,6 +1073,8 @@ $record.version = $version
 
 $outDir = Join-Path $WorkRoot $tag
 $earlierRun = New-ReleaseDirectory -Path $outDir -Now $started
+# Held until this process ends, so that no other run takes this folder, and the installer in it, away.
+$releaseLock = Lock-RunFolder $outDir
 $logDir = New-Item -ItemType Directory -Force -Path (Join-Path $outDir 'logs')
 Say "  output     $outDir"
 if ($earlierRun) { Say "  an earlier run of $version stands in $earlierRun now" }
@@ -1165,7 +1194,7 @@ Say ''
 Say '== 7. Security: known-vulnerable packages =='
 $vulnDir = Join-Path $outDir 'vulnerable-packages'
 $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $VulnerablePackagesScript) -ScriptArguments @('-OutDir', (Format-Argument $vulnDir)) -LogStem (Join-Path $logDir 'vulnerable-packages') -TimeoutMinutes 30
-$record.vulnerablePackages = [ordered]@{ exitCode = $r.ExitCode; timedOut = $r.TimedOut; summary = (Join-Path $vulnDir 'summary.txt') }
+$record.vulnerablePackages = [ordered]@{ exitCode = $r.ExitCode; timedOut = $r.TimedOut; summary = 'vulnerable-packages\summary.txt' }
 if ($r.TimedOut -or $r.ExitCode -ne 0) {
     Show-LogTail $r.Out 25
     throw "REFUSING TO RELEASE: $($VulnerablePackagesScript.Replace('\', '/')) exit $($r.ExitCode) (timed out: $($r.TimedOut)) - 1 a NuGet package with a known vulnerability or a security release of .NET after the pinned one, 3 not checked, 4 refused. Log: $($r.Out)"
@@ -1175,23 +1204,8 @@ Say '  OK  no known vulnerability in any NuGet package of the MCP server''s proj
 # ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 8. Build (Testbed/host/Publish-AddInPayload.ps1, the release build) =='
-$vsto = $VstoRuntimePath
-if (-not $vsto) {
-    foreach ($c in @((Join-Path $RepoRoot '.work\media\vstor_redist.exe'), (Join-Path $RepoRoot 'Redist\vstor_redist.exe'))) {
-        if (Test-Path -LiteralPath $c) { $vsto = $c; break }
-    }
-}
-if (-not $vsto -or -not (Test-Path -LiteralPath $vsto)) {
-    throw 'REFUSING: the VSTO runtime redistributable is not staged - not at .work\media\vstor_redist.exe, not at Redist\vstor_redist.exe. Testbed/MEDIA.md says where it comes from; pass -VstoRuntimePath if it is elsewhere.'
-}
-$registerAi = $RegisterAiPath
-if (-not $registerAi) { $registerAi = Join-Path $RepoRoot '.work\media\RegisterAI.exe' }
-if (-not (Test-Path -LiteralPath $registerAi)) {
-    throw "REFUSING: RegisterAI is not staged at $registerAi. Testbed/MEDIA.md says where it comes from; pass -RegisterAiPath if it is elsewhere."
-}
 $buildDir = Join-Path $outDir 'build'
-$buildArgs = @('-RepoRoot', (Format-Argument $RepoRoot), '-Ref', $head, '-Version', $version, '-OutDir', (Format-Argument $buildDir),
-    '-ReleaseSigningThumbprint', $thumb, '-VstoRuntimePath', (Format-Argument $vsto), '-RegisterAiPath', (Format-Argument $registerAi))
+$buildArgs = Get-BuildArgumentList -Root $RepoRoot -Commit $head -Version $version -OutDir $buildDir -Thumbprint $thumb -VstoRuntime $VstoRuntimePath -RegisterAi $RegisterAiPath
 Say "  $($BuildScript.Replace('\', '/')) $($buildArgs -join ' ')"
 $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $BuildScript) -ScriptArguments $buildArgs -LogStem (Join-Path $logDir 'build') -TimeoutMinutes 60
 if ($r.TimedOut -or $r.ExitCode -ne 0) {
@@ -1234,7 +1248,7 @@ Say "  $installer"
 Say "  signed by $($signer.Subject) ($thumb), timestamped by $($sig.TimeStamperCertificate.Subject) via $usedServer"
 Say ("  WinVerifyTrust 0x{0:X8}, the result the shipped updater accepts, and the signer it pins" -f $trust)
 Say "  $([math]::Round($installerItem.Length / 1MB, 2)) MB of the $InstallerCapMB MB cap; sha256 $installerHash"
-$record.installer = [ordered]@{ file = $installer; bytes = $installerItem.Length; sha256 = $installerHash; signer = $signer.Subject; winVerifyTrust = ('0x{0:X8}' -f $trust); timestampServer = $usedServer }
+$record.installer = [ordered]@{ file = $installerItem.Name; bytes = $installerItem.Length; sha256 = $installerHash; signer = $signer.Subject; winVerifyTrust = ('0x{0:X8}' -f $trust); timestampServer = $usedServer }
 
 # ---------------------------------------------------------------------------------------------
 Say ''
@@ -1259,7 +1273,7 @@ if ($emptyProblem) { throw "REFUSING TO RELEASE: $emptyProblem" }
 $runRoots = @(Get-RunRoots -Repo $RepoRoot)
 $before = Find-NewestRun -Roots $runRoots -Pattern '^\d{8}-\d{6}-[0-9a-f]{12}' -Accept {
     param($Said)
-    return $Said.verdict -ceq 'PASS' -and $Said.filter -ceq 'Category!=Live' -and [int]$Said.selfTests.run -gt 0 -and $Said.revision.sha -cne $head -and
+    return (& $WholePassedRun $Said) -and $Said.revision.sha -cne $head -and
     (Invoke-Git -Arguments @('merge-base', '--is-ancestor', [string]$Said.revision.sha, $head) -AllowFailure).ExitCode -eq 0
 }
 $beforeCounts = $null
@@ -1267,7 +1281,7 @@ if ($null -ne $before) { $beforeCounts = Get-TestCounts $before }
 $record.testCounts = [ordered]@{ now = $counts; before = $beforeCounts; beforeCommit = [string]$before.revision.sha; says = (Get-TestCountWords $counts $beforeCounts ([string]$before.revision.sha)) }
 $testWords = @("tests           $($record.testCounts.says)")
 $record.liveTests = [ordered]@{}
-$rehearsalRoots = @($runRoots | ForEach-Object { Join-Path (Split-Path -Parent $_) 'release-rehearsals' } | Sort-Object -Unique)
+$rehearsalRoots = Get-RehearsalRoots (Invoke-Git -Arguments @('worktree', 'list', '--porcelain')).Lines
 foreach ($kind in @('indexed', 'unindexed', 'exchange', 'rehearsal')) {
     if ($kind -eq 'rehearsal') { $run = Find-NewestRun -Roots $rehearsalRoots -Pattern '^\d{8}-\d{6}-' -Accept $WholeRunWithVerdict }
     else { $run = Find-NewestRun -Roots $runRoots -Pattern "^\d{8}-\d{6}-$kind-" -Accept $WholeRunWithVerdict }
@@ -1323,13 +1337,11 @@ $ghArgs = Get-GhReleaseArgumentList -Repository $repository -Tag $tag -Asset $in
 $recordPath = Join-Path $outDir 'release.json'
 
 if (-not $Execute) {
-    $record.finished = (Get-Date).ToString('o')
-    $record.published = $false
-    Set-Content -LiteralPath $recordPath -Value ($record | ConvertTo-Json -Depth 6) -Encoding UTF8
+    Save-ReleaseRecord $record $recordPath $false 'a dry run publishes nothing'
     Say ''
     Say "DRY RUN COMPLETE in $([int]((Get-Date) - $started).TotalMinutes) minute(s). Steps 1-11 ran for real; nothing was published. -Execute would now run:"
-    Say "  git $($pushArgs -join ' ')"
-    Say "  gh $($ghArgs -join ' ')"
+    Say "  $(Format-Command (@('git') + $pushArgs))"
+    Say "  $(Format-Command (@('gh') + $ghArgs))"
     Say "  and fast-forward a local $ReleaseBranch that sits on $($head.Substring(0, 12))."
     foreach ($l in $testWords) { Say "  $l" }
     Say "  Record: $recordPath"
@@ -1342,19 +1354,23 @@ Say '== 12. PUBLISH =='
 $null = Invoke-Git -Arguments @('fetch', '--quiet', $Remote, $ReleaseBranch)
 $remoteNow = (Invoke-Git -Arguments @('rev-parse', '--verify', "refs/remotes/$Remote/$ReleaseBranch^{commit}")).Text
 if ($remoteNow -ne $head) { throw "REFUSING: $Remote/$ReleaseBranch moved to $remoteNow while the release was built from $head. Nothing was published; run the release again." }
+Save-ReleaseRecord $record $recordPath $false 'nothing is published yet'
 $push = Invoke-Git -Arguments $pushArgs -AllowFailure
 if ($push.ExitCode -ne 0) { throw "REFUSING: the push of the stamp commit was rejected (exit $($push.ExitCode)); nothing was released:`n$($push.Text)" }
+Save-ReleaseRecord $record $recordPath $false "the stamp commit is pushed to $ReleaseBranch; no answer yet that the release is made"
 Say "  pushed $stampCommit to $Remote/$ReleaseBranch"
 $create = Invoke-Gh -Arguments $ghArgs
 if ($create.ExitCode -ne 0) {
-    throw "The stamp commit is on $Remote/$ReleaseBranch but gh release create failed (exit $($create.ExitCode)):`n$($create.Text)`nRetry exactly this - the commit and the installer are both still right:`n  gh $($ghArgs -join ' ')"
+    throw "The stamp commit is on $Remote/$ReleaseBranch but gh release create failed (exit $($create.ExitCode)):`n$($create.Text)`nRetry exactly this - the commit and the installer are both still right:`n  $(Format-Command (@('gh') + $ghArgs))"
 }
+Save-ReleaseRecord $record $recordPath $true 'the release is made; what GitHub holds of it is not read back yet'
 Say "  $($create.Text)"
 $view = Invoke-Gh -Arguments @('release', 'view', $tag, '--repo', $repository, '--json', 'tagName,assets')
 if ($view.ExitCode -ne 0) { throw "gh release view $tag failed after the release was created (exit $($view.ExitCode)): $($view.Text)" }
 $published = $view.Text | ConvertFrom-Json
 $asset = @($published.assets | Where-Object { $_.name -eq [System.IO.Path]::GetFileName($installer) })
 if ($asset.Count -ne 1 -or [long]$asset[0].size -ne $installerItem.Length) { throw "The release $tag exists, but its asset is not the $($installerItem.Length)-byte installer: $($view.Text)" }
+Save-ReleaseRecord $record $recordPath $true 'the release is made, and GitHub holds the installer'
 Say "  $tag published with $($asset[0].name), $($asset[0].size) bytes"
 $branch = (Invoke-Git -Arguments @('rev-parse', '--abbrev-ref', 'HEAD')).Text
 if ($branch -eq $ReleaseBranch) {
@@ -1362,9 +1378,6 @@ if ($branch -eq $ReleaseBranch) {
     Say "  local $ReleaseBranch fast-forwarded to the stamp commit"
 }
 else { Say "  HEAD is on '$branch', not ${ReleaseBranch}: run 'git pull --rebase' on $ReleaseBranch before continuing work there." }
-$record.finished = (Get-Date).ToString('o')
-$record.published = $true
-Set-Content -LiteralPath $recordPath -Value ($record | ConvertTo-Json -Depth 6) -Encoding UTF8
 Say ''
 Say "RELEASED $tag in $([int]((Get-Date) - $started).TotalMinutes) minute(s). Record: $recordPath"
 foreach ($l in $testWords) { Say "  $l" }

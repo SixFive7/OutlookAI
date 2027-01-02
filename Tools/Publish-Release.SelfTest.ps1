@@ -35,7 +35,9 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'a patch bump is accepted' $true ($null -eq (Test-VersionBumpText '0.0.1'))
     Assert-SelfTestEqual 'a major bump is accepted' $true ($null -eq (Test-VersionBumpText '1.0.0'))
     Assert-SelfTestEqual 'no bump is refused' $true ([string](Test-VersionBumpText '')).Contains('required')
-    Assert-SelfTestEqual '0.0.0 is refused' $true ([string](Test-VersionBumpText '0.0.0')).Contains('at least the patch')
+    foreach ($nothing in @('0.0.0', '00.0.0', '0.00.0', '0.0.00')) {
+        Assert-SelfTestEqual "$nothing is refused" $true ([string](Test-VersionBumpText $nothing)).Contains('at least the patch')
+    }
     Assert-SelfTestEqual 'two parts are refused' $true ([string](Test-VersionBumpText '0.1')).Contains('major.minor.patch')
     Assert-SelfTestEqual 'four parts are refused' $true ([string](Test-VersionBumpText '0.0.1.0')).Contains('major.minor.patch')
     Assert-SelfTestEqual 'a v prefix is refused' $true ([string](Test-VersionBumpText 'v0.0.1')).Contains('major.minor.patch')
@@ -44,8 +46,9 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Write-Host '== the version =='
     Assert-SelfTestEqual 'the base of the latest tag' '3.1.0' (Get-BaseVersionFromTag 'v3.1.0.325')
     Assert-SelfTestEqual 'a tag without the v' '2.3.4' (Get-BaseVersionFromTag '2.3.4.145')
-    Assert-SelfTestEqual 'no release at all is 0.0.0' '0.0.0' (Get-BaseVersionFromTag '')
-    Assert-SelfTestEqual 'a tag that is not a version is 0.0.0' '0.0.0' (Get-BaseVersionFromTag 'nightly')
+    foreach ($odd in @('', 'nightly', 'v3.1.0', 'v3.1.0.325-beta')) {
+        Assert-SelfTestEqual "'$odd' says no version, which the release refuses" $true ($null -eq (Get-BaseVersionFromTag $odd))
+    }
     Assert-SelfTestEqual 'a patch adds to the patch' '3.1.1' (Get-NextBaseVersion '3.1.0' '0.0.1')
     Assert-SelfTestEqual 'two patches add two' '3.1.7' (Get-NextBaseVersion '3.1.5' '0.0.2')
     Assert-SelfTestEqual 'a minor resets the patch' '3.2.0' (Get-NextBaseVersion '3.1.5' '0.1.0')
@@ -83,6 +86,23 @@ function Invoke-SelfTest([string] $ScriptPath) {
 
     Write-Host ''
     Write-Host '== the changelog''s rules and the release body =='
+    Assert-SelfTestEqual 'no date or number is written as another country writes it' '' ([System.Globalization.CultureInfo]::CurrentCulture.Name)
+    # A body is right when every headline and the link to the whole section stand in it and it is within the
+    # limit; a linked one has one range per entry besides, from the entry's first line to its last with text,
+    # and one that leaves the links out has none. '' when it is right.
+    function Get-BodyMismatch($Made, [string] $StampedText, [string] $Version, [int] $Entries, [int] $Limit) {
+        $lines = (ConvertTo-LfText $StampedText) -split "`n"
+        $section = Read-ChangelogSection $StampedText ('^## v' + [regex]::Escape($Version) + ' - ')
+        $missing = @($section.Entries | Where-Object { -not $Made.Body.Contains((Split-ChangelogEntry (Join-ChangelogEntry $_)).Headline) })
+        $ranges = @([regex]::Matches($Made.Body, '\?plain=1#L(\d+)-L(\d+)\)'))
+        $astray = @($ranges | Where-Object { -not $lines[[int]$_.Groups[1].Value - 1].StartsWith('- ') -or $lines[[int]$_.Groups[2].Value - 1].Trim().Length -eq 0 })
+        $wanted = $(if ($Made.Shape -ceq 'linked') { $Entries } else { 0 })
+        if (@($section.Entries).Count -ne $Entries -or $missing.Count -gt 0) { return "$($missing.Count) of $Entries headlines missing" }
+        if ($ranges.Count -ne $wanted -or $astray.Count -gt 0) { return "$($ranges.Count) ranges in a $($Made.Shape) body of $Entries entries, $($astray.Count) astray" }
+        if (-not $Made.Body.Contains('/CHANGELOG.md#')) { return 'no link to the whole section' }
+        if ($Made.Body.Length -gt $Limit) { return "$($Made.Body.Length) characters, over $Limit" }
+        return ''
+    }
     # Code points, because a culture comparison ignores the variation selector that three icons carry.
     function Get-CodePointText([string] $Text) {
         $points = @()
@@ -108,8 +128,8 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $fixture = @('# Changelog', '', 'Prose above the legend that mentions a | pipe.', '', $legendText, '', '## Unreleased', '',
         'This release does two things.', 'It wraps.', '', 'A second paragraph.', '',
         '### Added', '', "- $newIcon **A new thing.**", '  The detail of it,', '  over two lines.', '',
-        "- $testIcon **A test of it.** Detail on the headline's own line.", '',
-        '### Fixed', '', "- $fixIcon **A fixed thing.**", '',
+        "- $testIcon **A test of it.**", '  Its one line.', '',
+        '### Fixed', '', "- $fixIcon **A fixed thing.**", '  What was wrong.', '',
         '## v1.0.0.1 - 2026-01-01', '', '- Older, in the old shape.', '') -join "`n"
     $clean = Test-UnreleasedSection $fixture
     Assert-SelfTestEqual 'a changelog in the shape breaks no rule' '' (@($clean.Problems) -join ' | ')
@@ -122,7 +142,14 @@ function Invoke-SelfTest([string] $ScriptPath) {
         @('a headline of two sentences', "- $fixIcon **A fixed thing.**", "- $fixIcon **Two sentences. That is one too many.**", 'more than one sentence'),
         @('a headline with no full stop', "- $fixIcon **A fixed thing.**", "- $fixIcon **A fixed thing**", 'full stop'),
         @('a headline one character over budget', "- $fixIcon **A fixed thing.**", ("- $fixIcon **" + ('x' * $HeadlineBudget) + '.**'), 'over the 100'),
-        @('a detail that opens with its headline', "- $fixIcon **A fixed thing.**", "- $fixIcon **The packer's own asset list no longer disagrees.** The packer's own asset list no longer disagrees, because it is written once.", 'the headline said twice'),
+        @('a detail that opens with its headline', "- $fixIcon **A fixed thing.**", "- $fixIcon **The packer's own asset list no longer disagrees.**`n  The packer's own asset list no longer disagrees, because it is written once.", 'the headline said twice'),
+        @('a headline with nothing under it', "`n  What was wrong.", '', 'a headline with no detail under it'),
+        @('a detail that starts on the headline''s line', "**A fixed thing.**`n  What was wrong.", "**A fixed thing.** What was`n  wrong.", 'does not stand alone on the entry''s first line'),
+        @('a line of a detail indented by three spaces', '  over two lines.', '   over two lines.', 'CHANGELOG.md:25: a line of a detail is indented by two spaces'),
+        @('a line of a detail that Markdown reads as a list', '  over two lines.', '  - over two lines.', 'CHANGELOG.md:25: Markdown reads the start of this line'),
+        @('as a numbered list', '  over two lines.', '  2. over two lines.', 'Markdown reads the start of this line'),
+        @('as a heading', '  over two lines.', '  # over two lines.', 'Markdown reads the start of this line'),
+        @('as a quote', '  over two lines.', '  >over two lines.', 'Markdown reads the start of this line'),
         @('a group Keep a Changelog does not have', '### Fixed', '### Improved', 'not a Keep a Changelog group'),
         @('a group out of its order', '### Added', '### Security', 'out of Keep a Changelog''s order'),
         @('the same group twice', "- $fixIcon **A fixed thing.**", "- $fixIcon **A fixed thing.**`n`n### Fixed`n`n- $fixIcon **Fixed again.**", 'appears twice'),
@@ -141,6 +168,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'a short subject shared with the headline is ordinary English' 3 (Get-SharedOpeningWords 'The upload set is data.' ' The upload set was a judgement until today.')
     Assert-SelfTestEqual 'a dash in a detail is not refused: no detail reaches the release page' '' (@((Test-UnreleasedSection ($fixture.Replace('  over two lines.', ('  over two lines ' + [char]0x2014 + ' and on.')))).Problems) -join ' | ')
     Assert-SelfTestEqual 'nor one inside a code span in a headline' '' (@((Test-UnreleasedSection ($fixture.Replace('**A fixed thing.**', ('**A fixed `a' + [char]0x2014 + 'b` thing.**')))).Problems) -join ' | ')
+    Assert-SelfTestEqual 'nor a line of a detail that starts with a switch: no list starts without a space' '' (@((Test-UnreleasedSection ($fixture.Replace('  over two lines.', '  -Execute is over two lines.'))).Problems) -join ' | ')
     $emptied = "# Changelog`n`n$legendText`n`n## Unreleased`n`nA preamble alone.`n`n### Added`n`n## v1.0.0.1 - 2026-01-01`n`n- Older.`n"
     Assert-SelfTestEqual 'a preamble and a group heading with no entry under it is no entries' 0 (Test-UnreleasedSection $emptied).Entries
     $v = Get-PreambleVerdict -Preamble '' -Publishing $true
@@ -154,9 +182,9 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $file = 'https://github.com/o/r/blob/v1.2.3.4/CHANGELOG.md'
     $expectedBody = (@('This release does two things. It wraps.', '', 'A second paragraph.', '', '### Added', '',
             ('- ' + $newIcon + ' **A new thing.** [read more](' + $file + '?plain=1#L25-L27)'),
-            ('- ' + $testIcon + ' **A test of it.** [read more](' + $file + '?plain=1#L29-L29)'),
+            ('- ' + $testIcon + ' **A test of it.** [read more](' + $file + '?plain=1#L29-L30)'),
             '', '### Fixed', '',
-            ('- ' + $fixIcon + ' **A fixed thing.** [read more](' + $file + '?plain=1#L33-L33)'),
+            ('- ' + $fixIcon + ' **A fixed thing.** [read more](' + $file + '?plain=1#L34-L35)'),
             '', '---', '', $legendText, '',
             ('The full changelog for this release: [CHANGELOG.md](' + $file + '#v1234---2026-10-03)')) -join "`n") + "`n"
     Assert-SelfTestEqual 'the body: preamble unwrapped, each headline with its own lines, the legend, the section' $expectedBody $made.Body
@@ -165,13 +193,14 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $stampedLines = (ConvertTo-LfText $stampedFixture) -split "`n"
     Assert-SelfTestEqual 'a range starts on its entry''s first line' ('- ' + $newIcon + ' **A new thing.**') $stampedLines[24]
     Assert-SelfTestEqual 'and ends on its last line with text, not the blank after it' '  over two lines.' $stampedLines[26]
+    Assert-SelfTestEqual 'and right by its shape' '' (Get-BodyMismatch $made $stampedFixture '1.2.3.4' 3 125000)
     $tight = New-ReleaseBody -StampedText $stampedFixture -Version '1.2.3.4' -RepositoryUrl 'https://github.com/o/r' -Limit ($made.Body.Length - 1)
     Assert-SelfTestEqual 'a body over the limit drops every link and keeps the headlines' 'headlines False 3' "$($tight.Shape) $($tight.Body.Contains('[read more]')) $($tight.Entries)"
+    Assert-SelfTestEqual 'right by its shape too' '' (Get-BodyMismatch $tight $stampedFixture '1.2.3.4' 3 ($made.Body.Length - 1))
     Assert-SelfTestEqual 'and says how long the linked one would have been' $made.Body.Length $tight.LinkedLength
     $none = New-ReleaseBody -StampedText $fixture -Version '9.9.9.9' -RepositoryUrl 'https://github.com/o/r' -Limit 125000
     Assert-SelfTestEqual 'a version with no section is refused, not given an empty body' $true ((@($none.Problems) -join ' ').Contains("no '## v9.9.9.9 - ' section") -and $none.Body -eq '')
-    Assert-SelfTestEqual 'the anchor GitHub gives a release heading' 'v310325---2026-08-15' (Get-GitHubAnchor 'v3.1.0.325 - 2026-08-15')
-    Assert-SelfTestEqual 'and one with a code span, a link and emphasis' 'a-x-link-b' (Get-GitHubAnchor 'A `<x>` [link](u) *b*')
+    Assert-SelfTestEqual 'the link to a whole section ends in the anchor GitHub gives its heading' $true ((New-ReleaseBody -StampedText (Set-ChangelogStamp $fixture '3.1.0.325' '2026-08-15') -Version '3.1.0.325' -RepositoryUrl 'https://github.com/o/r' -Limit 125000).Body.Contains('/blob/v3.1.0.325/CHANGELOG.md#v310325---2026-08-15)'))
     Assert-SelfTestEqual 'released sections as the tag has them pass' $true ($null -eq (Test-ReleasedSectionsUnchanged -ChangelogText $fixture -TaggedText $fixture -Tag 'v1.0.0.1'))
     Assert-SelfTestEqual 'a new entry under Unreleased is no released section' $true ($null -eq (Test-ReleasedSectionsUnchanged -ChangelogText ($fixture.Replace('### Fixed', "### Fixed`n`n- $fixIcon **Another.**")) -TaggedText $fixture -Tag 'v1.0.0.1'))
     $rewritten = Test-ReleasedSectionsUnchanged -ChangelogText ($fixture.Replace('- Older, in the old shape.', '- Older, quietly reworded.')) -TaggedText $fixture -Tag 'v1.0.0.1'
@@ -194,8 +223,8 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'a certificate valid for years passes quietly' $true ($null -eq (Get-CertificateVerdict ([datetime]'2031-03-24') $now).Problem -and $null -eq (Get-CertificateVerdict ([datetime]'2031-03-24') $now).Warning)
     Assert-SelfTestEqual 'one expiring within 30 days warns' $true ([string](Get-CertificateVerdict ([datetime]'2026-10-20') $now).Warning).Contains('expires in 17 day')
     Assert-SelfTestEqual 'an expired one refuses' $true ([string](Get-CertificateVerdict ([datetime]'2026-10-01') $now).Problem).Contains('EXPIRED')
-    Assert-SelfTestEqual 'an installer at the cap passes' $true ($null -eq (Test-InstallerSize (50MB) 50))
-    Assert-SelfTestEqual 'one byte over it refuses' $true ([string](Test-InstallerSize (50MB + 1) 50)).Contains('over the auto-updater')
+    Assert-SelfTestEqual 'an installer at the cap passes' $true ($null -eq (Test-InstallerSize ($InstallerCapMB * 1MB) $InstallerCapMB))
+    Assert-SelfTestEqual 'one byte over it refuses' $true ([string](Test-InstallerSize ($InstallerCapMB * 1MB + 1) $InstallerCapMB)).Contains('over the auto-updater')
     $signature = Get-InstallerSignatureType $RepoRoot
     Assert-SelfTestEqual 'the updater''s check compiles here, from its own source' $InstallerSignatureType ([string]$signature)
     $pin = '2578F7B869383572E751DD6B61B5374C55C6E995'
@@ -213,6 +242,16 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'gh release create, the tag, the asset' 'release create v3.1.1.325 C:\r\OutlookAI-v3.1.1.325.exe' (($gh[0..3]) -join ' ')
     Assert-SelfTestEqual 'targeting the stamp commit, in this repository' $true ((($gh -join ' ').Contains("--repo SixFive7/OutlookAI --target $('a' * 40)")))
     Assert-SelfTestEqual 'titled OutlookAI and the tag' 'OutlookAI v3.1.1.325' $gh[([array]::IndexOf($gh, '--title') + 1)]
+    # The words PowerShell reads in a printed command, which has to be what the script would have run.
+    $hard = @('gh', 'release', 'create', 'v1', 'C:\it''s a $(folder)\a;b.exe', '--target', ('a' * 40), '--title', 'OutlookAI v1', '', 'a"b', '@x', '{y}', 'a,b')
+    $errors = $null
+    $printed = @([System.Management.Automation.PSParser]::Tokenize((Format-Command $hard), [ref]$errors))
+    Assert-SelfTestEqual 'a printed command pasted into PowerShell is the command, word for word' ($hard -join '|') (@($printed | ForEach-Object { $_.Content }) -join '|')
+    Assert-SelfTestEqual 'and plain words stay as they are' 'git push origin abc:refs/heads/master' (Format-Command @('git', 'push', 'origin', 'abc:refs/heads/master'))
+    $buildList = Get-BuildArgumentList -Root 'C:\r' -Commit 'abc' -Version '1.2.3.4' -OutDir 'C:\r\o' -Thumbprint 'AB'
+    Assert-SelfTestEqual 'the build finds the staged media itself when nobody names them' '-RepoRoot C:\r -Ref abc -Version 1.2.3.4 -OutDir C:\r\o -ReleaseSigningThumbprint AB' ($buildList -join ' ')
+    $buildList = Get-BuildArgumentList -Root 'C:\r' -Commit 'abc' -Version '1.2.3.4' -OutDir 'C:\r\o' -Thumbprint 'AB' -VstoRuntime 'media\v.exe' -RegisterAi 'C:\m\r.exe'
+    Assert-SelfTestEqual 'media somebody names are named to it in full, because it runs in another folder' "-VstoRuntimePath $(Format-Argument (Join-Path (Get-Location -PSProvider FileSystem).ProviderPath 'media\v.exe')) -RegisterAiPath C:\m\r.exe" (($buildList | Select-Object -Last 4) -join ' ')
     Assert-SelfTestEqual 'the pinned thumbprint is read from the project' '2578F7B869383572E751DD6B61B5374C55C6E995' (Get-PinnedThumbprint '<PropertyGroup><ManifestCertificateThumbprint>2578f7b869383572e751dd6b61b5374c55c6e995</ManifestCertificateThumbprint></PropertyGroup>')
     Assert-SelfTestEqual 'a project without one gives nothing' $true ($null -eq (Get-PinnedThumbprint '<Project />'))
     Assert-SelfTestEqual 'the build VM run directory is read from its log' 'C:\r\.work\build-vm-runs\20261003-1' (Get-TestRunDirectory @('[12:00:00] == Invoke-TestsOnBuildVm: run x ==', '[12:00:01]   results   C:\r\.work\build-vm-runs\20261003-1'))
@@ -226,8 +265,26 @@ function Invoke-SelfTest([string] $ScriptPath) {
         $aside = New-ReleaseDirectory -Path $folder -Now $now
         Assert-SelfTestEqual 'the next one keeps the record of the one before it, aside' "$folder-before-20270102-102030 the first run" "$aside $([System.IO.File]::ReadAllText((Join-Path $aside 'release.json')))"
         Assert-SelfTestEqual 'and starts with an empty folder' 0 @(Get-ChildItem -LiteralPath $folder -Force).Count
+        $held = Lock-RunFolder $folder
+        try { Assert-SelfTestThrows 'while a run still goes, a second one of its version refuses' { New-ReleaseDirectory -Path $folder -Now $now.AddMinutes(1) } 'another run of this version still goes' }
+        finally { $held.Dispose() }
+        Assert-SelfTestEqual 'and leaves its folder where it is' $true (Test-Path -LiteralPath (Join-Path $folder $RunLockName))
+        $released = [ordered]@{ version = '1.2.3.4' }
+        $recordFile = Join-Path $folder 'release.json'
+        Save-ReleaseRecord $released $recordFile $false 'the stamp commit is pushed'
+        $said = [System.IO.File]::ReadAllText($recordFile) | ConvertFrom-Json
+        Assert-SelfTestEqual 'the record of a release that stopped after the push says so' '1.2.3.4 False the stamp commit is pushed' "$($said.version) $($said.published) $($said.publication)"
+        Save-ReleaseRecord $released $recordFile $true 'the release is made'
+        $said = [System.IO.File]::ReadAllText($recordFile) | ConvertFrom-Json
+        Assert-SelfTestEqual 'and the next step writes over it' '1.2.3.4 True the release is made' "$($said.version) $($said.published) $($said.publication)"
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
+    # Which steps of publishing leave a record, in their order: the script's own text, because nothing is published here.
+    $publishing = [System.IO.File]::ReadAllText($ScriptPath)
+    $publishing = $publishing.Substring($publishing.IndexOf("Say '== 12. PUBLISH =='"))
+    $steps = @([regex]::Matches($publishing, '(?m)^(Save-ReleaseRecord \$record \$recordPath \$(?:true|false)|\$push = |\$create = |\$view = )') | ForEach-Object { $_.Value.Trim() -replace '^Save-ReleaseRecord .*\$', 'record ' })
+    Assert-SelfTestEqual 'the release holds the lock of its folder from the moment it has one' $true ([System.IO.File]::ReadAllText($ScriptPath) -match '(?m)^\$earlierRun = New-ReleaseDirectory .*\n(?:#.*\n)*\$releaseLock = Lock-RunFolder \$outDir\r?$')
+    Assert-SelfTestEqual 'a record before the push, after it, after the release is made and after it is read back' 'record false, $push =, record false, $create =, record true, $view =, record true' ($steps -join ', ')
 
     Write-Host ''
     Write-Host '== what the release says of the tests =='
@@ -246,8 +303,20 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $live = '{"runId":"20261231-125646-indexed-dddddddddddd","verdict":"FAIL","narrowed":false,"revision":{"sha":"dddddddddddddddddddddddddddddddddddddddd"},"suite":{"passed":340,"failed":4}}' | ConvertFrom-Json
     Assert-SelfTestEqual 'a live run of this commit' 'FAIL on 2026-12-31, 340 passed, 4 failed, of this commit' (Get-RunWords $live ('d' * 40) 0)
     Assert-SelfTestEqual 'one of another commit, with what changed since' 'FAIL on 2026-12-31, 340 passed, 4 failed, of dddddddddddd; 7 file(s) of the product or the live tests have changed since' (Get-RunWords $live ('a' * 40) 7)
-    Assert-SelfTestEqual 'or that nothing did' $true (Get-RunWords $live ('a' * 40) 0).EndsWith('nothing it proves something about has changed since')
+    Assert-SelfTestEqual 'or that nothing did' $true (Get-RunWords $live ('a' * 40) 0).EndsWith('no file of the product or the live tests has changed since')
     Assert-SelfTestEqual 'or that git cannot say' $true (Get-RunWords $live ('a' * 40) $null).EndsWith('git cannot say how far it is from this one')
+    Assert-SelfTestEqual 'a file that a shipped project compiles from another folder is one of them' '' (@(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'McpServer') -Filter '*.csproj' -Recurse -File | Where-Object { $_.FullName -notmatch '\\(bin|obj|OutlookAI\.(McpServer\.Tests|RemediationTools|AuditLogStress))\\' } | ForEach-Object {
+                $projectFolder = $_.DirectoryName
+                [regex]::Matches([System.IO.File]::ReadAllText($_.FullName), 'Include="(\.\.[^"]+\.cs)"') | ForEach-Object {
+                    $linked = [System.IO.Path]::GetFullPath((Join-Path $projectFolder $_.Groups[1].Value)).Substring($RepoRoot.TrimEnd('\').Length + 1).Replace('\', '/')
+                    if (@($NotProvenLive | Where-Object { $linked -like $_ -or $linked -like "$_/*" }).Count -gt 0) { $linked }
+                }
+            }) -join ', ')
+    Assert-SelfTestEqual 'where the rehearsals of every checkout are, one without a live run included' 'C:\r\.work\release-rehearsals|C:\r\.claude\worktrees\a b\.work\release-rehearsals' (@(Get-RehearsalRoots @('worktree C:/r', 'HEAD abc', 'branch refs/heads/master', '', 'worktree C:/r/.claude/worktrees/a b', 'HEAD abc', 'detached', '')) -join '|')
+    foreach ($case in @(@('a whole passed run counts as the one before', 'False', 'True'), @('one of some self-tests does not', 'True', 'False'), @('nor one that does not say', '', 'False'))) {
+        $one = [pscustomobject]@{ verdict = 'PASS'; filter = 'Category!=Live'; selfTests = [pscustomobject]@{ run = 5; narrowed = $(if ($case[1]) { [bool]::Parse($case[1]) } else { $null }) } }
+        Assert-SelfTestEqual $case[0] $case[2] ([string](& $WholePassedRun $one))
+    }
     $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('release-selftest-' + [guid]::NewGuid().ToString('N'))
     try {
         foreach ($run in @(
@@ -290,18 +359,17 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $real = Test-UnreleasedSection $realText
     Assert-SelfTestEqual 'every Unreleased entry keeps the rules (-CheckChangelog lists any that do not)' '' (@($real.Problems) -join ' | ')
     if ($real.Entries -gt 0) {
+        # Either shape is a release's: the links go when the body would be over GitHub's limit.
         $realStamped = Set-ChangelogStamp $realText '0.0.0.0' '2000-01-01'
         $realBody = New-ReleaseBody -StampedText $realStamped -Version '0.0.0.0' -RepositoryUrl 'https://github.com/SixFive7/OutlookAI' -Limit $ReleaseBodyLimit
-        Assert-SelfTestEqual "a body made from its $($real.Entries) entries is linked, within GitHub's limit" 'linked' $realBody.Shape
-        $realLines = (ConvertTo-LfText $realStamped) -split "`n"
-        $ranges = @([regex]::Matches($realBody.Body, '\?plain=1#L(\d+)-L(\d+)\)'))
-        $astray = @($ranges | Where-Object { -not $realLines[[int]$_.Groups[1].Value - 1].StartsWith('- ') -or $realLines[[int]$_.Groups[2].Value - 1].Trim().Length -eq 0 })
-        Assert-SelfTestEqual 'one range per entry, each from its entry''s first line to its last with text' "$($real.Entries) 0" "$($ranges.Count) $($astray.Count)"
+        Assert-SelfTestEqual "a body made from its $($real.Entries) entries is right ($($realBody.Shape))" '' (Get-BodyMismatch $realBody $realStamped '0.0.0.0' $real.Entries $ReleaseBodyLimit)
+        $realTight = New-ReleaseBody -StampedText $realStamped -Version '0.0.0.0' -RepositoryUrl 'https://github.com/SixFive7/OutlookAI' -Limit ($realBody.LinkedLength - 1)
+        Assert-SelfTestEqual 'and so is one that has to leave its links out' 'headlines ' "$($realTight.Shape) $(Get-BodyMismatch $realTight $realStamped '0.0.0.0' $real.Entries ($realBody.LinkedLength - 1))"
     }
     else { Write-Host '  SKIP no entries under ## Unreleased, as right after a release - a release refuses that itself' }
 
     Write-Host ''
-    Write-Host 'NOT COVERED HERE. Only a run on the workstation can settle these - its dry run does, all but the last:'
+    Write-Host 'NOT COVERED HERE. A dry run on the workstation settles the first three, and only a published release the last two:'
     Write-Host '  * that gh, git, signtool, the certificate and the build VM answer as assumed'
     Write-Host '  * that nuget.org answers step 7''s package check'
     Write-Host '  * that the build''s stand-ins match the targets of the Visual Studio installed there'
