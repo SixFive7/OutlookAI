@@ -43,24 +43,19 @@ public sealed class FreshnessSweepClassTests
     }
 
     /// <summary>
-    /// Every method of the contract outside the two sets has the ordinary deadline. Read from the interface, so a method that
+    /// Every method of the contract outside the one set has the ordinary deadline. Read from the interface, so a method that
     /// is added later is covered; and compared by value, because the class alone would still be right if the ordinary deadline
     /// itself were raised.
     /// </summary>
     [Fact]
     public void EveryToolOtherThanTheLongOnes_KeepsTheOrdinaryHangDetector()
     {
-        HashSet<string> longClasses = new HashSet<string>(
-            ComOperationClasses.HealthProbeOperations
-                .Concat(ComOperationClasses.FreshnessSweepOperations),
-            StringComparer.Ordinal);
-
         List<string> stretched = new List<string>();
         int ordinary = 0;
 
         foreach (string operation in ContractOperations())
         {
-            if (longClasses.Contains(operation))
+            if (ComOperationClasses.FreshnessSweepOperations.Contains(operation))
             {
                 continue;
             }
@@ -81,7 +76,7 @@ public sealed class FreshnessSweepClassTests
 
         // The loop really went over the contract: sets that took in every method would leave nothing to check.
         Assert.True(
-            ordinary >= ContractOperations().Count - longClasses.Count,
+            ordinary >= ContractOperations().Count - ComOperationClasses.FreshnessSweepOperations.Count,
             "the ordinary-class count must account for every contract method outside the long classes");
         Assert.True(ordinary > 15, $"only {ordinary} contract operations were checked, which cannot be the whole contract");
     }
@@ -203,19 +198,6 @@ public sealed class FreshnessSweepClassTests
             ComOperationBudgets.FreshnessSweepDeadlineMs);
     }
 
-    /// <summary>The health probe has the shortest deadline of all: there, running out of it is the answer.</summary>
-    [Fact]
-    public void TheHealthProbe_KeepsTheShortestDetector()
-    {
-        Assert.Equal(
-            ComHostOperationClass.HealthProbe,
-            ComOperationClasses.ClassOf(nameof(IOutlookSession.GetProfileName)));
-        Assert.Equal(
-            ComOperationBudgets.HealthProbeDeadlineMs,
-            (int)DetectorFor(nameof(IOutlookSession.GetProfileName)));
-        Assert.True(ComOperationBudgets.HealthProbeDeadlineMs < ComOperationBudgets.OperationDeadlineMs);
-    }
-
     /// <summary>A name that stands in no class gets the ordinary deadline, so that a new method cannot take ten minutes unseen.</summary>
     [Theory]
     [InlineData("SomeMethodAddedLater")]
@@ -229,26 +211,11 @@ public sealed class FreshnessSweepClassTests
             (int)ComHostPolicy.DeadlineFor(ComOperationClasses.ClassOf(operation), null));
     }
 
-    /// <summary>The two sets share no name, are not empty, and every name in them is a method of the contract.</summary>
+    /// <summary>Every name in the set is a method of the contract, and it is not empty.</summary>
     [Fact]
-    public void TheClassTable_NamesOnlyRealContractOperations_AndNeverTwice()
+    public void TheClassTable_NamesOnlyRealContractOperations()
     {
-        HashSet<string> contract = new HashSet<string>(ContractOperations(), StringComparer.Ordinal);
-
-        string[][] sets =
-        {
-            ComOperationClasses.HealthProbeOperations.ToArray(),
-            ComOperationClasses.FreshnessSweepOperations.ToArray(),
-        };
-
-        foreach (string[] set in sets)
-        {
-            Assert.NotEmpty(set);
-            Assert.Empty(set.Except(contract, StringComparer.Ordinal));
-        }
-
-        int named = sets.Sum(s => s.Length);
-        int distinct = sets.SelectMany(s => s).Distinct(StringComparer.Ordinal).Count();
-        Assert.Equal(named, distinct);
+        Assert.NotEmpty(ComOperationClasses.FreshnessSweepOperations);
+        Assert.Empty(ComOperationClasses.FreshnessSweepOperations.Except(ContractOperations(), StringComparer.Ordinal));
     }
 }

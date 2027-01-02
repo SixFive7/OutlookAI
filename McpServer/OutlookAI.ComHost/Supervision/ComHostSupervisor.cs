@@ -63,8 +63,8 @@ namespace OutlookAI.ComHost.Supervision
         private int _consecutiveTimeouts;
         private long _lastTimeoutTimestamp;
         private long _lastStartAttemptTimestamp;
-        private int _warmUpInFlight;
-        private string? _warmUpFailure;
+        private Task _warmUp = Task.CompletedTask;
+        private volatile string? _warmUpFailure;
         private volatile string? _runningOperation;
         private string? _lastGateLogged;
         private bool _disposed;
@@ -104,9 +104,10 @@ namespace OutlookAI.ComHost.Supervision
         internal int ConsecutiveTimeouts => Volatile.Read(ref _consecutiveTimeouts);
 
         /// <summary>Whether requests are refused at once because Outlook does not answer.</summary>
-        internal bool IsUnresponsive => ComHostPolicy.DecideBreaker(new BreakerInput(
-            Volatile.Read(ref _consecutiveTimeouts),
-            MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp)))) != BreakerVerdict.Closed;
+        internal bool IsUnresponsive => Breaker != BreakerVerdict.Closed;
+
+        private BreakerVerdict Breaker => ComHostPolicy.DecideBreaker(
+            new BreakerInput(ConsecutiveTimeouts, MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp))));
 
         /// <summary>The child's process id, or null when none runs.</summary>
         internal int? ChildProcessId
@@ -231,13 +232,13 @@ namespace OutlookAI.ComHost.Supervision
                 case LivenessVerdict.Starting:
                     if (!closing)
                     {
-                        BeginWarmUp(startsOutlook: false);
+                        _ = BeginWarmUp(startsOutlook: false);
                     }
 
                     throw new ComHostStartingException(retryAfter, reason);
 
                 case LivenessVerdict.StartSuppressed:
-                    if (Volatile.Read(ref _warmUpFailure) is string failure)
+                    if (_warmUpFailure is string failure)
                     {
                         // So that an Outlook that cannot be started is not "being started" for as long as anybody asks.
                         throw new OutlookUnavailableException("OutlookAI tried to start Outlook a moment ago and could not: " + failure);
@@ -249,7 +250,7 @@ namespace OutlookAI.ComHost.Supervision
                 default:
                     Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
                     OutlookStartLog.Write("gate.start", OutlookStartLog.Field("reason", "not-running"));
-                    BeginWarmUp(startsOutlook: true);
+                    _ = BeginWarmUp(startsOutlook: true);
                     throw new ComHostStartingException(
                         ComHostPolicy.StartingRetryAfterSeconds, "Outlook was not running and is being started");
             }
@@ -283,76 +284,62 @@ namespace OutlookAI.ComHost.Supervision
         }
 
         /// <summary>
-        /// Starts the COM host and connects it to Outlook in the background, one at a time: the callers wait at the gate,
-        /// and outlook_health answers at once.
+        /// Starts the COM host in the background and asks Outlook for its profile's name, the cheapest question there is, which
+        /// also connects the host to Outlook. Returns when that has ended, well or not; while one is under way, every caller
+        /// gets that one. It has the time a connection may take, so a caller that stops waiting for it ends nothing.
         /// </summary>
-        private void BeginWarmUp(bool startsOutlook)
+        private Task BeginWarmUp(bool startsOutlook)
         {
-            if (Interlocked.CompareExchange(ref _warmUpInFlight, 1, 0) != 0)
+            lock (_stateLock)
             {
-                return;
-            }
+                if (!_warmUp.IsCompleted)
+                {
+                    return _warmUp;
+                }
 
-            Volatile.Write(ref _warmUpFailure, null);
-            _ = Task.Run(async () =>
-            {
-                try
+                _warmUpFailure = null;
+                return _warmUp = Task.Run(async () =>
                 {
-                    _ = await InvokeAsync(
-                            nameof(OutlookAI.Core.Com.IOutlookSession.GetProfileName),
-                            null,
-                            ComHostOperationClass.Connect,
-                            null,
-                            allowConnectFloor: false,
-                            CancellationToken.None,
-                            throughGates: false)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    // Of a start, this is what the callers that wait for it are told, and the next start is a cooldown away
-                    // from the end of this one. Of an Outlook that ran, it says nothing: the gate looks again, and starts
-                    // Outlook when it had been closing.
-                    if (startsOutlook)
+                    try
                     {
-                        Volatile.Write(ref _warmUpFailure, ex.Message);
-                        Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
+                        _ = await InvokeAsync(
+                                nameof(OutlookAI.Core.Com.IOutlookSession.GetProfileName),
+                                null,
+                                ComHostOperationClass.Connect,
+                                null,
+                                allowConnectFloor: false,
+                                CancellationToken.None,
+                                throughGates: false)
+                            .ConfigureAwait(false);
                     }
-                }
-                finally
-                {
-                    Volatile.Write(ref _warmUpInFlight, 0);
-                }
-            });
+                    catch (Exception ex)
+                    {
+                        // Of a start, this is what the callers that wait for it are told, and the next start is a cooldown
+                        // away from the end of this one. Of an Outlook that ran, it says nothing: the gate looks again, and
+                        // starts Outlook when it had been closing.
+                        if (startsOutlook)
+                        {
+                            _warmUpFailure = ex.Message;
+                            Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
+                        }
+                    }
+                });
+            }
         }
 
         /// <summary>
-        /// Asks an Outlook that did not answer one cheap question. The caller's own request would cost its whole deadline
-        /// at the end of every pause.
+        /// Asks an Outlook that did not answer whether it does now, because the caller's own request would cost its whole
+        /// deadline at the end of every pause. The deadlines ended the child, so the question goes to a new one, which has to
+        /// connect to Outlook first. That can take longer than a caller waits here: the question then goes on, and the next
+        /// caller waits for the same one.
         /// </summary>
-        private async Task<bool> ProbeAliveAsync(CancellationToken cancellationToken)
+        private async Task AskWhetherOutlookAnswersAsync(CancellationToken cancellationToken)
         {
-            try
-            {
-                _ = await InvokeAsync(
-                        nameof(OutlookAI.Core.Com.IOutlookSession.GetProfileName),
-                        null,
-                        ComHostOperationClass.HealthProbe,
-                        ComHostPolicy.HealthProbeDeadlineMilliseconds,
-                        allowConnectFloor: false,
-                        cancellationToken,
-                        throughGates: false)
-                    .ConfigureAwait(false);
-                return true;
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
+            Task question = BeginWarmUp(startsOutlook: false);
+            _ = await Task
+                .WhenAny(question, Task.Delay(TimeSpan.FromMilliseconds(ComHostPolicy.HealthProbeDeadlineMilliseconds), cancellationToken))
+                .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         /// <summary>
@@ -394,8 +381,7 @@ namespace OutlookAI.ComHost.Supervision
 
         /// <summary>
         /// Sends a request to the child and waits for its answer, after the gates: the look at Outlook, the breaker and its
-        /// one cheap question. <paramref name="throughGates"/> is false for that question itself and for the warm-up, which
-        /// the gates would refuse.
+        /// one cheap question. <paramref name="throughGates"/> is false for that question itself, which the gates would refuse.
         /// </summary>
         /// <exception cref="ComHostTimeoutException">The deadline passed, and the child was ended.</exception>
         /// <exception cref="ComHostUnavailableException">No child could be started.</exception>
@@ -419,20 +405,14 @@ namespace OutlookAI.ComHost.Supervision
             {
                 GateOutlookLiveness(operation);
 
-                BreakerVerdict verdict = ComHostPolicy.DecideBreaker(new BreakerInput(
-                    Volatile.Read(ref _consecutiveTimeouts),
-                    MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp))));
-
-                if (verdict == BreakerVerdict.Open)
+                if (Breaker == BreakerVerdict.HalfOpen)
                 {
-                    throw new ComHostUnresponsiveException(
-                        Volatile.Read(ref _consecutiveTimeouts), ComHostPolicy.UnresponsiveRetryAfterSeconds);
+                    await AskWhetherOutlookAnswersAsync(cancellationToken).ConfigureAwait(false);
                 }
 
-                if (verdict == BreakerVerdict.HalfOpen && !await ProbeAliveAsync(cancellationToken).ConfigureAwait(false))
+                if (IsUnresponsive)
                 {
-                    throw new ComHostUnresponsiveException(
-                        Volatile.Read(ref _consecutiveTimeouts), ComHostPolicy.UnresponsiveRetryAfterSeconds);
+                    throw DoesNotAnswer();
                 }
             }
 
@@ -470,10 +450,10 @@ namespace OutlookAI.ComHost.Supervision
                 bool readsOnly = ComSessionOperations.IsRetryable(operation);
                 deadline = ComHostPolicy.DeadlineAfterQueue(readsOnly, operationClass, deadline);
 
-                // The first operation on a new child also pays for connecting to Outlook, which may have to start, so it
-                // gets more time. Not when the caller set the limit, as outlook_health does with its 5 s. A caller whose
-                // budget is for the work alone, as that of the check of recent mail, says so with allowConnectFloor.
-                if ((deadlineOverrideMilliseconds is not > 0 || allowConnectFloor)
+                // The first operation on a new child also pays for connecting to Outlook, which may have to start. A caller
+                // whose budget is for the work alone, as that of the check of recent mail, says so with allowConnectFloor, and
+                // its request gets more time then. The 5 s of outlook_health are for everything together.
+                if (allowConnectFloor
                     && !Volatile.Read(ref _childHasServed)
                     && deadline < ComHostPolicy.ConnectFloorMilliseconds)
                 {
@@ -611,13 +591,15 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             GateOutlookLiveness(operation);
-            if (ComHostPolicy.DecideBreaker(new BreakerInput(
-                    Volatile.Read(ref _consecutiveTimeouts),
-                    MillisecondsSince(Volatile.Read(ref _lastTimeoutTimestamp)))) == BreakerVerdict.Open)
+            if (Breaker == BreakerVerdict.Open)
             {
-                throw new ComHostUnresponsiveException(
-                    Volatile.Read(ref _consecutiveTimeouts), ComHostPolicy.UnresponsiveRetryAfterSeconds);
+                throw DoesNotAnswer();
             }
+        }
+
+        private ComHostUnresponsiveException DoesNotAnswer()
+        {
+            return new ComHostUnresponsiveException(ConsecutiveTimeouts, ComHostPolicy.UnresponsiveRetryAfterSeconds);
         }
 
         private void ReleaseTurn()

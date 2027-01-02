@@ -166,18 +166,6 @@ public sealed class ComHostPolicyTests
     }
 
     [Fact]
-    public void Deadline_HealthProbe_IsMuchShorterThanAnOperation()
-    {
-        long health = ComHostPolicy.DeadlineFor(ComHostOperationClass.HealthProbe, null);
-        long operation = ComHostPolicy.DeadlineFor(ComHostOperationClass.Operation, null);
-
-        // outlook_health is asked when Outlook does not respond. With the ordinary deadline it would hang along with
-        // it.
-        Assert.True(health < operation, $"health probe {health} ms must be shorter than an operation {operation} ms");
-        Assert.Equal(ComHostPolicy.HealthProbeDeadlineMilliseconds, health);
-    }
-
-    [Fact]
     public void Deadline_Connect_AllowsForAColdOutlookStart()
     {
         long connect = ComHostPolicy.DeadlineFor(ComHostOperationClass.Connect, null);

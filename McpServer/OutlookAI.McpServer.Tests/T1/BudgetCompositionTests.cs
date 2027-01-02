@@ -267,9 +267,9 @@ public sealed class BudgetCompositionTests
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComHostOperationClass.Operation, 0));
         Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(ComHostOperationClass.Connect, null));
 
-        // The health probe is sent to find out whether Outlook answers, so its short limit running out is the answer.
-        Assert.True(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
-            ComHostOperationClass.HealthProbe, ComOperationBudgets.HealthProbeDeadlineMs));
+        // outlook_health brings its 5 s along, and a helper that is still connecting does not answer within them either.
+        Assert.False(ComHostPolicy.TimeoutIndicatesUnresponsiveness(
+            ComHostOperationClass.Operation, ComOperationBudgets.HealthProbeDeadlineMs));
     }
 
     /// <summary>Both ends of the pipe wait for each other equally long.</summary>

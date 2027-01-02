@@ -421,13 +421,13 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task ACall_WaitsForItsTurn_LongerThanItMayTakeItself()
     {
-        // The one in front takes 8 s, and this one may take 5 once it is asked. The time it waits for its turn does not count.
+        // The one in front takes 8 s, and this one may take 5 once it has its turn. The time it waits for that does not count.
         ComHostSupervisor supervisor = Supervisor(
             ComHostFaultInjection.SessionAnswerKind + ":8000:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
         using RemoteComGateway gateway = new(supervisor);
         Task<ComHostInvocationResult> front = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
 
-        Assert.Equal("InjectedProfile", await Task.Run(() => gateway.Run(session => session.GetProfileName())));
+        Assert.Equal("InjectedProfile", await Task.Run(() => gateway.Run(session => session.GetProfileName(), 5_000, allowConnectFloor: true)));
         Assert.True(front.IsCompleted, "the call in front should have been answered first; without that this test proves nothing");
         _ = await front;
         Assert.Equal(0, supervisor.RestartCount);

@@ -16,14 +16,11 @@ namespace OutlookAI.Core.Com
         /// <summary>Connecting to Outlook, which may have to start.</summary>
         Connect = 1,
 
-        /// <summary>A question whether Outlook answers, which has to be over quickly.</summary>
-        HealthProbe = 2,
-
         /// <summary>
         /// The check of recent mail and <c>thread</c>'s walk. They may take ten minutes on a large mailbox, and <c>read</c>
         /// and <c>move_mail</c> keep the short deadline that finds an Outlook that hangs.
         /// </summary>
-        FreshnessSweep = 3,
+        FreshnessSweep = 2,
     }
 
     /// <summary>
@@ -33,12 +30,6 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class ComOperationClasses
     {
-        /// <summary>The cheapest call there is, so a slow answer to it says something by itself.</summary>
-        private static readonly HashSet<string> HealthProbeNames = new HashSet<string>(StringComparer.Ordinal)
-        {
-            nameof(IOutlookSession.GetProfileName),
-        };
-
         /// <summary>
         /// Both bring the same budget and are judged by the same deadline. In the ordinary class a walk that ran out of it
         /// would count as an Outlook that hangs (<c>ComHostPolicy.TimeoutIndicatesUnresponsiveness</c>).
@@ -50,9 +41,6 @@ namespace OutlookAI.Core.Com
         };
 
         /// <summary>For T1.</summary>
-        public static IReadOnlyCollection<string> HealthProbeOperations => HealthProbeNames;
-
-        /// <summary>For T1.</summary>
         public static IReadOnlyCollection<string> FreshnessSweepOperations => FreshnessSweepNames;
 
         /// <summary>
@@ -61,17 +49,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static ComHostOperationClass ClassOf(string? operationName)
         {
-            if (operationName == null)
-            {
-                return ComHostOperationClass.Operation;
-            }
-
-            if (HealthProbeNames.Contains(operationName))
-            {
-                return ComHostOperationClass.HealthProbe;
-            }
-
-            return FreshnessSweepNames.Contains(operationName)
+            return operationName != null && FreshnessSweepNames.Contains(operationName)
                 ? ComHostOperationClass.FreshnessSweep
                 : ComHostOperationClass.Operation;
         }

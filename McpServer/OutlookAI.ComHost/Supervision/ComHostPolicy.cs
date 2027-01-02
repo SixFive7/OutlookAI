@@ -97,8 +97,8 @@ namespace OutlookAI.ComHost.Supervision
         internal const long ConnectDeadlineMilliseconds = ComOperationBudgets.ConnectDeadlineMs;
 
         /// <summary>
-        /// The deadline of the health probe. Short, because outlook_health is asked when Outlook does not respond; running
-        /// out of it degrades the report and never fails it.
+        /// How long outlook_health waits for Outlook, and how long a caller waits for the one cheap question of the breaker.
+        /// Short, because both are asked when Outlook may not respond.
         /// </summary>
         internal const long HealthProbeDeadlineMilliseconds = ComOperationBudgets.HealthProbeDeadlineMs;
 
@@ -319,8 +319,7 @@ namespace OutlookAI.ComHost.Supervision
         /// <para>
         /// A caller that brings its own budget says how much of its work it will pay for. Running out of it says that the
         /// work was large, as a check of recent mail on a large mailbox is, and refusing every request for that would be an
-        /// outage of our own making. The deadline of a class does count, and so does the health probe, which is sent to
-        /// find out.
+        /// outage of our own making. The deadline of a class does count.
         /// </para>
         /// <para>
         /// The budget is compared with the deadline of its own class. Against the ordinary 300 s the check of recent mail,
@@ -333,11 +332,6 @@ namespace OutlookAI.ComHost.Supervision
         internal static bool TimeoutIndicatesUnresponsiveness(
             ComHostOperationClass operationClass, long? callerBudgetMilliseconds)
         {
-            if (operationClass == ComHostOperationClass.HealthProbe)
-            {
-                return true;
-            }
-
             return callerBudgetMilliseconds is not > 0
                 || callerBudgetMilliseconds.Value >= DeadlineFor(operationClass, null);
         }
@@ -392,7 +386,6 @@ namespace OutlookAI.ComHost.Supervision
             return operationClass switch
             {
                 ComHostOperationClass.Connect => ConnectDeadlineMilliseconds,
-                ComHostOperationClass.HealthProbe => HealthProbeDeadlineMilliseconds,
                 ComHostOperationClass.FreshnessSweep => FreshnessSweepDeadlineMilliseconds,
                 _ => DefaultOperationDeadlineMilliseconds,
             };
