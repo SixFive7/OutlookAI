@@ -173,14 +173,19 @@ internal sealed class MapiMailbox : IServerCopy
 
     private delegate int GetProps(uint[] tags, uint flags, out uint count, out IntPtr values);
 
-    /// <summary>The properties asked for, in that order; null for one that is not there.</summary>
+    /// <summary>The properties asked for, in that order; null for one that is not there. Throws for one that did not read.</summary>
     private static object?[] Properties(GetProps ask, params uint[] tags)
     {
         Check("GetProps", ask(Counted(tags), Unicode, out uint count, out IntPtr values));
-        return TakeValues(values, (int)count, tags.Length);
+        object?[] taken = TakeValues(values, (int)count, tags);
+        RequireRead(taken);
+        return taken;
     }
 
-    /// <summary>All rows of a table, each with the columns asked for; the table is let go of.</summary>
+    /// <summary>
+    /// All rows of a table, each with the columns asked for; null for a value that is not there. Throws when a value did not
+    /// read. The table is let go of.
+    /// </summary>
     private static List<object?[]> Rows(IMapiTable? table, params uint[] columns) => With(table, read =>
     {
         Check("SetColumns", read.SetColumns(Counted(columns), 0));
@@ -195,25 +200,55 @@ internal sealed class MapiMailbox : IServerCopy
             for (int i = 0; set != IntPtr.Zero && i < Marshal.ReadInt32(set); i++)
             {
                 IntPtr row = set + IntPtr.Size + i * (8 + IntPtr.Size);
-                rows.Add(TakeValues(Marshal.ReadIntPtr(row + 8), Marshal.ReadInt32(row + 4), columns.Length));
+                rows.Add(TakeValues(Marshal.ReadIntPtr(row + 8), Marshal.ReadInt32(row + 4), columns));
             }
 
             _ = MAPIFreeBuffer(set);
+
+            // Once every buffer of the block is freed.
+            rows.Skip(before).ToList().ForEach(RequireRead);
         }
         while (rows.Count > before);
         return rows;
     });
 
-    /// <summary>The values of one buffer, which is freed.</summary>
-    private static object?[] TakeValues(IntPtr values, int given, int asked)
+    /// <summary>A value that is there and was not given, with the number MAPI gave in its place.</summary>
+    internal sealed record Unread(string Column, int Answer);
+
+    /// <summary>
+    /// Throws when a value did not read, because what it says of the mailbox is not known. Names the column and the number, and
+    /// nothing of the mail.
+    /// </summary>
+    internal static void RequireRead(object?[] values)
     {
-        object?[] taken = new object?[asked];
-        for (int i = 0; i < Math.Min(given, asked); i++)
+        if (values.OfType<Unread>().FirstOrDefault() is { } unread)
+        {
+            throw new InvalidOperationException(
+                "The mailbox gave no answer for property " + unread.Column + " (0x" + unread.Answer.ToString("X8", CultureInfo.InvariantCulture) + "), so what it holds is not known.");
+        }
+    }
+
+    /// <summary>The values of one buffer, which is freed.</summary>
+    private static object?[] TakeValues(IntPtr values, int given, uint[] asked)
+    {
+        object?[] taken = ReadValues(values, given, asked);
+        _ = MAPIFreeBuffer(values);
+        return taken;
+    }
+
+    /// <summary>The values in a buffer, one for each column asked for: null for one that is not there, and <see cref="Unread"/> for one that did not read.</summary>
+    internal static object?[] ReadValues(IntPtr values, int given, uint[] asked)
+    {
+        object?[] taken = new object?[asked.Length];
+        for (int i = 0; i < Math.Min(given, asked.Length); i++)
         {
             Value value = Marshal.PtrToStructure<Value>(values + i * Marshal.SizeOf<Value>());
             int number = unchecked((int)value.First.ToInt64());
             switch (value.Tag & 0xFFFF)
             {
+                case 0x000A when number != NotFound: // PT_ERROR, in the place of the value; not found is no value at all
+                    taken[i] = new Unread("0x" + asked[i].ToString("X8", CultureInfo.InvariantCulture), number);
+                    break;
                 case 0x0003: // PT_LONG
                     taken[i] = number;
                     break;
@@ -234,7 +269,6 @@ internal sealed class MapiMailbox : IServerCopy
             }
         }
 
-        _ = MAPIFreeBuffer(values);
         return taken;
     }
 
@@ -276,6 +310,7 @@ internal sealed class MapiMailbox : IServerCopy
     private const uint Online = 0x100;                 // MDB_ONLINE
     private const uint Modify = 0x1;                   // MAPI_MODIFY
     private const int Submitted = 0x4;                 // MSGFLAG_SUBMIT
+    private const int NotFound = unchecked((int)0x8004010F); // MAPI_E_NOT_FOUND
 
     private const uint Subject = 0x0037001F;           // PR_SUBJECT_W
     private const uint DeliveryTime = 0x0E060040;      // PR_MESSAGE_DELIVERY_TIME
