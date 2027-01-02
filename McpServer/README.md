@@ -730,9 +730,11 @@ Items with all below it, because moving there is deleting. Where Outlook does no
 not give every folder above the target, the move is refused too (`TargetGuardUnreadable`, `TargetPathUnreadable`).
 `move_mail` never makes a folder.
 
-**The folder a mail comes from is not checked.** A mail that waits in the Outbox is moved like any other, and is then
-never sent. `read`, `save_attachment` and `open_in_outlook` open such a mail too, and a mail that a program touches
-there can stop from being sent. Only the answer of a search that finds one warns the agent of it.
+**A mail that has to stay where it is, is not moved** (`WhatKeepsTheMail`): one that waits in the Outbox, because from
+another folder it never goes out, and a draft the user has open with changes that are not saved, because its window
+would have no mail left to save them to. `read`, `save_attachment` and `open_in_outlook` do open a mail in the Outbox,
+and one that a program touches there can stop from being sent. Only the answer of a search that finds one warns the
+agent of it.
 
 **The Archive folder is the one that Outlook's own Archive button uses**, never one with a fitting name
 (`ArchiveFolderResolution`). `Store.GetDefaultFolder(39)`, a number Microsoft does not document, gives it, and **makes

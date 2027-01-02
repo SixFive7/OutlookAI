@@ -82,7 +82,6 @@ public sealed class FreshnessSweepClassTests
     [Theory]
     [InlineData(nameof(IOutlookSession.TryReadItem))]
     [InlineData(nameof(IOutlookSession.TryMoveItemToFolder))]
-    [InlineData(nameof(IOutlookSession.TryMoveItemToFolderId))]
     [InlineData(nameof(IOutlookSession.TryCreateNewDraft))]
     [InlineData(nameof(IOutlookSession.TryCreateDerivedDraft))]
     [InlineData(nameof(IOutlookSession.TryUpdateDraft))]

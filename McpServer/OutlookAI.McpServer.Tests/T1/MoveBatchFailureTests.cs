@@ -279,7 +279,6 @@ public sealed class MoveBatchFailureTests
                     Thread.Sleep(readsTakeMs);
                     return ArchiveFolder;
                 case nameof(IOutlookSession.TryMoveItemToFolder):
-                case nameof(IOutlookSession.TryMoveItemToFolderId):
                     _ = onMove(++moves);
                     if (moves == 2 && refusedSecond != null)
                     {

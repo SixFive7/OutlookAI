@@ -1001,7 +1001,7 @@ public sealed class AtomicityClaimsTests
     public void APerItemArchiveTimeout_ReportsUnknownToo()
     {
         // archive_mail handles the time limit of one mail in code of its own.
-        RecordingSession session = new RecordingSession { ArchiveTimeout = true };
+        RecordingSession session = new RecordingSession { MoveTimeout = true };
         using MailService service = new MailService(new DirectGateway(session.AsSession));
 
         MoveItemView item = Assert.Single(service.ArchiveMail(new[] { ItemId }).Items);
@@ -1213,8 +1213,6 @@ public sealed class AtomicityClaimsTests
 
         internal bool MoveBusy { get; set; }
 
-        internal bool ArchiveTimeout { get; set; }
-
         internal string? SendRefusal { get; set; }
 
         private static ComDraftInfo Snapshot()
@@ -1297,19 +1295,6 @@ public sealed class AtomicityClaimsTests
                 case nameof(IOutlookSession.TryResolveArchiveFolder):
                 case nameof(IOutlookSession.TryResolveOrCreateArchiveFolder):
                     return new ComArchiveFolderInfo("Work", "store-work", "folder-archive", "Archive", "Archive", "designated");
-
-                case nameof(IOutlookSession.TryMoveItemToFolderId):
-                    if (MoveBusy)
-                    {
-                        throw Busy(method.Name);
-                    }
-
-                    if (ArchiveTimeout)
-                    {
-                        throw new TimeoutException("Outlook did not respond to 'TryMoveItemToFolderId' within 240000 ms.");
-                    }
-
-                    return new ComMoveItemResult(ItemId, ItemId, "Work", "Inbox", "Archive", Array.Empty<string>());
 
                 case nameof(IOutlookSession.TryGetSendableDraftState):
                     return new ComSendableDraftState(

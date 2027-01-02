@@ -279,6 +279,8 @@ public sealed class FolderGuardTests
     [InlineData(SpecialFolderGuards.TargetIsDeletedItems)]
     [InlineData(SpecialFolderGuards.TargetGuardUnreadable)]
     [InlineData(SpecialFolderGuards.TargetPathUnreadable)]
+    [InlineData(ComErrorTokens.WaitsInOutbox)]
+    [InlineData(ComErrorTokens.OpenWithUnsavedChanges)]
     public void EveryMoveGuardRefusal_IsNamed_AndProvablyMovedNothing(string code)
     {
         // A code without a name of its own is told as "the move may have happened", while every refusal of the guard comes before

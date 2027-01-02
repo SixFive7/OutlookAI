@@ -2,6 +2,8 @@
 
 using System;
 
+using OutlookAI.Core.AddIn;
+
 namespace OutlookAI.Core.Com
 {
     // Moving a mail, and the Archive folder of a mailbox.
@@ -108,7 +110,7 @@ namespace OutlookAI.Core.Com
         /// Moves one mail into another folder of its own store. Refused with a token: a target in another store
         /// (<c>CrossStoreTarget:&lt;store&gt;</c>), the top folder (<c>TargetIsStoreRoot</c>), Deleted Items and what
         /// is below it (that would be deleting), the Outbox, a folder that is not for mail, and the folder the mail is
-        /// in. Makes no folder.
+        /// in; and a mail that has to stay where it is (<see cref="WhatKeepsTheMail"/>). Makes no folder.
         /// <para>
         /// A move gives the mail a new EntryID. The result has the old and the new one, and the folder it came from, so
         /// that the move can be undone.
@@ -151,6 +153,11 @@ namespace OutlookAI.Core.Com
 
                     MoveOrigin origin = ReadMoveOrigin(item!, out parent, out itemStore);
                     dynamic ownStore = itemStore!;
+                    capturedError = WhatKeepsTheMail(item!, itemStore!, origin);
+                    if (capturedError != null)
+                    {
+                        return null;
+                    }
 
                     targetFolder = OpenFolderByEntryId(ns, targetFolderEntryId, origin.StoreId);
                     if (targetFolder == null)
@@ -206,86 +213,35 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Moves one mail into a folder that the caller has checked already; archive_mail does so with the folder from
-        /// <see cref="TryResolveOrCreateArchiveFolder"/>. Refused when the mail is in another store than
-        /// <paramref name="targetStoreId"/>, or is in that folder already. The result is as for
-        /// <see cref="TryMoveItemToFolder"/>.
+        /// Why a mail that was not sent yet has to stay where it is, or null. One that waits in the Outbox would never go out
+        /// from another folder. One that the person has open with changes that are not saved would leave its window without a
+        /// mail to save them to. Runs on the STA thread.
         /// </summary>
-        public ComMoveItemResult? TryMoveItemToFolderId(
-            string entryIdHex,
-            string? storeId,
-            string targetFolderEntryId,
-            string targetStoreId,
-            out string? error)
+        private string? WhatKeepsTheMail(object item, object store, MoveOrigin origin)
         {
-            EnsureNotDisposed();
-            if (string.IsNullOrWhiteSpace(entryIdHex))
+            if (ComObjects.TryGetValue(() => (bool)((dynamic)item).Sent) == true)
             {
-                throw new ArgumentException("EntryID must not be blank.", nameof(entryIdHex));
+                return null;
             }
 
-            if (string.IsNullOrWhiteSpace(targetFolderEntryId) || string.IsNullOrWhiteSpace(targetStoreId))
+            ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, origin.StoreId);
+            if (SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out string? outbox) == DefaultFolderResolution.Resolved
+                && SameId(outbox, origin.FolderEntryId)
+                && ComObjects.TryGetValue(() => (bool)((dynamic)item).Submitted) != false)
             {
-                throw new ArgumentException("Target folder identity must not be blank.", nameof(targetFolderEntryId));
+                return ComErrorTokens.WaitsInOutbox;
             }
 
-            string? capturedError = null;
-            ComMoveItemResult? result = _runner.Run<ComMoveItemResult?>(() =>
+            object? inWindow = MailInItsWindow(item, out _, out object? mainWindow, out _);
+            try
             {
-                dynamic ns = _namespace!;
-                object? item = null;
-                object? parent = null;
-                object? itemStore = null;
-                object? targetFolder = null;
-                try
-                {
-                    capturedError = OpenMailItem(entryIdHex, storeId, out item);
-                    if (capturedError != null)
-                    {
-                        return null;
-                    }
-
-                    MoveOrigin origin = ReadMoveOrigin(item!, out parent, out itemStore);
-                    if (!string.Equals(origin.StoreId, targetStoreId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        capturedError = "CrossStoreTarget:" + origin.StoreName;
-                        return null;
-                    }
-
-                    if (string.Equals(origin.FolderEntryId, targetFolderEntryId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        capturedError = "AlreadyInTargetFolder";
-                        return null;
-                    }
-
-                    try
-                    {
-                        targetFolder = ns.GetFolderFromID(targetFolderEntryId, targetStoreId);
-                    }
-                    catch (Exception ex) when (IsRefusal(ex))
-                    {
-                        capturedError = "TargetFolderNotFound";
-                        return null;
-                    }
-
-                    return ExecuteMove((object)ns, ref item, targetFolder!, entryIdHex, origin, out capturedError);
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                    capturedError = FailureOfChange(started: false, ex);
-                    return null;
-                }
-                finally
-                {
-                    Release(targetFolder);
-                    Release(itemStore);
-                    Release(parent);
-                    Release(item);
-                }
-            });
-
-            error = capturedError;
-            return result;
+                return inWindow != null && OpenDraftWindow.HoldsUnsaved(item, inWindow) ? ComErrorTokens.OpenWithUnsavedChanges : null;
+            }
+            finally
+            {
+                Release(mainWindow);
+                Release(inWindow);
+            }
         }
 
         /// <summary>

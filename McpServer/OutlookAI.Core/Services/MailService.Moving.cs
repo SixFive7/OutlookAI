@@ -276,7 +276,7 @@ namespace OutlookAI.Core.Services
                 (ComMoveItemResult? moved, string? moveError) = _gateway.Run(
                     s =>
                     {
-                        ComMoveItemResult? r = s.TryMoveItemToFolderId(entryId, info.StoreId ?? storeId, target.EntryId, target.StoreId, out string? e);
+                        ComMoveItemResult? r = s.TryMoveItemToFolder(entryId, info.StoreId ?? storeId, target.EntryId, out string? e);
                         return (r, e);
                     },
                     TimeLeft(),
@@ -458,6 +458,8 @@ namespace OutlookAI.Core.Services
                 case SpecialFolderGuards.TargetGuardUnreadable:
                 case SpecialFolderGuards.TargetPathUnreadable:
                 case "AlreadyInTargetFolder":
+                case Com.ComErrorTokens.WaitsInOutbox:
+                case Com.ComErrorTokens.OpenWithUnsavedChanges:
                 case "RootFolderUnavailable":
                     return Com.MutationOutcome.Unchanged;
                 default:
@@ -579,6 +581,12 @@ namespace OutlookAI.Core.Services
                         + "outlook_health).";
                 case "AlreadyInTargetFolder":
                     return "The item is already in the target folder - nothing to move.";
+                case Com.ComErrorTokens.WaitsInOutbox:
+                    return "This mail waits in the Outbox to be sent, and from another folder it would never go out. Nothing was moved. "
+                        + "If the user does not want it sent, they take it out of the Outbox in Outlook.";
+                case Com.ComErrorTokens.OpenWithUnsavedChanges:
+                    return "The user has this draft open in Outlook with changes that are not saved: they are working in it. Nothing was "
+                        + "moved. Ask them to save the draft or to close its window, and then call again.";
                 case "RootFolderUnavailable":
                     return "The item's store root could not be opened; retry when Outlook is responsive (see outlook_health).";
                 default:

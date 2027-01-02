@@ -176,7 +176,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Moves one item to the folder <paramref name="targetFolderEntryId"/>, which has to be in the item's own store
         /// (<c>CrossStoreTarget:</c> otherwise), a mail folder, and neither the Outbox nor Deleted Items or anything under
-        /// it. Creates nothing.
+        /// it. A mail that waits in the Outbox stays there, and so does one that is open with unsaved changes. Creates
+        /// nothing.
         /// </summary>
         /// <param name="anyClass">
         /// Whether an item that is no mail is moved too, such as a bounce, a receipt or a meeting request: for the repair
@@ -188,14 +189,6 @@ namespace OutlookAI.Core.Com
             string targetFolderEntryId,
             out string? error,
             bool anyClass = false);
-
-        /// <summary>Moves an item to the folder with this entry id.</summary>
-        ComMoveItemResult? TryMoveItemToFolderId(
-            string entryIdHex,
-            string? storeId,
-            string targetFolderEntryId,
-            string targetStoreId,
-            out string? error);
 
         /// <summary>Creates a new draft.</summary>
         /// <param name="savedDraftEntryId">

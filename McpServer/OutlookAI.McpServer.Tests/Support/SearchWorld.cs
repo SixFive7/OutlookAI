@@ -632,7 +632,6 @@ internal sealed class SearchWorld
             });
             s.Answering(nameof(IOutlookSession.TryCreateFolder), args => MakeFolder(args!));
             s.Answering(nameof(IOutlookSession.TryMoveItemToFolder), args => Move((string)args![0]!, (string)args[2]!, (bool)args[4]!, out args[3]));
-            s.Answering(nameof(IOutlookSession.TryMoveItemToFolderId), args => Move((string)args![0]!, (string)args[2]!, anyClass: false, out args[4]));
             s.Answering(nameof(IOutlookSession.TryGetMailInfo), args => InfoOf((string)args![0]!));
             s.Answering(nameof(IOutlookSession.TryResolveOrCreateArchiveFolder), args => ArchiveOf(MailboxOf((string)args![0]!, (string?)args[1], out args[3]), out args[2]));
             s.Answering(nameof(IOutlookSession.ListFolderPaths), args =>

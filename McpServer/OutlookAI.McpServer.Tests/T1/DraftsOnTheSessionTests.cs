@@ -145,6 +145,32 @@ public sealed class DraftsOnTheSessionTests : IDisposable
         Assert.Equal(refusal == null ? ["Delete"] : [], draft.Done);
     }
 
+    // ------------------------------------------------------------------ moving
+
+    [Theory]
+    [InlineData("received", null)]
+    [InlineData("a draft", null)]
+    [InlineData("a draft open with changes", ComErrorTokens.OpenWithUnsavedChanges)]
+    [InlineData("waiting in the Outbox", ComErrorTokens.WaitsInOutbox)]
+    [InlineData("left in the Outbox", null)]
+    public void AMailThatHasToStayWhereItIs_IsNotMoved(string what, string? refusal)
+    {
+        StandInMailFolder target = _mailbox.Add("Projects");
+        StandInMailItem mail = (what.EndsWith("the Outbox", StringComparison.Ordinal) ? _mailbox.Outbox : what == "received" ? _mailbox.Inbox : _mailbox.Drafts).Put();
+        mail.Sent = what == "received";
+        mail.Submitted = what == "waiting in the Outbox";
+        if (what == "a draft open with changes")
+        {
+            _outlook.OpenInAWindow(mail).Saved = false;
+        }
+
+        ComMoveItemResult? moved = _session.TryMoveItemToFolder(mail.EntryID, _mailbox.StoreID, target.EntryID, out string? error, anyClass: true);
+
+        Assert.Equal(refusal, error);
+        Assert.Equal(refusal == null, moved != null);
+        Assert.Equal(refusal == null ? [mail] : [], target.Held);
+    }
+
     // ------------------------------------------------------------------ showing
 
     /// <summary>The draft is in the mailbox, whatever its window does.</summary>

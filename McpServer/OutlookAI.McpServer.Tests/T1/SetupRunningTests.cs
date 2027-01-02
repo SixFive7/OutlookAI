@@ -99,7 +99,6 @@ public sealed class SetupRunningTests
                     return TestFolders.WithRoots(Array.Empty<ComStoreDetail>());
                 case nameof(IOutlookSession.TryDescribeFolder):
                     return TestFolders.Describe(args);
-                case nameof(IOutlookSession.TryMoveItemToFolderId):
                 case nameof(IOutlookSession.TryMoveItemToFolder):
                     if (made++ >= moves)
                     {

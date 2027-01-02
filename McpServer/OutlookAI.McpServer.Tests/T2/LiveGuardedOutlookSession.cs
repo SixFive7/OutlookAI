@@ -531,13 +531,6 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     }
 
     /// <inheritdoc/>
-    public ComMoveItemResult? TryMoveItemToFolderId(string entryIdHex, string? storeId, string targetFolderEntryId, string targetStoreId, out string? error)
-    {
-        RefuseItem(entryIdHex, storeId, "move_mail", addressesMail: false);
-        return _inner.TryMoveItemToFolderId(entryIdHex, storeId, targetFolderEntryId, targetStoreId, out error);
-    }
-
-    /// <inheritdoc/>
     public ComDraftCreateResult? TryCreateNewDraft(
         string accountSmtpAddress,
         IReadOnlyList<string> toRecipients,

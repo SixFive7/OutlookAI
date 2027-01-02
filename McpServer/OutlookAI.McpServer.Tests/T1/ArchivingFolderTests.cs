@@ -192,7 +192,7 @@ public sealed class ArchivingFolderTests
             Assert.All(outcome.Items, item => Assert.Equal((false, MutationOutcome.Unchanged), (item.Ok, item.Outcome)));
             Assert.Contains("CREATED before this failed", outcome.Items[0].Error!, StringComparison.Ordinal);
             Assert.StartsWith("Not attempted", outcome.Items[1].Error, StringComparison.Ordinal);
-            Assert.DoesNotContain(nameof(IOutlookSession.TryMoveItemToFolderId), session.Calls);
+            Assert.DoesNotContain(nameof(IOutlookSession.TryMoveItemToFolder), session.Calls);
         }
     }
 
@@ -312,7 +312,7 @@ public sealed class ArchivingFolderTests
 
                     return new ComArchiveFolderInfo(TierStore, "store-tier", "folder-archive", "Archive", "Archive", "outlookDefaultFolder");
 
-                case nameof(IOutlookSession.TryMoveItemToFolderId):
+                case nameof(IOutlookSession.TryMoveItemToFolder):
                     ProxyArgs.SetOut(method, args, "error", MoveRefusal);
                     return null;
 

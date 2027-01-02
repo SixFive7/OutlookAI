@@ -69,8 +69,8 @@ namespace OutlookAI.Core.Com
         /// <item><description><see cref="IOutlookSession.TrySaveOpenDraft"/>: find the window saved and say that nothing
         /// had changed.</description></item>
         /// <item><description><see cref="IOutlookSession.TryDiscardDraft"/>,
-        /// <see cref="IOutlookSession.TryMoveItemToFolder"/>, <see cref="IOutlookSession.TryMoveItemToFolderId"/>: not find
-        /// the item, and report a failure over a move that happened.</description></item>
+        /// <see cref="IOutlookSession.TryMoveItemToFolder"/>: not find the item, and report a failure over a move that
+        /// happened.</description></item>
         /// <item><description><see cref="IOutlookSession.TryCreateFolder"/>: refuse the folder as already there, as if
         /// nothing was created.</description></item>
         /// <item><description><see cref="IOutlookSession.TryResolveOrCreateArchiveFolder"/>: not report the folder that the
@@ -94,7 +94,6 @@ namespace OutlookAI.Core.Com
             nameof(IOutlookSession.TryGotoFolder),
             nameof(IOutlookSession.TryShowSearchResults),
             nameof(IOutlookSession.TryMoveItemToFolder),
-            nameof(IOutlookSession.TryMoveItemToFolderId),
             nameof(IOutlookSession.TryCreateFolder),
             nameof(IOutlookSession.TryResolveOrCreateArchiveFolder),
             nameof(IOutlookSession.TryCreateNewDraft),

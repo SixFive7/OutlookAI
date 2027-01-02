@@ -59,7 +59,6 @@ public sealed class SessionRetryClassificationTests
     [InlineData(nameof(IOutlookSession.TryUpdateDraft))]
     [InlineData(nameof(IOutlookSession.TryDiscardDraft))]
     [InlineData(nameof(IOutlookSession.TryMoveItemToFolder))]
-    [InlineData(nameof(IOutlookSession.TryMoveItemToFolderId))]
     [InlineData(nameof(IOutlookSession.TrySaveAttachment))]
     public void EveryOperationThatLeavesSomethingBehind_IsNotRetryable(string operation)
     {
