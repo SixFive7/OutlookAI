@@ -699,6 +699,64 @@ function ConvertFrom-AnchorText {
     return $null
 }
 
+# The hub's name, or nothing when it is no usable one.
+function Get-HubName {
+    param($Settings, [System.Collections.Generic.List[string]] $Problems)
+
+    $value = Get-FieldValue $Settings 'testHubStoreDisplayName'
+    if (-not $value.Present) {
+        $Problems.Add('testHubStoreDisplayName: missing. The hub is the one store the suite may write to; the loader refuses a file without one.')
+        return
+    }
+    $problem = Test-StoreName -Name $value.Value -Where 'testHubStoreDisplayName'
+    if ($null -ne $problem) { $Problems.Add($problem); return }
+    if ($value.Value -cnotmatch $script:AddressPattern) {
+        $Problems.Add("testHubStoreDisplayName: '$($value.Value)' is not shaped like an SMTP address. It doubles as one - tests call NewDraft(Hub, Hub, ...) and FindAccountBySmtp(Hub) - so the hub store must be named exactly as its account's address.")
+        return
+    }
+    return $value.Value
+}
+
+# A block that the file has whole or not at all, with its shape and its fields checked; nothing when the file has none.
+function Get-SettingsBlock {
+    param($Settings, [string] $Name, [System.Collections.Generic.List[string]] $Problems)
+
+    $value = Get-FieldValue $Settings $Name
+    if (-not $value.Present) { return }
+    if (-not (Test-IsJsonObject $value.Value)) {
+        $Problems.Add("${Name}: must be an object carrying every field. One that is absent is left out of the file, never written as null or anything else.")
+        return
+    }
+    foreach ($inner in $value.Value.PSObject.Properties) {
+        if (-not $inner.Name.StartsWith('_') -and $script:BlockFields[$Name] -cnotcontains $inner.Name) { $Problems.Add("${Name}.$($inner.Name): not a field this script has a rule for.") }
+    }
+    foreach ($field in $script:BlockFields[$Name]) {
+        if (-not (Get-FieldValue $value.Value $field).Present) { $Problems.Add("${Name}.${field}: missing. The block is all or nothing - the loader refuses a partial one.") }
+    }
+    return $value.Value
+}
+
+# What no profile of the Exchange test VM has: a generated population, a probe term, a corpus or a sink.
+function Add-NothingGeneratedProblems {
+    param($Settings, [System.Collections.Generic.List[string]] $Problems)
+
+    $population = Get-FieldValue $Settings 'hubPopulationManifestPath'
+    if (-not $population.Present) { $Problems.Add('hubPopulationManifestPath: missing. On the Exchange VM it is null: no generated population is kept there.') }
+    elseif ($null -ne $population.Value) { $Problems.Add('hubPopulationManifestPath: must be null on the Exchange VM - no generated population is kept in a mailbox at Exchange.') }
+
+    $probe = Get-FieldValue $Settings 'probeTerm'
+    if (-not $probe.Present) { $Problems.Add('probeTerm: missing. It is a string - empty on the Exchange VM.') }
+    elseif (-not ($probe.Value -is [string])) { $Problems.Add('probeTerm: must be a string.') }
+    elseif ($probe.Value.Length -gt 0) { $Problems.Add('probeTerm: must be empty on the Exchange VM. No probe population is built there, and a word that hits the index would have to be read out of real mail.') }
+
+    foreach ($block in @('subjectOnlyProbe', 'corpus', 'mailSink')) {
+        $value = Get-FieldValue $Settings $block
+        if ($value.Present -and $null -ne $value.Value) {
+            $Problems.Add("${block}: must be absent on the Exchange VM - no corpus or probe population is built in a real mailbox, and its mail goes out through Exchange, to the test account alone.")
+        }
+    }
+}
+
 <#
     The rules for the Exchange test VM (testbed.json's exchangeVm block) with one account in the profile:
     that one real Exchange mailbox, cached and indexed, is also the hub; no PST, no generated population,
@@ -721,19 +779,7 @@ function Add-ExchangeGuestProblems {
         $Problems.Add("machineProfile: '$VMName' is the Exchange test VM (testbed.json's exchangeVm), and its profile is the string 'ExchangeGuest', which is read-only; 'ExchangeTestAccount' is only for the Outlook profile that holds both accounts. 'Portable' would let the suite write in a real mailbox.")
     }
 
-    $hub = $null
-    $hubValue = Get-FieldValue $Settings 'testHubStoreDisplayName'
-    if (-not $hubValue.Present) {
-        $Problems.Add('testHubStoreDisplayName: missing. On the Exchange VM it is the one mailbox, by its address.')
-    }
-    else {
-        $problem = Test-StoreName -Name $hubValue.Value -Where 'testHubStoreDisplayName'
-        if ($null -ne $problem) { $Problems.Add($problem) }
-        elseif ($hubValue.Value -cnotmatch $script:AddressPattern) {
-            $Problems.Add("testHubStoreDisplayName: '$($hubValue.Value)' is not shaped like an SMTP address. A cached Exchange mailbox's store is named by its address, and the hub doubles as one.")
-        }
-        else { $hub = $hubValue.Value }
-    }
+    $hub = Get-HubName -Settings $Settings -Problems $Problems
 
     $expected = Get-StoreNameList -Settings $Settings -Field 'expectedStoreDisplayNames' -Problems $Problems
     $indexed = Get-StoreNameList -Settings $Settings -Field 'indexedStoreDisplayNames' -AllowEmpty -Problems $Problems
@@ -755,32 +801,7 @@ function Add-ExchangeGuestProblems {
         $Problems.Add('bystanderStoreDisplayNames: must be empty - the Exchange VM has no other store, and on a read-only machine the count tripwire censuses the hub itself (LiveStoreCountTripwire.ExemptHub).')
     }
 
-    $population = Get-FieldValue $Settings 'hubPopulationManifestPath'
-    if (-not $population.Present) {
-        $Problems.Add('hubPopulationManifestPath: missing. On the Exchange VM it is null: no population is generated into a real mailbox.')
-    }
-    elseif ($null -ne $population.Value) {
-        $Problems.Add('hubPopulationManifestPath: must be null on the Exchange VM - no population is generated into a real mailbox.')
-    }
-
-    $probe = Get-FieldValue $Settings 'probeTerm'
-    if (-not $probe.Present) { $Problems.Add('probeTerm: missing. It is a string - empty on the Exchange VM.') }
-    elseif (-not ($probe.Value -is [string])) { $Problems.Add('probeTerm: must be a string.') }
-    elseif ($probe.Value.Length -gt 0) {
-        $Problems.Add("probeTerm: must be empty on the Exchange VM. A word 'proven to hit this machine's search index' would have to be read out of its owner's mail.")
-    }
-
-    foreach ($block in @('subjectOnlyProbe', 'corpus', 'mailSink')) {
-        $value = Get-FieldValue $Settings $block
-        if (-not $value.Present) { continue }
-        if ($null -ne $value.Value) {
-            switch ($block) {
-                'mailSink' { $Problems.Add('mailSink: must be absent on the Exchange VM - it has no sink. A send there goes out through Exchange, and the recipient allowlist is what keeps it in the test account.') }
-                'corpus' { $Problems.Add('corpus: must be absent on the Exchange VM - no corpus is generated into a real mailbox.') }
-                default { $Problems.Add('subjectOnlyProbe: must be absent on the Exchange VM - its population would have to be generated into a real mailbox, or read out of one.') }
-            }
-        }
-    }
+    Add-NothingGeneratedProblems -Settings $Settings -Problems $Problems
 }
 
 <#
@@ -871,27 +892,7 @@ function Add-ExchangeTestAccountProblems {
         $Problems.Add('expectedDelegateStoreDisplayNames: must be empty in the profile that holds the test account - its mailbox is somebody else''s only in the second profile, which -SharedMailboxName renders.')
     }
 
-    $population = Get-FieldValue $Settings 'hubPopulationManifestPath'
-    if (-not $population.Present) {
-        $Problems.Add('hubPopulationManifestPath: missing. On the Exchange VM it is null: every population a test needs is built by the run and removed again.')
-    }
-    elseif ($null -ne $population.Value) {
-        $Problems.Add('hubPopulationManifestPath: must be null on the Exchange VM - no generated population is kept in its test account; a run builds what it needs and removes it.')
-    }
-
-    $probe = Get-FieldValue $Settings 'probeTerm'
-    if (-not $probe.Present) { $Problems.Add('probeTerm: missing. It is a string - empty on the Exchange VM.') }
-    elseif (-not ($probe.Value -is [string])) { $Problems.Add('probeTerm: must be a string.') }
-    elseif ($probe.Value.Length -gt 0) {
-        $Problems.Add('probeTerm: must be empty on the Exchange VM - the probe population is not built there (Requires=ProbePopulation is filtered out).')
-    }
-
-    foreach ($block in @('subjectOnlyProbe', 'corpus', 'mailSink')) {
-        $value = Get-FieldValue $Settings $block
-        if ($value.Present -and $null -ne $value.Value) {
-            $Problems.Add("${block}: must be absent on the Exchange VM - no corpus or probe population is built in a real mailbox, and its mail goes out through Exchange, to the test account alone.")
-        }
-    }
+    Add-NothingGeneratedProblems -Settings $Settings -Problems $Problems
 }
 
 <#
@@ -899,7 +900,8 @@ function Add-ExchangeTestAccountProblems {
     went into it: what is checked is what will be read. $Assigned is testbed.json's
     corpusIdConvention.assigned, and $Populations its corpusIdConvention.populations.assigned.
 #>
-function Add-SettingsProblems {    param(
+function Add-SettingsProblems {
+    param(
         $Settings,
         [string] $VMName,
         $Assigned,
@@ -948,19 +950,7 @@ function Add-SettingsProblems {    param(
     }
 
     # testHubStoreDisplayName - where the suite writes, and an address.
-    $hub = $null
-    $hubValue = Get-FieldValue $Settings 'testHubStoreDisplayName'
-    if (-not $hubValue.Present) {
-        $Problems.Add('testHubStoreDisplayName: missing. The hub is the one store the suite may write to; the loader refuses a file without one.')
-    }
-    else {
-        $problem = Test-StoreName -Name $hubValue.Value -Where 'testHubStoreDisplayName'
-        if ($null -ne $problem) { $Problems.Add($problem) }
-        elseif ($hubValue.Value -cnotmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
-            $Problems.Add("testHubStoreDisplayName: '$($hubValue.Value)' is not shaped like an SMTP address. It doubles as one - tests call NewDraft(Hub, Hub, ...) and FindAccountBySmtp(Hub) - so the hub store must be named exactly as its account's address.")
-        }
-        else { $hub = $hubValue.Value }
-    }
+    $hub = Get-HubName -Settings $Settings -Problems $Problems
 
     # hubPopulationManifestPath - the manifest of the population generated into the hub. The hub is rebuilt
     # from it before every run (Testbed/guest/Reset-HubPopulation.ps1), and the frontier test reads it to
@@ -1110,43 +1100,31 @@ function Add-SettingsProblems {    param(
     # subjectOnlyProbe - the mails that hold a word in their subject only, a part of the hub's population.
     $subjectProbe = Get-FieldValue $Settings 'subjectOnlyProbe'
     $subjectProbeStore = $null
-    if ($subjectProbe.Present) {
-        $block = $subjectProbe.Value
-        if (-not (Test-IsJsonObject $block)) {
-            $Problems.Add('subjectOnlyProbe: must be an object carrying every field. An absent one is left out of the file, never written as null or anything else.')
-        }
+    $block = Get-SettingsBlock -Settings $Settings -Name 'subjectOnlyProbe' -Problems $Problems
+    if ($null -ne $block) {
+        $storeName = (Get-FieldValue $block 'storeDisplayName').Value
+        $problem = Test-StoreName -Name $storeName -Where 'subjectOnlyProbe.storeDisplayName'
+        if ($null -ne $problem) { $Problems.Add($problem) }
         else {
-            foreach ($inner in $block.PSObject.Properties) {
-                if ($inner.Name.StartsWith('_')) { continue }
-                if ($script:BlockFields['subjectOnlyProbe'] -cnotcontains $inner.Name) { $Problems.Add("subjectOnlyProbe.$($inner.Name): not a field this script has a rule for.") }
+            $subjectProbeStore = $storeName
+            if ($null -ne $hub -and -not [string]::Equals($storeName, $hub, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $Problems.Add("subjectOnlyProbe.storeDisplayName: '$storeName' is not the hub '$hub'. The generated population that holds the subject-only probe folder is the HUB's.")
             }
-            foreach ($name in @($script:BlockFields['subjectOnlyProbe'] | Where-Object { -not (Get-FieldValue $block $_).Present })) {
-                $Problems.Add("subjectOnlyProbe.${name}: missing. The block is all or nothing - the loader refuses a partial one.")
+            if (-not (Test-NameIn $storeName $indexed)) {
+                $Problems.Add("subjectOnlyProbe.storeDisplayName: '$storeName' is not in indexedStoreDisplayNames, and every test of the subject-only probe reads it through the index.")
             }
-            $storeName = (Get-FieldValue $block 'storeDisplayName').Value
-            $problem = Test-StoreName -Name $storeName -Where 'subjectOnlyProbe.storeDisplayName'
-            if ($null -ne $problem) { $Problems.Add($problem) }
-            else {
-                $subjectProbeStore = $storeName
-                if ($null -ne $hub -and -not [string]::Equals($storeName, $hub, [System.StringComparison]::OrdinalIgnoreCase)) {
-                    $Problems.Add("subjectOnlyProbe.storeDisplayName: '$storeName' is not the hub '$hub'. The generated population that holds the subject-only probe folder is the HUB's.")
-                }
-                if (-not (Test-NameIn $storeName $indexed)) {
-                    $Problems.Add("subjectOnlyProbe.storeDisplayName: '$storeName' is not in indexedStoreDisplayNames, and every test of the subject-only probe reads it through the index.")
-                }
-            }
-            $folderPath = (Get-FieldValue $block 'folderPath').Value
-            if (-not ($folderPath -is [string]) -or [string]::IsNullOrWhiteSpace($folderPath) -or $folderPath.StartsWith('/') -or $folderPath.EndsWith('/') -or $folderPath.Contains('\')) {
-                $Problems.Add('subjectOnlyProbe.folderPath: must be a store-relative path with forward slashes and none at either end, like Inbox/OutlookAI-Corpus-Folder-Notices.')
-            }
-            $subjectTerm = (Get-FieldValue $block 'subjectTerm').Value
-            if (-not ($subjectTerm -is [string]) -or $subjectTerm -cnotmatch '^[A-Za-z]{5,}$') {
-                $Problems.Add('subjectOnlyProbe.subjectTerm: must be one word of at least five letters - the prefix-stem test shortens it by two.')
-            }
-            $senderFragment = (Get-FieldValue $block 'senderFragment').Value
-            if (-not ($senderFragment -is [string]) -or $senderFragment -cnotmatch '^[A-Za-z0-9]{3,}$') {
-                $Problems.Add('subjectOnlyProbe.senderFragment: must be one word of letters and digits, at least three long.')
-            }
+        }
+        $folderPath = (Get-FieldValue $block 'folderPath').Value
+        if (-not ($folderPath -is [string]) -or [string]::IsNullOrWhiteSpace($folderPath) -or $folderPath.StartsWith('/') -or $folderPath.EndsWith('/') -or $folderPath.Contains('\')) {
+            $Problems.Add('subjectOnlyProbe.folderPath: must be a store-relative path with forward slashes and none at either end, like Inbox/OutlookAI-Corpus-Folder-Notices.')
+        }
+        $subjectTerm = (Get-FieldValue $block 'subjectTerm').Value
+        if (-not ($subjectTerm -is [string]) -or $subjectTerm -cnotmatch '^[A-Za-z]{5,}$') {
+            $Problems.Add('subjectOnlyProbe.subjectTerm: must be one word of at least five letters - the prefix-stem test shortens it by two.')
+        }
+        $senderFragment = (Get-FieldValue $block 'senderFragment').Value
+        if (-not ($senderFragment -is [string]) -or $senderFragment -cnotmatch '^[A-Za-z0-9]{3,}$') {
+            $Problems.Add('subjectOnlyProbe.senderFragment: must be one word of letters and digits, at least three long.')
         }
     }
     if ($guestIndexed -eq $true -and -not $subjectProbe.Present) {
@@ -1173,139 +1151,116 @@ function Add-SettingsProblems {    param(
     }
 
     # corpus - all or nothing, a declared bystander, and the corpus the testbed record says it is.
-    $corpusValue = Get-FieldValue $Settings 'corpus'
     $corpusStore = $null
-    if ($corpusValue.Present) {
-        $corpus = $corpusValue.Value
-        if (-not (Test-IsJsonObject $corpus)) {
-            $Problems.Add('corpus: must be an object carrying every field. An absent corpus is left out of the file, never written as null or anything else.')
+    $corpus = Get-SettingsBlock -Settings $Settings -Name 'corpus' -Problems $Problems
+    if ($null -ne $corpus) {
+        $storeName = (Get-FieldValue $corpus 'storeDisplayName').Value
+        $problem = Test-StoreName -Name $storeName -Where 'corpus.storeDisplayName'
+        if ($null -ne $problem) { $Problems.Add($problem) }
+        else {
+            $corpusStore = $storeName
+            if (-not (Test-NameIn $storeName $bystanders)) {
+                $Problems.Add("corpus.storeDisplayName: '$storeName' is not declared in bystanderStoreDisplayNames. No test writes to a corpus; undeclared, it sits inside the identity-draft grant and the identity tests would draft into the measurement corpus.")
+            }
+            if (-not (Test-NameIn $storeName $expected)) {
+                $Problems.Add("corpus.storeDisplayName: '$storeName' is not in expectedStoreDisplayNames.")
+            }
+        }
+
+        $corpusId = (Get-FieldValue $corpus 'corpusId').Value
+        $idUsable = $false
+        if (-not ($corpusId -is [string]) -or $corpusId -cnotmatch '^[A-Za-z0-9_-]+$') {
+            $Problems.Add("corpus.corpusId: must be ASCII letters, digits, '-' or '_' - the id lands in every corpus subject, and CorpusPlan refuses anything else.")
+        }
+        else { $idUsable = $true }
+
+        $manifest = (Get-FieldValue $corpus 'manifestPath').Value
+        if (-not ($manifest -is [string]) -or $manifest -cnotmatch '^[A-Za-z]:\\') {
+            $Problems.Add('corpus.manifestPath: must be an absolute path on the guest, like C:\OutlookAI-Q5\corpus-<corpusId>.jsonl.')
+        }
+        elseif ($idUsable) {
+            $leaf = $manifest.Substring($manifest.LastIndexOf('\') + 1)
+            if (-not [string]::Equals($leaf, "corpus-$corpusId.jsonl", [System.StringComparison]::OrdinalIgnoreCase)) {
+                $Problems.Add("corpus.manifestPath: the file must be named corpus-$corpusId.jsonl, not '$leaf'. Copy-FromGuest.ps1 collects corpus-*.jsonl and nothing else, and the manifest is the only thing that can tear the corpus down.")
+            }
+        }
+
+        $seed = (Get-FieldValue $corpus 'seed').Value
+        if (-not (Test-IsInteger $seed)) { $Problems.Add('corpus.seed: must be an integer, written without quotes or a decimal point.') }
+
+        $anchorText = (Get-FieldValue $corpus 'anchorUtc').Value
+        $anchor = ConvertFrom-AnchorText $anchorText
+        if ($null -eq $anchor) { $Problems.Add('corpus.anchorUtc: must be yyyy-MM-dd or yyyy-MM-ddTHH:mm:ssZ - the two forms the corpus tooling reads as a UTC instant.') }
+
+        $itemCount = (Get-FieldValue $corpus 'itemCount').Value
+        if (-not (Test-IsInteger $itemCount) -or [decimal]$itemCount -lt 1 -or [decimal]$itemCount -gt [int]::MaxValue) {
+            $Problems.Add('corpus.itemCount: must be a whole number above zero. The loader treats zero as "no corpus configured".')
+        }
+
+        $windows = (Get-FieldValue $corpus 'windowDays').Value
+        if (-not ($windows -is [System.Array]) -or $windows.Count -eq 0) {
+            $Problems.Add('corpus.windowDays: must list the measurement windows this guest asks about, in days. Empty means every window, including the one-day one, which forces a corpus rebuild every day.')
         }
         else {
-            foreach ($inner in $corpus.PSObject.Properties) {
-                if ($inner.Name.StartsWith('_')) { continue }
-                if ($script:BlockFields['corpus'] -cnotcontains $inner.Name) { $Problems.Add("corpus.$($inner.Name): not a field this script has a rule for.") }
-            }
-            $missing = @($script:BlockFields['corpus'] | Where-Object { -not (Get-FieldValue $corpus $_).Present })
-            foreach ($name in $missing) { $Problems.Add("corpus.${name}: missing. A corpus block is all or nothing - the loader refuses a partial one.") }
-
-            $storeName = (Get-FieldValue $corpus 'storeDisplayName').Value
-            $problem = Test-StoreName -Name $storeName -Where 'corpus.storeDisplayName'
-            if ($null -ne $problem) { $Problems.Add($problem) }
-            else {
-                $corpusStore = $storeName
-                if (-not (Test-NameIn $storeName $bystanders)) {
-                    $Problems.Add("corpus.storeDisplayName: '$storeName' is not declared in bystanderStoreDisplayNames. No test writes to a corpus; undeclared, it sits inside the identity-draft grant and the identity tests would draft into the measurement corpus.")
+            $seenWindows = @()
+            foreach ($day in $windows) {
+                if (-not (Test-IsInteger $day) -or [decimal]$day -lt 1 -or [decimal]$day -gt [int]::MaxValue) {
+                    $Problems.Add('corpus.windowDays: every entry must be a whole number of days above zero.')
                 }
-                if (-not (Test-NameIn $storeName $expected)) {
-                    $Problems.Add("corpus.storeDisplayName: '$storeName' is not in expectedStoreDisplayNames.")
-                }
+                elseif ($seenWindows -contains [long]$day) { $Problems.Add("corpus.windowDays: lists $day twice.") }
+                else { $seenWindows += [long]$day }
             }
+        }
 
-            $corpusId = (Get-FieldValue $corpus 'corpusId').Value
-            $idUsable = $false
-            if (-not ($corpusId -is [string]) -or $corpusId -cnotmatch '^[A-Za-z0-9_-]+$') {
-                $Problems.Add("corpus.corpusId: must be ASCII letters, digits, '-' or '_' - the id lands in every corpus subject, and CorpusPlan refuses anything else.")
+        # The testbed record assigns each guest its corpus id, and holds the build parameters once a
+        # build has produced them. A guest without a record was told so above.
+        if ($null -ne $entry) {
+            $minimum = (Get-FieldValue $entry 'minimumItemCount').Value
+            if ((Test-IsInteger $minimum) -and (Test-IsInteger $itemCount) -and [decimal]$itemCount -lt [decimal]$minimum) {
+                $Problems.Add("corpus.itemCount: $itemCount, below the $minimum corpusIdConvention requires for '$($entry.corpusId)'. The index tier's latency bounds are tests only against an index of production scale - see that entry's _minimumItemCount - so this guest's corpus is rebuilt at that size, not rendered at this one.")
             }
-            else { $idUsable = $true }
-
-            $manifest = (Get-FieldValue $corpus 'manifestPath').Value
-            if (-not ($manifest -is [string]) -or $manifest -cnotmatch '^[A-Za-z]:\\') {
-                $Problems.Add('corpus.manifestPath: must be an absolute path on the guest, like C:\OutlookAI-Q5\corpus-<corpusId>.jsonl.')
+            if ($idUsable -and $entry.corpusId -cne $corpusId) {
+                $Problems.Add("corpus.corpusId: '$corpusId' is not the id corpusIdConvention assigns to '$VMName', which is '$($entry.corpusId)'. Two guests sharing an id overwrite each other's manifest.")
             }
-            elseif ($idUsable) {
-                $leaf = $manifest.Substring($manifest.LastIndexOf('\') + 1)
-                if (-not [string]::Equals($leaf, "corpus-$corpusId.jsonl", [System.StringComparison]::OrdinalIgnoreCase)) {
-                    $Problems.Add("corpus.manifestPath: the file must be named corpus-$corpusId.jsonl, not '$leaf'. Copy-FromGuest.ps1 collects corpus-*.jsonl and nothing else, and the manifest is the only thing that can tear the corpus down.")
-                }
-            }
-
-            $seed = (Get-FieldValue $corpus 'seed').Value
-            if (-not (Test-IsInteger $seed)) { $Problems.Add('corpus.seed: must be an integer, written without quotes or a decimal point.') }
-
-            $anchorText = (Get-FieldValue $corpus 'anchorUtc').Value
-            $anchor = ConvertFrom-AnchorText $anchorText
-            if ($null -eq $anchor) { $Problems.Add('corpus.anchorUtc: must be yyyy-MM-dd or yyyy-MM-ddTHH:mm:ssZ - the two forms the corpus tooling reads as a UTC instant.') }
-
-            $itemCount = (Get-FieldValue $corpus 'itemCount').Value
-            if (-not (Test-IsInteger $itemCount) -or [decimal]$itemCount -lt 1 -or [decimal]$itemCount -gt [int]::MaxValue) {
-                $Problems.Add('corpus.itemCount: must be a whole number above zero. The loader treats zero as "no corpus configured".')
-            }
-
-            $windows = (Get-FieldValue $corpus 'windowDays').Value
-            if (-not ($windows -is [System.Array]) -or $windows.Count -eq 0) {
-                $Problems.Add('corpus.windowDays: must list the measurement windows this guest asks about, in days. Empty means every window, including the one-day one, which forces a corpus rebuild every day.')
+            if ($null -eq $entry.seed -or $null -eq $entry.anchor -or $null -eq $entry.itemCount) {
+                $Problems.Add("corpus: corpusIdConvention does not record the build parameters of corpus '$($entry.corpusId)' - not all of its seed, anchor and itemCount are there. If it is built, record them there first, from the manifest's header line, so the testbed record and this guest's settings describe one corpus. If it is not, set this guest's corpus to null.")
             }
             else {
-                $seenWindows = @()
-                foreach ($day in $windows) {
-                    if (-not (Test-IsInteger $day) -or [decimal]$day -lt 1 -or [decimal]$day -gt [int]::MaxValue) {
-                        $Problems.Add('corpus.windowDays: every entry must be a whole number of days above zero.')
-                    }
-                    elseif ($seenWindows -contains [long]$day) { $Problems.Add("corpus.windowDays: lists $day twice.") }
-                    else { $seenWindows += [long]$day }
+                if ((Test-IsInteger $seed) -and (Test-IsInteger $entry.seed) -and [decimal]$seed -ne [decimal]$entry.seed) {
+                    $Problems.Add("corpus.seed: $seed, where corpusIdConvention records $($entry.seed) for '$($entry.corpusId)'.")
                 }
-            }
-
-            # The testbed record assigns each guest its corpus id, and holds the build parameters once a
-            # build has produced them. A guest without a record was told so above.
-            if ($null -ne $entry) {
-                $minimum = (Get-FieldValue $entry 'minimumItemCount').Value
-                if ((Test-IsInteger $minimum) -and (Test-IsInteger $itemCount) -and [decimal]$itemCount -lt [decimal]$minimum) {
-                    $Problems.Add("corpus.itemCount: $itemCount, below the $minimum corpusIdConvention requires for '$($entry.corpusId)'. The index tier's latency bounds are tests only against an index of production scale - see that entry's _minimumItemCount - so this guest's corpus is rebuilt at that size, not rendered at this one.")
+                if ((Test-IsInteger $itemCount) -and (Test-IsInteger $entry.itemCount) -and [decimal]$itemCount -ne [decimal]$entry.itemCount) {
+                    $Problems.Add("corpus.itemCount: $itemCount, where corpusIdConvention records $($entry.itemCount) for '$($entry.corpusId)'.")
                 }
-                if ($idUsable -and $entry.corpusId -cne $corpusId) {
-                    $Problems.Add("corpus.corpusId: '$corpusId' is not the id corpusIdConvention assigns to '$VMName', which is '$($entry.corpusId)'. Two guests sharing an id overwrite each other's manifest.")
+                $recordedAnchor = ConvertFrom-AnchorText $entry.anchor
+                if ($null -eq $recordedAnchor) {
+                    $Problems.Add("corpus: corpusIdConvention's anchor for '$($entry.corpusId)' is not a yyyy-MM-dd date, so nothing can be compared with it.")
                 }
-                if ($null -eq $entry.seed -or $null -eq $entry.anchor -or $null -eq $entry.itemCount) {
-                    $Problems.Add("corpus: corpusIdConvention does not record the build parameters of corpus '$($entry.corpusId)' - not all of its seed, anchor and itemCount are there. If it is built, record them there first, from the manifest's header line, so the testbed record and this guest's settings describe one corpus. If it is not, set this guest's corpus to null.")
-                }
-                else {
-                    if ((Test-IsInteger $seed) -and (Test-IsInteger $entry.seed) -and [decimal]$seed -ne [decimal]$entry.seed) {
-                        $Problems.Add("corpus.seed: $seed, where corpusIdConvention records $($entry.seed) for '$($entry.corpusId)'.")
-                    }
-                    if ((Test-IsInteger $itemCount) -and (Test-IsInteger $entry.itemCount) -and [decimal]$itemCount -ne [decimal]$entry.itemCount) {
-                        $Problems.Add("corpus.itemCount: $itemCount, where corpusIdConvention records $($entry.itemCount) for '$($entry.corpusId)'.")
-                    }
-                    $recordedAnchor = ConvertFrom-AnchorText $entry.anchor
-                    if ($null -eq $recordedAnchor) {
-                        $Problems.Add("corpus: corpusIdConvention's anchor for '$($entry.corpusId)' is not a yyyy-MM-dd date, so nothing can be compared with it.")
-                    }
-                    elseif ($null -ne $anchor -and $anchor -ne $recordedAnchor) {
-                        $Problems.Add("corpus.anchorUtc: $anchorText, where corpusIdConvention records $($entry.anchor) for '$($entry.corpusId)'.")
-                    }
+                elseif ($null -ne $anchor -and $anchor -ne $recordedAnchor) {
+                    $Problems.Add("corpus.anchorUtc: $anchorText, where corpusIdConvention records $($entry.anchor) for '$($entry.corpusId)'.")
                 }
             }
         }
     }
 
     # mailSink - all or nothing, loopback only.
-    $sinkValue = Get-FieldValue $Settings 'mailSink'
-    if ($sinkValue.Present) {
-        $sink = $sinkValue.Value
-        if (-not (Test-IsJsonObject $sink)) {
-            $Problems.Add('mailSink: must be an object carrying every field. An absent sink is left out of the file, never written as null or anything else.')
+    $sink = Get-SettingsBlock -Settings $Settings -Name 'mailSink' -Problems $Problems
+    if ($null -ne $sink) {
+        foreach ($name in @('submitHost', 'retrieveHost')) {
+            $hostValue = (Get-FieldValue $sink $name).Value
+            if (-not ($hostValue -is [string]) -or $script:LoopbackHosts -notcontains $hostValue) {
+                $Problems.Add("mailSink.${name}: must be loopback ($($script:LoopbackHosts -join ', ')). A sink reachable any other way is an open relay on a test VM.")
+            }
         }
-        else {
-            foreach ($inner in $sink.PSObject.Properties) {
-                if ($inner.Name.StartsWith('_')) { continue }
-                if ($script:BlockFields['mailSink'] -cnotcontains $inner.Name) { $Problems.Add("mailSink.$($inner.Name): not a field this script has a rule for.") }
+        foreach ($name in @('submitPort', 'retrievePort')) {
+            $port = (Get-FieldValue $sink $name).Value
+            if (-not (Test-IsInteger $port) -or [decimal]$port -lt 1 -or [decimal]$port -gt 65535) {
+                $Problems.Add("mailSink.${name}: must be a port number, 1 to 65535. The loader treats zero as 'not configured' and refuses the block as partial.")
             }
-            foreach ($name in @('submitHost', 'retrieveHost')) {
-                $hostValue = (Get-FieldValue $sink $name).Value
-                if (-not ($hostValue -is [string]) -or $script:LoopbackHosts -notcontains $hostValue) {
-                    $Problems.Add("mailSink.${name}: must be loopback ($($script:LoopbackHosts -join ', ')). A sink reachable any other way is an open relay on a test VM.")
-                }
-            }
-            foreach ($name in @('submitPort', 'retrievePort')) {
-                $port = (Get-FieldValue $sink $name).Value
-                if (-not (Test-IsInteger $port) -or [decimal]$port -lt 1 -or [decimal]$port -gt 65535) {
-                    $Problems.Add("mailSink.${name}: must be a port number, 1 to 65535. The loader treats zero as 'not configured' and refuses the block as partial.")
-                }
-            }
-            $timeout = (Get-FieldValue $sink 'connectTimeoutMs').Value
-            if (-not (Test-IsInteger $timeout) -or [decimal]$timeout -lt 1 -or [decimal]$timeout -gt [int]::MaxValue) {
-                $Problems.Add('mailSink.connectTimeoutMs: must be a whole number of milliseconds above zero.')
-            }
+        }
+        $timeout = (Get-FieldValue $sink 'connectTimeoutMs').Value
+        if (-not (Test-IsInteger $timeout) -or [decimal]$timeout -lt 1 -or [decimal]$timeout -gt [int]::MaxValue) {
+            $Problems.Add('mailSink.connectTimeoutMs: must be a whole number of milliseconds above zero.')
         }
     }
 
