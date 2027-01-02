@@ -50,14 +50,14 @@ public sealed class WaitingMailTests
     /// <summary>
     /// A row in the order of the columns: id, subject, class, size, last change, the name and address of Sender, To,
     /// Cc, Bcc, attachments, the name and address of From, the beginning of the text, the categories, the place, the
-    /// title as a task, the conversation's ID and when it was made.
+    /// title as a task, the conversation's ID, when it was made and when it came in, which a mail that waits has not.
     /// </summary>
     private static object?[] Waiting(
         string? id, string? text = "See you tomorrow.", object? attachments = null, string subject = "Offer", object? to = null, object? from = null,
-        object? categories = null, object? conversation = null) => new[]
+        object? categories = null, object? conversation = null, object? delivered = null) => new[]
     {
         id, subject, "IPM.Note", 1234, Noon, "Alice", Store, to ?? "Bob; carol@example.com", "", "dave@example.com", attachments ?? false,
-        from ?? "Alice", Store, text, categories, null, null, conversation, Noon.AddHours(-1),
+        from ?? "Alice", Store, text, categories, null, null, conversation, Noon.AddHours(-1), delivered,
     };
 
     private static (bool Recipients, bool Attachments, bool Others) Whole(ComMailBrief? mail) =>
@@ -105,6 +105,17 @@ public sealed class WaitingMailTests
 
         ComMailBrief mail = Assert.Single(PageWithout(OutlookComSession.WaitingMailConversation, Waiting("AB04", conversation: id)))!;
         Assert.Equal((null, Noon.AddHours(-1), "See you tomorrow."), (mail.ConversationId, mail.CreatedTime, mail.Body));
+    }
+
+    /// <summary>The index files a draft under the time its store gave it, or else under when it was made. Its last change is kept beside that.</summary>
+    [Fact]
+    public void ADraftHasTheTimeTheIndexFilesItUnder()
+    {
+        static (DateTime?, DateTime?) TimesOf(string kind, object? delivered) =>
+            PageOf(kind, OutlookComSession.WaitingMailColumns, Waiting("AB01", delivered: delivered)).Select(m => (m!.ReceivedTime, m.ChangedTime)).Single();
+        Assert.Equal((Noon.AddHours(-1), Noon), TimesOf(OutlookComSession.DraftsFolderKind, null));
+        Assert.Equal((Noon.AddHours(-2), Noon), TimesOf(OutlookComSession.DraftsFolderKind, Noon.AddHours(-2)));
+        Assert.Equal((Noon, Noon), TimesOf(OutlookComSession.WholeSweptFolderKind, Noon.AddHours(-2)));
     }
 
     [Fact]

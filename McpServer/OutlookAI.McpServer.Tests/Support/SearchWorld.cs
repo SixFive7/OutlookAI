@@ -53,14 +53,17 @@ internal sealed class SearchWorld
     /// One mail. <see cref="Cut"/>: the check of new mail gets only a part of its text, <see cref="Body"/>, and
     /// <see cref="Whole"/> is all of it. <see cref="Fields"/>: what the check gets of the people, the categories and the names of
     /// attachments, and <see cref="WholeFields"/> what a draft that is opened gives of them; null when that is all of it and says
-    /// nothing. <see cref="ReceivedUtc"/> is its last change too, as for a draft. <see cref="NoMail"/>: an item of another kind
+    /// nothing. <see cref="ReceivedUtc"/> of a draft is when it was made. <see cref="NoMail"/>: an item of another kind
     /// that comes with mail, such as a bounce. <see cref="NoTime"/>: neither Outlook nor the index says when it came in, and
     /// <see cref="ReceivedUtc"/> is then its last change alone.
     /// </summary>
     internal sealed record Mail(
         string EntryId, string Subject, DateTime ReceivedUtc, long Size, string? Body, bool Cut, bool HasAttachments, ComSearchFields? Fields = null,
-        string? Whole = null, ComSearchFields? WholeFields = null, string? Conversation = null, bool NoMail = false, bool NoTime = false)
+        string? Whole = null, ComSearchFields? WholeFields = null, string? Conversation = null, bool NoMail = false, bool NoTime = false, DateTime? ChangedUtc = null)
     {
+        /// <summary>When it last changed: when it came in, unless it was edited.</summary>
+        internal DateTime LastChange => ChangedUtc ?? ReceivedUtc;
+
         /// <summary>When it came in, as Outlook and the index say it.</summary>
         internal DateTime? CameInUtc => NoTime ? null : ReceivedUtc;
     }
@@ -491,7 +494,7 @@ internal sealed class SearchWorld
     /// <summary>A mail in Outlook gets another text. The index keeps what it holds of it.</summary>
     internal static Mail Edit(Folder folder, Mail mail, string whole, DateTime changedUtc)
     {
-        Mail edited = mail with { ReceivedUtc = changedUtc, Cut = true, Whole = whole };
+        Mail edited = mail with { ChangedUtc = changedUtc, Cut = true, Whole = whole };
         folder.InOutlook[folder.InOutlook.IndexOf(mail)] = edited;
         return edited;
     }
@@ -757,7 +760,7 @@ internal sealed class SearchWorld
         Folder folder = _mailboxes.SelectMany(m => m.Folders).Single(f => f.OpensBy(folderEntryId));
         Xunit.Assert.Equal(folder.Mailbox.StoreEntryId, storeEntryId);
         return new ComFolderRows(
-            folder.InOutlook.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, ClassOf(m), m.Size, m.CameInUtc, m.ReceivedUtc)).ToList(),
+            folder.InOutlook.Skip(skip).Select(m => new ComFolderRow(m.EntryId, m.Subject, ClassOf(m), m.Size, m.CameInUtc, m.LastChange)).ToList(),
             more: false);
     }
 
@@ -864,7 +867,7 @@ internal sealed class SearchWorld
             bool whole = OutlookComSession.IsReadWhole(KindOf(folder));
             int most = whole ? OutlookComSession.WholeFolderCap : cap;
             DateTime since = perStoreSinceUtc != null && perStoreSinceUtc.TryGetValue(folder.Mailbox.StoreEntryId, out DateTime own) ? own : sinceUtc;
-            List<Mail> found = folder.InOutlook.Where(m => whole || m.ReceivedUtc >= since).OrderByDescending(m => m.ReceivedUtc).Take(most).ToList();
+            List<Mail> found = folder.InOutlook.Where(m => whole || m.ReceivedUtc >= since).OrderByDescending(m => whole ? m.LastChange : m.ReceivedUtc).Take(most).ToList();
             if (found.Count == most)
             {
                 cappedFolders.Add(folder);
@@ -875,7 +878,7 @@ internal sealed class SearchWorld
             }
 
             read.AddRange(found.Select(m => BriefOf(
-                folder, whole && ListsGiveNoConversationId ? m with { Conversation = null } : m, KindOf(folder), whole ? Made(m) : null)));
+                folder, whole && ListsGiveNoConversationId ? m with { Conversation = null } : m, KindOf(folder), whole)));
         }
 
         return new ComSweepResult(
@@ -886,10 +889,10 @@ internal sealed class SearchWorld
             draftsNotRead: notGiven.Where(f => KindOf(f) == OutlookComSession.DraftsFolderKind).Select(f => f.Mailbox.StoreEntryId).ToList());
     }
 
-    /// <summary>When a mail that waits, or a draft, was begun: ten minutes before its last change.</summary>
-    internal static DateTime Made(Mail mail) => mail.ReceivedUtc.AddMinutes(-10);
+    /// <summary>When a mail that waits was begun: ten minutes before its last change.</summary>
+    internal static DateTime Made(Mail mail) => mail.LastChange.AddMinutes(-10);
 
-    private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind, DateTime? madeUtc = null) => new(
+    private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind, bool fromTheList = false) => new(
         mail.EntryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, kind, mail.Subject, "Bob", "bob@example.com",
         mail.CameInUtc, isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
         bodyTruncated: mail.Cut ? true : null, folder.FromOutlook, folder.PathUnknown ? null : folder.Path,
@@ -897,7 +900,8 @@ internal sealed class SearchWorld
             null, null, null, null, null, senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true,
             othersComplete: true),
         conversationId: mail.Conversation,
-        createdTime: madeUtc);
+        createdTime: fromTheList ? Made(mail) : null,
+        changedTime: fromTheList ? mail.LastChange : null);
 
     /// <summary>Outlook's own conversation of a mail: those of its mailbox with the same ID; without an ID, that mail alone.</summary>
     private ComConversation ConversationOf(string entryId, int most)
@@ -1022,7 +1026,7 @@ internal sealed class SearchWorld
                 _world.SecondsForAFolder.Add(commandTimeoutSeconds);
                 return Held(scope, sql).Select(e => Row(
                     ("System.ItemUrl", UrlOf(e.Folder, e.Mail)), ("System.Subject", e.Mail.Subject), ("System.Size", (decimal)e.Mail.Size),
-                    ("System.Message.DateReceived", e.Mail.CameInUtc), ("System.DateModified", e.Mail.ReceivedUtc))).ToList();
+                    ("System.Message.DateReceived", e.Mail.CameInUtc), ("System.DateModified", e.Mail.LastChange))).ToList();
             }
 
             if (sql.Contains("System.Message.DateReceived FROM SystemIndex", StringComparison.Ordinal))

@@ -515,7 +515,7 @@ namespace OutlookAI.Core.Services
                 FolderVerdict folder = FolderWith(mailbox, inFolder.Key)!;
                 ComMailBrief first = inFolder.First();
                 List<ComFolderRow> mails = inFolder
-                    .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, null, m.ReceivedTime))
+                    .Select(m => new ComFolderRow(m.EntryId, m.Subject, m.MessageClass, m.SizeBytes, null, m.ChangedTime))
                     .ToList();
                 IReadOnlyList<IndexFolderRow> entries = OrRefuse(
                     "the index's list of the mails in '" + folder.Path + "'", () => EntriesOf(mailbox, folder));

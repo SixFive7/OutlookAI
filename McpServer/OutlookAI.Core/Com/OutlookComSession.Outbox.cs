@@ -52,6 +52,7 @@ namespace OutlookAI.Core.Com
             "EntryID", "Subject", "MessageClass", MessageSizeColumn, LastChangeColumn, SenderNameColumn, SenderAddressColumn,
             ToColumn, CcColumn, BccColumn, HasAttachmentsColumn, FromNameColumn, FromAddressColumn,
             WaitingMailText, CategoriesProperty, PlaceProperty, ToDoTitleProperty, WaitingMailConversation, CreationTimeColumn,
+            DeliveryTimeColumn,
         };
 
         private const string SenderNameColumn = "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F"; // PR_SENDER_NAME_W
@@ -215,7 +216,7 @@ namespace OutlookAI.Core.Com
                             object draft = item!;
                             drafts.Add(SnapshotBrief(
                                 _namespace!, draft, DraftsFolderKind, folderName, includeBody: true, storeName, storeEntryId, tally, folderEntryId, folderPath,
-                                MomentOf(draft, LastChangeColumn, () => (DateTime)((dynamic)draft).LastModificationTime)));
+                                MomentOf(draft, CreationTimeColumn, () => (DateTime)((dynamic)draft).CreationTime)));
                         }
                         catch (Exception ex) when (IsRefusal(ex))
                         {
@@ -238,8 +239,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// A page of such a folder's table as mails, null for a row without an id. The table has neither the names of a
-        /// mail's attachments nor the addresses of the people it goes to. Its time is its last change, as it was not
-        /// sent yet. Pure; internal so T1 can hand it a page.
+        /// mail's attachments nor the addresses of the people it goes to. A mail in the Outbox has the time of its last
+        /// change, because nothing else is asked of it. A draft has the time the index files it under, so that a period
+        /// gives the same drafts whichever of the two answers for one. Pure; internal so T1 can hand it a page.
         /// </summary>
         /// <param name="page">The rows, by <paramref name="columns"/>.</param>
         /// <param name="columns">
@@ -283,6 +285,8 @@ namespace OutlookAI.Core.Com
                     & ReadWhole(CategoriesProperty, others) & ReadWhole(PlaceProperty, others) & ReadWhole(ToDoTitleProperty, others);
                 string? body = At(WaitingMailText) as string; // An empty one can be a text that stands in the mail's HTML alone.
                 bool? hasAttachments = At(HasAttachmentsColumn) as bool?;
+                DateTime? changed = ComDateValue.FromTableValue(At(LastChangeColumn));
+                DateTime? created = ComDateValue.FromTableValue(At(CreationTimeColumn));
                 string? senderName = At(SenderNameColumn) as string;
                 string? senderAddress = At(SenderAddressColumn) as string;
                 List<string> recipients = shownRecipients.SelectMany(ShownNames).ToList();
@@ -295,7 +299,7 @@ namespace OutlookAI.Core.Com
                     At("Subject") as string,
                     senderName,
                     senderAddress,
-                    ComDateValue.FromTableValue(At(LastChangeColumn)),
+                    folderKind == DraftsFolderKind ? ComDateValue.FromTableValue(At(DeliveryTimeColumn)) ?? created : changed,
                     isRead: true,
                     hasAttachments,
                     At(MessageSizeColumn) is int size ? size : (long?)null,
@@ -310,7 +314,8 @@ namespace OutlookAI.Core.Com
                         AllHaveAnAddress((senderName, senderAddress, null), (At(FromNameColumn) as string, At(FromAddressColumn) as string, null)),
                         recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead),
                     conversationId: IdText(At(WaitingMailConversation)),
-                    createdTime: ComDateValue.FromTableValue(At(CreationTimeColumn))));
+                    createdTime: created,
+                    changedTime: changed));
             }
 
             return mails;

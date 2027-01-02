@@ -597,9 +597,11 @@ namespace OutlookAI.Core.Com
             string? folderPath = null,
             ComSearchFields? searchFields = null,
             string? conversationId = null,
-            DateTime? createdTime = null)
+            DateTime? createdTime = null,
+            DateTime? changedTime = null)
         {
             CreatedTime = createdTime;
+            ChangedTime = changedTime;
             ConversationId = conversationId;
             SearchFields = searchFields;
             BodyTruncated = bodyTruncated;
@@ -657,7 +659,10 @@ namespace OutlookAI.Core.Com
         /// <summary>The SMTP address, where Outlook can give it.</summary>
         public string? SenderAddress { get; }
 
-        /// <summary>When it came in, in UTC.</summary>
+        /// <summary>
+        /// When it came in, in UTC. A draft never did and has the time it was made, as in the index; a mail in the Outbox has that of
+        /// its last change.
+        /// </summary>
         public DateTime? ReceivedTime { get; }
 
         public bool? IsRead { get; }
@@ -677,6 +682,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>When it was made, in UTC, for a mail read from the list of the Outbox or of Drafts; null for any other.</summary>
         public DateTime? CreatedTime { get; }
+
+        /// <summary>When it last changed, in UTC, for the same mail; null for any other.</summary>
+        public DateTime? ChangedTime { get; }
 
         /// <summary>What a search looks in besides the subject, the body and the sender shown; read with the body, null without it.</summary>
         public ComSearchFields? SearchFields { get; }

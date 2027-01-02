@@ -218,6 +218,30 @@ public sealed class OutboxAndDraftsSearchTests
         Assert.Equal((1, 0), (world.Times("entries"), world.Times("open")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhetherADraftIsInAPeriod_GoesByWhenItWasMade_WhateverElseIsInTheFolder(bool besideALongOne)
+    {
+        // A draft in doubt has the index answer for the others of its folder, which files a draft under the day it was made.
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        Mail offer = world.Put(drafts, "invoice for the offer", Noon.AddDays(-30)) with { ChangedUtc = Noon.AddDays(-1) };
+        drafts.InOutlook[0] = offer;
+        world.Index(drafts, offer);
+        if (besideALongOne)
+        {
+            world.Index(drafts, world.Put(drafts, "a long one", Noon.AddDays(-30), whole: "a long text without it"));
+        }
+
+        using MailService service = world.Service();
+        HitSummary[] In(DateTime after, DateTime before) =>
+            service.Search(new SearchRequest { Query = SearchWorld.Word, AfterUtc = after, BeforeUtc = before, Top = 25 }).Hits.ToArray();
+        Assert.Empty(In(Noon.AddDays(-2), Noon));
+        HitSummary hit = Assert.Single(In(Noon.AddDays(-31), Noon.AddDays(-29)));
+        Assert.Equal(("invoice for the offer", Noon.AddDays(-30)), (hit.Subject, hit.ReceivedUtc));
+    }
+
     [Fact]
     public void AWordInTheAttachmentOfADraft_IsFoundWhereTheIndexHoldsTheDraftAsItIs()
     {
@@ -235,7 +259,7 @@ public sealed class OutboxAndDraftsSearchTests
         Assert.Equal((1, 0), (world.Times("entries"), world.Times("open")));
 
         // Changed since: what the index has of it is old, so its attachment is no hit, and the answer says that it was not searched.
-        drafts.InOutlook[0] = offer with { ReceivedUtc = Noon };
+        drafts.InOutlook[0] = offer with { ChangedUtc = Noon };
         answer = service.Search(Request());
         Assert.Empty(answer.Hits);
         Assert.Equal(SearchRefusalTexts.AttachmentTextNotSearched(1), Assert.Single(answer.Advice!));

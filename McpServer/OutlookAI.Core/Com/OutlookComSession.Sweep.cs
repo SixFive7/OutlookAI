@@ -966,7 +966,7 @@ namespace OutlookAI.Core.Com
         /// <param name="bodyBudget">
         /// The check for new mail this is for, which limits how much text is returned; null for no limit.
         /// </param>
-        /// <param name="receivedHint">The time to give a draft, which never came in.</param>
+        /// <param name="receivedHint">The time to give a draft that has none of coming in: when it was made.</param>
         internal static ComMailBrief SnapshotBrief(
             dynamic ns,
             object itemObject,
@@ -1070,7 +1070,7 @@ namespace OutlookAI.Core.Com
                 subject,
                 senderName,
                 senderAddress,
-                receivedHint ?? deliveredUtc ?? ReceivedUtc(itemObject),
+                deliveredUtc ?? receivedHint ?? ReceivedUtc(itemObject),
                 isRead,
                 hasAttachments,
                 size,

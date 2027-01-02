@@ -1002,7 +1002,8 @@ stop it from being sent. Its numbers are not compared, and what the index holds 
 from the folder's table, which gives 255 characters of the text, people by name and no names of attachments. `advice`
 says so.
 
-**Drafts are read from the table too**, because no number shows an edit. When a word may stand in what the table does
+**Drafts are read from the table too**, because no number shows an edit. A draft never came in, so `after`, `before`, the
+order and `receivedUtc` go by when it was made, which is the date the index has of it. When a word may stand in what the table does
 not give (`MailService.SettleDrafts`):
 
 - the index has searched the draft when it holds one with the same subject, size and last change

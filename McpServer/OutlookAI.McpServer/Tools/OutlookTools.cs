@@ -203,7 +203,7 @@ public static partial class OutlookTools
             + "(example.com).")]
         string? to = null,
         [Description("Only mail received at or after this moment: 2026-07-01 or 2026-07-01T08:00, in this PC's time zone. With an offset it is "
-            + "that moment: 2026-07-01T08:00:00Z is UTC, which receivedUtc of a hit is too.")] string? after = null,
+            + "that moment: 2026-07-01T08:00:00Z is UTC, which receivedUtc of a hit is too. A draft goes by when it was made.")] string? after = null,
         [Description("Only mail received before this moment, in the same forms: without an offset in this PC's time zone.")] string? before = null,
         [Description("true = unread mail only; false = no filter.")] bool? unread_only = null,
         [Description("true = only mail with attachments, false = only mail without.")] bool? has_attachments = null,
