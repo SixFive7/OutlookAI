@@ -84,6 +84,26 @@ public sealed class UnreadRecipientsTests
         Assert.False(attachmentsComplete);
     }
 
+    /// <summary>An appointment has both lists, and is no mail. "No people" would be untrue of one whose list Outlook refused.</summary>
+    [Fact]
+    public void AnItemThatIsNoMail_AndHasTheLists_SaysThatTheyCouldNotBeRead()
+    {
+        Assert.Empty(MailRecipients.Read(new RefusingAppointment(), out bool recipientsComplete));
+        Assert.False(recipientsComplete);
+        Assert.Empty(OutlookComSession.SnapshotAttachments(new RefusingAppointment(), out bool attachmentsComplete));
+        Assert.False(attachmentsComplete);
+    }
+
+    /// <summary>An appointment whose two lists Outlook refuses. Public, because it is bound to late.</summary>
+    public sealed class RefusingAppointment
+    {
+        public int Class => 26;
+
+        public object Recipients => throw FakeOutlookItem.Refusal();
+
+        public object Attachments => throw FakeOutlookItem.Refusal();
+    }
+
     [Fact]
     public void AnAttachmentOrTheCountRefused_IsSaid_AndTheOthersKeepTheirIndex()
     {

@@ -91,7 +91,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (ComObjects.IsRefusal(ex))
             {
-                complete = recipientsObject == null && IsNoMail(item);
+                complete = recipientsObject == null && HasNoSuchList(item, ex);
                 addressesKnown = false;
             }
             finally
@@ -118,12 +118,14 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether Outlook says that <paramref name="item"/> is something else than a mail (<c>OlObjectClass</c> 43),
-        /// so that a list it will not give may be one it does not have. False when Outlook does not say.
+        /// Whether <paramref name="item"/> gave no list because its kind has none, as a contact has no recipients: Outlook does
+        /// not know the name, and says that the item is something else than a mail (<c>OlObjectClass</c> 43). A list that
+        /// Outlook has and refuses, as of an appointment, stays one that was not read.
         /// </summary>
-        internal static bool IsNoMail(object item)
+        internal static bool HasNoSuchList(object item, Exception why)
         {
-            return ComObjects.TryRead(() => (int)((dynamic)item).Class, out int kind) && kind != 43;
+            return why is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException
+                && ComObjects.TryRead(() => (int)((dynamic)item).Class, out int kind) && kind != 43;
         }
 
         /// <summary>

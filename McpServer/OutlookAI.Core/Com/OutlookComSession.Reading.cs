@@ -463,7 +463,7 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception ex) when (IsRefusal(ex))
             {
-                complete = attachments == null && MailRecipients.IsNoMail(itemObject);
+                complete = attachments == null && MailRecipients.HasNoSuchList(itemObject, ex);
             }
             finally
             {
