@@ -584,6 +584,149 @@ public sealed class OutlookSessionRegistryTests
         }
     }
 
+    /// <summary>A scanner can hold the file so that it is read and cannot be replaced.</summary>
+    [Fact]
+    public void WhatCouldNotBeWritten_IsKept_AndWrittenWithTheNextChange()
+    {
+        using TempRegistry temp = new();
+        OutlookSessionRegistry registry = temp.Registry(s => true);
+        string key = OutlookSessionRegistry.NewSessionKey(ProcessStamp.Current());
+        OutlookSessionRegistry.MarkLiveInThisProcess(key, live: true);
+        try
+        {
+            registry.Update(state => 0, out _);
+            using (new FileStream(temp.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                registry.Update(
+                    state =>
+                    {
+                        SessionRegistryRules.Join(state, new RegisteredSession(key, ProcessStamp.Current(), Outlook, 7));
+                        SessionRegistryRules.EditorOutcome(state, Outlook, DraftEditorRoute.Promote, editorObtained: true, 5);
+                        SessionRegistryRules.PinMade(state, Outlook, 77, key, 6);
+                        return 0;
+                    },
+                    out RegistryAccess refused);
+                Assert.Equal(RegistryAccess.Unavailable, refused);
+
+                // The next draft is opened without showing its window, and finds the window that keeps Outlook there.
+                Assert.Equal(
+                    (5L, 77L),
+                    registry.Update(state => (state.Find(Outlook)?.PromotedUtcTicks ?? 0, state.Find(Outlook)?.PinWindow ?? 0), out _));
+            }
+
+            registry.Update(state => 0, out RegistryAccess written);
+            Assert.Equal(RegistryAccess.Locked, written);
+            SessionRegistryState file = registry.TryRead()!;
+            Assert.Equal(key, Assert.Single(file.Sessions).Key);
+            Assert.Equal((5L, 77L, key), (file.Find(Outlook)!.PromotedUtcTicks, file.Find(Outlook)!.PinWindow, file.Find(Outlook)!.PinMadeBy));
+        }
+        finally
+        {
+            OutlookSessionRegistry.MarkLiveInThisProcess(key, live: false);
+        }
+    }
+
+    /// <summary>
+    /// The first draft of another chat holds the lock while Word loads, for longer than this one waits to join. That chat ends
+    /// while this one is at a draft of its own.
+    /// </summary>
+    [Fact]
+    public void ASessionThatCouldNotJoin_JoinsWithItsNextChange_AndKeepsTheWindowThere()
+    {
+        using TempRegistry temp = new();
+        OutlookSessionRegistry other = temp.Registry(s => true);
+        OutlookSessionRegistry mine = temp.Registry(s => true, lockWaitMilliseconds: 200);
+        RegisteredSession theirs = Session(HostA, 1, Outlook);
+        string key = OutlookSessionRegistry.NewSessionKey(ProcessStamp.Current());
+        OutlookSessionRegistry.MarkLiveInThisProcess(key, live: true);
+        try
+        {
+            other.Update(
+                state =>
+                {
+                    SessionRegistryRules.Join(state, theirs);
+                    SessionRegistryRules.PinMade(state, Outlook, 77, theirs.Key, 6);
+                    return 0;
+                },
+                out _);
+            WhileTheLockIsHeld(temp, () =>
+            {
+                mine.Update(
+                    state =>
+                    {
+                        SessionRegistryRules.Join(state, new RegisteredSession(key, ProcessStamp.Current(), Outlook, 7));
+                        return 0;
+                    },
+                    out RegistryAccess access);
+                Assert.Equal(RegistryAccess.LockTimedOut, access);
+            });
+            mine.Update(state => 0, out _);
+
+            LeaveVerdict leaves = other.Update(state => SessionRegistryRules.Leave(state, theirs.Key, Outlook, heardQuit: false), out _);
+
+            Assert.Equal((0L, 1), (leaves.ClosePinWindow, leaves.OthersAttached));
+        }
+        finally
+        {
+            OutlookSessionRegistry.MarkLiveInThisProcess(key, live: false);
+        }
+    }
+
+    /// <summary>Without the lock it does not know who joined since, so it leaves the window for whoever is last.</summary>
+    [Fact]
+    public void ASessionThatLeavesWithoutTheLock_ClosesTheWindowOnlyWhenOutlookQuits()
+    {
+        using TempRegistry temp = new();
+        OutlookSessionRegistry mine = temp.Registry(s => true, lockWaitMilliseconds: 200);
+        RegisteredSession me = Session(HostA, 1, Outlook);
+        mine.Update(
+            state =>
+            {
+                SessionRegistryRules.Join(state, me);
+                SessionRegistryRules.PinMade(state, Outlook, 77, me.Key, 6);
+                return 0;
+            },
+            out _);
+        temp.Registry(s => true).Update(
+            state =>
+            {
+                SessionRegistryRules.Join(state, Session(HostB, 1, Outlook));
+                return 0;
+            },
+            out _);
+
+        WhileTheLockIsHeld(temp, () =>
+        {
+            Assert.Equal(0, mine.Update(state => SessionRegistryRules.Leave(state, me.Key, Outlook, heardQuit: false), out _).ClosePinWindow);
+            Assert.Equal(77, mine.Update(state => SessionRegistryRules.Leave(state, me.Key, Outlook, heardQuit: true), out _).ClosePinWindow);
+        });
+    }
+
+    private static void WhileTheLockIsHeld(TempRegistry temp, Action what)
+    {
+        using ManualResetEventSlim held = new();
+        using ManualResetEventSlim release = new();
+        Thread holder = new(() =>
+        {
+            using Mutex mutex = new(false, temp.MutexName);
+            mutex.WaitOne();
+            held.Set();
+            release.Wait();
+            mutex.ReleaseMutex();
+        });
+        holder.Start();
+        held.Wait();
+        try
+        {
+            what();
+        }
+        finally
+        {
+            release.Set();
+            holder.Join();
+        }
+    }
+
     [Fact]
     public void TheStore_TakesTheLockOverFromAHolderThatDied()
     {
@@ -627,32 +770,29 @@ public sealed class OutlookSessionRegistryTests
     }
 
     [Fact]
-    public void TheDefaultRegistry_IsAFileInTheOutlookAIStateFolder_UnderALockOfThisLogonSession()
+    public void TheDefaultRegistry_IsAFileInTheOutlookAIStateFolder_UnderALockForTheWholePC()
     {
         // Its shape only: the state folder itself is %LOCALAPPDATA%\OutlookAI, which no test names (AuditLogIsolationTests).
         string path = OutlookSessionRegistry.Default.FilePath;
         Assert.True(System.IO.Path.IsPathRooted(path), path);
         Assert.EndsWith(System.IO.Path.DirectorySeparatorChar + System.IO.Path.Combine("OutlookAI", OutlookSessionRegistry.FileName), path, StringComparison.OrdinalIgnoreCase);
-        Assert.StartsWith(@"Local\", OutlookSessionRegistry.DefaultMutexName, StringComparison.Ordinal);
+
+        // A user who is signed in twice has one such file, and two Outlooks.
+        Assert.StartsWith(@"Global\", OutlookSessionRegistry.Default.MutexName, StringComparison.Ordinal);
     }
 
-    /// <summary>A registry under %TEMP% with a mutex name of its own, deleted afterwards - never the user's.</summary>
+    /// <summary>A registry under %TEMP%, so with a lock of its own, deleted afterwards - never the user's.</summary>
     internal sealed class TempRegistry : IDisposable
     {
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OutlookAI-T1-Registry", Guid.NewGuid().ToString("N"));
 
-        public TempRegistry()
-        {
-            MutexName = @"Local\OutlookAI.T1Registry." + Guid.NewGuid().ToString("N");
-        }
-
         public string Path => System.IO.Path.Combine(_directory, OutlookSessionRegistry.FileName);
 
-        public string MutexName { get; }
+        public string MutexName => ProcessClaim.NameFor("OutlookSessions", Path);
 
         public OutlookSessionRegistry Registry(Func<ProcessStamp, bool> isRunning, int lockWaitMilliseconds = 5_000)
         {
-            return new OutlookSessionRegistry(Path, MutexName, isRunning, lockWaitMilliseconds);
+            return new OutlookSessionRegistry(Path, isRunning, lockWaitMilliseconds);
         }
 
         public void Dispose()

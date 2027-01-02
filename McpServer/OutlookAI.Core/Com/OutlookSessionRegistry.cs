@@ -83,6 +83,12 @@ namespace OutlookAI.Core.Com
         /// <summary>The live sessions, at most one per key.</summary>
         public List<RegisteredSession> Sessions { get; } = new List<RegisteredSession>();
 
+        /// <summary>
+        /// Whether this is only what this process remembers, because the lock or the file was not had: a session that joined
+        /// since is not in it.
+        /// </summary>
+        internal bool IsOwnCopy { get; set; }
+
         /// <summary>The record of <paramref name="outlook"/>, or null.</summary>
         public RegisteredOutlook? Find(ProcessStamp outlook)
         {
@@ -149,7 +155,8 @@ namespace OutlookAI.Core.Com
     /// <item>An Outlook with no window has one lifetime pin, shared by every session, made only when a draft first needs it
     /// and recorded by its window handle.</item>
     /// <item>The last session out closes the pin, whoever made it and whoever started Outlook. While another session lives
-    /// the pin stays: a dead session's pin is adopted, never closed under the living.</item>
+    /// the pin stays: a dead session's pin is adopted, never closed under the living. A session that cannot see who else
+    /// is attached leaves it too.</item>
     /// <item>A session that hears Outlook's Quit closes the pin whatever else is attached: the user's exit wins for every
     /// session.</item>
     /// <item>One promotion per Outlook process: after it, and whenever Outlook shows a window, a draft's editor is read
@@ -159,7 +166,7 @@ namespace OutlookAI.Core.Com
     public static class SessionRegistryRules
     {
         /// <summary>The first line of the registry file.</summary>
-        public const string Header = "# OutlookAI sessions attached to Outlook, and its lifetime pin (Q118 (a), Q208 B). Rewritten under a lock; safe to delete while no OutlookAI runs.";
+        public const string Header = "# OutlookAI sessions attached to Outlook, and its lifetime pin. Rewritten under a lock; safe to delete while no OutlookAI runs.";
 
         /// <summary>
         /// Drops every session whose process is gone and every Outlook that is gone, and returns how many sessions went. A
@@ -247,6 +254,11 @@ namespace OutlookAI.Core.Com
                 return new LeaveVerdict(record.PinWindow, "Outlook was told to quit", others);
             }
 
+            if (state.IsOwnCopy)
+            {
+                return new LeaveVerdict(0, "the sessions could not be read", others);
+            }
+
             return others == 0
                 ? new LeaveVerdict(record.PinWindow, "last session out", 0)
                 : new LeaveVerdict(0, "other sessions still attached", others);
@@ -278,6 +290,32 @@ namespace OutlookAI.Core.Com
             record.PinWindow = window;
             record.PinMadeBy = madeBy;
             record.PinSinceUtcTicks = utcTicks;
+        }
+
+        /// <summary>
+        /// Adds to what the file holds what this process could not write into it: its sessions, the pin one of them made, and
+        /// that Word was loaded.
+        /// </summary>
+        internal static void AddUnwritten(SessionRegistryState state, SessionRegistryState own, Func<string, bool> liveInThisProcess)
+        {
+            foreach (RegisteredSession session in own.Sessions.Where(s => liveInThisProcess(s.Key)))
+            {
+                Join(state, session);
+            }
+
+            foreach (RegisteredOutlook mine in own.Outlooks)
+            {
+                RegisteredOutlook record = state.FindOrAdd(mine.Outlook);
+                if (record.PromotedUtcTicks == 0)
+                {
+                    record.PromotedUtcTicks = mine.PromotedUtcTicks;
+                }
+
+                if (record.PinWindow == 0 && mine.PinMadeBy is string madeBy && liveInThisProcess(madeBy))
+                {
+                    PinMade(state, mine.Outlook, mine.PinWindow, madeBy, mine.PinSinceUtcTicks);
+                }
+            }
         }
 
         /// <summary>
@@ -506,17 +544,15 @@ namespace OutlookAI.Core.Com
     /// the same lifetime pin and the same promotion record. The rules are <see cref="SessionRegistryRules"/>; this class
     /// only locks, loads, applies and saves.
     /// <para>
-    /// A registry that cannot be locked or read never stops a draft. The change is then applied to this process's own copy,
-    /// and the caller is told (<see cref="RegistryAccess"/>).
+    /// A registry that cannot be locked, read or written never stops a draft. The change is then in this process's own copy,
+    /// the caller is told (<see cref="RegistryAccess"/>), and the next change that can be written takes it along
+    /// (<see cref="SessionRegistryRules.AddUnwritten"/>).
     /// </para>
     /// </summary>
     public sealed class OutlookSessionRegistry
     {
         /// <summary>The file's name under the OutlookAI state folder.</summary>
         public const string FileName = "outlook-sessions.txt";
-
-        /// <summary>The lock every OutlookAI process of this logon session shares.</summary>
-        public const string DefaultMutexName = @"Local\OutlookAI.OutlookSessions";
 
         /// <summary>
         /// How long a change waits for the lock: well past a promotion (under a second) and a pin in an Outlook that just
@@ -529,25 +565,27 @@ namespace OutlookAI.Core.Com
         private static readonly HashSet<string> LiveSessionsOfThisProcess = new HashSet<string>(StringComparer.Ordinal);
 
         private readonly string _path;
-        private readonly string _mutexName;
         private readonly Func<ProcessStamp, bool> _isRunning;
         private readonly int _lockWaitMilliseconds;
         private SessionRegistryState _localCopy = new SessionRegistryState();
+        private bool _unwritten;
 
-        public OutlookSessionRegistry(string path, string mutexName, Func<ProcessStamp, bool>? isRunning = null, int lockWaitMilliseconds = LockWaitMilliseconds)
+        public OutlookSessionRegistry(string path, Func<ProcessStamp, bool>? isRunning = null, int lockWaitMilliseconds = LockWaitMilliseconds)
         {
             _path = path ?? throw new ArgumentNullException(nameof(path));
-            _mutexName = mutexName ?? throw new ArgumentNullException(nameof(mutexName));
+            MutexName = ProcessClaim.NameFor("OutlookSessions", path);
             _isRunning = isRunning ?? ProcessStamp.IsRunning;
             _lockWaitMilliseconds = lockWaitMilliseconds;
         }
 
         /// <summary>The registry every product session uses.</summary>
         public static OutlookSessionRegistry Default { get; } = new OutlookSessionRegistry(
-            Path.Combine(SharedState.Root, FileName),
-            DefaultMutexName);
+            Path.Combine(SharedState.Root, FileName));
 
         public string FilePath => _path;
+
+        /// <summary>The lock on the file. A user who is signed in twice has one file, so it is for the whole PC.</summary>
+        internal string MutexName { get; }
 
         /// <summary>A key no other session of any process will have: this process's stamp and a sequence number.</summary>
         public static string NewSessionKey(ProcessStamp thisProcess)
@@ -584,7 +622,7 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Locks, loads, prunes, applies <paramref name="change"/>, saves and unlocks. When the lock or the file cannot be
-        /// had, it applies the change to this process's own copy. <paramref name="change"/> runs exactly once either way,
+        /// had, it changes this process's own copy. <paramref name="change"/> runs exactly once either way,
         /// on the calling thread, so it may make COM calls.
         /// </summary>
         public T Update<T>(Func<SessionRegistryState, T> change, out RegistryAccess access)
@@ -594,60 +632,50 @@ namespace OutlookAI.Core.Com
                 throw new ArgumentNullException(nameof(change));
             }
 
-            ProcessStamp thisProcess = ProcessStamp.Current();
-            ProcessClaim? claim = null;
+            using ProcessClaim? claim = TryLock(out access);
+            SessionRegistryState? state = claim == null ? null : TryLoad();
+            lock (LocalLock)
+            {
+                if (state == null)
+                {
+                    state = _localCopy;
+                    state.IsOwnCopy = true;
+                }
+                else if (_unwritten)
+                {
+                    SessionRegistryRules.AddUnwritten(state, _localCopy, IsLiveInThisProcess);
+                }
+            }
+
+            SessionRegistryRules.Prune(state, _isRunning, ProcessStamp.Current(), IsLiveInThisProcess);
+            T result = change(state);
+            bool written = !state.IsOwnCopy && TrySave(state);
+            if (claim != null && !written)
+            {
+                access = RegistryAccess.Unavailable;
+            }
+
+            lock (LocalLock)
+            {
+                _localCopy = state;
+                _unwritten = !written;
+            }
+
+            return result;
+        }
+
+        private ProcessClaim? TryLock(out RegistryAccess access)
+        {
             try
             {
-                access = RegistryAccess.LockTimedOut;
-                try
-                {
-                    claim = ProcessClaim.Take(_mutexName, TimeSpan.FromMilliseconds(_lockWaitMilliseconds));
-                }
-                catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
-                {
-                    access = RegistryAccess.Unavailable;
-                }
-
-                if (claim != null)
-                {
-                    access = RegistryAccess.Unavailable;
-                    SessionRegistryState? loaded = TryLoad();
-                    if (loaded != null)
-                    {
-                        SessionRegistryRules.Prune(loaded, _isRunning, thisProcess, IsLiveInThisProcess);
-                        T result = change(loaded);
-                        if (TrySave(loaded))
-                        {
-                            lock (LocalLock)
-                            {
-                                _localCopy = loaded;
-                            }
-
-                            access = RegistryAccess.Locked;
-                            return result;
-                        }
-
-                        lock (LocalLock)
-                        {
-                            _localCopy = loaded;
-                        }
-
-                        return result;
-                    }
-                }
-
-                SessionRegistryState local;
-                lock (LocalLock)
-                {
-                    local = _localCopy;
-                }
-
-                SessionRegistryRules.Prune(local, _isRunning, thisProcess, IsLiveInThisProcess);
-                return change(local);
+                ProcessClaim? claim = ProcessClaim.Take(MutexName, TimeSpan.FromMilliseconds(_lockWaitMilliseconds));
+                access = claim == null ? RegistryAccess.LockTimedOut : RegistryAccess.Locked;
+                return claim;
             }
-            finally
+            catch (Exception ex) when (ProcessClaim.CannotBeMade(ex))
             {
-                claim?.Dispose();
+                access = RegistryAccess.Unavailable;
+                return null;
             }
         }
 

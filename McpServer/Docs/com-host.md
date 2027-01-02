@@ -269,9 +269,10 @@ Outlook can run with another profile.
 
 An Outlook without a window ends when its only compose window closes, a draft's hidden one included. A hidden
 Explorer, the pin, keeps it up, and has to be closed again at the end. That is the job of a **per-user session
-registry**, `%LOCALAPPDATA%\OutlookAI\outlook-sessions.txt`, changed only under the mutex
-`Local\OutlookAI.OutlookSessions` (`OutlookSessionRegistry`; its rules are `SessionRegistryRules`, pinned by
-`T1/OutlookSessionRegistryTests`).
+registry**, `%LOCALAPPDATA%\OutlookAI\outlook-sessions.txt`, changed only under a mutex for that file
+(`OutlookSessionRegistry`; its rules are `SessionRegistryRules`, pinned by `T1/OutlookSessionRegistryTests`). A change
+that could not be written, because the lock or the file was not had, stays in the process that made it and is written
+with its next one.
 
 - **Every COM session joins it** when it connects and leaves it in `Dispose`. One whose process is gone is removed by
   the next change anyone makes. Who started Outlook is not in it but in the start record
@@ -280,7 +281,8 @@ registry**, `%LOCALAPPDATA%\OutlookAI\outlook-sessions.txt`, changed only under 
   forward, `update_draft`), under the lock and only when Outlook has no Explorer. It is recorded by its window handle,
   and every session uses it.
 - **The last session out closes it**, whoever made it, and only while its window is hidden: a pin that a person made
-  visible is their window now. A dead session's pin is taken over, never closed under the living.
+  visible is their window now. A dead session's pin is taken over, never closed under the living. A session that did not
+  get the lock cannot tell whether it is the last, so it leaves the pin for the next one.
 - **A session that hears Outlook's Quit closes it**, whatever else is attached, so the user's exit wins.
 - **What shows a window to the user first asks whether an Explorer is a pin of any process** (`IsRecordedPin`); the
   last measurement below says why.
