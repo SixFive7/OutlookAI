@@ -223,8 +223,8 @@ $GuardDirectory = 'Tools\Checks'
 $GuardPattern = 'check-*.ps1'
 $ExpectedGuardCount = 6
 $PinnedConstantsGuard = 'check-pinned-constants.ps1'
-$D7Comparisons = @('Testbed\host\Publish-AddInPayload.ps1', 'Tools\Switch-AddInBuild.ps1')
-$D7Switch = 'CompareInstalledTargets'
+$StandInComparisons = @('Testbed\host\Publish-AddInPayload.ps1', 'Tools\Switch-AddInBuild.ps1')
+$CompareSwitch = 'CompareInstalledTargets'
 $BuildScript = 'Testbed\host\Publish-AddInPayload.ps1'
 $TestRunner = 'Testbed\host\Invoke-TestsOnBuildVm.ps1'
 
@@ -281,12 +281,6 @@ function Get-FullVersion {
     return $full
 }
 
-# The text between "## Unreleased" and the next "## " heading.
-function Get-UnreleasedNotes {
-    param([string] $ChangelogText)
-    if ($ChangelogText -match '(?s)## Unreleased\r?\n(.*?)(?=\r?\n## |\z)') { return $Matches[1].Trim() }
-    return ''
-}
 
 # A body GitHub would refuse. New-ReleaseBody has already dropped the per-entry links, so here the
 # headlines alone do not fit. Publishing refuses it; a dry run notes it and goes on.
@@ -842,12 +836,9 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a fourth part over 65535 is refused' $true $threw
 
     Write-Host ''
-    Write-Host '== the changelog: the notes taken out, and the stamp =='
+    Write-Host '== the changelog: the stamp =='
     $log = "# Changelog`n`n## Unreleased`n`n- Fix one thing`n- Add another`n`n### Notes`n`ndetail`n`n## v3.1.0.325 - 2026-08-15`n`n- Older`n"
-    Assert-SelfTestEqual 'the notes are the Unreleased section, sub-headings included' "- Fix one thing`n- Add another`n`n### Notes`n`ndetail" (Get-UnreleasedNotes $log)
-    Assert-SelfTestEqual 'an empty Unreleased section has no notes' '' (Get-UnreleasedNotes "# Changelog`n`n## Unreleased`n`n## v3.1.0.325 - 2026-08-15`n`n- Older`n")
-    Assert-SelfTestEqual 'no Unreleased section has no notes' '' (Get-UnreleasedNotes "# Changelog`n`n## v1 - x`n")
-    Assert-SelfTestEqual 'a last section runs to the end of the file' '- Only' (Get-UnreleasedNotes "## Unreleased`n- Only`n")
+
     Assert-SelfTestEqual 'GitHub''s release body limit' 125000 $ReleaseBodyLimit
     $v = Get-NotesLengthVerdict -Notes ('x' * 125000) -Limit 125000 -Publishing $true
     Assert-SelfTestEqual 'notes at the limit may publish' $true ($null -eq $v.Problem -and $null -eq $v.Note)
@@ -858,7 +849,7 @@ function Invoke-SelfTest {
     $stamped = Set-ChangelogStamp $log '3.1.1.325' '2026-10-03'
     Assert-SelfTestEqual 'the stamp leaves Unreleased empty and heads the entries with the version' $true ($stamped.StartsWith("# Changelog`n`n## Unreleased`n`n## v3.1.1.325 - 2026-10-03`n`n- Fix one thing`n"))
     Assert-SelfTestEqual 'and changes nothing else' $log ($stamped.Replace("`n`n## v3.1.1.325 - 2026-10-03", ''))
-    Assert-SelfTestEqual 'after it, the Unreleased section is empty' '' (Get-UnreleasedNotes $stamped)
+
     $crlf = $log.Replace("`n", "`r`n")
     Assert-SelfTestEqual 'a CRLF file is stamped in CRLF' $true ((Set-ChangelogStamp $crlf '1.2.3.4' '2026-10-03').Contains("## Unreleased`r`n`r`n## v1.2.3.4 - 2026-10-03`r`n"))
     Assert-SelfTestEqual 'only the first Unreleased heading is stamped' 1 ([regex]::Matches((Set-ChangelogStamp ($log + "## Unreleased`n") '1.2.3.4' 'd'), '## v1\.2\.3\.4').Count)
@@ -1024,8 +1015,8 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual "the guards: $ExpectedGuardCount under $GuardDirectory" $ExpectedGuardCount $guards.Count
     Assert-SelfTestEqual 'check-pinned-constants.ps1 is one of them' $true (@($guards | Where-Object { $_.Name -eq $PinnedConstantsGuard }).Count -eq 1)
     Assert-SelfTestEqual 'and it takes the certificate the release signs with' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot "$GuardDirectory\$PinnedConstantsGuard") -Name 'ExpectedSigningThumbprint')
-    foreach ($rel in $D7Comparisons) {
-        Assert-SelfTestEqual "$($rel.Replace('\', '/')) declares the switch -$D7Switch" 'SwitchParameter' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $rel) -Name $D7Switch)
+    foreach ($rel in $StandInComparisons) {
+        Assert-SelfTestEqual "$($rel.Replace('\', '/')) declares the switch -$CompareSwitch" 'SwitchParameter' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $rel) -Name $CompareSwitch)
     }
     Assert-SelfTestEqual 'the build script takes the release certificate' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $BuildScript) -Name 'ReleaseSigningThumbprint')
     Assert-SelfTestEqual 'the build VM runner takes a revision' 'String' (Get-ScriptParameterType -Path (Join-Path $RepoRoot $TestRunner) -Name 'Ref')
@@ -1258,7 +1249,7 @@ $changelogPath = Join-Path $RepoRoot 'CHANGELOG.md'
 $changelogBytes = [System.IO.File]::ReadAllBytes($changelogPath)
 $changelogHasBom = ($changelogBytes.Length -ge 3 -and $changelogBytes[0] -eq 0xEF -and $changelogBytes[1] -eq 0xBB -and $changelogBytes[2] -eq 0xBF)
 $changelogText = [System.IO.File]::ReadAllText($changelogPath)
-$notes = Get-UnreleasedNotes $changelogText
+
 # Empty means no entries: a section with nothing but group headings, or only a preamble, is a changelog
 # nobody wrote.
 $check = Test-UnreleasedSection $changelogText
@@ -1300,7 +1291,7 @@ else {
 $notesVerdict = Get-NotesLengthVerdict -Notes $made.Body -Limit $ReleaseBodyLimit -Publishing ([bool]$Execute)
 if ($notesVerdict.Problem) { throw "REFUSING: $($notesVerdict.Problem)" }
 if ($notesVerdict.Note) { Say "  NOTE $($notesVerdict.Note)" }
-$record.notesCharacters = $notes.Length
+
 $record.releaseBody = [ordered]@{ shape = $made.Shape; characters = $made.Body.Length; linkedCharacters = $made.LinkedLength; limit = $ReleaseBodyLimit; entries = $made.Entries; groups = $made.Groups; preamble = [bool]$check.Preamble }
 
 # ---------------------------------------------------------------------------------------------
@@ -1347,19 +1338,19 @@ $record.guards = $guardResults
 # ---------------------------------------------------------------------------------------------
 Say ''
 Say '== 6. The build''s stand-ins against Visual Studio''s real VSTO targets =='
-$d7Results = @()
-foreach ($rel in $D7Comparisons) {
+$standInResults = @()
+foreach ($rel in $StandInComparisons) {
     $name = [System.IO.Path]::GetFileNameWithoutExtension($rel)
-    $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $rel) -ScriptArguments @("-$D7Switch") -LogStem (Join-Path $logDir "d7-$name")
+    $r = Invoke-ScriptStep -ShellExe $pwshExe -ScriptPath (Join-Path $RepoRoot $rel) -ScriptArguments @("-$CompareSwitch") -LogStem (Join-Path $logDir "stand-ins-$name")
     $summary = @(Get-Content -LiteralPath $r.Out -ErrorAction SilentlyContinue | Where-Object { $_ -match 'assertion\(s\) across' })
-    $d7Results += [ordered]@{ script = $rel.Replace('\', '/'); exitCode = $r.ExitCode; summary = ($summary -join ' ') }
+    $standInResults += [ordered]@{ script = $rel.Replace('\', '/'); exitCode = $r.ExitCode; summary = ($summary -join ' ') }
     if ($r.TimedOut -or $r.ExitCode -ne 0) {
         Show-LogTail $r.Out 25
-        throw "REFUSING TO RELEASE: $($rel.Replace('\', '/')) -$D7Switch failed (exit $($r.ExitCode)). The stand-ins that keep a build from registering the add-in in this Outlook no longer match Visual Studio's targets. Log: $($r.Out)"
+        throw "REFUSING TO RELEASE: $($rel.Replace('\', '/')) -$CompareSwitch failed (exit $($r.ExitCode)). The stand-ins that keep a build from registering the add-in in this Outlook no longer match Visual Studio's targets. Log: $($r.Out)"
     }
-    Say "  OK  $($rel.Replace('\', '/')) -$D7Switch : $($summary -join ' ')"
+    Say "  OK  $($rel.Replace('\', '/')) -$CompareSwitch : $($summary -join ' ')"
 }
-$record.d7 = $d7Results
+$record.standIns = $standInResults
 
 # ---------------------------------------------------------------------------------------------
 Say ''

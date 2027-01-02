@@ -478,7 +478,7 @@ function Remove-ThrowawayCertificate {
         Say "  !! the throwaway certificate is STILL in: $($left -join ', ') - guard 3 will refuse. Remove it by thumbprint $Thumbprint."
     }
     else {
-        Say '  throwaway certificate deleted from every CurrentUser store, private key included'
+        Say "  throwaway certificate deleted from the CurrentUser stores a build writes to ($($WatchedCertStores -join ', ')), private key included"
     }
 }
 
