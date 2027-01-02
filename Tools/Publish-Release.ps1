@@ -56,14 +56,14 @@
           self-signed key, and the signer's thumbprint. The signed file may be no larger than the
           50 MB that the updater of version 3.1.0.325 takes.
       10. Tests: Testbed/host/Invoke-TestsOnBuildVm.ps1 <HEAD>, the whole non-live suite and every
-          script's self-test, on the build VM. Anything but exit 0 refuses, and so does a run in which
-          no test of the suite, none of the second time zone or no self-test ran. It is this late
-          because it is slow, and the cheap failures come first. Then it says, here and at the end, what
-          it refuses nothing for: how many tests ran beside the last passed run of an earlier commit,
-          and how the newest whole live run on each kind of guest and the newest whole rehearsal
-          (Testbed/host/Invoke-LiveTierOnGuest.ps1 and Invoke-ReleaseRehearsal.ps1) ended, and how far
-          their commit is from this one. It reads those from the runs' own records, in every checkout
-          of this repository on this PC.
+          script's self-test, on the build VM. Anything but exit 0 refuses, which a skipped test gives as
+          well as a failed one, and so does a run in which no test of the suite, none of the second time
+          zone or no self-test ran. It is this late because it is slow, and the cheap failures come first.
+          Then it says, here and at the end, what it refuses nothing for: how many tests ran beside the
+          last passed run of an earlier commit, and how the newest whole live run on each kind of guest
+          and the newest whole rehearsal (Testbed/host/Invoke-LiveTierOnGuest.ps1 and
+          Invoke-ReleaseRehearsal.ps1) ended, and how far their commit is from this one. It reads those
+          from the runs' own records, in every checkout of this repository on this PC.
       11. Stamp commit: HEAD's tree with only CHANGELOG.md changed - "## Unreleased", a blank line,
           "## v<version> - <date>" - made with git plumbing, so neither the working tree nor a branch
           moves. Its difference must be those two lines and nothing else, and the committed
@@ -819,7 +819,7 @@ $WholeRunWithVerdict = { param($Said) $Said.narrowed -eq $false -and @('PASS', '
 # How much ran in a run on the build VM, from its summary.json. Nothing at all gives zeros.
 function Get-TestCounts {
     param([object] $Said)
-    return [ordered]@{ suite = [int]$Said.suite.passed; secondTimeZone = [int]$Said.zonePass.suite.passed; selfTests = [int]$Said.selfTests.run; skipped = [int]$Said.suite.skipped }
+    return [ordered]@{ suite = [int]$Said.suite.passed; secondTimeZone = [int]$Said.zonePass.suite.passed; selfTests = [int]$Said.selfTests.run }
 }
 
 # The part of that run in which nothing ran, as a refusal, or $null.
@@ -836,11 +836,11 @@ function Get-EmptyCountProblem {
 # Those counts in one line, each beside that of -Before, the last passed run of an earlier commit.
 function Get-TestCountWords {
     param([System.Collections.IDictionary] $Counts, [System.Collections.IDictionary] $Before, [string] $BeforeCommit)
-    $names = [ordered]@{ suite = 'in the suite'; secondTimeZone = 'in the second time zone'; selfTests = 'self-tests'; skipped = 'skipped' }
+    $names = [ordered]@{ suite = 'in the suite'; secondTimeZone = 'in the second time zone'; selfTests = 'self-tests' }
     $words = @($names.Keys | ForEach-Object { "$($Counts[$_]) $($names[$_])$(if ($null -ne $Before) { " (was $($Before[$_]))" })" }) -join ', '
     if ($null -eq $Before) { return "$words; no passed run of an earlier commit is kept to set beside it" }
     $words += "; before: the last passed run of an earlier commit, $($BeforeCommit.Substring(0, 12))"
-    if (@('suite', 'secondTimeZone', 'selfTests' | Where-Object { $Counts[$_] -lt $Before[$_] }).Count -gt 0) { return "FEWER THAN BEFORE: $words" }
+    if (@($names.Keys | Where-Object { $Counts[$_] -lt $Before[$_] }).Count -gt 0) { return "FEWER THAN BEFORE: $words" }
     return $words
 }
 
@@ -1247,9 +1247,9 @@ if ($runDir -and (Test-Path -LiteralPath (Join-Path $runDir 'summary.txt'))) {
 }
 else { Show-LogTail $r.Out 25 }
 if ($r.TimedOut -or $r.ExitCode -ne 0) {
-    throw "REFUSING TO RELEASE: the build VM's verdict on $head is exit $($r.ExitCode) (timed out: $($r.TimedOut)) - 1 a failure, 2 does not build, 3 not tested, 4 refused. Log: $($r.Out)"
+    throw "REFUSING TO RELEASE: the build VM's verdict on $head is exit $($r.ExitCode) (timed out: $($r.TimedOut)) - 1 a test failed or was skipped or a self-test failed, 2 does not build, 3 not tested, 4 refused. Log: $($r.Out)"
 }
-Say '  exit 0: the whole non-live suite and every self-test passed'
+Say '  exit 0: every test of the non-live suite and every self-test passed, and none was skipped'
 $said = $null
 if ($runDir -and (Test-Path -LiteralPath (Join-Path $runDir 'summary.json'))) { $said = [System.IO.File]::ReadAllText((Join-Path $runDir 'summary.json')) | ConvertFrom-Json }
 $counts = Get-TestCounts $said

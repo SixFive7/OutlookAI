@@ -231,14 +231,14 @@ function Invoke-SelfTest([string] $ScriptPath) {
 
     Write-Host ''
     Write-Host '== what the release says of the tests =='
-    $all = '{"runId":"20270102-101500-aaaaaaaaaaaa","verdict":"PASS","revision":{"sha":"aaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"suite":{"total":12,"passed":10,"failed":0,"skipped":2},"zonePass":{"suite":{"passed":3}},"selfTests":{"run":5}}' | ConvertFrom-Json
+    $all = '{"runId":"20270102-101500-aaaaaaaaaaaa","verdict":"PASS","revision":{"sha":"aaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"suite":{"total":10,"passed":10,"failed":0,"skipped":0},"zonePass":{"suite":{"passed":3}},"selfTests":{"run":5}}' | ConvertFrom-Json
     $counts = Get-TestCounts $all
-    Assert-SelfTestEqual 'the counts of a run' '10 3 5 2' ($counts.Values -join ' ')
+    Assert-SelfTestEqual 'the counts of a run' '10 3 5' ($counts.Values -join ' ')
     Assert-SelfTestEqual 'a run in which each part ran is no problem' $true ($null -eq (Get-EmptyCountProblem $counts))
     Assert-SelfTestEqual 'a passed run that left no record refuses, each part named' $true ([string](Get-EmptyCountProblem (Get-TestCounts $null))).Contains('no test of the suite and no test in the second time zone and no self-test ran')
-    Assert-SelfTestEqual 'and so does one in which every test was skipped' $true ([string](Get-EmptyCountProblem (Get-TestCounts ('{"suite":{"total":12,"passed":0,"skipped":12},"zonePass":{"suite":{"passed":3}},"selfTests":{"run":5}}' | ConvertFrom-Json)))).Contains('and no test of the suite ran')
-    Assert-SelfTestEqual 'with no earlier run there is nothing to compare' '10 in the suite, 3 in the second time zone, 5 self-tests, 2 skipped; no passed run of an earlier commit is kept to set beside it' (Get-TestCountWords $counts $null '')
-    Assert-SelfTestEqual 'as many as before' '10 in the suite (was 10), 3 in the second time zone (was 3), 5 self-tests (was 5), 2 skipped (was 2); before: the last passed run of an earlier commit, cccccccccccc' (Get-TestCountWords $counts $counts ('c' * 40))
+    Assert-SelfTestEqual 'and so does one in which one part had nothing to run' $true ([string](Get-EmptyCountProblem (Get-TestCounts ('{"suite":{"total":0,"passed":0,"skipped":0},"zonePass":{"suite":{"passed":3}},"selfTests":{"run":5}}' | ConvertFrom-Json)))).Contains('and no test of the suite ran')
+    Assert-SelfTestEqual 'with no earlier run there is nothing to compare' '10 in the suite, 3 in the second time zone, 5 self-tests; no passed run of an earlier commit is kept to set beside it' (Get-TestCountWords $counts $null '')
+    Assert-SelfTestEqual 'as many as before' '10 in the suite (was 10), 3 in the second time zone (was 3), 5 self-tests (was 5); before: the last passed run of an earlier commit, cccccccccccc' (Get-TestCountWords $counts $counts ('c' * 40))
     $more = Get-TestCounts $all
     $more['selfTests'] = 6
     Assert-SelfTestEqual 'one self-test fewer is said first' $true (Get-TestCountWords $counts $more ('c' * 40)).StartsWith('FEWER THAN BEFORE: 10 in the suite (was 10)')

@@ -82,11 +82,11 @@
     asked, and the computer name on the VM must read OAI-BUILD before anything is copied in.
 
     EXIT CODES
-        0  PASS      the revision built, and every selected test and every self-test passed
-        1  FAIL      a test or a self-test failed, in the suite or in the zone pass; one of the two hung or
-                     crashed; the VM's zone could not be set or put back; or the filter selected no test at
-                     all. A zone pass that selects no test is no failure: a narrow -Filter may leave out every
-                     marked test
+        0  PASS      the revision built, and every selected test and every self-test ran and passed
+        1  FAIL      a test failed or was skipped, in the suite or in the zone pass, or a self-test failed;
+                     one of the two passes hung or crashed; the VM's zone could not be set or put back; or the
+                     filter selected no test at all. A zone pass that selects no test is no failure: a narrow
+                     -Filter may leave out every marked test
         2  BUILD     the revision did not restore or build
         3  INFRA     the revision was not tested: the VM, the lock, the copy or a time limit failed and no
                      result came back. An error on this side after the results came back is a note beside
@@ -485,19 +485,25 @@ function Get-HostVerdict {
         if ($null -eq $Trx) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the suite ran and no TRX file came back' } }
         if (@($TrxFaults).Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = "the suite ran and $(@($TrxFaults) -join ' and '), so what half of it did is not known" } }
         if ($Trx.Counts['total'] -eq 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the filter selected no test - nothing was tested' } }
-        $zoneWhy = ''
-        if ($ZonePassRequested) { $zoneWhy = Get-ZonePassFailure -ZonePass $ZonePass -ZoneTrx $ZoneTrx }
-        if ($Trx.Counts['failed'] -gt 0 -or $Trx.Counts['other'] -gt 0) {
-            $why = "$($Trx.Counts['failed'] + $Trx.Counts['other']) test(s) did not pass"
-            if ($zoneWhy) { $why += "; $zoneWhy" }
-            return [pscustomobject]@{ Verdict = 'FAIL'; Why = $why }
-        }
-        if ($zoneWhy) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = $zoneWhy } }
+        $why = @(Get-NotPassedWords $Trx.Counts)
+        if ($ZonePassRequested) { $why += Get-ZonePassFailure -ZonePass $ZonePass -ZoneTrx $ZoneTrx }
+        $why = @($why | Where-Object { $_ })
+        if ($why.Count -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = ($why -join '; ') } }
     }
     if ($SelfTestsFailed -gt 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = "$SelfTestsFailed self-test(s) failed" } }
     if ($GuestVerdict -eq 'FAIL') { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'the guest script reported a failure' } }
     if (-not $SuiteRequested -and $SelfTestsRun -eq 0) { return [pscustomobject]@{ Verdict = 'FAIL'; Why = 'no self-test was selected - nothing was tested' } }
     return [pscustomobject]@{ Verdict = 'PASS'; Why = '' }
+}
+
+# What in the counts of a TRX file fails the run, or ''. A skipped test does too: it proves nothing, and in a run that
+# passed nobody would see it.
+function Get-NotPassedWords([System.Collections.IDictionary] $Counts) {
+    $words = @()
+    $bad = $Counts['failed'] + $Counts['other']
+    if ($bad -gt 0) { $words += "$bad test(s) did not pass" }
+    if ($Counts['skipped'] -gt 0) { $words += "$($Counts['skipped']) test(s) were skipped" }
+    return $words -join ' and '
 }
 
 # Why the zone pass fails a run whose suite ran, or '' when it does not. A pass that selected no test does not: a
@@ -512,8 +518,8 @@ function Get-ZonePassFailure {
         'skipped' { return "the zone pass in $zone did not run: $($ZonePass.why)" }
     }
     if ($null -eq $ZoneTrx) { return "the zone pass in $zone ran and no TRX file came back" }
-    $bad = $ZoneTrx.Counts['failed'] + $ZoneTrx.Counts['other']
-    if ($bad -gt 0) { return "$bad test(s) did not pass in $zone" }
+    $bad = Get-NotPassedWords $ZoneTrx.Counts
+    if ($bad) { return "$bad in $zone" }
     if ([string]$ZonePass.state -ne 'passed') { return "the zone pass in $zone ended '$($ZonePass.state)'" }
     return ''
 }
@@ -653,14 +659,18 @@ function Format-ZonePassLines {
     return $out
 }
 
-# A list of failed tests for summary.txt, at most 50 of them by name.
-function Add-FailedTests {
-    param([System.Collections.Generic.List[string]] $Lines, [string] $Title, [object[]] $Failed, [string] $TrxFile)
-    $all = @($Failed | Where-Object { $null -ne $_ })
+# A list of tests for summary.txt, at most 50 of them: a failed one is its name and message, a skipped one its name.
+function Add-TestList {
+    param([System.Collections.Generic.List[string]] $Lines, [string] $Title, [object[]] $Tests, [string] $TrxFile)
+    $all = @($Tests | Where-Object { $null -ne $_ })
     if ($all.Count -eq 0) { return }
     $Lines.Add('')
     $Lines.Add($Title)
-    foreach ($f in @($all | Select-Object -First 50)) { $Lines.Add("  $($f.name)"); if ($f.message) { $Lines.Add("      $($f.message)") } }
+    foreach ($t in @($all | Select-Object -First 50)) {
+        if ($t -is [string]) { $Lines.Add("  $t"); continue }
+        $Lines.Add("  $($t.name)")
+        if ($t.message) { $Lines.Add("      $($t.message)") }
+    }
     if ($all.Count -gt 50) { $Lines.Add("  ... and $($all.Count - 50) more - see $TrxFile") }
 }
 
@@ -1543,13 +1553,15 @@ if ($guestVerdict -eq 'BUILD-FAILED' -or $guestVerdict -eq 'RESTORE-FAILED') {
         if ($buildErrors.Count -gt 30) { $lines.Add("  ... and $($buildErrors.Count - 30) more - see $phaseLog") }
     }
 }
-if ($null -ne $trx) { Add-FailedTests -Lines $lines -Title 'FAILED TESTS' -Failed @($trx.Failed) -TrxFile (@(Get-SuiteTrxFiles $requestFilter | ForEach-Object { "vm\trx\$_" }) -join ' and ') }
-if ($null -ne $zoneTrx) { Add-FailedTests -Lines $lines -Title "FAILED IN THE ZONE PASS, IN $($ZonePassTimeZone.ToUpperInvariant())" -Failed @($zoneTrx.Failed) -TrxFile 'vm\trx\zone.trx' }
-if ($null -ne $trx -and @($trx.Skipped).Count -gt 0) {
-    $lines.Add('')
-    $lines.Add('SKIPPED TESTS')
-    foreach ($s in @($trx.Skipped | Select-Object -First 20)) { $lines.Add("  $s") }
-    if (@($trx.Skipped).Count -gt 20) { $lines.Add("  ... and $(@($trx.Skipped).Count - 20) more") }
+$trxShown = @(Get-SuiteTrxFiles $requestFilter | ForEach-Object { "vm\trx\$_" }) -join ' and '
+if ($null -ne $trx) {
+    Add-TestList -Lines $lines -Title 'FAILED TESTS' -Tests @($trx.Failed) -TrxFile $trxShown
+    Add-TestList -Lines $lines -Title 'SKIPPED TESTS' -Tests @($trx.Skipped) -TrxFile $trxShown
+}
+if ($null -ne $zoneTrx) {
+    $inZone = "IN THE ZONE PASS, IN $($ZonePassTimeZone.ToUpperInvariant())"
+    Add-TestList -Lines $lines -Title "FAILED $inZone" -Tests @($zoneTrx.Failed) -TrxFile 'vm\trx\zone.trx'
+    Add-TestList -Lines $lines -Title "SKIPPED $inZone" -Tests @($zoneTrx.Skipped) -TrxFile 'vm\trx\zone.trx'
 }
 if ($selfTestsFailed -gt 0) {
     $lines.Add('')

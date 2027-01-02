@@ -188,10 +188,13 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
 
     Write-Host ''
     Write-Host '== the verdict =='
-    $green = ConvertFrom-TrxText ($trxText -replace 'outcome="Failed"', 'outcome="Passed"' -replace 'outcome="Timeout"', 'outcome="Passed"')
+    $oneSkip = ConvertFrom-TrxText ($trxText -replace 'outcome="Failed"', 'outcome="Passed"' -replace 'outcome="Timeout"', 'outcome="Passed"')
+    $green = ConvertFrom-TrxText ($trxText -replace 'outcome="(Failed|Timeout|NotExecuted)"', 'outcome="Passed"')
     $empty = ConvertFrom-TrxText '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results /></TestRun>'
     Assert-SelfTestEqual 'a green suite and green self-tests is PASS' 'PASS' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'a failed test is FAIL even if the guest said PASS' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $trx -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
+    $skipped = Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $oneSkip -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 0
+    Assert-SelfTestEqual 'a skipped test is FAIL, though the guest said PASS, and the why says so' 'FAIL|1 test(s) were skipped' ('{0}|{1}' -f $skipped.Verdict, $skipped.Why)
     Assert-SelfTestEqual 'a filter that selected nothing is FAIL, not PASS' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $empty -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     Assert-SelfTestEqual 'a requested suite with no TRX is FAIL' 'FAIL' (Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $null -SuiteRequested $true -SelfTestsRun 0 -SelfTestsFailed 0).Verdict
     $half = Get-HostVerdict -GuestVerdict 'PASS' -InfraError '' -Trx $green -SuiteRequested $true -SelfTestsRun 5 -SelfTestsFailed 0 -TrxFaults @((Get-SuiteTrxFault 't3\suite-t3.trx' $null 2))
@@ -265,8 +268,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     $zoneOneFailure = ConvertFrom-TrxText ($trxText -replace 'outcome="Timeout"', 'outcome="Passed"')
     Assert-SelfTestEqual 'a green suite and a green zone pass is PASS' 'PASS' (ZoneVerdict).Verdict
     Assert-SelfTestEqual 'a test that fails only in the zone pass is FAIL' 'FAIL' (ZoneVerdict -GuestVerdict 'FAIL' -ZonePass (ZoneRecord 'failed') -ZoneTrx $zoneOneFailure).Verdict
-    Assert-SelfTestEqual 'and the why names the zone it failed in' $true ((ZoneVerdict -GuestVerdict 'FAIL' -ZonePass (ZoneRecord 'failed') -ZoneTrx $zoneOneFailure).Why.Contains("1 test(s) did not pass in $ZonePassTimeZone"))
-    Assert-SelfTestEqual 'failures in both passes are both named' '2 test(s) did not pass; 1 test(s) did not pass in W. Europe Standard Time' (ZoneVerdict -GuestVerdict 'FAIL' -Trx $trx -ZonePass (ZoneRecord 'failed') -ZoneTrx $zoneOneFailure).Why
+    Assert-SelfTestEqual 'and the why names the zone it failed in' $true ((ZoneVerdict -GuestVerdict 'FAIL' -ZonePass (ZoneRecord 'failed') -ZoneTrx $zoneOneFailure).Why.EndsWith(" in $ZonePassTimeZone"))
+    $zoneSkip = ZoneVerdict -ZoneTrx $oneSkip
+    Assert-SelfTestEqual 'a test skipped only in the zone pass is FAIL, in its zone' "FAIL|1 test(s) were skipped in $ZonePassTimeZone" ('{0}|{1}' -f $zoneSkip.Verdict, $zoneSkip.Why)
+    Assert-SelfTestEqual 'what both passes missed is named for both' '2 test(s) did not pass and 1 test(s) were skipped; 1 test(s) did not pass and 1 test(s) were skipped in W. Europe Standard Time' (ZoneVerdict -GuestVerdict 'FAIL' -Trx $trx -ZonePass (ZoneRecord 'failed') -ZoneTrx $zoneOneFailure).Why
     Assert-SelfTestEqual 'a zone pass that selected no test is no failure - an older revision marks none' 'PASS' (ZoneVerdict -ZonePass (ZoneRecord 'none-selected' 'no test this run selects is marked TimeZone=Machine') -ZoneTrx $null).Verdict
     Assert-SelfTestEqual 'nor is one whose TRX file holds no test' 'PASS' (ZoneVerdict -ZoneTrx $empty).Verdict
     Assert-SelfTestEqual 'a zone pass that could not switch the zone is FAIL, saying why' 'FAIL|True' ('{0}|{1}' -f (ZoneVerdict -GuestVerdict 'SUITE-BROKEN' -ZonePass (ZoneRecord 'broken' 'the VM did not reach the zone: Access is denied') -ZoneTrx $null).Verdict, (ZoneVerdict -GuestVerdict 'SUITE-BROKEN' -ZonePass (ZoneRecord 'broken' 'the VM did not reach the zone: Access is denied') -ZoneTrx $null).Why.Contains('did not complete: the VM did not reach the zone'))
@@ -290,11 +295,13 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'a broken one says why' "zone pass  ${ZonePassTimeZone}: broken - the VM did not reach the zone: x" (@(Format-ZonePassLines -Requested $true -ZonePass (ZoneRecord 'broken' 'the VM did not reach the zone: x') -ZoneTrx $null)[0])
     Assert-SelfTestEqual 'a run without the suite has none' 'zone pass  skipped, with the suite' (@(Format-ZonePassLines -Requested $false -ZonePass $null -ZoneTrx $null)[0])
     $list = New-Object System.Collections.Generic.List[string]
-    Add-FailedTests -Lines $list -Title 'FAILED IN THE ZONE PASS' -Failed @($zoneOneFailure.Failed) -TrxFile 'vm\trx\zone.trx'
+    Add-TestList -Lines $list -Title 'FAILED IN THE ZONE PASS' -Tests @($zoneOneFailure.Failed) -TrxFile 'vm\trx\zone.trx'
     Assert-SelfTestEqual 'summary.txt lists the zone pass''s failed tests under their own title' 'FAILED IN THE ZONE PASS|  T1.A.Fails|      Assert.Equal() Failure' (@($list | Where-Object { $_ }) -join '|')
     $list = New-Object System.Collections.Generic.List[string]
-    Add-FailedTests -Lines $list -Title 'FAILED TESTS' -Failed @() -TrxFile 'vm\trx\suite.trx'
+    Add-TestList -Lines $list -Title 'FAILED TESTS' -Tests @() -TrxFile 'vm\trx\suite.trx'
     Assert-SelfTestEqual 'and adds nothing when none failed' 0 $list.Count
+    Add-TestList -Lines $list -Title 'SKIPPED TESTS' -Tests @($oneSkip.Skipped) -TrxFile 'vm\trx\suite.trx'
+    Assert-SelfTestEqual 'a skipped test is listed by its name' 'SKIPPED TESTS|  T1.A.Skips' (@($list | Where-Object { $_ }) -join '|')
 
     Write-Host ''
     Write-Host '== the private list of personal data: staged when found, and a run without it says so =='

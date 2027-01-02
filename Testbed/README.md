@@ -472,7 +472,7 @@ it in the background.
 | Exit code | What it says |
 | --- | --- |
 | 0 | everything passed |
-| 1 | a test or a self-test failed, in the suite or in the second time zone; a suite hung; or the filter selected nothing |
+| 1 | a test failed or was skipped, in the suite or in the second time zone; a self-test failed; a suite hung; or the filter selected nothing |
 | 2 | the commit does not restore or does not build |
 | 3 | nothing was tested: the VM, the lock or a time limit. A run whose results came back is judged by them, whatever went wrong on this side |
 | 4 | refused |
