@@ -962,6 +962,8 @@ namespace OutlookAI.TaskPane
 
         // ===== Status =====
 
+        private const string NotStored = "Windows did not let OutlookAI save this choice, so nothing was changed.";
+
         /// <summary>
         /// Says in the footer whether anything is unsaved. "Apply now" is never switched off, because it also checks Outlook's
         /// settings and the AI apps again.

@@ -400,14 +400,16 @@ namespace OutlookAI.AuditLogStress
             return string.Join(" and ", OwnValues().Where(v => !before.TryGetValue(v.Key, out string? was) || was != v.Value).Select(v => v.Key + " " + v.Value));
         }
 
+        /// <summary>What a person chose. Two values that OutlookAI keeps for itself are left out: a restart is due, and its last look.</summary>
         private static Dictionary<string, string> OwnValues()
         {
+            string[] itsOwn = { AddInServerContract.TuningRestartNeededValueName, AddInServerContract.TuningLastReconcileUtcValueName };
             Dictionary<string, string> values = new Dictionary<string, string>();
             foreach (string path in new[] { AddInServerContract.AppKeyPath, AddInServerContract.TuningKeyPath, AddInServerContract.McpClientsKeyPath })
             {
                 using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(path))
                 {
-                    foreach (string name in key == null ? Array.Empty<string>() : key.GetValueNames().Where(n => n != AddInServerContract.TuningRestartNeededValueName))
+                    foreach (string name in key == null ? Array.Empty<string>() : key.GetValueNames().Except(itsOwn))
                     {
                         values[name] = Convert.ToString(key!.GetValue(name), CultureInfo.InvariantCulture);
                     }

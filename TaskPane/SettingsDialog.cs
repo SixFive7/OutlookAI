@@ -366,8 +366,7 @@ namespace OutlookAI.TaskPane
             {
                 _resolvedServerPath = McpRegistrationService.ResolveInstalledServerPath() ?? "";
                 LoadClientSettings();
-                chkAutoSignature.Checked = ClaudeService.AutoChooseSignature;
-                chkDraftFiles.Checked = ClaudeService.GiveDraftFiles;
+                LoadClaudeChoices();
                 btnAddProject.Enabled = btnCopyCommand.Enabled = _resolvedServerPath.Length > 0;
             }
             catch (Exception ex)

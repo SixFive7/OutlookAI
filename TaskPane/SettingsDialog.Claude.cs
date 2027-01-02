@@ -114,7 +114,8 @@ namespace OutlookAI.TaskPane
         {
             if (_updating)
                 return;
-            ClaudeService.SetAutoChooseSignature(chkAutoSignature.Checked);
+            if (!ClaudeService.SetAutoChooseSignature(chkAutoSignature.Checked))
+                ShowClaudeChoicesNotStored();
         }
 
         // The next request follows it; one that runs has its files already.
@@ -122,7 +123,35 @@ namespace OutlookAI.TaskPane
         {
             if (_updating)
                 return;
-            ClaudeService.SetGiveDraftFiles(chkDraftFiles.Checked);
+            if (!ClaudeService.SetGiveDraftFiles(chkDraftFiles.Checked))
+                ShowClaudeChoicesNotStored();
+        }
+
+        private void LoadClaudeChoices()
+        {
+            chkAutoSignature.Checked = ClaudeService.AutoChooseSignature;
+            chkDraftFiles.Checked = ClaudeService.GiveDraftFiles;
+        }
+
+        /// <summary>
+        /// Windows did not let OutlookAI store a choice. What shows is what is stored again, or a person would believe that their
+        /// pictures stay here while they go to Claude.
+        /// </summary>
+        private void ShowClaudeChoicesNotStored()
+        {
+            _updating = true;
+            try
+            {
+                LoadClaudeChoices();
+            }
+            finally
+            {
+                _updating = false;
+            }
+
+            LoadModelFromStore();
+            RelayoutAfterTextChange();
+            SetStatus(NotStored, StatusKind.Failed);
         }
 
         // ===== Model =====
@@ -156,7 +185,12 @@ namespace OutlookAI.TaskPane
 
             ShowModelBox(false);
             // What the entry stores; the default's Alias is null and therefore clears the value.
-            ClaudeService.SetConfiguredModel(choice.Alias);
+            if (!ClaudeService.SetConfiguredModel(choice.Alias))
+            {
+                ShowClaudeChoicesNotStored();
+                return;
+            }
+
             RefreshModelLines();
             RelayoutAfterTextChange();
         }
@@ -209,19 +243,35 @@ namespace OutlookAI.TaskPane
             }
 
             // Unchanged means untouched: writing it again would owe the person a warning they had.
-            if (!string.Equals(typed, ClaudeService.ConfiguredModel, StringComparison.Ordinal))
-                ClaudeService.SetConfiguredModel(typed);
+            if (!string.Equals(typed, ClaudeService.ConfiguredModel, StringComparison.Ordinal) && !ClaudeService.SetConfiguredModel(typed))
+            {
+                ShowClaudeChoicesNotStored();
+                return;
+            }
 
             RefreshModelLines();
             RelayoutAfterTextChange();
         }
 
+        /// <summary>Whether the Custom box holds something that is not stored: an id that cannot be one.</summary>
+        private bool HasAnIdToCorrect()
+        {
+            return cmbModel.SelectedItem is ModelChoice choice && choice.Kind == ModelChoiceKind.Custom
+                && txtModel.Text.Trim().Length > 0 && !ModelCatalog.IsWellFormedModelId(txtModel.Text.Trim());
+        }
+
         /// <summary>
         /// Shows the stored model: its entry in the list, or Custom with the id in the box. Nothing stored means the first entry,
-        /// the newest Opus.
+        /// the newest Opus. An id that was refused stays in its box with the reason, for the person to correct.
         /// </summary>
         private void LoadModelFromStore()
         {
+            if (HasAnIdToCorrect())
+            {
+                RefreshModelLines();
+                return;
+            }
+
             string stored = ClaudeService.ConfiguredModel;
 
             _updating = true;

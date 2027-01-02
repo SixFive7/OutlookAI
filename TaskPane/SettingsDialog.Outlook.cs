@@ -149,6 +149,8 @@ namespace OutlookAI.TaskPane
         {
             if (_updating)
                 return;
+            var box = (CheckBox)sender;
+            bool wanted = box.Checked;
             try
             {
                 OutlookTuningService.SetMasterEnabled(chkMaster.Checked);
@@ -162,6 +164,10 @@ namespace OutlookAI.TaskPane
                 Debug.WriteLine("Settings toggle: " + ex.Message);
             }
             RefreshFromState();
+
+            // The boxes show what is stored now.
+            if (box.Checked != wanted)
+                SetStatus(NotStored, StatusKind.Failed);
         }
 
         // ===== The Cached Mode settings =====
