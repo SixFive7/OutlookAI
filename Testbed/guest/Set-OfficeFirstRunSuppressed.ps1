@@ -17,9 +17,6 @@
     That the privacy values also keep the consent screen "Your privacy matters" away is not documented by Microsoft. And a
     value that is written need not be read. So look once whether a dialog still appears, as the last lines of the output say.
 
-.PARAMETER OfficeVersion
-    The version in Office's registry paths. 16.0 is Outlook 2016 to 2024 and Microsoft 365.
-
 .PARAMETER Execute
     Write. Without it, prints what it would set and changes nothing.
 
@@ -40,7 +37,6 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $OfficeVersion = '16.0',
     [string[]] $ExpectedUser = @('vmadmin'),
     [string] $Root = 'HKCU:',
     [switch] $Execute,
@@ -57,66 +53,66 @@ Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
 # Every value this script touches, with its reason.
 $settings = @(
-    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Common\General"
+    @{ Key = "HKCU:\Software\Microsoft\Office\16.0\Common\General"
        Name = 'ShownFirstRunOptin'; Type = 'DWord'; Value = 1
        Why  = 'The classic first-run opt-in marker. Present means "already shown".' }
 
-    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\FirstRun"
+    @{ Key = "HKCU:\Software\Microsoft\Office\16.0\FirstRun"
        Name = 'BootedRTM'; Type = 'DWord'; Value = 1
        Why  = 'Marks the first-run boot as already done.' }
 
-    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\FirstRun"
+    @{ Key = "HKCU:\Software\Microsoft\Office\16.0\FirstRun"
        Name = 'disablemovie'; Type = 'DWord'; Value = 1
        Why  = 'Suppresses the first-run welcome animation.' }
 
-    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Registration"
+    @{ Key = "HKCU:\Software\Microsoft\Office\16.0\Registration"
        Name = 'AcceptAllEulas'; Type = 'DWord'; Value = 1
        Why  = 'Accepts the licence terms so no EULA page appears.' }
 
-    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Common\PromoDialog"
+    @{ Key = "HKCU:\Software\Microsoft\Office\16.0\Common\PromoDialog"
        Name = 'FluentWelcomeDialogShown'; Type = 'DWord'; Value = 1
        Why  = 'The "Check out our new look" theme dialog of the second start counts as shown.' }
 
     # ---- privacy and connected experiences
-    @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\common\privacy"
+    @{ Key = "HKCU:\Software\Policies\Microsoft\office\16.0\common\privacy"
        Name = 'disconnectedstate'; Type = 'DWord'; Value = 2
        Why  = 'Connected experiences off. 2 = disconnected. Probably also what keeps the first-run consent page away.' }
 
-    @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\common\privacy"
+    @{ Key = "HKCU:\Software\Policies\Microsoft\office\16.0\common\privacy"
        Name = 'usercontentdisabled'; Type = 'DWord'; Value = 2
        Why  = 'Experiences analysing user content off.' }
 
-    @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\common\privacy"
+    @{ Key = "HKCU:\Software\Policies\Microsoft\office\16.0\common\privacy"
        Name = 'downloadcontentdisabled'; Type = 'DWord'; Value = 2
        Why  = 'Experiences downloading online content off.' }
 
-    @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\common\privacy"
+    @{ Key = "HKCU:\Software\Policies\Microsoft\office\16.0\common\privacy"
        Name = 'controllerconnectedservicesenabled'; Type = 'DWord'; Value = 2
        Why  = 'Optional connected experiences off.' }
 
-    @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\common\privacy"
+    @{ Key = "HKCU:\Software\Policies\Microsoft\office\16.0\common\privacy"
        Name = 'sendtelemetry'; Type = 'DWord'; Value = 3
        Why  = 'Diagnostic data level. 3 = neither required nor optional data sent.' }
 
     # ---- the new Outlook, which has no COM object model: OutlookAI cannot work with it
-    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook\Options\General"
+    @{ Key = "HKCU:\Software\Microsoft\Office\16.0\Outlook\Options\General"
        Name = 'HideNewOutlookToggle'; Type = 'DWord'; Value = 1
        Why  = 'Hides the "Try the new Outlook" switch. Documented by Microsoft.' }
 
-    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook\Options\General"
+    @{ Key = "HKCU:\Software\Microsoft\Office\16.0\Outlook\Options\General"
        Name = 'DoNewOutlookAutoMigration'; Type = 'DWord'; Value = 0
        Why  = 'Blocks automatic migration to the new Outlook.' }
 
-    @{ Key = "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook\Preferences"
+    @{ Key = "HKCU:\Software\Microsoft\Office\16.0\Outlook\Preferences"
        Name = 'UseNewOutlook'; Type = 'DWord'; Value = 0
        Why  = 'Keeps classic Outlook as the client. The new one has no COM object model, so this is load-bearing, not cosmetic.' }
 
-    @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\outlook\preferences"
+    @{ Key = "HKCU:\Software\Policies\Microsoft\office\16.0\outlook\preferences"
        Name = 'NewOutlookMigrationUserSetting'; Type = 'DWord'; Value = 0
        Why  = 'Policy form of the same block. Documented by Microsoft.' }
 
     # ---- AutoArchive moves mail out of a store by itself, which the live tests' count of every folder takes for lost mail
-    @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\outlook\preferences"
+    @{ Key = "HKCU:\Software\Policies\Microsoft\office\16.0\outlook\preferences"
        Name = 'DoAging'; Type = 'DWord'; Value = 0
        Why  = 'AutoArchive off, for every profile: Office''s own policy "Turn on AutoArchive".' }
 )
@@ -160,11 +156,11 @@ if ($bad -eq 0) {
 
 # The values prove only that something was written. Whether a dialog still appears shows when Outlook starts.
 Say ''
-Say 'REGISTRY VALUES ARE NOT THE ANSWER. Start Outlook and confirm no dialog appears:'
-Say '    $p = Start-Process OUTLOOK.EXE -PassThru; Start-Sleep 60'
-Say '    Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Select ProcessName, MainWindowTitle'
-Say 'A window titled anything other than an Outlook folder view is a dialog, and a dialog on an'
-Say 'unattended guest is a hang rather than a prompt.'
+Say 'REGISTRY VALUES ARE NOT THE ANSWER. Start Outlook with Start-OutlookUnelevated.ps1 and look at the'
+Say 'screen. A window that is no Outlook folder view is a dialog, and a dialog on an unattended guest is a'
+Say 'hang rather than a prompt. When the main window does not come, that script lists every window that is'
+Say 'open. Do not start Outlook from this session: it is elevated, and so would Outlook be, which Windows'
+Say 'Search does not index.'
 
 if ($bad -gt 0) { exit 1 }
 exit 0
