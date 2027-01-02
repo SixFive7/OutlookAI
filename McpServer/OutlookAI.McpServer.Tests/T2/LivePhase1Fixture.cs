@@ -270,7 +270,7 @@ public sealed class LiveTestSettings
     internal const string WorkstationRefusal =
         "LIVE TEST REFUSED: these live-test settings declare machineProfile 'Production' - or none, which reads as "
         + "Production - and Production is the maintainer's workstation, where NO live test runs, read-only or not "
-        + "(Q116 (a), decided 2026-10-03; AGENTS.md, Mailbox Safety). Live tests run on the test guests "
+        + "(Q116 (a); AGENTS.md, Mailbox Safety). Live tests run on the test guests "
         + "(Testbed/README.md section 4c) and on the Exchange test VM (section 4e), whose settings are rendered by "
         + "Testbed/host/New-LiveTestSettings.ps1. Never re-declare this machine's profile to get past this.";
 
@@ -368,7 +368,7 @@ public sealed class LiveTestSettings
         {
             throw new InvalidOperationException(
                 "Live-test settings are missing the 'subjectOnlyProbe' block (storeDisplayName, folderPath, "
-                + "subjectTerm, senderFragment) required by the D40/SF-6 recall regression. Required on a "
+                + "subjectTerm, senderFragment) that the tests of search_in look up. Required on a "
                 + "Production profile; set machineProfile to 'Portable' on a test machine that has no such "
                 + "population.");
         }
@@ -526,7 +526,7 @@ public sealed class LiveTestSettings
             + "machine or the live-test settings have drifted; a machine that genuinely lacks it should "
             + "declare machineProfile 'Portable' and filter out the tests whose Requires names "
             + "what it does not have. A TEST GUEST, that is: the maintainer's workstation stays 'Production', "
-            + "which is read-only for live tests (Q74) - never re-declare it to get past this.");
+            + "which is read-only for live tests - never re-declare it to get past this.");
     }
 
     /// <summary>
@@ -555,7 +555,7 @@ public sealed class LiveTestSettings
             "This machine declares machineProfile '" + MachineProfile + "', where nobody uses the machine while the "
             + "live tier runs - yet " + what + " A test stands aside for a person only on a 'Production' profile; "
             + "on this one the same state means something other than a person is holding Outlook, so the test "
-            + "FAILS instead of skipping (Q101).");
+            + "FAILS instead of skipping.");
     }
 
     public string Describe()

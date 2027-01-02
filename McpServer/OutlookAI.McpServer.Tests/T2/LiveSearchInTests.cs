@@ -58,7 +58,7 @@ public sealed class LiveSearchInTests
 
         // What to expect, without the word: the same mails by their sender, which is a column of its own.
         int expected = CountRows(index, scope, words: null, SearchInValues.Default, Probe.SenderFragment);
-        Assert.True(expected > 0, "the from:-derived expectation population is empty - the corpus moved");
+        Assert.True(expected > 0, "the index holds no mail of the probe's sender, so there is nothing to compare with: see 'subjectOnlyProbe' in the live-test settings");
 
         int byDefaultScope = CountRows(index, scope, Probe.SubjectTerm, SearchIn.Everywhere, from: null);
         int bySubjectScope = CountRows(index, scope, Probe.SubjectTerm, SearchIn.SubjectOnly, from: null);
@@ -66,7 +66,7 @@ public sealed class LiveSearchInTests
 
         _output.WriteLine($"expected(from:)={expected} default={byDefaultScope} subject={bySubjectScope} body={byBodyScope}");
 
-        Assert.True(byDefaultScope > 0, "default search_in scope found none of the subject-only population (SF-6 regression)");
+        Assert.True(byDefaultScope > 0, "the default search_in scope found none of the mails that have the word in their subject alone");
         Assert.Equal(expected, byDefaultScope);
         Assert.Equal(byDefaultScope, bySubjectScope);
 
@@ -111,7 +111,7 @@ public sealed class LiveSearchInTests
             $"tool tier: default={byDefault.Hits.Count}(truncated={byDefault.Truncated}, {byDefault.IndexElapsedMs} ms) "
             + $"subject={bySubject.Hits.Count} body={byBody.Hits.Count}");
 
-        Assert.True(byDefault.Hits.Count > 0, "the search tool found none of the subject-only population (SF-6 regression)");
+        Assert.True(byDefault.Hits.Count > 0, "the search tool found none of the mails that have the word in their subject alone");
         Assert.Equal(byDefault.Hits.Count, bySubject.Hits.Count);
         Assert.Empty(byBody.Hits);
     }

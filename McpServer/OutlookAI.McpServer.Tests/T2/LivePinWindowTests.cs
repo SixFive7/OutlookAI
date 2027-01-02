@@ -77,16 +77,16 @@ public sealed class LivePinWindowTests
         Assert.False(startedOutlook, "the second session claims to have started an Outlook that was already running");
         Assert.False(
             pinned,
-            "Q175 (b): a connect must not make a lifetime pin - only a draft that needs one does. A pin made at connect "
-            + "by a session that did not start Outlook is the Q118 leak: it kept a window-less OUTLOOK.EXE running past "
+            "a connect must not make a lifetime pin: only a draft that needs one does. A pin made at connect "
+            + "by a session that did not start Outlook keeps a window-less OUTLOOK.EXE running past "
             + "Application.Quit().");
         Assert.Equal(before!.Explorers, during);
         Assert.True(after != null, "Outlook's Explorers could not be read after the second session ended");
         Assert.Equal(before.Explorers, after!.Explorers);
         Assert.Equal(before.Hidden, after.Hidden);
-        Assert.True(key != null, "Q118 (a): the second session did not join the session registry (its Outlook process was not found)");
-        Assert.True(registeredWhileConnected, "Q118 (a): the second session is not in the session registry while it is connected");
-        Assert.False(registeredAfter, "Q118 (a): the second session is still in the session registry after it ended");
+        Assert.True(key != null, "the second session did not join the session registry (its Outlook process was not found)");
+        Assert.True(registeredWhileConnected, "the second session is not in the session registry while it is connected");
+        Assert.False(registeredAfter, "the second session is still in the session registry after it ended");
     }
 }
 

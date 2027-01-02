@@ -146,7 +146,7 @@ public static class LiveRunOptIn
             + "Testbed/guest/Register-InteractiveTask.ps1 (Testbed/README.md, section 4c)."
             + " The value must equal the computer name of the machine the run is on, so a value carried to another "
             + "machine opens nothing, and it must never be saved with setx or in the user or machine environment."
-            + " THE MAINTAINER'S WORKSTATION RUNS NO LIVE TEST (AGENTS.md, Mailbox Safety; Q116 (a)): this variable only "
+            + " THE MAINTAINER'S WORKSTATION RUNS NO LIVE TEST (AGENTS.md, Mailbox Safety): this variable only "
             + "says a run was intended - it makes no test read-only - and it must never be set there; a run that set it "
             + "would be refused anyway, by the workstation's own profile (Testbed/README.md, section 4d). The Exchange-only "
             + "tests run on the Exchange test VM, with the filter " + LiveRunFilters.ExchangeTestAccount

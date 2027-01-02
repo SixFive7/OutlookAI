@@ -210,7 +210,7 @@ public sealed class LiveShowMeTests
             }
             catch (ScreenCaptureSkippedException ex)
             {
-                _output.WriteLine($"S5 evidence skipped (no polluted capture written): {ex.Message}");
+                _output.WriteLine($"screenshot skipped: {ex.Message}");
             }
         }
         finally

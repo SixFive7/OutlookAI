@@ -562,7 +562,7 @@ public sealed class LiveSearchRepairTests
 
         Holds();
         _ = Answers();
-        Say("Outlook closed and started again: " + (LiveOutlookRestart.Restart(_fixture.Settings, "question 260's rebuilt index", Say)?.Describe() ?? "IT STOOD ASIDE"));
+        Say("Outlook closed and started again: " + (LiveOutlookRestart.Restart(_fixture.Settings, "the rebuilt index", Say)?.Describe() ?? "IT STOOD ASIDE"));
         LiveWaitBudget filling = LiveWaitBudget.Of(TimeSpan.FromMinutes(5));
         while (!(awaited.All(IsWhole) & Answers()))
         {

@@ -75,7 +75,7 @@ public sealed class LiveSignatureSettingsTests
             }
             else
             {
-                _output.WriteLine("PROVED NOTHING (G1 half): this machine has one Outlook profile, so the running profile cannot differ "
+                _output.WriteLine("PROVED NOTHING: this machine has one Outlook profile, so the running profile cannot differ "
                     + "from the recorded default here.");
             }
 
@@ -107,7 +107,7 @@ public sealed class LiveSignatureSettingsTests
             Assert.True(agentAt >= 0 && sigAt > agentAt, $"the default must follow the agent text (agent@{agentAt} sig@{sigAt})");
 
             OutlookSignatureEngineView engine = LiveOutlookTestMailer.ReadSignatureEngine(Hub, draft.EntryId, Marker);
-            _output.WriteLine($"MEASURED G1: running='{running}' recordedDefault='{other ?? running}' draft={draft.Signature} "
+            _output.WriteLine($"MEASURED: running='{running}' recordedDefault='{other ?? running}' draft={draft.Signature} "
                 + $"source={draft.SignatureSource}; Outlook's engine new='{engine.NewMessageSignature ?? "-"}' "
                 + $"reply='{engine.ReplyMessageSignature ?? "-"}' listsTestSignature={engine.Entries.Contains(sig.Name)} "
                 + $"entries={engine.Entries.Count} error={engine.Error ?? "-"}");
@@ -197,7 +197,7 @@ public sealed class LiveSignatureSettingsTests
             Assert.False(File.Exists(Path.Combine(SignatureCatalog.DefaultSignatureDirectory, notCreated + ".htm")), "a refused create wrote a signature");
             Assert.Contains(own.BodyMarker, File.ReadAllText(own.FilePath), StringComparison.Ordinal);
             Assert.True(File.Exists(deployed.FilePath), "a refused delete removed the setting's signature");
-            _output.WriteLine("MEASURED G2: with the deployed default written, manage_signature refused create, update, delete and a default "
+            _output.WriteLine("MEASURED: with the deployed default written, manage_signature refused create, update, delete and a default "
                 + "for the other scope (default_set_by_policy), and the signature folder kept both test signatures as they were");
 
             DraftOutcome byDefault = Service.NewDraft(
@@ -221,7 +221,7 @@ public sealed class LiveSignatureSettingsTests
                 : string.Equals(engine.NewMessageSignature, deployed.Name, StringComparison.OrdinalIgnoreCase) ? "deployed default"
                 : string.Equals(engine.NewMessageSignature, own.Name, StringComparison.OrdinalIgnoreCase) ? "account's own default"
                 : "something else";
-            _output.WriteLine($"MEASURED G2 (preference, written while Outlook runs): OutlookAI uses the account's own default; "
+            _output.WriteLine($"MEASURED (preference, written while Outlook runs): OutlookAI uses the account's own default; "
                 + $"Outlook's engine reports new='{engine.NewMessageSignature ?? "-"}' = {verdict}; error={engine.Error ?? "-"}");
         }
         finally
@@ -267,8 +267,8 @@ public sealed class LiveSignatureSettingsTests
         {
             _fixture.Settings.RequireProductionPopulation(
                 "a signature setting the live runner's -SignatureSettings step made before Outlook started");
-            _output.WriteLine("PROVED NOTHING: what Outlook itself inserts under an administrator's signature setting (Q200, "
-                + "Q201) needs the live runner's -SignatureSettings step, which makes the setting before Outlook starts; this run "
+            _output.WriteLine("PROVED NOTHING: what Outlook itself inserts under an administrator's signature setting "
+                + "needs the live runner's -SignatureSettings step, which makes the setting before Outlook starts; this run "
                 + "had none.");
             return;
         }
@@ -451,7 +451,7 @@ public sealed class LiveSignatureSettingsTests
             _fixture.Settings.RequireProductionPopulation(
                 "a signature setting the live runner's -SignatureSettings step made before Outlook started");
             _output.WriteLine("PROVED NOTHING: what Outlook's own Signatures dialog allows under an administrator's signature "
-                + "setting (Q156) needs the live runner's -SignatureSettings step, which reads the dialog before the suite; this "
+                + "setting needs the live runner's -SignatureSettings step, which reads the dialog before the suite; this "
                 + "run had none.");
             return;
         }
@@ -592,7 +592,7 @@ public sealed class LiveSignatureSettingsTests
             Assert.Contains(bodyMarker, Service.Read(draft.EntryId).Body, StringComparison.Ordinal);
 
             OutlookSignatureEngineView engine = LiveOutlookTestMailer.ReadSignatureEngine(Hub, draft.EntryId, Marker);
-            _output.WriteLine($"MEASURED G3: value='{relocatedName}' (set while Outlook runs); Outlook's engine lists the relocated "
+            _output.WriteLine($"MEASURED: value='{relocatedName}' (set while Outlook runs); Outlook's engine lists the relocated "
                 + $"signature: {engine.Entries.Contains(name)}; lists {engine.Entries.Count} signature(s); error={engine.Error ?? "-"}");
         }
         finally
