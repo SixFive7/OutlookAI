@@ -94,14 +94,4 @@ public sealed class LiveContactRulesTests
             new[] { "JobTitle: 'Tester' -> 'Lead'", "Body: 'Notes' -> empty", "Spouse: empty -> 'Bert'" },
             LiveContactRules.Differences(before, after));
     }
-
-    [Theory]
-    [InlineData(new[] { "LiveContacts" }, true)]
-    [InlineData(new[] { "LiveContacts", "LivePhase4" }, false)]
-    [InlineData(new string[0], false)]
-    [InlineData(null, false)]
-    public void TheMeasurementRunsOnlyWhenTheRunHoldsTheContactsAlone(string[]? collections, bool runs)
-    {
-        Assert.Equal(runs, LiveTierRunPlan.SelectsOnly(collections, LiveCollections.Contacts));
-    }
 }

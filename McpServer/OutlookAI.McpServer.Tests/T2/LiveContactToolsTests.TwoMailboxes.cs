@@ -159,7 +159,7 @@ public sealed partial class LiveContactToolsTests
         Assert.Equal((0, 1), DaysMore());
         Assert.Equal(new DateTime(1981, 5, 13), Look(contacts =>
         {
-            TestContactItem own = contacts.Contacts().Items.Single();
+            TestContactItem own = contacts.Contacts().Single();
             TestContactItem birthday = contacts.With(own.Store, own.EntryId, i => contacts.LinkedAppointment(i, LiveContacts.BirthdayLink))!;
             Assert.Equal(Other, birthday.Store);
             return contacts.With(birthday.Store, birthday.EntryId, i => (DateTime)LiveContacts.GetProperty(i, "Start")!);

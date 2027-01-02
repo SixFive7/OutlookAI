@@ -54,10 +54,7 @@ public static class LiveCollections
     /// </summary>
     public const string SearchRepairs = "LiveSearchRepairs";
 
-    /// <summary>
-    /// Contacts: what Outlook does with them by itself (measured only in a run that selects this collection alone), and the
-    /// contact tools.
-    /// </summary>
+    /// <summary>The contact tools.</summary>
     public const string Contacts = "LiveContacts";
 
     /// <summary>Every guarded collection. The order says nothing: <see cref="SuiteCollectionOrderer"/> decides it.</summary>

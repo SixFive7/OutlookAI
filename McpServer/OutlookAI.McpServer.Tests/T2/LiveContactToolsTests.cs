@@ -39,7 +39,7 @@ public sealed partial class LiveContactToolsTests : IDisposable
     {
         _fixture = fixture;
         _output = output;
-        _fixture.Begin(output);
+        _fixture.Begin();
         _held = HeldAnywhere();
     }
 
@@ -373,7 +373,7 @@ public sealed partial class LiveContactToolsTests : IDisposable
         static bool IsGroup(FullContact contact) => contact.Contact.Values.ContainsKey(ContactFields.GroupName);
         Dictionary<bool, FullContact> before = Own().ToDictionary(IsGroup);
         (int Contacts, int Deleted, int Days) held = Held(Hub);
-        int days = Look(contacts => contacts.Appointments().Items.Count);
+        int days = Look(contacts => contacts.Appointments().Count);
         Assert.Equal(dated ? 2 : 0, days);
         ContactChangesOutcome deleted = Change(Entry("delete", Read(Row("maria").Id)), Entry("delete", Read(Row("voorbeelden").Id)));
 
@@ -397,7 +397,7 @@ public sealed partial class LiveContactToolsTests : IDisposable
         // Each is there once, and so is each of its days.
         Assert.Equal(held, Held(Hub));
         Assert.Equal(1, Look(contacts => contacts.Holds(Hub, people)));
-        Assert.Equal(days, Look(contacts => contacts.Appointments().Items.Count));
+        Assert.Equal(days, Look(contacts => contacts.Appointments().Count));
     }
 
     /// <summary>
@@ -638,11 +638,11 @@ public sealed partial class LiveContactToolsTests : IDisposable
     private T Look<T>(Func<LiveContacts, T> look) => LiveContacts.Run(_fixture.Settings, Marker, look);
 
     /// <summary>Every contact of this run, in Deleted Items too, as the helper finds and reads them.</summary>
-    private IReadOnlyList<FullContact> Own() => Look(contacts => contacts.Contacts().Items.Select(i => Samples.ReadFull(contacts, i.Store, i.EntryId)).ToList());
+    private IReadOnlyList<FullContact> Own() => Look(contacts => contacts.Contacts().Select(i => Samples.ReadFull(contacts, i.Store, i.EntryId)).ToList());
 
     private byte[]? OwnPicture() => Look(contacts =>
     {
-        TestContactItem own = contacts.Contacts().Items.Single();
+        TestContactItem own = contacts.Contacts().Single();
         return contacts.With(own.Store, own.EntryId, Samples.PictureOf);
     });
 

@@ -63,7 +63,7 @@ internal static class LiveContactRules
 
     /// <summary>
     /// A field's value as the text <see cref="ContactFields"/> describes; null when it is empty. Two stay as Outlook gives them:
-    /// a list, because what stands between its parts is one of the things measured, and a moment, in the machine's time.
+    /// a list, with what stands between its parts, and a moment, in the machine's time.
     /// </summary>
     internal static string? ToText(ContactField field, object? value)
     {
@@ -125,11 +125,8 @@ internal static class LiveContactRules
 /// <summary>One attachment of a test contact.</summary>
 /// <param name="Index">Its place, from 1.</param>
 /// <param name="FileName">Its file name.</param>
-/// <param name="Size">Its size as Outlook says it.</param>
-/// <param name="Type"><c>Attachment.Type</c>: 1 is a file.</param>
 /// <param name="IsPhoto">Whether it is marked as the contact's picture (0x7FFF); null when the property is not there.</param>
-/// <param name="Hidden">Whether it is marked hidden (0x7FFE); null when the property is not there.</param>
-internal sealed record TestContactAttachment(int Index, string? FileName, int Size, int Type, bool? IsPhoto, bool? Hidden);
+internal sealed record TestContactAttachment(int Index, string? FileName, bool? IsPhoto);
 
 /// <summary>One contact or contact group as Outlook gave it, every field by its own name.</summary>
 /// <param name="EntryId">Its entry id.</param>
@@ -153,11 +150,6 @@ internal sealed record TestContactReading(
 /// <param name="Subject">Its subject.</param>
 /// <param name="MessageClass">Its message class.</param>
 internal sealed record TestContactItem(string Store, string Folder, string EntryId, string Subject, string MessageClass);
-
-/// <summary>What the folders of one kind hold: this run's items, and how many items each folder has in all.</summary>
-/// <param name="Items">This run's items.</param>
-/// <param name="Totals">How many items each folder holds, by what its store is (<see cref="LiveContacts.Describe"/>) and its path there.</param>
-internal sealed record TestContactCensus(IReadOnlyList<TestContactItem> Items, IReadOnlyDictionary<string, int> Totals);
 
 /// <summary>COM references of one stretch of work, released together, the last one first.</summary>
 internal sealed class ComScope : IDisposable
@@ -199,7 +191,6 @@ internal sealed class LiveContacts
     internal const int DeletedItemsFolder = 3;
 
     internal const string AddressProperties = "http://schemas.microsoft.com/mapi/id/{00062004-0000-0000-C000-000000000046}/";
-    internal const string CommonProperties = "http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/";
     internal const string TagProperties = "http://schemas.microsoft.com/mapi/proptag/0x";
 
     /// <summary>When an item last changed, UTC.</summary>
@@ -208,27 +199,19 @@ internal sealed class LiveContacts
     /// <summary>The entry id of the appointment a birthday was made into, on the contact.</summary>
     internal const string BirthdayLink = AddressProperties + "804D0102";
 
-    /// <summary>The same for the anniversary.</summary>
-    internal const string AnniversaryLink = AddressProperties + "804E0102";
-
     /// <summary>Whether an attachment is the contact's picture.</summary>
     internal const string AttachmentIsPhoto = TagProperties + "7FFF000B";
-
-    /// <summary>Whether an attachment is hidden.</summary>
-    internal const string AttachmentHidden = TagProperties + "7FFE000B";
 
     private const int ContactItem = 2;
     private const int GroupItem = 7;
     private const int CalendarItems = 1;
     private const int ContactItems = 2;
     private const int Discard = 1;
-    private const int UnicodeMessageFile = 9;
 
     /// <summary>What the clean-up is doing, for the message when Outlook does not come back from it.</summary>
     private static volatile string _doing = string.Empty;
 
     private readonly LiveTestSettings _settings;
-    private string? _defaultStore;
 
     private LiveContacts(LiveTestSettings settings, string marker, object app, object session)
     {
@@ -254,7 +237,7 @@ internal sealed class LiveContacts
     internal string Hub => _settings.TestHubStoreDisplayName;
 
     /// <summary>Runs <paramref name="work"/> with Outlook on a thread of its own, as every operation of the mailer runs.</summary>
-    internal static T Run<T>(LiveTestSettings settings, string marker, Func<LiveContacts, T> work, TimeSpan? budget = null)
+    internal static T Run<T>(LiveTestSettings settings, string marker, Func<LiveContacts, T> work)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(work);
@@ -273,8 +256,7 @@ internal sealed class LiveContacts
                     dynamic app = com.Keep(LiveOutlookTestMailer.CreateOutlookApplication());
                     dynamic session = com.Keep(app.GetNamespace("MAPI"));
                     return work(new LiveContacts(settings, marker, (object)app, (object)session));
-                },
-                budget);
+                });
         }
         catch (TimeoutException ex)
         {
@@ -300,16 +282,6 @@ internal sealed class LiveContacts
             .Where(s => LiveStoreWriteGuard.Allowlist.IsAllowed(s, StoreWriteKind.Contact))
             .OrderBy(s => LiveStoreWriteGuard.Allowlist.IsHub(s) ? 0 : 1)
             .ToList();
-    }
-
-    /// <summary>What a store is, for a result: never its name.</summary>
-    internal string Describe(string store)
-    {
-        string kind = LiveStoreWriteGuard.Allowlist.IsHub(store)
-            ? "hub"
-            : LiveStoreWriteGuard.Allowlist.IsBystander(store) ? "bystander" : "other store";
-        _defaultStore ??= DefaultStoreName();
-        return string.Equals(store, _defaultStore, StringComparison.OrdinalIgnoreCase) ? kind + ", the profile's default store" : kind;
     }
 
     /// <summary>
@@ -346,13 +318,11 @@ internal sealed class LiveContacts
 
     /// <summary>
     /// This run's items of the given classes in every calendar (<paramref name="kind"/> 1) or contacts folder (2) of every store,
-    /// folders below others included, and in every Deleted Items; and how many items each of those folders holds in all. Reads
-    /// tables, opens no item.
+    /// folders below others included, and in every Deleted Items. Reads tables, opens no item.
     /// </summary>
-    private TestContactCensus Census(int kind, params string[] classes)
+    private List<TestContactItem> Census(int kind, params string[] classes)
     {
         List<TestContactItem> items = new();
-        Dictionary<string, int> totals = new(StringComparer.Ordinal);
         EachStore((name, store) =>
         {
             using ComScope com = new();
@@ -370,11 +340,7 @@ internal sealed class LiveContacts
                     bool isDeletedItems = string.Equals((string)child.EntryID, deleted, StringComparison.OrdinalIgnoreCase);
                     if (isDeletedItems || (int)child.DefaultItemType == kind)
                     {
-                        string path = WithinStore((string)child.FolderPath);
-                        string place = Describe(name) + " " + path;
-                        dynamic held = below.Keep(child.Items);
-                        totals[place] = totals.GetValueOrDefault(place) + (int)held.Count;
-                        items.AddRange(Rows((object)child, name, path)
+                        items.AddRange(Rows((object)child, name, WithinStore((string)child.FolderPath))
                             .Where(i => classes.Any(c => i.MessageClass.StartsWith(c, StringComparison.OrdinalIgnoreCase))));
                     }
 
@@ -387,7 +353,7 @@ internal sealed class LiveContacts
             Remember(item.Store, item.EntryId, "census");
         }
 
-        return new TestContactCensus(items, totals);
+        return items;
     }
 
     /// <summary>How many items a folder holds, whatever they are called.</summary>
@@ -398,28 +364,27 @@ internal sealed class LiveContacts
     }
 
     /// <summary>This run's appointments: the birthdays and anniversaries Outlook made of its contacts.</summary>
-    internal TestContactCensus Appointments() => Census(CalendarItems, "IPM.Appointment");
+    internal IReadOnlyList<TestContactItem> Appointments() => Census(CalendarItems, "IPM.Appointment");
 
     /// <summary>This run's contacts and contact groups.</summary>
-    internal TestContactCensus Contacts() => Census(ContactItems, "IPM.Contact", "IPM.DistList");
+    internal IReadOnlyList<TestContactItem> Contacts() => Census(ContactItems, "IPM.Contact", "IPM.DistList");
 
     // ------------------------------------------------------------------ writing
 
     /// <summary>
-    /// Makes a contact, or a group when the values have <c>DLName</c>, in a folder of a store - its Contacts when none is named -
-    /// and gives its entry id. The fields are set in the order of <see cref="ContactFields.All"/>, then the tag.
+    /// Makes a contact, or a group when the values have <c>DLName</c>, in a store's Contacts and gives its entry id. The fields are
+    /// set in the order of <see cref="ContactFields.All"/>, then the tag.
     /// <paramref name="beforeSave"/> gets the item with everything set and not saved, <paramref name="afterSave"/> the same item
     /// right after.
     /// </summary>
     internal string Create(
         string store,
         IReadOnlyDictionary<string, string> values,
-        string? folderId = null,
         Action<object>? beforeSave = null,
         Action<object>? afterSave = null)
     {
         LiveStoreWriteGuard.Assert(store, StoreWriteKind.Contact, "create a contact");
-        folderId ??= DefaultFolderId(store, ContactsFolder) ?? throw new InvalidOperationException("The store has no Contacts folder.");
+        string folderId = DefaultFolderId(store, ContactsFolder) ?? throw new InvalidOperationException("The store has no Contacts folder.");
         using ComScope com = new();
         dynamic items = com.Keep(com.Keep(Folder(store, folderId)).Items);
         dynamic item = com.Keep(items.Add(values.ContainsKey(ContactFields.GroupName) ? GroupItem : ContactItem));
@@ -431,39 +396,17 @@ internal sealed class LiveContacts
     }
 
     /// <summary>
-    /// A contact with these fields set, handed to <paramref name="read"/> and thrown away: it is never saved, so it needs no tag.
-    /// </summary>
-    internal T Unsaved<T>(IReadOnlyDictionary<string, string> values, Func<object, T> read)
-    {
-        ArgumentNullException.ThrowIfNull(read);
-        LiveStoreWriteGuard.Assert(Hub, StoreWriteKind.Contact, "fill in a contact");
-        string folderId = DefaultFolderId(Hub, ContactsFolder) ?? throw new InvalidOperationException("The store has no Contacts folder.");
-        using ComScope com = new();
-        dynamic items = com.Keep(com.Keep(Folder(Hub, folderId)).Items);
-        dynamic item = com.Keep(items.Add(values.ContainsKey(ContactFields.GroupName) ? GroupItem : ContactItem));
-        try
-        {
-            Set((object)item, values);
-            return read((object)item);
-        }
-        finally
-        {
-            item.Close(Discard);
-        }
-    }
-
-    /// <summary>
     /// Opens one of this run's contacts, hands it to <paramref name="change"/>, saves it and gives its entry id. When the change
     /// took the tag away - a full name set anew does - it is put back before the save.
     /// </summary>
-    internal string Change(string store, string entryId, Action<object> change, Action<object>? afterSave = null)
+    internal string Change(string store, string entryId, Action<object> change)
     {
         ArgumentNullException.ThrowIfNull(change);
         LiveStoreWriteGuard.Assert(store, StoreWriteKind.Contact, "change a contact");
         using ComScope com = new();
         dynamic item = com.Keep(OpenOwn(store, entryId));
         change((object)item);
-        return SaveOwn(store, (object)item, afterSave);
+        return SaveOwn(store, (object)item, null);
     }
 
     /// <summary>
@@ -523,42 +466,6 @@ internal sealed class LiveContacts
 
         dynamic target = com.Keep(Folder(targetStore, targetFolderId));
         return Remember(targetStore, (string)com.Keep(item.Move(target)).EntryID, "move");
-    }
-
-    /// <summary>Moves one to the Deleted Items of its own store.</summary>
-    internal string MoveToDeletedItems(string store, string entryId)
-    {
-        return Move(store, entryId, store, DefaultFolderId(store, DeletedItemsFolder) ?? throw new InvalidOperationException("The store has no Deleted Items."));
-    }
-
-    /// <summary>Writes one of this run's contacts to a .msg file, with Unicode text.</summary>
-    internal void SaveToFile(string store, string entryId, string path)
-    {
-        using ComScope com = new();
-        com.Keep(OpenOwn(store, entryId)).SaveAs(path, UnicodeMessageFile);
-    }
-
-    /// <summary>
-    /// Makes a contact again in a folder from the .msg file Outlook made of one of this run's contacts, as of a template, and
-    /// gives its entry id. <paramref name="opened"/> gets the item before it is saved.
-    /// </summary>
-    internal string PutBackFromFile(string path, string store, string folderId, Action<object>? opened = null)
-    {
-        LiveStoreWriteGuard.Assert(store, StoreWriteKind.Contact, "put a contact back from a file");
-        using ComScope com = new();
-        dynamic item = com.Keep(App.CreateItemFromTemplate(path, com.Keep(Folder(store, folderId))));
-        RequireOwn((object)item);
-        opened?.Invoke((object)item);
-        item.Save();
-        return Remember(store, (string)item.EntryID, "put back from a file");
-    }
-
-    /// <summary>Outlook's own copy of a contact beside it (<c>Copy</c>), and its entry id.</summary>
-    internal string Copy(string store, string entryId)
-    {
-        LiveStoreWriteGuard.Assert(store, StoreWriteKind.Contact, "copy a contact");
-        using ComScope com = new();
-        return Remember(store, (string)com.Keep(com.Keep(OpenOwn(store, entryId)).Copy()).EntryID, "copy");
     }
 
     /// <summary>Sets the fields in the order of <see cref="ContactFields.All"/>, each by its own name; an empty text empties one.</summary>
@@ -639,22 +546,6 @@ internal sealed class LiveContacts
         using ComScope com = new();
         return read((object)com.Keep(Open(store, entryId)));
     }
-
-    /// <summary>Whether the entry id still opens an item.</summary>
-    internal bool Opens(string store, string entryId)
-    {
-        try
-        {
-            return With(store, entryId, _ => true);
-        }
-        catch (Exception ex) when (ComObjects.IsCallFailure(ex))
-        {
-            return false;
-        }
-    }
-
-    /// <summary>One contact or group, opened by its entry id and read whole.</summary>
-    internal TestContactReading Read(string store, string entryId) => With(store, entryId, ReadItem);
 
     /// <summary>Every field of an open contact or group.</summary>
     internal TestContactReading ReadItem(object item)
@@ -745,10 +636,7 @@ internal sealed class LiveContacts
             attachments.Add(new TestContactAttachment(
                 i,
                 (string?)one.FileName,
-                (int)one.Size,
-                (int)one.Type,
-                MapiProperty((object)one, AttachmentIsPhoto) as bool?,
-                MapiProperty((object)one, AttachmentHidden) as bool?));
+                MapiProperty((object)one, AttachmentIsPhoto) as bool?));
         }
 
         return attachments;
@@ -823,13 +711,6 @@ internal sealed class LiveContacts
         }
     }
 
-    /// <summary>Sets a property by its MAPI address.</summary>
-    internal static void SetMapiProperty(object item, string address, object value)
-    {
-        using ComScope com = new();
-        com.Keep(((dynamic)item).PropertyAccessor).SetProperty(address, value);
-    }
-
     // ------------------------------------------------------------------ removing
 
     /// <summary>
@@ -877,28 +758,7 @@ internal sealed class LiveContacts
         return left.Count;
     }
 
-    private List<TestContactItem> OwnItems() => Contacts().Items.Concat(Appointments().Items).DistinctBy(i => i.EntryId).ToList();
-
-    /// <summary>
-    /// Gives a birthday whose title lacks the tag the tag and the marker, so that the cleanup may take it: only the appointment
-    /// the link of one of this run's own contacts names, and only in a store a test may write in.
-    /// </summary>
-    internal bool TagLinkedAppointment(object contact, string link)
-    {
-        RequireOwn(contact);
-        if (LinkedAppointment(contact, link) is not TestContactItem appointment || LiveContactRules.CarriesTag(appointment.Subject, Marker))
-        {
-            return false;
-        }
-
-        LiveStoreWriteGuard.Assert(appointment.Store, StoreWriteKind.Contact, "tag a birthday");
-        using ComScope com = new();
-        dynamic opened = com.Keep(Open(appointment.Store, appointment.EntryId));
-        opened.Subject = LiveContactRules.WithTag(appointment.Subject, Marker);
-        opened.Save();
-        Remember(appointment.Store, (string)opened.EntryID, "tag a birthday");
-        return true;
-    }
+    private List<TestContactItem> OwnItems() => Contacts().Concat(Appointments()).DistinctBy(i => i.EntryId).ToList();
 
     // ------------------------------------------------------------------ the parts
 
@@ -949,16 +809,12 @@ internal sealed class LiveContacts
         afterSave?.Invoke(item);
         if (!LiveContactRules.CarriesTag((string?)GetProperty(item, "Subject"), Marker))
         {
-            SubjectsSet++;
             SetProperty(item, "Subject", LiveContactRules.WithTag((string?)GetProperty(item, "Subject"), Marker));
             ((dynamic)item).Save();
         }
 
         return entryId;
     }
-
-    /// <summary>How often the subject Outlook made of a contact lacked the tag, and was given it.</summary>
-    internal int SubjectsSet { get; private set; }
 
     private string Remember(string store, string? entryId, string via)
     {
@@ -1012,12 +868,6 @@ internal sealed class LiveContacts
     {
         using ComScope com = new();
         return (string)com.Keep(FindStore(store)).StoreID;
-    }
-
-    private string DefaultStoreName()
-    {
-        using ComScope com = new();
-        return (string)com.Keep(Session.DefaultStore).DisplayName;
     }
 
     /// <summary>A late-bound call by name, with Outlook's own failure instead of the wrapper reflection puts around it.</summary>
