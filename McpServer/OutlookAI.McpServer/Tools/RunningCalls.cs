@@ -45,7 +45,8 @@ namespace OutlookAI.McpServer.Tools;
 /// change whose caller went away without an answer gives the repeat its result, once, whatever came in since. The
 /// cancel and the repeat can come in at the same moment, in either order. So of two equal changes the second begins
 /// when the first is over, which takes no longer, as Outlook does one thing at a time; when the first one's caller
-/// turns out to have gone, the second is its repeat.
+/// turns out to have gone, the second is its repeat. Over means that its work has ended and that its request has taken
+/// the result or left without it, because the work can end before the server has seen the cancel.
 /// </para>
 /// <para>
 /// A tool that only shows something (<see cref="Shows"/>) joins one that still runs too, and does its work again when
@@ -183,7 +184,7 @@ internal sealed class RunningCalls
                 if (call == null)
                 {
                     call = new Call(tool, key, _time.GetTimestamp(), served);
-                    Call? before = call.IsRead ? null : _calls.FindLast(one => one.Key == key && !one.Work.IsCompleted);
+                    Call[] before = call.IsRead ? [] : [.. _calls.Where(one => one.Key == key && !one.IsOver)];
                     _calls.Add(call);
 
                     // Off this thread, since the work may do something before its first wait - and not at all once
@@ -269,11 +270,21 @@ internal sealed class RunningCalls
             .OrderBy(argument => argument.Key, StringComparer.Ordinal))
         {
             // A line break cannot stand in either half: a tool's argument names have none, and JSON text escapes it.
-            key.Append('\n').Append(name).Append('=').Append(JsonSerializer.Serialize(value));
+            key.Append('\n').Append(name).Append('=').Append(Ordered(value));
         }
 
         return key.ToString();
     }
+
+    /// <summary>The value as JSON, with the members of every object in it in the order of their names, as no tool goes by their order.</summary>
+    private static string Ordered(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Object => "{" + string.Join(',', value.EnumerateObject()
+            .OrderBy(member => member.Name, StringComparer.Ordinal)
+            .Select(member => JsonSerializer.Serialize(member.Name) + ":" + Ordered(member.Value))) + "}",
+        JsonValueKind.Array => "[" + string.Join(',', value.EnumerateArray().Select(Ordered)) + "]",
+        _ => JsonSerializer.Serialize(value),
+    };
 
     /// <summary>
     /// Waits for <paramref name="call"/>, of which this is one <see cref="Call.Waiting"/>, by the
@@ -286,6 +297,9 @@ internal sealed class RunningCalls
         lock (_lock)
         {
             call.Waiting--;
+
+            // The first to come here is the request that made the call: nobody joins it before.
+            call.FirstRequestIsOver.TrySetResult();
 
             // Asked first, also when the work is done: nobody receives an answer to a request that was cancelled.
             if (cancellationToken.IsCancellationRequested)
@@ -309,17 +323,12 @@ internal sealed class RunningCalls
             }
 
             // Handed over: from here this caller gets it no second time, and the same call does its work anew.
-            _calls.Remove(call);
             if (value != null && call.Values.Remove(value))
             {
                 _byValue.Remove(value);
             }
 
-            if (call.Values.Count == 0)
-            {
-                call.Hour?.Dispose();
-            }
-
+            GiveToNoRepeat(call);
             if (WasStopped(call))
             {
                 return null;
@@ -341,30 +350,33 @@ internal sealed class RunningCalls
     }
 
     /// <summary>
-    /// Does the work of one call. An equal change that is still at work, <paramref name="before"/>, is over first, and
-    /// when its caller had gone without an answer this call is its repeat, and gets its result.
+    /// Does the work of one call. The equal changes that are not over yet, <paramref name="before"/>, are over first, and
+    /// when the caller of one had gone without an answer this call is its repeat, and gets its result.
     /// </summary>
     private async Task<CallToolResult> WorkAsync(
-        ServedCall served, Call? before, Func<CancellationToken, ValueTask<CallToolResult>> work, CancellationToken stop)
+        ServedCall served, Call[] before, Func<CancellationToken, ValueTask<CallToolResult>> work, CancellationToken stop)
     {
-        if (before != null)
+        if (before.Length > 0)
         {
-            await ((Task)before.Work).WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await Task.WhenAll(before.SelectMany(one => new[] { one.Work, one.FirstRequestIsOver.Task }))
+                .WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             stop.ThrowIfCancellationRequested();
-            bool isItsRepeat;
+            Call? left;
             lock (_lock)
             {
-                isItsRepeat = before.CallerLeft && !before.OnlyShows && !WasStopped(before) && _calls.Contains(before);
-                if (isItsRepeat)
+                // Also one whose result another repeat has fetched by now. Only the first that waited here gets it.
+                left = Array.Find(before, one => one.CallerLeft && !one.OnlyShows && !one.WentToOneThatWaited && !WasStopped(one));
+                if (left != null)
                 {
-                    LetGo(before);
+                    left.WentToOneThatWaited = true;
+                    GiveToNoRepeat(left);
                 }
             }
 
-            if (isItsRepeat)
+            if (left != null)
             {
-                before.Served.Answered();
-                return OutlookTools.OfAnEarlierCall(await before.Work.ConfigureAwait(false), before.EndedAt, before.IsRead);
+                left.Served.Answered();
+                return OutlookTools.OfAnEarlierCall(await left.Work.ConfigureAwait(false), left.EndedAt, left.IsRead);
             }
         }
 
@@ -437,17 +449,28 @@ internal sealed class RunningCalls
         }
     }
 
+    /// <summary>
+    /// The same call sent again gets this one's result no more. Who was given a value still fetches it. Called under the lock.
+    /// </summary>
+    private void GiveToNoRepeat(Call call)
+    {
+        _calls.Remove(call);
+        if (call.Values.Count == 0)
+        {
+            call.Hour?.Dispose();
+        }
+    }
+
     /// <summary>Holds nothing of a call any more. Called under the lock.</summary>
     private void LetGo(Call call)
     {
-        _calls.Remove(call);
         foreach (string value in call.Values)
         {
             _byValue.Remove(value);
         }
 
         call.Values.Clear();
-        call.Hour?.Dispose();
+        GiveToNoRepeat(call);
     }
 
     /// <summary>Whether the call ended because its caller had gone, and so without a result.</summary>
@@ -496,6 +519,15 @@ internal sealed class RunningCalls
 
         /// <summary>Whether everybody who waited for a change went away without an answer.</summary>
         internal bool CallerLeft { get; set; }
+
+        /// <summary>Done once the request that made the call has its result, a value to ask by, or is known to have gone.</summary>
+        internal TaskCompletionSource FirstRequestIsOver { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Whether its work has ended and it is known whether its caller left.</summary>
+        internal bool IsOver => Work.IsCompleted && FirstRequestIsOver.Task.IsCompleted;
+
+        /// <summary>Whether an equal change that waited for this one got its result.</summary>
+        internal bool WentToOneThatWaited { get; set; }
 
         /// <summary>Whether the same call sent again gets this one's result.</summary>
         internal bool TakesRepeats => Work.IsCompleted

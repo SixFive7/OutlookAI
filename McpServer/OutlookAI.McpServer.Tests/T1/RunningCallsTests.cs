@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
 using System.ComponentModel;
@@ -318,6 +319,88 @@ public sealed class RunningCallsTests
         await Until(() => _calls.Held == (0, 0) && !_time.Counts(RunningCalls.KeptFor));
     }
 
+    /// <summary>A change can be done and its app gone before the server has seen that it is gone.</summary>
+    [Fact]
+    public async Task ARepeatThatComesInBeforeTheCancelIsSeen_StillMakesOneDraft()
+    {
+        var first = new Work { GoesOnWhenStopped = true };
+        using var gaveUp = new CancellationTokenSource();
+        Task<CallToolResult> given = Ask("new_draft", first, cancellationToken: gaveUp.Token);
+        await first.Started;
+        Work second = Done(Result("{\"id\":2}"));
+        Task<CallToolResult> repeat;
+        Task cancelled;
+        lock (Private<Lock>(_calls, "_lock"))
+        {
+            // While this holds the lock, the first request cannot say that it was cancelled.
+            cancelled = gaveUp.CancelAsync();
+            first.Finish(Result("{\"id\":1}"));
+            object call = Private<IEnumerable>(_calls, "_calls").Cast<object>().Single();
+            var work = (Task)call.GetType().GetProperty("Work", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(call)!;
+            Assert.True(SpinWait.SpinUntil(() => work.IsCompleted, TimeSpan.FromSeconds(30)));
+            repeat = Ask("new_draft", second);
+        }
+
+        await cancelled;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(given));
+        Assert.Equal(ItIsTheEarlierCall("00:00:00", "new_draft") + "\"id\":1}", Text(await Ends(repeat)));
+        Assert.Equal(0, second.Runs);
+        await Until(() => _calls.Held == (0, 0) && !_time.Counts(RunningCalls.KeptFor));
+    }
+
+    /// <summary>One repeat waits for the change, and another joins it after its app left. Each has a value, and there is one draft.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoRepeatsOfAChangeWhoseAppLeft_BothFetchItsResult_InEitherOrder(bool theOneThatWaitedFirst)
+    {
+        var work = new Work { GoesOnWhenStopped = true };
+        using var gaveUp = new CancellationTokenSource();
+        Task<CallToolResult> given = Ask("new_draft", work, cancellationToken: gaveUp.Token);
+        await work.Started;
+        var again = new Work();
+        Task<CallToolResult> waited = Ask("new_draft", again);
+        await gaveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(given));
+        Task<CallToolResult> joined = Ask("new_draft", again);
+        _time.Advance(AnswerWithin);
+        string[] values = { ValueIn(await Ends(waited), "new_draft", 45), ValueIn(await Ends(joined), "new_draft", 45) };
+        work.Finish(Result("{\"id\":1}"));
+
+        foreach (string value in theOneThatWaitedFirst ? values : values.Reverse())
+        {
+            CallToolResult? fetched = await Ends(_calls.WaitAsync(value, default));
+            Assert.NotNull(fetched);
+            Assert.Equal(ItIsTheEarlierCall("00:00:45", "new_draft") + "\"id\":1}", Text(fetched));
+            Assert.Null(await _calls.WaitAsync(value, default));
+        }
+
+        Assert.Equal((1, 0), (work.Runs, again.Runs));
+        await Until(() => _calls.Held == (0, 0) && !_time.Counts(RunningCalls.KeptFor));
+    }
+
+    [Fact]
+    public async Task AChange_WaitsForEveryEqualOneBeforeIt_AlsoWhenTheOneInBetweenIsStopped()
+    {
+        var first = new Work { GoesOnWhenStopped = true };
+        using var firstGaveUp = new CancellationTokenSource();
+        Task<CallToolResult> firstGiven = Ask("new_draft", first, cancellationToken: firstGaveUp.Token);
+        await first.Started;
+        using var secondGaveUp = new CancellationTokenSource();
+        Task<CallToolResult> secondGiven = Ask("new_draft", new Work(), cancellationToken: secondGaveUp.Token);
+        Work third = Done(Result("{\"id\":3}"));
+        Task<CallToolResult> repeat = Ask("new_draft", third);
+        await secondGaveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(secondGiven));
+        await firstGaveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Ends(firstGiven));
+        first.Finish(Result("{\"id\":1}"));
+
+        Assert.Equal(ItIsTheEarlierCall("00:00:00", "new_draft") + "\"id\":1}", Text(await Ends(repeat)));
+        Assert.Equal(0, third.Runs);
+        await Until(() => _calls.Held == (0, 0) && !_time.Counts(RunningCalls.KeptFor));
+    }
+
     [Fact]
     public void OnlyTheSameToolWithTheSameArguments_IsTheSameCall()
     {
@@ -335,6 +418,14 @@ public sealed class RunningCallsTests
         {
             Assert.NotEqual(one, other);
         }
+
+        // No tool goes by the order of the members of an object in an argument, at any depth.
+        Assert.Equal(
+            RunningCalls.KeyOf("change_contacts", Arguments(new { changes = new[] { new { action = "create", fields = new { FirstName = "Ann", LastName = "Adams" } } } })),
+            RunningCalls.KeyOf("change_contacts", Arguments(new { changes = new[] { new { fields = new { LastName = "Adams", FirstName = "Ann" }, action = "create" } } })));
+        Assert.NotEqual(
+            RunningCalls.KeyOf("change_contacts", Arguments(new { changes = new[] { new { FirstName = "Ann", LastName = "Adams" } } })),
+            RunningCalls.KeyOf("change_contacts", Arguments(new { changes = new[] { new { FirstName = "Adams", LastName = "Ann" } } })));
 
         // The next page of a mail is another answer.
         Assert.NotEqual(
@@ -884,6 +975,9 @@ public sealed class RunningCallsTests
         Assert.Equal(seconds, json.RootElement.GetProperty("runningSeconds").GetInt32());
         return json.RootElement.GetProperty("call").GetString()!;
     }
+
+    private static T Private<T>(object owner, string field) =>
+        (T)owner.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
 
     /// <summary>Real time, and ample: these waits end at once unless something is broken.</summary>
     private static Task<T> Ends<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(30));
