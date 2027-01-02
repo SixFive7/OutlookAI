@@ -10,8 +10,8 @@ namespace OutlookAI.Core.Mapi
     /// bounces, receipts, meeting requests and posts are found along with mail, and such a hit says what it is
     /// (<c>itemClass</c>).
     /// <para>
-    /// A list of kinds to let in would not work: the index does not have the message class, so only the check of new mail could
-    /// keep to the list, and a meeting request would be found or not by whether it is in the index yet.
+    /// A list of kinds to let in would not work: what a search reads of a hit from the index is its <c>System.Kind</c>, which is
+    /// coarser than a message class, so a meeting request would be found or not by whether it is in the index yet.
     /// </para>
     /// </summary>
     public static class MailItemAdmission
