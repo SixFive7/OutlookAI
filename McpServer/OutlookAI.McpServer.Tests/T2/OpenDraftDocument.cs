@@ -173,24 +173,6 @@ internal static class OpenDraftDocument
         }
     }
 
-    /// <summary>Deletes the document's first floating drawing.</summary>
-    internal static void DeleteFloating(object document)
-    {
-        object? shapes = null;
-        object? shape = null;
-        try
-        {
-            shapes = ((dynamic)document).Shapes;
-            shape = ((dynamic)shapes!)[1];
-            ((dynamic)shape!).Delete();
-        }
-        finally
-        {
-            ComObjects.Release(shape);
-            ComObjects.Release(shapes);
-        }
-    }
-
     /// <summary>Selects <c>[start, end)</c>, as a person's mouse would.</summary>
     internal static void Select(object document, int start, int end)
     {

@@ -84,7 +84,7 @@ public sealed class LiveDraftEditTests
 
     /// <summary>
     /// The same with an Office object or a chart in the draft. In the first seconds after one went in, Word answers an undo with
-    /// "nothing to undo" (2026-12-28; LiveDraftObjectProbeTests measures how long), so the edit comes a while later, as a person's.
+    /// "nothing to undo" (2026-12-28), so the edit comes a while later, as a person's.
     /// </summary>
     [Theory]
     [InlineData("Excel.Sheet.12")]
@@ -562,9 +562,9 @@ public sealed class LiveDraftEditTests
             In(draft, document => OpenDraftDocument.PutIn(document, kind));
             In(draft, document => Say("as saved: " + OpenDraftDocument.Whole(document) + " read as " + ComposeDocument.ReadDraftText(document)), saveAndClose: true);
             string id = draft.EntryId;
-            Say("the saved mail: " + LiveDraftObjectProbeTests.CountHtml(LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id)));
+            Say("the saved mail: " + CountHtml(LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id)));
             UpdateDraftOutcome updated = Update(ref id, "a plain body", text: "New body");
-            Say("the revised mail: " + LiveDraftObjectProbeTests.CountHtml(LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id)));
+            Say("the revised mail: " + CountHtml(LiveDraftChecks.RequireHtmlBodyThroughTheProduct(Service, id)));
             Check(updated.ObjectsKept?.Count == 1, "it is still in the draft: " + string.Join(" ", updated.ObjectsKept ?? Array.Empty<string>()));
         });
     }
@@ -913,6 +913,15 @@ public sealed class LiveDraftEditTests
             _wrong.Add(what);
             Say("WRONG: " + what);
         }
+    }
+
+    /// <summary>What a mail's HTML holds of a picture, a table and an Office object, as one line.</summary>
+    private static string CountHtml(string html)
+    {
+        int Count(string sought) => Regex.Matches(html, Regex.Escape(sought), RegexOptions.IgnoreCase).Count;
+
+        return $"{html.Length} characters, <img {Count("<img")}, cid: {Count("src=\"cid:")}, <table {Count("<table")}, "
+            + $"<o:OLEObject {Count("<o:OLEObject")}, <v:shape {Count("<v:shape ")}, <v:rect {Count("<v:rect")}";
     }
 
     private void Say(string line) => _output.WriteLine("EDIT " + line);
