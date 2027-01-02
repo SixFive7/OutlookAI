@@ -594,7 +594,7 @@ public sealed class AtomicityClaimsTests
     public void TheCatchAllHelpers_TokeniseOnlyAboveTheirMarker()
     {
         // The COM session says with a token that nothing was done yet, and gives the bare failure once the change may have
-        // begun. Where it takes the one or the other is held in its source (ReadOnlyFolderLookupTests): no test here can run
+        // begun. Where it takes the one or the other is held in its source (FolderGuardTests): no test here can run
         // those calls.
         System.Runtime.InteropServices.COMException failure =
             new System.Runtime.InteropServices.COMException("The operation failed.", unchecked((int)0x80004005));

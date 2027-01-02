@@ -110,6 +110,9 @@ internal static class SourceText
         return members.Select(m => (m.Name, string.Join("\n", m.Lines))).ToArray();
     }
 
+    /// <summary>The source of one member of a type of the repository, from its declaration to the next one's.</summary>
+    public static string MemberOf(string type, string member) => Member(OfType(type), member, type);
+
     /// <summary>The first member called <paramref name="name"/>, as <see cref="Members"/> cuts it. <paramref name="where"/> names the type in a failure.</summary>
     public static string Member(string source, string name, string where)
     {
