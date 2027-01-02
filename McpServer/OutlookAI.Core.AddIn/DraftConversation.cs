@@ -135,12 +135,14 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Claude Code says that Anthropic refused a picture or a PDF, not which. When there was one of that kind, it is that
-        /// one, and it does not go again.
+        /// one, and it does not go again. When there was none, it is one that went with an earlier message.
         /// </summary>
         private string WhatWasRefused(string kind, DraftParcel parcel)
         {
             bool pdf = kind == "document";
             List<DraftFile> maybe = parcel.Contents.Where(file => file.Content != null && file.Content.IsPdf == pdf).ToList();
+            if (maybe.Count == 0)
+                return "Claude could not read a picture or a PDF of this mail, so this answer does without it.";
             if (maybe.Count == 1)
                 _refused[maybe[0].Key] = DraftHandover.Refused;
             return maybe.Count == 1
