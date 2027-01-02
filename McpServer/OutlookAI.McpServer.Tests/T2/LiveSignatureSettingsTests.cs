@@ -107,9 +107,17 @@ public sealed class LiveSignatureSettingsTests
         }
         finally
         {
+            // The settings first: a draft that stays is found again by the sweep, and a setting is not.
+            try
+            {
+                recordedDefault.Restore();
+            }
+            finally
+            {
+                hubDefaults.Restore();
+            }
+
             DeleteDraft(draftId);
-            recordedDefault.Restore();
-            hubDefaults.Restore();
         }
 
         LiveDraftsFixture.AssertDefaultsAre(hubRow);
@@ -212,13 +220,19 @@ public sealed class LiveSignatureSettingsTests
         }
         finally
         {
+            try
+            {
+                original.Restore();
+            }
+            finally
+            {
+                hubDefaults.Restore();
+            }
+
             foreach (string draft in drafts)
             {
                 DeleteDraft(draft);
             }
-
-            original.Restore();
-            hubDefaults.Restore();
         }
 
         LiveDraftsFixture.AssertDefaultsAre(hubRow);
@@ -527,12 +541,13 @@ public sealed class LiveSignatureSettingsTests
         }
         finally
         {
-            DeleteDraft(draftId);
             original.Restore();
             if (Directory.Exists(relocatedPath) && Path.GetFileName(relocatedPath).StartsWith(SignatureCatalog.TestSignaturePrefix, StringComparison.Ordinal))
             {
                 Directory.Delete(relocatedPath, recursive: true);
             }
+
+            DeleteDraft(draftId);
         }
 
         Assert.False(Directory.Exists(relocatedPath), "the relocated test folder must be gone");

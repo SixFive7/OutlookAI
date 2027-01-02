@@ -1389,6 +1389,10 @@ host's project, and the SDK then leaves `OutlookAI.ComHost.exe` out of the publi
 - **A test waits for its mail with `LiveInboxArrival.WaitFor`**: up to 180 s where a mail sink on the guest delivers
   it, 600 s where the mail really leaves the machine. Any other wait counts with `LiveWaitBudget`, which a clock that
   is set does not disturb.
+- **A test sends a key or a click only through `T2/TestInput`**, which takes the window it is for and sends nothing when
+  another one is in front or over that point. It takes no picture of the screen unless it is about one: on the
+  Exchange VM a real mailbox can stand beside the draft.
+- **A test that changed a setting puts it back first**, before the rest of its clean-up can fail.
 - **Its output has counts, ids, hashes and yes or no**, and never a subject or a body from a store that is not the
   test's.
 - **It may start Outlook and drive its windows, and never kills it.** A test that has to end or restart it does so
