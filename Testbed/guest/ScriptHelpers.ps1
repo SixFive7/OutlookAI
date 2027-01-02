@@ -591,6 +591,14 @@ function Get-SelfTestRefusalMismatch {
     return $null
 }
 
+# One function of a script, to dot-source, for a self-test that calls what stands below the point where its script stops.
+function Get-ScriptFunction([string] $Path, [string] $Name) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref] $null, [ref] $null)
+    $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $Name }, $true))
+    if ($found.Count -ne 1) { throw "$Path defines $($found.Count) functions named $Name, not one" }
+    return [scriptblock]::Create($found[0].Extent.Text)
+}
+
 function Start-SelfTest {
     $script:SelfTestChecks = 0
     $script:SelfTestFailures = @()

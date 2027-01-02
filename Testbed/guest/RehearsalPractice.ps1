@@ -370,8 +370,7 @@ function Clear-Outlook {
     if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0) { return }
     if (Wait-Until 20 { @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0 }) { return }
     if (-not (Get-ExplorerWindow)) { [void](Start-OutlookAsAPerson) }
-    $c = Close-OutlookAsAPerson
-    Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+    Add-CloseCheck 'Outlook ends'
 }
 
 # Checks that OutlookAI is whole and of one version, with nothing of a setup left beside it and no setup running.
@@ -460,8 +459,7 @@ function Invoke-ChatUpdate {
         Add-Check 'each of them has its own mail server, of the version that is installed' ($old.Count -ge $kinds.Count -and @($old | Where-Object { $_.Version -ne $config.releasedVersion }).Count -eq 0) (Format-Servers $old)
 
         # The person closes Outlook and leaves the chats open.
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends when its window is closed, the chats still open' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends when its window is closed, the chats still open'
         $ran = Watch-Update
         $script:facts.setupSeconds = $ran.Seconds
         Add-Check 'the update installs itself, nobody asked anything' ($ran.Started -and $ran.Ended -and @($ran.Windows | Where-Object { $_ -match '#32770' }).Count -eq 0) "started $($ran.Started) after $($ran.After) s, about $($ran.Seconds) s; its windows: $($ran.Windows -join ', ')"
@@ -1009,8 +1007,7 @@ function Invoke-MachineRuntime {
     Move-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet') -Destination (Join-Path $state 'dotnet-aside-machine')
     $h = Get-ServerHealth 'machine-runtime'
     Add-Check 'and without that runtime on the PC''s own .NET' $h.Ok $h.Text
-    $c = Close-OutlookAsAPerson
-    Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+    Add-CloseCheck 'Outlook ends'
     $p = Start-Uninstall 'machine-runtime'
     [void]$p.WaitForExit(300000)
     [void](Wait-Until 120 { @(Get-UninstallProcesses).Count -eq 0 })

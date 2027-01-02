@@ -150,8 +150,9 @@ $OtherRule = 'Bash(git status)'
 $PromptText = 'You write plain mail for the release rehearsal. Answer with the mail alone.'
 # What v3.1.0.325 noted about its registration in Claude Code, which an update takes away.
 $OldNotes = '\\OutlookAI\\Mcp\\(Status|Detail|Command|ResolvedServerPath|Healed) '
-# How the pane's two errors of a rehearsal begin: no Claude Code there, and one that is not signed in (OutlookAI.Core.AddIn/ClaudeStream.cs).
-$PaneErrors = '^(Claude Code was not found at |You are not signed in to Claude Code\.)'
+# How the pane's two errors of a rehearsal begin (OutlookAI.Core.AddIn/ClaudeStream.cs): no Claude Code there, and one that is not signed in.
+$NoClaudeCode = '^Claude Code was not found at '
+$NotSignedIn = '^You are not signed in to Claude Code\.'
 # The person's choices, which an update and an uninstall keep. RehearsalMark is a value no version of OutlookAI knows.
 $Choices = 'RehearsalMark|GlobalRegistrationEnabled|\\Tuning\\(Desired\\|OstEnabled )|\\Prompts\\|\\Registered '
 
@@ -240,6 +241,26 @@ function Get-CodexEntry([string] $Toml) {
     return [pscustomobject]$e
 }
 
+# That a step which fails is a failed check, also where its phase goes on. The two functions stand further down, where only
+# a guest comes, so they are taken out of this script's text. What they call is made up here.
+function Test-FailedStep {
+    $said = New-Object System.Collections.Generic.List[string]
+    function Add-Check([string] $What, [bool] $Ok, [string] $Seen) { $said.Add("$Ok $What") }
+    function Start-Process { }
+    function Save-Picture { }
+    function Remove-Item { }
+    function Wait-Until { return $null }
+    # ps51-native-stderr-ok: dot-sources one function of this script, no program
+    . (Get-ScriptFunction $PSCommandPath 'Open-NewMail')
+    # ps51-native-stderr-ok: dot-sources one function of this script, no program
+    . (Get-ScriptFunction $PSCommandPath 'Stop-AdminServer')
+    $mail = Open-NewMail
+    Assert-SelfTestEqual 'a new mail that does not open is a failed check' 'False a new mail opens' "$mail$($said -join ', ')"
+    $said.Clear()
+    Stop-AdminServer
+    Assert-SelfTestEqual 'and so is a mail server of an administrator that runs on' 'False the mail server that ran as administrator has ended' ($said -join ', ')
+}
+
 function Invoke-SelfTest {
     Start-SelfTest
     $c = [pscustomobject]@{ latestPath = '/repos/a/b/releases/latest'; downloadPath = '/a/b/releases/download/v2/x.exe'; candidateFile = 'x.exe'; runtimePath = '/dotnet/r.zip'; runtimeFile = 'r.zip' }
@@ -269,7 +290,8 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'and another version''s is not' (-not (Test-VersionLine 'v3.2.0.71 - checked' '3.2.0.7') -and -not (Test-VersionLine 'v3.1.0.325' '3.2.0.7'))
     $texts = Get-TypeSource (Join-Path $PSScriptRoot '..\..\McpServer\OutlookAI.Core.AddIn\ClaudeStream.cs')
     $begins = @(@('NotInstalled\(string path\)\s*\{\s*return "([^"\\]+)', 'NotSignedIn =\s*"([^"\\]+)') | ForEach-Object { [regex]::Match($texts, $_).Groups[1].Value })
-    Assert-SelfTestEqual 'the pane''s two errors of a rehearsal are known by the words the product has for them' 2 @($begins | Where-Object { $_ -match $PaneErrors }).Count
+    Assert-SelfTestEqual 'the pane''s two errors of a rehearsal are known by the words the product has for them, and not taken for each other' 'True False False True' "$($begins[0] -match $NoClaudeCode) $($begins[0] -match $NotSignedIn) $($begins[1] -match $NoClaudeCode) $($begins[1] -match $NotSignedIn)"
+    Test-FailedStep
     $error5 = "Claude Code is not authenticated.`n`nThen sign in with your Claude subscription in the browser and try again."
     Assert-SelfTestTrue 'an error read to its last words is whole' (Test-ErrorIsWhole $error5 'Claude Code is not authenticated. Then sign in with your Claude subscription in the browser and try again')
     Assert-SelfTestTrue 'and one that ends in dots is not' (-not (Test-ErrorIsWhole $error5 'Claude Code is not authenticated. Then sign in with your Claude subscription in th...'))
@@ -818,8 +840,9 @@ function Add-PaneCheck($Mail, [string] $When) {
 }
 
 # The pane asked without a Claude Code that can answer: what it says then has to stand there whole, to its last words, as far as
-# a person can read it. -Scroll turns the wheel first, in a pane that is too low for all of it.
-function Get-PaneError($Mail) { return @([OaiRehearsalDesk]::Controls($Mail.Handle) | Where-Object { [OaiRehearsalDesk]::TextOf($_) -match $PaneErrors }) | Select-Object -First 1 }
+# a person can read it. -Begins is the one error that is right there, where the phase knows it. -Scroll turns the wheel first,
+# in a pane that is too low for all of it.
+function Get-PaneError($Mail, [string] $Begins = "$NoClaudeCode|$NotSignedIn") { return @([OaiRehearsalDesk]::Controls($Mail.Handle) | Where-Object { [OaiRehearsalDesk]::TextOf($_) -match $Begins }) | Select-Object -First 1 }
 function Invoke-PaneError($Mail) {
     [void](Set-CursorInBox (Find-Control $Mail '' 'WindowsForms10.EDIT*'))
     [System.Windows.Forms.SendKeys]::SendWait($Instruction)
@@ -827,8 +850,8 @@ function Invoke-PaneError($Mail) {
     Move-PointerAway
     return [bool](Wait-Until 120 { -not (Find-Control $Mail 'Stop') -and (Get-PaneError $Mail) })
 }
-function Add-ErrorCheck($Mail, [string] $When, [switch] $Scroll) {
-    $label = Get-PaneError $Mail
+function Add-ErrorCheck($Mail, [string] $When, [string] $Begins = "$NoClaudeCode|$NotSignedIn", [switch] $Scroll) {
+    $label = Get-PaneError $Mail $Begins
     if (-not $label) { Add-Check "the pane says what is wrong $When" $false (@(Get-Texts $Mail) -join ' | '); return }
     $e = Get-PaneEdges $Mail
     if ($Scroll) {
@@ -961,11 +984,17 @@ function Close-OutlookAsAPerson([int] $Seconds = 180) {
     return [pscustomobject]@{ Closed = [bool]$gone; Seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1); Left = $left }
 }
 
-# A new mail as a person opens one, with the pane beside it. Returns its window.
+# The same as a check.
+function Add-CloseCheck([string] $What) {
+    $c = Close-OutlookAsAPerson
+    Add-Check $What $c.Closed "$($c.Seconds) s $($c.Left)"
+}
+
+# A new mail as a person opens one, with the pane beside it. Returns its window. Without one that is a failed check, and $null.
 function Open-NewMail([switch] $Quick) {
     Start-Process -FilePath $OutlookExe -ArgumentList '/c', 'ipm.note'
     $w = Wait-Until 90 { Get-ComposeWindow }
-    if (-not $w) { return $null }
+    if (-not $w) { Save-Picture 'no-new-mail'; Add-Check 'a new mail opens' $false 'no compose window within 90 s'; return $null }
     [void][OutlookAI.Core.AddIn.NativeWindows]::ShowWindow($w.Handle, 3)
     [void](Wait-Until 60 { Find-Control $w 'Draft new email' })
     if (-not $Quick) { Start-Sleep -Seconds 2 }
@@ -999,6 +1028,13 @@ function Invoke-SetupAsAPerson([string] $Path, [string] $Picture) {
     return [pscustomobject]@{ Ok = ($done -and $p.ExitCode -eq 0); Windows = $seen; Said = $said; Text = "ended $done, exit $(if ($done) { $p.ExitCode }), $([int]$clock.Elapsed.TotalSeconds) s, windows: $($seen -join ', ')" }
 }
 
+# The candidate's own setup run so, as a check. Returns what it saw.
+function Install-Candidate([string] $What = 'the candidate''s own setup, double-clicked, ends by itself') {
+    $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
+    Add-Check $What $ran.Ok $ran.Text
+    return $ran
+}
+
 # What a person sets, written where OutlookAI Settings writes it, with Outlook closed.
 function Set-PersonsChoices {
     New-Item -Path "$AppKey\Prompts\Sections" -Force | Out-Null
@@ -1016,13 +1052,17 @@ function Test-PersonsChoices($Settings) {
 }
 
 # OutlookAI Settings from the ribbon's button, or $null. The ribbon's buttons are no windows, so UI Automation reads them.
+function Find-SettingsButton($Outlook) {
+    $g = Find-Named $Outlook $Kind::Group 'OutlookAI'
+    if ($g) { return Find-Named $g $Kind::Button 'Settings' }
+}
 function Open-Settings {
     $w = Get-ExplorerWindow
     if (-not $w) { return $null }
     [void][OutlookAI.Core.AddIn.NativeWindows]::ShowWindow($w.Handle, 3)
     Start-Sleep -Seconds 2
     $outlook = $Uia::FromHandle($w.Handle)
-    $button = Wait-Until 60 { $g = Find-Named $outlook $Kind::Group 'OutlookAI'; if ($g) { Find-Named $g $Kind::Button 'Settings' } }
+    $button = Wait-Until 60 { Find-SettingsButton $outlook }
     if (-not $button) { return $null }
     $r = $button.Current.BoundingRectangle
     [OaiRehearsalDesk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
@@ -1160,9 +1200,11 @@ function Start-AdminServer {
     Start-Sleep -Seconds 3
     return $server
 }
+# Ends it again, as a check: one that runs on would decide what the checks after it see.
 function Stop-AdminServer {
     Remove-Item -LiteralPath $AdminServerFlag
-    return Wait-Until 30 { @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue).Count -eq 0 }
+    $gone = Wait-Until 30 { @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue).Count -eq 0 }
+    Add-Check 'the mail server that ran as administrator has ended' ([bool]$gone) "running: $(@(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue).Count)"
 }
 
 # What an update left: the version, the runtime, the settings, the AI apps.
@@ -1386,8 +1428,7 @@ try {
         $fetched = Get-Downloads
         $held = [System.IO.File]::Open((Join-Path $SetupDir 'OutlookAI.vsto'), 'Open', 'Read', 'Read')
         try {
-            $c = Close-OutlookAsAPerson
-            Add-Check 'Outlook ends when its window is closed' $c.Closed "$($c.Seconds) s $($c.Left)"
+            Add-CloseCheck 'Outlook ends when its window is closed'
             $ran = Watch-Update
         }
         finally { $held.Dispose() }
@@ -1407,7 +1448,7 @@ try {
         [void](Wait-Until 30 { @(Get-SetupProcesses).Count -eq 0 })
         Add-Check 'the second update that is refused says why: a mail server that runs as administrator' ([bool]$server -and $c.Closed -and $first -match 'An AI app that runs as administrator uses its mail server\. Please close that app, then click Retry' -and $second -eq $first) "the server: $($server.Id), $script:adminTask; it asked: $first; and after Retry: $second"
         $still = @(Get-Process -Name 'OutlookAI.McpServer' -ErrorAction SilentlyContinue).Count
-        [void](Stop-AdminServer)
+        Stop-AdminServer
         Add-UntouchedCheck 'and Cancel leaves the version that was there as it was, and the installer beside it' $before $config.releasedVersion -Refused
         Add-Check 'setup let that mail server run' ($still -gt 0) "$still running after Cancel"
         $o = Start-OutlookAsAPerson
@@ -1448,8 +1489,7 @@ try {
         Add-Check 'Outlook opens with it and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
         $h = Get-ServerHealth 'after-the-abort'
         Add-Check 'and its mail server answers an agent' $h.Ok $h.Text
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
 
         # The same, ended by force, as by a power cut.
         $s = Start-SetupUntilItWrites
@@ -1473,8 +1513,7 @@ try {
         Add-Check 'Outlook opens with it and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
         $h = Get-ServerHealth 'after-force'
         Add-Check 'and its mail server answers an agent' $h.Ok $h.Text
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
     }
 
     if ($Phase -eq 'LeftAlone') {
@@ -1505,7 +1544,7 @@ try {
         $seconds = [int]$clock.Elapsed.TotalSeconds
         Add-Check 'beside it another update by itself ends quietly, and a setup by hand says why it waits' ($quiet -and $third.ExitCode -eq 1 -and $why -match 'OutlookAI is being installed, updated or uninstalled already' -and $gone) "the update: ended $quiet, exit $(if ($quiet) { $third.ExitCode }); by hand: $why; ended $gone"
         Add-Check 'the message of an update that nobody answers ends by itself after five minutes' ([bool]$server -and $first -and [bool]$w -and $said -match 'ends by itself after five minutes' -and $ended -and $seconds -ge 285 -and $seconds -le 330) "the server: $($server.Id), $script:adminTask; it said: $said; ended $ended after $seconds s"
-        [void](Stop-AdminServer)
+        Stop-AdminServer
         Add-UntouchedCheck 'and leaves the version that was there as it was, and the installer beside it' $before $config.candidateVersion -Refused
         $answer = Get-MailAnswer
         Add-Check 'an agent''s mail call is refused while that message stands, and works again after it' ($refused -match 'OutlookAI is being updated' -and $answer -match '"accounts"') "while it stood: $refused; after it: $answer"
@@ -1528,8 +1567,7 @@ try {
         $ended = $s.Process.WaitForExit(180000)
         $now = Get-InstalledState
         Add-Check 'and setup finishes beside it, with the add-in on' ($ended -and $s.Process.ExitCode -eq 0 -and $now.loadBehavior -eq 3 -and $now.version -eq $config.candidateVersion -and @(Get-WhatIsBeside).Count -eq 0) "ended $ended, exit $(if ($ended) { $s.Process.ExitCode }); LoadBehavior $($now.loadBehavior); beside the folder: $(@(Get-WhatIsBeside) -join ', ')"
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
         $after = (Get-ItemProperty -LiteralPath $AddInKey).LoadBehavior
         $o = Start-OutlookAsAPerson -TimeLoad
         $done = Get-AddInStart
@@ -1537,8 +1575,7 @@ try {
         $seconds = Get-LoadSeconds
         $script:facts.loadSeconds = $seconds
         Add-Check 'and it had started within the three seconds that setup leaves it' ($null -ne $seconds -and $seconds -lt 3) "$seconds s from Office's loader for such add-ins, seen at $script:loadBegun, until OutlookAI had started"
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends then too'
     }
 
     if ($Phase -eq 'OpenUninstall') {
@@ -1551,16 +1588,13 @@ try {
         $ended = Wait-Until 60 { @(Get-UninstallProcesses).Count -eq 0 }
         Add-Check 'an uninstall by hand goes on beside it, and says that this Outlook keeps OutlookAI until it is closed' ($done -match 'successfully removed.*An Outlook that is open keeps it until you close that Outlook' -and [bool]$ended -and $null -ne (Get-ExplorerWindow)) "it said: $done; ended $([bool]$ended); Outlook still open: $($null -ne (Get-ExplorerWindow))"
         Add-Check 'nothing of the program is left' (-not (Get-InstalledState).version -and -not (Test-Path -LiteralPath $SetupDir) -and @(Get-WhatIsBeside).Count -eq 0 -and -not (Get-AtNextSignIn $AtNextSignInName)) "the Setup folder: $(@(Get-SetupFiles '').Count) file(s); beside it: $(@(Get-WhatIsBeside) -join ', ')"
-        $c = Close-OutlookAsAPerson
-        Add-Check 'that Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'that Outlook ends'
         $o = Start-OutlookAsAPerson
         Add-Check 'and the next one opens without OutlookAI and asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0 -and $null -eq (Get-AddInStart)) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
 
         # Beside a mail server that Windows does not let the uninstaller stop: what that one runs leaves the folder.
-        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
-        Add-Check 'the candidate''s setup, run after that, ends by itself' $ran.Ok $ran.Text
+        [void](Install-Candidate 'the candidate''s setup, run after that, ends by itself')
         $server = Start-AdminServer
         [void](Start-Uninstall 'server-runs' -ByHand)
         [void](Invoke-Answer $uninstaller 'Yes' 'Yes' 'uninstall-beside-a-server')
@@ -1575,7 +1609,7 @@ try {
         Add-Check 'an uninstall takes OutlookAI out beside a mail server that runs as administrator, and sets aside what that one runs' ($null -ne $server -and [bool]$ended -and -not (Get-InstalledState).version -and $folders.Count -eq 0 -and $held.Count -gt 0) "the server: $($server.Id), running afterwards: $($still -join '; '); left in its place: $($folders -join ', '); set aside: $($held.Count) file(s)"
         Add-Check 'and it says that Windows deletes that' ($done -match 'was removed from your computer\. A program still uses some of its files\. Windows deletes those the next time you sign in\.') "it said: $done"
         Add-Check 'Windows is asked to delete that at the next sign-in, and only that' ($command -match '\\rundll32\.exe advpack\.dll,DelNodeRunDLL32 "[^"]+\\OutlookAI\\Setup\.unwanted"$') $command
-        [void](Stop-AdminServer)
+        Stop-AdminServer
         if ($command) {
             $a = $command.IndexOf(' ')
             [void](Start-Process -FilePath $command.Substring(0, $a) -ArgumentList $command.Substring($a + 1) -PassThru).WaitForExit(60000)
@@ -1585,8 +1619,7 @@ try {
 
     if ($Phase -eq 'UpdateStalls') {
         # Setup asks for the runtime, gets half of it and then nothing more, on a connection that stays open.
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends when its window is closed' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends when its window is closed'
         $stalled = Wait-Until 180 { @(Read-ServerLog | Where-Object { "$($_.status)" -eq 'STALLED' }).Count -gt 0 }
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
         Add-Check 'setup is at the runtime, and gets half of it' ([bool]$stalled) "$(@(Read-ServerLog | Where-Object { "$($_.status)" -eq 'STALLED' } | ForEach-Object { "$($_.bytes) bytes" }) -join ', ')"
@@ -1619,21 +1652,14 @@ try {
         [void][OutlookAI.Core.AddIn.NativeWindows]::ShowWindow($w.Handle, 3)
         Start-Sleep -Seconds 3
         $outlook = $Uia::FromHandle($w.Handle)
-        $button = Wait-Until 60 {
-            $g = Find-Named $outlook $Kind::Group 'OutlookAI'
-            if ($g) { Find-Named $g $Kind::Button 'Settings' }
-        }
+        $button = Wait-Until 60 { Find-SettingsButton $outlook }
         Save-Picture 'home-tab'
         $homeTab = Find-Named $outlook $Kind::TabItem 'Home'
         $onHome = $false
         if ($homeTab) { try { $onHome = $homeTab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } catch { } }
         Add-Check 'the OutlookAI group with its Settings button is on the Home tab' ($null -ne $button -and $onHome) "button $(if ($button) { "at $($button.Current.BoundingRectangle)" } else { 'not found' }), Home selected $onHome, add-in LoadBehavior $((Get-InstalledState).loadBehavior)"
         if (-not $button) { [System.IO.File]::WriteAllLines((Join-Path $results 'outlook-window-texts.txt'), @(Get-UiaTree $outlook 1500 | ForEach-Object { try { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" } catch { } })); Complete-Phase }
-        $r = $button.Current.BoundingRectangle
-        [OaiRehearsalDesk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
-        $s = Wait-Until 30 { Find-Window 'OutlookAI Settings' }
-        Start-Sleep -Seconds 3
-        Move-PointerAway
+        $s = Open-Settings
         Save-Picture 'settings'
         $texts = @()
         if ($s) { $texts = @(Get-Texts $s); [System.IO.File]::WriteAllLines((Join-Path $results 'settings-texts.txt'), $texts) }
@@ -1721,7 +1747,7 @@ try {
         $built = @(Invoke-NativeCommand { & $csc /nologo /target:exe "/out:$ClaudeExe" (Join-Path $Dir 'claude-stand-in.cs') 2>&1 }) -join ' '
         Add-Check 'the stand-in for Claude Code is where the pane starts it' (Test-Path -LiteralPath $ClaudeExe) "$ClaudeExe $built"
         $mail = Open-NewMail
-        if (-not $mail) { Save-Picture 'no-new-mail'; Add-Check 'a new mail opens' $false 'no compose window within 90 s'; Complete-Phase }
+        if (-not $mail) { Complete-Phase }
         $line = Get-VersionLine $mail
         $draft = Find-Control $mail 'Draft new email'
         $box = Find-Control $mail '' 'WindowsForms10.EDIT*'
@@ -1794,11 +1820,9 @@ try {
             }
             Close-WithoutSaving $mail
         }
-        else { Add-Check "a new mail opens with a button '$own'" $false 'no compose window within 90 s' }
         Remove-ItemProperty -LiteralPath "$AppKey\Prompts" -Name 'Buttons'
         Remove-Item -LiteralPath "$AppKey\Prompts\ButtonPrompts" -Recurse
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends with the new version too, so the next update can come' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends with the new version too, so the next update can come'
         # Claude Code stays for as long as a draft it answered is open, and ends with it.
         $gone = Wait-Until 30 { @(Get-Process -Name claude -ErrorAction SilentlyContinue).Count -eq 0 }
         Add-Check 'and nothing of Claude Code''s runs on after that' ([bool]$gone) "$(@(Get-Process -Name claude -ErrorAction SilentlyContinue).Count) running"
@@ -1834,14 +1858,13 @@ try {
             [System.IO.File]::WriteAllLines((Join-Path $results 'quick-pane-texts.txt'), @(Get-Texts $mail))
             Add-Check 'a request right after the start ends, with an answer or with a reason' ([bool]$settled) "$(@(Get-Texts $mail | Where-Object { $_ -match 'Claude|log|error|fail' -and $_ -notmatch 'AI Assistant' }) -join ' | ')"
             Move-PointerAway
-            Add-ErrorCheck $mail 'at 100 %'
+            Add-ErrorCheck $mail 'at 100 %' $NotSignedIn
             $e = Get-AppEntries 'after-quick'
             Add-Check 'and the AI apps'' settings hold what they held' ([bool]$passes -and $e.Text -eq $before.Text -and $e.Others) "the start's pass ran: $([bool]$passes); $($e.Text)"
             Close-WithoutSaving $mail
         }
         else { Save-Picture 'no-pane-right-after-the-start'; Add-Check 'a new mail with the pane opens right after the start' $false "Outlook's window after $($o.Seconds) s" }
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
     }
 
     if ($Phase -eq 'Scaled') {
@@ -1854,7 +1877,7 @@ try {
             $seen += $scale
             [void](Start-OutlookAsAPerson)
             $mail = Open-NewMail
-            if (-not $mail) { Save-Picture "no-new-mail-at-$scale"; Add-Check "a new mail opens at $scale %" $false 'no compose window within 90 s'; continue }
+            if (-not $mail) { Note "at $scale % that was"; continue }
             Move-PointerAway
             Start-Sleep -Seconds 1
             Save-Picture "pane-at-$scale"
@@ -1880,8 +1903,7 @@ try {
                 Add-Check "scrolled down, its last button is free of the version line at $scale %" ($e.Under -eq '') $e.Under
             }
             Close-WithoutSaving $mail
-            $c = Close-OutlookAsAPerson
-            Add-Check "Outlook ends at $scale %" $c.Closed "$($c.Seconds) s $($c.Left)"
+            Add-CloseCheck "Outlook ends at $scale %"
         }
         $script:facts.scales = $seen
         Add-Check 'this screen shows 150 %' ($seen -contains 150) "$($seen -join ', ') %"
@@ -1895,18 +1917,15 @@ try {
     }
 
     if ($Phase -eq 'InstallCandidate') {
-        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
-        Add-Check 'the candidate''s own setup, double-clicked, ends by itself' $ran.Ok $ran.Text
+        [void](Install-Candidate)
         $o = Start-OutlookAsAPerson -AnswerTrust
         Add-Check 'Outlook opens with it' ($null -ne $o.Window) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
     }
 
     if ($Phase -eq 'NoCertificate') {
         # A setup that cannot install the certificate tells the person what Outlook does then; this is what Outlook does.
-        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
-        Add-Check 'the candidate''s own setup, double-clicked, ends by itself' $ran.Ok $ran.Text
+        [void](Install-Candidate)
         $own = @(Get-ChildItem Cert:\CurrentUser\TrustedPublisher | Where-Object { $_.Subject -like '*OutlookAI*' })
         $own | Remove-Item
         $now = Get-InstalledState
@@ -1917,17 +1936,14 @@ try {
         $now = Get-InstalledState
         Add-Check 'and loads it once the person chose Install' ($null -ne $s -and $now.loadBehavior -eq 3 -and $now.trustEntries -eq 1) "OutlookAI Settings opens: $($null -ne $s); LoadBehavior $($now.loadBehavior), trust entries $($now.trustEntries)"
         if ($s) { [OaiRehearsalDesk]::Close($s.Handle) } else { Save-Picture 'no-settings' }
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
         $o = Start-OutlookAsAPerson
         Add-Check 'the next start asks nothing' ($null -ne $o.Window -and @($o.Asked).Count -eq 0) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends then too'
     }
 
     if ($Phase -eq 'InstallAgain') {
-        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
-        Add-Check 'the candidate''s own setup, double-clicked, ends by itself' $ran.Ok $ran.Text
+        [void](Install-Candidate)
         $o = Start-OutlookAsAPerson -AnswerTrust
         Add-Check 'Outlook opens with it' ($null -ne $o.Window) "$($o.Seconds) s; it asked: $($o.Asked -join ', ')"
         $s = Open-Settings
@@ -1939,8 +1955,7 @@ try {
             [OaiRehearsalDesk]::Close($s.Handle)
         }
         else { Save-Picture 'no-settings'; Add-Check 'OutlookAI Settings opens' $false 'no window' }
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
     }
 
     if ($Phase -eq 'BrokenUninstall') {
@@ -1959,8 +1974,7 @@ try {
         $there = Test-Path -LiteralPath $KeptKey
         $script:facts.brokenAt = [math]::Round($clock.Elapsed.TotalSeconds, 2)
         Add-Check 'the uninstall is broken off while the settings have their other name' ($aside -and $there -and -not (Test-Path -LiteralPath $AppKey)) "$($script:facts.brokenAt) s after it began; ended: $($ended -join ', '); the other key: $there, $(@(Get-SettingLines $KeptKey).Count) value(s); the program's files still there: $(@(Get-SetupFiles 'broken').Count)"
-        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
-        Add-Check 'the candidate''s setup, run after that, ends by itself' $ran.Ok $ran.Text
+        [void](Install-Candidate 'the candidate''s setup, run after that, ends by itself')
         $after = @(Get-SettingLines $AppKey)
         [System.IO.File]::WriteAllLines((Join-Path $results 'settings-before-broken.txt'), $before)
         [System.IO.File]::WriteAllLines((Join-Path $results 'settings-after-broken.txt'), $after)
@@ -1970,8 +1984,7 @@ try {
     }
 
     if ($Phase -eq 'FreshInstall') {
-        $ran = Invoke-SetupAsAPerson (Join-Path $Dir $config.candidateFile) 'candidate-setup'
-        Add-Check 'the candidate''s own setup, double-clicked, ends by itself' $ran.Ok $ran.Text
+        $ran = Install-Candidate
         Add-Check 'its one page names the Windows user it installs for' ($ran.Said -match "OutlookAI is installed for the Windows user $([regex]::Escape($env:USERNAME))\.") $ran.Said
         $now = Get-InstalledState
         Add-Check "OutlookAI $($config.candidateVersion) is installed, its runtime too" ($now.version -eq $config.candidateVersion -and @($now.privateRuntimes) -contains $config.runtimeVersion) "registered $($now.version), runtime $(@($now.privateRuntimes) -join ', ')"
@@ -1999,13 +2012,11 @@ try {
             Start-Sleep -Seconds 2
             [void](Wait-Until 60 { -not (Find-Control $mail 'Stop') })
             Save-Picture 'no-claude-code-pane'
-            $said = @(Get-Texts $mail | Where-Object { $_ -match 'Claude' })
-            Add-Check 'the pane says that Claude Code is not here' ($said.Count -gt 0) ($said -join ' | ')
-            Add-ErrorCheck $mail 'with no Claude Code'
+            Add-Check 'the pane says that Claude Code is not here' (@(Get-Texts $mail | Where-Object { $_ -match $NoClaudeCode }).Count -gt 0) (@(Get-Texts $mail | Where-Object { $_ -match 'Claude' }) -join ' | ')
+            Add-ErrorCheck $mail 'with no Claude Code' $NoClaudeCode
             Close-WithoutSaving $mail
         }
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
         Set-PersonsChoices
         Test-Uninstall 'fresh'
     }
@@ -2031,8 +2042,7 @@ try {
         $script:facts.serverWithout = $h.Text
         $e = $null
         if ($config.aiApps) { $e = Get-AppEntries 'without-the-runtime'; Note $e.Text; $script:facts.appsWithout = $e.Text }
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends'
         if ($config.runtime -eq 'stalls') {
             # Outlook asks for the runtime itself at this start, and the download stops half-way again: a person sees nothing
             # of that, and can close Outlook meanwhile.
@@ -2066,8 +2076,7 @@ try {
         $f = Join-Path $env:LOCALAPPDATA 'OutlookAI\dotnet-setup.log'
         if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination (Join-Path $results 'dotnet-setup-later.log') -Force }
         Save-Picture 'later'
-        $c = Close-OutlookAsAPerson
-        Add-Check 'Outlook ends then too' $c.Closed "$($c.Seconds) s $($c.Left)"
+        Add-CloseCheck 'Outlook ends then too'
     }
 
     Invoke-PracticePhase

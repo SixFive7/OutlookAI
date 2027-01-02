@@ -25,14 +25,6 @@ param([switch] $SelfTest)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
-# One function of a script in this folder, to dot-source.
-function Get-FunctionOf([string] $Script, [string] $Name) {
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $Script), [ref] $null, [ref] $null)
-    $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $Name }, $true))
-    if ($found.Count -ne 1) { throw "$Script defines $($found.Count) functions named $Name, not one" }
-    return [scriptblock]::Create($found[0].Extent.Text)
-}
-
 # The lines of a script that time a wait by the clock: they make a later moment out of the present one, compare the present
 # moment with another, or take an earlier one off it. Comments do not count.
 function Get-ClockWait([string] $Text) {
