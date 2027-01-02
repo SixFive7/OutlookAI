@@ -27,6 +27,9 @@ public sealed class DraftRoundTests
         public bool TakesAnswers = true;
         public Exception? ReadFails;
 
+        /// <summary>How many reads from now on fail with <see cref="ReadFails"/>; every one when it is null.</summary>
+        public int? ReadsThatFail;
+
         /// <summary>How many looks from now on find a question of Outlook's over the mail, and what the person does at each.</summary>
         public int QuestionStandsFor;
         public Action? DuringTheQuestion;
@@ -46,7 +49,7 @@ public sealed class DraftRoundTests
                 OnOutlooksThread[^1] += "read ";
             }
 
-            return ReadFails == null ? new DraftVersion(Text, "Kind regards", "") : throw ReadFails;
+            return ReadFails == null || ReadsThatFail-- <= 0 ? new DraftVersion(Text, "Kind regards", "") : throw ReadFails;
         }
 
         public Task<bool> Run(bool startsOver, params Func<Pane, string>[] answers) =>
@@ -294,6 +297,30 @@ public sealed class DraftRoundTests
         Assert.StartsWith("Outlook could not read your draft again, so Claude's answer was not put in and the draft is as you have it (", why.Message, StringComparison.Ordinal);
         Assert.Empty(pane.Put);
         Assert.Equal(Press, pane.Text);
+    }
+
+    /// <summary>
+    /// Word refuses every call while a dialog of its own is open and for a moment while it is at work. The answer, which took
+    /// minutes, is not lost by that: the draft is read again a little later.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(COMException))]
+    [InlineData(typeof(InvalidOperationException))]
+    public async Task ADraftThatCannotBeReadForAMoment_TakesTheAnswerALittleLater(Type why)
+    {
+        var pane = new Pane();
+
+        Assert.True(await pane.Run(startsOver: false, p =>
+        {
+            p.ReadFails = (Exception)Activator.CreateInstance(why, "Call was rejected by callee.")!;
+            p.ReadsThatFail = 2;
+            return "answer 1";
+        }));
+
+        _ = Assert.Single(pane.Calls);
+        Assert.Equal(new[] { "read ", "read ", "read put" }, pane.OnOutlooksThread);
+        Assert.Equal("answer 1", pane.Text);
+        Assert.Equal(0, pane.ToldToWait);
     }
 
     [Fact]

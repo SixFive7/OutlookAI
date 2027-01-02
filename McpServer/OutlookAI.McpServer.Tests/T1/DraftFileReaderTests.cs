@@ -265,6 +265,36 @@ public sealed class OfficeTextTests
         Assert.Equal("without text", Read("a.docx", Package("word/document.xml", ("word/document.xml", Word("<w:p/>")))).OnlyName);
     }
 
+    /// <summary>
+    /// A zip can name a part as no file on Windows can be named. The add-in's .NET throws at that what no other damaged file
+    /// makes it throw, so its own build is asked.
+    /// </summary>
+    [Fact]
+    public async Task APartWhoseNameNoFileCanHave_IsNoReasonToRefuseTheRequest()
+    {
+        byte[] file = Package("word/document.xml", ("word/document.xml", Word("<w:p>" + Run("hallo") + "</w:p>")), ("word/aXb.xml", "<x/>"));
+        for (int at = 0; at < file.Length - 2; at++)
+        {
+            if (file[at] == 'a' && file[at + 1] == 'X' && file[at + 2] == 'b')
+            {
+                file[at + 1] = (byte)'|';
+            }
+        }
+
+        Assert.Equal("hallo", Read("a.docx", file).Text);
+        string path = Path.Combine(Path.GetTempPath(), "OutlookAI-T1-" + Guid.NewGuid().ToString("N") + ".docx");
+        File.WriteAllBytes(path, file);
+        try
+        {
+            (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(1), "read-file", StressProgram.Quote(path));
+            Assert.Equal((0, DraftFileReader.Damaged), (exitCode, said.Trim()));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void ADocumentWithEntities_IsNotRead()
     {

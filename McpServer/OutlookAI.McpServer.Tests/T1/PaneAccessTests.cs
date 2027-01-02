@@ -61,6 +61,17 @@ public sealed class PaneAccessTests
     }
 
     /// <summary>
+    /// Somebody who went on typing in the mail while Claude worked, or after Stop, keeps the keyboard there: the pane gives it
+    /// back to the control that was pressed only when it is still in the pane.
+    /// </summary>
+    [Fact]
+    public void TheKeyboardStaysInTheMail_WhenThePersonWentThereWhileARequestRan()
+    {
+        string run = SourceText.CodeOnly(SourceText.MemberBody(Pane, "private async Task<T> RunRequestAsync<T>(", "        ", PaneType));
+        Assert.Matches(@"if \(!ContainsFocus\)\s*_pressed = null;\s*btnStop\.Visible = false;", run);
+    }
+
+    /// <summary>
     /// Windows Forms scrolls to what gets the keyboard. At a press of the mouse that would take a button from under the
     /// pointer, and the click with it, or select the text between two places; the Tab key still needs it.
     /// </summary>

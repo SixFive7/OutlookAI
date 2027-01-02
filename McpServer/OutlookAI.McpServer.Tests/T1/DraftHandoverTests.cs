@@ -150,6 +150,17 @@ public sealed class DraftHandoverTests
         Assert.Equal("Unchanged since the last time: image.pdf, image.pdf (2).", Pack(parcel.Next, Pdf("image.pdf", 1), Pdf("image.pdf", 2)).Rest());
     }
 
+    /// <summary>A long name is cut, and the number has to be there after that: with one name for both, a later request could not be made.</summary>
+    [Fact]
+    public void TwoAttachmentsWhoseLongNamesBeginTheSame_AreToldApart()
+    {
+        DraftFile[] files = { Pdf(new string('a', 210) + "1.pdf", 1), Pdf(new string('a', 210) + "2.pdf", 2), Pdf(new string('a', 210) + "3.pdf", 3) };
+        DraftParcel parcel = Pack(DraftHandover.Nothing, files);
+
+        Assert.Equal(3, Files(parcel));
+        Assert.Matches(@"^Unchanged since the last time: a+\.\.\., a+\.\.\. \(2\), a+\.\.\. \(3\)\.$", Pack(parcel.Next, files).Rest());
+    }
+
     [Fact]
     public void AFileOfWhichOnlyTheNameWent_IsToldOnce()
     {

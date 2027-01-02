@@ -408,10 +408,39 @@ public sealed class ClaudeRequestTests
             Assert.NotEqual(first, second);
             Assert.Empty(Directory.EnumerateFileSystemEntries(second));
             Assert.True(File.Exists(left));
+
+            // A hook of the person's own that writes a file where Claude Code runs does so in every conversation.
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { first };
+            for (int conversation = 0; conversation < 20; conversation++)
+            {
+                string folder = ClaudeWorkFolder.Prepare(root);
+                Assert.True(used.Add(folder), folder + " was used before");
+                Assert.Equal(root, Path.GetDirectoryName(folder));
+                Assert.Empty(Directory.EnumerateFileSystemEntries(folder));
+                File.WriteAllText(Path.Combine(folder, "hook.log"), "x");
+            }
         }
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WhereNoFolderCanBeMade_TheMessageSaysWhy()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            IOException why = Assert.Throws<IOException>(() => ClaudeWorkFolder.Prepare(file));
+
+            Assert.StartsWith(
+                "OutlookAI could not make a folder to run Claude Code in, under " + file + ". Check that you can write there, and try again. Windows says: ",
+                why.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(file);
         }
     }
 }

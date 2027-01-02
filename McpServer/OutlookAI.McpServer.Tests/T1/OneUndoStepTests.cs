@@ -209,6 +209,70 @@ public sealed class OneUndoStepTests
         Assert.DoesNotContain(OneUndoStep.Mark, draft.Everything, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The undo record is the one of all of Word. A key typed in another mail while an assistant changes this one ends it, or
+    /// leaves it open with nothing of this mail in it from there on. Then the change is more steps than one, and when it fails
+    /// it is taken back all the same, and the change before it is not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFailedChangeWhoseRecordAnotherMailEnded_IsTakenBack_AndNotTheOneBeforeIt(bool wordSaysSo)
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
+        Assert.True(WriteAnswer(draft).Inserted);
+        string kept = draft.Everything;
+        Action change = () =>
+        {
+            draft.Range(0, 3).Text = "Odd";
+            if (wordSaysSo)
+            {
+                draft.Application.UndoRecord.EndCustomRecord();
+            }
+
+            draft.RecordGroups = false;
+            draft.Range(0, 0).Text = "More. ";
+            draft.Range(0, 0).Text = "Still more. ";
+            throw new DraftWriteException("no more");
+        };
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "AI edit", change);
+
+        Assert.Equal(("no more", false), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(kept, draft.Everything);
+        Assert.Equal(1, draft.UndoSteps);
+    }
+
+    /// <summary>
+    /// With Word's Track Changes on, the words that an answer replaces would stay in the mail, struck through, and no answer
+    /// would fit its place. So it is off while a change is made, and on again after it, also after one that failed.
+    /// </summary>
+    [Fact]
+    public void WithTrackChangesOn_AnAnswerGoesInAsInAnyMail_AndItIsOnAgainAfterwards()
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Old words|", Signature);
+        string before = draft.Everything;
+        draft.TrackRevisions = true;
+
+        Assert.Equal((true, null), WriteAnswer(draft));
+
+        Assert.StartsWith("New\rwords\rKind regards,", draft.Content.Text, StringComparison.Ordinal);
+        Assert.True(draft.TrackRevisions);
+        Assert.Equal(1, draft.UndoSteps);
+        Assert.True(draft.Undo(1));
+        Assert.Equal(before, draft.Everything);
+
+        draft.CountFrom();
+        draft.FailChange = 3;
+        Assert.False(WriteAnswer(draft).Inserted);
+        Assert.Equal(before, draft.Everything);
+        Assert.True(draft.TrackRevisions);
+
+        FakeWordDocument unsaid = FakeWordDocument.Draft("Old words|", Signature);
+        _ = unsaid.FailReads.Add("TrackRevisions");
+        Assert.Equal((true, null), WriteAnswer(unsaid));
+    }
+
     /// <summary>Without its own mark in the record nobody knows which step is the change's, so none is undone and it says so.</summary>
     [Fact]
     public void AFailedChangeWhoseRecordHasEnded_Stands_AndNoStepIsUndone()

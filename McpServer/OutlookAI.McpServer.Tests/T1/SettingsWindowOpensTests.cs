@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using OutlookAI.Core.AddIn;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -12,8 +13,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// Then, in the open window: Windows loads its drawing style anew, as for another scale of the screen, and the window is told to
 /// paint itself again. The mouse wheel changes no list, because every list stores its choice at once; over a list, and over a
-/// box with nothing to scroll, it scrolls the page. What is typed is kept when Outlook closes the window. Settings that an
-/// earlier OutlookAI locked unlock at the add-in's start, and while they do not, the window says why.
+/// box with nothing to scroll, it scrolls the page. Every tick box stores its own choice at once, and one that Windows did not
+/// let it store shows what is stored. What is typed is kept when Outlook closes the window, and no message holds Outlook up.
+/// Settings that an earlier OutlookAI locked unlock at the add-in's start, and while they do not, the window says why.
 /// </para>
 /// </summary>
 public sealed class SettingsWindowOpensTests
@@ -75,6 +77,26 @@ public sealed class SettingsWindowOpensTests
         string[] boxes = lines.Where(l => l.StartsWith("box: ", StringComparison.Ordinal)).ToArray();
         Assert.Equal(new[] { "Preamble", "ReplyRules", "SignatureRule", "SignatureSelection" }, boxes.Select(l => l.Split(',')[0].Replace("box: txtSection", "", StringComparison.Ordinal)));
         Assert.All(boxes, l => Assert.EndsWith(", 200 lines: itself, one line: the page", l, StringComparison.Ordinal));
+        Assert.Contains("always sent, with its end in view: all of it shows", lines);
+        string[] TickBox(string name, string value) => [$"tick box: {name}, on, then {value} 0, then {value} 1"];
+        Assert.Equal(
+            [
+                .. TickBox("chkMaster", AddInServerContract.TuningEnabledValueName),
+                .. TickBox("chkSearch", TuningReconciler.ToggleName(TuningReconciler.GroupSearch)),
+                .. TickBox("chkCaching", TuningReconciler.ToggleName(TuningReconciler.GroupCaching)),
+                .. TickBox("chkOst", TuningReconciler.ToggleName(TuningReconciler.GroupOst)),
+                .. TickBox("chkDraftFiles", DraftSession.FilesSettingValueName),
+                .. TickBox("chkAutoSignature", SignatureAutoChoice.SettingValueName),
+                .. TickBox("chkToolsWithoutAsking", AddInServerContract.McpToolsWithoutAskingValueName),
+            ],
+            lines.Where(l => l.StartsWith("tick box: ", StringComparison.Ordinal)));
+        Assert.Equal(
+            new[] { "chkDraftFiles", "chkAutoSignature", "cmbModel" }.Select(name =>
+                "not stored: " + name + " went back, Windows did not let OutlookAI save this choice, so nothing was changed."),
+            lines.Where(l => l.StartsWith("not stored: ", StringComparison.Ordinal)));
+        Assert.Contains("a model id that cannot be one, after Apply now: still in its box, with why", lines);
+        Assert.Contains("closed with a button without a name: no message, the window is gone, the first button has its name, after the six: Mine and New button, the other text kept", lines);
+        Assert.Contains("the default buttons restored: no list stored", lines);
         Assert.Contains("typed and closed: kept", lines);
         Assert.DoesNotContain(lines, l => l.StartsWith("written to the debugger: ", StringComparison.Ordinal));
         Assert.Equal("closed: yes", lines[^1]);

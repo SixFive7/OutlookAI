@@ -50,6 +50,8 @@ public sealed class DraftMarkdownTests
     [InlineData("Mail anna.b@example.com!", "Mail l{anna.b@example.com|mailto:anna.b@example.com}!")]
     [InlineData("(see https://example.com/Mercury_(planet)).", "(see l{https://example.com/Mercury_(planet)|https://example.com/Mercury_%28planet%29}).")]
     [InlineData("Ask j.o'brien@example.com or 'anna@example.com'", "Ask j.o'brien@example.com or 'l{anna@example.com|mailto:anna@example.com}'")]
+    [InlineData("See [Mercury](https://example.com/Mercury_(planet)), and ([x](https://example.com/y)).",
+        "See l{Mercury|https://example.com/Mercury_%28planet%29}, and (l{x|https://example.com/y}).")]
     [InlineData("**see [the offer](https://example.com) now**", "b{see }bl{the offer|https://example.com}b{ now}")]
     [InlineData("[C:\\new\\](https://example.com)", "l{C:\\new\\|https://example.com}")]
     [InlineData("[note] (see below)", "[note] (see below)")]

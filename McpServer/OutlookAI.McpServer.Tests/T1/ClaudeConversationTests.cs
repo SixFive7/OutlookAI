@@ -259,6 +259,22 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
         Assert.Contains("--input-format", old.Answer.Error, StringComparison.Ordinal);
         Assert.Contains("too old", old.Answer.Error, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// What it says and what goes wrong come by two ways, and the end of the one says nothing of the other: the line that
+    /// names the option can be the last thing to come.
+    /// </summary>
+    [Fact]
+    public void TheReasonThatComesAfterTheEndOfItsOutput_IsReadAllTheSame()
+    {
+        _stub.DoesNotKnow("--effort", saysSoLate: true);
+        using ClaudeConversation conversation = New();
+
+        ClaudeRun run = Begin(conversation, "one");
+
+        Assert.Null(run.Answer.Error);
+        Assert.Equal("answer 1", run.Answer.Text);
+    }
 }
 
 /// <summary>
@@ -387,6 +403,20 @@ public sealed class DraftConversationTests : IClassFixture<ConversationStub>
         Assert.Equal(2, _stub.Processes().Count);
     }
 
+    /// <summary>It can be one that went along with an earlier message; nothing tells which, and the person has to know all the same.</summary>
+    [Fact]
+    public void AFileOfAnEarlierMessageThatClaudeCouldNotRead_IsToldToo()
+    {
+        using DraftConversation conversation = New();
+        DraftFile[] files = { Pdf("offerte.pdf", 1) };
+        Assert.Null(Ask(conversation, "one", files).FileNotice);
+
+        ClaudeRun run = Ask(conversation, "MODE:removed", files);
+
+        Assert.Equal("answer 2", run.Answer.Text);
+        Assert.Equal("Claude could not read a picture or a PDF of this mail, so this answer does without it.", run.FileNotice);
+    }
+
     [Fact]
     public void WhatWentAlongWithAStoppedMessage_IsNotSentAgain()
     {
@@ -413,6 +443,7 @@ public sealed class ConversationStub : StubProgram
         using System;
         using System.Diagnostics;
         using System.IO;
+        using System.Runtime.InteropServices;
         using System.Text.RegularExpressions;
         using System.Threading;
 
@@ -420,12 +451,29 @@ public sealed class ConversationStub : StubProgram
         {
             private static readonly string Here = AppDomain.CurrentDomain.BaseDirectory;
 
+            [DllImport("kernel32.dll")]
+            private static extern IntPtr GetStdHandle(int which);
+
+            [DllImport("kernel32.dll")]
+            private static extern bool CloseHandle(IntPtr handle);
+
             private static int Main(string[] args)
             {
                 string unknown = Path.Combine(Here, "unknown.txt");
+                if (args.Length == 1 && args[0] == "says-so-late")
+                {
+                    CloseHandle(GetStdHandle(-11));
+                    Thread.Sleep(1000);
+                    Console.Error.WriteLine("error: unknown option '" + File.ReadAllText(unknown) + "'");
+                    return 0;
+                }
+
                 if (File.Exists(unknown) && Array.IndexOf(args, File.ReadAllText(unknown)) >= 0)
                 {
-                    Console.Error.WriteLine("error: unknown option '" + File.ReadAllText(unknown) + "'");
+                    if (File.Exists(Path.Combine(Here, "late.txt")))
+                        Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "says-so-late") { UseShellExecute = false });
+                    else
+                        Console.Error.WriteLine("error: unknown option '" + File.ReadAllText(unknown) + "'");
                     return 1;
                 }
 
@@ -495,14 +543,21 @@ public sealed class ConversationStub : StubProgram
     /// <summary>Called before each test.</summary>
     public void Forget()
     {
-        foreach (string file in new[] { "processes.txt", "messages.txt", "lines.txt", "unknown.txt" })
+        foreach (string file in new[] { "processes.txt", "messages.txt", "lines.txt", "unknown.txt", "late.txt" })
         {
             File.Delete(Path.Combine(Folder, file));
         }
     }
 
-    /// <summary>Makes the stub refuse this option as unknown.</summary>
-    public void DoesNotKnow(string option) => File.WriteAllText(Unknown, option);
+    /// <summary>Makes the stub refuse this option as unknown; late means a second after its output has ended.</summary>
+    public void DoesNotKnow(string option, bool saysSoLate = false)
+    {
+        File.WriteAllText(Unknown, option);
+        if (saysSoLate)
+        {
+            File.WriteAllText(Path.Combine(Folder, "late.txt"), "");
+        }
+    }
 
     /// <summary>The processes there were, in order.</summary>
     public IReadOnlyList<int> Processes() => Lines("processes.txt").Select(l => int.Parse(l, System.Globalization.CultureInfo.InvariantCulture)).ToList();

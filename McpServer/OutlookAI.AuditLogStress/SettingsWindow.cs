@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -45,10 +46,13 @@ namespace OutlookAI.AuditLogStress
     ///     the second of two starts.
     /// settings-window lock
     ///     locks them for the user who runs it, on the Exchange test machine alone (T2/LiveEarlierPolicyRemovalTests).
+    /// read-file &lt;path&gt;
+    ///     reads an attachment as the add-in does, in its .NET, and says its text or why it goes by name only.
     /// </code>
     /// </summary>
     internal static class SettingsWindow
     {
+        private const int CloseIt = 0x0010;
         private const int WheelTurned = 0x020A;
         private const int KeyDown = 0x0100;
         private const int FirstVisibleLine = 0x00CE;
@@ -69,7 +73,14 @@ namespace OutlookAI.AuditLogStress
                     return Open(int.Parse(args[1], CultureInfo.InvariantCulture), args.Length == 3, Console.Out.WriteLine);
                 }
 
-                Console.Error.WriteLine("usage: settings-window <mailboxes left out> [locked] | settings-window lock");
+                if (args.Length == 2 && args[0] == "read-file")
+                {
+                    DraftFile file = new DraftFileReader((picture, view) => null).Attachment("a.docx", ContentSource.Of(File.ReadAllBytes(args[1])));
+                    Console.Out.WriteLine(file.OnlyName ?? file.Text);
+                    return 0;
+                }
+
+                Console.Error.WriteLine("usage: settings-window <mailboxes left out> [locked] | settings-window lock | read-file <path>");
                 return 2;
             }
             catch (Exception ex)
@@ -170,7 +181,7 @@ namespace OutlookAI.AuditLogStress
         private static void ChangeRights(string keyPath, Action<RegistrySecurity> change)
         {
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, RegistryKeyPermissionCheck.ReadWriteSubTree,
-                RegistryRights.ReadPermissions | RegistryRights.ChangePermissions) ?? throw new InvalidOperationException("the policy key is gone"))
+                RegistryRights.ReadPermissions | RegistryRights.ChangePermissions) ?? throw new InvalidOperationException("there is no key " + keyPath))
             {
                 RegistrySecurity rights = key.GetAccessControl();
                 change(rights);
@@ -196,7 +207,7 @@ namespace OutlookAI.AuditLogStress
             ChangeRights(policy, rights => rights.AddAccessRule(noChange));
             Start();
             string? problem = SettingsDialog.ShowSettings();
-            say(problem ?? WhatIsLocked(Application.OpenForms.OfType<SettingsDialog>().Single()));
+            say(problem ?? WhatIsLocked(Opened()));
             SettingsDialog.CloseIfOpen();
             ChangeRights(policy, rights => rights.RemoveAccessRule(noChange));
             Start();
@@ -223,7 +234,7 @@ namespace OutlookAI.AuditLogStress
             string? problem = SettingsDialog.ShowSettings();
             if (problem == null)
             {
-                Form window = Application.OpenForms.OfType<SettingsDialog>().Single();
+                Form window = Opened();
                 TabControl tabs = Find(window, "tab control", c => c is TabControl) as TabControl ?? throw new InvalidOperationException();
                 Panel rows = (Panel)Find(window, "leftOutScroller", c => c.Name == "leftOutScroller");
                 Application.DoEvents();
@@ -237,10 +248,18 @@ namespace OutlookAI.AuditLogStress
                     say("tab: " + page.Text);
                 }
 
+                LookForTheLastRule(window, tabs, say);
                 LoadTheStyleAnew(say);
                 TurnTheWheelOverEveryList(window, tabs, say);
                 TurnTheWheelOverEveryBox(tabs, say);
-                KeepWhatIsTyped(window, say);
+                TurnEveryTickBoxOver(tabs, say);
+                int said = swallowed.Lines.Count;
+                HaveWindowsRefuse(window, tabs, say);
+                swallowed.Lines.RemoveRange(said, swallowed.Lines.Count - said);
+                TypeAnIdThatCannotBeOne(window, tabs, say);
+                CloseWithAButtonWithoutAName(window, tabs, say);
+                RestoreTheButtons(say);
+                KeepWhatIsTyped(Opened(), say);
             }
 
             foreach (string line in swallowed.Lines)
@@ -336,6 +355,195 @@ namespace OutlookAI.AuditLogStress
             return itself ? scrolled ? "itself and the page" : "itself" : scrolled ? "the page" : "nothing";
         }
 
+        /// <summary>The text that goes with every request is shown whole: nobody scrolls for a rule that they do not know is there.</summary>
+        private static void LookForTheLastRule(Form window, TabControl tabs, Action<string> say)
+        {
+            tabs.SelectedTab = Tab(tabs, "Prompts");
+            Application.DoEvents();
+            TextBox box = (TextBox)Find(window, "prompt", IsPrompt);
+            box.SelectionStart = box.TextLength;
+            box.ScrollToCaret();
+            int above = SendMessage(box.Handle, FirstVisibleLine, IntPtr.Zero, IntPtr.Zero).ToInt32();
+            say("always sent, with its end in view: " + (above == 0 ? "all of it shows" : above + " lines do not show"));
+            box.SelectionStart = 0;
+            box.ScrollToCaret();
+        }
+
+        /// <summary>Every tick box over and back, with the values of OutlookAI's own that change each time.</summary>
+        private static void TurnEveryTickBoxOver(TabControl tabs, Action<string> say)
+        {
+            bool first = true;
+            foreach (TabPage tab in tabs.TabPages)
+            {
+                tabs.SelectedTab = tab;
+                foreach (CheckBox box in Below(tab).OfType<CheckBox>().Where(c => c.Visible && c.Enabled).ToList())
+                {
+                    if (first)
+                    {
+                        // The first time OutlookAI writes all it keeps, and not only the value of this box.
+                        WhatChanges(() => box.Checked = !box.Checked);
+                        WhatChanges(() => box.Checked = !box.Checked);
+                        first = false;
+                    }
+
+                    say("tick box: " + box.Name + (box.Checked ? ", on" : ", off") + ", then " + WhatChanges(() => box.Checked = !box.Checked)
+                        + ", then " + WhatChanges(() => box.Checked = !box.Checked));
+                }
+            }
+        }
+
+        private static string WhatChanges(Action change)
+        {
+            Dictionary<string, string> before = OwnValues();
+            change();
+            Application.DoEvents();
+            return string.Join(" and ", OwnValues().Where(v => !before.TryGetValue(v.Key, out string? was) || was != v.Value).Select(v => v.Key + " " + v.Value));
+        }
+
+        private static Dictionary<string, string> OwnValues()
+        {
+            Dictionary<string, string> values = new Dictionary<string, string>();
+            foreach (string path in new[] { AddInServerContract.AppKeyPath, AddInServerContract.TuningKeyPath, AddInServerContract.McpClientsKeyPath })
+            {
+                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(path))
+                {
+                    foreach (string name in key == null ? Array.Empty<string>() : key.GetValueNames().Where(n => n != AddInServerContract.TuningRestartNeededValueName))
+                    {
+                        values[name] = Convert.ToString(key!.GetValue(name), CultureInfo.InvariantCulture);
+                    }
+                }
+            }
+
+            return values;
+        }
+
+        /// <summary>A choice that Windows does not let OutlookAI store: what shows is what is stored, and the footer says so.</summary>
+        private static void HaveWindowsRefuse(Form window, TabControl tabs, Action<string> say)
+        {
+            tabs.SelectedTab = Tab(tabs, "Claude Code");
+            RegistryAccessRule noChange = Rule(RegistryRights.SetValue, AccessControlType.Deny);
+            ChangeRights(AddInServerContract.AppKeyPath, rights => rights.AddAccessRule(noChange));
+            string footer() => ", " + Find(window, "footer line", c => c.Name == "lblStatus").Text;
+            foreach (string name in new[] { "chkDraftFiles", "chkAutoSignature" })
+            {
+                CheckBox box = (CheckBox)Find(window, name, c => c.Name == name);
+                bool was = box.Checked;
+                box.Checked = !was;
+                say("not stored: " + name + (box.Checked == was ? " went back" : " stayed as it was put") + footer());
+            }
+
+            ComboBox model = (ComboBox)Find(window, "model", c => c.Name == "cmbModel");
+            int shown = model.SelectedIndex;
+            model.SelectedIndex = shown == 1 ? 2 : 1;
+            say("not stored: cmbModel" + (model.SelectedIndex == shown ? " went back" : " stayed as it was put") + footer());
+            ChangeRights(AddInServerContract.AppKeyPath, rights => rights.RemoveAccessRule(noChange));
+        }
+
+        /// <summary>An id that is refused stays in its box with the line that says why, also when "Apply now" looks at the rest.</summary>
+        private static void TypeAnIdThatCannotBeOne(Form window, TabControl tabs, Action<string> say)
+        {
+            const string typed = "claude opus";
+            tabs.SelectedTab = Tab(tabs, "Claude Code");
+            ComboBox model = (ComboBox)Find(window, "model", c => c.Name == "cmbModel");
+            Control id = Find(window, "model id", c => c.Name == "txtModel");
+            model.SelectedIndex = model.Items.Count - 1;
+            id.Text = typed;
+            Press(window, "btnApply");
+            say("a model id that cannot be one, after Apply now: " + (id.Visible && id.Text == typed ? "still in its box" : "gone")
+                + (Find(window, "note on the model", c => c.Name == "lblModelNote").Visible ? ", with why" : ", without why"));
+            model.SelectedIndex = 0;
+        }
+
+        /// <summary>
+        /// Outlook closes while a button has no name, which cannot be stored. Nobody is there for a message, and Outlook would wait
+        /// for it: the window goes, the button keeps the name it had, and everything else that was typed is stored.
+        /// </summary>
+        private static void CloseWithAButtonWithoutAName(Form window, TabControl tabs, Action<string> say)
+        {
+            tabs.SelectedTab = Tab(tabs, "Buttons");
+            ListBox buttons = (ListBox)Find(window, "list of buttons", c => c.Name == "lstButtons");
+            Control name = Find(window, "name of a button", c => c.Name == "txtName");
+            buttons.SelectedIndex = 0;
+            string first = name.Text;
+            name.Text = "";
+            Press(window, "btnAdd");
+            name.Text = "Mine";
+            Press(window, "btnAdd");
+            name.Text = " ";
+            Find(window, "prompt", IsPrompt).Text = "Typed beside it.";
+            bool message = ClosesAMessageDuring(SettingsDialog.CloseIfOpen);
+
+            string left = SettingsDialog.IsOpen ? "the window is still there" : "the window is gone";
+            SettingsDialog.ShowSettings();
+            string[] now = ((ListBox)Find(Opened(), "list of buttons", c => c.Name == "lstButtons")).Items.Cast<string>().ToArray();
+            say("closed with a button without a name: " + (message ? "a message" : "no message") + ", " + left + ", the first button "
+                + (now[0] == first ? "has its name" : "is " + now[0]) + ", after the six: " + string.Join(" and ", now.Skip(6))
+                + ", the other text " + (Find(Opened(), "prompt", IsPrompt).Text == "Typed beside it." ? "kept" : "gone"));
+        }
+
+        /// <summary>
+        /// The six buttons as they came are stored as no list at all, so that an update can add one to them.
+        /// </summary>
+        private static void RestoreTheButtons(Action<string> say)
+        {
+            Form window = Opened();
+            TabControl tabs = (TabControl)Find(window, "tab control", c => c is TabControl);
+            tabs.SelectedTab = Tab(tabs, "Buttons");
+            Press(window, "btnRestoredefaultbuttons");
+            Press(window, "btnApply");
+            say("the default buttons restored: " + (Registry.GetValue(@"HKEY_CURRENT_USER\" + PromptStore.KeyPath, PromptStore.ButtonsValueName, null) == null ? "no list stored" : "a list stored"));
+        }
+
+        /// <summary>Whether a message box came up while <paramref name="work"/> ran; each is closed, as it holds the thread that shows it.</summary>
+        private static bool ClosesAMessageDuring(Action work)
+        {
+            bool came = false;
+            using (ManualResetEventSlim over = new ManualResetEventSlim())
+            {
+                Thread watch = new Thread(() =>
+                {
+                    while (!over.Wait(100))
+                    {
+                        NativeWindows.EnumWindows((h, l) =>
+                        {
+                            StringBuilder name = new StringBuilder(256);
+                            NativeWindows.GetClassNameW(h, name, name.Capacity);
+                            NativeWindows.GetWindowThreadProcessId(h, out uint process);
+                            if (process == NativeWindows.GetCurrentProcessId() && name.ToString() == "#32770")
+                            {
+                                came = true;
+                                SendMessage(h, CloseIt, IntPtr.Zero, IntPtr.Zero);
+                            }
+
+                            return true;
+                        }, IntPtr.Zero);
+                    }
+                });
+                watch.Start();
+                work();
+                over.Set();
+                watch.Join();
+            }
+
+            return came;
+        }
+
+        private static void Press(Form window, string button)
+        {
+            ((Button)Find(window, button, c => c.Name == button)).PerformClick();
+            Application.DoEvents();
+        }
+
+        private static TabPage Tab(TabControl tabs, string text)
+        {
+            return tabs.TabPages.Cast<TabPage>().Single(page => page.Text == text);
+        }
+
+        private static Form Opened()
+        {
+            return Application.OpenForms.OfType<SettingsDialog>().Single();
+        }
+
         /// <summary>What was typed on the Prompts tab is there again after the window closed as it does when Outlook closes.</summary>
         private static void KeepWhatIsTyped(Form window, Action<string> say)
         {
@@ -343,7 +551,7 @@ namespace OutlookAI.AuditLogStress
             Find(window, "prompt", IsPrompt).Text = typed;
             SettingsDialog.CloseIfOpen();
             string? problem = SettingsDialog.ShowSettings();
-            say("typed and closed: " + (problem ?? (Find(Application.OpenForms.OfType<SettingsDialog>().Single(), "prompt", IsPrompt).Text == typed ? "kept" : "gone")));
+            say("typed and closed: " + (problem ?? (Find(Opened(), "prompt", IsPrompt).Text == typed ? "kept" : "gone")));
             SettingsDialog.CloseIfOpen();
         }
 

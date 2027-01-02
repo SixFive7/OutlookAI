@@ -53,8 +53,35 @@ public sealed class FakeWordDocument
     public bool FailsForGood { get; set; }
 
     /// <summary>The members that fail: "InlineShapes", "OMaths", "Tables", "WordOpenXML", "EnhMetaFileBits", "AnchorID",
-    /// "UndoRecord", "Undo", "Split", "Style".</summary>
+    /// "UndoRecord", "Undo", "Split", "Style", "TrackRevisions".</summary>
     public HashSet<string> FailReads { get; } = new();
+
+    /// <summary>
+    /// False when what is changed from here on is no part of the undo record that is open, though Word says that it records: the
+    /// record is the one of all of Word, and a key typed in another mail is in it.
+    /// </summary>
+    public bool RecordGroups { get; set; } = true;
+
+    /// <summary>Word's "Track Changes": what is taken out then stays in the document, struck through.</summary>
+    public bool TrackRevisions
+    {
+        get
+        {
+            FailIf("TrackRevisions");
+            return _tracks;
+        }
+
+        set
+        {
+            FailIf("TrackRevisions");
+            _tracks = value;
+        }
+    }
+
+    private bool _tracks;
+
+    /// <summary>How many characters of text Word was asked for.</summary>
+    public long CharactersRead { get; private set; }
 
     /// <summary>The files of the pictures, by the shape's number. One without a file is only linked, and Word draws it.</summary>
     public Dictionary<int, byte[]> Files { get; } = new();
@@ -476,7 +503,7 @@ public sealed class FakeWordDocument
         }
 
         State next = change(_now);
-        if (!_recording || !_recorded)
+        if (!_recording || !_recorded || !RecordGroups)
         {
             _undo.Add(_now);
             _recorded = _recording;
@@ -499,6 +526,7 @@ public sealed class FakeWordDocument
     /// </remarks>
     private void Replace(int start, int end, IReadOnlyList<Mark> marks)
     {
+        start = _tracks ? end : start;
         int moved = marks.Count - (end - start);
         int Shift(int at) => at >= end && at > start ? at + moved : Math.Min(at, start + marks.Count);
         Change(now => new State(
@@ -702,6 +730,7 @@ public sealed class FakeWordDocument
                     _ = inResult ? text : text.Append(mark.Code ?? mark.Shows);
                 }
 
+                _document.CharactersRead += text.Length;
                 return text.ToString();
             }
 

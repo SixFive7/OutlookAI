@@ -62,7 +62,7 @@ public sealed class DraftPromptTests
         string prompt = New().Edit("Fix it", null, Round("", " \r", ""), first: true);
 
         Assert.StartsWith("## Current Draft", prompt, StringComparison.Ordinal);
-        Assert.Contains("(empty - this is a new email, compose from scratch)", prompt, StringComparison.Ordinal);
+        Assert.Contains("(empty - write it from scratch)", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("RULE", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("Signature", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("Quoted Thread", prompt, StringComparison.Ordinal);
@@ -106,6 +106,29 @@ public sealed class DraftPromptTests
         Assert.Equal(1, Count(ruled, "RULE"));
     }
 
+    /// <summary>Left out and no more, Claude would go on following a rule that the person cleared, or that went with the signature.</summary>
+    [Fact]
+    public void ARuleThatNoLongerHolds_IsTakenBackInSoManyWords_AndOnce()
+    {
+        DraftPrompt words = New();
+        DraftRound all = Round("Dear Anna", "Kind regards", "Are you there?");
+        words.Edit("Fix it", null, all, first: true);
+
+        _sections[PromptSection.ReplyRules] = " ";
+        string cleared = words.Edit("Fix it", null, all, first: false);
+        InOrder(cleared, "This no longer applies:", "RULE OF A REPLY", "## Current Draft");
+        Assert.Equal(1, Count(cleared, "RULE"));
+        Assert.DoesNotContain("RULE", words.Edit("Fix it", null, all, first: false), StringComparison.Ordinal);
+
+        string unsigned = words.Edit("Fix it", null, Round("Dear Anna", "", "Are you there?"), first: false);
+        InOrder(unsigned, "This no longer applies:", "RULE OF A SIGNATURE", "## Current Draft");
+
+        string signed = words.Edit("Fix it", null, all, first: false);
+        InOrder(signed, "RULE OF A SIGNATURE", "## Current Draft");
+        Assert.DoesNotContain("no longer applies", signed, StringComparison.Ordinal);
+        Assert.DoesNotContain("From now on", signed, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnotherConversation_IsToldEverythingAgain()
     {
@@ -135,11 +158,14 @@ public sealed class DraftPromptTests
     public void ANewEmail_SaysWhereWhatWasTypedCameFrom()
     {
         DraftRound first = Round("old text", startsOver: true);
-        Assert.Contains("(empty - this is a new email", New().Edit("Draft", null, first, first: true), StringComparison.Ordinal);
+        Assert.Contains("(empty - write it from scratch)", New().Edit("Draft", null, first, first: true), StringComparison.Ordinal);
         DraftRound next = first.After("an answer", new DraftVersion("old text\rAsk for a discount.", "", ""))!;
         string prompt = New().Edit("Draft", null, next, first: false);
         InOrder(prompt, DraftRound.TypedIntoANewEmail, "Ask for a discount.");
         Assert.DoesNotContain("old text", prompt, StringComparison.Ordinal);
+
+        // It can be a reply, with the mail it answers and the rules for one in the same message.
+        Assert.DoesNotContain("new email", prompt, StringComparison.Ordinal);
     }
 
     [Fact]

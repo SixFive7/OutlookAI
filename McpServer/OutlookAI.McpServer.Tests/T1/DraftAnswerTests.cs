@@ -80,6 +80,7 @@ public sealed class DraftAnswerTests
     [InlineData("See [our site](https://www.example.com/) or [Anna](mailto:Anna@example.com)", "See [our site](https://www.example.com/) or [Anna](mailto:Anna@example.com)")]
     [InlineData("See [it](https://example.com/off)", "See [it](https://example.com/off) (https://example.com/off)")]
     [InlineData("See [it](https://example.com)", "See [it](https://example.com) (https://example.com)")]
+    [InlineData("See [it](https://example.com/a_(b)).", "See [it](https://example.com/a_(b)) (https://example.com/a_(b)).")]
     public void ALinkNobodyAskedFor_ShowsWhereItGoes(string answer, string text)
     {
         Assert.Equal(text, DraftAnswer.Read(
@@ -102,6 +103,62 @@ public sealed class DraftAnswerTests
         Assert.Equal("Done. The AI took 1 table out of your draft; Ctrl+Z brings it back.", read.Done(report));
         Assert.Equal("Done!", read.Done(DraftWriteReport.Nothing));
         Assert.True(document.Undo(1));
+        Assert.Equal(before, document.Everything);
+    }
+
+    /// <summary>"Take the picture out" can bring the line that does so and no text: that empties no mail.</summary>
+    [Theory]
+    [InlineData("[[remove picture:1]]", null)]
+    [InlineData("\n[[remove picture:1]]\n \n", null)]
+    [InlineData("[[title: Lunch]]\n[[remove picture:1]]", "Lunch")]
+    public void AnAnswerThatOnlyTakesSomethingOut_LeavesTheText(string answer, string? title)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Hello|{P}|Bye|", "Name|");
+        string before = document.Everything;
+        DraftAnswer read = DraftAnswer.Read(answer, ComposeDocument.ReadDraftText(document), request: null);
+
+        (bool written, string? error) = read.PutIn(document, selection: null, out DraftWriteReport report);
+
+        Assert.True(written, error);
+        Assert.Equal(title, read.Title);
+        Assert.Matches("^Hello\r+Bye\rName\r\r$", document.Content.Text);
+        Assert.Equal("Done. The AI took 1 picture out of your draft; Ctrl+Z brings it back.", read.Done(report));
+        Assert.True(document.Undo(1));
+        Assert.Equal(before, document.Everything);
+    }
+
+    [Theory]
+    [InlineData("[[remove picture:2]]", "^Dear all,\rHello / there\r+Bye\rName\r\r$")]
+    [InlineData("[[remove picture:1]]", "^Dear all,\rHello {1,2}there\r/\rBye\rName\r\r$")]
+    public void AnAnswerThatOnlyTakesSomethingOutOfTheSelection_LeavesItsText(string answer, string left)
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Dear all,|Hello {P} there|{P}|Bye|", "Name|");
+        string before = document.Everything;
+        document.Select(10, 25);
+        using DraftSelection selection = DraftSelection.Take(document, out _)!;
+        Assert.Equal("Hello [[picture:1]] there\n[[picture:2]]", selection.Text);
+
+        (bool written, string? error) = DraftAnswer.Read(answer, selection.Text, request: null).PutIn(document, selection, out DraftWriteReport report);
+
+        Assert.True(written, error);
+        Assert.Matches(left, document.Content.Text);
+        Assert.Single(report.Removed);
+        Assert.True(document.Undo(1));
+        Assert.Equal(before, document.Everything);
+    }
+
+    /// <summary>A new draft takes the place of the old one, so without text it would leave an empty mail.</summary>
+    [Fact]
+    public void ANewDraftWithoutText_LeavesTheOldOne()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Hello|{P}|Bye|", "Name|");
+        string before = document.Everything;
+
+        (bool written, string? error) = DraftAnswer.ReadNew("[[remove picture:1]]", ComposeDocument.ReadDraftText(document), request: null)
+            .PutIn(document, selection: null, out DraftWriteReport report);
+
+        Assert.False(written);
+        Assert.Equal("Could not update the draft: Claude wrote no text. It is as it was.", report.Explain(error!));
         Assert.Equal(before, document.Everything);
     }
 

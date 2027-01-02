@@ -78,6 +78,22 @@ public sealed class DraftFileScanTests
         Assert.Equal("Words/alone", _scan.ReadThread(Draft(quote: "Words/alone|")));
     }
 
+    /// <summary>
+    /// This runs on Outlook's own thread. A long mail is not read from its start again for each of its pictures: that would be
+    /// fifty times its text here.
+    /// </summary>
+    [Fact]
+    public void AQuotedMailWithManyPictures_IsReadTwiceOver_NotOnceForEachPicture()
+    {
+        FakeWordDocument document = Draft(quote: string.Concat(Enumerable.Range(1, 100).Select(line => "Line " + line + " of a long mail {P 200x100} ends|")));
+        long before = document.CharactersRead;
+
+        string text = _scan.ReadThread(document);
+
+        Assert.EndsWith("Line 100 of a long mail [quoted picture 100] ends", text, StringComparison.Ordinal);
+        Assert.InRange(document.CharactersRead - before, 1, 3 * text.Length);
+    }
+
     [Fact]
     public void NamesComeInThePlaceOfOneCharacterEach()
     {
