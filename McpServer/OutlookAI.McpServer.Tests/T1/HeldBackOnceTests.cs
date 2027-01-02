@@ -13,6 +13,8 @@ public sealed class HeldBackOnceTests
 {
     private const string Search = "search a";
 
+    private const int Patiently = 30_000;
+
     private readonly HeldBackOnce _calls = new();
 
     /// <summary>The code a call is held back with.</summary>
@@ -113,21 +115,19 @@ public sealed class HeldBackOnceTests
     {
         string code = HeldBack();
         using Barrier together = new(8);
-        using ManualResetEventSlim allAsked = new();
-        using CountdownEvent asked = new(8);
         Task<bool>[] repeats = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(
             () =>
             {
                 using HeldBackOnce.Attempt attempt = _calls.Begin(code);
-                together.SignalAndWait();
+
+                // They ask at one moment, and none gives the code back before all have asked. When one of them fails, the others
+                // wait for it no longer than this, and the test then ends with its error.
+                together.SignalAndWait(Patiently);
                 bool goesOn = attempt.HoldBack(Search) == null;
-                asked.Signal();
-                allAsked.Wait();
+                together.SignalAndWait(Patiently);
                 return goesOn;
             },
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
-        asked.Wait();
-        allAsked.Set();
 
         Assert.Single(await Task.WhenAll(repeats), goesOn => goesOn);
     }

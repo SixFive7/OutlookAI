@@ -42,7 +42,7 @@ public sealed class MapiQuestionTests
             goOn.Wait();
             firstIsDone = true;
         });
-        begun.Wait();
+        Assert.True(begun.Wait(Patiently), "the first question was not taken up");
         bool answeredAfterIt = false;
         Func<string?> second = line.Begin(Patiently, _ => answeredAfterIt = firstIsDone);
 

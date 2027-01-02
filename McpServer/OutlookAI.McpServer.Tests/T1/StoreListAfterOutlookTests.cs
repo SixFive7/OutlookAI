@@ -76,6 +76,9 @@ public sealed class StoreListAfterOutlookTests
         await Task.Run(scene.Move).WaitAsync(Ample);
         Assert.Equal(2, scene.Asked);
         Assert.False(first.IsCompleted, "the first call should still wait for its list; without that this test proves nothing");
+
+        scene.LetOutlookAnswer();
+        await first.WaitAsync(Ample);
     }
 
     [Fact]
@@ -98,6 +101,9 @@ public sealed class StoreListAfterOutlookTests
         Assert.Equal("degraded", health.Status);
         Assert.Contains(health.Problems!, p => p.Contains("not respond", StringComparison.Ordinal));
         Assert.Equal(1, scene.Asked);
+
+        scene.LetOutlookAnswer();
+        await search.WaitAsync(Ample);
     }
 
     /// <summary>An Outlook with no mailbox beside the one it opens by itself, and a call that needs the list of them.</summary>

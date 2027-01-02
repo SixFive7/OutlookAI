@@ -533,19 +533,7 @@ public sealed class OutlookSessionRegistryTests
     {
         using TempRegistry temp = new();
         OutlookSessionRegistry registry = temp.Registry(s => true, lockWaitMilliseconds: 200);
-        using ManualResetEventSlim held = new();
-        using ManualResetEventSlim release = new();
-        Thread holder = new(() =>
-        {
-            using Mutex mutex = new(false, temp.MutexName);
-            mutex.WaitOne();
-            held.Set();
-            release.Wait();
-            mutex.ReleaseMutex();
-        });
-        holder.Start();
-        held.Wait();
-        try
+        WhileTheLockIsHeld(temp, () =>
         {
             int ran = 0;
             registry.Update(state =>
@@ -562,12 +550,7 @@ public sealed class OutlookSessionRegistryTests
             // The copy keeps the promotion once per process even so.
             DraftEditorRoute route = registry.Update(state => SessionRegistryRules.DecideEditorRoute(false, state.Find(Outlook)), out _);
             Assert.Equal(DraftEditorRoute.Direct, route);
-        }
-        finally
-        {
-            release.Set();
-            holder.Join();
-        }
+        });
     }
 
     /// <summary>A scanner can hold the file so that it is read and cannot be replaced.</summary>
