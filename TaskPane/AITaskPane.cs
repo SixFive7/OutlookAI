@@ -783,7 +783,7 @@ namespace OutlookAI.TaskPane
                 ShowStatus("The signature did not go in as it should (" + applied.Error + "). Check it before you send the mail.", true);
             else if (applied.Error == ComposeDocument.SignatureFileMissing)
                 ShowStatus("The signature's file no longer exists.", true);
-            else if (applied.Error == "InsertFileAddedNothing")
+            else if (applied.Error == ComposeDocument.SignatureFileEmpty)
                 ShowStatus("The signature file inserted no content.", true);
             else
                 ShowStatus("The signature could not be put in. Click in the text of the mail and try again.", true);

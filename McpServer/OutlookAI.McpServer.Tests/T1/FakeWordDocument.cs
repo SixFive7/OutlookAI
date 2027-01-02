@@ -30,11 +30,13 @@ public sealed class FakeWordDocument
     /// <summary>
     /// One document position: what Range.Text shows for it; the table, the inline shape and the equation it is in, and the
     /// shape's size in points; what it shows when field codes are asked for; its format; for a paragraph mark, the
-    /// paragraph's place in a list and whether it is centred; and the shape's number, from 1 in the order they were put in.
+    /// paragraph's place in a list, whether it is centred, its style, whether it has space around it that no style gave it, and
+    /// whether it runs from right to left and stands at that side; and the shape's number, from 1 in the order they were put in.
     /// </summary>
     private readonly record struct Mark(
         string Shows, int Table = 0, int Shape = 0, bool Floating = false, int Equation = 0, float Width = 0, float Height = 0,
-        string? Code = null, bool Bold = false, bool Italic = false, int List = 0, int Level = 0, bool Centred = false, int Number = 0, bool Hidden = false)
+        string? Code = null, bool Bold = false, bool Italic = false, int List = 0, int Level = 0, bool Centred = false, int Number = 0, bool Hidden = false,
+        string? Style = null, bool Spaced = false, bool RightToLeft = false, bool AtTheRight = false)
     {
         public bool EndsAParagraph => Shows.StartsWith('\r');
     }
@@ -51,14 +53,17 @@ public sealed class FakeWordDocument
     public bool FailsForGood { get; set; }
 
     /// <summary>The members that fail: "InlineShapes", "OMaths", "Tables", "WordOpenXML", "EnhMetaFileBits", "AnchorID",
-    /// "UndoRecord", "Undo", "Split".</summary>
+    /// "UndoRecord", "Undo", "Split", "Style".</summary>
     public HashSet<string> FailReads { get; } = new();
 
     /// <summary>The files of the pictures, by the shape's number. One without a file is only linked, and Word draws it.</summary>
     public Dictionary<int, byte[]> Files { get; } = new();
 
-    /// <summary>The pictures that are a link to a file or an address, by their number: such a picture has a link to break.</summary>
+    /// <summary>The pictures and Office objects that are a link to a file or an address, by their number: such a one has a link to break.</summary>
     public HashSet<int> Linked { get; } = new();
+
+    /// <summary>The linked pictures whose link Word refuses to break, by their number.</summary>
+    public HashSet<int> StaysLinked { get; } = new();
 
     /// <summary>Where a linked picture comes from, by its number, for one that is not a file on this PC.</summary>
     public Dictionary<int, string> Addresses { get; } = new();
@@ -159,6 +164,32 @@ public sealed class FakeWordDocument
         }
     }
 
+    /// <summary>
+    /// What each paragraph is, as <c>text: style</c>, with what was set on it alone: "spaced", "right to left" and "at the right".
+    /// </summary>
+    public IReadOnlyList<string> Looks
+    {
+        get
+        {
+            List<string> looks = new();
+            string text = string.Empty;
+            foreach (Mark mark in _now.Marks)
+            {
+                if (!mark.EndsAParagraph)
+                {
+                    text += mark.Shows;
+                    continue;
+                }
+
+                looks.Add(text + ": " + (mark.Style ?? "Normal") + (mark.Spaced ? ", spaced" : string.Empty)
+                    + (mark.RightToLeft ? ", right to left" : string.Empty) + (mark.AtTheRight ? ", at the right" : string.Empty));
+                text = string.Empty;
+            }
+
+            return looks;
+        }
+    }
+
     private const int BulletList = 2;
     private const int NumberList = 3;
 
@@ -173,7 +204,8 @@ public sealed class FakeWordDocument
     /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{h}</c> an empty paragraph that is hidden,
     /// <c>{T a;b/c;d}</c> a table, in which <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic,
     /// <c>{L address words}</c> a link, whose words may be none or hold a <c>|</c>. <c>{o1}</c> or <c>{n1}</c> makes the paragraph
-    /// it starts an item, bulleted or numbered, of that level, and <c>{c}</c> centres it. A signature and a quoted mail follow when
+    /// it starts an item, bulleted or numbered, of that level, <c>{c}</c> centres it, <c>{w}</c> gives it the style and the space of a
+    /// web page's, as a signature's has, and <c>{r}</c> has it run from right to left. A signature and a quoted mail follow when
     /// given, each with its bookmark. Word's last paragraph mark is added, with the look of the paragraph the text ends in.
     /// </summary>
     public static FakeWordDocument Draft(string draft, string? signature = null, string? quote = null)
@@ -213,7 +245,7 @@ public sealed class FakeWordDocument
         foreach (Match part in Regex.Matches(
             text,
             @"\{T (?<rows>[^}]*)\}|\{(?<sized>[POCRF]) (?<w>\d+)x(?<h>\d+)\}|\{E (?<e>[^}]*)\}|\{(?<kind>[PFOCH])\}|\{(?<how>[BI]) (?<words>[^}]*)\}"
-                + @"|\{L (?<to>\S+) (?<link>[^}]*)\}|\{(?<list>[on])(?<level>\d)\}|(?<centred>\{c\})|(?<hidden>\{h\})|(?<c>.)",
+                + @"|\{L (?<to>\S+) (?<link>[^}]*)\}|\{(?<list>[on])(?<level>\d)\}|(?<centred>\{c\})|(?<web>\{w\})|(?<right>\{r\})|(?<hidden>\{h\})|(?<c>.)",
             RegexOptions.Singleline))
         {
             if (part.Groups["rows"].Success)
@@ -256,6 +288,14 @@ public sealed class FakeWordDocument
             {
                 item = new Mark(string.Empty, Centred: true);
             }
+            else if (part.Groups["web"].Success)
+            {
+                item = OfTheWeb(item);
+            }
+            else if (part.Groups["right"].Success)
+            {
+                item = item with { RightToLeft = true, AtTheRight = true };
+            }
             else if (part.Groups["kind"].Success)
             {
                 switch (part.Groups["kind"].Value)
@@ -270,13 +310,15 @@ public sealed class FakeWordDocument
             else
             {
                 bool ends = part.Value == "|";
-                marks.Add(ends ? new Mark("\r", List: item.List, Level: item.Level, Centred: item.Centred) : new Mark(part.Value));
+                marks.Add(ends ? item with { Shows = "\r" } : new Mark(part.Value));
                 item = ends ? new Mark(string.Empty) : item;
             }
         }
 
         return item;
     }
+
+    private static Mark OfTheWeb(Mark paragraph) => paragraph with { Style = "Normal (Web)", Spaced = true };
 
     /// <summary>The field's marks and code, which the text does not show, and the object in its result.</summary>
     private IEnumerable<Mark> Workbook(float width, float height)
@@ -297,10 +339,10 @@ public sealed class FakeWordDocument
                     yield return c == '^' ? new Mark("/", table, Shape: 3, Width: 96, Height: 48, Number: ++_shapes) : new Mark(c.ToString(), table);
                 }
 
-                yield return new Mark("\r" + CellMark, table);
+                yield return new Mark("\r" + CellMark, table, Style: "Cell", Spaced: true);
             }
 
-            yield return new Mark("\r" + CellMark, table);
+            yield return new Mark("\r" + CellMark, table, Style: "Cell", Spaced: true);
         }
     }
 
@@ -478,7 +520,11 @@ public sealed class FakeWordDocument
         Mark format = end > start || start == 0 || _now.Marks[start - 1].EndsAParagraph ? _now.Marks[start] : _now.Marks[start - 1];
         Mark paragraph = _now.Marks.Skip(end).First(m => m.EndsAParagraph);
         return Marks(text).Select(m => m.EndsAParagraph
-            ? m with { Table = _now.Marks[start].Table, List = paragraph.List, Level = paragraph.Level, Centred = paragraph.Centred, Hidden = format.Hidden }
+            ? m with
+            {
+                Table = _now.Marks[start].Table, List = paragraph.List, Level = paragraph.Level, Centred = paragraph.Centred, Hidden = format.Hidden,
+                Style = paragraph.Style, Spaced = paragraph.Spaced, RightToLeft = paragraph.RightToLeft, AtTheRight = paragraph.AtTheRight,
+            }
             : m with { Table = _now.Marks[start].Table, Bold = format.Bold, Italic = format.Italic, Hidden = format.Hidden }).ToList();
     }
 
@@ -815,9 +861,11 @@ public sealed class FakeWordDocument
             }
         }
 
+        /// <summary>Of a range with nothing in it, the character behind it, as Word does.</summary>
         public int Delete()
         {
-            _document.Replace(Start, UpToTheLastMark, Array.Empty<Mark>());
+            int end = End > Start ? UpToTheLastMark : Math.Min(Start + 1, _document._now.Marks.Count - 1);
+            _document.Replace(Start, end, Array.Empty<Mark>());
             End = Start;
             return 1;
         }
@@ -829,7 +877,7 @@ public sealed class FakeWordDocument
             End += marks.Count;
         }
 
-        /// <summary>Word's HTML converter, for paragraphs, plain text and tables.</summary>
+        /// <summary>Word's HTML converter, for paragraphs, plain text and tables. What it makes has the look of a web page's.</summary>
         public void InsertFile(string path, object range, bool confirm, bool link, bool attachment)
         {
             string html = File.ReadAllText(path);
@@ -840,7 +888,7 @@ public sealed class FakeWordDocument
             {
                 if (part.Groups["p"].Success)
                 {
-                    marks.AddRange(Marks(Plain(part.Groups["p"].Value) + "\r"));
+                    marks.AddRange(Marks(Plain(part.Groups["p"].Value) + "\r").Select(OfTheWeb));
                     continue;
                 }
 
@@ -993,7 +1041,8 @@ public sealed class FakeWordDocument
         internal WordShape(FakeWordDocument document, int start, int end, int type) =>
             (_document, _start, _end, _type) = (document, start, end, type);
 
-        public int Type => _type == 3 && _document.Linked.Contains(Number) ? 4 : _type;
+        /// <summary>A linked picture is 4 and a linked Office object 2.</summary>
+        public int Type => !_document.Linked.Contains(Number) ? _type : _type == 3 ? 4 : _type == 1 ? 2 : _type;
 
         public float ScaleWidth => _document.Scales.TryGetValue(Number, out float scale) ? scale : 100;
 
@@ -1039,6 +1088,11 @@ public sealed class FakeWordDocument
             if (!SavePictureWithDocument)
             {
                 throw new InvalidOperationException("a picture that is not stored with the document would be gone");
+            }
+
+            if (_document.StaysLinked.Contains(_picture))
+            {
+                throw Failure("BreakLink");
             }
 
             _ = _document.Linked.Remove(_picture);
@@ -1119,14 +1173,36 @@ public sealed class FakeWordDocument
 
         public WordRange Range => _document.Range(_start, _end);
 
+        /// <summary>One of Word's own styles, by its number; only Normal is known here.</summary>
         public object Style
         {
-            set => _document.Change(now => now);
+            set
+            {
+                _document.FailIf("Style");
+                Each(m => m with { Style = (int)value == -1 ? null : throw Failure("a style that is not known here") });
+            }
+        }
+
+        /// <summary>From right to left is 0 and from left to right 1, of the paragraph's mark. Set, it leaves the side as it is.</summary>
+        public int ReadingOrder
+        {
+            get => _document._now.Marks[_end - 1].RightToLeft ? 0 : 1;
+            set => Each(m => m with { RightToLeft = value == 0 });
+        }
+
+        /// <summary>The side it stands at: 0 is left, 1 the middle and 2 right.</summary>
+        public int Alignment
+        {
+            get => _document._now.Marks[_end - 1] is var mark && mark.Centred ? 1 : mark.AtTheRight ? 2 : 0;
+            set => Each(m => m with { Centred = value == 1, AtTheRight = value == 2 });
         }
 
         public WordBorders Borders => new();
 
-        public void Reset() => _document.Set(_start, _end, m => m with { Centred = false, List = 0, Level = 0 });
+        /// <summary>Takes off what was set on the paragraph alone, its direction among it.</summary>
+        public void Reset() => Each(m => m with { Centred = false, List = 0, Level = 0, Spaced = false, RightToLeft = false, AtTheRight = false });
+
+        private void Each(Func<Mark, Mark> to) => _document.Set(_start, _end, to);
     }
 
     public sealed class WordBorders

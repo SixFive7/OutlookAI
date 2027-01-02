@@ -46,6 +46,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What a signature write answers when the signature's file is not there.</summary>
         public const string SignatureFileMissing = "SignatureFileMissing";
 
+        /// <summary>What a signature write answers when Word found nothing in the signature's file to put in.</summary>
+        public const string SignatureFileEmpty = "InsertFileAddedNothing";
+
         /// <summary>Word's built-in Normal style (<c>WdBuiltinStyle.wdStyleNormal</c>), whatever its name in the user's language.</summary>
         internal const int WdStyleNormal = -1;
 
@@ -360,7 +363,7 @@ namespace OutlookAI.Core.AddIn
                     KeepTheQuotesMark(document, bookmarks!, endAfter - belowTheQuotesStart);
                 }
 
-                return endAfter > endBefore ? (true, null) : (false, "InsertFileAddedNothing");
+                return endAfter > endBefore ? (true, null) : (false, SignatureFileEmpty);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
@@ -442,7 +445,12 @@ namespace OutlookAI.Core.AddIn
                 start = (int)((dynamic)range!).Start;
                 end = (int)((dynamic)range).End;
                 ((dynamic)mark).Delete();
-                ((dynamic)range).Delete();
+                if (end > start)
+                {
+                    // Of a range with nothing in it Word deletes the character behind it, which is the quoted mail's.
+                    ((dynamic)range).Delete();
+                }
+
                 return start;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
@@ -490,7 +498,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Stores every linked picture above the quoted mail in the mail itself and returns how many it did. Best effort: a
         /// picture that Word refuses stays linked, and no draft fails over it. Never one in the quoted mail: that is another
-        /// person's, and what it links to on the web is not fetched for it.
+        /// person's, and what it links to on the web is not fetched for it. And never an Office object that a person linked to
+        /// its workbook, which would follow it no longer.
         /// <para>
         /// Word's <c>Range.InsertFile</c> puts a signature's pictures in as links to the files on this PC. Outlook saves such a
         /// link as it is, so the recipient would get no picture, and when the saved draft is opened and changed again Word writes
@@ -538,8 +547,14 @@ namespace OutlookAI.Core.AddIn
                     {
                         shape = collection[i];
 
-                        // For a stored picture Word gives null or refuses: there is nothing to do.
-                        link = ((dynamic)shape!).LinkFormat;
+                        // wdInlineShapeLinkedPicture, and one that is a line across the page.
+                        int type = (int)((dynamic)shape!).Type;
+                        if (type != 4 && type != 8)
+                        {
+                            continue;
+                        }
+
+                        link = ((dynamic)shape).LinkFormat;
                         if (link == null)
                         {
                             continue;
@@ -1146,8 +1161,7 @@ namespace OutlookAI.Core.AddIn
                             continue;
                         }
 
-                        ((dynamic)paragraph).Style = WdStyleNormal;
-                        ((dynamic)paragraph).Reset();
+                        TakeOffItsLook(paragraph!, toNormal: true);
                     }
                     finally
                     {
@@ -1163,6 +1177,37 @@ namespace OutlookAI.Core.AddIn
             {
                 ComObjects.Release(paragraphs);
                 ComObjects.Release(written);
+            }
+        }
+
+        /// <summary>
+        /// Takes off a paragraph what was set on it alone, and <paramref name="toNormal"/> gives it the Normal style. That it runs from
+        /// right to left and stands at that side stays: Hebrew or Arabic text has it from the paragraph it was written in, and is not
+        /// read well without.
+        /// </summary>
+        private static void TakeOffItsLook(object paragraph, bool toNormal)
+        {
+            const int rightToLeft = 0;
+            const int left = 0;
+            const int right = 2;
+            dynamic it = paragraph;
+            bool keeps = ComObjects.TryGetValue(() => (int)it.ReadingOrder) == rightToLeft;
+            int? side = keeps ? ComObjects.TryGetValue(() => (int)it.Alignment) : null;
+            if (toNormal)
+            {
+                it.Style = WdStyleNormal;
+            }
+
+            it.Reset();
+            if (!keeps)
+            {
+                return;
+            }
+
+            it.ReadingOrder = rightToLeft;
+            if (side == left || side == right)
+            {
+                it.Alignment = side.Value;
             }
         }
 
@@ -1508,8 +1553,8 @@ namespace OutlookAI.Core.AddIn
                 at = ((dynamic)document).Range(position, position);
                 paragraphs = ((dynamic)at!).Paragraphs;
                 paragraph = ((dynamic)paragraphs!).Item(1);
-                ((dynamic)paragraph!).Reset();
-                borders = ((dynamic)paragraph).Borders;
+                TakeOffItsLook(paragraph!, toNormal: false);
+                borders = ((dynamic)paragraph!).Borders;
                 ((dynamic)borders!).Enable = 0;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
