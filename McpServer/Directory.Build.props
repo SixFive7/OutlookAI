@@ -11,12 +11,10 @@
   -->
   <PropertyGroup>
     <!--
-      Developer-build version, matching the add-in's Properties/AssemblyInfo.cs convention
-      (R11): both components carry 99.99.99.0 until a release stamps them.
-      The release build (Tools/Publish-Release.ps1) overrides this with -p:Version=<version>,
-      the same value it stamps into AssemblyInfo.cs, so one release produces one version across
-      the whole app.
-      Major 99 is the marker the add-in's UpdateService uses to skip self-updating a dev build.
+      The version of a build on a developer's machine, the same as in the add-in's Properties/AssemblyInfo.cs: both
+      carry 99.99.99.0 until a release stamps them. The release build (Tools/Publish-Release.ps1) replaces it with
+      -p:Version=<version>, the value it also stamps into AssemblyInfo.cs, so every part of one release has one version.
+      The add-in's UpdateService does not update a build whose major version is 99.
     -->
     <Version>99.99.99.0</Version>
     <LangVersion>latest</LangVersion>
@@ -24,69 +22,58 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!--
-      The .NET SDK's security analysers (Q125, decided by the maintainer 2026-10-03): every rule in
-      the Security category that .NET 11 ships, and under TreatWarningsAsErrors every finding is a
-      build error. The level and the reasons for it are written once, in the add-in's
-      NetSecurityAnalyzers.targets at the repository root, which runs the same rules at the same
-      level in the old-style add-in project; keep the two numbers equal. EnableNETAnalyzers because a
-      net48 target does not run the analysers otherwise.
-      A false positive is suppressed at its site with a written Justification, never here.
+      The .NET SDK's security analysers: every rule in the Security category that .NET 11 ships, and because of
+      TreatWarningsAsErrors every finding stops the build. The add-in's NetSecurityAnalyzers.targets, at the root of the
+      repository, runs the same rules at the same level in the add-in's old-style project and says why this level: keep
+      the two numbers equal. EnableNETAnalyzers, because a net48 target does not run the analysers without it.
+      A finding that is no fault is suppressed where it stands, with a written Justification, never here.
     -->
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevelSecurity>11.0-all</AnalysisLevelSecurity>
   </PropertyGroup>
   <PropertyGroup Condition="'$(BuildingInsideVisualStudio)' != 'true'">
     <!--
-      A build outside Visual Studio compiles in processes of its own, which run at the priority of whoever
-      started the build: below normal for everything an agent starts on the maintainer's PC (question 268,
-      2026-12-28: run our load at low priority where possible). The compiler server that builds share by
-      default runs at normal priority whoever asks it - Roslyn starts it with NORMAL_PRIORITY_CLASS, which
-      neither its parent's class nor a Windows rule on the program's name changes - so with it every agent's
-      compile competed with his own programs. The price, measured that night on a full PC: the test project
-      took 98, 71 and 73 s to build with the server and 140, 120 and 116 s without it. Visual Studio keeps
-      its own.
+      A build outside Visual Studio compiles in processes of its own, which run at the priority of whoever started the
+      build: below normal for what an agent starts. The compiler server that builds share by default runs at normal
+      priority, whoever asks it, because Roslyn starts it so, and neither its parent's priority nor a Windows rule on
+      the program's name changes that: every compile of an agent would compete with the programs a person is using.
+      It costs build time: 116 to 140 s for the test project on a busy PC, against 71 to 98 s with the server.
+      Visual Studio keeps the server.
     -->
     <UseSharedCompilation>false</UseSharedCompilation>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OutlookAI.McpServer' and '$(SelfContained)' != 'true'">
     <!--
-      THE RUNTIME THE INSTALLED SERVER STARTS ON (Q172, decided by the maintainer 2026-11-18). The SDK
-      writes these into the PUBLISHED apphost only - a build's own keeps the default search, so a
-      developer build and the test suite run on their SDK's machine-wide runtime as before. The
-      published one looks in two places, in this order: ..\..\dotnet from its own folder - setup
-      puts it in %LOCALAPPDATA%\OutlookAI\Setup\McpServer, so that is %LOCALAPPDATA%\OutlookAI\dotnet,
-      the private copy of Microsoft's runtime setup downloads there - and then the machine-wide .NET.
-      Not DOTNET_ROOT: a variable pointing at another .NET would shadow both. OutlookAI.Core.AddIn's
-      ServerDotnetRuntime names the folder and the version, and Tools/Checks/check-pinned-constants.ps1
-      holds the three together. Measured 2026-11-18 with SDK 11.0.100 on a scratch app: with the
-      private copy there, the apphost ran on it although a machine-wide .NET 11 was installed; with
-      it gone, on the machine-wide one; and with AppRelative alone and no copy, it refused to start.
-      NOT THE COM HOST'S: the server's publish leaves out a referenced executable whose apphost has
-      these options (measured the same day - its publish apphost is made only when it is published
-      itself), so the COM host keeps the default search and the server starts it with DOTNET_ROOT
-      naming the server's own runtime (ComHostSupervisor.OwnRuntimeVariables): one runtime for both.
-      NOT A SELF-CONTAINED PUBLISH'S, since 2026-11-20. Testbed/host/Publish-GuestPayload.ps1 publishes
-      the test guests' copy of the server with its own runtime beside it, and under this search that
-      apphost took the machine-wide .NET, which cannot run a self-contained app: from ecf1f35 on, no
-      guest script could start the server. Skipped when SelfContained is true, the group leaves that
-      apphost the default search, which looks beside itself first. Not a -p:AppHostDotNetSearch on
-      that publish's command line instead, nor a -p:AppHostRelativeDotNet: a global property reaches
-      the COM host's project too, and the publish then leaves out the COM host's exe - measured
-      2026-11-20 for each of the two, the first when the guests' copy had no OutlookAI.ComHost.exe and
-      list_folders there answered that it was missing.
-      Tools/Checks/check-pinned-constants.ps1 holds this condition and refuses either property on a
-      script's command line.
+      Where the installed server looks for its runtime. The SDK writes these two into the apphost of a publish only: a
+      build's own apphost keeps the default search, so a developer's build and the tests run on the .NET that is
+      installed on their machine. The published one looks in two places, in this order: ..\..\dotnet from its own folder,
+      and then the .NET installed on the machine. Setup puts the server in %LOCALAPPDATA%\OutlookAI\Setup\McpServer, so
+      the first is %LOCALAPPDATA%\OutlookAI\dotnet, the copy of Microsoft's runtime that setup downloads. AppRelative
+      alone would refuse to start without that copy.
+      Not DOTNET_ROOT: a variable that names another .NET would hide both.
+      OutlookAI.Core.AddIn's ServerDotnetRuntime names the folder and the version, and
+      Tools/Checks/check-pinned-constants.ps1 holds the three together.
+
+      The COM host does not get these options: the server's publish leaves out a referenced program whose apphost has
+      them. So the COM host keeps the default search, and the server starts it with DOTNET_ROOT naming the server's own
+      runtime (ComHostSupervisor.OwnRuntimeVariables): one runtime for both.
+
+      Nor does a self-contained publish, hence the condition. Testbed/host/Publish-GuestPayload.ps1 publishes the
+      server for the test machines with its runtime beside it. With these options that apphost would take the .NET
+      installed on the machine, which cannot run a self-contained program; the default search looks beside the program
+      first. An option on that publish's command line (-p:AppHostDotNetSearch or -p:AppHostRelativeDotNet) is no way
+      either: it reaches the COM host's project too, and the publish then leaves out OutlookAI.ComHost.exe.
+      Tools/Checks/check-pinned-constants.ps1 holds this condition and refuses both on a script's command line.
     -->
     <AppHostDotNetSearch>AppRelative;Global</AppHostDotNetSearch>
     <AppHostRelativeDotNet>..\..\dotnet</AppHostRelativeDotNet>
   </PropertyGroup>
   <ItemGroup>
     <!--
-      Every [DllImport] in these assemblies loads its DLL from System32 and nowhere else (CA5392,
-      Q125). Each one names a Windows DLL - kernel32, user32, ole32, and in the tests dwmapi and
-      propsys - and without this the search starts in the program's own folder, which for an
-      installed server is the user-writable install folder under %LOCALAPPDATA%. Properties\
-      AssemblyInfo.cs does the same for the add-in.
+      Every [DllImport] in these assemblies loads its DLL from System32 and nowhere else (rule CA5392). Each one names
+      a Windows DLL: kernel32, user32, ole32, and in the tests dwmapi and propsys. Without this the search starts in the
+      program's own folder, which for an installed server is a folder under %LOCALAPPDATA% that any program of that
+      person can write to. Properties\AssemblyInfo.cs does the same for the add-in.
     -->
     <AssemblyAttribute Include="System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute">
       <_Parameter1>System.Runtime.InteropServices.DllImportSearchPath.System32</_Parameter1>

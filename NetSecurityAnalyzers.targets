@@ -1,46 +1,33 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!--
-    THE .NET SDK'S SECURITY ANALYSERS, FOR THE OLD-STYLE PROJECT - OutlookAI.csproj, which imports
-    this file (the elevated helper's project did too, until Q145 (a) removed the helper). Decided
-    by the maintainer 2026-10-03 (Q125 (b)): with the GitHub CI went CodeQL's scan, so the builds
-    run the security analysers that ship with the .NET SDK instead. The MCP server's projects get
-    the same rules, at the same level, from McpServer\Directory.Build.props; this is the add-in's
-    way to them.
+    The .NET SDK's security analysers for the add-in, whose old-style project OutlookAI.csproj imports this file. The
+    mail server's projects get the same rules, at the same level, from McpServer\Directory.Build.props.
 
-    WHY AN SDK IMPORT AND NOT A PACKAGE. The analysers are part of the .NET SDK
-    (<sdk>\Sdks\Microsoft.NET.Sdk\analyzers), which is where an SDK-style project takes them from.
-    The add-in's project is not SDK-style and has no package of its own - the restore both build
-    scripts (Testbed\host\Publish-AddInPayload.ps1 and Tools\Switch-AddInBuild.ps1) run is for
-    OutlookAI.Core.AddIn, which the add-in references - and an analyser package would be a
-    download this needs no more than the Dependencies rule wants it. The import at the bottom
-    asks Visual Studio's MSBuild to resolve Microsoft.NET.Sdk - the SDK the MCP server builds with,
-    found the same way - and imports that SDK's own analyser targets, so these projects run the
-    SDK's analysers from the SDK's own rule-set files. Measured 2026-10-04: Visual Studio 18.10.3
-    (Roslyn 5.10) with SDK 10.0.401, on a scratch project first and then on the add-in itself.
-    Since 2026-11-18 (Q172) that SDK is 11.0.100, the one this workstation has.
+    Why an import of the SDK and not a package. The analysers are part of the .NET SDK
+    (<sdk>\Sdks\Microsoft.NET.Sdk\analyzers), where an SDK-style project takes them from. The add-in's project is not
+    SDK-style and has no package of its own: the restore that both build scripts (Testbed\host\Publish-AddInPayload.ps1
+    and Tools\Switch-AddInBuild.ps1) run is for OutlookAI.Core.AddIn, which the add-in refers to. A package with the
+    analysers would be one more download for what the SDK already has. The import at the bottom asks Visual Studio's
+    MSBuild for Microsoft.NET.Sdk, the SDK the mail server builds with, found the same way, and imports that SDK's own
+    targets for the analysers, so the add-in runs the SDK's analysers from the SDK's own files of rules.
 
-    THE LEVEL, 11.0-all (the same in McpServer\Directory.Build.props): every rule in the Security
-    category that .NET 11's analysers ship, and only that category. 10.0-all until 2026-11-18, when
-    the server moved to .NET 11 (Q172); SDK 11.0.100's two rule-set files list the same 94 rules
-    at the same severities, so the move changed no rule.
-      * all, not the default or "recommended": the default runs almost none of them, and
-        "recommended" leaves out the injection, deserialisation and DLL-search rules (CA2100,
-        CA3001-CA3012, CA2300-CA2362, CA5392), the ones a code scan exists for. "all" found 78
-        sites in the MCP server's projects when it was switched on - 71 of them one rule, CA5392 -
-        and one more in the add-in: a list one person can triage, not a flood.
-      * Security only: "all" in every category is thousands of style and design findings, and it
-        would bury the few that matter. That is not what Q125 asked for.
-      * pinned at 11.0, not "latest": an SDK update must not change the rule set under a build
-        that passed. A newer level is a deliberate edit of this number and of the props file.
-    Every finding is an ERROR. The add-in does not otherwise treat warnings as errors, and a
-    finding that only warns in a scripted build is one nobody reads - so
-    CodeAnalysisTreatWarningsAsErrors makes the SDK pick its "_warnaserror" rule-set files.
-    A real finding is fixed. A false positive is suppressed AT ITS SITE, with
-    [SuppressMessage("Security", "CAxxxx:...", Justification = "<why it is safe>")] - never here,
-    never by rule, and never without the reason.
+    The level, 11.0-all (the same in McpServer\Directory.Build.props): every rule of the Security category that .NET 11
+    ships, and only that category.
+      * all, and not the default or "recommended": the default runs almost none of them, and "recommended" leaves out the
+        rules on injection, deserialisation and where a DLL is loaded from (CA2100, CA3001-CA3012, CA2300-CA2362,
+        CA5392), which are the ones a code scan is for.
+      * Security only: "all" in every category gives thousands of findings on style and design, and the few that matter
+        would be lost among them.
+      * 11.0, and not "latest": an update of the SDK must not change the rules under a build that passed. Go to a newer
+        level by changing this number and the one in the props file.
+    Every finding stops the build. The add-in does not treat other warnings as errors, and nobody reads a warning in a
+    build that a script runs, so CodeAnalysisTreatWarningsAsErrors makes the SDK take its "_warnaserror" files of rules.
+    Repair a real finding. Suppress one that is no fault where it stands, with
+    [SuppressMessage("Security", "CAxxxx:...", Justification = "<why it is safe>")]: never here, never for a whole rule,
+    and never without the reason.
 
-    Imported AFTER Microsoft.CSharp.targets: the SDK's file reads $(Language), which that sets.
-    Visual Studio's own builds read it too, so F5 shows the same findings.
+    Imported after Microsoft.CSharp.targets, because the SDK's file reads $(Language), which that one sets. Visual
+    Studio's own builds read it too, so F5 shows the same findings.
   -->
   <PropertyGroup>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>

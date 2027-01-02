@@ -2,8 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net11.0-windows</TargetFramework>
-    <!-- x64 to match the server host; T2 live tests (Phase 1+) will also need an x64
-         test host for the Search.CollatorDSO OLE DB provider. -->
+    <!-- 64-bit, like the server: the live tests also need it for Windows Search's OLE DB provider. -->
     <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>OutlookAI.McpServer.Tests</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -22,50 +21,40 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <!-- PNG encoding for the S5 screenshot evidence (T2 live tier only; Windows-only
-         like the rest of the test host). Pinned in the 11.0.x family (10.0.x until
-         the move to .NET 11, Q172). -->
+    <!-- Writes the live tests' pictures of the screen as PNG. Its version goes with the .NET the tests run on. -->
     <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OutlookAI.Core\OutlookAI.Core.csproj" />
     <ProjectReference Include="..\OutlookAI.McpServer\OutlookAI.McpServer.csproj" />
-    <!-- The corpus console (OutlookAI.RemediationTools): referenced so the T1 and T2 tiers pin
-         its plans, safety rules and manifests without Outlook, and the project keeps compiling.
-         Its incident commands went on 2026-11-18 (Q170 (a)). -->
+    <!-- The program that fills a test machine with made-up mail: referenced so that the tests hold its plans, its
+         safety rules and its manifests without Outlook. -->
     <ProjectReference Include="..\OutlookAI.RemediationTools\OutlookAI.RemediationTools.csproj" />
-    <!-- The helper setup runs to put the mail server's private .NET runtime in place (Q172):
-         referenced so T1 PrivateRuntimeTests can run its one class against packages built by the
-         test. Its net11.0-windows build; the net48 one is what ships. -->
+    <!-- The helper that setup runs to put the mail server's .NET runtime in place: referenced so that
+         PrivateRuntimeTests can run its one class against packages the test makes. This is its net11.0-windows build;
+         the net48 one is what ships. -->
     <ProjectReference Include="..\OutlookAI.RuntimeSetup\OutlookAI.RuntimeSetup.csproj" />
-    <!-- The same helper for build ORDER only, as an outer build like the stress writer below, which
-         builds the net48 one that ships: T1 RuntimeDownloadTests runs it on the .NET Framework,
-         where a cancelled token does not end a network read as it does on .NET 11. -->
+    <!-- The same helper once more, only so that it is built before the tests, as an outer build like the stress
+         writer below: that builds the net48 one too. RuntimeDownloadTests runs it on .NET Framework, where a cancelled
+         token does not end a network read as it does on .NET 11. -->
     <ProjectReference Include="..\OutlookAI.RuntimeSetup\OutlookAI.RuntimeSetup.csproj"
                       ReferenceOutputAssembly="false"
                       SkipGetTargetFrameworkProperties="true" />
-    <!-- The audit log's multi-process stress writer (Q117). Referenced for build ORDER only - the
-         stress tests start its two executables, they do not load its assembly - and as an outer
-         build (SkipGetTargetFrameworkProperties), which is what builds its net48 target as well as
-         its net11.0-windows one. -->
+    <!-- The programs the tests need a process of their own for. Only so that they are built before the tests: the tests
+         start the two executables and do not load the assembly. SkipGetTargetFrameworkProperties makes it an outer
+         build, which builds its net48 target as well as its net11.0-windows one. -->
     <ProjectReference Include="..\OutlookAI.AuditLogStress\OutlookAI.AuditLogStress.csproj"
                       ReferenceOutputAssembly="false"
                       SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Sequential collections: live tests share one Outlook and time COM operations;
-         parallel collections would also let the fresh-mode send race the oracle walk.
-         diagnosticMessages is ON because the diagnostic channel is the ONLY one xunit
-         reports longRunningTestSeconds through: with it off, that setting was inert, and a
-         wedged test stayed indistinguishable from a slow one until the job timeout killed
-         the run without naming which test hung. Measured before switching it on: zero extra
-         output lines across the whole Category!=Live run (1284 tests), because no test in
-         that tier reaches the 120 s threshold and the long-running reports are the only
-         diagnostics this configuration emits - one line per hung test per 120 s elapsed.
-         The rationale lives here because xunit parses xunit.runner.json as strict JSON,
-         which cannot carry a comment. -->
+    <!-- One collection at a time: the live tests share one Outlook and measure how long its calls take.
+         diagnosticMessages is on because xunit reports longRunningTestSeconds only through its diagnostic channel.
+         Without it a test that hangs looks like a slow one until the time limit ends the run, and nothing names it.
+         With it a hanging test gives one line for every 120 s, and a healthy run gives none.
+         This stands here because xunit reads xunit.runner.json as strict JSON, which has no comments. -->
     <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -74,29 +63,23 @@
          edits of an MCP configuration, the prompt store and its checks, the update schedule, the settings
          it keeps in Outlook - is in OutlookAI.Core.AddIn, which comes along with Core. Three files are
          linked, and none is the add-in's. -->
-    <!-- The stress writer's payload rule (Q117), so the stress tests recompute every line they
-         expect from the same code that wrote it. Its assembly is not referenced, so no type is
-         compiled twice in front of one compilation. -->
+    <!-- How the stress writer makes its lines, so that the stress tests work out every line they expect with the code
+         that wrote it. Its assembly is not referenced, so this type is there once. -->
     <Compile Include="..\OutlookAI.AuditLogStress\StressLines.cs" Link="Linked\StressLines.cs" />
-    <!-- The build's risky-call scanner (Q173 (b)), so T1/RiskyCallScannerTests proves on controls the
-         very code every build runs, and Support/IlReader walks method bodies with its IlWalk. -->
+    <!-- The scanner every build runs for risky calls: RiskyCallScannerTests proves it on controls, and Support/IlReader
+         walks method bodies with its IlWalk. -->
     <Compile Include="..\..\Tools\Build\RiskyCalls.cs" Link="Linked\RiskyCalls.cs" />
     <Compile Include="..\OutlookAI.Core.AddIn\PictureDrawing.cs" Link="Linked\PictureDrawing.cs" />
-    <!-- The hand-declared Windows Search interop (Testbed/guest/SearchCrawlScope.cs) is compiled into
-         OutlookAI.Core since question 260, so T1/SearchCrawlScopeInteropTests pins it there. -->
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Absolute path to the built server exe, baked in at build time so the T3
-         conformance test can spawn it regardless of the test host's working directory.
-         The ProjectReference above guarantees the exe is built first. -->
+    <!-- Where the built server stands, written in at build time so that the T3 tests can start it from any working
+         folder. The ProjectReference above makes sure it is built first. -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>McpServerExePath</_Parameter1>
       <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\OutlookAI.McpServer\bin\$(Configuration)\net11.0-windows\OutlookAI.McpServer.exe'))</_Parameter2>
     </AssemblyAttribute>
-    <!-- Test project directory, so T2 live tests can locate the gitignored
-         live-fixtures/ folder (machine-local settings; never committed). -->
-    <!-- Where the stress writer's builds land: <this>\net11.0-windows and <this>\net48 (Q117). -->
+    <!-- Where the stress writer's builds land: <this>\net11.0-windows and <this>\net48. -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>AuditLogStressBinDir</_Parameter1>
       <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\OutlookAI.AuditLogStress\bin\$(Configuration)'))</_Parameter2>
@@ -106,6 +89,8 @@
       <_Parameter1>RuntimeSetupBinDir</_Parameter1>
       <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\OutlookAI.RuntimeSetup\bin\$(Configuration)'))</_Parameter2>
     </AssemblyAttribute>
+    <!-- The folder of this project, so that the live tests find live-fixtures/, whose settings belong to one machine and
+         are never committed. -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>TestProjectDir</_Parameter1>
       <_Parameter2>$(MSBuildThisFileDirectory)</_Parameter2>

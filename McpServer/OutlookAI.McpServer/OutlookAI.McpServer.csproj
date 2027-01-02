@@ -13,10 +13,8 @@
 
   <ItemGroup>
     <!--
-      Official MCP C# SDK. 2.2.0 = latest stable on nuget.org as of 2026-08-16.
-      Not held back: track latest. Fallback if the SDK ever becomes unusable:
-      hand-rolled stdio JSON-RPC (~200 LOC, spec stable) - the T3 conformance test
-      already speaks raw JSON-RPC and would carry over as-is.
+      The official MCP SDK for C#, at its newest stable version. Should it become unusable: JSON-RPC over stdio is about
+      200 lines, and the T3 tests, which speak it themselves, would hold such a server as they are.
     -->
     <PackageReference Include="ModelContextProtocol" Version="2.2.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
