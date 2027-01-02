@@ -128,7 +128,8 @@ namespace OutlookAI.Core.SearchCheck
         /// The mails of a folder the index holds exactly as they are, each with the address of its entry: same subject, size
         /// and last change. Any edit moves the last change, so what the index holds of such a mail is what the mail says now,
         /// which equal numbers do not show. The arrival time is not asked for, because a draft never arrived. Mails that are
-        /// alike in all three count only when the index has as many entries alike: which of them it lacks is not to be told.
+        /// alike in all three count only when the index has as many entries alike: which of them it lacks is not to be told. For the same
+        /// reason an entry that goes with two mails vouches for neither.
         /// </summary>
         internal static IReadOnlyDictionary<string, string> Unchanged(IReadOnlyList<ComFolderRow> outlook, IReadOnlyList<IndexFolderRow> index)
         {
@@ -152,7 +153,8 @@ namespace OutlookAI.Core.SearchCheck
                 }
             }
 
-            return held;
+            return held.GroupBy(mail => mail.Value, StringComparer.Ordinal).Where(entry => entry.Count() == 1)
+                .ToDictionary(entry => entry.Single().Key, entry => entry.Key, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>

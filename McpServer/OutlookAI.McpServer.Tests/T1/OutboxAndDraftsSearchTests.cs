@@ -199,6 +199,29 @@ public sealed class OutboxAndDraftsSearchTests
         Assert.Equal(new[] { "Offer" }, world.Opened);
     }
 
+    /// <summary>An entry between two drafts that are alike goes with both by its time, and can be that of one at most.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0, 2)]
+    [InlineData(2, 0)]
+    [InlineData(2, 2)]
+    public void OneEntry_IsNotTakenForTwoDraftsAlike(int firstChangedAfter, int withTheWordChangedAfter)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        Folder drafts = inbox.Mailbox.Holding(world, "Drafts", 0);
+        foreach (int second in new[] { firstChangedAfter, 2 - firstChangedAfter })
+        {
+            Mail draft = world.Put(drafts, "Offer", Noon.AddHours(-9));
+            Edit(drafts, draft, second == withTheWordChangedAfter ? "a text with the invoice in it" : "a text without it", Noon.AddSeconds(second));
+        }
+
+        world.Index(drafts, drafts.InOutlook[0] with { ChangedUtc = Noon.AddSeconds(1), Whole = "an older text" });
+        using MailService service = world.Service();
+
+        Assert.Single(service.Search(Request()).Hits);
+        Assert.Equal(2, world.Opened.Count);
+    }
+
     [Fact]
     public void ADraftTheIndexHoldsAsItIs_IsNotOpened_AndIsOneHit()
     {
