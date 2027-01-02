@@ -48,7 +48,7 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>With the prompts as the person has them in Settings.</summary>
         public DraftPrompt()
-            : this(PromptStore.GetSection)
+            : this(PromptStore.Live.GetSection)
         {
         }
 
@@ -239,7 +239,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string ChooseSignature(IReadOnlyList<SignatureInfo> signatures, string? draft, string? thread, string? recipients)
         {
-            return ChooseSignature(PromptStore.GetSection(PromptSection.SignatureSelection), signatures, draft, thread, recipients);
+            return ChooseSignature(PromptStore.Live.GetSection(PromptSection.SignatureSelection), signatures, draft, thread, recipients);
         }
 
         internal static string ChooseSignature(

@@ -126,7 +126,7 @@ public sealed class PromptLintTests
     public void AWarnedAboutPreamble_StillSaves()
     {
         // Whoever takes the sentence out is told what it costs, and may.
-        var store = new PromptStoreCore(new FakePromptRegistry());
+        var store = new PromptStore(new FakePromptRegistry());
         const string stripped = "Rewrite my email nicely.";
 
         Assert.NotEmpty(PromptLint.Warn(PromptSection.Preamble, stripped));

@@ -80,7 +80,7 @@ public sealed class WritingRulesGate
     /// the shipped defaults from the one store the add-in itself uses.
     /// </summary>
     public static WritingRulesGate Shared { get; } =
-        new(() => PromptStore.ReadSection(PromptSection.Preamble));
+        new(() => PromptStore.Live.ReadSection(PromptSection.Preamble));
 
     /// <summary>
     /// Decides whether this call must be refused so the rules can be delivered. One that comes in after an answer with

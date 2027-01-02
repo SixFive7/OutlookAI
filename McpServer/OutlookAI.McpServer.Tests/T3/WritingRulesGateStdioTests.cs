@@ -43,7 +43,7 @@ public sealed class WritingRulesGateStdioTests
     public async Task FirstDraftingCall_IsRefused_AndCarriesTheUsersWritingRulesVerbatim()
     {
         // From where the server reads them too: the user's own rules on this machine, or the ones that come with OutlookAI.
-        string expected = PromptStore.GetSection(PromptSection.Preamble);
+        string expected = PromptStore.Live.GetSection(PromptSection.Preamble);
 
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
         (JsonElement payload, bool isError) = await client.CallToolWithIsErrorAsync("new_draft", DraftArguments);

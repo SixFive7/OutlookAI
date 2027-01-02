@@ -172,7 +172,7 @@ public sealed class WritingRulesGateTests
     public void RulesThatCannotBeRead_AreNotReplacedByTheShippedOnes()
     {
         var registry = new FakePromptRegistry();
-        var store = new PromptStoreCore(registry);
+        var store = new PromptStore(registry);
         string? Delivered() => new WritingRulesGate(() => store.ReadSection(PromptSection.Preamble)).TryClaimDelivery(composesBody: true, out string rules) ? rules : null;
 
         // Somebody who never touched them has the shipped ones, and who emptied them has none.

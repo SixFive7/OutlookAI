@@ -31,10 +31,10 @@ public sealed class PromptStoreTests
         "Proofread", "Revise", "Shorten", "Lengthen", "Formal", "Friendly"
     };
 
-    private static (PromptStoreCore Store, FakePromptRegistry Registry) NewStore()
+    private static (PromptStore Store, FakePromptRegistry Registry) NewStore()
     {
         var registry = new FakePromptRegistry();
-        return (new PromptStoreCore(registry), registry);
+        return (new PromptStore(registry), registry);
     }
 
     private static List<PromptButton> Defaults()
@@ -47,7 +47,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void NothingStored_GivesTheSixShippedButtonsInPaneOrder()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         IList<PromptButton> buttons = store.GetButtons();
 
@@ -65,7 +65,7 @@ public sealed class PromptStoreTests
     [InlineData("Friendly", "Friendly: Rewrite in a warmer, more conversational tone. Keep the same content and meaning.")]
     public void ShippedButtonPrompts_AreTheseTexts(string name, string prompt)
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
 
         PromptButton button = store.GetButtons().Single(b => b.Name == name);
 
@@ -81,7 +81,7 @@ public sealed class PromptStoreTests
     [InlineData(PromptSection.SignatureSelection, "Respond with EXACTLY one signature name")]
     public void ShippedSections_AreTheseTexts(PromptSection section, string expected)
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
 
         Assert.Contains(expected, store.GetSection(section));
         Assert.Equal(PromptDefaults.GetSection(section), store.GetSection(section));
@@ -149,7 +149,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void StoredPromptOverride_WinsOverTheShippedText_EvenWithNoStoredOrder()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Prompts, "Formal", "Formal: rewrite it in Dutch.");
 
         PromptButton formal = store.GetButtons().Single(b => b.Name == "Formal");
@@ -161,7 +161,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void StoredSectionOverride_WinsOverTheShippedText()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Sections, "SignatureRule", "Write like a pirate.");
 
         Assert.Equal("Write like a pirate.", store.GetSection(PromptSection.SignatureRule));
@@ -171,7 +171,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void ClearedSection_StaysCleared_RatherThanFallingBackToTheDefault()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
 
         Assert.True(store.SetSection(PromptSection.ReplyRules, string.Empty));
 
@@ -181,7 +181,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void BlankPromptOverride_IsTreatedAsAbsent_SoTheButtonStillHasAnInstruction()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Prompts, "Shorten", "   ");
 
         Assert.Equal(PromptDefaults.ShortenPrompt, store.GetButtons().Single(b => b.Name == "Shorten").Prompt);
@@ -192,7 +192,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SetSection_ThenGetSection_RoundTripsThroughStorage()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         Assert.True(store.SetSection(PromptSection.Preamble, "You are terse."));
 
@@ -205,7 +205,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SetSection_ToTheShippedText_DeletesTheOverrideInsteadOfStoringACopyOfIt()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         store.SetSection(PromptSection.ReplyRules, "Answer the pirate.");
         Assert.True(registry.Has(Sections, "ReplyRules"));
 
@@ -218,7 +218,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SetSection_TextThatOnlyDiffersInLineEndingsOrPadding_IsNotACustomization()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         // What a text box gives back of the same text.
         string reflowed = PromptDefaults.Preamble.Replace("\r\n", "\n") + "\n";
@@ -231,7 +231,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SectionValueNames_AreTheEnumNames()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         foreach (PromptSection section in Enum.GetValues<PromptSection>())
         {
@@ -245,7 +245,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_WritesTheOrder_AndNoPromptThatEqualsTheShippedOne()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         Assert.True(store.SaveButtons(Defaults()).Succeeded);
 
@@ -257,7 +257,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_KeepsTheOrderTheUserChose()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
         List<PromptButton> reordered = Defaults();
         PromptButton friendly = reordered[5];
         reordered.RemoveAt(5);
@@ -273,7 +273,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_StoresOnlyTheEditedPrompt()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons[4] = new PromptButton("Formal", "Formal: rewrite it in Dutch.");
 
@@ -286,7 +286,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_EditThenPutTheShippedTextBack_LeavesNoOverrideBehind()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> edited = Defaults();
         edited[0] = new PromptButton("Proofread", "Proofread: only fix typos.");
         store.SaveButtons(edited);
@@ -300,7 +300,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_APromptDifferingOnlyInLineEndingsOrPadding_IsNotStored()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons[1] = new PromptButton("Revise", "  " + PromptDefaults.RevisePrompt + "\r\n");
 
@@ -312,7 +312,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_ADeletedShippedButton_StaysDeleted()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons.RemoveAll(b => b.Name == "Shorten");
 
@@ -329,7 +329,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_AnEmptyList_MeansNoButtons_AndIsNotMistakenForNothingStored()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         Assert.True(store.SaveButtons(new List<PromptButton>()).Succeeded);
 
@@ -340,7 +340,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_ACustomButton_IsStoredWithItsPrompt()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons.Add(new PromptButton("Bullets", "Turn the draft into short bullet points."));
 
@@ -353,7 +353,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_RenamingBuildsANewButton_AndPrunesTheOldOverride()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons[4] = new PromptButton("Formal", "Formal: rewrite it in Dutch.");
         store.SaveButtons(buttons);
@@ -371,7 +371,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_RenamingAShippedButtonMakesItCustom_SoItNoLongerTracksTheShippedText()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons[5] = new PromptButton("Vriendelijk", PromptDefaults.FriendlyPrompt);
 
@@ -385,7 +385,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_PrunesOverridesNoButtonPointsAt()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Prompts, "GoneAges", "left over from an older version");
 
         Assert.True(store.SaveButtons(Defaults()).Succeeded);
@@ -396,7 +396,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void RestoreDefaultButtons_DropsTheOrderAndEveryOverride()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons.RemoveAt(0);
         buttons[0] = new PromptButton("Revise", "Revise: be brutal.");
@@ -417,7 +417,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_TwoNamesDifferingOnlyInCase_AreRejected_AndNothingIsWritten()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons.Add(new PromptButton("formal", "Formal: again, but lowercase."));
 
@@ -439,7 +439,7 @@ public sealed class PromptStoreTests
     [InlineData("For\rmal2", "cannot contain line breaks or tabs")]
     public void SaveButtons_AnUnusableName_IsRejected_AndNothingIsWritten(string name, string expected)
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons.Add(new PromptButton(name, "Do the thing."));
 
@@ -453,7 +453,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_ANameLongerThanTheLimit_IsRejected()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons.Add(new PromptButton(new string('x', PromptDefaults.MaxButtonNameLength + 1), "Do the thing."));
 
@@ -466,7 +466,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_ANameExactlyAtTheLimit_IsAccepted()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons.Add(new PromptButton(new string('x', PromptDefaults.MaxButtonNameLength), "Do the thing."));
 
@@ -478,7 +478,7 @@ public sealed class PromptStoreTests
     [InlineData("   ")]
     public void SaveButtons_ABlankPrompt_IsRejected_BecauseItWouldSendAnEmptyAction(string prompt)
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons.Add(new PromptButton("Bullets", prompt));
 
@@ -492,7 +492,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_ReportsEveryProblemAtOnce()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
         var buttons = new List<PromptButton>
         {
             new PromptButton(" Spaced", "Do the thing."),
@@ -508,7 +508,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void ValidateButtons_AnswersWithoutWritingAnything()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         Assert.True(store.ValidateButtons(Defaults()).Succeeded);
         Assert.False(store.ValidateButtons(new List<PromptButton> { new PromptButton("", "x") }).Succeeded);
@@ -518,7 +518,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SaveButtons_WithNoListAtAll_IsRejectedRatherThanClearingEverything()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         PromptValidationResult result = store.SaveButtons(null!);
 
@@ -531,7 +531,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SchemaVersion_IsStampedOnTheFirstWrite_AndNotRewrittenAfterwards()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
 
         store.SetSection(PromptSection.Preamble, "You are terse.");
         Assert.Equal(1, registry.DwordWrites);
@@ -544,7 +544,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void SchemaVersion_IsRestampedIfSomethingRemovesIt()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         store.SetSection(PromptSection.Preamble, "You are terse.");
         registry.DeleteValue(Root, PromptStore.SchemaVersionValueName);
 
@@ -558,7 +558,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void EveryWriteThatLands_RaisesChanged()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
         int raised = 0;
         store.Changed += (sender, e) => raised++;
 
@@ -573,7 +573,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void ARejectedSave_DoesNotRaiseChanged()
     {
-        (PromptStoreCore store, _) = NewStore();
+        (PromptStore store, _) = NewStore();
         int raised = 0;
         store.Changed += (sender, e) => raised++;
 
@@ -585,7 +585,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void ASubscriberThatThrows_DoesNotTurnASuccessfulSaveIntoAFailure()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         store.Changed += (sender, e) => throw new InvalidOperationException("pane rebuild blew up");
 
         Assert.True(store.SaveButtons(Defaults()).Succeeded);
@@ -597,7 +597,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void AFailedWrite_IsReported_AndRaisesChanged_BecausePartOfItCanBeStored()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         int raised = 0;
         store.Changed += (sender, e) => raised++;
         registry.ThrowOnWrite = true;
@@ -616,7 +616,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void ASaveThatFailsHalfway_IsHeardToo()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         List<PromptButton> buttons = Defaults();
         buttons[0] = new PromptButton(buttons[0].Name, "Mine.");
         buttons[1] = new PromptButton(buttons[1].Name, "Mine too.");
@@ -634,7 +634,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void WhoStoresThemAgain_HearsThatSomethingDidNotRead()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Prompts, "Revise", "Mine.");
         Assert.Equal("Mine.", store.ReadButtons()[1].Prompt);
         Assert.Equal(store.GetButtons().Select(b => b.Prompt), store.ReadButtons().Select(b => b.Prompt));
@@ -654,17 +654,17 @@ public sealed class PromptStoreTests
         string[] window = SourceText.Lines(SourceText.OfType(type));
         string code = SourceText.CodeOnly(string.Join('\n', window));
 
-        Assert.Contains("buttons = PromptStore.ReadButtons();", code, StringComparison.Ordinal);
-        Assert.Contains("Sections.Select(PromptStore.ReadSection)", code, StringComparison.Ordinal);
+        Assert.Contains("buttons = PromptStore.Live.ReadButtons();", code, StringComparison.Ordinal);
+        Assert.Contains("Sections.Select(PromptStore.Live.ReadSection)", code, StringComparison.Ordinal);
         int asked = code.IndexOf("if (_promptsNotRead)", StringComparison.Ordinal);
-        Assert.InRange(asked, 1, code.IndexOf("PromptStore.SaveButtons(", StringComparison.Ordinal));
-        Assert.InRange(asked, 1, code.IndexOf("PromptStore.SetSection(", StringComparison.Ordinal));
+        Assert.InRange(asked, 1, code.IndexOf("PromptStore.Live.SaveButtons(", StringComparison.Ordinal));
+        Assert.InRange(asked, 1, code.IndexOf("PromptStore.Live.SetSection(", StringComparison.Ordinal));
     }
 
     [Fact]
     public void AReadThatBlowsUp_FallsBackToTheShippedText_AndNeverThrows()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Root, PromptStore.ButtonsValueName, "Proofread");
         registry.ThrowOnRead = true;
 
@@ -675,7 +675,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void AValueOfTheWrongType_IsTreatedAsAbsent()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Root, PromptStore.ButtonsValueName, 42);
         registry.Seed(Sections, "Preamble", 42);
 
@@ -686,7 +686,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void ACorruptOrder_YieldsOnlyTheNamesThatCanStillBecomeButtons()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         // Blank lines, white space around a name, one that differs only in case, CRLF, and a name without a prompt.
         registry.Seed(Root, PromptStore.ButtonsValueName,
             "Formal\r\n\n  Revise  \nFORMAL\nGoneAges\n");
@@ -700,7 +700,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void AStoredPrompt_IsFoundInAnyCase_LikeRegistryValueNames()
     {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
+        (PromptStore store, FakePromptRegistry registry) = NewStore();
         registry.Seed(Prompts, "formal", "Formal: rewrite it in Dutch.");
 
         Assert.Equal("Formal: rewrite it in Dutch.", store.GetButtons().Single(b => b.Name == "Formal").Prompt);
@@ -710,7 +710,7 @@ public sealed class PromptStoreTests
     [Fact]
     public void ConstructingWithoutABackingStore_IsARefusal()
     {
-        Assert.Throws<ArgumentNullException>(() => new PromptStoreCore(null!));
+        Assert.Throws<ArgumentNullException>(() => new PromptStore(null!));
     }
 
     // ===== The real registry, read only, whatever this machine holds =====
@@ -719,7 +719,7 @@ public sealed class PromptStoreTests
     public void TheLiveStore_ReadsWithoutThrowing_WhateverIsInHkcu()
     {
         // Reads only, and asks only for what is true of any machine: the HKCU here may hold somebody's own prompts.
-        IList<PromptButton> buttons = PromptStore.GetButtons();
+        IList<PromptButton> buttons = PromptStore.Live.GetButtons();
 
         Assert.NotNull(buttons);
         Assert.All(buttons, b => Assert.False(string.IsNullOrWhiteSpace(b.Name)));
@@ -730,7 +730,7 @@ public sealed class PromptStoreTests
 
         foreach (PromptSection section in Enum.GetValues<PromptSection>())
         {
-            Assert.NotNull(PromptStore.GetSection(section));
+            Assert.NotNull(PromptStore.Live.GetSection(section));
         }
     }
 

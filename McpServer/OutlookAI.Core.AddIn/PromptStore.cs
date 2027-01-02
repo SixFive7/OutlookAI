@@ -67,8 +67,17 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// The prompts and quick buttons as the person has them, stored as differences only: a text that equals the shipped
     /// one is not written, and is deleted where it is there. So where nothing is stored the text in
-    /// <see cref="PromptDefaults"/> counts, and a better one reaches everybody who did not edit it.
-    /// <see cref="PromptStore"/> is this class over HKCU.
+    /// <see cref="PromptDefaults"/> counts, and a better one reaches everybody who did not edit it. Nothing is there until the
+    /// person changes something:
+    /// <code>
+    /// HKCU\Software\OutlookAI\Prompts
+    ///   Buttons        REG_SZ     the names of the buttons in order, one per line
+    ///   SchemaVersion  REG_DWORD  the version of this layout
+    ///   ButtonPrompts\ REG_SZ     a prompt, by the name of its button
+    ///   Sections\      REG_SZ     a section, by its name in PromptSection
+    /// </code>
+    /// A value under <c>Sections</c> with any other name is left alone, and read by nobody.
+    /// Nothing is remembered: every read goes to the registry, which costs little and never gives an old prompt.
     /// <para>
     /// A button is its name. The stored list of names, when there is one, says which buttons there are and in which
     /// order; without it they are the six shipped ones, and an empty list is no buttons. A prompt is a value named
@@ -81,10 +90,28 @@ namespace OutlookAI.Core.AddIn
     /// stores them again, or can do without them, asks with a Read that throws. What does not write is told, so that nobody hears "saved" of it.
     /// </para>
     /// </summary>
-    public sealed class PromptStoreCore
+    public sealed class PromptStore
     {
-        private const string PromptsKeyPath = PromptStore.KeyPath + "\\" + PromptStore.ButtonPromptsSubKey;
-        private const string SectionsKeyPath = PromptStore.KeyPath + "\\" + PromptStore.SectionsSubKey;
+        public const string KeyPath = AddInServerContract.AppKeyPath + @"\Prompts";
+
+        public const string ButtonsValueName = "Buttons";
+
+        public const string ButtonPromptsSubKey = "ButtonPrompts";
+
+        public const string SectionsSubKey = "Sections";
+
+        public const string SchemaVersionValueName = "SchemaVersion";
+
+        public const int SchemaVersion = 1;
+
+        private const string PromptsKeyPath = KeyPath + "\\" + ButtonPromptsSubKey;
+        private const string SectionsKeyPath = KeyPath + "\\" + SectionsSubKey;
+
+        /// <summary>
+        /// The one over HKCU. The pane of every open mail window and Settings use this one, so that a save in Settings reaches
+        /// them all through <see cref="Changed"/>.
+        /// </summary>
+        public static readonly PromptStore Live = new PromptStore(WindowsRegistry.Live);
 
         private readonly IWindowsRegistry _registry;
         private readonly object _gate = new object();
@@ -94,7 +121,7 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public event EventHandler Changed = delegate { };
 
-        public PromptStoreCore(IWindowsRegistry registry)
+        public PromptStore(IWindowsRegistry registry)
         {
             if (registry == null)
                 throw new ArgumentNullException(nameof(registry));
@@ -129,7 +156,7 @@ namespace OutlookAI.Core.AddIn
 
         private static IList<PromptButton> Buttons(Func<string, string, string?> read)
         {
-            string? order = read(PromptStore.KeyPath, PromptStore.ButtonsValueName);
+            string? order = read(KeyPath, ButtonsValueName);
             IList<string> names = order != null ? SplitNames(order) : PromptDefaults.ButtonNames;
 
             var buttons = new List<PromptButton>(names.Count);
@@ -218,7 +245,7 @@ namespace OutlookAI.Core.AddIn
                         }
                     }
 
-                    _registry.Write(PromptStore.KeyPath, PromptStore.ButtonsValueName,
+                    _registry.Write(KeyPath, ButtonsValueName,
                         string.Join("\n", names));
 
                     var keep = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
@@ -252,7 +279,7 @@ namespace OutlookAI.Core.AddIn
                 // prompts. The other way round, the shipped buttons would answer with edited ones.
                 foreach (string existing in _registry.TryValueNames(PromptsKeyPath))
                     _registry.Delete(PromptsKeyPath, existing);
-                _registry.Delete(PromptStore.KeyPath, PromptStore.ButtonsValueName);
+                _registry.Delete(KeyPath, ButtonsValueName);
             }, "buttons");
         }
 
@@ -409,9 +436,9 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private void EnsureSchemaVersion()
         {
-            if (_registry.TryReadNumber(PromptStore.KeyPath, PromptStore.SchemaVersionValueName) == PromptStore.SchemaVersion)
+            if (_registry.TryReadNumber(KeyPath, SchemaVersionValueName) == SchemaVersion)
                 return;
-            _registry.Write(PromptStore.KeyPath, PromptStore.SchemaVersionValueName, PromptStore.SchemaVersion);
+            _registry.Write(KeyPath, SchemaVersionValueName, SchemaVersion);
         }
 
         private void RaiseChanged()
@@ -425,91 +452,6 @@ namespace OutlookAI.Core.AddIn
                 // A pane that could not rebuild its buttons does not make the save a failed one.
                 Debug.WriteLine("PromptStore.Changed handler: " + ex.Message);
             }
-        }
-    }
-
-    /// <summary>
-    /// The one <see cref="PromptStoreCore"/> over HKCU, whose members these are. Static, because the pane, Settings and
-    /// the mail server all need the same answer.
-    /// Nothing is there until the person changes something:
-    /// <code>
-    /// HKCU\Software\OutlookAI\Prompts
-    ///   Buttons        REG_SZ     the names of the buttons in order, one per line
-    ///   SchemaVersion  REG_DWORD  the version of this layout
-    ///   ButtonPrompts\ REG_SZ     a prompt, by the name of its button
-    ///   Sections\      REG_SZ     a section, by its name in PromptSection
-    /// </code>
-    /// A value under <c>Sections</c> with any other name is left alone, and read by nobody.
-    /// Nothing is remembered: every read goes to the registry, which costs little and never gives an old prompt.
-    /// </summary>
-    public static class PromptStore
-    {
-        public const string KeyPath = AddInServerContract.AppKeyPath + @"\Prompts";
-
-        public const string ButtonsValueName = "Buttons";
-
-        public const string ButtonPromptsSubKey = "ButtonPrompts";
-
-        public const string SectionsSubKey = "Sections";
-
-        public const string SchemaVersionValueName = "SchemaVersion";
-
-        public const int SchemaVersion = 1;
-
-        /// <summary>
-        /// <see cref="PromptStoreCore.Changed"/>. Static, because several mail windows can be open, and the pane in each
-        /// shows the buttons.
-        /// </summary>
-        public static event EventHandler Changed = delegate { };
-
-        private static readonly PromptStoreCore _core = CreateCore();
-
-        public static IList<PromptButton> GetButtons()
-        {
-            return _core.GetButtons();
-        }
-
-        public static IList<PromptButton> ReadButtons()
-        {
-            return _core.ReadButtons();
-        }
-
-        public static PromptValidationResult ValidateButtons(IEnumerable<PromptButton> buttons)
-        {
-            return _core.ValidateButtons(buttons);
-        }
-
-        public static PromptValidationResult SaveButtons(IEnumerable<PromptButton> buttons)
-        {
-            return _core.SaveButtons(buttons);
-        }
-
-        public static bool RestoreDefaultButtons()
-        {
-            return _core.RestoreDefaultButtons();
-        }
-
-        public static string GetSection(PromptSection section)
-        {
-            return _core.GetSection(section);
-        }
-
-        /// <inheritdoc cref="PromptStoreCore.ReadSection"/>
-        public static string ReadSection(PromptSection section)
-        {
-            return _core.ReadSection(section);
-        }
-
-        public static bool SetSection(PromptSection section, string text)
-        {
-            return _core.SetSection(section, text);
-        }
-
-        private static PromptStoreCore CreateCore()
-        {
-            var core = new PromptStoreCore(WindowsRegistry.Live);
-            core.Changed += (sender, e) => Changed(null, EventArgs.Empty);
-            return core;
         }
     }
 }

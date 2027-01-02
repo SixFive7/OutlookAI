@@ -447,15 +447,15 @@ namespace OutlookAI.TaskPane
             string[] sections;
             try
             {
-                buttons = PromptStore.ReadButtons();
-                sections = Sections.Select(PromptStore.ReadSection).ToArray();
+                buttons = PromptStore.Live.ReadButtons();
+                sections = Sections.Select(PromptStore.Live.ReadSection).ToArray();
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("Prompts: " + ex.Message);
                 _promptsNotRead = true;
-                buttons = PromptStore.GetButtons();
-                sections = Sections.Select(PromptStore.GetSection).ToArray();
+                buttons = PromptStore.Live.GetButtons();
+                sections = Sections.Select(PromptStore.Live.GetSection).ToArray();
             }
 
             _baseline.AddRange(buttons);
@@ -483,7 +483,7 @@ namespace OutlookAI.TaskPane
         private void Commit()
         {
             List<PromptButton> typed = ButtonsAsTyped();
-            PromptValidationResult validation = PromptStore.ValidateButtons(typed);
+            PromptValidationResult validation = PromptStore.Live.ValidateButtons(typed);
             if (!validation.Succeeded)
             {
                 // Only a button can be refused, so show them.
@@ -533,7 +533,7 @@ namespace OutlookAI.TaskPane
                 foreach (string name in new[] { draft.Name.Trim(), before == null ? "" : before.Name, UniqueNewName(kept.Concat(ButtonsAsTyped())) })
                 {
                     kept.Add(new PromptButton(name, prompt));
-                    if (PromptStore.ValidateButtons(kept).Succeeded)
+                    if (PromptStore.Live.ValidateButtons(kept).Succeeded)
                         break;
                     kept.RemoveAt(kept.Count - 1);
                 }
@@ -556,7 +556,7 @@ namespace OutlookAI.TaskPane
                 // Only what was changed here: after every write all open panes build their buttons again.
                 if (PromptDefaults.SameText(_sectionDraft[i], _sectionBaseline[i]))
                     continue;
-                if (!PromptStore.SetSection(Sections[i], _sectionDraft[i]))
+                if (!PromptStore.Live.SetSection(Sections[i], _sectionDraft[i]))
                     problems.Add("\"" + SectionTitle(Sections[i]) + "\" could not be saved.");
             }
 
@@ -566,12 +566,12 @@ namespace OutlookAI.TaskPane
                 {
                     // Not written out: a stored list of buttons is used as it is, so a button that an update adds would never
                     // appear.
-                    if (!PromptStore.RestoreDefaultButtons())
+                    if (!PromptStore.Live.RestoreDefaultButtons())
                         problems.Add("The buttons could not be restored to their defaults.");
                 }
                 else
                 {
-                    PromptValidationResult saved = PromptStore.SaveButtons(buttons);
+                    PromptValidationResult saved = PromptStore.Live.SaveButtons(buttons);
                     if (!saved.Succeeded)
                         problems.Add(saved.Message);
                 }

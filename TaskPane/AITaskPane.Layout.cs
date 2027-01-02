@@ -37,7 +37,7 @@ namespace OutlookAI.TaskPane
         /// <summary>Makes the quick buttons anew from the person's set, which can be empty, and lays the pane out around them.</summary>
         private void RebuildQuickActions()
         {
-            RebuildQuickActions(PromptStore.GetButtons());
+            RebuildQuickActions(PromptStore.Live.GetButtons());
         }
 
         private void RebuildQuickActions(IList<PromptButton> buttons)

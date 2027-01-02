@@ -91,7 +91,7 @@ namespace OutlookAI.TaskPane
             RebuildQuickActions();
             ApplyTheme();
             ThemeService.ThemeChanged += OnThemeChanged;
-            PromptStore.Changed += OnPromptsChanged;
+            PromptStore.Live.Changed += OnPromptsChanged;
             this.FontChanged += AITaskPane_FontChanged;
             RefreshSignatureAvailability();
             PageWheel.PassOnFrom(this);
@@ -593,8 +593,8 @@ namespace OutlookAI.TaskPane
             _requestTimer?.Dispose();
             _draftQuestionTimer?.Dispose();
             ThemeService.ThemeChanged -= OnThemeChanged;
-            // Static events: one left hooked keeps this pane, and the mail's window behind it, until Outlook closes.
-            PromptStore.Changed -= OnPromptsChanged;
+            // These outlive the pane: one left hooked keeps it, and the mail's window behind it, until Outlook closes.
+            PromptStore.Live.Changed -= OnPromptsChanged;
             UpdateService.StateChanged -= OnUpdateStateChanged;
             this.FontChanged -= AITaskPane_FontChanged;
             _versionTimer?.Stop();
