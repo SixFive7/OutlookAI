@@ -144,8 +144,8 @@ under the MIT License.
   Mail that Windows Search cannot read goes to a folder "Not searchable" in the same mailbox, from
   where it can be moved back. The Windows Search service is started or restarted, for which Windows
   may ask for administrator rights. An account that keeps only the last months on your PC is set to
-  keep all its mail, which takes effect after you restart Outlook. Or a mailbox that nothing helps
-  is left out of searches: every answer then names it as not searched, it takes part again once all
+  keep all its mail, which takes effect after you restart Outlook. Or a mailbox that nothing helps,
+  such as one with a folder that never opens, is left out of searches: every answer then names it as not searched, it takes part again once all
   its mail can be searched, and "Search again" on the Outlook tab of OutlookAI Settings takes it
   back at once. The first call changes nothing: the AI gets what would happen and a code, tells you
   and asks, and the same call with that code does it.
@@ -210,7 +210,8 @@ under the MIT License.
   folder, and names the folders where mail is missing and why. It compares numbers only, so it does
   not show whether Windows read the text of every mail and attachment. Health also names the
   mailboxes left out of searches, each AI app's registration, the largest answer Outlook gave so far
-  beside the limit, and an Outlook older than 2016, which OutlookAI does not support.
+  beside the limit, and an Outlook older than 2016, which OutlookAI does not support. Of a mailbox it
+  cannot place it says what that means for a search.
 
 - ✨ **A stuck Outlook is reported with its process ID, how to end it, and what ending it can cost.**
   Every tool that needs Outlook then says what is stuck and why, and tells the AI to tell you.
@@ -480,7 +481,9 @@ under the MIT License.
   hours. So when the mail had been moved or deleted, `read`, `move_mail`, `archive_mail`,
   `save_attachment` and `open_in_outlook` could take another mail with that subject, such as the
   next one of an hourly report, and say that it went well. Now the mail has to be the one of the hit
-  for certain. Otherwise nothing is done, and the answer names the mails it could be.
+  for certain. Otherwise nothing is done, and the answer names the mails it could be. A hit id such
+  as `h12` from before a restart of the mail server could name another mail too, and is now an error
+  that says to search again.
 
 - 🐛 **A rewrite of a draft leaves its pictures, charts, Office objects and tables where they are.**
   3.1.0.325 cleared the whole draft before it wrote the new text, and whatever you had pasted into
@@ -561,26 +564,36 @@ under the MIT License.
   A word had to stand whole in the subject or the text. Now its beginning is enough, so `invo` finds
   `invoice`, and names, addresses, attachments and categories count too. Words in double quotes are
   a phrase. Every word is required. `OR`, `NOT`, a leading minus and prefixes such as `from:` are
-  refused, with what to use in their place; 3.1.0.325 took the first three for words. An attachment
-  that Windows lists twice is shown once.
+  refused, with what to use in their place, also in Dutch, German, French, Spanish, Italian and
+  Portuguese, such as `onderwerp:`; 3.1.0.325 took the first three for words. A Chinese, Japanese or
+  Thai word is also asked in the languages that cut it; no such mailbox was searched yet. An
+  attachment that Windows lists twice is shown once.
+
+- 🐛 **A search with more hits than it gives says how to get the older ones.**
+  The answer names the exact `before` for the next page. The hits of its last second come again,
+  because not all of them may have fitted.
 
 - 🐛 **A search no longer misses mail that came in just now.**
   3.1.0.325 missed some of it without a word in five cases: when more than 200 new mails stood in
   one folder, when any mailbox held a mail dated in the future, when one mailbox was hours behind
   another in the Windows index, when a mail with the same subject had come in whole hours before,
   and when two equal mails came within seconds. The time of a mail is now also right in the night
-  that summer time ends.
+  that summer time ends. A new mail that has only HTML is searched by it, and of one whose header
+  alone is on your PC the answer says that its text was not searched. A logo in the text of a new
+  mail no longer counts as an attachment.
 
 - 🐛 **`after` and `before` go by the clock of your PC, and a date that can be read two ways is refused.**
   They went by UTC, so in Amsterdam a search from 1 July on missed the first two hours of that day.
   A time with an offset, or with `Z` for UTC, means what it says. Write a date as 2026-07-01: one
-  such as 01/07/2026, which was taken for 7 January, is refused.
+  such as 01/07/2026, which was taken for 7 January, is refused, and so is an `after` that is not
+  earlier than `before`. They follow the PC when its time zone changes during a chat. A draft goes by
+  when it was made.
 
 - 🐛 **A search of one folder finds its mail, whatever characters the folder's name holds.**
   3.1.0.325 found little or nothing in a folder with `%`, `*`, `?` or `\` in its name or a space at
-  its end, and looked in the wrong one in a shared mailbox when the name held a slash. Of two
-  folders with the same name side by side it gave the mail of both. Every answer now also writes
-  such a name as you see it in Outlook.
+  its end, or whose path is longer than 512 characters, and looked in the wrong one in a shared
+  mailbox when the name held a slash. Of two folders with the same name side by side it gave the mail
+  of both. Every answer now also writes such a name as you see it in Outlook.
 
 - 🐛 **Mailboxes with the same name, or an old copy of one, are no longer taken for each other.**
   Outlook can show two data files or two shared mailboxes under one name, and OutlookAI went by the
