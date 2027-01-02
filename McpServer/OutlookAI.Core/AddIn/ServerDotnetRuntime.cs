@@ -9,86 +9,72 @@ using Microsoft.Win32;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// THE MAIL SERVER'S .NET RUNTIME (Q172, decided by the maintainer 2026-11-18): which one the server
-    /// runs on, where OutlookAI keeps its own copy of it, and whether this machine has a runtime the
-    /// server can start on. The one copy of those answers (Q154): setup's helper
-    /// (<c>OutlookAI.RuntimeSetup</c>) installs into <see cref="DefaultRoot"/> and checks its work with
-    /// <see cref="IsInstalled(string)"/>, and the add-in asks <see cref="IsAvailable()"/> before it registers the
-    /// server in the AI apps.
+    /// The mail server's .NET runtime: which one it is, where OutlookAI keeps its own copy, and whether this PC has one the server can
+    /// start on. Setup's helper (<c>OutlookAI.RuntimeSetup</c>) installs it, and the add-in asks before it registers the server in the
+    /// AI apps.
     /// <para>
-    /// <b>Where the server finds it.</b> The server and its COM host are framework-dependent .NET 11
-    /// executables, and their apphost looks for a runtime in two places, in order
-    /// (<c>AppHostDotNetSearch</c> in their project files): <c>..\..\dotnet</c> from the executable's
-    /// own folder - <c>%LOCALAPPDATA%\OutlookAI\Setup\McpServer</c> once installed, so this folder - and
-    /// then the machine-wide .NET, where a developer's SDK or a user's own install of .NET 11 sits.
-    /// Setup puts Microsoft's own runtime package for <see cref="Version"/> in the first, per user and
-    /// with no administrator rights, so an update installed silently gets it too.
-    /// </para>
-    /// <para>
-    /// The add-in reaches Core only through this namespace (Q164 (a)): nothing here touches Outlook,
-    /// COM or the index - a registry read and a few file probes.
+    /// The server and its COM host look for a runtime in two places, in this order (<c>AppHostDotNetSearch</c> in their project files):
+    /// <c>..\..\dotnet</c> from their own folder, which for an installed server is <see cref="DefaultRoot"/>, and then the .NET of the
+    /// whole PC. Setup puts Microsoft's own runtime package in the first, which needs no administrator, so a silent update can do it
+    /// too.
     /// </para>
     /// </summary>
     public static class ServerDotnetRuntime
     {
         /// <summary>
-        /// The Microsoft.NETCore.App version setup installs for the server and its COM host. Their
-        /// runtimeconfig asks for 11.0.0, which any 11.x satisfies. Its major is the server's target
-        /// framework's: Tools/Checks/check-pinned-constants.ps1 holds the two together.
+        /// The version of Microsoft.NETCore.App that setup installs. The server asks for 11.0.0, which every 11.x satisfies. Its major
+        /// is that of the server's target framework, and Tools/Checks/check-pinned-constants.ps1 holds the two together.
         /// </summary>
         public const string Version = "11.0.1";
 
         /// <summary>
-        /// The private copy's folder, in OutlookAI's per-user folder beside <c>Setup</c>. The server's
-        /// project bakes <c>..\..\</c> and this name into its apphost (<c>AppHostRelativeDotNet</c>),
-        /// and setup's uninstaller deletes it.
+        /// The folder of OutlookAI's own copy, beside <c>Setup</c>. The server's project writes <c>..\..\</c> and this name into the
+        /// server's executable (<c>AppHostRelativeDotNet</c>), and the uninstaller deletes the folder.
         /// </summary>
         public const string FolderName = "dotnet";
 
-        /// <summary>The major version, "11", that a machine-wide runtime must have.</summary>
+        /// <summary>The major version, "11".</summary>
         public static string Major => Version.Substring(0, Version.IndexOf('.'));
 
-        /// <summary>%LOCALAPPDATA%\OutlookAI\dotnet, where setup installs the private copy.</summary>
+        /// <summary>%LOCALAPPDATA%\OutlookAI\dotnet, where setup puts OutlookAI's own copy.</summary>
         public static string DefaultRoot()
         {
             return Path.Combine(SharedState.Root, FolderName);
         }
 
         /// <summary>
-        /// Whether setup's work is done: <paramref name="root"/> holds <see cref="Version"/>. A server can start on less,
-        /// which is <see cref="IsAvailable()"/>.
+        /// Whether <paramref name="root"/> has <see cref="Version"/>, so that setup's work is done. A server can start on less
+        /// (<see cref="IsAvailable()"/>).
         /// </summary>
         public static bool IsInstalled(string? root)
         {
             return VersionsIn(root).Contains(Version);
         }
 
-        /// <summary><see cref="IsInstalled(string)"/> for the folder setup installs into.</summary>
+        /// <summary>The same for the folder setup installs into.</summary>
         public static bool IsInstalled()
         {
             return IsInstalled(DefaultRoot());
         }
 
         /// <summary>
-        /// Whether the server can start on this machine: some 11.x is complete in the private folder, the one a move of
-        /// <see cref="Version"/> could not replace yet included, or a machine-wide Microsoft.NETCore.App of the same major
-        /// is installed, which is where the apphost looks next.
+        /// Whether the server can start on this PC: OutlookAI's own copy has some 11.x, also an older one that could not be replaced
+        /// yet, or the PC's own .NET has one.
         /// </summary>
         public static bool IsAvailable()
         {
             return IsAvailable(DefaultRoot());
         }
 
-        /// <summary><see cref="IsAvailable()"/> with another private folder.</summary>
+        /// <summary>The same with another folder for OutlookAI's own copy.</summary>
         public static bool IsAvailable(string root)
         {
             return VersionsIn(root).Any() || IsMachineWideInstalled();
         }
 
         /// <summary>
-        /// The runtimes of <see cref="Major"/> under <paramref name="root"/> the apphost can start the server on: it loads
-        /// the host resolver of a version from <c>host\fxr</c>, and that one loads the shared framework of the same
-        /// version from <c>shared</c>.
+        /// The runtimes of <see cref="Major"/> under <paramref name="root"/> that the server can start on: it loads the host resolver of
+        /// a version from <c>host\fxr</c>, and that loads the shared framework of the same version from <c>shared</c>.
         /// </summary>
         public static IReadOnlyList<string> VersionsIn(string? root)
         {
@@ -106,7 +92,7 @@ namespace OutlookAI.Core.AddIn
             return Path.Combine(root, "host", "fxr", version, "hostfxr.dll");
         }
 
-        /// <summary>The names of the folders of <see cref="Major"/> in a folder that has one for each version. None when it cannot be read.</summary>
+        /// <summary>The folders of <see cref="Major"/> in a folder that has one for each version. None when it cannot be read.</summary>
         private static IReadOnlyList<string> Versions(params string[] folder)
         {
             try
@@ -119,9 +105,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>
-        /// What a person reads while <see cref="IsAvailable"/> is false, in OutlookAI Settings and in outlook_health.
-        /// </summary>
+        /// <summary>What a person reads while <see cref="IsAvailable()"/> is false, in OutlookAI Settings and in outlook_health.</summary>
         /// <param name="lastTry">What became of the try just made, one sentence (<see cref="RuntimeSetupTool.Run"/>), or null.</param>
         public static string MissingText(string? lastTry = null)
         {
@@ -131,22 +115,20 @@ namespace OutlookAI.Core.AddIn
                 + @"The log is %LOCALAPPDATA%\OutlookAI\" + FolderName + SetupLogSuffix + ".";
         }
 
-        /// <summary>What the name of the setup helper's log adds to the runtime folder's: <c>dotnet-setup.log</c>, beside it.</summary>
+        /// <summary>What the log of setup's helper is called, after the name of the runtime folder beside it: <c>dotnet-setup.log</c>.</summary>
         public const string SetupLogSuffix = "-setup.log";
 
         /// <summary>
-        /// True when the machine-wide .NET holds some Microsoft.NETCore.App of <see cref="Major"/>:
-        /// the server's roll-forward (Minor) takes a newer 11.x but never a 12.x or a 10.x. Probes the
-        /// folders, because the <c>sharedfx</c> registry key is absent on machines that do have the
-        /// runtime; the <c>x64\sharedhost</c> key, which every x64 .NET installer writes, says where they are.
-        /// Without that key there is none the x64 server can use: on an ARM64 PC, Program Files holds the ARM64 one.
+        /// Whether the .NET of the whole PC has some Microsoft.NETCore.App of <see cref="Major"/>, which the server rolls forward to.
+        /// The <c>x64\sharedhost</c> key, which every x64 installer of .NET writes, says where that .NET is, and its folders say what it
+        /// has: the <c>sharedfx</c> key can be absent where the runtime is there. Without the key there is none the x64 server can use:
+        /// on an ARM64 PC, Program Files holds the ARM64 one.
         /// </summary>
         public static bool IsMachineWideInstalled()
         {
             try
             {
-                // The 64-bit registry view explicitly: Outlook may be a 32-bit process, and under WOW64 the
-                // default view would redirect into Wow6432Node.
+                // The 64-bit view by name: in a 32-bit Outlook the default one is Wow6432Node.
                 using (RegistryKey hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
                 using (RegistryKey? key = hklm.OpenSubKey(@"SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedhost"))
                     return key?.GetValue("Path") is string path && path.Length > 0 && Versions(path, "shared", "Microsoft.NETCore.App").Any();

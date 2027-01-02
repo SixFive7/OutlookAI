@@ -9,22 +9,22 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The installer an update downloads into the user's temp folder: the name of its file, and the script that runs it once
-    /// Outlook has closed. The add-in's <c>UpdateService</c> downloads the file, checks its signature and hands the script to
-    /// a hidden Windows PowerShell, which outlives Outlook.
+    /// The installer an update downloads into the user's temp folder: the name of its file, and the script that runs it once Outlook
+    /// has closed. The add-in's <c>UpdateService</c> downloads the file, checks its signature and hands the script to a hidden Windows
+    /// PowerShell, which outlives Outlook.
     /// </summary>
     public static class UpdateInstaller
     {
         /// <summary>
-        /// How long the script waits after Outlook has gone, so that an Outlook that is opened again at once is seen. One
-        /// opened later than that, while setup is at work, is left alone: it starts with the version it finds, or without
-        /// OutlookAI in the few seconds in which setup has that switched off.
+        /// How long the script waits after Outlook has gone, so that it sees an Outlook that is opened again at once. One that is opened
+        /// later, while setup is at work, is left alone: it starts with the version it finds, or without OutlookAI in the few seconds in
+        /// which setup has that switched off.
         /// </summary>
         public const int GraceSeconds = 2;
 
         /// <summary>
-        /// Windows' entry for the installed OutlookAI, with its version: setup writes it and the uninstaller
-        /// removes it. Its name is setup's own, from <c>AppId</c> in <c>Installer.iss</c>.
+        /// Windows' entry for the installed OutlookAI, with its version: setup writes it and the uninstaller removes it. Its name comes
+        /// from <c>AppId</c> in <c>Installer.iss</c>.
         /// </summary>
         public const string UninstallKey = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{78AF2871-0CEB-4451-B80D-455552E37C91}_is1";
 
@@ -37,8 +37,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether a file has a name of <see cref="NewName"/>'s, and so is a download nobody needs any more once a new one
-        /// starts. A release's own installer, <c>OutlookAI-v3.2.0.1900.exe</c>, never has.
+        /// Whether a file has a name of <see cref="NewName"/>'s: a download that nobody needs once a new one starts. A release's own
+        /// installer, <c>OutlookAI-v3.2.0.1900.exe</c>, does not.
         /// </summary>
         public static bool IsName(string fileName)
         {
@@ -46,9 +46,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The copy of itself that setup leaves beside its folder when a silent update was refused, because a program had
-        /// OutlookAI's files open: <c>OwnCopy</c> in Installer.iss. The next update is made from it instead of from a new
-        /// download of 48 MB.
+        /// The copy of itself that setup leaves beside its folder when a silent update was refused, because a program had OutlookAI's
+        /// files open (<c>RefusedCopy</c> in Installer.iss). The next update is made from it, which saves a download of 48 MB.
         /// </summary>
         public static string RefusedCopy => Path.Combine(SharedState.Root, "Setup.update.exe");
 
@@ -61,12 +60,12 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Waits for this user's Outlook to close and runs <paramref name="installer"/>, unless OutlookAI is no longer
-        /// installed or no longer older, an Outlook is open again, whose own updater then takes the update up, or setup or the
-        /// uninstaller is at work. The file goes in every case. Outlook can stay open for days after the download, and a person
-        /// can install a newer version meanwhile: until 2026-12-29 this one went over it.
+        /// Waits for this user's Outlook to close and runs <paramref name="installer"/>. Not when OutlookAI is uninstalled or already as
+        /// new, because Outlook can stay open for days after the download and a person can install a newer version meanwhile; not when an
+        /// Outlook is open again, whose own updater then takes the update up; and not while setup or the uninstaller is at work. The file
+        /// goes in every case.
         /// </summary>
-        /// <param name="outlook">The name of Outlook's process, and the two after it: other ones in a test.</param>
+        /// <param name="outlook">The name of Outlook's process. This and the two after it are others in a test.</param>
         public static string Script(string installer, string outlook = "outlook", string uninstallKey = UninstallKey, string setupMutex = InstallerRunning.MutexName)
         {
             string file = Quoted(installer);
@@ -77,7 +76,7 @@ namespace OutlookAI.Core.AddIn
                 "Start-Sleep -Seconds " + GraceSeconds.ToString(CultureInfo.InvariantCulture),
                 "$setup = $null",
                 "try { [void][System.Threading.Mutex]::TryOpenExisting(" + Quoted(setupMutex) + ", [ref]$setup) } catch { }",
-                // A version that is not there is nothing here, and Inno Setup fills the installer's up with spaces.
+                // A version that cannot be read counts as none. Inno Setup fills the installer's up with spaces.
                 "$old = [string](Get-ItemProperty -LiteralPath " + Quoted(uninstallKey) + " -ErrorAction SilentlyContinue).DisplayVersion -as [version]",
                 "$new = (Get-Item -LiteralPath " + file + ").VersionInfo.ProductVersion.Trim() -as [version]",
                 "if ($old -and $new -and $old -lt $new -and -not (& $outlook) -and -not $setup) {",
@@ -87,8 +86,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// A text between PowerShell's single quotes, where two of them stand for one. PowerShell takes the four typographic
-        /// ones for the same character.
+        /// A text between PowerShell's single quotes, where two of them stand for one. PowerShell takes the four typographic ones for the
+        /// same character.
         /// </summary>
         private static string Quoted(string text)
         {

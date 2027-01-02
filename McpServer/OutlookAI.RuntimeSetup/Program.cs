@@ -6,18 +6,14 @@ using System.IO;
 namespace OutlookAI.RuntimeSetup
 {
     /// <summary>
-    /// Setup runs this after it has copied its files, hidden, on every install and every silent
-    /// update, and reads the exit code (<see cref="PrivateRuntime.ExitCode"/>): 0 when the server's
-    /// runtime is in place - it was already, or it is now - and anything else when it is not, with the
-    /// log saying why. One optional argument, <c>--from &lt;folder&gt;</c>: a folder - setup passes its
-    /// own - where Microsoft's runtime package may already be, under the name Microsoft gives it
-    /// (<see cref="PrivateRuntime.PackageFileName"/>); it is held to the same length and SHA-512 as a
-    /// download would be. It prints how far the download is, for setup to show. Everything else is
-    /// <see cref="PrivateRuntime"/>'s: this reads the arguments and nothing more.
+    /// Setup's helper, which setup runs hidden after it has copied its files, at every install and every silent update. It puts the mail
+    /// server's .NET runtime in place and exits with <see cref="PrivateRuntime.ExitCode"/>: 0 when the server has a runtime to start on,
+    /// and the log says why where not. With <c>--from &lt;folder&gt;</c> it first looks there for Microsoft's package
+    /// (<see cref="PrivateRuntime.PackageFileName"/>); setup gives the folder it was started from. It prints how far the download is, for
+    /// setup to show.
     /// <para>
-    /// Setup runs it for one more step, with <c>--reconcile-clients install|update</c> and, from the
-    /// uninstaller, <c>--unregister-clients</c>: the mail server's entries in the AI apps
-    /// (Q246, Q250, Q252), which are <see cref="McpClientsStep"/>'s.
+    /// With <c>--reconcile-clients install|update</c>, or <c>--unregister-clients</c> from the uninstaller, it does
+    /// <see cref="McpClientsStep"/>: the mail server's entries in the AI apps.
     /// </para>
     /// </summary>
     internal static class Program
@@ -44,7 +40,7 @@ namespace OutlookAI.RuntimeSetup
             }
             catch (IOException)
             {
-                // Nobody reads any more; the runtime is still wanted.
+                // Nobody reads any more, and the runtime is still wanted.
             }
         }
     }

@@ -8,45 +8,37 @@ using System.Security.Cryptography.X509Certificates;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// THE CHECK AN INSTALLER'S SIGNATURE HAS TO PASS before the updater runs it: the add-in's
-    /// <c>UpdateService</c> makes it of every installer it downloads, and <c>Tools/Publish-Release.ps1</c>
-    /// makes it of the installer it has just signed, so a release is refused unless every installed copy
-    /// would accept what it publishes. One source both compile (Q171 (c), decided by the maintainer
-    /// 2026-11-18): until then the release script restated the WinVerifyTrust call and the rule in a
-    /// copy of its own.
+    /// The check an installer's signature has to pass before the updater runs it. The add-in's <c>UpdateService</c> makes it of every
+    /// installer it downloads, and <c>Tools/Publish-Release.ps1</c> of the one it has just signed, so that no release goes out that an
+    /// installed OutlookAI would refuse.
     ///
     /// <para>
-    /// The installer is Authenticode-signed with a SELF-SIGNED certificate (CN=OutlookAI). Two things
-    /// are required: the signature is cryptographically valid, so the file was not changed, and the
-    /// signer is exactly the pinned certificate. Because the certificate is self-signed, WinVerifyTrust
-    /// answers CERT_E_UNTRUSTEDROOT for a perfectly valid file, so that one "valid hash, untrusted
-    /// root" answer is accepted beside 0, and the signer is then pinned by thumbprint. Every other
-    /// answer is refused. It fails closed: any error counts as unverified, which stops the automatic
-    /// update and leaves a manual one working.
+    /// The installer is signed with a certificate of its own making (CN=OutlookAI). Two things are required: the signature is valid, so
+    /// the file was not changed, and the signer is exactly the pinned certificate. Windows trusts no such certificate by itself, so
+    /// WinVerifyTrust answers CERT_E_UNTRUSTEDROOT for a valid file, and that answer is accepted beside 0. Every other answer, and every
+    /// error, refuses the file: the automatic update then stops, and one by hand still works.
     /// </para>
     ///
     /// <para>
-    /// C# 5, AND NOTHING ELSE OF CORE. The release script compiles this file alone with Add-Type, which
-    /// in Windows PowerShell 5.1 - the shell its self-test runs under on the build VM - is the .NET
-    /// Framework's own C# 5 compiler: no <c>=&gt;</c> members, no <c>$""</c>, no <c>nameof</c>, no
-    /// <c>?.</c>, no <c>?</c> on a reference type, no <c>when</c> on a catch, and no type of Core's.
+    /// Written in C# 5, with nothing else of Core: the release script compiles this file alone with Add-Type, which in Windows
+    /// PowerShell 5.1 is the compiler of the .NET Framework. So no <c>=&gt;</c> members, no <c>$""</c>, no <c>nameof</c>, no <c>?.</c>,
+    /// no <c>?</c> on a reference type and no <c>when</c> on a catch.
     /// </para>
     /// </summary>
     public static class InstallerSignature
     {
-        // WinVerifyTrust's answer for a valid signature whose chain ends in a root this machine does
-        // not trust - the self-signed release certificate's, on every machine.
+        // WinVerifyTrust's answer for a valid signature whose certificate ends in a root this PC does not trust.
         private const int CertEUntrustedRoot = unchecked((int)0x800B0109);
 
-        // What the check answers when the call itself fails: unverified.
+        // For when the call itself fails.
         private const int EFail = unchecked((int)0x80004005);
 
         private static readonly Guid WinTrustActionGenericVerifyV2 =
             new Guid("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
 
         /// <summary>
-        /// The updater's whole check of the installer at <paramref name="path"/>: an empty string when
-        /// it may run, and otherwise the reason it may not, in the words the update line shows.
+        /// The whole check of the installer at <paramref name="path"/>: an empty string when it may run, and otherwise why not, in the
+        /// words the update line shows.
         /// </summary>
         public static string Refusal(string path, string pinnedThumbprint)
         {
@@ -58,11 +50,9 @@ namespace OutlookAI.Core.AddIn
 
             try
             {
-                // The signer, read the way every installed copy reads it. .NET 9 made the call obsolete
-                // (SYSLIB0057) for a loader that reads no Authenticode signature, and Core's .NET 11 build
-                // compiles this file too. 1692 first: Windows PowerShell 5.1's compiler takes only a
-                // numbered warning, and calls SYSLIB0057 an invalid number - a warning, which Add-Type
-                // makes an error.
+                // .NET 9 made this call obsolete (SYSLIB0057) in favour of a loader that reads no Authenticode signature. 1692 comes
+                // first because the compiler of Windows PowerShell 5.1 takes only a numbered warning: it calls SYSLIB0057 an invalid
+                // number, which is a warning, and Add-Type makes that an error.
 #pragma warning disable 1692
 #pragma warning disable SYSLIB0057
                 using (X509Certificate2 cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
@@ -78,10 +68,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>
-        /// The first half of the rule: an empty string for the two WinVerifyTrust answers the updater
-        /// accepts, 0 and CERT_E_UNTRUSTEDROOT (0x800B0109), and the reason for any other.
-        /// </summary>
+        /// <summary>The first half: an empty string for 0 and CERT_E_UNTRUSTEDROOT, and the reason for any other answer.</summary>
         public static string TrustRefusal(int trustResult)
         {
             if (trustResult == 0 || trustResult == CertEUntrustedRoot)
@@ -92,10 +79,7 @@ namespace OutlookAI.Core.AddIn
             return "Installer signature is invalid or missing (0x" + trustResult.ToString("X8", CultureInfo.InvariantCulture) + ").";
         }
 
-        /// <summary>
-        /// The second half: an empty string when the signer's thumbprint is the pinned one, in either
-        /// case, and the reason when it is not.
-        /// </summary>
+        /// <summary>The second half: an empty string when the signer's thumbprint is the pinned one, and the reason when not.</summary>
         public static string SignerRefusal(string signerThumbprint, string pinnedThumbprint)
         {
             if (string.Equals(signerThumbprint, pinnedThumbprint, StringComparison.OrdinalIgnoreCase))
@@ -107,9 +91,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// WinVerifyTrust's answer for the file at <paramref name="path"/>, asked with the generic
-        /// Authenticode action, no UI, no revocation check and WTD_SAFER_FLAG; E_FAIL (0x80004005)
-        /// when the call itself fails.
+        /// WinVerifyTrust's answer for the file at <paramref name="path"/>, asked without a window and without a check for revocation;
+        /// E_FAIL (0x80004005) when the call itself fails.
         /// </summary>
         public static int WinVerifyTrustFile(string path)
         {
@@ -150,7 +133,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch
             {
-                // Fail closed: any marshalling or P/Invoke problem means "not verified".
+                // Whatever went wrong here, the file is not verified.
                 return EFail;
             }
             finally
@@ -165,8 +148,8 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        // From System32 and nowhere else, whichever assembly this is compiled into: Core and the add-in
-        // say so for every call they make (CA5392), and an assembly Add-Type compiles says nothing.
+        // From System32 and nowhere else. Core and the add-in say so for every call they make (CA5392), but an assembly that Add-Type
+        // compiles does not.
         [DllImport("wintrust.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, IntPtr pWVTData);
