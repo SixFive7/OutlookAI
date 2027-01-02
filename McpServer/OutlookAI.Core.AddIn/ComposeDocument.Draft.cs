@@ -679,9 +679,9 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private static string WriteTemporaryHtmlFile(string html, bool hasBoundary)
         {
-            string directory = Path.Combine(SharedState.Root, "tmp");
+            string directory = BodyFolder;
             Directory.CreateDirectory(directory);
-            PurgeStaleTemporaryFiles(directory);
+            RemoveOldBodies(directory);
 
             string path = Path.Combine(directory, "draft-body-" + Guid.NewGuid().ToString("N") + ".htm");
             string document = SignatureText.EnsureHtmlDocument(html + (hasBoundary ? "\r\n<p>&nbsp;</p>" : string.Empty));
@@ -689,8 +689,18 @@ namespace OutlookAI.Core.AddIn
             return path;
         }
 
-        /// <summary>Best-effort cleanup of temp bodies a crashed run could have left behind.</summary>
-        private static void PurgeStaleTemporaryFiles(string directory)
+        private static string BodyFolder => Path.Combine(SharedState.Root, "tmp");
+
+        /// <summary>
+        /// Deletes the files with the text of a draft that are an hour old or older: a run that was ended while Word took the text
+        /// in left them. Best effort. The mail server asks for it as it starts, because nobody may write such a draft again.
+        /// </summary>
+        public static void RemoveOldBodies()
+        {
+            RemoveOldBodies(BodyFolder);
+        }
+
+        internal static void RemoveOldBodies(string directory)
         {
             try
             {

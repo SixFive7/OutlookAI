@@ -23,9 +23,10 @@ if (args is [AddInServerContract.WarmUpSwitch])
 // generic host's defaults - ServerHost says why.
 HostApplicationBuilder builder = ServerHost.CreateBuilder();
 
-// The copies of contacts that are past their 90 days go on a thread of their own: the start does not wait for the disk, and
-// nothing that goes wrong there reaches it.
+// The copies of contacts that are past their 90 days go on a thread of their own, and so does the text of a draft that an
+// earlier run left in a file: the start does not wait for the disk, and nothing that goes wrong there reaches it.
 _ = Task.Run(MailService.RemoveOldContactCopies);
+_ = Task.Run(ComposeDocument.RemoveOldBodies);
 
 // The COM host child holds every Outlook reference this product takes out. It releases them when it exits by itself and
 // not when it is terminated, so something has to ask it to. The gateway is a static Lazy in ServerRuntime that no
