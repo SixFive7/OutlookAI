@@ -52,22 +52,20 @@ if ($DisplayName -match '[\\/]') {
     throw "'$DisplayName' contains a slash. '/' is the one character Outlook is consistently reported to reject in a folder name."
 }
 
-$target = $StoreFilePath
-try { $target = [System.IO.Path]::GetFullPath($StoreFilePath) } catch {}
+$target = Resolve-PstPath -Path $StoreFilePath
 
-$ol = $null
-$ns = $null
-try {
-    # GetDefaultFolder starts MAPI on the default profile. NameSpace.Logon can ask for a profile even when one is the default.
-    $ol = New-Object -ComObject Outlook.Application
-    $ns = $ol.GetNamespace('MAPI')
-    $null = $ns.GetDefaultFolder(6)
-
-    $store = $null
-    for ($i = 1; $i -le $ns.Stores.Count; $i++) {
-        $s = $ns.Stores.Item($i)
-        if ($s.FilePath -and ($s.FilePath -ieq $target)) { $store = $s; break }
+# The store of the .pst, or nothing when the profile has none.
+function Get-TargetStore($NameSpaceObject) {
+    for ($i = 1; $i -le $NameSpaceObject.Stores.Count; $i++) {
+        $s = $NameSpaceObject.Stores.Item($i)
+        if ($s.FilePath -and ($s.FilePath -ieq $target)) { return $s }
     }
+}
+
+Invoke-WithOutlookSession -Body {
+    param($ns)
+
+    $store = Get-TargetStore $ns
     if (-not $store) {
         Say "Stores in this profile:"
         for ($i = 1; $i -le $ns.Stores.Count; $i++) {
@@ -93,11 +91,7 @@ try {
     Start-Sleep -Seconds 2
 
     # Read back from the collection: $store could still give the value that was just set.
-    $after = $null
-    for ($i = 1; $i -le $ns.Stores.Count; $i++) {
-        $s = $ns.Stores.Item($i)
-        if ($s.FilePath -and ($s.FilePath -ieq $target)) { $after = $s; break }
-    }
+    $after = Get-TargetStore $ns
     if (-not $after) { throw "The store vanished from the profile after the rename." }
 
     Say ("after:   Store.DisplayName='{0}'  root.Name='{1}'" -f $after.DisplayName, $after.GetRootFolder().Name)
@@ -105,10 +99,4 @@ try {
         throw "Store.DisplayName reads '$($after.DisplayName)', not '$DisplayName'. The root folder was renamed but the store did not follow."
     }
     Say "OK - Store.DisplayName is '$DisplayName'."
-}
-finally {
-    foreach ($v in @($ns, $ol)) {
-        if ($v) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($v) }
-    }
-    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
 }
