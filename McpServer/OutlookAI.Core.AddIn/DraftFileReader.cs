@@ -163,8 +163,10 @@ namespace OutlookAI.Core.AddIn
             {
                 return Not(name, file, Kind(name), TooMuchText);
             }
-            catch (Exception ex) when (ex is InvalidDataException || ex is XmlException || ex is IOException || ex is NotSupportedException)
+            catch (Exception ex) when (ex is InvalidDataException || ex is XmlException || ex is IOException || ex is NotSupportedException
+                || ex is ArgumentException)
             {
+                // The last: .NET Framework, when a part has a name that no file can have.
                 return Not(name, file, Kind(name), Damaged);
             }
         }
