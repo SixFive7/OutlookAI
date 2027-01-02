@@ -51,11 +51,11 @@ namespace OutlookAI.Core.Com
             return ComSessionOperations.IsRetryable(operationName)
                 ? string.Format(
                     CultureInfo.InvariantCulture,
-                    "'{0}' only READS mail, so nothing was changed by it.",
+                    "'{0}' only READS, so nothing was changed by it.",
                     Name(operationName))
                 : string.Format(
                     CultureInfo.InvariantCulture,
-                    "'{0}' CHANGES mail and it did not answer, so whether it took effect is UNKNOWN.",
+                    "'{0}' CHANGES something and it did not answer, so whether it took effect is UNKNOWN.",
                     Name(operationName));
         }
 
@@ -68,11 +68,11 @@ namespace OutlookAI.Core.Com
             return ComSessionOperations.IsRetryable(operationName)
                 ? string.Format(
                     CultureInfo.InvariantCulture,
-                    "'{0}' only READS mail: it succeeded, nothing was changed, and only the answer was lost.",
+                    "'{0}' only READS: it succeeded, nothing was changed, and only the answer was lost.",
                     Name(operationName))
                 : string.Format(
                     CultureInfo.InvariantCulture,
-                    "'{0}' CHANGES mail: the work SUCCEEDED and its effect STANDS - only the answer was lost, "
+                    "'{0}' CHANGES something: the work SUCCEEDED and its effect STANDS - only the answer was lost, "
                     + "so do NOT repeat it.",
                     Name(operationName));
         }

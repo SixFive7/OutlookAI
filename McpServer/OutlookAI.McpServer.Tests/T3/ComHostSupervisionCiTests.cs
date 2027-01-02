@@ -87,7 +87,7 @@ public sealed class ComHostSupervisionCiTests
         // With the operation and the limit, so that somebody who reads it knows what was slow.
         string message = error.GetProperty("message").GetString()!;
         Assert.Contains("GetAccounts", message, StringComparison.Ordinal);
-        Assert.Contains(DeadlineMs, message, StringComparison.Ordinal);
+        Assert.Contains("within 4 s", message, StringComparison.Ordinal);
     }
 
     [Fact]

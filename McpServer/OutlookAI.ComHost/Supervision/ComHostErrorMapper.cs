@@ -115,7 +115,7 @@ namespace OutlookAI.ComHost.Supervision
     public sealed class ComHostTimeoutException : TimeoutException
     {
         public ComHostTimeoutException(string operation, long deadlineMilliseconds)
-            : base($"Outlook did not answer '{operation}' within {deadlineMilliseconds} ms.")
+            : base($"Outlook did not answer '{operation}' within {ComOperationBudgets.InSeconds(deadlineMilliseconds)}.")
         {
             Operation = operation;
             DeadlineMilliseconds = deadlineMilliseconds;

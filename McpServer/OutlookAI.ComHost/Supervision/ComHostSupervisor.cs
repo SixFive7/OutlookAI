@@ -685,8 +685,8 @@ namespace OutlookAI.ComHost.Supervision
             }
 
             BeginReplacement(pending.Generation, pending.CountsTowardUnresponsive
-                ? $"'{pending.Operation}' exceeded its {pending.DeadlineMilliseconds} ms budget; the helper process was restarted."
-                : $"'{pending.Operation}' ran past the {pending.DeadlineMilliseconds} ms budget its caller set for it, so the "
+                ? $"'{pending.Operation}' had no answer within {ComOperationBudgets.InSeconds(pending.DeadlineMilliseconds)}; the helper process was restarted."
+                : $"'{pending.Operation}' ran past the {ComOperationBudgets.InSeconds(pending.DeadlineMilliseconds)} its caller set for it, so the "
                   + "helper process was restarted. That alone does not mean that Outlook is not responding.");
             pending.Completion.SetException(
                 new ComHostTimeoutException(pending.Operation, pending.DeadlineMilliseconds));
@@ -821,7 +821,7 @@ namespace OutlookAI.ComHost.Supervision
             {
                 // Says what happened: not every failure here is a timeout.
                 string reason = ex is OperationCanceledException
-                    ? $"the helper process that drives Outlook did not connect within {handshakeBudgetMilliseconds} ms"
+                    ? $"the helper process that drives Outlook did not connect within {ComOperationBudgets.InSeconds(handshakeBudgetMilliseconds)}"
                     : $"the connection to the helper process that drives Outlook failed ({ex.GetType().Name}: {ex.Message})";
                 NoteStartFailure(reason);
                 TearDownChild();
@@ -1026,7 +1026,7 @@ namespace OutlookAI.ComHost.Supervision
 
             return ComSessionOperations.IsRetryable(operation)
                 ? opening + " This request itself was not at fault, and it only READ - retrying it is safe."
-                : opening + " This request itself was not at fault, but it CHANGES mail and that process ended before it "
+                : opening + " This request itself was not at fault, but it CHANGES something and that process ended before it "
                     + "answered, so whether it took effect is UNKNOWN. Do not simply retry it: check the current state "
                     + "first (read the item, or search for it) and decide from what you find.";
         }

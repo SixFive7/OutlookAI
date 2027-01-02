@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System;
-using System.Globalization;
 
 namespace OutlookAI.Core.Com
 {
@@ -38,9 +37,7 @@ namespace OutlookAI.Core.Com
         /// <param name="busyWith">The request it waited behind, when known.</param>
         /// <param name="budgetMilliseconds">How long the request could take, its wait included.</param>
         public OutlookBusyException(string operation, string? busyWith, long budgetMilliseconds)
-            : base("'" + operation + "' got no answer within its "
-                 + (budgetMilliseconds / 1000.0).ToString("0.#", CultureInfo.InvariantCulture)
-                 + " s, because OutlookAI asks Outlook one thing at a time and an earlier request"
+            : base("'" + operation + "' got no answer within its " + ComOperationBudgets.InSeconds(budgetMilliseconds) + ", because OutlookAI asks Outlook one thing at a time and an earlier request"
                  + (string.IsNullOrEmpty(busyWith) ? string.Empty : ", '" + busyWith + "',")
                  + " was still running. That request goes on, and nothing was changed by this one.")
         {

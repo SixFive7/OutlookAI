@@ -84,7 +84,7 @@ public sealed class SessionRetryClassificationTests
     [InlineData("SomeMethodAddedLater", false)]
     public void AnInterruptedRequest_IsToldWhetherItIsSafeToRetry(string operation, bool retryable)
     {
-        foreach (string? cause in new[] { null, "'TryUpdateDraft' exceeded its 300000 ms budget." })
+        foreach (string? cause in new[] { null, "'TryUpdateDraft' had no answer within 300 s." })
         {
             string message = ComHostSupervisor.DescribeInterruption(operation, cause);
 

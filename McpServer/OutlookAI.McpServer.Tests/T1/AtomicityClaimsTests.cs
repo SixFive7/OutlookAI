@@ -129,7 +129,7 @@ public sealed class AtomicityClaimsTests
         string advice = OutlookTools.ComFailureAdvice(null);
 
         Assert.Contains("whether anything was changed is not known", advice, StringComparison.Ordinal);
-        Assert.DoesNotContain("CHANGES mail and it did not answer", advice, StringComparison.Ordinal);
+        Assert.DoesNotContain("CHANGES something and it did not answer", advice, StringComparison.Ordinal);
     }
 
     [Fact]

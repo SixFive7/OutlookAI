@@ -77,7 +77,7 @@ public sealed class InProcessBudgetTests
 
         // The message names the operation and the budget, because the way out is to ask for less, not to try again.
         Assert.Contains(nameof(IOutlookSession.GetProfileName), expired.Message, StringComparison.Ordinal);
-        Assert.Contains("1 ms", expired.Message, StringComparison.Ordinal);
+        Assert.Contains("0.001 s", expired.Message, StringComparison.Ordinal);
     }
 
     [Fact]

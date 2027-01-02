@@ -67,7 +67,7 @@ namespace OutlookAI.Core.Com
         /// <summary>What a caller reads when the budget is spent. Public, so that T1 holds it.</summary>
         public static string BudgetExhaustedMessage(string operation, long budgetMilliseconds)
         {
-            return $"This call used up its {budgetMilliseconds} ms before '{operation}' could be started. "
+            return $"This call used up its {ComOperationBudgets.InSeconds(budgetMilliseconds)} before '{operation}' could be started. "
                 + "Ask for less (fewer ids, one folder) and call again.";
         }
 

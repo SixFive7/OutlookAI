@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Globalization;
+
 namespace OutlookAI.Core.Com
 {
     /// <summary>
@@ -86,5 +88,11 @@ namespace OutlookAI.Core.Com
         /// server. One number for every app, since a table of apps would go stale.
         /// </summary>
         public const int AnswerWithinMs = StrictestClientLimitMs - ResultReturnHeadroomMs;
+
+        /// <summary>A time limit as a person reads it, for example "300 s".</summary>
+        public static string InSeconds(long milliseconds)
+        {
+            return (milliseconds / 1000.0).ToString("0.###", CultureInfo.InvariantCulture) + " s";
+        }
     }
 }
