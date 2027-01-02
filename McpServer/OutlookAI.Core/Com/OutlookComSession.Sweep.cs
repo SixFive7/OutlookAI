@@ -1044,11 +1044,21 @@ namespace OutlookAI.Core.Com
             // whole check (SweepBodyCharsCap, SweepBodyBytesBudget).
             string? body = null;
             bool? bodyTruncated = null;
+            bool? headerOnly = null;
             ComSearchFields? searchFields = null;
             DateTime? deliveredUtc = null;
             if (includeBody)
             {
-                bool bodyRead = ComObjects.TryRead(() => (string?)item.Body, out body);
+                string text = ReadText(itemObject, out string origin);
+                bool bodyRead = origin != ComItemDetail.BodyUnreadable;
+                if (origin != "text" && ComObjects.TryGetValue(() => (int)item.DownloadState) == HeaderOnlyState)
+                {
+                    // Nor does a header show whether the mail has attachments.
+                    headerOnly = true;
+                    hasAttachments = hasAttachments == true ? true : (bool?)null;
+                }
+
+                body = bodyRead && headerOnly == null ? text : null;
                 bool attachmentsRead = true;
                 IReadOnlyList<ComAttachmentInfo> attached = hasAttachments == false
                     ? Array.Empty<ComAttachmentInfo>()
@@ -1059,6 +1069,8 @@ namespace OutlookAI.Core.Com
                     body = bodyBudget.SpendOnBody(body, out bool cut);
                     bodyTruncated = cut ? true : (bool?)null;
                 }
+
+                bodyTruncated ??= headerOnly;
             }
 
             return new ComMailBrief(
@@ -1080,8 +1092,12 @@ namespace OutlookAI.Core.Com
                 folderEntryId,
                 string.IsNullOrEmpty(folderPath) ? null : folderPath,
                 searchFields,
-                TryGetNonEmptyString(() => (string?)item.ConversationID));
+                TryGetNonEmptyString(() => (string?)item.ConversationID),
+                headerOnly: headerOnly);
         }
+
+        /// <summary>olHeaderOnly: only the header of a mail is on this PC.</summary>
+        private const int HeaderOnlyState = 0;
 
         /// <summary>
         /// The properties by which a folder's table is sorted from new to old, in the order they are tried. Microsoft

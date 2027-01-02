@@ -598,10 +598,12 @@ namespace OutlookAI.Core.Com
             ComSearchFields? searchFields = null,
             string? conversationId = null,
             DateTime? createdTime = null,
-            DateTime? changedTime = null)
+            DateTime? changedTime = null,
+            bool? headerOnly = null)
         {
             CreatedTime = createdTime;
             ChangedTime = changedTime;
+            HeaderOnly = headerOnly;
             ConversationId = conversationId;
             SearchFields = searchFields;
             BodyTruncated = bodyTruncated;
@@ -700,6 +702,12 @@ namespace OutlookAI.Core.Com
         /// </para>
         /// </summary>
         public bool? BodyTruncated { get; }
+
+        /// <summary>
+        /// True when only the header of the mail is on this PC and its text on the mail server; <see cref="BodyTruncated"/> is true then too.
+        /// Null otherwise, and when the text was not asked for.
+        /// </summary>
+        public bool? HeaderOnly { get; }
 
         /// <summary>
         /// <c>PR_MESSAGE_CLASS</c>: <c>IPM.Note</c>, <c>REPORT.IPM.Note.NDR</c>, <c>IPM.Schedule.Meeting.Request</c> and so on;

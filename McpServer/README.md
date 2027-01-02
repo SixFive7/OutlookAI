@@ -929,8 +929,9 @@ Not tested or not known:
 - No IMAP or Outlook.com mailbox was ever searched, because no test machine has one. Windows Search may file one at
   another place than Microsoft documents (`indexedAtAnotherPlace`).
 - Outlook does not say that it downloads headers only for an IMAP account, nor while it is not connected. The mail
-  itself says it (`MailItem.DownloadState`), and nothing asks that: the text of such a mail is empty, and a new one
-  counts as one that does not match.
+  itself says it (`MailItem.DownloadState`). A new mail without a text is asked that: when only its header is here, a
+  search for words waits until the index has it, and `advice` then says that its text was not searched. Of older mail
+  nothing says it. That Outlook gives such a mail an empty text was not seen on a test machine.
 
 ### Which mails are missing
 

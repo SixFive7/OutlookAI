@@ -324,6 +324,26 @@ public sealed class NewMailFieldsTests
         Assert.NotNull(later.Search(request));
     }
 
+    [Fact]
+    public void ANewMailOfWhichOnlyTheHeaderIsHere_WaitsForTheIndex_AndThenTheAnswerSaysThatItsTextWasNotSearched()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        SearchWorld.Mail mail = world.Put(inbox, "Minutes", Noon, body: null) with { HeaderOnly = true };
+        inbox.InOutlook[^1] = mail;
+        using MailService service = world.Service();
+        Assert.Equal("newMailNotRead", Refused(service).Refusal.Reason);
+
+        world.Index(inbox, mail);
+        using MailService later = world.Service();
+        SearchOutcome answer = later.Search(Request());
+        Assert.Empty(answer.Hits);
+        Assert.Equal(SearchRefusalTexts.OnlyTheHeaderIsHere(1), Assert.Single(answer.Advice!));
+
+        // The header has what these ask for.
+        Assert.Null(later.Search(new SearchRequest { Query = "invoice", SearchIn = SearchIn.SubjectOnly, Top = 25 }).Advice);
+        Assert.Null(later.Search(new SearchRequest { From = "bob", Top = 25 }).Advice);
+    }
+
     /// <summary>
     /// The table of Drafts shows names alone, so a draft is opened where a word may stand in an address. What it says itself is
     /// certain, also of a name nobody was found for yet.

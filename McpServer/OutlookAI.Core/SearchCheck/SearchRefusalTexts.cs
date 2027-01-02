@@ -333,6 +333,14 @@ namespace OutlookAI.Core.SearchCheck
                 + ", where Outlook keeps its own logs and copies of conflicts; a search with that folder's folder_id covers " + (items == 1 ? "it." : "them.");
         }
 
+        /// <summary>What a search for words says of new mails whose text is on the mail server alone, which Windows Search does not read either; null without one.</summary>
+        internal static string? OnlyTheHeaderIsHere(int mails)
+        {
+            return mails == 0
+                ? null
+                : "Of " + Count(mails, "mail") + " that came in just now only the header is on this PC, and the text on the mail server. A word in that text is not found.";
+        }
+
         /// <summary>What a search of a calendar, of contacts or of tasks says: nothing of such a folder is compared.</summary>
         internal const string FolderNotForMail = "This folder is not for mail. Windows Search was asked what it has of it, and whether that is everything in "
             + "the folder was not checked: an item that was made or changed just now can be missing.";

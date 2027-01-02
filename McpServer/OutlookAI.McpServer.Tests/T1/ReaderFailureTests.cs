@@ -92,6 +92,22 @@ public sealed class ReaderFailureTests
     }
 
     [Fact]
+    public void ANewMailWithoutPlainText_IsSearchedByItsHtml_AndOneWithAHeaderAloneCountsAsNotRead()
+    {
+        static ComMailBrief Brief(Part mail) => OutlookComSession.SnapshotBrief(new object(), mail, null, null, includeBody: true);
+
+        ComMailBrief html = Brief(new Part(new Calls()) { ["EntryID"] = "00C3", ["Body"] = string.Empty, ["HTMLBody"] = "<p>with an <b>invoice</b></p>", ["DownloadState"] = 1 });
+        Assert.Contains("with an invoice", html.Body, StringComparison.Ordinal);
+        Assert.Equal((null, null), (html.BodyTruncated, html.HeaderOnly));
+
+        ComMailBrief header = Brief(new Part(new Calls()) { ["EntryID"] = "00C3", ["Body"] = string.Empty, ["HTMLBody"] = string.Empty, ["DownloadState"] = 0 });
+        Assert.Equal((null, true, true, null), (header.Body, header.BodyTruncated, header.HeaderOnly, header.HasAttachments));
+
+        ComMailBrief empty = Brief(new Part(new Calls()) { ["EntryID"] = "00C3", ["Body"] = string.Empty, ["HTMLBody"] = string.Empty, ["DownloadState"] = 1 });
+        Assert.Equal((string.Empty, null, null), (empty.Body, empty.BodyTruncated, empty.HeaderOnly));
+    }
+
+    [Fact]
     public void ATextOutlookDoesNotGive_IsSaidInTheAnswer()
     {
         static ReadOutcome Read(Part mail)

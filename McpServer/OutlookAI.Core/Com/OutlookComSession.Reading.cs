@@ -127,32 +127,8 @@ namespace OutlookAI.Core.Com
             bool? isRead = ComObjects.TryGetValue(() => !(bool)item.UnRead);
             long? size = ComObjects.TryGetValue(() => (int)item.Size);
 
-            // Outlook gives the plain text of an HTML mail in Body. When that is empty, it is made from the HTML here.
-            string body = string.Empty;
             string bodyOrigin = "none";
-            if (includeBody)
-            {
-                bool bodyRead = ComObjects.TryRead(() => (string?)item.Body, out string? nativeBody);
-                if (!string.IsNullOrEmpty(nativeBody))
-                {
-                    body = nativeBody!;
-                    bodyOrigin = "text";
-                }
-                else
-                {
-                    string? html = TryGetString(() => (string?)item.HTMLBody);
-                    if (!string.IsNullOrEmpty(html))
-                    {
-                        body = OutlookAI.Core.AddIn.HtmlToText.Convert(html);
-                        bodyOrigin = "html-converted";
-                    }
-                    else if (!bodyRead)
-                    {
-                        bodyOrigin = ComItemDetail.BodyUnreadable;
-                    }
-                }
-            }
-
+            string body = includeBody ? ReadText(itemObject, out bodyOrigin) : string.Empty;
             long bodyTotal = body.Length;
 
             // On request only: the plain text does not show where a signature starts or a quote begins.
@@ -246,6 +222,24 @@ namespace OutlookAI.Core.Com
             }
 
             return TryGetString(() => (string?)item.SenderEmailAddress);
+        }
+
+        /// <summary>
+        /// An item's plain text. Outlook gives it in Body, also of an HTML mail. Where that is empty, it is made from the HTML.
+        /// <paramref name="origin"/> is <see cref="ComItemDetail.BodyOrigin"/>.
+        /// </summary>
+        private static string ReadText(object item, out string origin)
+        {
+            bool read = ComObjects.TryRead(() => (string?)((dynamic)item).Body, out string? text);
+            if (!string.IsNullOrEmpty(text))
+            {
+                origin = "text";
+                return text!;
+            }
+
+            string? html = TryGetString(() => (string?)((dynamic)item).HTMLBody);
+            origin = !string.IsNullOrEmpty(html) ? "html-converted" : read ? "none" : ComItemDetail.BodyUnreadable;
+            return string.IsNullOrEmpty(html) ? string.Empty : HtmlToText.Convert(html);
         }
 
         /// <summary>When a mail came in, in UTC; null for one that never did.</summary>

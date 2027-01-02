@@ -59,7 +59,8 @@ internal sealed class SearchWorld
     /// </summary>
     internal sealed record Mail(
         string EntryId, string Subject, DateTime ReceivedUtc, long Size, string? Body, bool Cut, bool HasAttachments, ComSearchFields? Fields = null,
-        string? Whole = null, ComSearchFields? WholeFields = null, string? Conversation = null, bool NoMail = false, bool NoTime = false, DateTime? ChangedUtc = null)
+        string? Whole = null, ComSearchFields? WholeFields = null, string? Conversation = null, bool NoMail = false, bool NoTime = false, DateTime? ChangedUtc = null,
+        bool HeaderOnly = false)
     {
         /// <summary>When it last changed: when it came in, unless it was edited.</summary>
         internal DateTime LastChange => ChangedUtc ?? ReceivedUtc;
@@ -895,13 +896,14 @@ internal sealed class SearchWorld
     private static ComMailBrief BriefOf(Folder folder, Mail mail, string? kind, bool fromTheList = false) => new(
         mail.EntryId, folder.Mailbox.Name, folder.Mailbox.StoreEntryId, folder.Name, kind, mail.Subject, "Bob", "bob@example.com",
         mail.CameInUtc, isRead: true, mail.HasAttachments, mail.Size, mail.Body, ClassOf(mail),
-        bodyTruncated: mail.Cut ? true : null, folder.FromOutlook, folder.PathUnknown ? null : folder.Path,
+        bodyTruncated: mail.Cut || mail.HeaderOnly ? true : null, folder.FromOutlook, folder.PathUnknown ? null : folder.Path,
         mail.Fields ?? new ComSearchFields(
             null, null, null, null, null, senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true,
             othersComplete: true),
         conversationId: mail.Conversation,
         createdTime: fromTheList ? Made(mail) : null,
-        changedTime: fromTheList ? mail.LastChange : null);
+        changedTime: fromTheList ? mail.LastChange : null,
+        headerOnly: mail.HeaderOnly ? true : null);
 
     /// <summary>Outlook's own conversation of a mail: those of its mailbox with the same ID; without an ID, that mail alone.</summary>
     private ComConversation ConversationOf(string entryId, int most)

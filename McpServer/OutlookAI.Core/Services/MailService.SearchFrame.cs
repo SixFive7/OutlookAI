@@ -422,6 +422,9 @@ namespace OutlookAI.Core.Services
                     .Append(request.ScopeFolderEntryId != null && asked.Mailboxes.All(m => m.Compared.Mailbox.Folders.All(f => !f.IsMailFolder))
                         ? SearchRefusalTexts.FolderNotForMail
                         : null)
+                    .Append(string.IsNullOrWhiteSpace(request.Query) || request.SearchIn == SearchIn.SubjectOnly
+                        ? null
+                        : SearchRefusalTexts.OnlyTheHeaderIsHere(newMail?.Doubtful.Count(m => m.HeaderOnly == true && FromOutlook(m)) ?? 0))
                     .Append(SearchRefusalTexts.PublicFoldersNotCovered(asked.Judgement.PublicFolders, "searched"))
                     .OfType<string>()
                     .ToList(),
