@@ -355,18 +355,26 @@ namespace OutlookAI.AuditLogStress
             return itself ? scrolled ? "itself and the page" : "itself" : scrolled ? "the page" : "nothing";
         }
 
-        /// <summary>The text that goes with every request is shown whole: nobody scrolls for a rule that they do not know is there.</summary>
+        /// <summary>
+        /// The text that goes with every request is shown whole, at the window's first width and at its smallest. Asked of the place
+        /// of its last character: a box without the keyboard does not scroll to its end when it is told to.
+        /// </summary>
         private static void LookForTheLastRule(Form window, TabControl tabs, Action<string> say)
         {
             tabs.SelectedTab = Tab(tabs, "Prompts");
             Application.DoEvents();
             TextBox box = (TextBox)Find(window, "prompt", IsPrompt);
-            box.SelectionStart = box.TextLength;
-            box.ScrollToCaret();
-            int above = SendMessage(box.Handle, FirstVisibleLine, IntPtr.Zero, IntPtr.Zero).ToInt32();
-            say("always sent, with its end in view: " + (above == 0 ? "all of it shows" : above + " lines do not show"));
-            box.SelectionStart = 0;
-            box.ScrollToCaret();
+            int opened = window.Width;
+            foreach (int width in new[] { opened, window.MinimumSize.Width })
+            {
+                window.Width = width;
+                Application.DoEvents();
+                int end = box.GetPositionFromCharIndex(box.TextLength - 1).Y + TextRenderer.MeasureText("x", box.Font).Height;
+                say("always sent, " + (width == window.MinimumSize.Width ? "at the smallest width" : "as the window opens") + ": "
+                    + (end <= box.ClientSize.Height ? "all of it shows" : end - box.ClientSize.Height + " pixels do not show"));
+            }
+
+            window.Width = opened;
         }
 
         /// <summary>Every tick box over and back, with the values of OutlookAI's own that change each time.</summary>

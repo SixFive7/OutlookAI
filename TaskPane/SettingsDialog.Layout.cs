@@ -368,7 +368,8 @@ namespace OutlookAI.TaskPane
         // ===== Wrapped labels =====
         //
         // The height of a wrapped text is measured, because the same sentence takes another number of lines at another scale. The
-        // label does that itself, with AutoSize and a MaximumSize; this keeps that width equal to the room there is.
+        // label does that itself, with AutoSize and a MaximumSize; this keeps that width equal to the room there is. The boxes of
+        // the Prompts tab go along.
 
         protected override void OnLayout(LayoutEventArgs levent)
         {
@@ -400,6 +401,8 @@ namespace OutlookAI.TaskPane
                     if (label.MaximumSize.Width != available)
                         label.MaximumSize = new Size(available, 0);
                 }
+
+                FitSectionEditors();
             }
             catch (Exception ex)
             {

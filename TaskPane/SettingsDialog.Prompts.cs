@@ -312,8 +312,8 @@ namespace OutlookAI.TaskPane
             };
             inner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             inner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            // The only row with a height of its own; the others go by their text.
-            _sectionEditorRow[index] = new RowStyle(SizeType.Absolute, EditorHeight(SectionLines(section)));
+            // The only row with a height of its own (FitSectionEditors); the others go by their text.
+            _sectionEditorRow[index] = new RowStyle(SizeType.Absolute);
             inner.RowStyles.Add(_sectionEditorRow[index]);
             inner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             inner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -380,10 +380,25 @@ namespace OutlookAI.TaskPane
 
         // ===== Metrics =====
 
-        private int EditorHeight(int lines)
+        /// <summary>Gives every box of the Prompts tab its height at the width the window has now.</summary>
+        private void FitSectionEditors()
         {
-            int line = Font == null ? UiScale.DesignLineHeight : Math.Max(1, Font.Height);
-            return lines * (line + 1) + Scaled(8);
+            for (int i = 0; i < SectionCount; i++)
+                _sectionEditorRow[i].Height = SectionEditorHeight(Sections[i], _sectionEditors[i]);
+        }
+
+        private int SectionEditorHeight(PromptSection section, TextBox editor)
+        {
+            if (section != PromptSection.Preamble)
+                return SectionLines(section) * (Font.Height + 1) + Scaled(8);
+
+            // All of the text as OutlookAI ships it. Its last rule is the one on no trace of AI, and nobody scrolls for a rule
+            // that they do not know is there. A box keeps some of its width free at the sides: with half the height of a line
+            // taken off, this gives as many lines as the box makes.
+            Size text = TextRenderer.MeasureText(PromptDefaults.Preamble, Font,
+                new Size(Math.Max(1, editor.ClientSize.Width - Font.Height / 2), int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            return text.Height + editor.Height - editor.ClientSize.Height + editor.Margin.Vertical + Scaled(2);
         }
 
         private void ApplyPromptMetrics(int pad, int gap, int rowHeight)
@@ -425,16 +440,11 @@ namespace OutlookAI.TaskPane
 
             for (int i = 0; i < SectionCount; i++)
             {
-                if (_sectionEditorRow[i] != null)
-                    _sectionEditorRow[i].Height = EditorHeight(SectionLines(Sections[i]));
-                if (_sectionEditors[i] != null)
-                    _sectionEditors[i].Margin = new Padding(0, gap, 0, gap);
-                if (_btnResetSection[i] != null)
-                {
-                    _btnResetSection[i].Size = new Size(Scaled(150), rowHeight);
-                    _btnResetSection[i].Margin = new Padding(0, 0, gap, 0);
-                }
+                _sectionEditors[i].Margin = new Padding(0, gap, 0, gap);
+                _btnResetSection[i].Size = new Size(Scaled(150), rowHeight);
+                _btnResetSection[i].Margin = new Padding(0, 0, gap, 0);
             }
+            FitSectionEditors();
         }
 
         // ===== Loading and saving =====
@@ -1053,32 +1063,12 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>How many lines of a section's text show before it scrolls.</summary>
+        /// <summary>How many lines of a section's text show before it scrolls; the first section shows all of them.</summary>
         private static int SectionLines(PromptSection section)
         {
-            switch (section)
-            {
-                case PromptSection.Preamble:
-                    // One for each line of the text. Its long lines take more, so its end can need scrolling.
-                    return LineCount(PromptDefaults.Preamble);
-                case PromptSection.ReplyRules:
-                    return 3;
-                case PromptSection.SignatureRule:
-                    return 3;
-                case PromptSection.SignatureSelection:
-                    // Fewer than it has: it is the longest, its first lines matter most, and all of it would push the rest of the
-                    // tab out of a small screen.
-                    return 10;
-                default:
-                    return 6;
-            }
-        }
-
-        private static int LineCount(string text)
-        {
-            if (string.IsNullOrEmpty(text))
-                return 1;
-            return PromptDefaults.Normalize(text).Split('\n').Length;
+            // The signature selection has more: it is the longest, its first lines matter most, and all of it would push the rest
+            // of the tab out of a small screen.
+            return section == PromptSection.SignatureSelection ? 10 : 3;
         }
 
         // ===== Small helpers =====

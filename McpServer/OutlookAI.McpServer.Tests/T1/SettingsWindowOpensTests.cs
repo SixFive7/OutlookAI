@@ -77,7 +77,8 @@ public sealed class SettingsWindowOpensTests
         string[] boxes = lines.Where(l => l.StartsWith("box: ", StringComparison.Ordinal)).ToArray();
         Assert.Equal(new[] { "Preamble", "ReplyRules", "SignatureRule", "SignatureSelection" }, boxes.Select(l => l.Split(',')[0].Replace("box: txtSection", "", StringComparison.Ordinal)));
         Assert.All(boxes, l => Assert.EndsWith(", 200 lines: itself, one line: the page", l, StringComparison.Ordinal));
-        Assert.Contains("always sent, with its end in view: all of it shows", lines);
+        Assert.Contains("always sent, as the window opens: all of it shows", lines);
+        Assert.Contains("always sent, at the smallest width: all of it shows", lines);
         string[] TickBox(string name, string value) => [$"tick box: {name}, on, then {value} 0, then {value} 1"];
         Assert.Equal(
             [
