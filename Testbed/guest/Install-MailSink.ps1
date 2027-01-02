@@ -808,6 +808,17 @@ function Get-SinkLayout {
     }
 }
 
+# When the sink started, against the guest's boot, and what to note about it. A guest that was resumed from its saved state
+# after its clock had moved has a boot time that moved along, and the sink then seems to be older than the boot.
+function Get-SinkStartFacts([double] $SecondsAfterBoot) {
+    if ($SecondsAfterBoot -lt 0) {
+        return [pscustomobject]@{ After = 'by the clock before the boot'; Note = 'whether it started with the guest cannot be told: the boot time moved with the clock when this guest was resumed from its saved state. A reboot followed by -Verify is what proves it.' }
+    }
+    $note = ''
+    if ($SecondsAfterBoot -gt 300) { $note = 'it was started after boot (by -Execute or a restart). A reboot followed by -Verify is what proves it starts WITH the guest.' }
+    return [pscustomobject]@{ After = (Format-Invariant '{0:N0} s after boot' @($SecondsAfterBoot)); Note = $note }
+}
+
 # inbucket.exe processes that run from -ExePath, or with -AnyUnderRoot from anywhere under the install root. A
 # stop needs the second: an earlier install may have unpacked another version into another folder, and its process
 # holds the same ports. Nothing outside the install root is ever matched.
@@ -1586,10 +1597,10 @@ function Invoke-Verify {
         return $VerdictBroken
     }
     $proc = $procs[0]
-    $boot = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
-    $sinceBoot = ($proc.CreationDate - $boot).TotalSeconds
-    Pass 'the sink process is running' (Format-Invariant 'pid {0}, started {1:yyyy-MM-dd HH:mm:ss}, {2:N0} s after boot' @($proc.ProcessId, $proc.CreationDate, $sinceBoot))
-    if ($sinceBoot -gt 300) { Note 'it was started after boot (by -Execute or a restart). A reboot followed by -Verify is what proves it starts WITH the guest.' }
+    $boot = (Get-CimInstance -ClassName Win32_OperatingSystem -Property LastBootUpTime).LastBootUpTime
+    $start = Get-SinkStartFacts ($proc.CreationDate - $boot).TotalSeconds
+    Pass 'the sink process is running' (Format-Invariant 'pid {0}, started {1:yyyy-MM-dd HH:mm:ss}, {2}' @($proc.ProcessId, $proc.CreationDate, $start.After))
+    if ($start.Note) { Note $start.Note }
 
     foreach ($pair in @(@('submission', $SmtpPort), @('retrieval', $Pop3Port), @('web UI', $WebPort))) {
         $ep = Get-ListeningEndpoint -Port $pair[1]
@@ -1836,6 +1847,13 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a lost attachment is caught'                     $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $noAttachment) -join ' ').Contains('attachment'))
     $noSubject = @($probe.Lines | Where-Object { -not $_.StartsWith('Subject:') })
     Assert-SelfTestEqual 'a lost subject is caught'                        $true                   (((Get-ProbeBodyProblems -Message $probe -Retrieved $noSubject) -join ' ').Contains('subject'))
+
+    # When it started, against the boot.
+    $start = Get-SinkStartFacts 41.2
+    Assert-SelfTestEqual 'a sink that came up with the guest gets no note'  '41 s after boot|'      "$($start.After)|$($start.Note)"
+    Assert-SelfTestTrue  'one that was started later gets one'             ((Get-SinkStartFacts 4000).Note.Contains('proves it starts WITH the guest'))
+    $start = Get-SinkStartFacts -199807
+    Assert-SelfTestTrue  'and after a resume from the saved state it says that this cannot be told' ($start.Note.Contains('cannot be told') -and -not $start.After.Contains('199'))
 
     # The scheduled task.
     $launcherPath = 'C:\OutlookAI-Sink\run-sink.cmd'

@@ -15,8 +15,7 @@
     },
     "Testbed/guest/Install-MailSink.ps1": {
       "process": 1,
-      "osAll": 1,
-      "why": "runs inside a test VM, never on the host, where the queries cost: the mail sink's process and the boot time, when the sink is installed or checked."
+      "why": "runs inside a test VM, never on the host, where the queries cost: the mail sink's process, when the sink is installed or checked."
     },
     "Testbed/guest/Invoke-BuildVmRun.ps1": {
       "process": 1,
