@@ -73,8 +73,8 @@ namespace OutlookAI.TaskPane
                 sb.AppendLine(configPath);
                 sb.AppendLine();
                 sb.AppendLine("The first time you open Claude Code in that folder it will ask you to approve "
-                              + "this server. That prompt is Claude Code's own security check and only you can "
-                              + "answer it - the add-in deliberately does not.");
+                              + "this server. That prompt is Claude Code's own security check, and only you can "
+                              + "answer it.");
                 sb.AppendLine();
                 sb.Append(".mcp.json is normally committed to source control. ");
                 if (McpConfigEditor.ContainsEnvironmentReference(McpConfigEditor.PreferredCommand(_resolvedServerPath, McpConfigEditor.ProcessEnvironmentLookup())))
