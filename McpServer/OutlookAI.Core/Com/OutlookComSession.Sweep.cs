@@ -603,11 +603,7 @@ namespace OutlookAI.Core.Com
 
             internal List<string> ItemCapped { get; } = new List<string>();
 
-            /// <summary>
-            /// Folders in which the date column was added and sorting by it was refused, over all folders read.
-            /// Microsoft documents that a table sorts by a property's name and not by its namespace, and this check
-            /// passes a namespace. Should Outlook refuse that, this counts every folder.
-            /// </summary>
+            /// <summary>Folders in which Outlook put the date column on the table and sorted by none of its names.</summary>
             internal int SortRefused { get; set; }
 
             /// <summary>
