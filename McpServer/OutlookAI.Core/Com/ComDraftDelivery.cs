@@ -16,6 +16,9 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>The name in From, as <see cref="Unread"/> says it.</summary>
         internal const string NameInFrom = "the name in From";
+
+        private const string DeliveryTimeProperty = "http://schemas.microsoft.com/mapi/proptag/0x000F0040"; // PR_DEFERRED_DELIVERY_TIME
+
         /// <summary>A draft that says nothing of the kind.</summary>
         public static readonly ComDraftDelivery Plain = new ComDraftDelivery();
 
@@ -101,7 +104,7 @@ namespace OutlookAI.Core.Com
             return new ComDraftDelivery(
                 string.IsNullOrEmpty(from) ? null : from,
                 replyTo.Select(who => Written(who.Name, who.Address)).ToList(),
-                ComDateValue.FromItemValue(Of<DateTime?>("its delivery time", () => TimeOrNone((DateTime)item.DeferredDeliveryTime)), pcZone),
+                Moment(mail, Of<DateTime?>("its delivery time", () => TimeOrNone((DateTime)item.DeferredDeliveryTime)), pcZone),
                 Of<bool?>("whether it asks for a read receipt", () => (bool)item.ReadReceiptRequested) ?? false,
                 Of<bool?>("whether it asks for a delivery receipt", () => (bool)item.OriginatorDeliveryReportRequested) ?? false,
                 Of<int?>("its importance", () => (int)item.Importance),
@@ -115,6 +118,17 @@ namespace OutlookAI.Core.Com
             name == null || address == null || string.Equals(name, address, StringComparison.OrdinalIgnoreCase)
                 ? address ?? name ?? "somebody Outlook does not name"
                 : name + " <" + address + ">";
+
+        /// <summary>
+        /// The delivery time in UTC, from the property itself: on the PC's clock, which Outlook's own value is of, one hour comes
+        /// twice when summer time ends.
+        /// </summary>
+        private static DateTime? Moment(object mail, DateTime? onTheClock, TimeZoneInfo pcZone)
+        {
+            object? inUtc = null;
+            return onTheClock != null && ComObjects.TryRead(() => ComObjects.GetProperty(mail, DeliveryTimeProperty), out inUtc)
+                && ComDateValue.FromTableValue(inUtc) is DateTime moment ? moment : ComDateValue.FromItemValue(onTheClock, pcZone);
+        }
 
         /// <summary>Outlook gives the year 4501 for a time that is not set.</summary>
         private static DateTime? TimeOrNone(DateTime time) => time.Year >= 4501 ? (DateTime?)null : time;

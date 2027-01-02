@@ -47,6 +47,22 @@ public sealed class ComDraftDeliveryTests
         Assert.Empty(read.Unread);
     }
 
+    /// <summary>
+    /// On the PC's clock the hour in which summer time ends comes twice, and Outlook's own value does not say which of the two it is:
+    /// the property behind it does.
+    /// </summary>
+    [Fact]
+    public void ADeliveryTime_IsTheMomentItself_WhereTheClockGivesItTwice()
+    {
+        _draft.DeferredDeliveryTime = new DateTime(2030, 10, 1, 2, 30, 0, DateTimeKind.Unspecified);
+        _draft.PropertyAccessor.All["http://schemas.microsoft.com/mapi/proptag/0x000F0040"] = new DateTime(2030, 9, 30, 18, 17, 0, DateTimeKind.Unspecified);
+
+        ComDraftDelivery read = ComDraftDelivery.Read(_draft, () => [], ComDateValueTests.OddDaylightZone);
+
+        Assert.Equal(new DateTime(2030, 9, 30, 18, 17, 0, DateTimeKind.Utc), read.DeliverAfterUtc);
+        Assert.Empty(read.Unread);
+    }
+
     /// <summary>Outlook can write the sender's own name or address in From, and that is nobody else.</summary>
     [Theory]
     [InlineData("me@example.com", null)]

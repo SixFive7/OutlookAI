@@ -618,8 +618,11 @@ namespace OutlookAI.Core.AddIn
         private static int InsertHtmlIntoDraftRegion(object document, string html, int draftEnd, int insertAt, bool hasBoundary)
         {
             dynamic doc = document;
-            string path = WriteTemporaryHtmlFile(html, hasBoundary);
-            try
+            int grown = 0;
+
+            // When a signature or another region follows, an empty paragraph goes behind the text, so that Word cannot merge its
+            // last paragraph into that.
+            WithTemporaryHtmlFile(BodyFolder, html + (hasBoundary ? "\r\n<p>&nbsp;</p>" : string.Empty), WriteTemporaryHtmlFile, path =>
             {
                 if (draftEnd > 0)
                 {
@@ -647,8 +650,24 @@ namespace OutlookAI.Core.AddIn
                     ComObjects.Release(insertRange);
                 }
 
-                int endAfter = WordRange.GetDocumentEnd(document);
-                return Math.Max(0, endAfter - endBefore);
+                grown = Math.Max(0, WordRange.GetDocumentEnd(document) - endBefore);
+            });
+            return grown;
+        }
+
+        /// <summary>
+        /// Gives Word's converter a fragment as a file, which is gone afterwards, whether it was written whole, in part or read.
+        /// </summary>
+        internal static void WithTemporaryHtmlFile(string directory, string html, Action<string, string> write, Action<string> read)
+        {
+            Directory.CreateDirectory(directory);
+            RemoveOldBodies(directory);
+
+            string path = Path.Combine(directory, "draft-body-" + Guid.NewGuid().ToString("N") + ".htm");
+            try
+            {
+                write(path, SignatureText.EnsureHtmlDocument(html));
+                read(path);
             }
             finally
             {
@@ -656,21 +675,7 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>
-        /// Writes the fragment as a whole utf-8 .htm file for Word's converter, to be deleted after the insert. When a signature or
-        /// another region follows, an empty paragraph goes behind it, so that Word cannot merge the last body paragraph into that.
-        /// </summary>
-        private static string WriteTemporaryHtmlFile(string html, bool hasBoundary)
-        {
-            string directory = BodyFolder;
-            Directory.CreateDirectory(directory);
-            RemoveOldBodies(directory);
-
-            string path = Path.Combine(directory, "draft-body-" + Guid.NewGuid().ToString("N") + ".htm");
-            string document = SignatureText.EnsureHtmlDocument(html + (hasBoundary ? "\r\n<p>&nbsp;</p>" : string.Empty));
-            File.WriteAllText(path, document, new UTF8Encoding(false));
-            return path;
-        }
+        private static void WriteTemporaryHtmlFile(string path, string document) => File.WriteAllText(path, document, new UTF8Encoding(false));
 
         private static string BodyFolder => Path.Combine(SharedState.Root, "tmp");
 

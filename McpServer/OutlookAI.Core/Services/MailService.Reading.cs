@@ -47,6 +47,7 @@ namespace OutlookAI.Core.Services
             string cachedOrigin = "none";
             bool haveCachedBody = bodyOffset > 0 && !includeHtml && _bodies.TryGet(entryId, out cachedBody, out cachedOrigin);
 
+            long changesBefore = _bodies.Changes;
             ComItemDetail detail = _gateway.Run(s =>
             {
                 ComItemDetail? d = s.TryReadItem(entryId, storeId, includeHeaders, includeBody: !haveCachedBody, out string? error, includeHtml);
@@ -88,7 +89,7 @@ namespace OutlookAI.Core.Services
                     }
                     else
                     {
-                        _bodies.Put(key, fullBody, bodyOrigin);
+                        _bodies.Put(key, fullBody, bodyOrigin, changesBefore);
                     }
                 }
             }

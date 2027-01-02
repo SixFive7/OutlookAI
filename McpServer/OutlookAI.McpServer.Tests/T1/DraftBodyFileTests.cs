@@ -47,6 +47,28 @@ public sealed class DraftBodyFileTests : IDisposable
         Assert.False(File.Exists(held));
     }
 
+    /// <summary>A disk that is full stops the write after part of the text is in the file.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFileOfADraftsText_IsGoneAfterwards_AlsoWhenItWasWrittenInPart(bool writeFails)
+    {
+        string? given = null;
+        Exception? failed = Record.Exception(() => ComposeDocument.WithTemporaryHtmlFile(
+            _folder.FullName,
+            "<p>The text of a mail</p>",
+            (path, document) =>
+            {
+                File.WriteAllText(path, document);
+                _ = writeFails ? throw new IOException("There is not enough space on the disk.") : 0;
+            },
+            path => given = File.ReadAllText(path)));
+
+        Assert.Equal(writeFails, failed is IOException);
+        Assert.Equal(!writeFails, given?.Contains("The text of a mail", StringComparison.Ordinal) == true);
+        Assert.Empty(_folder.GetFiles());
+    }
+
     [Fact]
     public void WithoutTheFolder_NothingHappens()
     {

@@ -265,8 +265,11 @@ namespace OutlookAI.Core.Com
                 return text!;
             }
 
-            string? html = TryGetString(() => (string?)((dynamic)item).HTMLBody);
-            origin = !string.IsNullOrEmpty(html) ? "html-converted" : read ? "none" : ComItemDetail.BodyUnreadable;
+            // A mail always has HTML to ask for. A contact or an appointment has none, and is without text when it has no Body.
+            bool htmlRead = ComObjects.TryRead(() => (string?)((dynamic)item).HTMLBody, out string? html);
+            origin = !string.IsNullOrEmpty(html) ? "html-converted"
+                : read && (htmlRead || !IsMailItem(item)) ? "none"
+                : ComItemDetail.BodyUnreadable;
             return string.IsNullOrEmpty(html) ? string.Empty : HtmlToText.Convert(html);
         }
 

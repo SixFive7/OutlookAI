@@ -91,6 +91,23 @@ public sealed class ReaderFailureTests
         Assert.Equal("none", OriginOf(new Part(new Calls()) { ["EntryID"] = "00C3", ["Body"] = string.Empty }));
     }
 
+    /// <summary>A mail that is only HTML has no plain text, so without its HTML nobody knows what it says. A contact has no HTML to ask for.</summary>
+    [Theory]
+    [InlineData(43, null, ComItemDetail.BodyUnreadable)]
+    [InlineData(43, "", "none")]
+    [InlineData(43, "<p>Hi</p>", "html-converted")]
+    [InlineData(40, null, "none")]
+    public void AnEmptyText_IsTheWholeMail_OnlyWhereItsHtmlWasReadToo(int itemClass, string? html, string origin)
+    {
+        Part item = new(new Calls()) { ["EntryID"] = "00C3", ["Class"] = itemClass, ["Body"] = string.Empty };
+        if (html != null)
+        {
+            item["HTMLBody"] = html;
+        }
+
+        Assert.Equal(origin, OutlookComSession.SnapshotDetail(item, includeHeaders: false, includeBody: true).BodyOrigin);
+    }
+
     [Fact]
     public void ANewMailWithoutPlainText_IsSearchedByItsHtml_AndOneWithAHeaderAloneCountsAsNotRead()
     {

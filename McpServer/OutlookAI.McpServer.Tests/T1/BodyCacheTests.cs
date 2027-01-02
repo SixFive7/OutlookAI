@@ -202,6 +202,36 @@ public sealed class BodyCacheTests
         Assert.Null(service.Read(id, maxBodyChars: 300).BodyOffset);
     }
 
+    /// <summary>A read can have the old text in hand while the change goes through: what it then puts away is not what the mail says.</summary>
+    [Fact]
+    public void AReadThatBeganBeforeAChange_KeepsNothingOfTheOldText()
+    {
+        string id = new('A', 48);
+        string text = new('o', 300);
+        Action? meanwhile = null;
+        using MailService service = new(new DirectGateway(ForwardingSession.Create(
+            (method, _) =>
+            {
+                switch (method.Name)
+                {
+                    case nameof(IOutlookSession.TryReadItem):
+                        ComItemDetail read = Mail(id, text);
+                        Interlocked.Exchange(ref meanwhile, null)?.Invoke();
+                        return read;
+                    case nameof(IOutlookSession.TryUpdateDraft):
+                        text = new string('n', 300);
+                        return Updated(id);
+                    default:
+                        return null;
+                }
+            },
+            defaultsForTheRest: true)));
+        meanwhile = () => service.UpdateDraft(id, body: "new");
+
+        Assert.Equal(new string('o', 200), service.Read(id, maxBodyChars: 200).Body);
+        Assert.Equal(new string('n', 100), service.Read(id, maxBodyChars: 200, bodyOffset: 200).Body);
+    }
+
     private static MailService Reading(Func<bool, ComItemDetail> read) => new(new DirectGateway(ForwardingSession.Create(
         (method, args) => method.Name == nameof(IOutlookSession.TryReadItem) ? read((bool)args![^1]!) : null, defaultsForTheRest: true)));
 

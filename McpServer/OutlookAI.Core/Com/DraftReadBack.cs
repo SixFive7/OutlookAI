@@ -233,7 +233,7 @@ namespace OutlookAI.Core.Com
         {
             List<string> different = new List<string>();
             CompareBody(asked, stored, different);
-            if (asked.Subject != null && !SameText(DraftCharacters.Of(asked.Subject), DraftCharacters.Of(stored.Subject)))
+            if (asked.Subject != null && DraftCharacters.Of(asked.Subject) != DraftCharacters.Of(stored.Subject))
             {
                 different.Add(DraftPart.Subject);
             }

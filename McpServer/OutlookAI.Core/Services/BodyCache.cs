@@ -26,6 +26,7 @@ namespace OutlookAI.Core.Services
         private readonly object _lock = new object();
         private readonly Dictionary<string, Entry> _entries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         private readonly Func<DateTime> _utcNow;
+        private long _changes;
 
         public BodyCache()
             : this(null)
@@ -49,6 +50,18 @@ namespace OutlookAI.Core.Services
                 lock (_lock)
                 {
                     return _entries.Count;
+                }
+            }
+        }
+
+        /// <summary>How many times a body changed: read before Outlook is asked for one, and given to <see cref="Put"/> with it.</summary>
+        public long Changes
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _changes;
                 }
             }
         }
@@ -85,9 +98,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Stores the whole body of a mail, and drops the oldest others while the cache is over its limits.
+        /// Stores the whole body of a mail, and drops the oldest others while the cache is over its limits. With
+        /// <paramref name="changesBefore"/>, the <see cref="Changes"/> from before it was read, only when none came since: it
+        /// may be the text that the change replaced.
         /// </summary>
-        public void Put(string entryId, string body, string origin)
+        public void Put(string entryId, string body, string origin, long? changesBefore = null)
         {
             if (string.IsNullOrEmpty(entryId) || body == null)
             {
@@ -96,6 +111,11 @@ namespace OutlookAI.Core.Services
 
             lock (_lock)
             {
+                if (changesBefore != null && changesBefore != _changes)
+                {
+                    return;
+                }
+
                 _entries[entryId] = new Entry(body, origin ?? "none", _utcNow());
 
                 // The newest stays also when it alone is over the limit: such mails are what the cache is for.
@@ -118,6 +138,7 @@ namespace OutlookAI.Core.Services
 
             lock (_lock)
             {
+                _changes++;
                 _entries.Remove(entryId);
             }
         }

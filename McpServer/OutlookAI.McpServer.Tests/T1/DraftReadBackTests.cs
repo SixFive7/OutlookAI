@@ -314,6 +314,14 @@ public sealed class DraftReadBackTests
         Assert.Equal(new[] { "attachments" }, DraftReadBack.Differences(asked, new StoredDraft { Attachments = 7, Files = 2 }));
     }
 
+    /// <summary>A table's caption may come first or last in a text. A subject has no table, so 132 is not 123.</summary>
+    [Theory]
+    [InlineData("Invoice 123", "Invoice 132", false)]
+    [InlineData("Invoice 123", "Invoice  123 ", true)]
+    public void ASubject_IsComparedInItsOwnOrder(string asked, string stored, bool same) =>
+        Assert.Equal(same ? Array.Empty<string>() : new[] { "subject" },
+            DraftReadBack.Differences(new DraftExpectation { Subject = asked }, new StoredDraft { Subject = stored }));
+
     // ------------------------------------------------------------------ an update, which has to leave the rest
 
     private const string OwnHtml = "<body><p>Mine</p>";
