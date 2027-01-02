@@ -63,9 +63,10 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 }
 
 $HookNames = @('pre-commit', 'commit-msg', 'pre-push')
-# The line every hook this script writes carries, by which it tells its own from somebody else's. With
-# another text here it would take the hooks it installed before for somebody else's, and refuse them.
-$Marker = '# outlookai-personal-data: written by Tools/Install-GitHooks.ps1 (Q190 (b)); run it again to change this hook.'
+# The line every hook this script writes carries. Its start tells this script's hooks from somebody else's,
+# so the start stays as it is and the sentence after it may change.
+$MarkerStart = '# outlookai-personal-data:'
+$Marker = "$MarkerStart written by Tools/Install-GitHooks.ps1; run it again to change this hook."
 $CopyFolder = 'outlookai-personal-data'
 $CheckFiles = @('Tools\Checks\check-personal-data.ps1', 'Tools\Checks\personal-data.json')
 
@@ -89,7 +90,7 @@ function Get-HookText([string] $Name) {
 
 function Test-OurHook([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
-    return ([System.IO.File]::ReadAllText($Path).Contains($Marker))
+    return ([System.IO.File]::ReadAllText($Path).Contains("`n$MarkerStart"))
 }
 
 function Test-SameBytes([string] $A, [string] $B) {
@@ -199,6 +200,10 @@ function Invoke-SelfTest {
         $changed = Get-InstallPlan $hooks $source $false
         Assert-SelfTestEqual 'a changed check is copied again, and only it' 'copy check-personal-data.ps1' (@($changed.Actions | ForEach-Object { "$($_.Kind) $($_.Name)" }) -join ' ')
         Invoke-InstallPlan $changed
+        [System.IO.File]::WriteAllText((Join-Path $hooks 'pre-push'), (Get-HookText 'pre-push').Replace($Marker, "$MarkerStart another sentence"))
+        $older = Get-InstallPlan $hooks $source $false
+        Assert-SelfTestEqual 'a hook it wrote with another sentence in that line is its own, and is written again' 'hook pre-push, refused 0' "$(@($older.Actions | ForEach-Object { "$($_.Kind) $($_.Name)" }) -join ' '), refused $($older.Refusals.Count)"
+        Invoke-InstallPlan $older
 
         Write-Host ''
         Write-Host '== what it refuses =='
