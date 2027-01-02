@@ -135,7 +135,7 @@ public static partial class LiveOutlookTestMailer
         LiveStoreWriteGuard.Assert(smtpAddress, StoreWriteKind.Send, nameof(SendSelfMail));
         if (!CarriesSubjectTag(subject))
         {
-            throw new ArgumentException($"Test mail subject must carry the {SubjectTag} tag (S3).", nameof(subject));
+            throw new ArgumentException($"Test mail subject must carry the {SubjectTag} tag.", nameof(subject));
         }
 
         // Where mail reaches the internet, the one address this sends to has to be the test mailbox's, and the subject
@@ -157,7 +157,7 @@ public static partial class LiveOutlookTestMailer
                 if (sendingAccount == null)
                 {
                     throw new InvalidOperationException(
-                        "Test-hub account not found in the profile; refusing to send from any other account (D20).");
+                        "Test-hub account not found in the profile; refusing to send from any other account.");
                 }
 
                 try
@@ -231,7 +231,7 @@ public static partial class LiveOutlookTestMailer
                     if (!string.Equals(effectiveSender, smtpAddress, StringComparison.OrdinalIgnoreCase))
                     {
                         throw new InvalidOperationException(
-                            "SendUsingAccount did not stick (would send from the default account) - refusing to send (D20).");
+                            "SendUsingAccount did not stick (would send from the default account) - refusing to send.");
                     }
 
                     mail.Send();
@@ -294,7 +294,7 @@ public static partial class LiveOutlookTestMailer
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(DeleteTaggedArtifacts));
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe delete filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe delete filter.", nameof(uniqueMarker));
         }
 
         bool withContacts = LiveStoreWriteGuard.Allowlist.HoldsTestContacts(storeDisplayName);
@@ -363,7 +363,7 @@ public static partial class LiveOutlookTestMailer
         }
 
         throw new TimeoutException(
-            "Tagged artifacts kept (re)appearing for the whole cleanup window - manual check required (S3).");
+            "Tagged artifacts kept (re)appearing for the whole cleanup window - manual check required.");
     }
 
     /// <summary>
@@ -405,7 +405,7 @@ public static partial class LiveOutlookTestMailer
 
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe delete filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe delete filter.", nameof(uniqueMarker));
         }
 
         // Written down before the delete: when Outlook crashes before it is done, the sweep at the end of the run still
@@ -431,7 +431,7 @@ public static partial class LiveOutlookTestMailer
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
-                        "Refusing to delete: the item's subject does not carry both the test tag and this run's marker (S3).");
+                        "Refusing to delete: the item's subject does not carry both the test tag and this run's marker.");
                 }
 
                 item.Delete();
@@ -590,7 +590,7 @@ public static partial class LiveOutlookTestMailer
 
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe move filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe move filter.", nameof(uniqueMarker));
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));
@@ -613,7 +613,7 @@ public static partial class LiveOutlookTestMailer
                 if (!CarriesSubjectTag(subject) || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
-                        "Refusing to move: the item's subject does not carry both the test tag and this run's marker (S3).");
+                        "Refusing to move: the item's subject does not carry both the test tag and this run's marker.");
                 }
 
                 moved = item.Move((object)deletedItems!);
@@ -651,12 +651,12 @@ public static partial class LiveOutlookTestMailer
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Delete, nameof(PurgeTaggedItemFromDeletedItems));
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe purge filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe purge filter.", nameof(uniqueMarker));
         }
 
         if (!CarriesSubjectTag(pin.Subject) || !pin.Subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("Refusing to purge: the pin's subject does not carry both the test tag and this run's marker (S3).");
+            throw new InvalidOperationException("Refusing to purge: the pin's subject does not carry both the test tag and this run's marker.");
         }
 
         return WithStore(storeDisplayName, "the purge from Deleted Items", (ns, store) =>
@@ -824,7 +824,7 @@ public static partial class LiveOutlookTestMailer
 
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe modify filter.", nameof(uniqueMarker));
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(AppendToDraftBody));
@@ -852,7 +852,7 @@ public static partial class LiveOutlookTestMailer
 
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe modify filter.", nameof(uniqueMarker));
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetDraftHtmlBody));
@@ -882,7 +882,7 @@ public static partial class LiveOutlookTestMailer
 
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe modify filter.", nameof(uniqueMarker));
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(LabelTaggedMail));
@@ -930,7 +930,7 @@ public static partial class LiveOutlookTestMailer
 
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe modify filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe modify filter.", nameof(uniqueMarker));
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(SetTimeReceived));
@@ -993,7 +993,7 @@ public static partial class LiveOutlookTestMailer
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
-                        "Refusing to modify: the item's subject does not carry both the test tag and this run's marker (S3).");
+                        "Refusing to modify: the item's subject does not carry both the test tag and this run's marker.");
                 }
 
                 return (T)change(item);
@@ -2036,7 +2036,7 @@ public static partial class LiveOutlookTestMailer
             string? subject = TagCarrier((object)item);
             if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(subject, entry.Markers))
             {
-                throw new InvalidOperationException("Refusing the ledger purge: the item no longer carries the tag and a marker it was recorded with (S3).");
+                throw new InvalidOperationException("Refusing the ledger purge: the item no longer carries the tag and a marker it was recorded with.");
             }
 
             if (action == LedgerAction.Delete)
@@ -2060,7 +2060,7 @@ public static partial class LiveOutlookTestMailer
             string? movedSubject = TagCarrier((object)again);
             if (!LedgerPurgePlan.CarriesTagAndARecordedMarker(movedSubject, entry.Markers))
             {
-                throw new InvalidOperationException("Refusing the ledger purge: the moved item does not carry the tag and a marker it was recorded with (S3).");
+                throw new InvalidOperationException("Refusing the ledger purge: the moved item does not carry the tag and a marker it was recorded with.");
             }
 
             again.Delete();
@@ -2103,7 +2103,7 @@ public static partial class LiveOutlookTestMailer
         LiveStoreWriteGuard.Assert(storeDisplayName, StoreWriteKind.Draft, nameof(SaveTaggedDraftWithAttachments));
         if (!CarriesSubjectTag(subject))
         {
-            throw new ArgumentException($"Test draft subject must carry the {SubjectTag} tag (S3).", nameof(subject));
+            throw new ArgumentException($"Test draft subject must carry the {SubjectTag} tag.", nameof(subject));
         }
 
         RefuseUnmarkedSubject(subject, nameof(SaveTaggedDraftWithAttachments));
@@ -2218,7 +2218,7 @@ public static partial class LiveOutlookTestMailer
                             if (!CarriesSubjectTag(sourceSubject) || !sourceSubject.Contains(uniqueMarker!, StringComparison.Ordinal))
                             {
                                 throw new InvalidOperationException(
-                                    "Refusing to embed an item that is not this run's own tagged item (S3); nothing was saved.");
+                                    "Refusing to embed an item that is not this run's own tagged item; nothing was saved.");
                             }
 
                             attachment = collection.Add(source, OlEmbeddedItem);
@@ -2298,7 +2298,7 @@ public static partial class LiveOutlookTestMailer
     {
         if (!CarriesSubjectTag(subject))
         {
-            return "Test draft subject must carry the " + SubjectTag + " tag (S3).";
+            return "Test draft subject must carry the " + SubjectTag + " tag.";
         }
 
         if (attachments == null || attachments.Count == 0)
@@ -2321,7 +2321,7 @@ public static partial class LiveOutlookTestMailer
 
         if (attachments.Any(a => a.EmbeddedEntryId != null) && (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12))
         {
-            return "Embedding an item needs this run's marker, to prove the item is this run's (S3).";
+            return "Embedding an item needs this run's marker, to prove the item is this run's.";
         }
 
         return null;
@@ -2379,7 +2379,7 @@ public static partial class LiveOutlookTestMailer
                     || !subject.Contains(uniqueMarker, StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException(
-                        "Refusing to file: the item's subject does not carry both the test tag and this run's marker (S3).");
+                        "Refusing to file: the item's subject does not carry both the test tag and this run's marker.");
                 }
 
                 // The parent, looked up and never made.
@@ -2467,7 +2467,7 @@ public static partial class LiveOutlookTestMailer
 
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            return "Marker too weak for the S3 cleanup to recognise the item.";
+            return "Marker too weak for the cleanup to recognise the item.";
         }
 
         return null;
@@ -3551,7 +3551,7 @@ public static partial class LiveOutlookTestMailer
         if (left.Standing != 0)
         {
             throw new InvalidOperationException(
-                "Test folders kept reappearing for the whole cleanup window - manual check required (S3).");
+                "Test folders kept reappearing for the whole cleanup window - manual check required.");
         }
 
         if (left.EmptyInDeletedItems > 0)
@@ -3753,7 +3753,7 @@ public static partial class LiveOutlookTestMailer
                     if (!CarriesSubjectTag(TagCarrier((object)item)))
                     {
                         throw new InvalidOperationException(
-                            "Refusing to delete test folder: it contains an item without the test tag (S3).");
+                            "Refusing to delete test folder: it contains an item without the test tag.");
                     }
                 }
                 finally
@@ -3904,9 +3904,9 @@ public static partial class LiveOutlookTestMailer
     private static string DescribeUnprovenFolder(int olDefaultFolderId)
     {
         return "Default folder " + olDefaultFolderId.ToString(CultureInfo.InvariantCulture) + " of the swept store could "
-            + "not be proven to exist without asking Outlook for it, which on this kind of store would CREATE it (Q84). "
+            + "not be proven to exist without asking Outlook for it, which on this kind of store would create it. "
             + "The zero-artifact sweep refuses to call a folder it could not look in empty - the store's PR_VALID_FOLDER_MASK "
-            + "or its Inbox designations did not read here, which is what the Q84 guest verification exists to find.";
+            + "or its Inbox designations could not be read.";
     }
 
     /// <summary>
@@ -4161,7 +4161,7 @@ public static partial class LiveOutlookTestMailer
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadSignatureEngine));
@@ -4179,7 +4179,7 @@ public static partial class LiveOutlookTestMailer
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
-                        "Refusing to open the item: its subject does not carry both the test tag and this run's marker (S3).");
+                        "Refusing to open the item: its subject does not carry both the test tag and this run's marker.");
                 }
 
                 // PROMOTED ON PURPOSE: what Outlook's signature engine reports is known only for a compose window that
@@ -4300,7 +4300,7 @@ public static partial class LiveOutlookTestMailer
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
         }
 
         if (kind != OutlookComposeKind.New && string.IsNullOrWhiteSpace(sourceEntryIdHex))
@@ -4346,7 +4346,7 @@ public static partial class LiveOutlookTestMailer
                         || !sourceSubject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                     {
                         throw new InvalidOperationException(
-                            "Refusing to answer the mail: its subject does not carry both the test tag and this run's marker (S3).");
+                            "Refusing to answer the mail: its subject does not carry both the test tag and this run's marker.");
                     }
 
                     item = kind == OutlookComposeKind.Reply ? source.Reply() : source.Forward();
@@ -4481,7 +4481,7 @@ public static partial class LiveOutlookTestMailer
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadFormFacts));
@@ -4497,7 +4497,7 @@ public static partial class LiveOutlookTestMailer
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
-                        "Refusing to read the item: its subject does not carry both the test tag and this run's marker (S3).");
+                        "Refusing to read the item: its subject does not carry both the test tag and this run's marker.");
                 }
 
                 return new MailFormFacts((string?)item.MessageClass ?? string.Empty, FormProperties.Read((object)item), (int)item.BodyFormat);
@@ -4581,7 +4581,7 @@ public static partial class LiveOutlookTestMailer
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
         }
 
         LiveArtifactLedger.Record(storeDisplayName, entryIdHex, uniqueMarker, nameof(ReadDraftLookThrough));
@@ -4599,7 +4599,7 @@ public static partial class LiveOutlookTestMailer
                     || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
-                        "Refusing to open the item: its subject does not carry both the test tag and this run's marker (S3).");
+                        "Refusing to open the item: its subject does not carry both the test tag and this run's marker.");
                 }
 
                 inspector = item.GetInspector;
@@ -5193,7 +5193,7 @@ public static partial class LiveOutlookTestMailer
         if (!CarriesSubjectTag(subject) || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "Refusing to work on this mail: its subject does not carry both the test tag and this run's marker (S3).");
+                "Refusing to work on this mail: its subject does not carry both the test tag and this run's marker.");
         }
     }
 
@@ -5254,7 +5254,7 @@ public static partial class LiveOutlookTestMailer
     {
         if (string.IsNullOrWhiteSpace(uniqueMarker) || uniqueMarker.Length < 12)
         {
-            throw new ArgumentException("Marker too weak for a safe item filter (S3).", nameof(uniqueMarker));
+            throw new ArgumentException("Marker too weak for a safe item filter.", nameof(uniqueMarker));
         }
     }
 
@@ -5302,7 +5302,7 @@ public static partial class LiveOutlookTestMailer
                             || !subject.Contains(uniqueMarker, StringComparison.OrdinalIgnoreCase))
                         {
                             throw new InvalidOperationException(
-                                "Refusing to read the open draft: its subject does not carry both the test tag and this run's marker (S3).");
+                                "Refusing to read the open draft: its subject does not carry both the test tag and this run's marker.");
                         }
 
                         document = ((dynamic)inspector!).WordEditor;

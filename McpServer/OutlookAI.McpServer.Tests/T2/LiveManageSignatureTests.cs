@@ -50,7 +50,7 @@ public sealed class LiveManageSignatureTests
             {
                 Action = "create",
                 Name = name,
-                BodyText = "Met vriendelijke groet,\r\nD38 lifecycle " + _fixture.RunMarker,
+                BodyText = "Met vriendelijke groet,\r\nsignature lifecycle " + _fixture.RunMarker,
             });
             Assert.Null(created.BackupPath);
             Assert.NotNull(created.FilesWritten);
@@ -61,7 +61,7 @@ public sealed class LiveManageSignatureTests
 
             SignatureView listed = Assert.Single(Service.ListSignatures().Signatures, s => s.Name == name);
             Assert.NotNull(listed.Excerpt);
-            Assert.Contains("D38 lifecycle", listed.Excerpt, StringComparison.Ordinal);
+            Assert.Contains("signature lifecycle", listed.Excerpt, StringComparison.Ordinal);
 
             // Update: the backup holds the files as they were, byte for byte.
             byte[] htmBefore = File.ReadAllBytes(Path.Combine(directory, name + ".htm"));

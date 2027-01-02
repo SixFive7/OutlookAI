@@ -197,12 +197,12 @@ public static class LiveOutlookRestart
                 throw;
             }
 
-            log("stop: Outlook ended by itself while its S7 counts were read (" + ex.Message + ")");
+            log("stop: Outlook ended by itself while its safety counts were read (" + ex.Message + ")");
             Thread.Sleep(SettleAfterExitMs);
             return true;
         }
 
-        log("stop: S7 counts read - " + inspectors.ToString(CultureInfo.InvariantCulture) + " Inspector(s), "
+        log("stop: safety counts read - " + inspectors.ToString(CultureInfo.InvariantCulture) + " Inspector(s), "
             + outbox.ToString(CultureInfo.InvariantCulture) + " item(s) in the Outboxes");
         if (inspectors != 0)
         {
@@ -414,7 +414,7 @@ public static class LiveOutlookRestart
     /// makes no hidden Explorer.</summary>
     internal static (int Inspectors, int Outbox) ReadSafetyCounts()
     {
-        return Bounded("the S7 counts", StepBudget, () =>
+        return Bounded("the safety counts", StepBudget, () =>
         {
             using OutlookComSession session = OutlookComSession.Connect(allowStartingOutlook: false, onOutlookGone: null, lifetimePin: false);
             return (session.GetOpenInspectors().Count, session.CountOutboxItems());
@@ -445,9 +445,9 @@ public static class LiveOutlookRestart
         string found = outboxItems < 0
             ? "The Outbox item count could not be read, so an empty Outbox cannot be told from a full one"
             : "The profile's Outbox holds " + outboxItems.ToString(CultureInfo.InvariantCulture) + " item(s)";
-        return found + ". This test closes Outlook, and the quit-when-safe rule (S7) forbids that while anything may "
-            + "be queued, so it closed nothing and proved nothing about " + provedNothingAbout + ". That fails on every machine "
-            + "profile instead of skipping (Q76). On a test guest nothing but a test ever queues mail, so this is residue "
+        return found + ". This test closes Outlook, which is forbidden while anything may be queued to go out, "
+            + "so it closed nothing and proved nothing about " + provedNothingAbout + ". That fails on every machine "
+            + "profile instead of skipping. On a test guest nothing but a test ever queues mail, so this is residue "
             + "the zero-artifact rule forbids - a send the local sink never delivered, an earlier run's leftovers or a "
             + "corpus build's strays; LiveMailSink.EnsureOutboxDrained refuses a whole run for the same state. On a working "
             + "profile it may be your own unsent mail: send or clear it, then re-run.";

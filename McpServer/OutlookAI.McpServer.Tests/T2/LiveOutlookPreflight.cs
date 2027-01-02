@@ -93,16 +93,13 @@ public static class LiveOutlookPreflight
             + "Windows reports every Outlook UI window as hung, meaning its thread has stopped servicing its "
             + "message queue. Every COM call this tier makes would block instead of returning, and none of them "
             + "can be cut short: the fixtures, the count tripwire and LiveOutlookTestMailer all attach to Outlook "
-            + "IN-PROCESS, and an in-process COM call is not cancellable."
+            + "from the test process itself, and such a COM call cannot be cancelled."
             + Environment.NewLine
-            + "This is the 2026-08-18 incident. A test ran 22.5 minutes, then fixture setup sat for 10 and then 15 "
-            + "minutes with no output, never spawning a COM host. The runs were aborted by hand - and an aborted "
-            + "run skips the teardown sweep, which is how 7 tagged items were left in a real mailbox. Refusing in "
-            + "milliseconds is the better outcome."
+            + "The run would sit without output until somebody aborts it, and an aborted run skips the sweep at its "
+            + "end, so tagged test items could stay behind in a real mailbox."
             + Environment.NewLine
-            + "Fix: restart Outlook, ending it from Task Manager if it will not close (on 2026-08-18 the wedged "
-            + "instance could be neither started nor killed), let it finish loading, then run the tier again. To "
-            + "override this gate deliberately, set " + LivenessOverrideVariable + "=Responsive.";
+            + "Fix: restart Outlook, ending it from Task Manager if it will not close, let it finish loading, then "
+            + "run the tier again. To run in spite of this, set " + LivenessOverrideVariable + "=Responsive.";
     }
 
     /// <summary>

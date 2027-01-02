@@ -169,13 +169,13 @@ public sealed class LiveMoveArchiveTests
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
 
         int auditLinesBefore = CountAuditLines();
-        string seedSubject = _fixture.TaggedSubject("d39 move seed");
+        string seedSubject = _fixture.TaggedSubject("move seed");
         string? currentEntryId = null;
         try
         {
             // A mail from the test mailbox to itself. The EntryID is that of the copy in the Inbox.
             DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(
-                Hub, seedSubject, "D39 move/archive seed body " + Marker, null);
+                Hub, seedSubject, "Move and archive seed body " + Marker, null);
             currentEntryId = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc).EntryId;
             _output.WriteLine("seed arrived in hub Inbox");
             string hubStoreId = LiveIds.StoreId(Service, Hub);
@@ -358,7 +358,7 @@ public sealed class LiveMoveArchiveTests
         // As many hours as this machine's clock is from UTC. Without the check, the earlier mail would be moved,
         // archived or read in place of the one that left the folder.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
-        string subject = _fixture.TaggedSubject("d39 hourly report");
+        string subject = _fixture.TaggedSubject("hourly report");
         var mails = new List<string?>();
         try
         {
