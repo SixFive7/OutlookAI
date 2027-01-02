@@ -247,6 +247,15 @@ namespace OutlookAI.Core.AddIn
             return _registry.TryReadText(SectionsKeyPath, SectionValueName(section)) ?? PromptDefaults.GetSection(section);
         }
 
+        /// <summary>
+        /// <see cref="GetSection"/> for who can do without the text: it throws when the registry cannot be read, so that the
+        /// shipped text is not taken for the person's.
+        /// </summary>
+        public string ReadSection(PromptSection section)
+        {
+            return _registry.Read(SectionsKeyPath, SectionValueName(section)) as string ?? PromptDefaults.GetSection(section);
+        }
+
         /// <summary>Stores an edited section. A text that equals the shipped one deletes what was stored.</summary>
         public bool SetSection(PromptSection section, string text)
         {
@@ -465,6 +474,12 @@ namespace OutlookAI.Core.AddIn
         public static string GetSection(PromptSection section)
         {
             return _core.GetSection(section);
+        }
+
+        /// <inheritdoc cref="PromptStoreCore.ReadSection"/>
+        public static string ReadSection(PromptSection section)
+        {
+            return _core.ReadSection(section);
         }
 
         public static bool SetSection(PromptSection section, string text)

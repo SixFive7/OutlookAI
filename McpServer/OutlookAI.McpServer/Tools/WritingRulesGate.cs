@@ -80,11 +80,11 @@ public sealed class WritingRulesGate
     /// the shipped defaults from the one store the add-in itself uses.
     /// </summary>
     public static WritingRulesGate Shared { get; } =
-        new(() => PromptStore.GetSection(PromptSection.Preamble));
+        new(() => PromptStore.ReadSection(PromptSection.Preamble));
 
     /// <summary>
-    /// Decides whether this call must be refused so the rules can be delivered, and records the delivery at the same
-    /// time, so that the caller's next call goes through.
+    /// Decides whether this call must be refused so the rules can be delivered. One that comes in after an answer with
+    /// these rules goes through, and one that came in before that gets them too.
     /// </summary>
     /// <param name="composesBody">Whether this call gives body text. One that does not is never refused:
     /// <c>update_draft</c> may legitimately change only recipients, a subject or attachments, and the rules say nothing
@@ -106,8 +106,7 @@ public sealed class WritingRulesGate
         }
         catch (Exception)
         {
-            // A rules source that does not answer must not cost the user their draft: without the rules a draft is
-            // still made. PromptStore never throws; one a test gives can.
+            // Rules that cannot be read must not cost the user their draft: without them a draft is still made.
             return false;
         }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tools;
 using Xunit;
@@ -165,6 +166,23 @@ public sealed class WritingRulesGateTests
         // The draft is then written without the rules. Otherwise a registry key that cannot be read would stop every
         // draft.
         Assert.False(gate.TryClaimDelivery(composesBody: true, out _));
+    }
+
+    [Fact]
+    public void RulesThatCannotBeRead_AreNotReplacedByTheShippedOnes()
+    {
+        var registry = new FakePromptRegistry();
+        var store = new PromptStoreCore(registry);
+        string? Delivered() => new WritingRulesGate(() => store.ReadSection(PromptSection.Preamble)).TryClaimDelivery(composesBody: true, out string rules) ? rules : null;
+
+        // Somebody who never touched them has the shipped ones, and who emptied them has none.
+        Assert.Equal(PromptDefaults.GetSection(PromptSection.Preamble), Delivered());
+        Assert.True(store.SetSection(PromptSection.Preamble, string.Empty));
+        Assert.Null(Delivered());
+
+        // While they cannot be read nobody knows which, and the shipped text would be handed out as the user's own.
+        registry.ThrowOnRead = true;
+        Assert.Null(Delivered());
     }
 
     [Fact]
