@@ -249,7 +249,6 @@ namespace OutlookAI.Core.Services
         /// while holding it: outlook_health needs these lists too, and within its 5 seconds it cannot wait for a lock.
         /// </summary>
         private readonly object _catalogLock = new object();
-        private IReadOnlyList<StoreScopeInfo>? _catalog;
         private StoreIndexMap? _storeIndexMap;
 
         /// <summary>

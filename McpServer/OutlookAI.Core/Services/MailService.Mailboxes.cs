@@ -164,7 +164,6 @@ namespace OutlookAI.Core.Services
             List<StoreStaleness> perStore,
             IReadOnlyList<string>? comStoreNames,
             bool perStoreComplete,
-            System.Diagnostics.Stopwatch indexClock,
             List<string> problems)
         {
             if (!perStoreComplete || comStoreNames == null || comStoreNames.Count == 0)
@@ -251,6 +250,35 @@ namespace OutlookAI.Core.Services
                 + "profile's store of the same name looks the same. A rebuild of the index removes an old copy: " + SearchRefusalTexts.RebuildSteps;
         }
 
+        /// <summary>What outlook_health says when the time it has for the index was used up before the last store.</summary>
+        private const string NotEveryStoreWasAsked = "The newest indexed mail is not given for every store, because the index was slow to answer. "
+            + "The figure for all stores together is right.";
+
+        /// <summary>
+        /// The rows of outlook_health without a store map: one for each store of this user that the index holds
+        /// something of, by the index's own name for it. A store the index lists with nothing in it has none. False
+        /// when the time was used up before the last one.
+        /// </summary>
+        internal bool AddPerStoreFromIndex(List<StoreStaleness> perStore, System.Diagnostics.Stopwatch indexClock, List<string> advice)
+        {
+            foreach (StoreScopeInfo root in _index.ListStoreRoots(IndexSearchService.CurrentUserMapiRoot(), HealthIndexTimeoutSeconds))
+            {
+                if (indexClock.ElapsedMilliseconds > HealthPerStoreIndexBudgetMs)
+                {
+                    advice.Add(NotEveryStoreWasAsked);
+                    return false;
+                }
+
+                DateTime? newest = _index.GetStaleness(root.StorePrefix, commandTimeoutSeconds: HealthIndexTimeoutSeconds).NewestIndexedReceivedUtc;
+                if (newest.HasValue || _index.ScopeHasAnyItem(root.StorePrefix, HealthIndexTimeoutSeconds))
+                {
+                    perStore.Add(new StoreStaleness { Store = root.StoreDisplayName, NewestIndexedUtc = newest, InLocalIndex = true });
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// The rows of outlook_health with a store map: one for each mailbox of the profile, by the name Outlook gives
         /// it, with how it was tied to the index (<see cref="StoreStaleness.MatchedBy"/>) and whether its place holds
@@ -276,8 +304,7 @@ namespace OutlookAI.Core.Services
                 if (indexClock.ElapsedMilliseconds > HealthPerStoreIndexBudgetMs)
                 {
                     complete = false;
-                    advice.Add("The newest indexed mail is not given for every store, because the index was slow to answer. The figure "
-                        + "for all stores together is right.");
+                    advice.Add(NotEveryStoreWasAsked);
                     break;
                 }
 
@@ -464,42 +491,6 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Adds to the mailboxes that the index was seen to have those that Outlook has, because the sample misses
-        /// small quiet ones. Only for outlook_health: Outlook is asked for a short time, and it stops when the time for
-        /// the index is used up.
-        /// </summary>
-        private void EnsureCatalogCoverageFromCom(System.Diagnostics.Stopwatch indexClock)
-        {
-            IReadOnlyList<ComStoreDetail> stores = _gateway.Run(GetStoreDetails, HealthProbeBudgetMs);
-            foreach (ComStoreDetail store in stores)
-            {
-                if (indexClock.ElapsedMilliseconds > HealthPerStoreIndexBudgetMs)
-                {
-                    return;
-                }
-
-                if (store.DisplayName.IndexOf('@') < 0)
-                {
-                    continue;
-                }
-
-                bool known = GetCatalog(HealthIndexTimeoutSeconds).Any(s =>
-                    string.Equals(s.StoreDisplayName, store.DisplayName, StringComparison.OrdinalIgnoreCase));
-                if (known)
-                {
-                    continue;
-                }
-
-                StoreScopeInfo? targeted = _index.TryDiscoverStoreScopeByAddress(
-                    store.DisplayName, HealthIndexTimeoutSeconds);
-                if (targeted != null)
-                {
-                    InvalidateCatalog(targeted);
-                }
-            }
-        }
-
-        /// <summary>
         /// Where the index has a delegate mailbox: below the place of its owner, then the store type <c>/1/</c>, then
         /// its name as the index writes a name (<see cref="MapiUrlSegment.Encode"/>).
         /// </summary>
@@ -543,28 +534,6 @@ namespace OutlookAI.Core.Services
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return null;
-            }
-        }
-
-        /// <summary>
-        /// The mailboxes that the index was seen to have, asked for once in this process.
-        /// <paramref name="commandTimeoutSeconds"/> is for the call that asks; each caller gives its own, because the
-        /// usual 30 s is longer than outlook_health may take in all.
-        /// </summary>
-        private IReadOnlyList<StoreScopeInfo> GetCatalog(int? commandTimeoutSeconds)
-        {
-            lock (_catalogLock)
-            {
-                if (_catalog != null)
-                {
-                    return _catalog;
-                }
-            }
-
-            IReadOnlyList<StoreScopeInfo> discovered = _index.DiscoverStoreScopes(StoreDiscoverySampleSize, commandTimeoutSeconds);
-            lock (_catalogLock)
-            {
-                return _catalog ??= discovered;
             }
         }
 
@@ -865,31 +834,6 @@ namespace OutlookAI.Core.Services
         /// index costs one try a minute and not one for each call.
         /// </summary>
         private static readonly TimeSpan StoreIndexMapRetryInterval = TimeSpan.FromSeconds(60);
-
-        /// <summary>
-        /// How many items are looked at to find the mailboxes in the index. 2000 took 552 ms; in a smaller sample a
-        /// busy mailbox hides the others.
-        /// </summary>
-        private const int StoreDiscoverySampleSize = 2000;
-
-        private void InvalidateCatalog(StoreScopeInfo addition)
-        {
-            lock (_catalogLock)
-            {
-                if (_catalog == null)
-                {
-                    return;
-                }
-
-                List<StoreScopeInfo> updated = _catalog.ToList();
-                if (!updated.Any(s => string.Equals(s.StorePrefix, addition.StorePrefix, StringComparison.OrdinalIgnoreCase)))
-                {
-                    updated.Add(addition);
-                }
-
-                _catalog = updated;
-            }
-        }
 
         /// <summary>
         /// The mailboxes of the profile that opened, kept for <see cref="StoreDetailsCacheTtl"/>. One that did not open

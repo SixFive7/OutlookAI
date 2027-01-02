@@ -357,7 +357,8 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// The store of one account, by its address: a sample of addresses (<see cref="DiscoverStoreScopes"/>) is filled by the big stores and
-        /// misses a small one. It asks for mail to and from the account and takes the store that is called by that address.
+        /// misses a small one. It asks for mail to and from the account and takes the store that is called by that address. As that sample, it is
+        /// for the live tests and the corpus tool.
         /// </summary>
         public StoreScopeInfo? TryDiscoverStoreScopeByAddress(string smtpAddress, int? commandTimeoutSeconds = null)
         {
@@ -605,8 +606,8 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// The stores in a sample of the index's mails, and for each whether shared mailboxes stand below it. Big stores fill the sample, so a
-        /// small one can be missing (<see cref="TryDiscoverStoreScopeByAddress"/>). <paramref name="commandTimeoutSeconds"/> is the limit of each
-        /// statement.
+        /// small one can be missing (<see cref="TryDiscoverStoreScopeByAddress"/>). The live tests and the corpus tool use it; the server goes by
+        /// <see cref="ListStoreRoots"/>. <paramref name="commandTimeoutSeconds"/> is the limit of each statement.
         /// </summary>
         public IReadOnlyList<StoreScopeInfo> DiscoverStoreScopes(int sampleSize = 2000, int? commandTimeoutSeconds = null)
         {

@@ -122,6 +122,24 @@ public sealed class StoreIndexHealthRowTests
     }
 
     [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void WithoutOutlook_EachStoreTheIndexHoldsSomethingOfHasARow_AlsoASmallOne()
+    {
+        SearchWorld world = SearchWorld.OneDataFile(out _, mails: 2100);
+        world.PutIndexed(world.DataFile("small").Holding(world, "Inbox", 0), "The only mail", SearchWorld.Noon.AddYears(-1));
+        world.DataFile("listed with nothing in it").Holding(world, "Inbox", 0);
+        using MailService service = world.Service();
+        var rows = new List<StoreStaleness>();
+
+        Assert.True(service.AddPerStoreFromIndex(rows, System.Diagnostics.Stopwatch.StartNew(), new List<string>()));
+
+        Assert.Equal(new[] { "alice@example.com", "small" }, rows.Select(r => r.Store));
+        Assert.Equal(new DateTime?[] { SearchWorld.Noon.AddDays(-1), SearchWorld.Noon.AddYears(-1) }, rows.Select(r => r.NewestIndexedUtc));
+        Assert.All(rows, r => Assert.True(r.InLocalIndex));
+        Assert.All(rows, r => Assert.Null(r.MatchedBy));
+    }
+
+    [Fact]
     public void TheMatchFields_TravelUnderTheirWireNames()
     {
         // The tools' own serializer settings (OutlookTools: web defaults, nulls omitted).

@@ -1995,7 +1995,8 @@ which it was:
   was moved or made anew, or another profile's store. `index.storesNotInProfile` has every index store that belongs to
   no store of this profile. No search reads any of them, and one by the ID of such a store is refused.
 - When the 8 seconds for these rows are used up the rest is left out, and `advice` says so.
-- Without an answer from Outlook the rows are the index's own list, without `matchedBy`.
+- Without an answer from Outlook the rows are the index's own list, without `matchedBy`: every store it holds something of,
+  also of this Windows user's other Outlook profiles.
 
 ### The search check
 

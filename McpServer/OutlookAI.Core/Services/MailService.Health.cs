@@ -169,52 +169,14 @@ namespace OutlookAI.Core.Services
                     storesNotInProfile = storeMap.Unclaimed.Select(r => r.StoreSegment).ToList();
                 }
 
-                // Without that map: the sample by which the index is asked for its mailboxes misses small quiet ones,
-                // and Outlook's list fills them in. Left out when Outlook did not answer above, because asking again
-                // costs the same time again.
+                // Without that map the rows are the index's own list, which does not say what belongs to this profile.
                 if (storeMap == null)
                 {
-                    if (storesReachable.HasValue)
-                    {
-                        try
-                        {
-                            EnsureCatalogCoverageFromCom(indexClock);
-                        }
-                        catch (Exception ex) when (ex is not OutOfMemoryException)
-                        {
-                            // The list stays as the sample gave it.
-                        }
-                    }
-
-                    bool perStoreComplete = true;
                     perStore = new List<StoreStaleness>();
-                    foreach (StoreScopeInfo scopeInfo in GetCatalog(HealthIndexTimeoutSeconds))
-                    {
-                        // With many mailboxes even a short time for each adds up, and fewer rows are better than
-                        // minutes.
-                        if (indexClock.ElapsedMilliseconds > HealthPerStoreIndexBudgetMs)
-                        {
-                            perStoreComplete = false;
-                            advice.Add("The newest indexed mail is not given for every store, because the index was slow to answer. The "
-                                + "figure for all stores together is right.");
-                            break;
-                        }
-
-                        IndexStalenessReport scoped = index.GetStaleness(
-                            scopeInfo.StorePrefix, commandTimeoutSeconds: HealthIndexTimeoutSeconds);
-                        perStore.Add(new StoreStaleness
-                        {
-                            Store = scopeInfo.StoreDisplayName,
-                            NewestIndexedUtc = scoped.NewestIndexedReceivedUtc,
-
-                            // It is in the list, so the index has rows of it. Without a time beside it, none of them is
-                            // mail.
-                            InLocalIndex = true,
-                        });
-                    }
+                    bool perStoreComplete = AddPerStoreFromIndex(perStore, indexClock, advice);
 
                     // A mailbox that Outlook has and the index lacks is one whose searches are refused.
-                    AddStoresMissingFromIndex(perStore, indexedStoreNames, perStoreComplete, indexClock, problems);
+                    AddStoresMissingFromIndex(perStore, indexedStoreNames, perStoreComplete, problems);
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
