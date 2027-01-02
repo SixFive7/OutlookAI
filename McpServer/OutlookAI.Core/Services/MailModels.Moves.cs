@@ -29,10 +29,13 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// What happened to the mail when <see cref="Ok"/> is false: <c>unchanged</c> (it is where it was),
-        /// <c>applied</c> (it moved, and something after that failed, so the fields of the move are missing) or
-        /// <c>unknown</c> (find the mail before doing anything else). Null when <see cref="Ok"/> is true.
+        /// <c>applied</c> (it moved, and only its line in the audit log is missing) or <c>unknown</c> (find the mail before
+        /// doing anything else). Null when <see cref="Ok"/> is true.
         /// </summary>
         public string? Outcome { get; set; }
+
+        /// <summary>Whether it is known to have moved, with its line in the audit log or without.</summary>
+        internal bool HasMoved => Ok || Outcome == Com.MutationOutcome.Applied;
 
         public string? Store { get; set; }
 
@@ -66,7 +69,7 @@ namespace OutlookAI.Core.Services
         /// <summary>How many mails moved.</summary>
         public int Moved { get; set; }
 
-        /// <summary>How many did not go well; each says why.</summary>
+        /// <summary>How many of the others there are; each says why.</summary>
         public int Failed { get; set; }
 
         /// <summary>The names of the target folder, joined by '/', for reading.</summary>
@@ -114,7 +117,7 @@ namespace OutlookAI.Core.Services
         /// <summary>How many mails were archived.</summary>
         public int Archived { get; set; }
 
-        /// <summary>How many did not go well; each says why.</summary>
+        /// <summary>How many of the others there are; each says why.</summary>
         public int Failed { get; set; }
 
         /// <summary>The Archive folder of each mailbox a mail was in.</summary>

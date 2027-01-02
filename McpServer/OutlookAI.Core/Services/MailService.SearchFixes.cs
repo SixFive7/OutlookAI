@@ -213,8 +213,8 @@ namespace OutlookAI.Core.Services
                     FixFields(fix, approval).Concat(new (string, string?)[]
                     {
                         ("status", status),
-                        ("moved", moved?.Count(m => m.Error == null).ToString(CultureInfo.InvariantCulture)),
-                        ("notMoved", moved?.Count(m => m.Error != null).ToString(CultureInfo.InvariantCulture)),
+                        ("moved", moved?.Count(m => m.HasMoved).ToString(CultureInfo.InvariantCulture)),
+                        ("notMoved", moved?.Count(m => !m.HasMoved).ToString(CultureInfo.InvariantCulture)),
                         ("result", result),
                     }).ToArray());
                 return null;

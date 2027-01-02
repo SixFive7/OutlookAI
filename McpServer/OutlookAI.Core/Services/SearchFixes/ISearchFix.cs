@@ -94,8 +94,11 @@ namespace OutlookAI.Core.Services.SearchFixes
         /// <summary>The folder it stood in, by its folderId.</summary>
         public string? FromFolderId { get; set; }
 
-        /// <summary>Why it was not moved; null when it was.</summary>
+        /// <summary>Why it was not moved, or what went wrong after it was; null when all went well.</summary>
         public string? Error { get; set; }
+
+        /// <summary>Whether it is known to have moved.</summary>
+        internal bool HasMoved { get; set; }
     }
 
     /// <summary>One repair of <c>fix_search</c>. The frame holds it back once and writes the audit log; a repair does neither.</summary>

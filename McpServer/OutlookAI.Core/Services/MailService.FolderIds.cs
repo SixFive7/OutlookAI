@@ -1147,7 +1147,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Moves 1 to 50 items (hit ids or EntryIDs) into the folder <paramref name="folderId"/>, within one store: an
-        /// item of another store than the folder's is refused by itself. The folder is checked once, before any item:
+        /// item of another store than the folder's is refused by itself. The folder is checked before any item, and again for each:
         /// one that does not open, the top of a store, Deleted Items or anything under it, the Outbox or a folder that
         /// is not for mail refuses the whole call with nothing moved. It makes no folder.
         /// </summary>
@@ -1187,7 +1187,7 @@ namespace OutlookAI.Core.Services
                 requestIds,
                 (string id, int itemBudgetMs, out bool auditFailed) => MoveOne(id, target.EntryId, targetEcho, anyClass, itemBudgetMs, out auditFailed));
 
-            int movedCount = items.Count(i => i.Ok);
+            int movedCount = items.Count(i => i.HasMoved);
             return new MoveMailOutcome
             {
                 Requested = requestIds.Count,

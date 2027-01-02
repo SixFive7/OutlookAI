@@ -43,7 +43,7 @@ namespace OutlookAI.Core.Services
                 requestIds,
                 (string id, int itemBudgetMs, out bool auditFailed) => ArchiveOne(id, archiveByStore, itemBudgetMs, out auditFailed));
 
-            int archivedCount = items.Count(i => i.Ok);
+            int archivedCount = items.Count(i => i.HasMoved);
             List<ArchiveFolderView> resolved = archiveByStore.Values
                 .Where(v => v.Info != null)
                 .Select(v => new ArchiveFolderView
@@ -317,45 +317,20 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// After a move: writes its line to the audit log, and makes the id of a hit go on to the new EntryID. When the
-        /// line cannot be written the mail has moved all the same: the result says so and holds the new EntryID, and
-        /// the caller stops the batch.
+        /// After a move: makes the id of a hit go on to the new EntryID, and writes the line of the move to the audit log.
+        /// When that cannot be written the mail has moved all the same: the result says so beside all that undoes the
+        /// move, and the caller stops the batch.
         /// </summary>
         private MoveItemView CompleteMove(string operation, string id, string? hitId, ComMoveItemResult moved, out bool auditFailed)
         {
             auditFailed = false;
-            try
-            {
-                Audit.AuditLog.Append(
-                    operation,
-                    ("entryId", moved.OldEntryId),
-                    ("newEntryId", moved.NewEntryId),
-                    ("store", moved.StoreDisplayName),
-                    ("fromFolder", moved.FromFolderPath),
-                    ("fromFolderId", OutlookIds.FolderIdFromEntryId(moved.FromFolderEntryId)),
-                    ("toFolder", moved.ToFolderPath),
-                    ("toFolderId", OutlookIds.FolderIdFromEntryId(moved.ToFolderEntryId)),
-                    ("hitId", hitId));
-            }
-            catch (InvalidOperationException ex)
-            {
-                auditFailed = true;
-
-                // The mail moved although Ok is false here; Outcome says so.
-                return FailedItem(
-                    id,
-                    "The item WAS moved (newEntryId " + moved.NewEntryId + ", fromFolder '" + moved.FromFolderPath
-                    + "') but the audit line could not be written: " + ex.Message,
-                    Com.MutationOutcome.Applied);
-            }
-
             if (hitId != null && _hits.TryGetValue(hitId, out CachedHit? cached))
             {
                 cached.LocatedEntryId = moved.NewEntryId;
                 cached.LocatedVia = "cached";
             }
 
-            return new MoveItemView
+            MoveItemView item = new MoveItemView
             {
                 Id = id,
                 Ok = true,
@@ -368,6 +343,28 @@ namespace OutlookAI.Core.Services
                 OldEntryId = moved.OldEntryId,
                 NewEntryId = moved.NewEntryId,
             };
+            try
+            {
+                Audit.AuditLog.Append(
+                    operation,
+                    ("entryId", item.OldEntryId),
+                    ("newEntryId", item.NewEntryId),
+                    ("store", item.Store),
+                    ("fromFolder", item.FromFolder),
+                    ("fromFolderId", item.FromFolderId),
+                    ("toFolder", item.ToFolder),
+                    ("toFolderId", item.ToFolderId),
+                    ("hitId", hitId));
+            }
+            catch (InvalidOperationException ex)
+            {
+                auditFailed = true;
+                item.Ok = false;
+                item.Outcome = Com.MutationOutcome.Applied;
+                item.Error = "The item WAS moved, but the audit line could not be written: " + ex.Message;
+            }
+
+            return item;
         }
 
         /// <summary>
@@ -396,8 +393,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The result of a mail that did not go well. <c>Ok</c> is false as well for a mail that moved without its line
-        /// in the audit log, and for one of which nobody knows; <paramref name="outcome"/> tells these apart.
+        /// The result of a mail that did not go well. <paramref name="outcome"/> tells one that is where it was from one of
+        /// which nobody knows.
         /// </summary>
         private static MoveItemView FailedItem(string id, string error, string outcome = Com.MutationOutcome.Unchanged)
         {

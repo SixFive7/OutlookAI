@@ -80,7 +80,7 @@ namespace OutlookAI.Core.Services.SearchFixes
 
             IReadOnlyList<MissingMailView> mails = plan.Mails ?? Array.Empty<MissingMailView>();
             List<SearchFixMovedMail> results = Move(mails, plan.Target, target, out bool unsure);
-            int moved = results.Count(r => r.Error == null);
+            int moved = results.Count(r => r.HasMoved);
             string madeNow = made ? ", which was made for " + (moved == 1 ? "it" : "them") : string.Empty;
             if (moved == 0 && !unsure)
             {
@@ -91,7 +91,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                         + " " + SearchRefusalTexts.MoveByHand(mails.Count));
             }
 
-            bool all = moved == mails.Count;
+            bool all = results.All(r => r.Error == null);
             return new SearchFixOutcome
             {
                 Fix = Name,
@@ -99,7 +99,7 @@ namespace OutlookAI.Core.Services.SearchFixes
                 Message = (all ? string.Empty : moved.ToString("N0", CultureInfo.InvariantCulture) + " of ") + SearchRefusalTexts.Count(mails.Count, "mail")
                     + (moved == 1 ? " was" : " were") + " moved from " + where + " to the folder " + Aside + " at the top of the same mailbox" + madeNow
                     + ". What Windows Search does not read there makes no search refuse, and an answer says how many mails that are."
-                    + (all ? string.Empty : " In 'moved', 'error' says of each of the others why it was not, or what is not known of it.")
+                    + (all ? string.Empty : " In 'moved', 'error' says what went wrong with a mail, or what is not known of it.")
                     + " Search again: whether it answers now shows there.",
                 Moved = results,
                 Advice = moved == 0 ? null : new[]
@@ -213,19 +213,19 @@ namespace OutlookAI.Core.Services.SearchFixes
                     continue;
                 }
 
-                if (item.Ok)
+                if (item.HasMoved)
                 {
+                    result.HasMoved = true;
                     result.Id = item.NewEntryId;
                     result.FromFolderId = item.FromFolderId ?? fromFolderId;
-                    continue;
                 }
 
                 result.Error = item.Error;
-                if (item.Outcome != MutationOutcome.Unchanged)
+                if (!item.Ok && item.Outcome != MutationOutcome.Unchanged)
                 {
                     // Outlook did not answer, or the move could not be written to the audit log: the next one would go the same way.
                     stopped = item.Error;
-                    unsure = true;
+                    unsure |= !item.HasMoved;
                 }
             }
 

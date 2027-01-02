@@ -461,7 +461,7 @@ public sealed class MoveUnreadableMailTests
 
         Assert.Equal("partly_done", partly.Status);
         Assert.StartsWith("2 of 3 mails were moved from 'Inbox'", partly.Message, StringComparison.Ordinal);
-        Assert.Contains("In 'moved', 'error' says of each of the others why it was not", partly.Message, StringComparison.Ordinal);
+        Assert.Contains("In 'moved', 'error' says what went wrong with a mail", partly.Message, StringComparison.Ordinal);
         Assert.Equal(new[] { "One", "Three" }, InOutlook(Aside(inbox)).Order());
         SearchFixMovedMail stayed = Assert.Single(partly.Moved!, m => m.Error != null);
         Mail two = inbox.InOutlook.Single(m => m.Subject == "Two");
@@ -485,6 +485,38 @@ public sealed class MoveUnreadableMailTests
         Assert.Contains("no answer within 240000 ms", partly.Moved[1].Error, StringComparison.Ordinal);
         Assert.StartsWith("Not tried, because an earlier one stopped the repair: ", partly.Moved[2].Error, StringComparison.Ordinal);
         Assert.Single(Aside(inbox).InOutlook);
+    }
+
+    /// <summary>It moved, so it is counted and has the id that puts it back. The next ones are not tried without a line in the log.</summary>
+    [Fact]
+    public void AMailThatMovedWithoutItsAuditLine_IsToldAsMoved_AndStopsTheRepair()
+    {
+        SearchWorld world = WithUnreadable(out Folder inbox, "One", "Two");
+        FileStream? held = null;
+        world.MoveRefused = _ =>
+        {
+            held ??= AuditIsolation.HoldTheLog();
+            return null;
+        };
+        using MailService service = Refusing(world);
+
+        SearchFixOutcome partly;
+        try
+        {
+            partly = service.FixSearch(Move(inbox, words: Words));
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        Mail moved = Assert.Single(Aside(inbox).InOutlook);
+        Assert.Equal("partly_done", partly.Status);
+        Assert.StartsWith("1 of 2 mails was moved from 'Inbox'", partly.Message, StringComparison.Ordinal);
+        Assert.Equal((moved.EntryId, moved.Subject, inbox.Id), (partly.Moved![0].Id, partly.Moved[0].Subject, partly.Moved[0].FromFolderId));
+        Assert.Contains("WAS moved", partly.Moved[0].Error, StringComparison.Ordinal);
+        Assert.StartsWith("Not tried, because an earlier one stopped the repair: ", partly.Moved[1].Error, StringComparison.Ordinal);
+        Assert.StartsWith("To put a mail back: ", partly.Advice![0], StringComparison.Ordinal);
     }
 
     [Fact]

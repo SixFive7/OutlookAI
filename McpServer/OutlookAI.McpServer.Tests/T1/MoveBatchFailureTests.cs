@@ -156,24 +156,66 @@ public sealed class MoveBatchFailureTests
         });
 
         IReadOnlyList<MoveItemView> items;
+        (int Moved, int Failed, IReadOnlyList<string>? Advice) all;
         try
         {
-            items = Move(service, archive);
+            if (archive)
+            {
+                ArchiveMailOutcome outcome = service.ArchiveMail(Mails);
+                (items, all) = (outcome.Items, (outcome.Archived, outcome.Failed, outcome.Advice));
+            }
+            else
+            {
+                MoveMailOutcome outcome = service.MoveMail(Mails, TestFolders.FolderId("Work", "Projects"));
+                (items, all) = (outcome.Items, (outcome.Moved, outcome.Failed, outcome.Advice));
+            }
         }
         finally
         {
             held?.Dispose();
         }
 
+        // All that puts it back is there, and it counts as moved.
         Assert.All(items, item => Assert.False(item.Ok));
         Assert.Equal(MutationOutcome.Applied, items[0].Outcome);
         Assert.Contains("WAS moved", items[0].Error!, StringComparison.Ordinal);
-        Assert.Contains(Mails[0] + "11", items[0].Error!, StringComparison.Ordinal);
+        Assert.Equal((Mails[0], Mails[0] + "11"), (items[0].OldEntryId, items[0].NewEntryId));
+        Assert.NotNull(items[0].FromFolderId);
+        Assert.Equal((1, 2), (all.Moved, all.Failed));
+        Assert.Equal(new[] { MailService.MoveEntryIdAdvice }, all.Advice);
         Assert.All(items.Skip(1), item =>
         {
             Assert.Equal(MutationOutcome.Unchanged, item.Outcome);
             Assert.StartsWith("Not attempted", item.Error!, StringComparison.Ordinal);
         });
+    }
+
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void TheIdOfAHitThatMovedWithoutItsAuditLine_IsStillThatMails()
+    {
+        AuditLog.Append("batch_test");
+        SearchWorld world = SearchWorld.OneDataFile(out SearchWorld.Folder inbox);
+        using MailService service = Searched(world, inbox, 1, out string[] hits);
+        FileStream? held = null;
+        world.MoveRefused = _ =>
+        {
+            held ??= AuditIsolation.HoldTheLog();
+            return null;
+        };
+        MoveItemView moved;
+        try
+        {
+            moved = Assert.Single(Move(service, world, inbox, hits, archive: false));
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        Assert.Equal((false, MutationOutcome.Applied), (moved.Ok, moved.Outcome));
+        MoveItemView back = Assert.Single(service.MoveMail(hits, moved.FromFolderId).Items);
+        Assert.Equal((true, moved.NewEntryId), (back.Ok, back.OldEntryId));
     }
 
     [Fact]
