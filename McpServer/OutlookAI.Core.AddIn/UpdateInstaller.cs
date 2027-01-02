@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace OutlookAI.Core.AddIn
@@ -27,6 +28,9 @@ namespace OutlookAI.Core.AddIn
         /// from <c>AppId</c> in <c>Installer.iss</c>.
         /// </summary>
         public const string UninstallKey = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{78AF2871-0CEB-4451-B80D-455552E37C91}_is1";
+
+        /// <summary>The name of Outlook's process.</summary>
+        public const string OutlookProcess = "outlook";
 
         private const string Arguments = "/SILENT /SP- /NOCANCEL /NORESTART /NORESTARTAPPLICATIONS";
 
@@ -66,7 +70,7 @@ namespace OutlookAI.Core.AddIn
         /// goes in every case.
         /// </summary>
         /// <param name="outlook">The name of Outlook's process. This and the two after it are others in a test.</param>
-        public static string Script(string installer, string outlook = "outlook", string uninstallKey = UninstallKey, string setupMutex = InstallerRunning.MutexName)
+        public static string Script(string installer, string outlook = OutlookProcess, string uninstallKey = UninstallKey, string setupMutex = InstallerRunning.MutexName)
         {
             string file = Quoted(installer);
             return string.Join("\n",
@@ -83,6 +87,18 @@ namespace OutlookAI.Core.AddIn
                 "    Start-Process " + file + " -ArgumentList " + Quoted(Arguments) + " -Wait",
                 "}",
                 "Remove-Item -LiteralPath " + file + " -ErrorAction SilentlyContinue");
+        }
+
+        /// <summary>A hidden Windows PowerShell with <paramref name="script"/>. It goes on when Outlook ends.</summary>
+        public static ProcessStartInfo Launcher(string script)
+        {
+            return new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = "-WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
         }
 
         /// <summary>

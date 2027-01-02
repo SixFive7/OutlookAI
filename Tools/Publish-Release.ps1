@@ -150,7 +150,7 @@ if (-not $WorkRoot) { $WorkRoot = Join-Path $RepoRoot '.work\release' }
 $Remote = 'origin'
 $ReleaseBranch = 'master'
 
-# The largest installer the shipped updater accepts (UpdateService.MaxDownloadBytes). A larger one would
+# The largest installer the shipped updater accepts (UpdateCheck.MaxDownloadBytes). A larger one would
 # end automatic updates on every installed copy without a word. check-pinned-constants.ps1 holds this
 # figure equal to the updater's.
 $InstallerCapMB = 50
@@ -721,7 +721,7 @@ function Get-CertificateVerdict {
 function Test-InstallerSize {
     param([long] $Bytes, [int] $CapMB)
     if ($Bytes -gt ([long]$CapMB * 1MB)) {
-        return "the installer is $([math]::Round($Bytes / 1MB, 2)) MB, over the auto-updater's $CapMB MB download cap. Raise UpdateService.MaxDownloadBytes and ship that first."
+        return "the installer is $([math]::Round($Bytes / 1MB, 2)) MB, over the auto-updater's $CapMB MB download cap. Raise UpdateCheck.MaxDownloadBytes and ship that first."
     }
     return $null
 }

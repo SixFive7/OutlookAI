@@ -1282,7 +1282,7 @@ not update one.
 
 The server runs on the base .NET 11 runtime (`Microsoft.NETCore.App`, not the Desktop one) and has a copy of its own.
 The installer does not carry it: a self-contained server is about 70 MB larger, and the updater takes no installer
-over 50 MB (`MaxDownloadBytes` in `Services/UpdateService.cs`).
+over 50 MB (`MaxDownloadBytes` in `McpServer/OutlookAI.Core.AddIn/UpdateCheck.cs`).
 
 At every install and update setup runs its helper, `OutlookAI.RuntimeSetup.exe`
 ([`OutlookAI.RuntimeSetup/`](OutlookAI.RuntimeSetup/), .NET Framework 4.8). It puts Microsoft's package of

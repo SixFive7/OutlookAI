@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Diagnostics;
-using System.Text;
 using System.Text.RegularExpressions;
 
 using Microsoft.Win32;
@@ -92,13 +91,7 @@ public sealed class UpdateInstallerTests : IDisposable
     private Process StartScript()
     {
         string script = "Set-Content -LiteralPath '" + Regex.Replace(Up, "['\u2018-\u201B]", "$0$0") + "' -Value ''\n" + UpdateInstaller.Script(_installer, Path.GetFileNameWithoutExtension(_outlook), @"HKCU:\" + Key, MutexName);
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
-            "-WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        return Process.Start(start)!;
+        return Process.Start(UpdateInstaller.Launcher(script))!;
     }
 
     private void AssertItWaitsForOutlook(Process script)
@@ -241,21 +234,20 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.False(UpdateInstaller.Installs(kept + ".gone", new Version(3, 2, 0, 1900)));
     }
 
-    /// <summary>The build VM cannot build the add-in, so its half is read from its source.</summary>
     [Fact]
     public void TheUpdaterDownloadsUnderThatName_RunsThatScript_AndShowsTheReleasesOwnNumber()
     {
-        string[] lines = SourceText.Lines(SourceText.OfType("Services/UpdateService"));
-        string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", "Services/UpdateService"));
-        string check = Body("private static async Task CheckForUpdateAsync(");
-        string remove = Body("private static void RemoveEarlierDownloads(");
-        string refused = Body("private static bool CopyRefusedInstaller(");
+        string[] lines = SourceText.Lines(SourceText.OfType("McpServer/OutlookAI.Core.AddIn/UpdateCheck"));
+        string Body(string member) => SourceText.CodeOnly(SourceText.MemberBody(lines, member, "        ", "UpdateCheck"));
+        string check = Body("public async Task<bool> RunAsync(");
+        string remove = Body("private void RemoveEarlierDownloads(");
+        string refused = Body("private bool CopyRefusedInstaller(");
 
-        Assert.Matches(@"RemoveEarlierDownloads\(\);\s+tempPath = Path\.Combine\(Path\.GetTempPath\(\), UpdateInstaller\.NewName\(\)\);", check);
+        Assert.Matches(@"RemoveEarlierDownloads\(\);\s+tempPath = Path\.Combine\(_pc\.Temp, UpdateInstaller\.NewName\(\)\);", check);
         // A copy that is not whole, or was changed, is not used: then the installer is downloaded.
         Assert.Matches(@"if \(!CopyRefusedInstaller\(rv, tempPath\)\)\s*\{\s*using \(var downloadCts", check);
-        Assert.Matches(@"File\.Copy\(UpdateInstaller\.RefusedCopy, target\);\s+return InstallerSignature\.Refusal\(target, ExpectedCertThumbprint\)\.Length == 0;", refused);
-        Assert.Contains("Encoding.Unicode.GetBytes(UpdateInstaller.Script(tempPath))", check, StringComparison.Ordinal);
+        Assert.Matches(@"File\.Copy\(_pc\.RefusedCopy, target\);\s+return InstallerSignature\.Refusal\(target, _signer\)\.Length == 0;", refused);
+        Assert.Contains("UpdateInstaller.Launcher(UpdateInstaller.Script(tempPath,", check, StringComparison.Ordinal);
         Assert.Matches(@"if \(!UpdateInstaller\.IsName\(Path\.GetFileName\(file\)\)\)\s+continue;\s+try \{ File\.Delete\(file\); \}", remove);
         // remoteVersion has a 0 as its fourth part, which is the number of no release.
         Assert.DoesNotContain("v{remoteVersion}", check, StringComparison.Ordinal);

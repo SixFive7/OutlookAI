@@ -25,6 +25,8 @@
     <Reference Include="Microsoft.CSharp" />
     <!-- What a draft's Word, Excel and PowerPoint attachments are read with (OfficePackage): in the framework, not referenced by itself. -->
     <Reference Include="System.IO.Compression" />
+    <!-- What the updater asks GitHub with (UpdateCheck). -->
+    <Reference Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>

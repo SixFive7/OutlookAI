@@ -147,17 +147,17 @@ if ($csMutex -and $issMutex) {
 
 # ---------------------------------------------------------------------------------------------
 # 3. Auto-updater download cap.
-#    UpdateService.MaxDownloadBytes == the release script's installer-size gate. An installer over the
+#    UpdateCheck.MaxDownloadBytes == the release script's installer-size gate. An installer over the
 #    cap stops auto-update on every installed copy without a word, so the gate has to refuse it.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
-$capMb = Get-Pinned 'Services/UpdateService.cs' `
-    'MaxDownloadBytes\s*=\s*(\d+)L?\s*\*\s*1024\s*\*\s*1024' 'download cap (UpdateService.cs)'
+$capMb = Get-Pinned 'McpServer/OutlookAI.Core.AddIn/UpdateCheck.cs' `
+    'MaxDownloadBytes\s*=\s*(\d+)L?\s*\*\s*1024\s*\*\s*1024' 'download cap (UpdateCheck.cs)'
 $gateMb = Get-Pinned 'Tools/Publish-Release.ps1' `
     '\$InstallerCapMB\s*=\s*(\d+)' 'download cap (Publish-Release.ps1 gate)'
 if ($capMb -and $gateMb) {
     if ([int]$capMb -ne [int]$gateMb) {
-        Fail "installer size cap" "UpdateService.MaxDownloadBytes is ${capMb} MB but Tools/Publish-Release.ps1 refuses installers over ${gateMb} MB. The release gate must refuse exactly what the updater refuses."
+        Fail "installer size cap" "UpdateCheck.MaxDownloadBytes is ${capMb} MB but Tools/Publish-Release.ps1 refuses installers over ${gateMb} MB. The release gate must refuse exactly what the updater refuses."
     } else {
         Pass "installer size cap" "$capMb MB"
     }

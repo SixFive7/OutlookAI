@@ -9,8 +9,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <summary>
 /// An update whose download failed is tried again at the next check, as the README says. The updater asks GitHub
 /// whether the release changed since the one it read. If it still remembered that one after a failed download, the
-/// answer would be "not modified": the error would go and nothing would be fetched while this Outlook runs. The build
-/// VM cannot build the add-in, so this reads its source, as <see cref="ClaudeServiceProcessTests"/> does.
+/// answer would be "not modified": the error would go and nothing would be fetched while this Outlook runs.
 /// </summary>
 public sealed class UpdateRetryTests
 {
@@ -18,8 +17,8 @@ public sealed class UpdateRetryTests
     public void ACheckThatFailsForgetsTheReleaseItRead_AndARefusedInstallerIsRemembered()
     {
         string check = SourceText.CodeOnly(SourceText.MemberBody(
-            SourceText.Lines(SourceText.OfType("Services/UpdateService")),
-            "private static async Task CheckForUpdateAsync(", "        ", "Services/UpdateService"));
+            SourceText.Lines(SourceText.OfType("McpServer/OutlookAI.Core.AddIn/UpdateCheck")),
+            "public async Task<bool> RunAsync(", "        ", "UpdateCheck"));
 
         int read = check.IndexOf("_etag = newEtag;", StringComparison.Ordinal);
         int download = check.IndexOf("HttpCompletionOption.ResponseHeadersRead", StringComparison.Ordinal);
