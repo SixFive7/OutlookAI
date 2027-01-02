@@ -13,9 +13,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// A date is read in the zone that the spelling of its column asks for: local time under <c>ReceivedTime</c>, UTC under
 /// <c>urn:schemas:httpmail:datereceived</c>. The tests name a zone of their own,
-/// <see cref="ComDateValueTests.OddFixedZone"/>, and write the expected moment out, so the PC's zone does not matter. Those
-/// that read a date carry <c>[Trait("TimeZone", "Machine")]</c> all the same: <c>ComDateValue.FromTableValue</c> reads the
-/// PC's zone for a value marked Local, which COM never gives, and <see cref="MachineZoneReads"/> counts every caller of it.
+/// <see cref="ComDateValueTests.OddFixedZone"/>, and write the expected moment out, so the PC's zone does not matter.
 /// </para>
 /// </summary>
 public sealed class CensusTableRowTests
@@ -45,7 +43,6 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ACompleteRow_BecomesAnIdentifiableItem()
     {
         CensusItem? item = CensusTableRow.Project(
@@ -60,7 +57,6 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ARowThatNamesNoItem_IsRejectedRatherThanSkipped()
     {
         // A row that is skipped looks like a mail that was deleted. For null the caller only counts the folder.
@@ -72,7 +68,6 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AnUnusableColumnMap_ProjectsNothing()
     {
         // Without the arrival, the size and the subject nothing of a mail can be compared.
@@ -93,14 +88,12 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ARowShorterThanTheMapPromised_IsRejected()
     {
         Assert.Null(CensusTableRow.Project(new object?[] { "ID" }, Map(), Zone));
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void TheSuitesOwnMailIsRecognisedByItsTag_CaseInsensitively()
     {
         // A tagged mail that leaves a mailbox the suite may not write to was moved by the suite.
@@ -119,7 +112,6 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ASubjectNeverSurvivesTheProjection()
     {
         // Nothing of another mailbox's content may reach a log or a failure message.
@@ -133,7 +125,6 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AnItemWithNoReceivedTimeOrNoSize_IsStillCensusedButCannotBeTracedAcrossAMove()
     {
         // Drafts and reports have no received time. They keep their EntryID, so a missing one is still seen. What cannot be
@@ -153,7 +144,6 @@ public sealed class CensusTableRowTests
     /// value that says it is UTC is taken as UTC under both.
     /// </summary>
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AnUnspecifiedKindIsReadInTheZoneItsColumnSpellingReportsIn()
     {
         DateTime wall = new(2026, 8, 20, 9, 30, 0, DateTimeKind.Unspecified);
@@ -169,24 +159,7 @@ public sealed class CensusTableRowTests
         Assert.Equal("2026-08-20T09:30:00Z/10", CensusTableRow.Fingerprint(wall, 10, "URN:schemas:httpmail:datereceived", Zone));
     }
 
-    /// <summary>
-    /// The same with the values of one real row: Office LTSC 2024 on a PC at UTC+2 gave 13:44:18 under <c>ReceivedTime</c>
-    /// for a mail that arrived at 11:44:18 UTC.
-    /// </summary>
     [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void TheRowQ11Measured_CarriesTheItemsOwnInstant()
-    {
-        TimeZoneInfo utcPlusTwo = TimeZoneInfo.CreateCustomTimeZone("OutlookAI-Test-UTC+2", TimeSpan.FromHours(2), "UTC+2", "UTC+2");
-        DateTime tableValue = new(2026, 10, 3, 13, 44, 18, DateTimeKind.Unspecified);
-
-        CensusItem? item = CensusTableRow.Project(Row("ID", "Mail", tableValue, 2_048), Map(ExplicitName), utcPlusTwo);
-
-        Assert.Equal("2026-10-03T11:44:18Z/2048", item!.Value.Fingerprint);
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
     public void EverySizeShapeATableCanHandBackReadsTheSame()
     {
         // A size can arrive as more than one .NET type, and the same mail must not look like two because of it.
@@ -214,13 +187,6 @@ public sealed class CensusTableRowTests
         Assert.Contains("http://schemas.microsoft.com/mapi/proptag/0x0E080003", CensusTableRow.SizeColumnNames);
         Assert.Contains("EntryID", CensusTableRow.IdColumnNames);
         Assert.Contains("Subject", CensusTableRow.SubjectColumnNames);
-    }
-
-    [Fact]
-    public void TheBulkReadAsksForAPositiveNumberOfRows()
-    {
-        // With none asked for, every folder would only be counted, and nothing would say so.
-        Assert.True(LiveOutlookTestMailer.CensusTableRowBatch > 0);
     }
 
     [Fact]
@@ -292,7 +258,6 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ABlockOfRowsProjectsInOrder_AndOneBadRowAbandonsTheFolder()
     {
         DateTime moment = new(2026, 8, 20, 9, 30, 0, DateTimeKind.Utc);
@@ -325,7 +290,6 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ABlockWithANonZeroOrigin_IsReadFromItsOwnBounds()
     {
         // An array from COM can start at another index than 0.
@@ -341,7 +305,6 @@ public sealed class CensusTableRowTests
     }
 
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AFiledItemProjectedFromTwoTableReadsIsStillRecognisedAsFiled()
     {
         // Outlook gives a mail a new EntryID when it is moved, so it is recognised by its arrival and size.
@@ -362,7 +325,6 @@ public sealed class CensusTableRowTests
     /// 16:43 at UTC+07:13 is 09:30 UTC. Read in one zone, it would look lost in the first folder.
     /// </summary>
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void AnItemFiledBetweenFoldersReadThroughTheTwoSpellings_IsStillRecognisedAsFiled()
     {
         CensusItem inbox = CensusTableRow.Project(

@@ -223,8 +223,9 @@ public sealed class AuditLogStressTests : IDisposable
         Assert.DoesNotContain(" crc=\"", Encoding.UTF8.GetString(head, 0, firstBreak), StringComparison.Ordinal);
         Assert.Equal("ts=", Encoding.ASCII.GetString(head, firstBreak + 1, 3));
 
-        // The first whole line took over the lock that the killed writer held, and says so.
-        Assert.Equal(AuditLog.LockAbandoned, lines[0].WriterLock);
+        // The first line that was written under the lock took it over from the killed writer, and says so. On a slow PC a
+        // writer may have run out its wait before the kill.
+        Assert.Equal(AuditLog.LockAbandoned, lines.First(line => line.WriterLock != AuditLog.LockTimeout).WriterLock);
         Assert.InRange(scan.LinesAfterAbandonedLock, 1, 2);
         _output.WriteLine("abandoned-lock lines: " + scan.LinesAfterAbandonedLock.ToString(CultureInfo.InvariantCulture)
             + " (2 means the endless writer was killed holding the lock too)");
@@ -233,37 +234,6 @@ public sealed class AuditLogStressTests : IDisposable
         long endlessLines = lines.Count(l => Field(l, "writer") == "endless");
         Assert.True(endlessLines >= 40, "the endless writer wrote only " + endlessLines.ToString(CultureInfo.InvariantCulture));
         Assert.Equal(0, scan.MissingLines);
-    }
-
-    [Fact]
-    public void WriteThroughCost_IsMeasured()
-    {
-        // FILE_FLAG_WRITE_THROUGH is on because of what it costs: this prints the open-append-close latency with and
-        // without it, and the product's whole append.
-        Process bench = Launch("bench", StressProgram.Quote(Path.Combine(_dir, "bench")), "150", "400");
-        List<string> output = new();
-        bench.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data != null)
-            {
-                lock (output)
-                {
-                    output.Add(e.Data);
-                }
-            }
-        };
-        bench.BeginOutputReadLine();
-        Assert.True(bench.WaitForExit((int)RunTimeout.TotalMilliseconds), "the benchmark did not finish");
-        bench.WaitForExit();
-        Assert.Equal(0, bench.ExitCode);
-        lock (output)
-        {
-            Assert.Equal(3, output.Count(l => l.StartsWith("bench ", StringComparison.Ordinal)));
-            foreach (string line in output)
-            {
-                _output.WriteLine(line);
-            }
-        }
     }
 
     // ================================================================== running writers

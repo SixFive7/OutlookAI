@@ -286,7 +286,10 @@ public sealed class AuditLogIntegrityTests : IDisposable
         using Mutex blocker = new(false, AuditLog.WriterMutexName(LogPath));
         Assert.True(blocker.WaitOne(0));
         Thread append = AppendOnAnotherThread("waited", out Func<Exception?> failure);
-        Thread.Sleep(600);
+        Threads.Waits(append);
+
+        // So that a time which was read before the wait is clearly earlier than the moment the lock is given.
+        Thread.Sleep(50);
         DateTime released = DateTime.UtcNow;
         blocker.ReleaseMutex();
         Assert.True(append.Join(TimeSpan.FromSeconds(30)));

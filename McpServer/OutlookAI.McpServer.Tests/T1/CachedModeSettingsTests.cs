@@ -452,23 +452,12 @@ public sealed class CachedModeSettingsTests
     // ===== Nothing needs an administrator =====
 
     [Fact]
-    public void TheElevatedHelperIsGone_FromTheSolutionAndTheTree()
-    {
-        XDocument solution = XDocument.Load(Path.Combine(RepoPaths.RepoRoot(), "OutlookAI.slnx"));
-
-        Assert.DoesNotContain(solution.Descendants("Project"),
-            p => ((string?)p.Attribute("Path") ?? "").Contains("PolicyWriter", StringComparison.OrdinalIgnoreCase));
-        // The project file and not the folder: a checkout that built the helper once still has its bin and obj.
-        Assert.False(File.Exists(Path.Combine(RepoPaths.RepoRoot(), "PolicyWriter", "OutlookAI.PolicyWriter.csproj")), "the elevated helper PolicyWriter is in the tree");
-    }
-
-    [Fact]
     public void TheAddInBuildsNoProgram_AndShipsNoneBesideItself()
     {
         XDocument addIn = XDocument.Load(Path.Combine(RepoPaths.RepoRoot(), "OutlookAI.csproj"));
         XNamespace ns = addIn.Root!.Name.Namespace;
 
-        // It references one project, OutlookAI.Core, which is a library (AddInCoreReferenceTests).
+        // It references one project, OutlookAI.Core.AddIn, which is a library (AddInCoreReferenceTests).
         foreach (XElement reference in addIn.Descendants(ns + "ProjectReference"))
         {
             string include = ((string?)reference.Attribute("Include") ?? "").Replace('\\', Path.DirectorySeparatorChar);
@@ -501,10 +490,10 @@ public sealed class CachedModeSettingsTests
     }
 
     [Fact]
-    public void NothingWritesUnderThePoliciesHive_OnlyReadsIt()
+    public void TheAddInsOwnTuningCode_NamesNoPolicyKey()
     {
-        // The policy keys come from OfficeSettingKeys, and the catalog writes only its user key (TuningCatalogTests). The one
-        // delete there is the removal nothing calls (EarlierPolicyRemoval).
+        // It writes what the catalog names, and the catalog names a person's own keys (TuningCatalogTests). What a whole pass
+        // writes is held in TuningReconcilerTests, and the one removal under the policies in EarlierPolicyRemovalTests.
         string source = SourceText.OfType("Services/OutlookTuningService");
 
         Assert.DoesNotContain("OfficeSettingKeys", source, StringComparison.Ordinal);

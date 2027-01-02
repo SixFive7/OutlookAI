@@ -90,7 +90,7 @@ public sealed class CensusReadingStrengthTests
     }
 
     [Fact]
-    public void AFolderAboveThePerFolderLimitIsTheOneCaseTheOldTextWasRIGHTAbout()
+    public void AFolderAboveThePerFolderLimit_SaysSo()
     {
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
 
@@ -157,27 +157,6 @@ public sealed class CensusReadingStrengthTests
         Assert.True(plan.IdentityClockExpired);
     }
 
-    [Fact]
-    public void ShouldIdentifyStillAnswersExactlyWhatTryIdentifyDoes()
-    {
-        // ShouldIdentify is TryIdentify without the reason.
-        foreach ((int limit, int budget, bool isVolatile, int count) in new[]
-                 {
-                     (500, 3_000, false, 10),
-                     (500, 3_000, true, 10),
-                     (500, 3_000, false, 501),
-                     (0, 0, false, 0),
-                 })
-        {
-            CensusIdentityPlan a = CensusIdentityPlan.Baseline(limit, budget);
-            CensusIdentityPlan b = CensusIdentityPlan.Baseline(limit, budget);
-            Assert.Equal(
-                a.ShouldIdentify("Inbox", isVolatile, count),
-                b.TryIdentify("Inbox", isVolatile, count, out CensusCountReason reason));
-            Assert.Equal(b.ShouldIdentify("Inbox", isVolatile, count), reason == CensusCountReason.Walked);
-        }
-    }
-
     // ------------------------------------------------------------------ two readings together
 
     [Fact]
@@ -193,24 +172,23 @@ public sealed class CensusReadingStrengthTests
     }
 
     [Fact]
-    public void ADegradedPairSaysTheAFTERReadingWasTheWeakOne_AndWhy()
+    public void ADegradedPair_SaysThatTheReadingAfterTheRunWasTheWeakOne_AndWhy()
     {
         string explained = CensusReadingStrength.Explain(
             FolderCensus.WithItems(new[] { Item("a") }),
             FolderCensus.CountOnly(1, CensusCountReason.TableUnusable));
 
-        Assert.Contains("POST-RUN reading", explained, StringComparison.Ordinal);
-        Assert.Contains("WEAKER", explained, StringComparison.Ordinal);
+        Assert.Contains("The reading of this folder after the run was weaker", explained, StringComparison.Ordinal);
         Assert.Contains(
             CensusReadingStrength.Describe(CensusCountReason.TableUnusable), explained, StringComparison.Ordinal);
 
         // What the reader can do about it.
         Assert.Contains("re-read this folder", explained, StringComparison.Ordinal);
-        Assert.DoesNotContain("BASELINE reading was the weaker", explained, StringComparison.Ordinal);
+        Assert.DoesNotContain("The reading before the run was the weaker", explained, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void AnUPGRADEDPairSaysTheBaselineWasTheWeakOneAndDoesNotAskForARereRead()
+    public void AWeakBaseline_IsNamed_AndNoSecondReadingIsAskedFor()
     {
         // Nothing can be done about a weak baseline after the run, so no advice is given. It is said, because "both readings
         // were counts" would not be true of this pair.
@@ -218,12 +196,12 @@ public sealed class CensusReadingStrengthTests
             FolderCensus.CountOnly(1, CensusCountReason.StoreItemBudgetSpent),
             FolderCensus.WithItems(new[] { Item("a") }));
 
-        Assert.Contains("BASELINE reading was the weaker", explained, StringComparison.Ordinal);
+        Assert.Contains("The reading before the run was the weaker", explained, StringComparison.Ordinal);
         Assert.DoesNotContain("re-read this folder", explained, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TwoCOUNTSWithTheSameReasonSayItOnce_AndWithDifferentReasonsSayBoth()
+    public void TwoCountsWithTheSameReason_SayItOnce_AndWithDifferentReasonsBoth()
     {
         Assert.Contains(
             "Both readings were counts (" + CensusReadingStrength.Describe(CensusCountReason.AbovePerFolderLimit) + ")",
@@ -244,7 +222,7 @@ public sealed class CensusReadingStrengthTests
     // ------------------------------------------------------------------ what a run prints
 
     [Fact]
-    public void TheLostItemsVerdictNoLongerBlamesABudgetItCannotKnowWasTheCause()
+    public void TheLostItemsVerdict_NamesTheReasonThatHolds()
     {
         TripwireVerdict verdict = StoreCountTripwire.Evaluate(
             Census((Watched, "Inbox", FolderCensus.WithItems(new[] { Item("a"), Item("b"), Item("c") }))),
@@ -253,7 +231,7 @@ public sealed class CensusReadingStrengthTests
 
         string failure = Assert.Single(verdict.Failures);
         Assert.Contains("ITEMS LOST", failure, StringComparison.Ordinal);
-        Assert.Contains("WEAKER", failure, StringComparison.Ordinal);
+        Assert.Contains("after the run was weaker", failure, StringComparison.Ordinal);
         Assert.Contains(
             CensusReadingStrength.Describe(CensusCountReason.IdentityClockExpired), failure, StringComparison.Ordinal);
 
@@ -319,7 +297,6 @@ public sealed class CensusReadingStrengthTests
         // Here the plan said to list the folder, and its table did not read. The plan's reason would be "it was listed".
         Assert.Contains(
             "FolderCensus.CountOnly(count, CensusCountReason.TableUnusable)", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("plan.ShouldIdentify(", source, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ helpers

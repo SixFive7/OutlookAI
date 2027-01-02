@@ -378,7 +378,7 @@ public sealed class ArtifactSweepPlanTests
     // ------------------------------------------------------------------ the two call sites
 
     [Fact]
-    public void NeitherSweepStillWalksTheStoreListItself()
+    public void BothSweepsAskThePolicy()
     {
         // The live sweeps have to ask the policy. One that walked ExpectedStoreDisplayNames itself would compile, and would
         // aim a delete at a declared bystander.

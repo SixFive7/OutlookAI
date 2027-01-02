@@ -114,7 +114,7 @@ public sealed class AtomicityClaimsTests
     }
 
     [Fact]
-    public void ABareComFailure_StopsSayingRetry_WhenTheCallChangesMail()
+    public void ABareComFailure_DoesNotSayRetry_WhenTheCallChangesMail()
     {
         Assert.Contains("retry", OutlookTools.ComFailureAdvice(nameof(IOutlookSession.TryReadItem)), StringComparison.OrdinalIgnoreCase);
 
@@ -149,7 +149,7 @@ public sealed class AtomicityClaimsTests
     }
 
     [Fact]
-    public void AnAnswerTooLarge_StopsInvitingASecondMutation()
+    public void AnAnswerTooLarge_DoesNotInviteASecondMutation()
     {
         // "The SAME call will be refused again" is right for a search. After a change that was made, it asks for the change
         // once more.
@@ -177,7 +177,7 @@ public sealed class AtomicityClaimsTests
     // ---------------------------------------------------------------- a discard that broke off
 
     [Fact]
-    public void AnInterruptedDiscard_StopsClaimingNothingWasChanged()
+    public void AnInterruptedDiscard_DoesNotClaimThatNothingWasChanged()
     {
         // The failure can come from Delete() itself, and then nobody knows whether the draft is gone.
         RecordingSession session = new RecordingSession { DiscardRefusal = "COMException 0x800706BE" };
@@ -619,7 +619,7 @@ public sealed class AtomicityClaimsTests
         Assert.Equal("COMException 0x80004005", detail);
         Assert.True(ComErrorTokens.TryRead(token, token, out string bare));
         Assert.Equal("unknown", bare);
-        foreach (string other in new[] { ComErrorTokens.DraftNotStarted, ComErrorTokens.DraftsFolderUnavailable, ComErrorTokens.NotStarted, ComErrorTokens.SaveFolderRefused, ComErrorTokens.ItemNotFound })
+        foreach (string other in new[] { ComErrorTokens.DraftNotStarted, ComErrorTokens.DraftsFolderUnavailable, ComErrorTokens.NotStarted, ComErrorTokens.NotMoved, ComErrorTokens.SaveFolderRefused, ComErrorTokens.ItemNotFound })
         {
             if (other != token)
             {
@@ -663,7 +663,7 @@ public sealed class AtomicityClaimsTests
     }
 
     [Fact]
-    public void AnUnclassifiedMoveFailure_IsReportedAsUnknown_AndStopsSayingRetry()
+    public void AnUnclassifiedMoveFailure_IsReportedAsUnknown_AndDoesNotSayRetry()
     {
         // Every named reason is decided before Move(). This one is not: the mail may have moved, and then its old EntryID is
         // gone.
@@ -696,8 +696,9 @@ public sealed class AtomicityClaimsTests
     }
 
     [Fact]
-    public void AMoveThatHappenedAndCouldNotBeAudited_IsReportedAsApplied()
+    public void MoveFailureOutcome_IsUnchangedForANamedReason_AndUnknownForAnyOther()
     {
+        // Every named reason is given before the move begins.
         Assert.Equal(MutationOutcome.Unchanged, MailService.MoveFailureOutcome("TargetIsStoreRoot"));
         Assert.Equal(MutationOutcome.Unchanged, MailService.MoveFailureOutcome("CrossStoreTarget:Work"));
         Assert.Equal(MutationOutcome.Unknown, MailService.MoveFailureOutcome(null));
@@ -1043,7 +1044,7 @@ public sealed class AtomicityClaimsTests
     // ---------------------------------------------------------------- a send that did not go out, or may have
 
     [Fact]
-    public void AnAbandonedSend_StopsNamingAStepItCannotKnowFailed()
+    public void AnAbandonedSend_NamesNoStepThatItCannotKnowFailed()
     {
         // The failure can lie anywhere between the opening and Send(), so the answer names no step. That nothing was sent is
         // certain, because a failure of Send() itself comes back as another error.
@@ -1110,43 +1111,33 @@ public sealed class AtomicityClaimsTests
     // ---------------------------------------------------------------- what the tool descriptions say
 
     /// <summary>
-    /// The tools that can change something, written out. A list made from the same classification as the code uses would
-    /// agree with every mistake in it.
+    /// The tools that only read and carry no mark for it. Every other tool either says <c>ReadOnly = true</c> or can change
+    /// something, so a new tool that changes something is asked for the outcome field without being added here.
     /// </summary>
-    private static readonly string[] MutatingTools =
+    private static readonly string[] UnmarkedToolsThatOnlyRead =
     {
-        "save_attachment", "move_mail", "archive_mail", "open_in_outlook", "goto_folder",
-        "show_search_results", "new_draft", "reply_draft", "replyall_draft", "forward_draft",
-        "update_draft", "discard_draft", "send", "fix_search", "change_contacts", "undo_contact_changes",
+        "search", "thread", "read", "outlook_health", "list_accounts", "list_folders", "list_signatures",
     };
 
-    [Fact]
-    public void EveryToolThatCanChangeSomething_TeachesTheOutcomeField()
-    {
-        // An agent reads the field only when the description names it.
-        List<string> missing = new List<string>();
-        foreach (string tool in MutatingTools)
-        {
-            if (!DescriptionOf(tool).Contains("outcome:", StringComparison.Ordinal))
-            {
-                missing.Add(tool);
-            }
-        }
+    /// <summary>manage_signature answers with an outcome too, and its description does not say so.</summary>
+    private static readonly string[] ToolsThatDoNotTeachTheirOutcome = { "manage_signature" };
 
-        Assert.True(missing.Count == 0, "the descriptions of these tools do not name the outcome field: " + string.Join(", ", missing));
+    [Fact]
+    public void EveryToolThatCanChangeSomething_TeachesTheOutcomeField_AndNoOtherToolDoes()
+    {
+        // An agent reads the field only when the description names it. A tool that only reads can only answer "unchanged", and
+        // the client cuts a description at 2048 characters, which search comes close to.
+        List<(string Name, bool ReadOnly, string Description)> tools = Tools();
+        Assert.All(UnmarkedToolsThatOnlyRead, name => Assert.Contains(tools, tool => tool.Name == name && !tool.ReadOnly));
+
+        string[] changing = tools.Where(t => !t.ReadOnly && !UnmarkedToolsThatOnlyRead.Contains(t.Name)).Select(t => t.Name).ToArray();
+        string[] teaching = tools.Where(t => t.Description.Contains("outcome:", StringComparison.Ordinal)).Select(t => t.Name).ToArray();
+
+        Assert.Equal(changing.Except(ToolsThatDoNotTeachTheirOutcome).Order(StringComparer.Ordinal), teaching.Order(StringComparer.Ordinal));
     }
 
     [Fact]
-    public void TheReadOnlyTools_DoNotCarryTheClause()
-    {
-        // They can only answer "unchanged", and the client cuts a description at 2048 characters, which search comes close
-        // to.
-        Assert.DoesNotContain("outcome:", DescriptionOf("search"), StringComparison.Ordinal);
-        Assert.DoesNotContain("outcome:", DescriptionOf("read"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DiscardDraft_StopsPromisingThatAFailureIsAlwaysANoOp()
+    public void DiscardDraft_DoesNotPromiseThatAFailureChangesNothing()
     {
         // A refusal always says so. A COM failure during the delete leaves the outcome unknown, and the description has to
         // say that too.
@@ -1159,26 +1150,21 @@ public sealed class AtomicityClaimsTests
         Assert.Contains("A failure before the delete says the draft was NOT deleted", description, StringComparison.Ordinal);
     }
 
-    private static string DescriptionOf(string toolName)
+    private static string DescriptionOf(string toolName) => Tools().Single(tool => tool.Name == toolName).Description;
+
+    /// <summary>Every tool of the server, with its mark as a tool that only reads and the description an agent gets.</summary>
+    private static List<(string Name, bool ReadOnly, string Description)> Tools()
     {
+        var tools = new List<(string, bool, string)>();
         foreach (MethodInfo method in typeof(OutlookTools).GetMethods(BindingFlags.Public | BindingFlags.Static))
         {
-            foreach (object attribute in method.GetCustomAttributes(inherit: false))
+            if (method.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>() is { } tool)
             {
-                if (string.Equals(attribute.GetType().Name, "McpServerToolAttribute", StringComparison.Ordinal)
-                    && string.Equals(
-                        (string?)attribute.GetType().GetProperty("Name")?.GetValue(attribute), toolName, StringComparison.Ordinal))
-                {
-                    return method
-                        .GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), inherit: false)
-                        .Cast<System.ComponentModel.DescriptionAttribute>()
-                        .Single()
-                        .Description;
-                }
+                tools.Add((tool.Name!, tool.ReadOnly, method.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()!.Description));
             }
         }
 
-        throw new InvalidOperationException("No tool named '" + toolName + "', so this test proves nothing.");
+        return tools;
     }
 
     // ---------------------------------------------------------------- support

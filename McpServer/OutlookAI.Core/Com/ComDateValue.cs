@@ -78,8 +78,8 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            return IsNamespaceReference(columnProperty)
-                ? FromTableValue(moment)
+            return IsNamespaceReference(columnProperty) && moment.Kind != DateTimeKind.Local
+                ? DateTime.SpecifyKind(moment, DateTimeKind.Utc)
                 : FromItemValue(moment, localZone);
         }
 

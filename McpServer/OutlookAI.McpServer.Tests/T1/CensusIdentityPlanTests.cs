@@ -27,9 +27,9 @@ public sealed class CensusIdentityPlanTests
     {
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
 
-        Assert.True(plan.ShouldIdentify("Inbox", isVolatile: false, itemCount: 170));
+        Assert.True(plan.TryIdentify("Inbox", isVolatile: false, itemCount: 170, out _));
         Assert.False(
-            plan.ShouldIdentify("Archive", isVolatile: false, itemCount: CensusIdentityPlan.DefaultPerFolderLimit + 1));
+            plan.TryIdentify("Archive", isVolatile: false, itemCount: CensusIdentityPlan.DefaultPerFolderLimit + 1, out _));
     }
 
     [Fact]
@@ -51,13 +51,13 @@ public sealed class CensusIdentityPlanTests
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
         for (int i = 0; i < 5; i++)
         {
-            Assert.True(plan.ShouldIdentify("Folder " + i, isVolatile: false, itemCount: 5_000));
+            Assert.True(plan.TryIdentify("Folder " + i, isVolatile: false, itemCount: 5_000, out _));
             plan.Spend(5_000);
         }
 
         Assert.False(plan.TryIdentify("Folder 5", isVolatile: false, itemCount: 1, out CensusCountReason reason));
         Assert.Equal(CensusCountReason.StoreItemBudgetSpent, reason);
-        Assert.True(plan.ShouldIdentify("Outbox", isVolatile: false, itemCount: 0));
+        Assert.True(plan.TryIdentify("Outbox", isVolatile: false, itemCount: 0, out _));
         Assert.Equal(25_000, plan.IdentifiedItems);
         Assert.Contains("25000 item(s) identified", plan.Describe(), StringComparison.Ordinal);
     }
@@ -73,7 +73,7 @@ public sealed class CensusIdentityPlanTests
 
         CensusIdentityPlan plan = CensusIdentityPlan.Repeating(baseline);
 
-        Assert.True(plan.ShouldIdentify("Sent Items", false, 20_000));
+        Assert.True(plan.TryIdentify("Sent Items", false, 20_000, out _));
         Assert.False(plan.TryIdentify("Sent Items", false, 20_001, out CensusCountReason reason));
         Assert.Equal(CensusCountReason.AbovePerFolderLimit, reason);
     }
@@ -85,7 +85,7 @@ public sealed class CensusIdentityPlanTests
         // nothing.
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
 
-        Assert.False(plan.ShouldIdentify(StoreCountTripwire.VolatilePrefix + "Deleted Items", true, 12));
+        Assert.False(plan.TryIdentify(StoreCountTripwire.VolatilePrefix + "Deleted Items", true, 12, out _));
     }
 
     [Fact]
@@ -93,11 +93,11 @@ public sealed class CensusIdentityPlanTests
     {
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline(perFolderLimit: 100, perStoreItemBudget: 150);
 
-        Assert.True(plan.ShouldIdentify("A", false, 100));
+        Assert.True(plan.TryIdentify("A", false, 100, out _));
         plan.Spend(100);
-        Assert.True(plan.ShouldIdentify("B", false, 50));
+        Assert.True(plan.TryIdentify("B", false, 50, out _));
         plan.Spend(50);
-        Assert.False(plan.ShouldIdentify("C", false, 1));
+        Assert.False(plan.TryIdentify("C", false, 1, out _));
 
         Assert.Equal(2, plan.IdentifiedFolders);
         Assert.Equal(150, plan.IdentifiedItems);
@@ -115,9 +115,9 @@ public sealed class CensusIdentityPlanTests
 
         CensusIdentityPlan plan = CensusIdentityPlan.Repeating(baseline);
 
-        Assert.True(plan.ShouldIdentify("Inbox", false, 3));
-        Assert.False(plan.ShouldIdentify("Archive", false, 6200));
-        Assert.False(plan.ShouldIdentify("A folder that did not exist before", false, 1));
+        Assert.True(plan.TryIdentify("Inbox", false, 3, out _));
+        Assert.False(plan.TryIdentify("Archive", false, 6200, out _));
+        Assert.False(plan.TryIdentify("A folder that did not exist before", false, 1, out _));
     }
 
     [Fact]
@@ -132,8 +132,8 @@ public sealed class CensusIdentityPlanTests
 
         CensusIdentityPlan plan = CensusIdentityPlan.Repeating(baseline, perFolderLimit: 100);
 
-        Assert.True(plan.ShouldIdentify("Inbox", false, 400));
-        Assert.False(plan.ShouldIdentify("Inbox", false, 401));
+        Assert.True(plan.TryIdentify("Inbox", false, 400, out _));
+        Assert.False(plan.TryIdentify("Inbox", false, 401, out _));
     }
 
     [Fact]
@@ -173,10 +173,10 @@ public sealed class CensusIdentityPlanTests
     {
         CensusIdentityPlan plan = CensusIdentityPlan.CountOnly();
 
-        Assert.False(plan.ShouldIdentify("Inbox", false, 1));
+        Assert.False(plan.TryIdentify("Inbox", false, 1, out _));
 
         // Not even an empty folder, which a baseline plan does read: reading it marks it as compared mail by mail.
-        Assert.False(plan.ShouldIdentify("Outbox", false, 0));
+        Assert.False(plan.TryIdentify("Outbox", false, 0, out _));
         Assert.Equal(0, plan.IdentifiedFolders);
         Assert.Equal(0, plan.IdentifiedItems);
     }

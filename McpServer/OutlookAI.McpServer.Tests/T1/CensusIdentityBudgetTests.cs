@@ -24,7 +24,7 @@ public sealed class CensusIdentityBudgetTests
     }
 
     [Fact]
-    public void TheSizeBudgetsAreTheOnesQ9bDecided()
+    public void TheSizeBudgets_AreFiveThousandAFolderAndTwentyFiveThousandAStore()
     {
         // They decide which folders can be compared mail by mail, and so what the guard can prove.
         Assert.Equal(5_000, CensusIdentityPlan.DefaultPerFolderLimit);
@@ -37,7 +37,7 @@ public sealed class CensusIdentityBudgetTests
     {
         CensusIdentityPlan plan = CensusIdentityPlan.WithClock(() => TimeSpan.FromMilliseconds(119_999));
 
-        Assert.True(plan.ShouldIdentify("Inbox", isVolatile: false, itemCount: 170));
+        Assert.True(plan.TryIdentify("Inbox", isVolatile: false, itemCount: 170, out _));
         Assert.Equal(0, plan.FoldersDeniedByClock);
         Assert.False(plan.IdentityClockExpired);
     }
@@ -48,8 +48,8 @@ public sealed class CensusIdentityBudgetTests
         // Counted and not skipped: the folder is still watched, with a weaker reading.
         CensusIdentityPlan plan = CensusIdentityPlan.WithClock(() => TimeSpan.FromMilliseconds(120_000));
 
-        Assert.False(plan.ShouldIdentify("Inbox", isVolatile: false, itemCount: 170));
-        Assert.False(plan.ShouldIdentify("Postvak IN", isVolatile: false, itemCount: 50));
+        Assert.False(plan.TryIdentify("Inbox", isVolatile: false, itemCount: 170, out _));
+        Assert.False(plan.TryIdentify("Postvak IN", isVolatile: false, itemCount: 50, out _));
         Assert.Equal(2, plan.FoldersDeniedByClock);
         Assert.True(plan.IdentityClockExpired);
     }
@@ -59,7 +59,7 @@ public sealed class CensusIdentityBudgetTests
     {
         CensusIdentityPlan plan = CensusIdentityPlan.WithClock(() => TimeSpan.FromMilliseconds(120_000));
         plan.NoteFolderMeasured();
-        plan.ShouldIdentify("Inbox", false, 170);
+        plan.TryIdentify("Inbox", false, 170, out _);
 
         Assert.Contains("IDENTITY TIME BUDGET EXPIRED (120 s)", plan.Describe(), StringComparison.Ordinal);
         Assert.Contains("1 folder(s) counted instead of walked", plan.Describe(), StringComparison.Ordinal);
@@ -71,7 +71,7 @@ public sealed class CensusIdentityBudgetTests
         // Said only when it happened: nobody notices a line that is missing.
         CensusIdentityPlan plan = CensusIdentityPlan.Baseline();
         plan.NoteFolderMeasured();
-        plan.ShouldIdentify("Inbox", false, 170);
+        plan.TryIdentify("Inbox", false, 170, out _);
         plan.Spend(170);
 
         Assert.DoesNotContain("TIME BUDGET", plan.Describe(), StringComparison.Ordinal);
@@ -85,8 +85,8 @@ public sealed class CensusIdentityBudgetTests
         // Deleted Items and a store that is only counted were never to be walked.
         CensusIdentityPlan expired = CensusIdentityPlan.WithClock(() => TimeSpan.FromMilliseconds(600_000));
 
-        Assert.False(expired.ShouldIdentify("Archive", isVolatile: false, itemCount: 6200));
-        Assert.False(expired.ShouldIdentify(StoreCountTripwire.VolatilePrefix + "Deleted Items", true, 12));
+        Assert.False(expired.TryIdentify("Archive", isVolatile: false, itemCount: 6200, out _));
+        Assert.False(expired.TryIdentify(StoreCountTripwire.VolatilePrefix + "Deleted Items", true, 12, out _));
         Assert.Equal(0, expired.FoldersDeniedByClock);
     }
 
@@ -103,8 +103,8 @@ public sealed class CensusIdentityBudgetTests
         CensusIdentityPlan expired = CensusIdentityPlan.RepeatingWithClock(
             baseline, () => TimeSpan.FromMilliseconds(120_000));
 
-        Assert.True(inTime.ShouldIdentify("Inbox", false, 1));
-        Assert.False(expired.ShouldIdentify("Inbox", false, 1));
+        Assert.True(inTime.TryIdentify("Inbox", false, 1, out _));
+        Assert.False(expired.TryIdentify("Inbox", false, 1, out _));
         Assert.Equal(1, expired.FoldersDeniedByClock);
     }
 

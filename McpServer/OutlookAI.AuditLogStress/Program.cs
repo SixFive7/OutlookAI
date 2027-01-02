@@ -27,8 +27,6 @@ namespace OutlookAI.AuditLogStress
     ///     lock between processes or without it, and prints how long the appends took.
     /// tear &lt;dir&gt; &lt;ready event&gt;
     ///     takes the lock, appends the first half of a line and stops there: a writer that is ended in the middle of a line.
-    /// bench &lt;dir&gt; &lt;count&gt; &lt;bytes&gt;
-    ///     what FILE_FLAG_WRITE_THROUGH costs: open, append and close with it and without it, and the product's whole append.
     /// signature &lt;dir&gt; &lt;text | html | rtf&gt; &lt;body&gt;
     ///     makes a signature in the directory from that one body, as the first thing this process does: a new mail server does
     ///     so when manage_signature is its first call. In the tests' own process another test may have set up the code pages
@@ -53,17 +51,12 @@ namespace OutlookAI.AuditLogStress
                     return Tear(args[1], args[2]);
                 }
 
-                if (args.Length == 4 && args[0] == "bench")
-                {
-                    return Bench(args[1], int.Parse(args[2], CultureInfo.InvariantCulture), int.Parse(args[3], CultureInfo.InvariantCulture));
-                }
-
                 if (args.Length == 4 && args[0] == "signature")
                 {
                     return Signature(args[1], args[2], args[3]);
                 }
 
-                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | bench <dir> <count> <bytes> | signature <dir> <text|html|rtf> <body>");
+                Console.Error.WriteLine("usage: write <dir> <writer> <lines|-1> <seed> <on|off> <event> | tear <dir> <event> | signature <dir> <text|html|rtf> <body>");
                 return 2;
             }
             catch (Exception ex)
@@ -151,50 +144,6 @@ namespace OutlookAI.AuditLogStress
             Say("torn pid=" + AuditLog.WriterPid.ToString(CultureInfo.InvariantCulture) + " run=" + AuditLog.WriterRun);
             Thread.Sleep(Timeout.Infinite);
             GC.KeepAlive(held);
-            return 0;
-        }
-
-        private static int Bench(string dir, int count, int bytes)
-        {
-            RequireThrowaway(dir);
-            Directory.CreateDirectory(dir);
-            byte[] line = Encoding.ASCII.GetBytes(new string('b', Math.Max(1, bytes - 1)) + "\n");
-            foreach (bool writeThrough in new[] { false, true })
-            {
-                string path = Path.Combine(dir, writeThrough ? "bench-writethrough.log" : "bench-cached.log");
-                List<long> ticks = new List<long>(count);
-                for (int i = 0; i < count; i++)
-                {
-                    long before = Stopwatch.GetTimestamp();
-                    if (!AuditLogFile.TryOpenForAppend(path, writeThrough, out SafeFileHandle? handle, out int error))
-                    {
-                        throw AuditLogFile.ErrorFor(error, path);
-                    }
-
-                    using (handle!)
-                    {
-                        AuditLogFile.Append(handle!, line, line.Length);
-                    }
-
-                    ticks.Add(Stopwatch.GetTimestamp() - before);
-                }
-
-                Say("bench open-append-close writeThrough=" + (writeThrough ? "on" : "off") + " count="
-                    + count.ToString(CultureInfo.InvariantCulture) + " bytes=" + line.Length.ToString(CultureInfo.InvariantCulture)
-                    + " " + Percentiles(ticks));
-            }
-
-            string payload = new string('p', Math.Max(1, bytes - 200));
-            List<long> product = new List<long>(count);
-            for (int i = 0; i < count; i++)
-            {
-                long before = Stopwatch.GetTimestamp();
-                AuditLog.AppendTo(dir, "bench_append", new (string, string?)[] { ("data", payload) });
-                product.Add(Stopwatch.GetTimestamp() - before);
-            }
-
-            Say("bench product-append writeThrough=" + (AuditLog.WriteThrough ? "on" : "off") + " count="
-                + count.ToString(CultureInfo.InvariantCulture) + " " + Percentiles(product));
             return 0;
         }
 

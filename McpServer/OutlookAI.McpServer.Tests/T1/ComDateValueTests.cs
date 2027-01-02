@@ -17,7 +17,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// On a PC at UTC the two readings are the same, so a test in the PC's own zone cannot see there whether anything was
 /// converted. The tests of what the conversion does therefore name <see cref="OddFixedZone"/> or
 /// <see cref="OddDaylightZone"/> and write the expected moment out.
-/// <see cref="TheMachineOverload_GivesTheAnswerTheProductAlwaysGave"/> holds the overload that the product calls to .NET's
+/// <see cref="TheMachineOverload_ConvertsAsDotNetDoes"/> holds the overload that the product calls to .NET's
 /// own conversion, in the PC's zone.
 /// </para>
 /// </summary>
@@ -101,7 +101,6 @@ public sealed class ComDateValueTests
     /// <c>urn:schemas:httpmail:datereceived</c>.
     /// </summary>
     [Fact]
-    [Trait("TimeZone", "Machine")]
     public void ATableValue_IsReadInTheZoneItsColumnSpellingReportsIn()
     {
         DateTime expectedFromLocal = new DateTime(2026, 6, 22, 6, 51, 23, DateTimeKind.Utc); // 14:04:23 - 07:13
@@ -115,25 +114,13 @@ public sealed class ComDateValueTests
             asUtc,
             ComDateValue.FromTableValue(Unspecified, "http://schemas.microsoft.com/mapi/proptag/0x0E060040", OddFixedZone));
 
-        // A built-in name reads as an item does, and a namespace name as the reading without a spelling.
-        Assert.Equal(ComDateValue.FromItemValue(Unspecified, OddFixedZone), ComDateValue.FromTableValue(Unspecified, "ReceivedTime", OddFixedZone));
-        Assert.Equal(ComDateValue.FromTableValue(Unspecified), ComDateValue.FromTableValue(Unspecified, "urn:schemas:httpmail:datereceived", OddFixedZone));
-    }
-
-    /// <summary>
-    /// A scan goes on from the date of the last row. Read as UTC, the 15:29:46 that a table at UTC+2 gave for a mail of
-    /// 13:29:46 UTC is a limit two hours late, and that mail comes up a second time.
-    /// </summary>
-    [Fact]
-    [Trait("TimeZone", "Machine")]
-    public void TheMeasuredDuplicate_IsGoneWhenTheExplicitColumnIsReadAsLocal()
-    {
-        TimeZoneInfo utcPlusTwo = TimeZoneInfo.CreateCustomTimeZone("OutlookAI-Test-UTC+2", TimeSpan.FromHours(2), "UTC+2", "UTC+2");
-        DateTime tableValue = new DateTime(2026, 9, 30, 15, 29, 46, DateTimeKind.Unspecified);
-        DateTime received = new DateTime(2026, 9, 30, 13, 29, 46, DateTimeKind.Utc);
-
-        Assert.Equal(received, ComDateValue.FromTableValue(tableValue, "ReceivedTime", utcPlusTwo));
-        Assert.NotEqual(received, ComDateValue.FromTableValue(tableValue)); // read as UTC: two hours late
+        // A value that says which zone it is in is taken at its word under either spelling.
+        DateTime asLocal = DateTime.SpecifyKind(Unspecified, DateTimeKind.Local);
+        foreach (string spelling in new[] { "ReceivedTime", "urn:schemas:httpmail:datereceived" })
+        {
+            Assert.Equal(asUtc, ComDateValue.FromTableValue(asUtc, spelling, OddFixedZone));
+            Assert.Equal(expectedFromLocal, ComDateValue.FromTableValue(asLocal, spelling, OddFixedZone));
+        }
     }
 
     [Theory]
@@ -271,7 +258,7 @@ public sealed class ComDateValueTests
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void TheMachineOverload_GivesTheAnswerTheProductAlwaysGave()
+    public void TheMachineOverload_ConvertsAsDotNetDoes()
     {
         List<DateTime> wallTimes = new() { DateTime.MinValue, DateTime.MaxValue };
         for (DateTime t = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);

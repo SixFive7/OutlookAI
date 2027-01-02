@@ -70,8 +70,7 @@ namespace OutlookAI.Core.Audit
         /// <summary>
         /// <c>FILE_FLAG_WRITE_THROUGH</c> on the append handle: an append returns once its line is on the disk,
         /// so a power cut right after a draft or a send cannot take the line that records it. It costs about
-        /// one millisecond, on top of ten for opening, writing and closing (measured with a line of 400 bytes;
-        /// <c>T1/AuditLogStressTests</c> prints it on every run).
+        /// one millisecond, on top of ten for opening, writing and closing (measured with a line of 400 bytes).
         /// </summary>
         internal const bool WriteThrough = true;
 

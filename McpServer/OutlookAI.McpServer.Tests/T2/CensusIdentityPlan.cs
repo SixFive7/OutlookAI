@@ -197,15 +197,6 @@ public sealed class CensusIdentityPlan
         return new CensusIdentityPlan(folders, perFolderLimit, 0, identityTimeBudgetMs, elapsed);
     }
 
-    /// <summary>Whether this folder is listed as well as counted.</summary>
-    /// <param name="folderKey">The folder's key in the census, with its prefix for a folder that empties by itself.</param>
-    /// <param name="isVolatile">True for a folder that Outlook empties by itself.</param>
-    /// <param name="itemCount">What the folder holds now.</param>
-    public bool ShouldIdentify(string folderKey, bool isVolatile, int itemCount)
-    {
-        return TryIdentify(folderKey, isVolatile, itemCount, out _);
-    }
-
     /// <summary>
     /// Whether this folder is listed, and if not, why. The census keeps the reason with the folder, and the tripwire's
     /// message names it, so that a reader looks for the right remedy (<see cref="CensusReadingStrength"/>).

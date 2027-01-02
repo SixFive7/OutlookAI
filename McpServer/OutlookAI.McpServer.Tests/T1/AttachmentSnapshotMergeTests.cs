@@ -26,7 +26,7 @@ public class AttachmentSnapshotMergeTests
     }
 
     [Fact]
-    public void HasUnsizedAttachment_IsTrue_ForTheZeroByteShapeThatWasReported()
+    public void HasUnsizedAttachment_IsTrue_ForASizeOfZero()
     {
         Assert.True(AttachmentSnapshotMerge.HasUnsizedAttachment(Snapshot(("image001.png", 0))));
     }
@@ -62,7 +62,7 @@ public class AttachmentSnapshotMergeTests
     }
 
     [Fact]
-    public void IsBetter_TheReportedDefect_ZeroBytesReplacedByRealBytes()
+    public void IsBetter_WhenASizeReplacesZero()
     {
         IReadOnlyList<ComAttachmentInfo> composeCall = Snapshot(("image001.png", 0));
         IReadOnlyList<ComAttachmentInfo> followUpCall = Snapshot(("image001.png", 3035));

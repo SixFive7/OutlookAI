@@ -21,38 +21,42 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class ComChildObjectReleaseTests
 {
     /// <summary>
-    /// A statement that calls <c>Add</c> on one of the names the scanned files use for a COM collection, and keeps nothing.
+    /// A statement that calls <c>Add</c> on one of the names the code uses for a COM collection, and keeps nothing.
     /// <c>Add(new ...)</c> is a list of .NET's own. <c>recipients</c> is not in the pattern, because the product has such a
     /// list under that name.
     /// </summary>
     private static readonly Regex DiscardedComAdd = new Regex(
-        @"^\s*(\(\(dynamic\)\s*)?(columns|cols|bm|bookmarks|attachments)!?\)?\.Add\((?!new )",
+        @"^\s*(\(\(dynamic\)\s*)?(columns|cols|bm|bookmarks|attachments|items)!?\)?\.Add\((?!new )",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static TheoryData<string> ScannedTypes => new TheoryData<string>
+    /// <summary>
+    /// Every type of the two folders that talk to Outlook, and the live tests' mailer. A file without the word dynamic calls
+    /// nothing of Outlook.
+    /// </summary>
+    public static TheoryData<string> ScannedTypes()
     {
-        "McpServer/OutlookAI.Core/Com/OutlookComSession",
-        "McpServer/OutlookAI.Core.AddIn/ComposeDocument",
-        "McpServer/OutlookAI.Core.AddIn/WordRange",
-        "McpServer/OutlookAI.Core/Com/ComposeSurface",
-        "McpServer/OutlookAI.Core/Com/SpecialFolders",
-        "McpServer/OutlookAI.McpServer.Tests/T2/LiveOutlookTestMailer",
-    };
+        string[] types = new[] { "McpServer/OutlookAI.Core/Com", "McpServer/OutlookAI.Core.AddIn" }
+            .SelectMany(folder => Directory.GetFiles(Path.Combine(RepoPaths.RepoRoot(), folder), "*.cs")
+                .Where(file => File.ReadAllText(file).Contains("dynamic", StringComparison.Ordinal))
+                .Select(file => folder + "/" + SourceText.TypeIn(file)))
+            .Append("McpServer/OutlookAI.McpServer.Tests/T2/LiveOutlookTestMailer")
+            .Distinct().ToArray();
+        Assert.Contains("McpServer/OutlookAI.Core/Com/OutlookComSession", types);
+        Assert.Contains("McpServer/OutlookAI.Core.AddIn/ComposeDocument", types);
+        return new TheoryData<string>(types);
+    }
 
     [Theory]
     [MemberData(nameof(ScannedTypes))]
     public void NoCollectionAdd_DiscardsTheComObjectItReturns(string type)
     {
-        string source = SourceText.OfType(type);
-        Assert.True(source.Length > 5_000, type + " is too short to be the type this test reads");
-
-        string[] offenders = SourceText.Members(source)
+        string[] offenders = SourceText.Members(SourceText.OfType(type))
             .SelectMany(m => SourceText.Lines(m.Text).Where(line => DiscardedComAdd.IsMatch(line)).Select(line => m.Name + ": " + line.Trim())).ToArray();
         Assert.True(offenders.Length == 0, type + " discards what a COM Add returns:\n" + string.Join("\n", offenders));
     }
 
     [Fact]
-    public void Control_ThePatternCatchesTheShapesThatLeaked()
+    public void Control_ThePatternSeesAnAddThatKeepsNothing()
     {
         // Lines as they stand in code that leaves the object behind.
         Assert.Matches(DiscardedComAdd, "                    ((dynamic)columns!).Add(DateSortProperties[i]);");

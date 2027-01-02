@@ -75,7 +75,7 @@ public static class CensusReadingStrength
         if (Degraded(baseline, postRun))
         {
             // The one case in which the comparison itself is in doubt, so it is said in full.
-            return " The POST-RUN reading of this folder was WEAKER than the baseline's, which"
+            return " The reading of this folder after the run was weaker than the one before it, which"
                 + " identified it item by item (" + Describe(postRun.CountReason) + "), so this"
                 + " verdict comes from the count rule for a folder the census could have judged"
                 + " properly. The same mailbox state can read as a loss on one pass and as filed"
@@ -86,7 +86,7 @@ public static class CensusReadingStrength
         if (!baseline.HasIdentities && postRun.HasIdentities)
         {
             // No doubt about the comparison: it is by count, whatever this census managed.
-            return " The BASELINE reading was the weaker of the two ("
+            return " The reading before the run was the weaker of the two ("
                 + Describe(baseline.CountReason) + "), so the comparison is by count whatever this"
                 + " pass managed.";
         }
@@ -111,7 +111,7 @@ public static class CensusReadingStrength
             CensusCountReason.AbovePerFolderLimit => "folder above the per-folder identity limit",
             CensusCountReason.StoreItemBudgetSpent => "the store's identity item budget was already spent",
             CensusCountReason.NotIdentifiedAtBaseline => "the baseline did not identify this folder",
-            CensusCountReason.IdentityClockExpired => "the identity TIME budget expired",
+            CensusCountReason.IdentityClockExpired => "the time for listing items was used up",
             CensusCountReason.TableUnusable => "the folder's table could not be read for this pass",
             _ => "reason not recorded",
         };
