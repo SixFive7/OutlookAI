@@ -14,7 +14,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 public sealed class ServerWarmUpStdioTests
 {
     [Fact]
-    public async Task WithSetupsSwitchTheServerLoadsItsFilesAndEnds()
+    public void WithSetupsSwitchTheServerLoadsItsFilesAndEnds()
     {
         var start = new ProcessStartInfo(McpStdioClient.ServerExePath, AddInServerContract.WarmUpSwitch)
         {
@@ -26,21 +26,7 @@ public sealed class ServerWarmUpStdioTests
         };
 
         using Process server = Process.Start(start)!;
-        Task<string> output = server.StandardOutput.ReadToEndAsync();
-        Task<string> errors = server.StandardError.ReadToEndAsync();
-        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        try
-        {
-            await server.WaitForExitAsync(limit.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            server.Kill(entireProcessTree: true);
-            Assert.Fail("It had not ended after two minutes.");
-        }
 
-        Assert.Equal("", await errors);
-        Assert.Equal("", await output);
-        Assert.Equal(0, server.ExitCode);
+        Assert.Equal((0, "", ""), Programs.ToTheEnd(server, TimeSpan.FromMinutes(2)));
     }
 }

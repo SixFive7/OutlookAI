@@ -491,10 +491,9 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     {
         string folder = _stub.EmptyFolder();
         using Process host = StartFrameworkHost(folder, AwkwardPrompt, codePage);
-        string said = host.StandardOutput.ReadToEnd() + host.StandardError.ReadToEnd();
-        Assert.True(host.WaitForExit(60000), "the .NET Framework host did not end");
 
-        Assert.Equal("the answer", said.Trim());
+        (_, string output, string errors) = Programs.ToTheEnd(host, Long);
+        Assert.Equal("the answer", (output + errors).Trim());
         AssertGiven(_stub.Given(), "opus", folder);
     }
 
@@ -551,19 +550,9 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
             if ($run.Answer.Text) { $run.Answer.Text } else { $run.Answer.Error }
             """, new UTF8Encoding(false));
 
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Core", core, "-Claude", _stub.Executable, "-Folder", folder, "-PromptFile", promptFile, "-CodePage", codePage.ToString(System.Globalization.CultureInfo.InvariantCulture) })
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        return Process.Start(start)!;
+        return Programs.WindowsPowerShell(
+            "-File", script, "-Core", core, "-Claude", _stub.Executable, "-Folder", folder, "-PromptFile", promptFile,
+            "-CodePage", codePage.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private ClaudeRun Ask(string prompt, TimeSpan silence, CancellationToken stop = default, Action<string?>? progress = null) =>
@@ -660,10 +649,9 @@ public sealed class ClaudeQuestionTests : IClassFixture<ClaudeStub>
     public void OnTheNetFramework_ALineThatCannotBeRead_DoesNotEndTheHost()
     {
         using Process host = StartFrameworkHost(_stub.EmptyFolder(), "noise");
-        string said = host.StandardOutput.ReadToEnd() + host.StandardError.ReadToEnd();
-        Assert.True(host.WaitForExit(60000), "the .NET Framework host did not end");
 
-        Assert.Equal("the answer", said.Trim());
+        (_, string output, string errors) = Programs.ToTheEnd(host, Long);
+        Assert.Equal("the answer", (output + errors).Trim());
     }
 
     [Fact]

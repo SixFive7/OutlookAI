@@ -310,7 +310,7 @@ public sealed class OfficeTextTests
     /// makes it throw, so its own build is asked.
     /// </summary>
     [Fact]
-    public async Task APartWhoseNameNoFileCanHave_IsNoReasonToRefuseTheRequest()
+    public void APartWhoseNameNoFileCanHave_IsNoReasonToRefuseTheRequest()
     {
         byte[] file = Package("word/document.xml", ("word/document.xml", Word("<w:p>" + Run("hallo") + "</w:p>")), ("word/aXb.xml", "<x/>"));
         for (int at = 0; at < file.Length - 2; at++)
@@ -326,7 +326,7 @@ public sealed class OfficeTextTests
         File.WriteAllBytes(path, file);
         try
         {
-            (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(1), "read-file", StressProgram.Quote(path));
+            (int exitCode, string said) = StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(1), "read-file", StressProgram.Quote(path));
             Assert.Equal((0, DraftFileReader.Damaged), (exitCode, said.Trim()));
         }
         finally

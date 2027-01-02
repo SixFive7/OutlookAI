@@ -27,7 +27,7 @@ public sealed class InternetClientTests : IDisposable
 
     /// <summary>Without that answer a PC behind such a proxy gets no update and no runtime, and nobody would think of the proxy.</summary>
     [Fact]
-    public async Task AProxyThatAsksWhoItIsGetsTheWindowsUsersAnswer()
+    public void AProxyThatAsksWhoItIsGetsTheWindowsUsersAnswer()
     {
         _proxy.Start();
         new Thread(Accept) { IsBackground = true }.Start();
@@ -43,24 +43,10 @@ public sealed class InternetClientTests : IDisposable
             'framework ' + [Environment]::Version.Major
             'status ' + [int]$client.GetAsync('http://example.invalid/').GetAwaiter().GetResult().StatusCode
             """;
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
-            start.ArgumentList.Add(argument);
+        using Process host = Programs.WindowsPowerShell("-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
 
-        using Process host = Process.Start(start)!;
-        Task<string> errors = host.StandardError.ReadToEndAsync();
-        Task<string> output = host.StandardOutput.ReadToEndAsync();
-        if (!host.WaitForExit(90_000))
-            host.Kill();
-
-        string said = await output;
-        Assert.True(said.ReplaceLineEndings(" ") == "framework 4 status 200 ", said + await errors);
+        (_, string said, string errors) = Programs.ToTheEnd(host, TimeSpan.FromSeconds(90));
+        Assert.True(said.ReplaceLineEndings(" ") == "framework 4 status 200 ", said + errors);
         Assert.Equal(2, _requests.Count);
         Assert.DoesNotContain("Proxy-Authorization:", _requests[0], StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Proxy-Authorization: Negotiate ", _requests[1], StringComparison.OrdinalIgnoreCase);

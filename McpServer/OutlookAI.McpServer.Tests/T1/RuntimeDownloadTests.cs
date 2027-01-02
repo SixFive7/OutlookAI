@@ -31,6 +31,8 @@ public sealed class RuntimeDownloadTests : IDisposable
 
     public void Dispose() => ScratchFiles.TryDeleteTree(_scratch);
 
+    private static readonly TimeSpan Ample = TimeSpan.FromMinutes(1);
+
     private string Root => Path.Combine(_scratch, "OutlookAI", ServerDotnetRuntime.FolderName);
 
     /// <summary>What the server does with the package after it has read the request.</summary>
@@ -167,8 +169,8 @@ public sealed class RuntimeDownloadTests : IDisposable
     }
 
     /// <summary>
-    /// The helper's net48 build, asked for the package at <paramref name="url"/> by Windows PowerShell. It prints the
-    /// framework it runs on and the outcome.
+    /// The helper's net48 build, asked for the package at <paramref name="url"/> by Windows PowerShell. It goes on to print the
+    /// outcome.
     /// </summary>
     /// <param name="nextByteSeconds">0 for as long as the answer may take.</param>
     /// <param name="download">"helper" for the helper's own download, "token" for one that hands the token on and does no more.</param>
@@ -204,33 +206,17 @@ public sealed class RuntimeDownloadTests : IDisposable
             [Console]::Out.WriteLine('outcome ' + $runtime.Ensure($null, $limit.Token))
             """, new UTF8Encoding(false));
 
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (string argument in new[]
-        {
-            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Helper", helper, "-Root", Root, "-Url", url.AbsoluteUri,
+        Process host = Programs.WindowsPowerShell(
+            "-File", script, "-Helper", helper, "-Root", Root, "-Url", url.AbsoluteUri,
             "-Length", package.Length.ToString(CultureInfo.InvariantCulture), "-Sha512", Convert.ToHexStringLower(SHA512.HashData(package)),
             "-Silence", silenceSeconds.ToString(CultureInfo.InvariantCulture),
-            "-NextByte", (nextByteSeconds == 0 ? silenceSeconds : nextByteSeconds).ToString(CultureInfo.InvariantCulture), "-Run", runSeconds.ToString(CultureInfo.InvariantCulture), "-Download", download,
-        })
-        {
-            start.ArgumentList.Add(argument);
-        }
+            "-NextByte", (nextByteSeconds == 0 ? silenceSeconds : nextByteSeconds).ToString(CultureInfo.InvariantCulture), "-Run", runSeconds.ToString(CultureInfo.InvariantCulture), "-Download", download);
 
-        return Process.Start(start)!;
-    }
-
-    /// <summary>Reads until the helper is about to fetch, and proves it runs on the .NET Framework.</summary>
-    private static void AwaitStart(Process host)
-    {
-        string? framework = host.StandardOutput.ReadLine();
-        Assert.True(framework == "framework 4", "the host said '" + framework + "': " + (framework == null ? host.StandardError.ReadToEnd() : ""));
-        Assert.Equal("started", host.StandardOutput.ReadLine());
+        // It comes back when the helper is about to fetch, and proves that it runs on the .NET Framework.
+        string? framework = Programs.NextLine(host, Ample);
+        Assert.True(framework == "framework 4", "the host said '" + framework + "': " + (framework == null ? Programs.ToTheEnd(host, Ample).Errors : ""));
+        Assert.Equal("started", Programs.NextLine(host, Ample));
+        return host;
     }
 
     private string Log()
@@ -250,20 +236,11 @@ public sealed class RuntimeDownloadTests : IDisposable
         byte[] package = Package();
         using var server = new PackageServer(package, answer);
         using Process host = Start(server.Url, package, silenceSeconds, runSeconds, "helper");
-        try
-        {
-            AwaitStart(host);
-            Stopwatch clock = Stopwatch.StartNew();
-            Assert.True(host.WaitForExit(60_000), "the helper still waits after " + clock.Elapsed + ": " + Log());
-            Assert.True(clock.Elapsed > TimeSpan.FromSeconds(Math.Min(silenceSeconds, runSeconds) - 1), "it ended before its limit, after " + clock.Elapsed);
-        }
-        finally
-        {
-            if (!host.HasExited)
-                host.Kill();
-        }
+        Stopwatch clock = Stopwatch.StartNew();
+        string output = Programs.ToTheEnd(host, Ample).Output;
+        Assert.True(clock.Elapsed > TimeSpan.FromSeconds(Math.Min(silenceSeconds, runSeconds) - 1), "it ended before its limit, after " + clock.Elapsed);
 
-        Assert.EndsWith("outcome DownloadFailed", host.StandardOutput.ReadToEnd().Trim(), StringComparison.Ordinal);
+        Assert.EndsWith("outcome DownloadFailed", output.Trim(), StringComparison.Ordinal);
         Assert.Contains("download failed: ", Log(), StringComparison.Ordinal);
         Assert.Contains(said, Log(), StringComparison.Ordinal);
         Assert.False(Directory.Exists(Root));
@@ -282,17 +259,13 @@ public sealed class RuntimeDownloadTests : IDisposable
         using Process host = Start(server.Url, package, 4, 4, "token");
         try
         {
-            AwaitStart(host);
-            // Its output is read only once it has ended: read before, it would hold this test for as long as the host waits.
             bool ended = host.WaitForExit(8_000);
-            Assert.False(ended, ended ? "it ended: " + host.StandardOutput.ReadToEnd() + host.StandardError.ReadToEnd() : null);
+            Assert.False(ended, ended ? "it ended: " + Programs.ToTheEnd(host, Ample) : null);
             Assert.Contains("downloading ", Log(), StringComparison.Ordinal);
         }
         finally
         {
-            if (!host.HasExited)
-                host.Kill();
-            host.WaitForExit(10_000);
+            Programs.End(host);
         }
     }
 
@@ -308,10 +281,8 @@ public sealed class RuntimeDownloadTests : IDisposable
         byte[] package = Package();
         using var server = new PackageServer(package, answer);
         using Process host = Start(server.Url, package, 60, 60, "helper", nextByteSeconds: 3);
-        AwaitStart(host);
-        Assert.True(host.WaitForExit(50_000), Log());
 
-        string output = host.StandardOutput.ReadToEnd();
+        string output = Programs.ToTheEnd(host, TimeSpan.FromSeconds(50)).Output;
         Assert.EndsWith("outcome Installed", output.Trim(), StringComparison.Ordinal);
         Assert.Contains("The download of the mail server's .NET runtime broke off. Asking for it again...", output, StringComparison.Ordinal);
         Assert.Contains(said, Log(), StringComparison.Ordinal);
@@ -325,10 +296,8 @@ public sealed class RuntimeDownloadTests : IDisposable
         byte[] package = Package();
         using var server = new PackageServer(package, Answer.Whole);
         using Process host = Start(server.Url, package, 60, 60, "helper");
-        AwaitStart(host);
-        Assert.True(host.WaitForExit(90_000), Log());
 
-        Assert.Equal("outcome Installed", host.StandardOutput.ReadToEnd().Trim());
+        Assert.Equal("outcome Installed", Programs.ToTheEnd(host, TimeSpan.FromSeconds(90)).Output.Trim());
         Assert.True(ServerDotnetRuntime.IsInstalled(Root), Log());
     }
 }

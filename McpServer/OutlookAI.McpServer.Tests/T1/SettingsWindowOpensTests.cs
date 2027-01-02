@@ -32,9 +32,9 @@ public sealed class SettingsWindowOpensTests
     [Theory]
     [InlineData(0, "hidden, room for them no")]
     [InlineData(1, "shown, 1, room for them yes")]
-    public async Task EveryTabOfIt_AndNoPartFailsUnseen(int leftOut, string rows)
+    public void EveryTabOfIt_AndNoPartFailsUnseen(int leftOut, string rows)
     {
-        string[] lines = await Open(rows, leftOut.ToString());
+        string[] lines = Open(rows, leftOut.ToString());
 
         Assert.Equal("4 of the settings can be changed, the line on a restart is hidden, what is locked: nothing", lines[1]);
     }
@@ -44,9 +44,9 @@ public sealed class SettingsWindowOpensTests
     /// opens after each, and the lists that <see cref="Open"/> turns the wheel over are the unlocked ones.
     /// </summary>
     [Fact]
-    public async Task WhatAnEarlierOutlookAILocked_UnlocksAtAStart_AndTheWindowSaysWhyWhileItDoesNot()
+    public void WhatAnEarlierOutlookAILocked_UnlocksAtAStart_AndTheWindowSaysWhyWhileItDoesNot()
     {
-        string[] lines = await Open("hidden, room for them no", "0", "locked");
+        string[] lines = Open("hidden, room for them no", "0", "locked");
 
         Assert.StartsWith("0 of the settings can be changed, the line on a restart is hidden, what is locked: The settings marked \"Set by an earlier OutlookAI\" are locked, "
             + "here and in Outlook. Windows lets only an administrator unlock them. ", lines[0], StringComparison.Ordinal);
@@ -55,9 +55,9 @@ public sealed class SettingsWindowOpensTests
 
     /// <summary>The mode that locks the settings of the person who runs it is for the live test on the Exchange machine, and refuses everywhere else.</summary>
     [Fact]
-    public async Task ThePersonsOwnSettings_AreLockedOnTheExchangeMachineAlone()
+    public void ThePersonsOwnSettings_AreLockedOnTheExchangeMachineAlone()
     {
-        (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), "settings-window", "lock");
+        (int exitCode, string said) = StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), "settings-window", "lock");
 
         Assert.StartsWith("refused: ", said, StringComparison.Ordinal);
         Assert.Equal(2, exitCode);
@@ -69,7 +69,7 @@ public sealed class SettingsWindowOpensTests
     /// until Outlook starts again.
     /// </summary>
     [Fact]
-    public async Task TheLastChoiceOnTheAiAppsTabIsApplied_AlsoWhenTheWindowClosesRightAfterIt()
+    public void TheLastChoiceOnTheAiAppsTabIsApplied_AlsoWhenTheWindowClosesRightAfterIt()
     {
         string installDir = Path.Combine(Path.GetTempPath(), "OutlookAI-SettingsWindow-" + Guid.NewGuid().ToString("N"));
         try
@@ -100,7 +100,7 @@ public sealed class SettingsWindowOpensTests
                 """);
             ClaudeCliStandIn.Compile(source, Path.Combine(registerAi, "RegisterAI.exe"));
 
-            (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), "settings-window", "apps", StressProgram.Quote(installDir));
+            (int exitCode, string said) = StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), "settings-window", "apps", StressProgram.Quote(installDir));
             _output.WriteLine(said);
             string calls = File.ReadAllText(Path.Combine(registerAi, "calls.txt"));
             _output.WriteLine(calls);
@@ -118,9 +118,9 @@ public sealed class SettingsWindowOpensTests
         }
     }
 
-    private async Task<string[]> Open(string rows, params string[] with)
+    private string[] Open(string rows, params string[] with)
     {
-        (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), ["settings-window", .. with]);
+        (int exitCode, string said) = StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), ["settings-window", .. with]);
         _output.WriteLine(said);
         Assert.True(exitCode == 0, said);
         string[] lines = said.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);

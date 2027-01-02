@@ -122,28 +122,9 @@ public sealed class PaneTextTests : IDisposable
             [Pane]::PaintAll((& $text 'statuses.txt'), (& $text 'buttons.txt'))
             """, new UTF8Encoding(false));
 
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Core", core, "-Folder", _folder })
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using Process host = Process.Start(start)!;
-        Task<string> output = host.StandardOutput.ReadToEndAsync();
-        Task<string> error = host.StandardError.ReadToEndAsync();
-        if (!host.WaitForExit(300_000))
-        {
-            host.Kill(entireProcessTree: true);
-            Assert.Fail("the .NET Framework did not end in 5 minutes");
-        }
-
-        return error.GetAwaiter().GetResult() + "\n" + output.GetAwaiter().GetResult();
+        using Process host = Programs.WindowsPowerShell("-File", script, "-Core", core, "-Folder", _folder);
+        (_, string output, string errors) = Programs.ToTheEnd(host, TimeSpan.FromMinutes(5));
+        return errors + "\n" + output;
     }
 
     /// <summary>

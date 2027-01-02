@@ -52,21 +52,9 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
                 }
                 """);
 
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            // PowerShell 7's, where the test was started from it.
-            start.Environment.Remove("PSModulePath");
-            foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", File("sign.ps1"), program, File("strangers.exe") })
-                start.ArgumentList.Add(argument);
-            using Process signing = Process.Start(start)!;
-            string[] signers = signing.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            string errors = signing.StandardError.ReadToEnd();
-            signing.WaitForExit();
+            using Process signing = Programs.WindowsPowerShell("-File", File("sign.ps1"), program, File("strangers.exe"));
+            (_, string output, string errors) = Programs.ToTheEnd(signing, TimeSpan.FromMinutes(2));
+            string[] signers = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             Assert.True(signers.Length == 2, errors);
 
             Signer = signers[0];

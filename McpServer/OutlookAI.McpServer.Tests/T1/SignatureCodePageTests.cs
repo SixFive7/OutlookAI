@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using OutlookAI.Core.AddIn;
@@ -32,11 +31,10 @@ public sealed class SignatureCodePageTests
         Directory.CreateDirectory(dir);
         try
         {
-            using Process process = StressProgram.Start(StressProgram.Net11, "signature", StressProgram.Quote(dir), format, StressProgram.Quote(body));
-            string said = process.StandardOutput.ReadToEnd();
-            Assert.True(process.WaitForExit(60_000), "the process did not end; it said: " + said);
+            (int exitCode, string said) = StressProgram.Run(
+                StressProgram.Net11, TimeSpan.FromMinutes(1), "signature", StressProgram.Quote(dir), format, StressProgram.Quote(body));
 
-            Assert.True(process.ExitCode == 0, "a create from " + format + " in a fresh process: " + said);
+            Assert.True(exitCode == 0, "a create from " + format + " in a fresh process: " + said);
             Assert.Contains(@"Caf\'e9 \'80", File.ReadAllText(Path.Combine(dir, "Fresh.rtf")), StringComparison.Ordinal);
             Assert.Contains("Café €", File.ReadAllText(Path.Combine(dir, "Fresh.txt")), StringComparison.Ordinal);
             Assert.True(File.Exists(Path.Combine(dir, "Fresh.htm")), "the HTML version is missing");

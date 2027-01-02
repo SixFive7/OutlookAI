@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Diagnostics;
-
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -15,17 +14,9 @@ internal static class TestJunction
     /// <summary>Makes <paramref name="link"/>, a junction to the folder <paramref name="target"/>, or fails the test.</summary>
     internal static void Make(string link, string target)
     {
-        ProcessStartInfo start = new ProcessStartInfo("cmd.exe", "/d /c mklink /J \"" + link + "\" \"" + target + "\"")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        using Process process = Process.Start(start)!;
-        string said = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0 && Directory.Exists(link), "mklink /J failed (exit " + process.ExitCode + "): " + said);
+        using Process process = Programs.Start("cmd.exe", "/d", "/c", "mklink", "/J", link, target);
+        (int exitCode, string output, string errors) = Programs.ToTheEnd(process, TimeSpan.FromMinutes(1));
+        Assert.True(exitCode == 0 && Directory.Exists(link), "mklink /J failed (exit " + exitCode + "): " + output + errors);
     }
 
     /// <summary>
