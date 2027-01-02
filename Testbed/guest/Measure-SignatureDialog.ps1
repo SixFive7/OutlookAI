@@ -173,7 +173,7 @@ function Invoke-SelfTest {
 
     $controls = @(
         [pscustomobject]@{ Type = 'Text'; Name = 'New messages:'; Enabled = $true; Value = $null },
-        [pscustomobject]@{ Type = 'ComboBox'; Name = 'New messages:'; Enabled = $false; Value = 'OutlookAI-McpTest-Q200-Forced-New' },
+        [pscustomobject]@{ Type = 'ComboBox'; Name = 'New messages:'; Enabled = $false; Value = 'OutlookAI-McpTest-Policy-New' },
         [pscustomobject]@{ Type = 'ComboBox'; Name = 'Replies/forwards:'; Enabled = $false; Value = '(none)' },
         [pscustomobject]@{ Type = 'Button'; Name = 'Delete'; Enabled = $true; Value = $null },
         [pscustomobject]@{ Type = 'ComboBox'; Name = 'E-mail account:'; Enabled = $true; Value = 'hub@vm.invalid' }

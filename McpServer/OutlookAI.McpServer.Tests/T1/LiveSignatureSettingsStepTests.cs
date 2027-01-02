@@ -12,9 +12,9 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class LiveSignatureSettingsStepTests
 {
-    private const string PolicyNew = "OutlookAI-McpTest-Q200-Forced-New";
-    private const string PolicyReply = "OutlookAI-McpTest-Q200-Forced-Reply";
-    private const string OwnNew = "OutlookAI-McpTest-Q200-Own-New";
+    private const string PolicyNew = "OutlookAI-McpTest-Policy-New";
+    private const string PolicyReply = "OutlookAI-McpTest-Policy-Reply";
+    private const string OwnNew = "OutlookAI-McpTest-Own-New";
 
     private static readonly IReadOnlyList<string> Candidates = new[] { PolicyNew, PolicyReply, OwnNew };
 
@@ -78,15 +78,15 @@ public sealed class LiveSignatureSettingsStepTests
               "dialogClass": "bosa_sdm_Mso96",
               "closed": true,
               "account": { "type": "ComboBox", "name": "E-mail account:", "enabled": true, "value": "hub@vm.invalid" },
-              "newMessages": { "type": "ComboBox", "name": "New messages:", "enabled": false, "value": "OutlookAI-McpTest-Q200-Forced-New" },
-              "repliesForwards": { "type": "ComboBox", "name": "Replies/forwards:", "enabled": false, "value": "OutlookAI-McpTest-Q200-Forced-Reply" },
+              "newMessages": { "type": "ComboBox", "name": "New messages:", "enabled": false, "value": "OutlookAI-McpTest-Policy-New" },
+              "repliesForwards": { "type": "ComboBox", "name": "Replies/forwards:", "enabled": false, "value": "OutlookAI-McpTest-Policy-Reply" },
               "delete": { "type": "Button", "name": "Delete", "enabled": true, "value": null },
               "signatureList": { "type": "List", "name": "Select signature to edit", "enabled": false, "value": null },
               "newButton": { "type": "Button", "name": "New", "enabled": false, "value": null },
               "itemsExposed": false,
               "signatures": [
-                { "name": "OutlookAI-McpTest-Q200-Forced-New", "selected": true, "deleteEnabled": false, "error": null },
-                { "name": "OutlookAI-McpTest-Q200-Own-Reply", "selected": true, "deleteEnabled": true, "error": null }
+                { "name": "OutlookAI-McpTest-Policy-New", "selected": true, "deleteEnabled": false, "error": null },
+                { "name": "OutlookAI-McpTest-Own-Reply", "selected": true, "deleteEnabled": true, "error": null }
               ],
               "otherSignatureItems": 1,
               "settledAfterSeconds": 1.5,
@@ -105,7 +105,7 @@ public sealed class LiveSignatureSettingsStepTests
         Assert.Equal("bosa_sdm_Mso96", reading.DialogClass);
         Assert.Equal("hub@vm.invalid", reading.Account!.Value);
         Assert.Equal(false, reading.NewMessages!.Enabled);
-        Assert.Equal("OutlookAI-McpTest-Q200-Forced-Reply", reading.RepliesForwards!.Value);
+        Assert.Equal("OutlookAI-McpTest-Policy-Reply", reading.RepliesForwards!.Value);
         Assert.Equal(true, reading.Delete!.Enabled);
         Assert.Equal(false, reading.SignatureList!.Enabled);
         Assert.Equal("New", reading.NewButton!.Name);

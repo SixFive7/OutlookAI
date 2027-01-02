@@ -48,8 +48,8 @@
 .PARAMETER Scenario
     What to set:
       GroupPolicy         NewSignature and ReplySignature, naming two test signatures, in
-                          HKCU\Software\Policies\Microsoft\Office\<version>\Common\MailSettings.
-      Preference          The same two values in HKCU\Software\Microsoft\Office\<version>\Common\MailSettings.
+                          HKCU\Software\Policies\Microsoft\Office\16.0\Common\MailSettings.
+      Preference          The same two values in HKCU\Software\Microsoft\Office\16.0\Common\MailSettings.
       PreferenceNoOwnNew  The same as Preference, but the hub's own default is for replies instead of new mail. So the
                           deployed value for new mail meets an account that has none of its own.
       NoSetting           The control: no setting, and the hub's own defaults for new mail and for replies.
@@ -73,9 +73,6 @@
 
 .PARAMETER OutlookProfile
     The profile the hub account is in. The live tests run on the default one.
-
-.PARAMETER OfficeVersion
-    The Office version whose keys are written. The script refuses when Outlook keeps nothing under it.
 
 .PARAMETER SettingsPath
     The live-test settings to read the hub from. Without it, those the live runner staged.
@@ -104,7 +101,6 @@ param(
     [switch]   $SelfTest,
     [string]   $Account,
     [string]   $OutlookProfile = 'OutlookAI-Tier',
-    [string]   $OfficeVersion = '16.0',
     [string]   $SettingsPath,
     [string]   $ServerExe = 'C:\OutlookAI-Q5\server\OutlookAI.McpServer.exe',
     [int]      $ReplyTimeoutSeconds = 300,
@@ -131,35 +127,35 @@ $ConnectedExperiencesValues = @('disconnectedstate', 'usercontentdisabled', 'dow
 # What a scenario sets: the registry key (under HKCU) and its two values, the hub's own defaults, and every test signature
 # it names, in the order they are made.
 function Get-SignatureSettingsPlan {
-    param([string] $Scenario, [string] $OfficeVersion, [string] $ValueKind = 'ExpandString')
+    param([string] $Scenario, [string] $ValueKind = 'ExpandString')
     if ($ValueKind -cne 'ExpandString' -and $ValueKind -cne 'String') { throw "'$ValueKind' is no value kind: ExpandString or String." }
     if ($Scenario -eq 'GroupPolicy') {
-        $settingNew = $TestPrefix + 'Q200-Forced-New'
-        $settingReply = $TestPrefix + 'Q200-Forced-Reply'
+        $settingNew = $TestPrefix + 'Policy-New'
+        $settingReply = $TestPrefix + 'Policy-Reply'
         $ownNew = $null
-        $ownReply = $TestPrefix + 'Q200-Own-Reply'
-        $key = "Software\Policies\Microsoft\Office\$OfficeVersion\Common\MailSettings"
+        $ownReply = $TestPrefix + 'Own-Reply'
+        $key = 'Software\Policies\Microsoft\Office\16.0\Common\MailSettings'
         $token = 'groupPolicy'
     }
     elseif ($Scenario -eq 'Preference' -or $Scenario -eq 'PreferenceNoOwnNew') {
-        $settingNew = $TestPrefix + 'Q201-Deployed-New'
-        $settingReply = $TestPrefix + 'Q201-Deployed-Reply'
-        $ownNew = $TestPrefix + 'Q201-Own-New'
+        $settingNew = $TestPrefix + 'Deployed-New'
+        $settingReply = $TestPrefix + 'Deployed-Reply'
+        $ownNew = $TestPrefix + 'Own-New'
         $ownReply = $null
         if ($Scenario -eq 'PreferenceNoOwnNew') {
             $ownNew = $null
-            $ownReply = $TestPrefix + 'Q201-Own-Reply'
+            $ownReply = $TestPrefix + 'Own-Reply'
         }
-        $key = "Software\Microsoft\Office\$OfficeVersion\Common\MailSettings"
+        $key = 'Software\Microsoft\Office\16.0\Common\MailSettings'
         $token = 'preference'
     }
     elseif ($Scenario -eq 'NoSetting') {
         # The control writes no value. It only reads the deployed setting's key, to be sure that it holds none.
         $settingNew = $null
         $settingReply = $null
-        $ownNew = $TestPrefix + 'Q156-Own-New'
-        $ownReply = $TestPrefix + 'Q156-Own-Reply'
-        $key = "Software\Microsoft\Office\$OfficeVersion\Common\MailSettings"
+        $ownNew = $TestPrefix + 'Own-New'
+        $ownReply = $TestPrefix + 'Own-Reply'
+        $key = 'Software\Microsoft\Office\16.0\Common\MailSettings'
         $token = $null
     }
     else { throw "'$Scenario' is no scenario: GroupPolicy, Preference, PreferenceNoOwnNew or NoSetting." }
@@ -250,21 +246,21 @@ function Invoke-SelfTest {
     Start-SelfTest
     Write-Host "Set-SignatureSettings.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Pure: no server, no registry, no file."
 
-    $g = Get-SignatureSettingsPlan 'GroupPolicy' '16.0'
+    $g = Get-SignatureSettingsPlan 'GroupPolicy'
     Assert-SelfTestEqual 'the policy is Group Policy''s MailSettings key' 'Software\Policies\Microsoft\Office\16.0\Common\MailSettings' $g.Key
     Assert-SelfTestEqual 'and list_signatures names its source groupPolicy' 'groupPolicy' $g.Source
-    Assert-SelfTestEqual 'it names a new-mail and a reply default, and the hub has its own reply default' @('OutlookAI-McpTest-Q200-Forced-New', 'OutlookAI-McpTest-Q200-Forced-Reply', 'OutlookAI-McpTest-Q200-Own-Reply') $g.Signatures
-    Assert-SelfTestEqual 'and no new-mail default of its own' @('OutlookAI-McpTest-Q200-Own-Reply', 'True') @($g.OwnReply, ($null -eq $g.OwnNew))
-    $p = Get-SignatureSettingsPlan 'Preference' '16.0'
+    Assert-SelfTestEqual 'it names a new-mail and a reply default, and the hub has its own reply default' @('OutlookAI-McpTest-Policy-New', 'OutlookAI-McpTest-Policy-Reply', 'OutlookAI-McpTest-Own-Reply') $g.Signatures
+    Assert-SelfTestEqual 'and no new-mail default of its own' @('OutlookAI-McpTest-Own-Reply', 'True') @($g.OwnReply, ($null -eq $g.OwnNew))
+    $p = Get-SignatureSettingsPlan 'Preference'
     Assert-SelfTestEqual 'the deployed default is in Outlook''s own MailSettings, not a policy' 'Software\Microsoft\Office\16.0\Common\MailSettings' $p.Key
     Assert-SelfTestEqual 'and list_signatures names its source preference' 'preference' $p.Source
-    Assert-SelfTestEqual 'the hub has its own new-mail default only' @('OutlookAI-McpTest-Q201-Own-New', 'True') @($p.OwnNew, ($null -eq $p.OwnReply))
+    Assert-SelfTestEqual 'the hub has its own new-mail default only' @('OutlookAI-McpTest-Own-New', 'True') @($p.OwnNew, ($null -eq $p.OwnReply))
     Assert-SelfTestEqual 'three signatures' 3 @($p.Signatures).Count
-    $n = Get-SignatureSettingsPlan 'PreferenceNoOwnNew' '16.0'
+    $n = Get-SignatureSettingsPlan 'PreferenceNoOwnNew'
     Assert-SelfTestEqual 'the third scenario is the deployed setting too' @('Software\Microsoft\Office\16.0\Common\MailSettings', 'preference') @($n.Key, $n.Source)
-    Assert-SelfTestEqual 'and the hub has its own reply default only' @('OutlookAI-McpTest-Q201-Deployed-New', 'OutlookAI-McpTest-Q201-Deployed-Reply', 'OutlookAI-McpTest-Q201-Own-Reply', 'True') (@($n.Signatures) + @($null -eq $n.OwnNew))
-    $c = Get-SignatureSettingsPlan 'NoSetting' '16.0'
-    Assert-SelfTestEqual 'the control writes no setting, and gives the hub both own defaults' @('False', 'OutlookAI-McpTest-Q156-Own-New', 'OutlookAI-McpTest-Q156-Own-Reply') (@($c.WritesSetting) + @($c.Signatures))
+    Assert-SelfTestEqual 'and the hub has its own reply default only' @('OutlookAI-McpTest-Deployed-New', 'OutlookAI-McpTest-Deployed-Reply', 'OutlookAI-McpTest-Own-Reply', 'True') (@($n.Signatures) + @($null -eq $n.OwnNew))
+    $c = Get-SignatureSettingsPlan 'NoSetting'
+    Assert-SelfTestEqual 'the control writes no setting, and gives the hub both own defaults' @('False', 'OutlookAI-McpTest-Own-New', 'OutlookAI-McpTest-Own-Reply') (@($c.WritesSetting) + @($c.Signatures))
     Assert-SelfTestEqual 'the other three write theirs' @('True', 'True', 'True') @($g.WritesSetting, $p.WritesSetting, $n.WritesSetting)
     foreach ($plan in @($g, $p, $n, $c)) {
         foreach ($name in $plan.Signatures) {
@@ -272,11 +268,10 @@ function Invoke-SelfTest {
             Assert-SelfTestEqual "$name is in no other name of its plan" 1 @($plan.Signatures | Where-Object { $_.Contains($name) }).Count
         }
     }
-    Assert-SelfTestEqual 'the Office major is the one asked for' 'Software\Policies\Microsoft\Office\17.0\Common\MailSettings' (Get-SignatureSettingsPlan 'GroupPolicy' '17.0').Key
-    Assert-SelfTestEqual 'the values are expandable strings unless asked otherwise' @('ExpandString', 'String') @($g.ValueKind, (Get-SignatureSettingsPlan 'Preference' '16.0' 'String').ValueKind)
-    $threw = $false; try { [void](Get-SignatureSettingsPlan 'GroupPolicy' '16.0' 'Binary') } catch { $threw = $true }
+    Assert-SelfTestEqual 'the values are expandable strings unless asked otherwise' @('ExpandString', 'String') @($g.ValueKind, (Get-SignatureSettingsPlan 'Preference' 'String').ValueKind)
+    $threw = $false; try { [void](Get-SignatureSettingsPlan 'GroupPolicy' 'Binary') } catch { $threw = $true }
     Assert-SelfTestEqual 'an unknown value kind is refused' $true $threw
-    $threw = $false; try { [void](Get-SignatureSettingsPlan 'CloudPolicy' '16.0') } catch { $threw = $true }
+    $threw = $false; try { [void](Get-SignatureSettingsPlan 'CloudPolicy') } catch { $threw = $true }
     Assert-SelfTestEqual 'an unknown scenario is refused' $true $threw
     Assert-SelfTestEqual 'a signature''s HTML holds its own name' $true ((Get-SignatureHtml 'OutlookAI-McpTest-X').Contains('<p>OutlookAI-McpTest-X</p>'))
 
@@ -289,7 +284,7 @@ function Invoke-SelfTest {
         'not elevated'          = @{ Elevated = $false }
         'Outlook running'       = @{ OutlookRunning = $true }
         'a value already there' = @{ ValuesSet = @('NewSignature') }
-        'a signature there'     = @{ SignaturesThere = @('OutlookAI-McpTest-Q200-Own-New') }
+        'a signature there'     = @{ SignaturesThere = @('OutlookAI-McpTest-Own-New') }
         'no such profile'       = @{ Profiles = @('Outlook') }
         'no such account'       = @{ AccountsOfProfile = @('identity@vm.invalid') }
     }
@@ -454,13 +449,13 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # ---- The guest.
 
-if (-not $Scenario) { Write-Host 'REFUSED: name the setting with -Scenario GroupPolicy or -Scenario Preference.'; exit 4 }
+if (-not $Scenario) { Write-Host "REFUSED: name the setting with -Scenario: $($MyInvocation.MyCommand.Parameters['Scenario'].Attributes.ValidValues -join ', ')."; exit 4 }
 if (-not $PSBoundParameters.ContainsKey('Account')) {
     $path = $SettingsPath
     if (-not $path) { $path = $StagedSettingsPath }
     $Account = Get-StagedSettingsValue $path 'testHubStoreDisplayName'
 }
-$plan = Get-SignatureSettingsPlan $Scenario $OfficeVersion $ValueKind
+$plan = Get-SignatureSettingsPlan $Scenario $ValueKind
 Write-Host "scenario  : $($plan.Scenario) - HKCU\$($plan.Key): NewSignature='$($plan.SettingNew)', ReplySignature='$($plan.SettingReply)', as $($plan.ValueKind)"
 Write-Host "own       : $Account in profile '$OutlookProfile': new mail '$(if ($plan.OwnNew) { $plan.OwnNew } else { '(none)' })', replies and forwards '$(if ($plan.OwnReply) { $plan.OwnReply } else { '(none)' })'"
 Write-Host "signatures: $($plan.Signatures -join ', ')"
@@ -518,7 +513,7 @@ $session = $null
 $code = 1
 try {
     if (-not (Test-Path -LiteralPath $ServerExe)) { Write-Host "REFUSED: the MCP server is not at $ServerExe - the live runner stages it there."; exit 4 }
-    if (-not (Test-Path -LiteralPath "HKCU:\Software\Microsoft\Office\$OfficeVersion\Outlook")) { Write-Host "REFUSED: Outlook keeps nothing under Office $OfficeVersion here - name the major with -OfficeVersion."; exit 4 }
+    if (-not (Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Office\16.0\Outlook')) { Write-Host 'REFUSED: Outlook keeps nothing under HKCU\Software\Microsoft\Office\16.0 here.'; exit 4 }
     $session = Start-McpStdioServer -ServerExe $ServerExe -ClientName 'set-signature-settings' -TimeoutSeconds $ReplyTimeoutSeconds
     $before = Read-ListedState $session
 
