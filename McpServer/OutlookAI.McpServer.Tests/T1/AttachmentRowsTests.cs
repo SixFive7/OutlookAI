@@ -31,6 +31,15 @@ public sealed class AttachmentRowsTests
         Assert.Equal(new[] { Url(1), Url(1, 5), Url(1, 9, "other.pdf"), Url(1, 13) }, hits.Select(h => h.ItemUrl));
     }
 
+    /// <summary>One that is left out beside the first does not hide another that is as large as neither.</summary>
+    [Fact]
+    public void ARowIsLeftOut_OnlyBesideOneThatIsShown()
+    {
+        IReadOnlyList<IndexHit> hits = Search(Mail(1), File(1, 5, size: 300), File(1, 9, size: 1200), File(1, 13, size: 2100));
+
+        Assert.Equal(new[] { Url(1), Url(1, 5), Url(1, 13) }, hits.Select(h => h.ItemUrl));
+    }
+
     [Fact]
     public void TheSameFileInAnotherMail_StaysAHit()
     {

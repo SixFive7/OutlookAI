@@ -36,9 +36,14 @@ namespace OutlookAI.Core.IndexSearch
                 }
 
                 long size = hit.SizeBytes ?? 0;
-                bool again = sizes.Any(s => Math.Abs(s - size) < SameSize);
+                if (sizes.Any(s => Math.Abs(s - size) < SameSize))
+                {
+                    return false;
+                }
+
+                // Of those that are shown alone: one that is left out leaves no other out.
                 sizes.Add(size);
-                return !again;
+                return true;
             }).ToList();
         }
     }
