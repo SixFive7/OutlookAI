@@ -34,7 +34,7 @@ public sealed class UiSearchBackendTests
     public void TheStrongestKeyThatHoldsAValueDecides(int? cloud, int? group, int? user, string expected)
     {
         OfficeSettingKeys keys = HealthReporting.OutlookSearchKeys;
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         foreach ((string key, int? value) in new[] { (keys.CloudPolicy, cloud), (keys.GroupPolicy, group), (keys.User, user) })
         {
             if (value.HasValue)
@@ -43,7 +43,7 @@ public sealed class UiSearchBackendTests
             }
         }
 
-        Assert.Equal(expected, HealthReporting.ReadUiSearchBackend(store.ReadDword));
+        Assert.Equal(expected, HealthReporting.ReadUiSearchBackend(store.TryReadNumber));
     }
 
     [Fact]

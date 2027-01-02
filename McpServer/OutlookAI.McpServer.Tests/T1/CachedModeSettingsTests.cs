@@ -213,7 +213,7 @@ public sealed class CachedModeSettingsTests
     public void TheCatalogsOfferedCheck_ReadsThePeriodAsAPair()
     {
         List<TuningEntry> entries = CachedModeSettings.CatalogEntries();
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
 
         Assert.True(entries[0].DesiredIsOffered(store), "nothing stored reads as the shipped default, All");
         store.Set(TuningReconciler.DesiredKeyPath, "caching.user.SyncWindowSetting", 36);
@@ -242,7 +242,7 @@ public sealed class CachedModeSettingsTests
     [InlineData(null, null, 0, 0, 0, "UserSetting")] // an Applied record with no policy value is no policy
     public void CloudPolicyOutranksGroupPolicy_WhichOutranksTheUsersOwn(int? cloud, int? groupPolicy, int? user, int? applied, int? effective, string source)
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         if (cloud.HasValue) store.Set(CloudPolicyKey, "SyncWindowSetting", cloud.Value);
         if (groupPolicy.HasValue) store.Set(GroupPolicyKey, "SyncWindowSetting", groupPolicy.Value);
         if (user.HasValue) store.Set(UserKey, "SyncWindowSetting", user.Value);
@@ -259,7 +259,7 @@ public sealed class CachedModeSettingsTests
     public void AnOrganizationsGroupPolicy_PresentBeforeOutlookAIRan_IsTheirs()
     {
         // It was there before OutlookAI applied anything, and OutlookAI has no record of writing it.
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12);
         store.Set(GroupPolicyKey, "SyncWindowSettingDays", 0);
 
@@ -275,7 +275,7 @@ public sealed class CachedModeSettingsTests
     public void ACloudPolicy_IsTheOrganizations_AndWhatItSaysIsWhatIsInEffect()
     {
         // Outlook goes by the Cloud Policy, so the value of the Group Policy is not the one in effect.
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(GroupPolicyKey, "DownloadSharedFolders", 1);
         store.Set(TuningReconciler.AppliedKeyPath, "caching.policy.DownloadSharedFolders", 1);
         store.Set(CloudPolicyKey, "DownloadSharedFolders", 0);
@@ -291,7 +291,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void AnEarlierOutlookAIsPolicyValues_AreLabelledAsSuch_AndCannotBeChangedHere()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         int[] values = { 0, 0, 1, 1, 1 };
         string[] names = CachedModeSettings.ValueNames.ToArray();
         for (int i = 0; i < names.Length; i++)
@@ -322,7 +322,7 @@ public sealed class CachedModeSettingsTests
     [InlineData("none", "earlier", "EarlierOutlookAI")]
     public void APairIsSetByTheStrongerOfItsHalves(string monthsBy, string daysBy, string expected)
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         SetBy(store, "SyncWindowSetting", monthsBy, 0);
         SetBy(store, "SyncWindowSettingDays", daysBy, 0);
 
@@ -346,7 +346,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void TheUsersOwnSettings_ReadAsInEffect_OnceTheyHoldWhatOutlookAISets()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         Assert.All(States(store), s => Assert.Equal("Not applied yet", s.State));
 
         store.Set(TuningReconciler.DesiredKeyPath, "caching.user.SyncWindowSetting", 60);
@@ -371,7 +371,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void ADesiredPeriodTypedInByHand_HasNoPlaceInTheList_AndSaysSo()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(TuningReconciler.DesiredKeyPath, "caching.user.SyncWindowSetting", 18);
 
         CachedModeSettingState period = States(store).Single(s => s.Setting.IsPeriod);
@@ -383,7 +383,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void AValueWindowsRefused_ReadsAsRefused_UntilItIsInEffect()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
 
         List<CachedModeSettingState> states = CachedModeSettings.ReadStates(store, managed: true,
             new List<string> { "caching.user.SyncWindowSettingDays", "caching.user.CacheOthersMail" });
@@ -395,7 +395,7 @@ public sealed class CachedModeSettingsTests
     [Fact]
     public void WithTheGroupOff_NothingIsEditable_ButWhoSetsAPolicyValueIsStillSaid()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(CloudPolicyKey, "CacheOthersMail", 0);
 
         List<CachedModeSettingState> states = CachedModeSettings.ReadStates(store, managed: false, new List<string>());
@@ -521,10 +521,10 @@ public sealed class CachedModeSettingsTests
         Assert.DoesNotContain(@"Software\Policies", source, StringComparison.Ordinal);
     }
 
-    private static List<CachedModeSettingState> States(FakeTuningStore store) =>
+    private static List<CachedModeSettingState> States(FakeRegistry store) =>
         CachedModeSettings.ReadStates(store, managed: true, new List<string>());
 
-    private static void SetBy(FakeTuningStore store, string name, string by, int value)
+    private static void SetBy(FakeRegistry store, string name, string by, int value)
     {
         switch (by)
         {

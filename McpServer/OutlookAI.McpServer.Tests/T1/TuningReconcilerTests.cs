@@ -35,20 +35,20 @@ public sealed class TuningReconcilerTests
     private static List<TuningEntry> Catalog() => TuningCatalog.Entries();
 
     /// <summary>A person without administrator rights, who can only read HKCU\Software\Policies.</summary>
-    private static FakeTuningStore NotElevated()
+    private static FakeRegistry NotElevated()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.DeniedPrefixes.Add(PoliciesRoot);
         return store;
     }
 
-    private static void AssertNothingWrittenUnderPolicies(FakeTuningStore store) =>
+    private static void AssertNothingWrittenUnderPolicies(FakeRegistry store) =>
         Assert.DoesNotContain(store.WriteAttempts, a => a.StartsWith(PoliciesRoot + "\\", StringComparison.OrdinalIgnoreCase));
 
     [Fact]
     public void NotElevated_EveryValueIsWritten_NoneUnderPolicies_AndNothingNeedsAnAdministrator()
     {
-        FakeTuningStore store = NotElevated();
+        FakeRegistry store = NotElevated();
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
@@ -57,30 +57,30 @@ public sealed class TuningReconcilerTests
         Assert.Empty(result.NotOffered);
         Assert.Empty(result.Failed);
         Assert.All(Catalog(), e => Assert.True(store.Has(e.KeyPath, e.ValueName), e.Id + " must be written"));
-        Assert.Equal(0, store.ReadDword(UserCachedModeKey, "SyncWindowSetting"));
-        Assert.Equal(0, store.ReadDword(UserCachedModeKey, "SyncWindowSettingDays"));
-        Assert.Equal(1, store.ReadDword(UserCachedModeKey, "DownloadSharedFolders"));
-        Assert.Equal(1, store.ReadDword(UserCachedModeKey, "CacheOthersMail"));
-        Assert.Equal(1, store.ReadDword(UserCachedModeKey, "DisableSyncSliderForSharedMailbox"));
-        Assert.Equal(102400, store.ReadDword(PstKey, "MaxLargeFileSize"));
+        Assert.Equal(0, store.TryReadNumber(UserCachedModeKey, "SyncWindowSetting"));
+        Assert.Equal(0, store.TryReadNumber(UserCachedModeKey, "SyncWindowSettingDays"));
+        Assert.Equal(1, store.TryReadNumber(UserCachedModeKey, "DownloadSharedFolders"));
+        Assert.Equal(1, store.TryReadNumber(UserCachedModeKey, "CacheOthersMail"));
+        Assert.Equal(1, store.TryReadNumber(UserCachedModeKey, "DisableSyncSliderForSharedMailbox"));
+        Assert.Equal(102400, store.TryReadNumber(PstKey, "MaxLargeFileSize"));
         AssertNothingWrittenUnderPolicies(store);
     }
 
     [Fact]
     public void TheBookkeepingIsAlwaysWritten_LastReconcileUtcLast()
     {
-        FakeTuningStore store = NotElevated();
+        FakeRegistry store = NotElevated();
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
-        Assert.Equal(NowText, store.ReadString(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
+        Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
         Assert.Equal(NowText, result.LastReconcileUtc);
-        Assert.Equal(1, store.ReadDword(TuningReconciler.TuningKeyPath, "RestartNeeded"));
+        Assert.Equal(1, store.TryReadNumber(TuningReconciler.TuningKeyPath, "RestartNeeded"));
         Assert.True(result.RestartNeeded, "eleven values were written under a running Outlook");
         Assert.True(store.Has(TuningReconciler.TuningKeyPath, "NeedsAdministrator"), "NeedsAdministrator is written every time, empty when there are none");
-        Assert.Equal(string.Empty, store.ReadString(TuningReconciler.TuningKeyPath, "NeedsAdministrator"));
+        Assert.Equal(string.Empty, store.TryReadText(TuningReconciler.TuningKeyPath, "NeedsAdministrator"));
         Assert.True(store.Has(TuningReconciler.TuningKeyPath, "PolicyConflicts"), "PolicyConflicts is written every time, empty when there are none");
-        Assert.Equal(string.Empty, store.ReadString(TuningReconciler.TuningKeyPath, "PolicyConflicts"));
+        Assert.Equal(string.Empty, store.TryReadText(TuningReconciler.TuningKeyPath, "PolicyConflicts"));
 
         // The last write, so that whoever reads it can trust the rest.
         Assert.Equal(TuningReconciler.TuningKeyPath + "\\LastReconcileUtc", store.WriteAttempts.Last());
@@ -90,17 +90,17 @@ public sealed class TuningReconcilerTests
     public void ARefusedWrite_IsSkippedAndListed_AndEverythingAfterItIsStillApplied()
     {
         // Windows can refuse the person's own key too, by its permissions.
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.DeniedPrefixes.Add(UserCachedModeKey);
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
         Assert.Equal(CachingIds, result.NeedsAdministrator);
         Assert.Empty(result.Failed);
-        Assert.Equal(102400, store.ReadDword(PstKey, "MaxLargeFileSize"));
-        Assert.Equal(96256, store.ReadDword(PstKey, "WarnLargeFileSize"));
-        Assert.Equal(string.Join(";", CachingIds), store.ReadString(TuningReconciler.TuningKeyPath, "NeedsAdministrator"));
-        Assert.Equal(NowText, store.ReadString(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
+        Assert.Equal(102400, store.TryReadNumber(PstKey, "MaxLargeFileSize"));
+        Assert.Equal(96256, store.TryReadNumber(PstKey, "WarnLargeFileSize"));
+        Assert.Equal(string.Join(";", CachingIds), store.TryReadText(TuningReconciler.TuningKeyPath, "NeedsAdministrator"));
+        Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
 
         var applied = Catalog().Where(e => store.Has(TuningReconciler.AppliedKeyPath, e.Id)).Select(e => e.Id).ToList();
         Assert.Equal(6, applied.Count);
@@ -110,19 +110,19 @@ public sealed class TuningReconcilerTests
     [Fact]
     public void ASecurityException_IsTheOtherFaceOfAccessDenied()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.SecurityDeniedPrefixes.Add(UserCachedModeKey);
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: false, Now);
 
         Assert.Equal(CachingIds, result.NeedsAdministrator);
-        Assert.Equal(NowText, store.ReadString(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
+        Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
     }
 
     [Fact]
     public void AnyOtherWriteFailure_SkipsThatValue_IsNotCalledNeedsAdministrator_AndTheWalkGoesOn()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.BrokenPrefixes.Add(PstKey);
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
@@ -130,47 +130,47 @@ public sealed class TuningReconcilerTests
         Assert.Equal(new[] { "ost.MaxLargeFileSize", "ost.WarnLargeFileSize" }, result.Failed);
         Assert.Empty(result.NeedsAdministrator);
         Assert.Contains("IOException", result.Problem);
-        Assert.Equal(0, store.ReadDword(UserCachedModeKey, "SyncWindowSetting"));
-        Assert.Equal(NowText, store.ReadString(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
+        Assert.Equal(0, store.TryReadNumber(UserCachedModeKey, "SyncWindowSetting"));
+        Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
     }
 
     [Fact]
     public void TheFirstValuesOfTheCatalogRefused_StillLeaveTheOtherSevenWritten()
     {
         // The refusal stands at the start of the list here.
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.DeniedPrefixes.Add(SearchKey);
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
         Assert.Equal(4, result.NeedsAdministrator.Count);
         Assert.Equal(7, Catalog().Count(e => store.Has(e.KeyPath, e.ValueName)));
-        Assert.Equal(NowText, store.ReadString(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
+        Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
     }
 
     [Fact]
     public void ABookkeepingWriteThatFails_DoesNotStopLastReconcileUtc()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.BrokenValueNames.Add("PolicyConflicts");
         store.BrokenValueNames.Add("NeedsAdministrator");
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
-        Assert.Equal(NowText, store.ReadString(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
+        Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
         Assert.Contains("IOException", result.Problem);
     }
 
     [Fact]
     public void SeedingTheAddInsOwnKeyFails_TheReconcileStillSaysWhenItRan()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.DeniedPrefixes.Add(TuningReconciler.DesiredKeyPath);
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
         Assert.Contains("UnauthorizedAccessException", result.Problem);
-        Assert.Equal(NowText, store.ReadString(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
+        Assert.Equal(NowText, store.TryReadText(TuningReconciler.TuningKeyPath, "LastReconcileUtc"));
     }
 
     // ===== a value that a policy sets is left alone =====
@@ -180,7 +180,7 @@ public sealed class TuningReconcilerTests
     [InlineData(CloudPolicyKey)]
     public void AValueAPolicySets_IsNotWritten_AndIsListedAsAPolicyConflict(string policyKey)
     {
-        FakeTuningStore store = NotElevated();
+        FakeRegistry store = NotElevated();
         store.Set(policyKey, "CacheOthersMail", 0); // the organization says: no shared mail offline
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
@@ -188,11 +188,11 @@ public sealed class TuningReconcilerTests
         Assert.Equal(new[] { "caching.user.CacheOthersMail" }, result.PolicyConflicts);
         Assert.False(store.Has(UserCachedModeKey, "CacheOthersMail"), "the user's own value under a policy is left as it was");
         Assert.False(store.Has(TuningReconciler.AppliedKeyPath, "caching.user.CacheOthersMail"));
-        Assert.Equal(0, store.ReadDword(policyKey, "CacheOthersMail"));
-        Assert.Equal("caching.user.CacheOthersMail", store.ReadString(TuningReconciler.TuningKeyPath, "PolicyConflicts"));
+        Assert.Equal(0, store.TryReadNumber(policyKey, "CacheOthersMail"));
+        Assert.Equal("caching.user.CacheOthersMail", store.TryReadText(TuningReconciler.TuningKeyPath, "PolicyConflicts"));
         // Everything else is still written, and nothing under Policies.
-        Assert.Equal(1, store.ReadDword(UserCachedModeKey, "DownloadSharedFolders"));
-        Assert.Equal(0, store.ReadDword(UserCachedModeKey, "SyncWindowSetting"));
+        Assert.Equal(1, store.TryReadNumber(UserCachedModeKey, "DownloadSharedFolders"));
+        Assert.Equal(0, store.TryReadNumber(UserCachedModeKey, "SyncWindowSetting"));
         Assert.Empty(result.NeedsAdministrator);
         AssertNothingWrittenUnderPolicies(store);
     }
@@ -204,7 +204,7 @@ public sealed class TuningReconcilerTests
     [InlineData(CloudPolicyKey, "SyncWindowSettingDays", 14)]
     public void EitherHalfOfTheOfflinePeriodSetByAPolicy_LeavesTheWholePeriodAlone(string policyKey, string valueName, int value)
     {
-        FakeTuningStore store = NotElevated();
+        FakeRegistry store = NotElevated();
         store.Set(policyKey, valueName, value);
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
@@ -212,7 +212,7 @@ public sealed class TuningReconcilerTests
         Assert.Equal(PeriodIds, result.PolicyConflicts);
         Assert.False(store.Has(UserCachedModeKey, "SyncWindowSetting"));
         Assert.False(store.Has(UserCachedModeKey, "SyncWindowSettingDays"));
-        Assert.Equal(1, store.ReadDword(UserCachedModeKey, "DisableSyncSliderForSharedMailbox"));
+        Assert.Equal(1, store.TryReadNumber(UserCachedModeKey, "DisableSyncSliderForSharedMailbox"));
         AssertNothingWrittenUnderPolicies(store);
     }
 
@@ -221,13 +221,13 @@ public sealed class TuningReconcilerTests
     {
         // The policy was there before OutlookAI ever wrote a value. This person may write under Policies, and still
         // nothing is written there.
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12);
         store.Set(GroupPolicyKey, "SyncWindowSettingDays", 0);
 
         TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
-        Assert.Equal(12, store.ReadDword(GroupPolicyKey, "SyncWindowSetting"));
+        Assert.Equal(12, store.TryReadNumber(GroupPolicyKey, "SyncWindowSetting"));
         AssertNothingWrittenUnderPolicies(store);
     }
 
@@ -236,7 +236,7 @@ public sealed class TuningReconcilerTests
     {
         // OutlookAI 3.0.0.319 to 3.1.0.325 wrote these five as Group Policy, and noted them in
         // Tuning\Applied\caching.policy.*. They stay as they are.
-        FakeTuningStore store = NotElevated();
+        FakeRegistry store = NotElevated();
         int[] values = { 0, 0, 1, 1, 1 };
         string[] names = CachedModeSettings.ValueNames.ToArray();
         for (int i = 0; i < names.Length; i++)
@@ -251,8 +251,8 @@ public sealed class TuningReconcilerTests
         Assert.All(names, n => Assert.False(store.Has(UserCachedModeKey, n)));
         for (int i = 0; i < names.Length; i++)
         {
-            Assert.Equal(values[i], store.ReadDword(GroupPolicyKey, names[i]));
-            Assert.Equal(values[i], store.ReadDword(TuningReconciler.AppliedKeyPath, "caching.policy." + names[i]));
+            Assert.Equal(values[i], store.TryReadNumber(GroupPolicyKey, names[i]));
+            Assert.Equal(values[i], store.TryReadNumber(TuningReconciler.AppliedKeyPath, "caching.policy." + names[i]));
         }
         AssertNothingWrittenUnderPolicies(store);
         Assert.Empty(store.DeleteAttempts);
@@ -261,7 +261,7 @@ public sealed class TuningReconcilerTests
     [Fact]
     public void OnceThePolicyGoes_TheNextReconcileWritesTheUsersOwnValue()
     {
-        FakeTuningStore store = NotElevated();
+        FakeRegistry store = NotElevated();
         store.Set(GroupPolicyKey, "DisableSyncSliderForSharedMailbox", 0);
         TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
         Assert.False(store.Has(UserCachedModeKey, "DisableSyncSliderForSharedMailbox"));
@@ -270,14 +270,14 @@ public sealed class TuningReconcilerTests
         TuningReconcileResult second = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now.AddMinutes(5));
 
         Assert.Empty(second.PolicyConflicts);
-        Assert.Equal(1, store.ReadDword(UserCachedModeKey, "DisableSyncSliderForSharedMailbox"));
+        Assert.Equal(1, store.TryReadNumber(UserCachedModeKey, "DisableSyncSliderForSharedMailbox"));
         Assert.True(second.WroteAny);
     }
 
     [Fact]
     public void TheSnapshot_ReadsSetByPolicyNow_NotFromTheLastReconcile()
     {
-        FakeTuningStore store = NotElevated();
+        FakeRegistry store = NotElevated();
         TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
         store.Set(CloudPolicyKey, "DownloadSharedFolders", 0); // a Cloud Policy arrived since
 
@@ -291,7 +291,7 @@ public sealed class TuningReconcilerTests
     public void AGroupInOneLine()
     {
         const string GroupPolicySearchKey = @"Software\Policies\Microsoft\Office\16.0\Outlook\Search";
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         string Line() => TuningReconciler.DescribeGroup(TuningReconciler.ReadSnapshot(store, Catalog()), TuningReconciler.GroupSearch);
         string[] names = Catalog().Where(e => e.GroupId == TuningReconciler.GroupSearch).Select(e => e.ValueName).ToArray();
 
@@ -311,7 +311,7 @@ public sealed class TuningReconcilerTests
     [Fact]
     public void AGroupWindowsRefused_SaysSo()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.DeniedPrefixes.Add(SearchKey);
         TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
@@ -327,7 +327,7 @@ public sealed class TuningReconcilerTests
     [InlineData(120, 0)]
     public void AnOfflinePeriodThatIsNotOneOfTheEleven_IsNeverWritten(int months, int days)
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(TuningReconciler.DesiredKeyPath, "caching.user.SyncWindowSetting", months);
         store.Set(TuningReconciler.DesiredKeyPath, "caching.user.SyncWindowSettingDays", days);
 
@@ -336,7 +336,7 @@ public sealed class TuningReconcilerTests
         Assert.Equal(PeriodIds, result.NotOffered);
         Assert.False(store.Has(UserCachedModeKey, "SyncWindowSetting"));
         Assert.False(store.Has(UserCachedModeKey, "SyncWindowSettingDays"));
-        Assert.Equal(1, store.ReadDword(UserCachedModeKey, "CacheOthersMail"));
+        Assert.Equal(1, store.TryReadNumber(UserCachedModeKey, "CacheOthersMail"));
     }
 
     [Theory]
@@ -345,21 +345,21 @@ public sealed class TuningReconcilerTests
     [InlineData(0, 14)]
     public void EveryOneOfTheElevenIsWrittenAsItsPair(int months, int days)
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(TuningReconciler.DesiredKeyPath, "caching.user.SyncWindowSetting", months);
         store.Set(TuningReconciler.DesiredKeyPath, "caching.user.SyncWindowSettingDays", days);
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
 
         Assert.Empty(result.NotOffered);
-        Assert.Equal(months, store.ReadDword(UserCachedModeKey, "SyncWindowSetting"));
-        Assert.Equal(days, store.ReadDword(UserCachedModeKey, "SyncWindowSettingDays"));
+        Assert.Equal(months, store.TryReadNumber(UserCachedModeKey, "SyncWindowSetting"));
+        Assert.Equal(days, store.TryReadNumber(UserCachedModeKey, "SyncWindowSettingDays"));
     }
 
     [Fact]
     public void ASwitchDesiredAsAnythingButOneOrZero_IsNeverWritten()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(TuningReconciler.DesiredKeyPath, "caching.user.DownloadSharedFolders", 2);
 
         TuningReconcileResult result = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
@@ -373,7 +373,7 @@ public sealed class TuningReconcilerTests
     [Fact]
     public void AGroupThatIsOff_IsNeitherWrittenNorFlagged()
     {
-        FakeTuningStore store = NotElevated();
+        FakeRegistry store = NotElevated();
         store.Set(TuningReconciler.TuningKeyPath, "Initialized", 1);
         store.Set(TuningReconciler.TuningKeyPath, "CachingEnabled", 0);
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12);
@@ -383,27 +383,27 @@ public sealed class TuningReconcilerTests
         Assert.Empty(result.NeedsAdministrator);
         Assert.Empty(result.PolicyConflicts);
         Assert.False(store.Has(UserCachedModeKey, "SyncWindowSetting"));
-        Assert.Equal(102400, store.ReadDword(PstKey, "MaxLargeFileSize"));
+        Assert.Equal(102400, store.TryReadNumber(PstKey, "MaxLargeFileSize"));
     }
 
     [Fact]
     public void AMidSessionReconcileNeverClearsRestartNeeded_AStartupThatWritesNothingDoes()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         TuningReconciler.Reconcile(store, Catalog(), isStartup: false, Now);
-        Assert.Equal(1, store.ReadDword(TuningReconciler.TuningKeyPath, "RestartNeeded"));
+        Assert.Equal(1, store.TryReadNumber(TuningReconciler.TuningKeyPath, "RestartNeeded"));
 
         TuningReconciler.Reconcile(store, Catalog(), isStartup: false, Now);
-        Assert.Equal(1, store.ReadDword(TuningReconciler.TuningKeyPath, "RestartNeeded"));
+        Assert.Equal(1, store.TryReadNumber(TuningReconciler.TuningKeyPath, "RestartNeeded"));
 
         TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
-        Assert.Equal(0, store.ReadDword(TuningReconciler.TuningKeyPath, "RestartNeeded"));
+        Assert.Equal(0, store.TryReadNumber(TuningReconciler.TuningKeyPath, "RestartNeeded"));
     }
 
     [Fact]
     public void AValueInEffect_IsRecordedAsApplied_AndNotWrittenAgain()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
         store.WriteAttempts.Clear();
 

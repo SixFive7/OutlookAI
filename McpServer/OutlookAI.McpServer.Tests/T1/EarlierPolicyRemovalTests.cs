@@ -58,9 +58,9 @@ public sealed class EarlierPolicyRemovalTests
     }
 
     /// <summary>What 3.1.0.325 left where the person may write the policy key: all five values, and their records.</summary>
-    private static FakeTuningStore WithEarlierValues()
+    private static FakeRegistry WithEarlierValues()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         for (int i = 0; i < Names.Length; i++)
         {
             store.Set(GroupPolicyKey, Names[i], EarlierValues[i]);
@@ -73,7 +73,7 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void ThePlan_IsEveryGroupPolicyValueStillHoldingWhatAnEarlierOutlookAIApplied()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
 
         Assert.Equal(Names, EarlierPolicyRemoval.Plan(store));
     }
@@ -81,7 +81,7 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void ThePlan_LeavesOutAnythingTheOrganizationSetOrChanged()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12); // changed since: the organization's now
         store.Unset(TuningReconciler.AppliedKeyPath, "caching.policy.CacheOthersMail"); // never recorded: not ours
         store.Set(CloudPolicyKey, "DownloadSharedFolders", 1); // a Cloud Policy is never ours - but the GP value beneath it still is
@@ -93,7 +93,7 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void EveryAccountInEveryProfile_GetsItAsItsOwn_ThenTheValuesAndTheirRecordsGo()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         store.Set(UserKey, "SyncWindowSetting", 0);
         var profiles = new Profiles();
 
@@ -111,8 +111,8 @@ public sealed class EarlierPolicyRemovalTests
             Assert.False(store.Has(TuningReconciler.AppliedKeyPath, "caching.policy." + n));
             Assert.False(store.Has(TuningReconciler.DesiredKeyPath, "caching.policy." + n));
         });
-        Assert.Equal(1, store.ReadDword(TuningReconciler.TuningKeyPath, "RestartNeeded"));
-        Assert.Equal(0, store.ReadDword(UserKey, "SyncWindowSetting")); // the user's own settings are never touched
+        Assert.Equal(1, store.TryReadNumber(TuningReconciler.TuningKeyPath, "RestartNeeded"));
+        Assert.Equal(0, store.TryReadNumber(UserKey, "SyncWindowSetting")); // the user's own settings are never touched
     }
 
     /// <summary>
@@ -124,7 +124,7 @@ public sealed class EarlierPolicyRemovalTests
     [InlineData(true)]
     public void OnlyMailThatIsNotHereYet_IsNotedAsStillToCome(bool cloudKeepsAYear)
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         if (cloudKeepsAYear)
         {
             store.Set(CloudPolicyKey, "SyncWindowSetting", 12);
@@ -140,7 +140,7 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void WhenOneAccountCannotBeSet_NothingIsRemoved()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         var profiles = new Profiles();
         profiles.Home.Refused.Add("00036649");
 
@@ -163,7 +163,7 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void WhenTheProfilesCannotBeRead_NothingIsRemoved()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
 
         EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, () => throw new IOException("The profiles do not read."));
 
@@ -180,7 +180,7 @@ public sealed class EarlierPolicyRemovalTests
     [InlineData("SyncWindowSetting", "CachingEnabled", false)] // reaches only accounts that are added later
     public void WhereThePersonsOwnSettingWouldTakeOtherPeoplesMailOffThePc_NothingIsRemoved(string offByHand, string? switchedOff, bool refused)
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         store.Set(UserKey, offByHand, 0);
         if (switchedOff != null)
         {
@@ -211,7 +211,7 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void WithoutThePeriodAmongThem_ThePeriodsAreNotTouched_AndTheRestGoes()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12); // the organization's
         store.Set(GroupPolicyKey, "SyncWindowSettingDays", 0);
         store.Set(TuningReconciler.AppliedKeyPath, "caching.policy.SyncWindowSettingDays", 7);
@@ -224,15 +224,15 @@ public sealed class EarlierPolicyRemovalTests
         Assert.Equal((12, 0, true), profiles.Of(profiles.Work, profiles.Ann));
         Assert.Equal((3, 0, true), profiles.Of(profiles.Home, profiles.Bob));
         Assert.Equal(new[] { "DownloadSharedFolders", "CacheOthersMail", "DisableSyncSliderForSharedMailbox" }, result.Removed);
-        Assert.Equal(12, store.ReadDword(GroupPolicyKey, "SyncWindowSetting"));
-        Assert.Equal(0, store.ReadDword(GroupPolicyKey, "SyncWindowSettingDays"));
+        Assert.Equal(12, store.TryReadNumber(GroupPolicyKey, "SyncWindowSetting"));
+        Assert.Equal(0, store.TryReadNumber(GroupPolicyKey, "SyncWindowSettingDays"));
     }
 
     [Fact]
     public void AValueTheUserMayNotDelete_IsReported_NeverRetriedWithMoreRights()
     {
         // Written by an Outlook that ran as administrator, the key is the administrators', and OutlookAI asks for no such rights.
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         store.DeniedPrefixes.Add(@"Software\Policies");
 
         EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, new Profiles().All);
@@ -240,7 +240,7 @@ public sealed class EarlierPolicyRemovalTests
         Assert.Equal(Names, result.Denied);
         Assert.Empty(result.Removed);
         Assert.All(Names, n => Assert.True(store.Has(TuningReconciler.AppliedKeyPath, "caching.policy." + n), "a value still there keeps its record"));
-        Assert.Null(store.ReadDword(TuningReconciler.TuningKeyPath, "RestartNeeded"));
+        Assert.Null(store.TryReadNumber(TuningReconciler.TuningKeyPath, "RestartNeeded"));
 
         string said = Window(store, result);
         Assert.Contains("Windows lets only an administrator unlock them. Close Outlook, start it once with \"Run as administrator\", and then start it as you always do.", said, StringComparison.Ordinal);
@@ -250,7 +250,7 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void WhereAnEarlierOutlookAILocksNothing_NoAccountIsRead_AndNothingIsWritten()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(GroupPolicyKey, "SyncWindowSetting", 12); // the organization's
 
         EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, () => throw new InvalidOperationException("the accounts are read for nothing"));
@@ -265,12 +265,12 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void AtTheNextStart_NothingIsLeftToDo_AndTheSignToRestartGoes()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         TuningReconciler.Reconcile(store, TuningCatalog.Entries(), isStartup: true, DateTime.UnixEpoch);
         Assert.Equal(Names, EarlierPolicyRemoval.Remove(store, new Profiles().All).Removed);
         TuningReconciler.Reconcile(store, TuningCatalog.Entries(), isStartup: false, DateTime.UnixEpoch);
-        Assert.Equal(1, store.ReadDword(TuningReconciler.TuningKeyPath, "RestartNeeded"));
-        Assert.All(CachedModeSettings.CatalogEntries(), entry => Assert.Equal(entry.DefaultDesired, store.ReadDword(UserKey, entry.ValueName)));
+        Assert.Equal(1, store.TryReadNumber(TuningReconciler.TuningKeyPath, "RestartNeeded"));
+        Assert.All(CachedModeSettings.CatalogEntries(), entry => Assert.Equal(entry.DefaultDesired, store.TryReadNumber(UserKey, entry.ValueName)));
         int deletes = store.DeleteAttempts.Count;
 
         TuningReconciler.Reconcile(store, TuningCatalog.Entries(), isStartup: true, DateTime.UnixEpoch);
@@ -279,13 +279,13 @@ public sealed class EarlierPolicyRemovalTests
         Assert.Empty(again.Removed);
         Assert.Equal(string.Empty, again.WhyStillLocked);
         Assert.Equal(deletes, store.DeleteAttempts.Count);
-        Assert.Equal(0, store.ReadDword(TuningReconciler.TuningKeyPath, "RestartNeeded"));
+        Assert.Equal(0, store.TryReadNumber(TuningReconciler.TuningKeyPath, "RestartNeeded"));
     }
 
     [Fact]
     public void WhatFailedOtherwise_StaysLockedWithItsReason_AndTheRestIsUnlocked()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         store.BrokenValueNames.Add("CacheOthersMail");
 
         EarlierPolicyRemovalResult result = EarlierPolicyRemoval.Remove(store, new Profiles().All);
@@ -298,13 +298,13 @@ public sealed class EarlierPolicyRemovalTests
 
     // ===== What the settings window says =====
 
-    private static string Window(FakeTuningStore store, EarlierPolicyRemovalResult? atThisStart) =>
+    private static string Window(FakeRegistry store, EarlierPolicyRemovalResult? atThisStart) =>
         EarlierPolicyRemoval.WhyStillLocked(CachedModeSettings.ReadStates(store, managed: true, refusedIds: Array.Empty<string>()), atThisStart);
 
     [Fact]
     public void TheWindow_SaysThatItUnlocksByItself_UntilTheStartHasTried_AndNothingOnceItIsDone()
     {
-        FakeTuningStore store = WithEarlierValues();
+        FakeRegistry store = WithEarlierValues();
         Assert.Equal("The settings marked \"Set by an earlier OutlookAI\" are locked, here and in Outlook. They unlock by themselves when Outlook starts.", Window(store, null));
 
         Assert.Equal(string.Empty, Window(store, EarlierPolicyRemoval.Remove(store, new Profiles().All)));
@@ -314,7 +314,7 @@ public sealed class EarlierPolicyRemovalTests
     [Fact]
     public void WhereAnOrganizationLocks_TheWindowSaysNothingOfAnEarlierOutlookAI()
     {
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         store.Set(GroupPolicyKey, "DownloadSharedFolders", 1);
         store.Set(CloudPolicyKey, "CacheOthersMail", 1);
         Assert.Equal(string.Empty, Window(store, null));

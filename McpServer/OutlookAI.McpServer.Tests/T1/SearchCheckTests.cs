@@ -1167,7 +1167,7 @@ public sealed class SearchCheckTests
     public void TheOfflinePeriod_IsTheStrongestPolicys(int? cloud, int? group, int? user, bool all)
     {
         OfficeSettingKeys keys = CachedModeSettings.Keys();
-        FakeTuningStore store = new();
+        FakeRegistry store = new();
         foreach ((string key, int? months) in new[] { (keys.CloudPolicy, cloud), (keys.GroupPolicy, group), (keys.User, user) })
         {
             if (months.HasValue)
@@ -1176,7 +1176,7 @@ public sealed class SearchCheckTests
             }
         }
 
-        MailboxOfflinePeriods periods = MailboxOfflinePeriods.From(new[] { Section("a", Mail, 12, 0) }, store.ReadDword);
+        MailboxOfflinePeriods periods = MailboxOfflinePeriods.From(new[] { Section("a", Mail, 12, 0) }, store.TryReadNumber);
 
         Assert.Equal(all, periods.KeepsAllMail(Mail));
         Assert.Equal(cloud.HasValue || group.HasValue, periods.SetByPolicy);

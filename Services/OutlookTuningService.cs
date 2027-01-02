@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Services
@@ -10,7 +9,7 @@ namespace OutlookAI.Services
     /// <summary>
     /// Keeps Outlook's settings for search, for how much mail stays on this PC and for the size of its data files as OutlookAI
     /// Settings say, from HKCU\Software\OutlookAI\Tuning. <see cref="TuningReconciler"/> does the work; this is the add-in's half:
-    /// the registry, the lock, and what the settings window calls. None of it throws.
+    /// the lock, and what the settings window calls. None of it throws.
     /// <para>
     /// It writes the user's own settings alone, and only reads what a policy sets (<see cref="CachedModeSettings"/>). Switching a
     /// group off leaves in place what was written.
@@ -28,7 +27,7 @@ namespace OutlookAI.Services
 
         private static readonly object _gate = new object();
 
-        private static readonly ITuningStore Store = new CurrentUserStore();
+        private static readonly IWindowsRegistry Store = WindowsRegistry.Live;
 
         /// <summary>Every value, its key and its default: OutlookAI.Core.AddIn's, where the test suite reaches it.</summary>
         private static readonly IReadOnlyList<TuningEntry> Catalog = TuningCatalog.Entries();
@@ -92,17 +91,17 @@ namespace OutlookAI.Services
 
         public static void SetMasterEnabled(bool enabled)
         {
-            lock (_gate) { try { TuningReconciler.EnsureInitialized(Store, Catalog); Store.WriteDword(TuningKeyPath, AddInServerContract.TuningEnabledValueName, enabled ? 1 : 0); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("SetMasterEnabled: " + ex.Message); } }
+            lock (_gate) { try { TuningReconciler.EnsureInitialized(Store, Catalog); Store.Write(TuningKeyPath, AddInServerContract.TuningEnabledValueName, enabled ? 1 : 0); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("SetMasterEnabled: " + ex.Message); } }
         }
 
         public static void SetGroupEnabled(string groupId, bool enabled)
         {
-            lock (_gate) { try { TuningReconciler.EnsureInitialized(Store, Catalog); Store.WriteDword(TuningKeyPath, TuningReconciler.ToggleName(groupId), enabled ? 1 : 0); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("SetGroupEnabled: " + ex.Message); } }
+            lock (_gate) { try { TuningReconciler.EnsureInitialized(Store, Catalog); Store.Write(TuningKeyPath, TuningReconciler.ToggleName(groupId), enabled ? 1 : 0); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("SetGroupEnabled: " + ex.Message); } }
         }
 
         public static bool GetRestartNeeded()
         {
-            lock (_gate) { try { return Store.ReadDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1; } catch { return false; } }
+            lock (_gate) { try { return Store.TryReadNumber(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1; } catch { return false; } }
         }
 
         // ===== How much mail Outlook keeps on this PC (Cached Mode) =====
@@ -140,7 +139,7 @@ namespace OutlookAI.Services
                         return false;
                     TuningReconciler.EnsureInitialized(Store, Catalog);
                     foreach (KeyValuePair<string, int> value in desired)
-                        Store.WriteDword(TuningReconciler.DesiredKeyPath, value.Key, value.Value);
+                        Store.Write(TuningReconciler.DesiredKeyPath, value.Key, value.Value);
                     return true;
                 }
                 catch (Exception ex)
@@ -163,7 +162,7 @@ namespace OutlookAI.Services
                 ExistingAccountsChange change = ExistingAccounts.Of(profile).Set(period, sharedFolders);
                 if (change.Changed)
                 {
-                    try { Store.WriteDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, 1); }
+                    try { Store.Write(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, 1); }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine("SetExistingAccounts: " + ex.Message); }
                 }
                 return change;
@@ -221,70 +220,6 @@ namespace OutlookAI.Services
             return gigabytes >= 1 && gigabytes == Math.Floor(gigabytes)
                 ? ((int)gigabytes).ToString(System.Globalization.CultureInfo.CurrentCulture) + " GB"
                 : megabytes.ToString(System.Globalization.CultureInfo.CurrentCulture) + " MB";
-        }
-
-        // ===== The store: HKEY_CURRENT_USER =====
-
-        /// <summary>Reads never throw. Writes do, so that the reconcile can tell a value Windows refused from one it wrote.</summary>
-        private sealed class CurrentUserStore : ITuningStore
-        {
-            public int? ReadDword(string keyPath, string valueName)
-            {
-                try
-                {
-                    using (var key = Registry.CurrentUser.OpenSubKey(keyPath))
-                    {
-                        var value = key?.GetValue(valueName);
-                        if (value is int i)
-                            return i;
-                        return null;
-                    }
-                }
-                catch { return null; }
-            }
-
-            public string ReadString(string keyPath, string valueName)
-            {
-                try
-                {
-                    using (var key = Registry.CurrentUser.OpenSubKey(keyPath))
-                    {
-                        return key?.GetValue(valueName) as string ?? string.Empty;
-                    }
-                }
-                catch { return string.Empty; }
-            }
-
-            public void WriteDword(string keyPath, string valueName, int value)
-            {
-                using (var key = Registry.CurrentUser.CreateSubKey(keyPath))
-                {
-                    if (key == null)
-                        throw new InvalidOperationException("HKCU\\" + keyPath + " could not be opened for writing.");
-                    key.SetValue(valueName, value, RegistryValueKind.DWord);
-                }
-            }
-
-            public void WriteString(string keyPath, string valueName, string value)
-            {
-                using (var key = Registry.CurrentUser.CreateSubKey(keyPath))
-                {
-                    if (key == null)
-                        throw new InvalidOperationException("HKCU\\" + keyPath + " could not be opened for writing.");
-                    key.SetValue(valueName, value ?? string.Empty, RegistryValueKind.String);
-                }
-            }
-
-            public void DeleteValue(string keyPath, string valueName)
-            {
-                // Opened, not created: a key that is not there holds nothing to delete. One the user may only read throws
-                // SecurityException, which the caller takes for a refusal.
-                using (var key = Registry.CurrentUser.OpenSubKey(keyPath, writable: true))
-                {
-                    if (key != null)
-                        key.DeleteValue(valueName, throwOnMissingValue: false);
-                }
-            }
         }
     }
 }

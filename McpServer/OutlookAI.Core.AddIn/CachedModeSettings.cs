@@ -9,7 +9,7 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// Outlook's Cached Mode settings that OutlookAI keeps applied: which they are, the values it writes, and who sets each one.
-    /// The tuning catalog and OutlookAI Settings take them from here. It reads and writes through <see cref="ITuningStore"/>.
+    /// The tuning catalog and OutlookAI Settings take them from here. It reads and writes through <see cref="IWindowsRegistry"/>.
     ///
     /// <para>
     /// OutlookAI writes the user's own settings only, under <c>HKCU\Software\Microsoft\Office\16.0\Outlook\Cached Mode</c>,
@@ -211,36 +211,36 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>Whether the two desired halves of the period are one of the eleven together.</summary>
-        public static bool IsDesiredPeriodOffered(ITuningStore store)
+        public static bool IsDesiredPeriodOffered(IWindowsRegistry store)
         {
             return OfflinePeriods.IsOffered(DesiredOf(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months),
                                             DesiredOf(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days));
         }
 
         // The same rule as TuningReconciler.ReadDesired.
-        private static int DesiredOf(ITuningStore store, string id, int shippedDefault)
+        private static int DesiredOf(IWindowsRegistry store, string id, int shippedDefault)
         {
-            int? stored = store.ReadDword(TuningReconciler.DesiredKeyPath, id);
+            int? stored = store.TryReadNumber(TuningReconciler.DesiredKeyPath, id);
             return stored.HasValue ? stored.Value : shippedDefault;
         }
 
         /// <summary>One value as the three keys hold it, and what an earlier OutlookAI noted that it wrote.</summary>
-        public static CachedModeValueReading Read(ITuningStore store, string valueName)
+        public static CachedModeValueReading Read(IWindowsRegistry store, string valueName)
         {
             OfficeSettingKeys keys = Keys();
             return new CachedModeValueReading(
                 valueName,
-                store.ReadDword(keys.CloudPolicy, valueName),
-                store.ReadDword(keys.GroupPolicy, valueName),
-                store.ReadDword(keys.User, valueName),
-                store.ReadDword(TuningReconciler.AppliedKeyPath, EarlierPolicyEntryIdPrefix + valueName));
+                store.TryReadNumber(keys.CloudPolicy, valueName),
+                store.TryReadNumber(keys.GroupPolicy, valueName),
+                store.TryReadNumber(keys.User, valueName),
+                store.TryReadNumber(TuningReconciler.AppliedKeyPath, EarlierPolicyEntryIdPrefix + valueName));
         }
 
         /// <summary>
         /// Every setting as the window shows it. <paramref name="managed"/>: the master switch and the caching group are on.
         /// <paramref name="refusedIds"/>: the entries Windows did not let the last reconcile write (Tuning\NeedsAdministrator).
         /// </summary>
-        public static List<CachedModeSettingState> ReadStates(ITuningStore store, bool managed, ICollection<string> refusedIds)
+        public static List<CachedModeSettingState> ReadStates(IWindowsRegistry store, bool managed, ICollection<string> refusedIds)
         {
             var states = new List<CachedModeSettingState>();
             foreach (CachedModeSetting setting in Settings)
@@ -253,7 +253,7 @@ namespace OutlookAI.Core.AddIn
             return states;
         }
 
-        private static CachedModeSettingState StateOf(ITuningStore store, CachedModeSetting setting, List<CachedModeValueReading> readings,
+        private static CachedModeSettingState StateOf(IWindowsRegistry store, CachedModeSetting setting, List<CachedModeValueReading> readings,
                                                       bool managed, ICollection<string> refusedIds)
         {
             // Whoever sets one half sets the pair; of two, the stronger.

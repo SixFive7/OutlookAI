@@ -36,7 +36,7 @@ public sealed class TuningCatalogTests
     public void TheFirstKeyThatHoldsAValueDecides_AZeroToo(int? cloud, int? group, int? user, int? effective, int? byPolicy)
     {
         var keys = new OfficeSettingKeys(@"Outlook\Cached Mode");
-        var store = new FakeTuningStore();
+        var store = new FakeRegistry();
         foreach ((string key, int? value) in new[] { (keys.CloudPolicy, cloud), (keys.GroupPolicy, group), (keys.User, user) })
         {
             if (value.HasValue)
@@ -45,8 +45,8 @@ public sealed class TuningCatalogTests
             }
         }
 
-        Assert.Equal(effective, keys.Effective(store.ReadDword, "Any"));
-        Assert.Equal(byPolicy, keys.ByPolicy(store.ReadDword, "Any"));
+        Assert.Equal(effective, keys.Effective(store.TryReadNumber, "Any"));
+        Assert.Equal(byPolicy, keys.ByPolicy(store.TryReadNumber, "Any"));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class TuningCatalogTests
     {
         foreach (string policy in new OfficeSettingKeys(group).Policies)
         {
-            var store = new FakeTuningStore();
+            var store = new FakeRegistry();
             store.Set(policy, valueName, 7);
 
             TuningReconcileResult result = TuningReconciler.Reconcile(store, TuningCatalog.Entries(), isStartup: true, new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc));

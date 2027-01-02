@@ -17,7 +17,7 @@ namespace OutlookAI.Core.AddIn
         /// whatever else belongs to it in the store, is one OutlookAI writes.
         /// </summary>
         public TuningEntry(string id, string groupId, OfficeSettingKeys keys, string valueName, int defaultDesired,
-                           IReadOnlyList<string>? setTogether = null, Func<ITuningStore, bool>? desiredIsOffered = null)
+                           IReadOnlyList<string>? setTogether = null, Func<IWindowsRegistry, bool>? desiredIsOffered = null)
         {
             Id = id;
             GroupId = groupId;
@@ -52,7 +52,7 @@ namespace OutlookAI.Core.AddIn
         /// Whether the desired number is one OutlookAI writes, asked before every write. One that somebody typed into the registry
         /// and that is not, is skipped and listed in <see cref="TuningReconcileResult.NotOffered"/>.
         /// </summary>
-        public Func<ITuningStore, bool> DesiredIsOffered { get; }
+        public Func<IWindowsRegistry, bool> DesiredIsOffered { get; }
     }
 
     /// <summary>One value as the settings window shows it: what is desired and what is there, and why they differ.</summary>
@@ -134,34 +134,6 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The registry the reconcile works on: HKEY_CURRENT_USER in the add-in (<c>OutlookTuningService</c>), a dictionary in the
-    /// tests. Key paths are relative to it.
-    /// </summary>
-    public interface ITuningStore
-    {
-        /// <summary>The value when it is a REG_DWORD; null when it is absent, something else, or unreadable. Never throws.</summary>
-        int? ReadDword(string keyPath, string valueName);
-
-        /// <summary>The value when it is a string; empty when absent or unreadable. Never throws.</summary>
-        string ReadString(string keyPath, string valueName);
-
-        /// <summary>
-        /// Writes a REG_DWORD, and makes the key. Throws when Windows refuses: <see cref="UnauthorizedAccessException"/> or
-        /// <see cref="SecurityException"/> for lack of rights.
-        /// </summary>
-        void WriteDword(string keyPath, string valueName, int value);
-
-        /// <summary>Writes a REG_SZ, creating the key. Throws like <see cref="WriteDword"/>.</summary>
-        void WriteString(string keyPath, string valueName, string value);
-
-        /// <summary>
-        /// Deletes a value; nothing when the key or the value is absent. Throws as <see cref="WriteDword"/> does. For the removal
-        /// of an earlier OutlookAI's policy values (<see cref="EarlierPolicyRemoval"/>).
-        /// </summary>
-        void DeleteValue(string keyPath, string valueName);
-    }
-
-    /// <summary>
     /// Keeps Outlook's settings as OutlookAI Settings wants them: compares every value of the catalog with the registry and writes
     /// what differs, under the user's own keys only.
     ///
@@ -193,7 +165,7 @@ namespace OutlookAI.Core.AddIn
         public const string AppliedKeyPath = TuningKeyPath + @"\Applied";
 
         /// <summary>Writes what differs, skips what cannot be written, and then always writes what it did.</summary>
-        public static TuningReconcileResult Reconcile(ITuningStore store, IReadOnlyList<TuningEntry> catalog, bool isStartup, DateTime utcNow)
+        public static TuningReconcileResult Reconcile(IWindowsRegistry store, IReadOnlyList<TuningEntry> catalog, bool isStartup, DateTime utcNow)
         {
             var result = new TuningReconcileResult();
             try
@@ -220,7 +192,7 @@ namespace OutlookAI.Core.AddIn
             return result;
         }
 
-        private static void ReconcileEntry(ITuningStore store, TuningEntry entry, TuningReconcileResult result)
+        private static void ReconcileEntry(IWindowsRegistry store, TuningEntry entry, TuningReconcileResult result)
         {
             if (IsSetByPolicy(store, entry))
             {
@@ -235,7 +207,7 @@ namespace OutlookAI.Core.AddIn
             }
 
             int desired = ReadDesired(store, entry);
-            int? live = store.ReadDword(entry.KeyPath, entry.ValueName);
+            int? live = store.TryReadNumber(entry.KeyPath, entry.ValueName);
 
             if (live.HasValue && live.Value == desired)
             {
@@ -245,7 +217,7 @@ namespace OutlookAI.Core.AddIn
 
             try
             {
-                store.WriteDword(entry.KeyPath, entry.ValueName, desired);
+                store.Write(entry.KeyPath, entry.ValueName, desired);
             }
             catch (Exception ex) when (IsAccessDenied(ex))
             {
@@ -264,51 +236,51 @@ namespace OutlookAI.Core.AddIn
         }
 
         // Each write on its own: one that fails does not stop the next.
-        private static void WriteBookkeeping(ITuningStore store, TuningReconcileResult result, bool isStartup, DateTime utcNow)
+        private static void WriteBookkeeping(IWindowsRegistry store, TuningReconcileResult result, bool isStartup, DateTime utcNow)
         {
-            bool restart = store.ReadDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1;
+            bool restart = store.TryReadNumber(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1;
             if (result.WroteAny)
                 restart = true;
             else if (isStartup)
                 restart = false; // Outlook has started after every write it had been given.
             result.RestartNeeded = restart;
 
-            TryWrite(result, () => store.WriteDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, restart ? 1 : 0));
-            TryWrite(result, () => store.WriteString(TuningKeyPath, AddInServerContract.TuningPolicyConflictsValueName, JoinIdList(result.PolicyConflicts)));
-            TryWrite(result, () => store.WriteString(TuningKeyPath, AddInServerContract.TuningNeedsAdministratorValueName, JoinIdList(result.NeedsAdministrator)));
+            TryWrite(result, () => store.Write(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, restart ? 1 : 0));
+            TryWrite(result, () => store.Write(TuningKeyPath, AddInServerContract.TuningPolicyConflictsValueName, JoinIdList(result.PolicyConflicts)));
+            TryWrite(result, () => store.Write(TuningKeyPath, AddInServerContract.TuningNeedsAdministratorValueName, JoinIdList(result.NeedsAdministrator)));
 
             // Last, because this value says that a reconcile ran to the end.
             string stamp = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
-            if (TryWrite(result, () => store.WriteString(TuningKeyPath, AddInServerContract.TuningLastReconcileUtcValueName, stamp)))
+            if (TryWrite(result, () => store.Write(TuningKeyPath, AddInServerContract.TuningLastReconcileUtcValueName, stamp)))
                 result.LastReconcileUtc = stamp;
         }
 
         /// <summary>Writes the switches once, and every desired value that is missing. Writes only OutlookAI's own key.</summary>
-        public static void EnsureInitialized(ITuningStore store, IReadOnlyList<TuningEntry> catalog)
+        public static void EnsureInitialized(IWindowsRegistry store, IReadOnlyList<TuningEntry> catalog)
         {
-            bool initialized = store.ReadDword(TuningKeyPath, AddInServerContract.TuningInitializedValueName) == 1;
+            bool initialized = store.TryReadNumber(TuningKeyPath, AddInServerContract.TuningInitializedValueName) == 1;
             if (!initialized)
             {
-                store.WriteDword(TuningKeyPath, AddInServerContract.TuningEnabledValueName, 1);
-                store.WriteDword(TuningKeyPath, AddInServerContract.TuningSearchEnabledValueName, 1);
-                store.WriteDword(TuningKeyPath, AddInServerContract.TuningCachingEnabledValueName, 1);
-                store.WriteDword(TuningKeyPath, AddInServerContract.TuningOstEnabledValueName, 1);
-                store.WriteDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, 0);
-                store.WriteDword(TuningKeyPath, AddInServerContract.TuningInitializedValueName, 1);
+                store.Write(TuningKeyPath, AddInServerContract.TuningEnabledValueName, 1);
+                store.Write(TuningKeyPath, AddInServerContract.TuningSearchEnabledValueName, 1);
+                store.Write(TuningKeyPath, AddInServerContract.TuningCachingEnabledValueName, 1);
+                store.Write(TuningKeyPath, AddInServerContract.TuningOstEnabledValueName, 1);
+                store.Write(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, 0);
+                store.Write(TuningKeyPath, AddInServerContract.TuningInitializedValueName, 1);
             }
 
             foreach (TuningEntry entry in catalog)
             {
-                if (!store.ReadDword(DesiredKeyPath, entry.Id).HasValue)
-                    store.WriteDword(DesiredKeyPath, entry.Id, entry.DefaultDesired);
+                if (!store.TryReadNumber(DesiredKeyPath, entry.Id).HasValue)
+                    store.Write(DesiredKeyPath, entry.Id, entry.DefaultDesired);
             }
         }
 
         /// <summary>What is desired and what is there for every value, with the switches and what the last reconcile could not write.</summary>
-        public static TuningSnapshot ReadSnapshot(ITuningStore store, IReadOnlyList<TuningEntry> catalog)
+        public static TuningSnapshot ReadSnapshot(IWindowsRegistry store, IReadOnlyList<TuningEntry> catalog)
         {
             EnsureInitialized(store, catalog);
-            List<string> needsAdministrator = ParseIdList(store.ReadString(TuningKeyPath, AddInServerContract.TuningNeedsAdministratorValueName));
+            List<string> needsAdministrator = ParseIdList(store.TryReadText(TuningKeyPath, AddInServerContract.TuningNeedsAdministratorValueName));
 
             var snapshot = new TuningSnapshot
             {
@@ -316,14 +288,14 @@ namespace OutlookAI.Core.AddIn
                 SearchEnabled = IsToggleOn(store, AddInServerContract.TuningSearchEnabledValueName),
                 CachingEnabled = IsToggleOn(store, AddInServerContract.TuningCachingEnabledValueName),
                 OstEnabled = IsToggleOn(store, AddInServerContract.TuningOstEnabledValueName),
-                RestartNeeded = store.ReadDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1,
+                RestartNeeded = store.TryReadNumber(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1,
             };
             snapshot.NeedsAdministrator.AddRange(needsAdministrator);
 
             foreach (TuningEntry entry in catalog)
             {
                 int desired = ReadDesired(store, entry);
-                int? live = store.ReadDword(entry.KeyPath, entry.ValueName);
+                int? live = store.TryReadNumber(entry.KeyPath, entry.ValueName);
                 bool inSync = live.HasValue && live.Value == desired;
                 snapshot.Values.Add(new TuningValueState(
                     entry,
@@ -356,9 +328,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>Whether a policy sets the entry's value, or one it is set together with, whoever wrote it.</summary>
-        public static bool IsSetByPolicy(ITuningStore store, TuningEntry entry)
+        public static bool IsSetByPolicy(IWindowsRegistry store, TuningEntry entry)
         {
-            return entry.SetTogether.Any(name => entry.Keys.ByPolicy(store.ReadDword, name).HasValue);
+            return entry.SetTogether.Any(name => entry.Keys.ByPolicy(store.TryReadNumber, name).HasValue);
         }
 
         /// <summary>
@@ -370,9 +342,9 @@ namespace OutlookAI.Core.AddIn
             return ex is UnauthorizedAccessException || ex is SecurityException;
         }
 
-        public static int ReadDesired(ITuningStore store, TuningEntry entry)
+        public static int ReadDesired(IWindowsRegistry store, TuningEntry entry)
         {
-            int? stored = store.ReadDword(DesiredKeyPath, entry.Id);
+            int? stored = store.TryReadNumber(DesiredKeyPath, entry.Id);
             return stored.HasValue ? stored.Value : entry.DefaultDesired;
         }
 
@@ -388,19 +360,17 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>A switch that is missing is on.</summary>
-        public static bool IsToggleOn(ITuningStore store, string name)
+        public static bool IsToggleOn(IWindowsRegistry store, string name)
         {
-            int? value = store.ReadDword(TuningKeyPath, name);
+            int? value = store.TryReadNumber(TuningKeyPath, name);
             return !value.HasValue || value.Value != 0;
         }
 
         /// <summary>The entry ids of a list that <see cref="JoinIdList"/> wrote: empty ones dropped, duplicates once.</summary>
-        public static List<string> ParseIdList(string raw)
+        public static List<string> ParseIdList(string? raw)
         {
             var list = new List<string>();
-            if (string.IsNullOrEmpty(raw))
-                return list;
-            foreach (string part in raw.Split(';'))
+            foreach (string part in (raw ?? string.Empty).Split(';'))
             {
                 if (part.Length > 0 && !list.Contains(part))
                     list.Add(part);
@@ -413,12 +383,12 @@ namespace OutlookAI.Core.AddIn
             return string.Join(";", ids);
         }
 
-        private static void TryRecordApplied(ITuningStore store, TuningEntry entry, int value, TuningReconcileResult result)
+        private static void TryRecordApplied(IWindowsRegistry store, TuningEntry entry, int value, TuningReconcileResult result)
         {
-            int? existing = store.ReadDword(AppliedKeyPath, entry.Id);
+            int? existing = store.TryReadNumber(AppliedKeyPath, entry.Id);
             if (existing.HasValue && existing.Value == value)
                 return;
-            TryWrite(result, () => store.WriteDword(AppliedKeyPath, entry.Id, value));
+            TryWrite(result, () => store.Write(AppliedKeyPath, entry.Id, value));
         }
 
         private static bool TryWrite(TuningReconcileResult result, Action write)

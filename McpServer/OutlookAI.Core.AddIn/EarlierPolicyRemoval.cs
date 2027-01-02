@@ -50,7 +50,7 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>The policy values of an earlier OutlookAI that still hold its number, in the catalog's order.</summary>
-        public static List<string> Plan(ITuningStore store)
+        public static List<string> Plan(IWindowsRegistry store)
         {
             var names = new List<string>();
             foreach (string name in CachedModeSettings.ValueNames)
@@ -66,7 +66,7 @@ namespace OutlookAI.Core.AddIn
         /// gives the accounts of each Outlook profile (<see cref="ExistingAccounts.OfEveryProfile"/>), and is asked only when there
         /// is something to remove. Never throws.
         /// </summary>
-        public static EarlierPolicyRemovalResult Remove(ITuningStore store, Func<IEnumerable<ExistingAccounts>> everyProfile)
+        public static EarlierPolicyRemovalResult Remove(IWindowsRegistry store, Func<IEnumerable<ExistingAccounts>> everyProfile)
         {
             var result = new EarlierPolicyRemovalResult();
             try
@@ -109,7 +109,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     try
                     {
-                        store.DeleteValue(policyKey, name);
+                        store.Delete(policyKey, name);
                     }
                     catch (Exception ex) when (TuningReconciler.IsAccessDenied(ex))
                     {
@@ -133,7 +133,7 @@ namespace OutlookAI.Core.AddIn
                 {
                     try
                     {
-                        store.WriteDword(TuningReconciler.TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, 1);
+                        store.Write(TuningReconciler.TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, 1);
                     }
                     catch (Exception ex) when (!(ex is OutOfMemoryException))
                     {
@@ -148,11 +148,11 @@ namespace OutlookAI.Core.AddIn
             return result;
         }
 
-        private static void TryDelete(ITuningStore store, string keyPath, string valueName, EarlierPolicyRemovalResult result)
+        private static void TryDelete(IWindowsRegistry store, string keyPath, string valueName, EarlierPolicyRemovalResult result)
         {
             try
             {
-                store.DeleteValue(keyPath, valueName);
+                store.Delete(keyPath, valueName);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
