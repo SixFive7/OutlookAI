@@ -156,7 +156,7 @@ under the MIT License.
   is held back that way even then. Each repair is in the audit log, and the next search shows
   whether it helped.
 
-- ✨ **Every mail tool answers within 45 seconds, and slow work goes on behind the answer.**
+- ✨ **Every mail tool answers within about 45 seconds, and slow work goes on behind the answer.**
   AI apps give up on a slow tool, each at its own limit, and the answer was then lost. Now a call
   that is not done answers `still_running`, and the new tool `wait_for_result` gets its result:
   once, and within an hour after it is ready. The same call made again after that answer joins the
