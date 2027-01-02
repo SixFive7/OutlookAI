@@ -116,10 +116,10 @@ public sealed class LiveSharedMailboxTests
 
         using OutlookComSession session = OutlookComSession.Connect(allowStartingOutlook: true);
         string running = session.GetProfileName();
-        SignatureDefaultsRow row = LivePhase4Fixture.SignatureRowOf(running, Hub)
+        ProfileAccountEntry row = LivePhase4Fixture.SignatureRowOf(running, Hub)
             ?? throw new InvalidOperationException("The account is not in the running profile's account list, where its default signatures stand.");
-        string ownNew = RequireTestSignature(row.NewMessage, "new mail");
-        string ownReply = RequireTestSignature(row.ReplyForward, "replies and forwards");
+        string ownNew = RequireTestSignature(row.NewSignature, "new mail");
+        string ownReply = RequireTestSignature(row.ReplyForwardSignature, "replies and forwards");
         List<string> candidates = new() { ownNew, ownReply };
 
         (string marker, string htmlId, string plainId) = FindSeeds(session, shared);

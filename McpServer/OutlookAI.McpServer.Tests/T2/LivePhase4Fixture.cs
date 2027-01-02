@@ -86,13 +86,13 @@ public sealed class LivePhase4Fixture : IDisposable
     // ------------------------------------------------------------------ the hub account's default signatures
 
     /// <summary>The hub account's entry in <paramref name="profile"/>'s signature registry, or null when that profile's account list has no hub.</summary>
-    public SignatureDefaultsRow? HubSignatureRow(string profile) => SignatureRowOf(profile, Settings.TestHubStoreDisplayName);
+    public ProfileAccountEntry? HubSignatureRow(string profile) => SignatureRowOf(profile, Settings.TestHubStoreDisplayName);
 
     /// <summary>One account's entry in <paramref name="profile"/>'s signature registry, or null when that profile's account list has no such account. Read-only.</summary>
-    internal static SignatureDefaultsRow? SignatureRowOf(string profile, string account)
+    internal static ProfileAccountEntry? SignatureRowOf(string profile, string account)
     {
-        return new ProfileSignatureDefaultsStore().ReadAccounts().FirstOrDefault(r =>
-            ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, account));
+        return new SignatureDefaults(WindowsRegistry.Live).ReadAccounts().FirstOrDefault(r =>
+            ProfileAccountEntries.ProfileEquals(r.ProfileName, profile) && ProfileAccountEntries.AddressEquals(r.Address, account));
     }
 
     /// <summary>Sets one of an account's defaults (<paramref name="scope"/>: new, reply or both) through manage_signature.</summary>
@@ -109,18 +109,18 @@ public sealed class LivePhase4Fixture : IDisposable
     }
 
     /// <summary>The entry's two default values exactly as they stand (kind and data, or absent), for a test to put back.</summary>
-    internal static RawRegistryValues CaptureDefaults(SignatureDefaultsRow row)
+    internal static RawRegistryValues CaptureDefaults(ProfileAccountEntry row)
     {
-        return RawRegistryValues.Capture(row.AccountKey, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
+        return RawRegistryValues.Capture(row.Key, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
     }
 
     /// <summary>Fails unless the product reads the entry's defaults as it did before the test.</summary>
-    public static void AssertDefaultsAre(SignatureDefaultsRow before)
+    public static void AssertDefaultsAre(ProfileAccountEntry before)
     {
-        SignatureDefaultsRow? now = new ProfileSignatureDefaultsStore().ReadAccounts()
-            .FirstOrDefault(r => ProfileAccountEntries.KeyEquals(r.AccountKey, before.AccountKey));
-        Assert.Equal(before.NewMessage, now?.NewMessage);
-        Assert.Equal(before.ReplyForward, now?.ReplyForward);
+        ProfileAccountEntry? now = new SignatureDefaults(WindowsRegistry.Live).ReadAccounts()
+            .FirstOrDefault(r => ProfileAccountEntries.KeyEquals(r.Key, before.Key));
+        Assert.Equal(before.NewSignature, now?.NewSignature);
+        Assert.Equal(before.ReplyForwardSignature, now?.ReplyForwardSignature);
     }
 
     /// <summary>Folder for screenshots; gitignored.</summary>

@@ -139,14 +139,14 @@ public sealed class LiveManageSignatureTests
     {
         string name = _fixture.TestSignatureName("Dflt");
         string directory = SignatureCatalog.DefaultSignatureDirectory;
-        ProfileSignatureDefaultsStore store = new ProfileSignatureDefaultsStore();
+        SignatureDefaults store = new SignatureDefaults(WindowsRegistry.Live);
 
         // The profile that Outlook runs, as list_signatures names it: a default set in another profile would change
         // nothing in that Outlook.
         SignaturesOutcome listing = Service.ListSignatures();
         string? profile = listing.RunningProfile ?? listing.DefaultProfile;
-        SignatureDefaultsRow? hubRow = store.ReadAccounts().FirstOrDefault(r =>
-            ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, Hub));
+        ProfileAccountEntry? hubRow = store.ReadAccounts().FirstOrDefault(r =>
+            ProfileAccountEntries.ProfileEquals(r.ProfileName, profile) && ProfileAccountEntries.AddressEquals(r.Address, Hub));
         if (hubRow == null)
         {
             // A real profile has the account in the signature registry, so there a missing row is a fault. A machine
@@ -161,10 +161,10 @@ public sealed class LiveManageSignatureTests
 
         // The values as they are before anything is set, with their kind and raw data: the snapshot of the registry
         // holds the run to exactly those.
-        string? originalNew = hubRow.NewMessage;
-        string? originalReply = hubRow.ReplyForward;
+        string? originalNew = hubRow.NewSignature;
+        string? originalReply = hubRow.ReplyForwardSignature;
         RawRegistryValues originals = RawRegistryValues.Capture(
-            hubRow.AccountKey, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
+            hubRow.Key, SignatureManager.NewSignatureValueName, SignatureManager.ReplyForwardSignatureValueName);
         _output.WriteLine($"hub originals in '{profile}': new={(originalNew ?? "<absent>")} reply={(originalReply ?? "<absent>")}");
         List<string> backupsToCleanUp = new();
 
@@ -184,24 +184,24 @@ public sealed class LiveManageSignatureTests
                 Action = "set_default",
                 Name = name,
                 DefaultForProfile = profile,
-                DefaultForAccount = hubRow.Account,
+                DefaultForAccount = hubRow.Address,
                 DefaultForScope = "both",
             });
-            Assert.Equal(hubRow.Account, set.DefaultSetForAccount);
+            Assert.Equal(hubRow.Address, set.DefaultSetForAccount);
             Assert.Equal(profile, set.Profile, ignoreCase: true);
             Assert.Null(set.FilesWritten);
             Assert.Null(set.BackupPath);
             Assert.Equal(files, Directory.GetFiles(directory, name + ".*").ToDictionary(f => f, File.ReadAllBytes));
             Assert.Contains("next start", set.Advice, StringComparison.OrdinalIgnoreCase);
 
-            SignatureDefaultsRow afterSet = RequireHubRow(store, hubRow.AccountKey);
-            Assert.Equal(name, afterSet.NewMessage);
-            Assert.Equal(name, afterSet.ReplyForward);
+            ProfileAccountEntry afterSet = RequireHubRow(store, hubRow.Key);
+            Assert.Equal(name, afterSet.NewSignature);
+            Assert.Equal(name, afterSet.ReplyForwardSignature);
 
             // list_signatures shows it in that profile, as the account's own default and as the one in effect.
             SignatureAccountView hubView = Service.ListSignatures().Profiles
                 .Single(p => ProfileAccountEntries.ProfileEquals(p.Name, profile)).Accounts
-                .Single(a => ProfileAccountEntries.AddressEquals(a.Account, hubRow.Account));
+                .Single(a => ProfileAccountEntries.AddressEquals(a.Account, hubRow.Address));
             Assert.Equal(name, hubView.NewMessage);
             Assert.Equal(name, hubView.EffectiveReplyForward);
 
@@ -211,11 +211,11 @@ public sealed class LiveManageSignatureTests
                 Action = "clear_default",
                 Name = name,
                 DefaultForProfile = profile,
-                DefaultForAccount = hubRow.Account,
+                DefaultForAccount = hubRow.Address,
                 DefaultForScope = "reply",
             });
             Assert.Equal(name, Assert.Single(cleared.DefaultsChanged!).Previous);
-            Assert.Null(RequireHubRow(store, hubRow.AccountKey).ReplyForward);
+            Assert.Null(RequireHubRow(store, hubRow.Key).ReplyForwardSignature);
 
             // A delete clears the default that still names the signature, in whatever profile.
             ManageSignatureOutcome deleted = Service.ManageSignature(new ManageSignatureRequest
@@ -229,8 +229,8 @@ public sealed class LiveManageSignatureTests
             }
 
             SignatureDefaultChange swept = Assert.Single(deleted.DefaultsCleared!);
-            Assert.Equal(("new", hubRow.Account), (swept.Scope, swept.Account));
-            Assert.Null(RequireHubRow(store, hubRow.AccountKey).NewMessage);
+            Assert.Equal(("new", hubRow.Address), (swept.Scope, swept.Account));
+            Assert.Null(RequireHubRow(store, hubRow.Key).NewSignature);
             _output.WriteLine("create -> set_default (files untouched) -> clear_default (reply) -> delete (new swept)");
         }
         finally
@@ -244,9 +244,9 @@ public sealed class LiveManageSignatureTests
             }
         }
 
-        SignatureDefaultsRow restored = RequireHubRow(store, hubRow.AccountKey);
-        Assert.Equal(originalNew, restored.NewMessage);
-        Assert.Equal(originalReply, restored.ReplyForward);
+        ProfileAccountEntry restored = RequireHubRow(store, hubRow.Key);
+        Assert.Equal(originalNew, restored.NewSignature);
+        Assert.Equal(originalReply, restored.ReplyForwardSignature);
         _output.WriteLine("hub registry values restored exactly and asserted");
     }
 
@@ -312,10 +312,10 @@ public sealed class LiveManageSignatureTests
 
     // ------------------------------------------------------------------ helpers
 
-    private static SignatureDefaultsRow RequireHubRow(ProfileSignatureDefaultsStore store, string accountKey)
+    private static ProfileAccountEntry RequireHubRow(SignatureDefaults store, string accountKey)
     {
         return store.ReadAccounts()
-                .FirstOrDefault(r => ProfileAccountEntries.KeyEquals(r.AccountKey, accountKey))
+                .FirstOrDefault(r => ProfileAccountEntries.KeyEquals(r.Key, accountKey))
             ?? throw new InvalidOperationException("hub account row vanished from the profile registry");
     }
 

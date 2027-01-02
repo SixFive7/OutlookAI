@@ -23,7 +23,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// reported as set when the entry that was written is no account.
 /// </para>
 /// <para>
-/// No test here touches the real registry or the real Signatures folder: every store runs over
+/// No test here touches the real registry or the real Signatures folder: each has a
 /// <see cref="FakeProfileAccountRegistry"/>, and the signature files go to a temp folder of the test.
 /// </para>
 /// </summary>
@@ -193,7 +193,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         FakeProfileAccountRegistry registry = MeasuredTierProfile();
 
         ManageSignatureOutcome outcome = Manage(
-            CreateWithDefault(Identity, scope), new ProfileSignatureDefaultsStore(registry));
+            CreateWithDefault(Identity, scope), registry);
 
         Assert.Equal(Identity, outcome.DefaultSetForAccount);
         Assert.Equal(scope, outcome.DefaultSetScope);
@@ -223,7 +223,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
             .Add(AccountList + "\\00000003", Wrapper("MSEMS", "other@example.com"));
 
         ManageSignatureOutcome outcome = Manage(
-            CreateWithDefault("HUB@example.com", "both"), new ProfileSignatureDefaultsStore(registry));
+            CreateWithDefault("HUB@example.com", "both"), registry);
 
         Assert.Equal("hub@example.com", outcome.DefaultSetForAccount);
         Assert.Equal(new[] { (hub, NewSig, (object)SignatureName), (hub, ReplySig, SignatureName) }, registry.Writes);
@@ -240,7 +240,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
             .Add(IdentityDataFileKey, DataFile(Identity));
 
         ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(
-            CreateWithDefault(Identity, "new"), new ProfileSignatureDefaultsStore(registry)));
+            CreateWithDefault(Identity, "new"), registry));
 
         Assert.Contains("is not a mail account of Outlook profile 'OutlookAI-Tier'", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("data file", refusal.Message, StringComparison.Ordinal);
@@ -256,7 +256,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
             .Add(AccountList + "\\00000006", ImapAccount("identity over IMAP", Identity));
 
         ArgumentException refusal = Assert.Throws<ArgumentException>(() => Manage(
-            CreateWithDefault(Identity, "new"), new ProfileSignatureDefaultsStore(registry)));
+            CreateWithDefault(Identity, "new"), registry));
 
         Assert.Contains("2 mail accounts", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("00000004", refusal.Message, StringComparison.Ordinal);
@@ -275,7 +275,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         FakeProfileAccountRegistry registry = MeasuredTierProfile();
 
         Assert.Throws<ArgumentException>(() => Manage(
-            CreateWithDefault(account, "new"), new ProfileSignatureDefaultsStore(registry)));
+            CreateWithDefault(account, "new"), registry));
 
         Assert.Empty(registry.Writes);
     }
@@ -284,7 +284,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
     public void TheStoreItself_WritesAndClearsOnlyTheTwoDefaultValues_OfAMailAccount()
     {
         FakeProfileAccountRegistry registry = MeasuredTierProfile();
-        ProfileSignatureDefaultsStore store = new ProfileSignatureDefaultsStore(registry);
+        SignatureDefaults store = new SignatureDefaults(registry);
 
         InvalidOperationException dataFile = Assert.Throws<InvalidOperationException>(
             () => store.WriteDefault(IdentityDataFileKey, NewSig, SignatureName));
@@ -303,27 +303,25 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         // What it does list: the two accounts, by Email - never the data files or the address book.
         Assert.Equal(
             new[] { (TierAccountKey, Tier), (IdentityAccountKey, Identity) },
-            store.ReadAccounts().Select(r => (r.AccountKey, r.Account)));
+            store.ReadAccounts().Select(r => (r.Key, r.Address!)));
     }
 
     // ------------------------------------------------------------------ the read-back
 
     [Fact]
-    public void ReadBack_WillNotConfirmAWriteThatLandedOnADataFile_EvenWithTheBrokenSelectionPluggedBackIn()
+    public void ReadBack_WillNotConfirmAWrite_OnAnEntryThatIsADataFileByThen()
     {
+        // Outlook can change the profile between the look at the entry and the write.
         FakeProfileAccountRegistry registry = MeasuredTierProfile();
+        registry.BeforeWrite = () => registry.Add(IdentityAccountKey, DataFile(Identity));
 
-        OperationOutcomeException failure = Assert.Throws<SignatureChangeException>(() => Manage(
-            CreateWithDefault(Identity, "new"), new PreFixSelectionStore(registry)));
+        OperationOutcomeException failure = Assert.Throws<SignatureChangeException>(() => Manage(CreateWithDefault(Identity, "new"), registry));
 
-        // The store wrote the data file, as its rule does...
-        Assert.Equal(new[] { (IdentityDataFileKey, NewSig, (object)SignatureName) }, registry.Writes);
-
-        // ...and the read-back refused to call it set, and said what the entry is.
+        Assert.Equal(new[] { (IdentityAccountKey, NewSig, (object)SignatureName) }, registry.Writes);
         Assert.Equal(MutationOutcome.Applied, failure.Outcome);
         Assert.Contains("NOT reported as set", failure.Message, StringComparison.Ordinal);
         Assert.Contains("data file", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("00000005", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("00000004", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -333,7 +331,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         registry.DropsWrites = true;
 
         OperationOutcomeException failure = Assert.Throws<SignatureChangeException>(() => Manage(
-            CreateWithDefault(Identity, "new"), new ProfileSignatureDefaultsStore(registry)));
+            CreateWithDefault(Identity, "new"), registry));
 
         Assert.Equal(MutationOutcome.Applied, failure.Outcome);
         Assert.Contains("NOT reported as set", failure.Message, StringComparison.Ordinal);
@@ -353,7 +351,7 @@ public sealed class SignatureDefaultTargetTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, SignatureName + ".htm"), "<html><body><p>old</p></body></html>");
 
         ManageSignatureOutcome outcome = Manage(
-            new ManageSignatureRequest { Action = "delete", Name = SignatureName }, new ProfileSignatureDefaultsStore(registry));
+            new ManageSignatureRequest { Action = "delete", Name = SignatureName }, registry);
 
         Assert.Equal(new[] { ("OutlookAI-Tier", Identity, "new") }, outcome.DefaultsCleared!.Select(c => (c.Profile, c.Account, c.Scope)));
         Assert.Equal(new[] { (IdentityAccountKey, NewSig) }, registry.Deletes);
@@ -365,9 +363,9 @@ public sealed class SignatureDefaultTargetTests : IDisposable
 
     // ------------------------------------------------------------------ helpers
 
-    private ManageSignatureOutcome Manage(ManageSignatureRequest request, ISignatureDefaultsStore store)
+    private ManageSignatureOutcome Manage(ManageSignatureRequest request, FakeRegistry registry)
     {
-        return SignatureManager.Manage(request, _dir, _backupRoot, store, registry: new FakeSignatureSettings());
+        return SignatureManager.Manage(request, _dir, _backupRoot, registry.With(new FakeSignatureSettings()));
     }
 
     private static ManageSignatureRequest CreateWithDefault(string account, string scope)
@@ -478,49 +476,6 @@ public sealed class SignatureDefaultTargetTests : IDisposable
                 .Where(r => string.Equals(r.Account, address, StringComparison.OrdinalIgnoreCase))
                 .Select(r => r.Key)
                 .FirstOrDefault();
-        }
-    }
-
-    /// <summary>
-    /// A store that picks the entry by <see cref="PreFixRule"/> and writes it unguarded, but reads it back as the product does: so
-    /// the read-back has a write on a data file in front of it.
-    /// </summary>
-    private sealed class PreFixSelectionStore : ISignatureDefaultsStore
-    {
-        private readonly FakeProfileAccountRegistry _registry;
-        private readonly ProfileSignatureDefaultsStore _fixedReader;
-
-        public PreFixSelectionStore(FakeProfileAccountRegistry registry)
-        {
-            _registry = registry;
-            _fixedReader = new ProfileSignatureDefaultsStore(registry);
-        }
-
-        public IReadOnlyList<SignatureDefaultsRow> ReadAccounts()
-        {
-            return PreFixRule.Accounts(_registry)
-                .Select(r => new SignatureDefaultsRow(r.Key, r.Account, r.NewSignature, null))
-                .ToList();
-        }
-
-        public ProfileList ReadProfiles()
-        {
-            return ProfileAccountEntries.ReadProfiles(_registry);
-        }
-
-        public ProfileAccountEntry? ReadEntry(string accountKey)
-        {
-            return _fixedReader.ReadEntry(accountKey);
-        }
-
-        public void WriteDefault(string accountKey, string valueName, string signatureName)
-        {
-            _registry.Write(accountKey, valueName, signatureName);
-        }
-
-        public void ClearDefault(string accountKey, string valueName)
-        {
-            _registry.Delete(accountKey, valueName);
         }
     }
 }

@@ -27,11 +27,11 @@ public sealed class SignatureManagerTests : IDisposable
 
     private ManageSignatureOutcome Manage(
         ManageSignatureRequest request,
-        ISignatureDefaultsStore? store = null,
+        FakeDefaultsStore? store = null,
         Func<DateTime>? utcNow = null,
         FakeSignatureSettings? settings = null)
     {
-        return SignatureManager.Manage(request, Dir, _folder.BackupRoot, store ?? new FakeDefaultsStore(), utcNow, settings ?? new FakeSignatureSettings());
+        return SignatureManager.Manage(request, Dir, _folder.BackupRoot, (store ?? new FakeDefaultsStore()).With(settings ?? new FakeSignatureSettings()), utcNow);
     }
 
     // ------------------------------------------------------------------ create + derivation
@@ -1363,77 +1363,36 @@ public sealed class SignatureManagerTests : IDisposable
     }
 
     /// <summary>
-    /// A store whose every row is a mail account, for what manage_signature does with the rows. Which registry entries are
-    /// accounts is in <see cref="SignatureDefaultTargetTests"/>. It remembers what is written, because a default is read back
-    /// before it is reported as set.
+    /// The registry with mail accounts alone, each under a short key, for what manage_signature does with their defaults. Which
+    /// entries are accounts is in <see cref="SignatureDefaultTargetTests"/>.
     /// </summary>
-    private sealed class FakeDefaultsStore : ISignatureDefaultsStore
+    private sealed class FakeDefaultsStore : FakeRegistry
     {
-        public List<SignatureDefaultsRow> Rows { get; } = new List<SignatureDefaultsRow>();
+        /// <summary>The defaults that were written, by the short key of the account.</summary>
+        public new List<(string, string, string)> Writes =>
+            base.Writes.Select(w => (ProfileAccountEntries.ShortKey(w.Key), w.Name, (string)w.Value)).ToList();
 
-        public List<(string, string, string)> Writes { get; } = new List<(string, string, string)>();
-
-        public List<(string, string)> Clears { get; } = new List<(string, string)>();
+        /// <summary>The defaults that were taken away, or that should have been.</summary>
+        public List<(string, string)> Clears => Deletes.Select(d => (ProfileAccountEntries.ShortKey(d.Key), d.Name)).ToList();
 
         /// <summary>An account whose values cannot be taken away.</summary>
-        public string? RefusesToClear { get; init; }
+        public string RefusesToClear
+        {
+            init => RefusesWrite = (key, _) => ProfileAccountEntries.ShortKey(key) == value ? new UnauthorizedAccessException("no") : null;
+        }
 
         public FakeDefaultsStore Account(
             string profile, string key, string address, string? newMessage = null, string? replyForward = null, MailAccountKind kind = MailAccountKind.Pop3)
         {
-            Rows.Add(new SignatureDefaultsRow(key, address, newMessage, replyForward, profile, kind));
+            string entry = OutlookProfileRegistry.ProfileKeyPath(profile) + "\\" + OutlookProfileRegistry.AccountsSubKeyName + "\\" + key;
+            foreach ((string name, object? value) in kind == MailAccountKind.Exchange
+                ? FakeProfileAccountRegistry.Exchange(address, newMessage, replyForward)
+                : FakeProfileAccountRegistry.Pop3(address, newMessage, replyForward))
+            {
+                Set(entry, name, value!);
+            }
+
             return this;
-        }
-
-        public IReadOnlyList<SignatureDefaultsRow> ReadAccounts()
-        {
-            // A copy: a delete clears rows while it goes through them.
-            return Rows.ToList();
-        }
-
-        public ProfileList ReadProfiles()
-        {
-            return new ProfileList(null, Rows.Select(r => r.Profile!).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-        }
-
-        public ProfileAccountEntry? ReadEntry(string accountKey)
-        {
-            SignatureDefaultsRow? row = Rows.FirstOrDefault(r => r.AccountKey == accountKey);
-            return row == null
-                ? null
-                : new ProfileAccountEntry(row.AccountKey, ProfileEntryKind.MailAccount, row.Account, row.Account, row.NewMessage,
-                    row.ReplyForward, row.Profile, row.AccountKind);
-        }
-
-        public void WriteDefault(string accountKey, string valueName, string signatureName)
-        {
-            Writes.Add((accountKey, valueName, signatureName));
-            Replace(accountKey, valueName, signatureName);
-        }
-
-        public void ClearDefault(string accountKey, string valueName)
-        {
-            if (accountKey == RefusesToClear)
-            {
-                throw new UnauthorizedAccessException("no");
-            }
-
-            Clears.Add((accountKey, valueName));
-            Replace(accountKey, valueName, null);
-        }
-
-        private void Replace(string accountKey, string valueName, string? value)
-        {
-            int index = Rows.FindIndex(r => r.AccountKey == accountKey);
-            if (index < 0)
-            {
-                return;
-            }
-
-            SignatureDefaultsRow row = Rows[index];
-            Rows[index] = valueName == SignatureManager.NewSignatureValueName
-                ? new SignatureDefaultsRow(row.AccountKey, row.Account, value, row.ReplyForward, row.Profile, row.AccountKind)
-                : new SignatureDefaultsRow(row.AccountKey, row.Account, row.NewMessage, value, row.Profile, row.AccountKind);
         }
     }
 }

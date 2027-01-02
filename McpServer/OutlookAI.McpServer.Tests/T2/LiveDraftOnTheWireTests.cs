@@ -1370,8 +1370,8 @@ public sealed class LiveDraftOnTheWireTests
     private void WithADefaultSignature(Action work)
     {
         string profile = _client!.Run((_, ns) => (string)ns.CurrentProfileName);
-        SignatureDefaultsRow row = new ProfileSignatureDefaultsStore().ReadAccounts().FirstOrDefault(r =>
-            ProfileAccountEntries.ProfileEquals(r.Profile, profile) && ProfileAccountEntries.AddressEquals(r.Account, Run.HubAddress))
+        ProfileAccountEntry row = new SignatureDefaults(WindowsRegistry.Live).ReadAccounts().FirstOrDefault(r =>
+            ProfileAccountEntries.ProfileEquals(r.ProfileName, profile) && ProfileAccountEntries.AddressEquals(r.Address, Run.HubAddress))
             ?? throw new InvalidOperationException("wire: the running profile's account list has no hub");
         RawRegistryValues before = LivePhase4Fixture.CaptureDefaults(row);
         try
@@ -1381,7 +1381,7 @@ public sealed class LiveDraftOnTheWireTests
                 Action = "set_default",
                 Name = _wire!.Signature.Name,
                 DefaultForProfile = profile,
-                DefaultForAccount = row.Account,
+                DefaultForAccount = row.Address,
                 DefaultForScope = "reply",
             });
             work();

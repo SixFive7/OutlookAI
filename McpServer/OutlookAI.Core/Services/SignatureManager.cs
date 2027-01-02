@@ -78,54 +78,6 @@ namespace OutlookAI.Core.Services
         public string? DefaultForScope { get; set; }
     }
 
-    /// <summary>The default signatures of one mail account in one profile, as the registry has them.</summary>
-    public sealed class SignatureDefaultsRow
-    {
-        /// <summary>Creates a row.</summary>
-        public SignatureDefaultsRow(
-            string accountKey,
-            string account,
-            string? newMessage,
-            string? replyForward,
-            string? profile = null,
-            MailAccountKind? accountKind = null,
-            string? accountName = null)
-        {
-            AccountKey = accountKey;
-            Account = account;
-            NewMessage = newMessage;
-            ReplyForward = replyForward;
-            Profile = profile ?? ProfileAccountEntries.ProfileNameOf(accountKey);
-            AccountKind = accountKind;
-            AccountName = accountName;
-        }
-
-        /// <summary>Opaque store handle of the account (registry subkey path for the production store).</summary>
-        public string AccountKey { get; }
-
-        /// <summary>
-        /// The account's email address, which <c>list_accounts</c> reports and <c>default_for.account</c> is matched
-        /// against. <see cref="ProfileAccountEntries"/> reads it: <c>Email</c> of a POP3 or IMAP account, <c>Account
-        /// Name</c> of an Exchange account, which has no <c>Email</c>.
-        /// </summary>
-        public string Account { get; }
-
-        /// <summary>Currently assigned new-message signature name (null = absent).</summary>
-        public string? NewMessage { get; }
-
-        /// <summary>Currently assigned reply/forward signature name (null = absent).</summary>
-        public string? ReplyForward { get; }
-
-        /// <summary>The profile this account entry belongs to.</summary>
-        public string? Profile { get; }
-
-        /// <summary>POP3, IMAP or Exchange.</summary>
-        public MailAccountKind? AccountKind { get; }
-
-        /// <summary>The entry's <c>Account Name</c> - for an Exchange account, the name Outlook shows it under.</summary>
-        public string? AccountName { get; }
-    }
-
     /// <summary>One default that was set or cleared, in one profile.</summary>
     public sealed class SignatureDefaultChange
     {
@@ -154,82 +106,49 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// Reads and writes the accounts' default signatures in the registry (<c>New Signature</c> and <c>Reply-Forward
-    /// Signature</c> under each profile's 9375CFF0... key). <see cref="ProfileSignatureDefaultsStore"/> is the real
-    /// one; a test has its own.
-    /// </summary>
-    public interface ISignatureDefaultsStore
-    {
-        /// <summary>
-        /// The mail accounts of every profile with their defaults: never a data file or an address book, whatever it is
-        /// named (<see cref="ProfileAccountEntries"/>).
-        /// </summary>
-        IReadOnlyList<SignatureDefaultsRow> ReadAccounts();
-
-        /// <summary>The profiles and the recorded default profile.</summary>
-        ProfileList ReadProfiles();
-
-        /// <summary>
-        /// Reads one entry anew and says from its raw values what it is; null when it is in no profile's account list
-        /// any more. So the check after a write learns what the written entry is, and not what the row the write was
-        /// aimed with says.
-        /// </summary>
-        ProfileAccountEntry? ReadEntry(string accountKey);
-
-        /// <summary>Writes one default value (REG_SZ; absent value is created).</summary>
-        void WriteDefault(string accountKey, string valueName, string signatureName);
-
-        /// <summary>Removes one default value (no-op when absent).</summary>
-        void ClearDefault(string accountKey, string valueName);
-    }
-
-    /// <summary>
-    /// The default signatures in the profile registry: the entries of
-    /// HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook\Profiles\&lt;profile&gt;\9375CFF0413111d3B88A00104B2A6676
+    /// The mail accounts' default signatures in the registry: <c>New Signature</c> and <c>Reply-Forward Signature</c> in the
+    /// entries of HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook\Profiles\&lt;profile&gt;\9375CFF0413111d3B88A00104B2A6676,
     /// in every profile. <see cref="ProfileAccountEntries"/> says which of them are accounts and what their addresses
     /// are. A write changes only the two known values, only on an entry that is a mail account when it is read again at
     /// that moment, and never makes an entry.
     /// </summary>
-    public sealed class ProfileSignatureDefaultsStore : ISignatureDefaultsStore
+    public sealed class SignatureDefaults
     {
         private readonly IWindowsRegistry _registry;
 
-        /// <summary>The live registry.</summary>
-        public ProfileSignatureDefaultsStore()
-            : this(WindowsRegistry.Live)
-        {
-        }
-
-        /// <summary>Any registry, for the tests.</summary>
-        public ProfileSignatureDefaultsStore(IWindowsRegistry registry)
+        /// <summary>The defaults in <paramref name="registry"/>.</summary>
+        public SignatureDefaults(IWindowsRegistry registry)
         {
             _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         }
 
-        /// <inheritdoc />
-        public IReadOnlyList<SignatureDefaultsRow> ReadAccounts()
+        /// <summary>
+        /// The mail accounts of every profile that have an address, with their defaults: never a data file or an address book,
+        /// whatever it is named.
+        /// </summary>
+        public IReadOnlyList<ProfileAccountEntry> ReadAccounts()
         {
-            return ProfileAccountEntries.ReadAll(_registry)
-                .Where(e => e.Kind == ProfileEntryKind.MailAccount && e.Address != null)
-                .Select(e => new SignatureDefaultsRow(
-                    e.Key, e.Address!, e.NewSignature, e.ReplyForwardSignature, e.ProfileName, e.AccountKind, e.AccountName))
-                .ToList();
+            return ProfileAccountEntries.ReadAll(_registry).Where(e => e.Kind == ProfileEntryKind.MailAccount && e.Address != null).ToList();
         }
 
-        /// <inheritdoc />
+        /// <summary>The profiles and the recorded default profile.</summary>
         public ProfileList ReadProfiles()
         {
             return ProfileAccountEntries.ReadProfiles(_registry);
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Reads one entry anew and says from its raw values what it is; null when it is in no profile's account list
+        /// any more. So the check after a write learns what the written entry is, and not what the one the write was
+        /// aimed with says.
+        /// </summary>
         public ProfileAccountEntry? ReadEntry(string accountKey)
         {
             return ProfileAccountEntries.ReadAll(_registry)
                 .FirstOrDefault(e => ProfileAccountEntries.KeyEquals(e.Key, accountKey));
         }
 
-        /// <inheritdoc />
+        /// <summary>Writes one default as REG_SZ. Throws when the entry is gone or is no mail account.</summary>
         public void WriteDefault(string accountKey, string valueName, string signatureName)
         {
             RequireDefaultValueName(valueName);
@@ -240,14 +159,13 @@ namespace OutlookAI.Core.Services
             OutlookProfileRegistry.SetValue(_registry, accountKey, valueName, signatureName);
         }
 
-        /// <inheritdoc />
+        /// <summary>Takes one default away; nothing when it or the entry is not there. Throws when the entry is no mail account.</summary>
         public void ClearDefault(string accountKey, string valueName)
         {
             RequireDefaultValueName(valueName);
             ProfileAccountEntry? entry = ReadEntry(accountKey);
             if (entry == null)
             {
-                // Nothing of the profile's account list there - nothing to clear.
                 return;
             }
 
@@ -351,9 +269,8 @@ namespace OutlookAI.Core.Services
             ManageSignatureRequest request,
             string? directory = null,
             string? backupRoot = null,
-            ISignatureDefaultsStore? defaultsStore = null,
-            Func<DateTime>? utcNow = null,
-            IWindowsRegistry? registry = null)
+            IWindowsRegistry? registry = null,
+            Func<DateTime>? utcNow = null)
         {
             if (request == null)
             {
@@ -368,7 +285,7 @@ namespace OutlookAI.Core.Services
             using (ClaimFolder(root, ClaimWait))
             {
                 return Manage(request, action, name, root, backupRoot ?? DefaultBackupRoot,
-                    defaultsStore ?? new ProfileSignatureDefaultsStore(), utcNow ?? (() => DateTime.UtcNow), registry);
+                    utcNow ?? (() => DateTime.UtcNow), registry);
             }
         }
 
@@ -400,10 +317,10 @@ namespace OutlookAI.Core.Services
             string name,
             string root,
             string backupRoot,
-            ISignatureDefaultsStore store,
             Func<DateTime> utcNow,
             IWindowsRegistry registry)
         {
+            SignatureDefaults store = new SignatureDefaults(registry);
             SignaturePolicy policy = SignaturePolicy.Read(registry);
             SignatureRoaming roaming = SignatureRoaming.Read(registry);
             if (roaming.EvidenceDecides)
@@ -412,7 +329,7 @@ namespace OutlookAI.Core.Services
                 // Exchange account.
                 roaming = roaming.WithEvidence(
                     SignatureCatalog.ListSignatures(root).Select(s => s.Name),
-                    store.ReadAccounts().Where(r => r.AccountKind == MailAccountKind.Exchange).Select(r => r.Account));
+                    SignatureEnvironment.ExchangeAddresses(store.ReadAccounts()));
             }
 
             if (policy.SignaturesDisabled)
@@ -539,8 +456,8 @@ namespace OutlookAI.Core.Services
                 if (target != null)
                 {
                     outcome.DefaultsChanged = ApplyDefaults(store, target, action == "clear_default" ? null : name, plan != null);
-                    outcome.Profile = target.Row.Profile;
-                    outcome.DefaultSetForAccount = action == "clear_default" ? null : target.Row.Account;
+                    outcome.Profile = target.Row.ProfileName;
+                    outcome.DefaultSetForAccount = action == "clear_default" ? null : target.Row.Address;
                     outcome.DefaultSetScope = action == "clear_default" ? null : target.Scope;
                 }
             }
@@ -855,20 +772,20 @@ namespace OutlookAI.Core.Services
 
         private sealed class DefaultTarget
         {
-            public DefaultTarget(SignatureDefaultsRow row, string scope)
+            public DefaultTarget(ProfileAccountEntry row, string scope)
             {
                 Row = row;
                 Scope = scope;
             }
 
-            public SignatureDefaultsRow Row { get; }
+            public ProfileAccountEntry Row { get; }
 
             /// <summary>new | reply | both.</summary>
             public string Scope { get; }
         }
 
         private static DefaultTarget ResolveDefaultTarget(
-            ISignatureDefaultsStore store,
+            SignatureDefaults store,
             ManageSignatureRequest request,
             string action,
             string name,
@@ -878,7 +795,7 @@ namespace OutlookAI.Core.Services
             string? account = string.IsNullOrWhiteSpace(request.DefaultForAccount) ? null : request.DefaultForAccount!.Trim();
             string? profile = string.IsNullOrWhiteSpace(request.DefaultForProfile) ? null : request.DefaultForProfile!.Trim();
             string? scope = string.IsNullOrWhiteSpace(request.DefaultForScope) ? null : request.DefaultForScope!.Trim().ToLowerInvariant();
-            IReadOnlyList<SignatureDefaultsRow> rows = store.ReadAccounts();
+            IReadOnlyList<ProfileAccountEntry> rows = store.ReadAccounts();
             IReadOnlyList<string> profiles = KnownProfiles(store, rows);
 
             // ValidateDefaultShape made sure of all three parts.
@@ -889,22 +806,22 @@ namespace OutlookAI.Core.Services
                     "Outlook profile '" + profile + "' does not exist. Profiles on this computer: " + Describe(profiles) + ". Nothing was written.");
             }
 
-            SignatureDefaultsRow row = SelectDefaultTarget(rows, recordedProfile, account!);
+            ProfileAccountEntry row = SelectDefaultTarget(rows, recordedProfile, account!);
 
-            if (row.AccountKind == MailAccountKind.Exchange && roaming.MayRoamFor(row.Account))
+            if (row.AccountKind == MailAccountKind.Exchange && roaming.MayRoamFor(row.Address))
             {
                 throw new SignatureRefusedException("account_may_roam",
-                    row.Account + " is an Exchange account, and on this Outlook its signatures and defaults may be kept in its "
+                    row.Address + " is an Exchange account, and on this Outlook its signatures and defaults may be kept in its "
                     + "mailbox (roaming signatures: " + roaming.Reason + "). A default written here could be overruled by the "
                     + "mailbox's or copied into it, and OutlookAI never writes a mailbox's signature data. Change it in Outlook "
                     + "(File > Options > Mail > Signatures). Nothing was written.");
             }
 
             if (action != "clear_default" && scopeAccount != null && roaming.MayRoamFor(scopeAccount)
-                && !ProfileAccountEntries.AddressEquals(scopeAccount, row.Account))
+                && !ProfileAccountEntries.AddressEquals(scopeAccount, row.Address))
             {
                 throw new SignatureRefusedException("signature_of_another_account",
-                    "'" + name + "' is a roaming signature of " + scopeAccount + ", so Outlook does not offer it to " + row.Account
+                    "'" + name + "' is a roaming signature of " + scopeAccount + ", so Outlook does not offer it to " + row.Address
                     + ". Nothing was written.");
             }
 
@@ -912,12 +829,12 @@ namespace OutlookAI.Core.Services
             {
                 foreach (bool reply in ScopesOf(scope!))
                 {
-                    string? current = reply ? row.ReplyForward : row.NewMessage;
+                    string? current = reply ? row.ReplyForwardSignature : row.NewSignature;
                     if (!string.Equals(current, name, StringComparison.OrdinalIgnoreCase))
                     {
                         throw new ArgumentException(
-                            "The " + (reply ? "reply/forward" : "new-message") + " default of " + row.Account + " in profile '"
-                            + row.Profile + "' is " + (current == null ? "not set" : "'" + current + "'") + ", not '" + name
+                            "The " + (reply ? "reply/forward" : "new-message") + " default of " + row.Address + " in profile '"
+                            + row.ProfileName + "' is " + (current == null ? "not set" : "'" + current + "'") + ", not '" + name
                             + "'. clear_default clears only the default it names, so nothing is cleared by mistake. Nothing was written.");
                     }
                 }
@@ -939,10 +856,10 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        private static IReadOnlyList<string> KnownProfiles(ISignatureDefaultsStore store, IReadOnlyList<SignatureDefaultsRow> rows)
+        private static IReadOnlyList<string> KnownProfiles(SignatureDefaults store, IReadOnlyList<ProfileAccountEntry> rows)
         {
             List<string> profiles = new List<string>(store.ReadProfiles().Names);
-            foreach (string? profile in rows.Select(r => r.Profile))
+            foreach (string? profile in rows.Select(r => r.ProfileName))
             {
                 if (profile != null && !profiles.Any(p => ProfileAccountEntries.ProfileEquals(p, profile)))
                 {
@@ -963,11 +880,11 @@ namespace OutlookAI.Core.Services
         /// <paramref name="address"/>. Another profile's account is never taken, and none or more than one is a
         /// refusal.
         /// </summary>
-        private static SignatureDefaultsRow SelectDefaultTarget(IReadOnlyList<SignatureDefaultsRow> rows, string profile, string address)
+        private static ProfileAccountEntry SelectDefaultTarget(IReadOnlyList<ProfileAccountEntry> rows, string profile, string address)
         {
-            List<SignatureDefaultsRow> inProfile = rows.Where(r => ProfileAccountEntries.ProfileEquals(r.Profile, profile)).ToList();
-            List<SignatureDefaultsRow> matches = inProfile
-                .Where(r => ProfileAccountEntries.AddressEquals(r.Account, address))
+            List<ProfileAccountEntry> inProfile = rows.Where(r => ProfileAccountEntries.ProfileEquals(r.ProfileName, profile)).ToList();
+            List<ProfileAccountEntry> matches = inProfile
+                .Where(r => ProfileAccountEntries.AddressEquals(r.Address, address))
                 .ToList();
             if (matches.Count == 1)
             {
@@ -978,7 +895,7 @@ namespace OutlookAI.Core.Services
             {
                 string known = inProfile.Count > 0
                     ? " Mail accounts in profile '" + profile + "': "
-                        + string.Join(", ", inProfile.Select(r => r.Account).Distinct(StringComparer.OrdinalIgnoreCase)) + "."
+                        + string.Join(", ", inProfile.Select(r => r.Address).Distinct(StringComparer.OrdinalIgnoreCase)) + "."
                     : " Profile '" + profile + "' lists no mail account this product recognises (POP3, IMAP or Exchange).";
                 throw new ArgumentException(
                     "Account '" + address + "' is not a mail account of Outlook profile '" + profile + "' - default_for.account must "
@@ -990,7 +907,7 @@ namespace OutlookAI.Core.Services
             throw new ArgumentException(
                 matches.Count.ToString(CultureInfo.InvariantCulture) + " mail accounts in Outlook profile '" + profile + "' have the "
                 + "address '" + address + "' (entries "
-                + string.Join(", ", matches.Select(r => ProfileAccountEntries.ShortKey(r.AccountKey)))
+                + string.Join(", ", matches.Select(r => ProfileAccountEntries.ShortKey(r.Key)))
                 + ") - refusing to guess which one to record the default on. Nothing was written. Set it in Outlook instead "
                 + "(File > Options > Mail > Signatures), which lists each account separately.");
         }
@@ -998,7 +915,7 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ defaults: writing
 
         private static IReadOnlyList<SignatureDefaultChange> ApplyDefaults(
-            ISignatureDefaultsStore store, DefaultTarget target, string? name, bool filesWritten)
+            SignatureDefaults store, DefaultTarget target, string? name, bool filesWritten)
         {
             List<SignatureDefaultChange> changes = new List<SignatureDefaultChange>();
             try
@@ -1006,18 +923,18 @@ namespace OutlookAI.Core.Services
                 foreach (bool reply in ScopesOf(target.Scope))
                 {
                     string valueName = reply ? ReplyForwardSignatureValueName : NewSignatureValueName;
-                    string? previous = reply ? target.Row.ReplyForward : target.Row.NewMessage;
+                    string? previous = reply ? target.Row.ReplyForwardSignature : target.Row.NewSignature;
                     if (name == null)
                     {
-                        store.ClearDefault(target.Row.AccountKey, valueName);
+                        store.ClearDefault(target.Row.Key, valueName);
                     }
                     else
                     {
-                        store.WriteDefault(target.Row.AccountKey, valueName, name);
+                        store.WriteDefault(target.Row.Key, valueName, name);
                     }
 
                     changes.Add(new SignatureDefaultChange(
-                        target.Row.Profile ?? string.Empty, target.Row.Account, reply ? "reply" : "new", previous, name));
+                        target.Row.ProfileName ?? string.Empty, target.Row.Address!, reply ? "reply" : "new", previous, name));
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
@@ -1027,8 +944,8 @@ namespace OutlookAI.Core.Services
                 throw new OperationOutcomeException(
                     filesWritten || changes.Count > 0 ? Com.MutationOutcome.Applied : Com.MutationOutcome.Unknown,
                     (filesWritten ? "The signature files were written, but " : string.Empty)
-                    + (name == null ? "clearing" : "recording") + " the default of '" + target.Row.Account + "' in profile '"
-                    + target.Row.Profile + "' failed: " + ex.Message, ex);
+                    + (name == null ? "clearing" : "recording") + " the default of '" + target.Row.Address + "' in profile '"
+                    + target.Row.ProfileName + "' failed: " + ex.Message, ex);
             }
 
             VerifyDefaults(store, target, name, filesWritten);
@@ -1041,7 +958,7 @@ namespace OutlookAI.Core.Services
         /// again finds that one entry, and the values are what was written. When one of these is not so it throws, with
         /// <see cref="Com.MutationOutcome.Applied"/>.
         /// </summary>
-        private static void VerifyDefaults(ISignatureDefaultsStore store, DefaultTarget target, string? name, bool filesWritten)
+        private static void VerifyDefaults(SignatureDefaults store, DefaultTarget target, string? name, bool filesWritten)
         {
             string? problem;
             try
@@ -1058,16 +975,16 @@ namespace OutlookAI.Core.Services
                 throw new OperationOutcomeException(
                     Com.MutationOutcome.Applied,
                     (filesWritten ? "The signature files were written and a" : "A") + " default was "
-                    + (name == null ? "cleared" : "recorded") + " on profile entry " + ProfileAccountEntries.ShortKey(target.Row.AccountKey)
+                    + (name == null ? "cleared" : "recorded") + " on profile entry " + ProfileAccountEntries.ShortKey(target.Row.Key)
                     + ", but reading it back did not confirm it, so it is NOT reported as " + (name == null ? "cleared" : "set") + ": "
                     + problem + ". Check the default for '"
-                    + target.Row.Account + "' in Outlook (File > Options > Mail > Signatures).");
+                    + target.Row.Address + "' in Outlook (File > Options > Mail > Signatures).");
             }
         }
 
-        private static string? FindDefaultsProblem(ISignatureDefaultsStore store, DefaultTarget target, string? name)
+        private static string? FindDefaultsProblem(SignatureDefaults store, DefaultTarget target, string? name)
         {
-            ProfileAccountEntry? entry = store.ReadEntry(target.Row.AccountKey);
+            ProfileAccountEntry? entry = store.ReadEntry(target.Row.Key);
             if (entry == null)
             {
                 return "that entry is no longer in the profile's account list";
@@ -1078,28 +995,22 @@ namespace OutlookAI.Core.Services
                 return "that entry is a " + ProfileAccountEntries.Describe(entry.Kind) + ", not a mail account";
             }
 
-            if (!ProfileAccountEntries.AddressEquals(entry.Address, target.Row.Account))
+            if (!ProfileAccountEntries.AddressEquals(entry.Address, target.Row.Address))
             {
-                return "that entry belongs to " + Quote(entry.Address) + ", not '" + target.Row.Account + "'";
+                return "that entry belongs to " + Quote(entry.Address) + ", not '" + target.Row.Address + "'";
             }
 
-            if (target.Row.Profile != null && entry.ProfileName != null
-                && !ProfileAccountEntries.ProfileEquals(entry.ProfileName, target.Row.Profile))
-            {
-                return "that entry belongs to profile '" + entry.ProfileName + "', not '" + target.Row.Profile + "'";
-            }
-
-            List<SignatureDefaultsRow> now = store.ReadAccounts()
-                .Where(r => ProfileAccountEntries.ProfileEquals(r.Profile, target.Row.Profile)
-                    && ProfileAccountEntries.AddressEquals(r.Account, target.Row.Account))
+            List<ProfileAccountEntry> now = store.ReadAccounts()
+                .Where(r => ProfileAccountEntries.ProfileEquals(r.ProfileName, target.Row.ProfileName)
+                    && ProfileAccountEntries.AddressEquals(r.Address, target.Row.Address))
                 .ToList();
-            if (now.Count != 1 || !ProfileAccountEntries.KeyEquals(now[0].AccountKey, target.Row.AccountKey))
+            if (now.Count != 1 || !ProfileAccountEntries.KeyEquals(now[0].Key, target.Row.Key))
             {
-                return "selecting the account for '" + target.Row.Account + "' again finds "
+                return "selecting the account for '" + target.Row.Address + "' again finds "
                     + (now.Count == 0
                         ? "no entry"
                         : "entr" + (now.Count == 1 ? "y " : "ies ")
-                            + string.Join(", ", now.Select(r => ProfileAccountEntries.ShortKey(r.AccountKey))));
+                            + string.Join(", ", now.Select(r => ProfileAccountEntries.ShortKey(r.Key))));
             }
 
             foreach (bool reply in ScopesOf(target.Scope))
@@ -1121,17 +1032,17 @@ namespace OutlookAI.Core.Services
         }
 
         private static IReadOnlyList<SignatureDefaultChange>? ClearDanglingDefaults(
-            ISignatureDefaultsStore store, string name, List<string> advice)
+            SignatureDefaults store, string name, List<string> advice)
         {
             List<SignatureDefaultChange> cleared = new List<SignatureDefaultChange>();
             List<string> failed = new List<string>();
             try
             {
-                foreach (SignatureDefaultsRow row in store.ReadAccounts())
+                foreach (ProfileAccountEntry row in store.ReadAccounts())
                 {
                     foreach (bool reply in ScopesOf("both"))
                     {
-                        string? current = reply ? row.ReplyForward : row.NewMessage;
+                        string? current = reply ? row.ReplyForwardSignature : row.NewSignature;
                         if (!string.Equals(current, name, StringComparison.OrdinalIgnoreCase))
                         {
                             continue;
@@ -1140,14 +1051,14 @@ namespace OutlookAI.Core.Services
                         // One that cannot be cleared keeps neither the others from it nor the answer from naming them.
                         try
                         {
-                            store.ClearDefault(row.AccountKey, reply ? ReplyForwardSignatureValueName : NewSignatureValueName);
+                            store.ClearDefault(row.Key, reply ? ReplyForwardSignatureValueName : NewSignatureValueName);
                             cleared.Add(new SignatureDefaultChange(
-                                row.Profile ?? string.Empty, row.Account, reply ? "reply" : "new", current, null));
+                                row.ProfileName ?? string.Empty, row.Address!, reply ? "reply" : "new", current, null));
                         }
                         catch (Exception ex) when (ex is not OutOfMemoryException)
                         {
-                            failed.Add("the " + (reply ? "reply/forward" : "new-message") + " default of " + row.Account
-                                + " in profile '" + row.Profile + "' (" + ex.GetType().Name + ")");
+                            failed.Add("the " + (reply ? "reply/forward" : "new-message") + " default of " + row.Address
+                                + " in profile '" + row.ProfileName + "' (" + ex.GetType().Name + ")");
                         }
                     }
                 }

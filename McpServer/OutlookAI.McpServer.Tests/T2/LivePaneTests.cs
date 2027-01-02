@@ -1391,7 +1391,7 @@ public sealed partial class LivePaneTests
         public static HubNewMailDefault? Set(LivePhase4Fixture fixture, string signature, ITestOutputHelper output)
         {
             string profile = fixture.VerifySession.GetProfileName();
-            SignatureDefaultsRow? hub = fixture.HubSignatureRow(profile);
+            ProfileAccountEntry? hub = fixture.HubSignatureRow(profile);
             if (hub == null)
             {
                 fixture.Settings.RequireProductionPopulation("the hub account in the running profile's account list");
@@ -1402,7 +1402,7 @@ public sealed partial class LivePaneTests
             HubNewMailDefault set = new HubNewMailDefault(LivePhase4Fixture.CaptureDefaults(hub));
             try
             {
-                fixture.SetDefaultSignature(signature, profile, hub.Account, "new");
+                fixture.SetDefaultSignature(signature, profile, hub.Address!, "new");
             }
             catch
             {
