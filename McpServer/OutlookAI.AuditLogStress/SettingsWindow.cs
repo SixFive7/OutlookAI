@@ -165,7 +165,7 @@ namespace OutlookAI.AuditLogStress
             }
 
             string calls = Path.Combine(installDir, "RegisterAI", "calls.txt");
-            CheckBox box = (CheckBox)Find(Application.OpenForms.OfType<SettingsDialog>().Single(), "approval box", c => c.Name == "chkToolsWithoutAsking");
+            CheckBox box = (CheckBox)Find(Opened(), "approval box", c => c.Name == "chkToolsWithoutAsking");
             say("asked what the apps hold: " + Comes(() => Count(calls, "status ") == 1));
             box.Checked = false;
             say("registered: " + Comes(() => Count(calls, "register ") == 1));
