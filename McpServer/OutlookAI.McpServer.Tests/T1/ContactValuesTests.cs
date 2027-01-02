@@ -115,6 +115,9 @@ public sealed class ContactValuesTests
     [InlineData("\u0110or\u0111e Stra\u00DFe", "dorde strasse")]
     [InlineData("\u00C6ble", "aeble")]
     [InlineData("STRASSE", "stra\u00DFe")]
+    [InlineData("I\u015F\u0131k", "isik")]
+    [InlineData("C\u0153ur", "coeur")]
+    [InlineData("\u00DE\u00F3ra \u00D0ura", "thora dura")]
     public void ALetterWithoutAnAccentOfItsOwn_IsFoundByThePlainOne(string name, string asked)
     {
         Assert.True(ContactFilter.Of(asked).Fits(Row("FullName", name)));

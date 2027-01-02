@@ -2,19 +2,18 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using System.Text;
 using OutlookAI.Core.Com;
+using OutlookAI.Core.IndexSearch;
 
 namespace OutlookAI.Core.Contacts
 {
     /// <summary>
     /// The filter of <c>list_contacts</c>. Every word of it stands somewhere in the contact's listed fields, in any case and with
-    /// or without accents. Words that hold only digits and what people put between them are one telephone number, together:
-    /// its digits stand in the digits of one of the contact's numbers, whatever spaces and brackets either has. Its leading
-    /// zeros do not count, so that <c>06 1234</c> finds <c>+31 6 1234</c>. A number may also be part of a name, such as a company
-    /// called after its house number.
+    /// or without accents, compared as a search compares them. Words that hold only digits and what people put between them are
+    /// one telephone number, together: its digits stand in the digits of one of the contact's numbers, whatever spaces and
+    /// brackets either has. Its leading zeros do not count, so that <c>06 1234</c> finds <c>+31 6 1234</c>. A number may also be
+    /// part of a name, such as a company called after its house number.
     /// </summary>
     internal sealed class ContactFilter
     {
@@ -47,7 +46,7 @@ namespace OutlookAI.Core.Contacts
                 }
 
                 Part part = parts[parts.Count - 1];
-                part.Words.Add(Fold(word));
+                part.Words.Add(SearchWords.Fold(word));
                 part.Digits = number ? part.Digits + Digits(word) : null;
                 inNumber = number;
             }
@@ -69,45 +68,12 @@ namespace OutlookAI.Core.Contacts
 
             ILookup<bool, string> values = row.Values.ToLookup(v => ContactFields.Find(v.Key)?.IsNumber == true, v => v.Value);
             List<string> numbers = values[true].Select(Digits).ToList();
-            List<string> names = values[false].Select(Fold).ToList();
-            List<string> texts = names.Concat(values[true].Select(Fold)).ToList();
+            List<string> names = values[false].Select(SearchWords.Fold).ToList();
+            List<string> texts = names.Concat(values[true].Select(SearchWords.Fold)).ToList();
             return _parts.All(part => part.Digits == null
                 ? texts.Any(text => text.Contains(part.Words[0]))
                 : (part.Digits.Length > 0 && numbers.Any(number => number.Contains(part.Digits)))
                     || part.Words.All(word => names.Any(name => name.Contains(word))));
-        }
-
-        /// <summary>The letters that are written with a plain one where their accent is left out, but are no letter with an accent to Unicode.</summary>
-        private static readonly Dictionary<char, string> PlainLetters = new Dictionary<char, string>
-        {
-            ['\u00D8'] = "O", ['\u0141'] = "L", ['\u0110'] = "D", ['\u00DF'] = "SS", ['\u1E9E'] = "SS", ['\u00C6'] = "AE",
-        };
-
-        /// <summary>A text without case and accents.</summary>
-        private static string Fold(string text)
-        {
-            string split;
-            try
-            {
-                split = text.Normalize(NormalizationForm.FormD);
-            }
-            catch (ArgumentException)
-            {
-                // Half a character: Outlook cuts the texts of its table off.
-                split = text;
-            }
-
-            StringBuilder folded = new StringBuilder(split.Length);
-            foreach (char c in split)
-            {
-                if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
-                {
-                    char upper = char.ToUpperInvariant(c);
-                    folded.Append(PlainLetters.TryGetValue(upper, out string? plain) ? plain : upper.ToString());
-                }
-            }
-
-            return folded.ToString();
         }
 
         private static string Digits(string text)
