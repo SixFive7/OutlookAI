@@ -110,7 +110,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
-. (Join-Path $PSScriptRoot 'OutlookMapiInterop.ps1')
 . (Join-Path $PSScriptRoot 'McpStdioClient.ps1')
 . (Join-Path $PSScriptRoot 'StagedLiveTestSettings.ps1')
 
@@ -185,8 +184,6 @@ function Get-SignatureHtml {
 # SignaturesThere, the plan's signatures that are already in the folder; AccountsOfProfile, the accounts of $Profile.
 function Get-StepRefusal {
     param([object] $Plan, [hashtable] $Observed, [string] $Account, [string] $Profile)
-    if (@($ExpectedUser | Where-Object { $_ -eq $Observed.User }).Count -eq 0) { return "the session is '$($Observed.User)', not one of: $($ExpectedUser -join ', ')" }
-    if (-not ([string]$Observed.Computer).StartsWith($ExpectedComputerNamePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return "'$($Observed.Computer)' is not a test guest (its name must start with '$ExpectedComputerNamePrefix')" }
     if ([string]::Equals([string]$Observed.Computer, $ExchangeComputerName, [System.StringComparison]::OrdinalIgnoreCase)) {
         if ($Plan.Scenario -cne 'NoSetting' -or $Profile -cne $SharedProfileName) { return "this is the Exchange VM, whose state is carried from run to run - no checkpoint restore would take the setting away. Only -Scenario NoSetting for its second profile, '$SharedProfileName', may run here" }
         if (@($Observed.ConnectedExperiencesOn).Count -gt 0) { return "this is the Exchange VM and Office's connected experiences are not off here ($(@($Observed.ConnectedExperiencesOn) -join ', ') is not 2 under HKCU\$ConnectedExperiencesKey) - a signature made here could reach a real mailbox" }
@@ -275,11 +272,9 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'an unknown scenario is refused' $true $threw
     Assert-SelfTestEqual 'a signature''s HTML holds its own name' $true ((Get-SignatureHtml 'OutlookAI-McpTest-X').Contains('<p>OutlookAI-McpTest-X</p>'))
 
-    $ok = @{ User = 'vmadmin'; Computer = 'OAI-UNINDEXED'; Elevated = $true; OutlookRunning = $false; ValuesSet = @(); SignaturesThere = @(); Profiles = @('OutlookAI-Tier', 'CorpusProfile'); AccountsOfProfile = @('tier@vm.invalid', 'identity@vm.invalid') }
+    $ok = @{ Computer = 'OAI-UNINDEXED'; Elevated = $true; OutlookRunning = $false; ValuesSet = @(); SignaturesThere = @(); Profiles = @('OutlookAI-Tier', 'CorpusProfile'); AccountsOfProfile = @('tier@vm.invalid', 'identity@vm.invalid') }
     Assert-SelfTestEqual 'a closed Outlook on a test guest, elevated, may be set' '' (Get-StepRefusal $g $ok 'tier@vm.invalid' 'OutlookAI-Tier')
     $cases = [ordered]@{
-        'another user'          = @{ User = 'someone' }
-        'another machine'       = @{ Computer = 'WORKSTATION' }
         'the Exchange VM'       = @{ Computer = 'oai-exchange' }
         'not elevated'          = @{ Elevated = $false }
         'Outlook running'       = @{ OutlookRunning = $true }
@@ -507,7 +502,7 @@ function Show-Verdict([object] $Verdict) {
 }
 
 # The guard comes first. Get-StepRefusal below then says whether -Execute may run here.
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
 
 $session = $null
 $code = 1
@@ -520,7 +515,6 @@ try {
     if ($Execute) {
         $values = (Read-PlanValues).Values
         $observed = @{
-            User              = $env:USERNAME
             Computer          = $env:COMPUTERNAME
             Elevated          = (Test-IsElevated)
             ConnectedExperiencesOn = @($ConnectedExperiencesValues | Where-Object { (Get-ItemProperty -LiteralPath "HKCU:\$ConnectedExperiencesKey" -Name $_ -ErrorAction SilentlyContinue).$_ -ne 2 })

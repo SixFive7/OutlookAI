@@ -7,9 +7,9 @@
 
 .DESCRIPTION
     Runs on a test guest before Outlook's first start, as the user who will run Outlook, under Windows PowerShell 5.1.
-    -Execute needs an elevated session, because some of the values are policies. It needs OutlookMapiInterop.ps1 and
-    ScriptHelpers.ps1 beside it, and refuses any other machine: it turns Office's online services off, which is no advice
-    for a PC that somebody uses.
+    -Execute needs an elevated session, because some of the values are policies. It needs ScriptHelpers.ps1 beside
+    it, and refuses any other machine: it turns Office's online services off, which is no advice for a PC that somebody
+    uses.
 
     A dialog on a guest without a person stops the machine: every COM call behind it waits. Importing a profile with a .prf
     keeps only Outlook's own profile wizard away.
@@ -24,7 +24,7 @@
     Read every value back and report. Writes nothing. -Execute does this too, after writing.
 
 .PARAMETER ExpectedUser
-    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
+    The users the guest guard accepts (Assert-TestbedGuestIdentity in ScriptHelpers.ps1).
 
 .PARAMETER Root
     The registry root to write under. Default: this user's own. Another user's, when it is loaded, for a user who may not
@@ -45,11 +45,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Before anything is printed or read.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
-
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
+# Before anything is printed or read.
+Assert-TestbedGuestIdentity
 
 # Every value this script touches, with its reason.
 $settings = @(

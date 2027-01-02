@@ -62,11 +62,11 @@
        something the live tests' loader accepts.
 
     9. Every guest script that writes calls the guest guard, and before its first write. The guard
-       (Assert-TestbedGuest, the shared Assert-TestbedGuestIdentity, or a script's own
-       Assert-TestbedGuestLocal) keeps a testbed script from running on a person's own PC, where
-       the Outlook profile is real. This parses every script under Testbed/guest/, finds its first
-       write to the registry, the mailbox (any Outlook COM session), a scheduled task, a service, a
-       locale or power setting, or its first process launch, and requires the guard to come first.
+       (Assert-TestbedGuestIdentity, or a script's own Assert-TestbedGuestLocal) keeps a testbed
+       script from running on a person's own PC, where the Outlook profile is real. This parses every
+       script under Testbed/guest/, finds its first write to the registry, the mailbox (any Outlook
+       COM session), a scheduled task, a service, a locale or power setting, or its first process
+       launch, and requires the guard to come first.
 
     It reads files and asks git, and changes nothing. Exit codes: 0 every check holds, 1 one does
     not.
@@ -762,11 +762,11 @@ $script:Checks++
 # The session that makes it possible can be seen, and on a person's own PC it would open the real
 # profile.
 #
-# What counts as the guard. A call to Assert-TestbedGuest (OutlookMapiInterop.ps1, which the file must
-# dot-source first), to Assert-TestbedGuestIdentity (ScriptHelpers.ps1, which the file must dot-source
-# first, or a copy the file itself defines, in a script that travels alone) or to
-# Assert-TestbedGuestLocal (which the file itself defines). Each definition must read $env:USERNAME
-# and throw: a guard that does neither would satisfy every call to it and guard nothing.
+# What counts as the guard. A call to Assert-TestbedGuestIdentity: the one in ScriptHelpers.ps1, which
+# the file must dot-source first, or a copy the file itself defines, in a script that travels alone. Or
+# a call to Assert-TestbedGuestLocal, which the file itself defines: the build VM's script accepts one
+# computer name only. Each definition must read $env:USERNAME and $env:COMPUTERNAME and throw: a guard
+# that does not would satisfy every call to it and guard nothing.
 #
 # Before the first write. Statements are walked in source order, with calls into the same file's
 # functions expanded where they happen, and the guard must come first. Branches are not evaluated: a
@@ -801,14 +801,15 @@ $guardWriteCommands = @{
 }
 $guardItemCommands = @('New-Item', 'Remove-Item', 'Set-Item', 'Rename-Item', 'Move-Item', 'Copy-Item', 'Clear-Item')
 $guardRegistryMembers = @('SetValue', 'DeleteValue', 'CreateSubKey', 'DeleteSubKey', 'DeleteSubKeyTree')
-$guardNames = @('Assert-TestbedGuest', 'Assert-TestbedGuestIdentity', 'Assert-TestbedGuestLocal')
+$sharedGuardName = 'Assert-TestbedGuestIdentity'
+$guardNames = @($sharedGuardName, 'Assert-TestbedGuestLocal')
 
 # Scripts that write without a guard, each as @{ Path = ...; Why = ... }. An entry whose script has the
 # guard, writes nothing or does not exist fails the check, so that the list holds only what is true.
 $guardExemptions = @()
 
 # Walks an AST in source order, expanding calls into the same file's functions where they happen, and
-# records the first guard, the first write and the first dot-source of each shared file, each with its
+# records the first guard, the first write and the first dot-source of ScriptHelpers.ps1, each with its
 # position in that walk. $State is shared by the whole recursion; $Chain keeps a function from
 # expanding into itself; $Pure remembers the functions in whose body nothing was found.
 function Invoke-GuardWalk {
@@ -826,7 +827,7 @@ function Invoke-GuardWalk {
             }, $true) | Sort-Object { $_.Extent.StartOffset })
 
     foreach ($node in $nodes) {
-        if ($null -ne $State.Guard -and $null -ne $State.Write -and $null -ne $State.Interop -and $null -ne $State.Helpers) { return }
+        if ($null -ne $State.Guard -and $null -ne $State.Write -and $null -ne $State.Helpers) { return }
 
         # A nested function's body runs only when it is called, and a call is expanded where it happens.
         $inner = $false
@@ -842,10 +843,7 @@ function Invoke-GuardWalk {
         $line = $node.Extent.StartLineNumber
         if ($node -is [System.Management.Automation.Language.CommandAst]) {
             $name = $node.GetCommandName()
-            if ($node.InvocationOperator -eq 'Dot' -and $node.Extent.Text -match 'OutlookMapiInterop\.ps1') {
-                $kind = 'interop'; $what = 'the dot-source of OutlookMapiInterop.ps1'
-            }
-            elseif ($node.InvocationOperator -eq 'Dot' -and $node.Extent.Text -match 'ScriptHelpers\.ps1') {
+            if ($node.InvocationOperator -eq 'Dot' -and $node.Extent.Text -match 'ScriptHelpers\.ps1') {
                 $kind = 'helpers'; $what = 'the dot-source of ScriptHelpers.ps1'
             }
             elseif (-not $name) { continue }
@@ -896,7 +894,6 @@ function Invoke-GuardWalk {
         $event = [pscustomobject]@{ Seq = $State.Events; What = $what; Line = $line }
         if ($kind -eq 'guard' -and $null -eq $State.Guard) { $State.Guard = $event }
         if ($kind -eq 'write' -and $null -eq $State.Write) { $State.Write = $event }
-        if ($kind -eq 'interop' -and $null -eq $State.Interop) { $State.Interop = $event }
         if ($kind -eq 'helpers' -and $null -eq $State.Helpers) { $State.Helpers = $event }
     }
 }
@@ -911,27 +908,22 @@ if ($guestScripts.Count -eq 0) {
     $guardProblems += 'No scripts found under Testbed/guest/ - either they moved or this check is switched off.'
 }
 
-# The shared guards themselves, first: every call below trusts them.
-$interopPath = Join-Path $guestDir 'OutlookMapiInterop.ps1'
-if (-not (Test-Path -LiteralPath $interopPath)) {
-    $guardProblems += 'Testbed/guest/OutlookMapiInterop.ps1 does not exist, so Assert-TestbedGuest is defined nowhere and every script calling it fails - or this check is out of date.'
+# Whether a definition of the guard is one: it looks at who is logged on and at the computer, and throws.
+function Test-IsRealGuard($Definition) {
+    $body = $Definition.Body.Extent.Text
+    return ($body -match '\$env:USERNAME' -and $body -match '\$env:COMPUTERNAME' -and $body -match '\bthrow\b')
 }
-else {
-    $interopAst = [System.Management.Automation.Language.Parser]::ParseFile($interopPath, [ref]$null, [ref]$null)
-    $sharedGuard = @($interopAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-TestbedGuest' }, $true))
-    if ($sharedGuard.Count -ne 1 -or $sharedGuard[0].Body.Extent.Text -notmatch '\$env:USERNAME' -or $sharedGuard[0].Body.Extent.Text -notmatch '\bthrow\b') {
-        $guardProblems += 'Assert-TestbedGuest in Testbed/guest/OutlookMapiInterop.ps1 is missing, duplicated, or no longer both reads $env:USERNAME and throws. Every guarded call site trusts it; a gutted guard passes them all while guarding nothing.'
-    }
-}
+
+# The shared guard itself, first: every call below trusts it.
 $helpersPath = Join-Path $guestDir 'ScriptHelpers.ps1'
 if (-not (Test-Path -LiteralPath $helpersPath)) {
-    $guardProblems += 'Testbed/guest/ScriptHelpers.ps1 does not exist, so Assert-TestbedGuestIdentity is defined nowhere and every script calling it fails - or this check is out of date.'
+    $guardProblems += "Testbed/guest/ScriptHelpers.ps1 does not exist, so $sharedGuardName is defined nowhere and every script calling it fails - or this check is out of date."
 }
 else {
     $helpersAst = [System.Management.Automation.Language.Parser]::ParseFile($helpersPath, [ref]$null, [ref]$null)
-    $sharedIdentity = @($helpersAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-TestbedGuestIdentity' }, $true))
-    if ($sharedIdentity.Count -ne 1 -or $sharedIdentity[0].Body.Extent.Text -notmatch '\$env:USERNAME' -or $sharedIdentity[0].Body.Extent.Text -notmatch '\bthrow\b') {
-        $guardProblems += 'Assert-TestbedGuestIdentity in Testbed/guest/ScriptHelpers.ps1 is missing, duplicated, or no longer both reads $env:USERNAME and throws. Every guarded call site trusts it; a gutted guard passes them all while guarding nothing.'
+    $shared = @($helpersAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $sharedGuardName }, $true))
+    if ($shared.Count -ne 1 -or -not (Test-IsRealGuard $shared[0])) {
+        $guardProblems += "$sharedGuardName in Testbed/guest/ScriptHelpers.ps1 is missing, is there twice, or no longer reads `$env:USERNAME and `$env:COMPUTERNAME and throws. Every script that calls it would pass here and be guarded by nothing."
     }
 }
 
@@ -949,7 +941,7 @@ foreach ($file in $guestScripts) {
     foreach ($fd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         $functions[$fd.Name] = $fd
     }
-    $walk = @{ Events = 0; Guard = $null; Write = $null; Interop = $null; Helpers = $null }
+    $walk = @{ Events = 0; Guard = $null; Write = $null; Helpers = $null }
     Invoke-GuardWalk -Ast $ast -Functions $functions -State $walk -Chain @() -Pure @{}
 
     $problem = $null
@@ -958,32 +950,22 @@ foreach ($file in $guestScripts) {
         if ($null -ne $walk.Guard) { $nonWriters += "$($file.Name) (guarded)" } else { $nonWriters += $file.Name }
     }
     elseif ($null -eq $walk.Guard) {
-        $problem = "$rel writes - first $($walk.Write.What), line $($walk.Write.Line) - and never calls the guest guard. Dot-source OutlookMapiInterop.ps1 and call Assert-TestbedGuest before anything touches the machine, as Set-DefaultOutlookProfile.ps1 does."
+        $problem = "$rel writes - first $($walk.Write.What), line $($walk.Write.Line) - and never calls the guest guard. Dot-source ScriptHelpers.ps1 and call $sharedGuardName before anything touches the machine, as Set-DefaultOutlookProfile.ps1 does."
     }
     elseif ($walk.Write.Seq -lt $walk.Guard.Seq) {
         $problem = "$rel calls the guard, but only after it first writes: $($walk.Write.What), line $($walk.Write.Line), comes before $($walk.Guard.What), line $($walk.Guard.Line). A guard that runs after a write has already failed."
     }
-    elseif ($walk.Guard.What -like 'Assert-TestbedGuestIdentity*') {
-        # The shared guard, or a copy of it in a script that travels alone. A copy must be a real one.
-        $copy = $functions['Assert-TestbedGuestIdentity']
-        if ($null -ne $copy) {
-            if ($copy.Body.Extent.Text -notmatch '\$env:USERNAME' -or $copy.Body.Extent.Text -notmatch '\bthrow\b') {
-                $problem = "$rel calls Assert-TestbedGuestIdentity, and its own copy of it no longer both reads `$env:USERNAME and throws."
-            }
+    else {
+        # The guard it calls is its own (or its copy of the shared one, in a script that travels alone), or the one in
+        # ScriptHelpers.ps1, loaded before the call.
+        $called = ($walk.Guard.What -split ',')[0]
+        $own = $functions[$called]
+        if ($null -ne $own -and -not (Test-IsRealGuard $own)) {
+            $problem = "$rel has its own $called, which does not read `$env:USERNAME and `$env:COMPUTERNAME and throw."
         }
-        elseif ($null -eq $walk.Helpers -or $walk.Helpers.Seq -gt $walk.Guard.Seq) {
-            $problem = "$rel calls Assert-TestbedGuestIdentity without first dot-sourcing ScriptHelpers.ps1, which is where it is defined - at run time that is a 'not recognized' error rather than a refusal."
+        elseif ($null -eq $own -and ($called -ne $sharedGuardName -or $null -eq $walk.Helpers -or $walk.Helpers.Seq -gt $walk.Guard.Seq)) {
+            $problem = "$rel calls $called, which neither that file nor a ScriptHelpers.ps1 loaded before the call defines - at run time that is a 'not recognized' error rather than a refusal."
         }
-    }
-    elseif ($walk.Guard.What -like 'Assert-TestbedGuestLocal*') {
-        # A guard of the script's own must be a real one.
-        $local = $functions['Assert-TestbedGuestLocal']
-        if ($null -eq $local -or $local.Body.Extent.Text -notmatch '\$env:USERNAME' -or $local.Body.Extent.Text -notmatch '\bthrow\b') {
-            $problem = "$rel calls Assert-TestbedGuestLocal, and its own definition of it is missing or no longer both reads `$env:USERNAME and throws."
-        }
-    }
-    elseif ($null -eq $walk.Interop -or $walk.Interop.Seq -gt $walk.Guard.Seq) {
-        $problem = "$rel calls Assert-TestbedGuest without first dot-sourcing OutlookMapiInterop.ps1, which is where it is defined - at run time that is a 'not recognized' error rather than a refusal."
     }
 
     $exemption = $exemptionIndex[$rel.ToLowerInvariant()]

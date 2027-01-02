@@ -85,7 +85,7 @@
     Each phase writes into <Dir>\results: <phase>.json - every check with its verdict and what was seen -
     and numbered pictures of the screen. The exit code is 0 when every check held, else 1.
 
-    It refuses to run but as vmadmin (Assert-TestbedGuest) on an Outlook guest, and changes nothing without -Execute.
+    It refuses to run but as vmadmin (Assert-TestbedGuestIdentity) on an Outlook guest, and changes nothing without -Execute.
     Windows PowerShell 5.1 only.
 
 .PARAMETER Phase
@@ -310,8 +310,7 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 
 # ---- The guard, before anything else ----
-. (Join-Path $PSScriptRoot 'OutlookMapiInterop.ps1')
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
 if ($env:COMPUTERNAME -notmatch '^OAI-(UN)?INDEXED') { throw "REFUSING TO RUN on $($env:COMPUTERNAME): only an Outlook guest, never the build VM or the Exchange VM." }
 if (-not $Phase) { throw 'say which -Phase.' }
 if (-not $Execute) { Write-Host "DRY RUN - would run $Phase in $Dir"; exit 0 }

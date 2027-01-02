@@ -65,7 +65,7 @@
     -Verify reads no mail, writes nothing, and never starts or stops Outlook. Start Outlook first, on a profile with a mail
     account.
 
-    Keep OutlookMapiInterop.ps1, ScriptHelpers.ps1 and NativeWindows.cs beside this script on the guest.
+    Keep ScriptHelpers.ps1 and NativeWindows.cs beside this script on the guest.
 
     Sources:
       [1] Security Behavior of the Outlook Object Model:
@@ -92,7 +92,7 @@
     Checks the decisions on made-up input, and this file itself. Needs no guest, no registry and no Outlook.
 
 .PARAMETER ExpectedUser
-    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
+    The users the guest guard accepts (Assert-TestbedGuestIdentity in ScriptHelpers.ps1).
 
 .PARAMETER ExpectedComputerNamePrefix
     What a test guest's computer name starts with. Any other computer is refused.
@@ -342,11 +342,7 @@ function Add-GuardWinType {
 if ($SelfTest) { Invoke-SelfTest }
 
 # ---- The guard comes first, before -Verify reads anything.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
-if (-not (Test-GuestIdentity -UserName $env:USERNAME -ComputerName $env:COMPUTERNAME -Users $ExpectedUser -Prefix $ExpectedComputerNamePrefix)) {
-    throw "REFUSING TO RUN: the computer name '$env:COMPUTERNAME' does not start with '$ExpectedComputerNamePrefix'. The testbed guests are named OAI-* by Testbed/host/New-AnswerFile.ps1; this script disables Outlook's programmatic-access prompts and must never run anywhere else. If you named a guest differently, pass -ExpectedComputerNamePrefix. Do not widen the default."
-}
+Assert-TestbedGuestIdentity -Why "This script turns off the question Outlook asks before another program reads an address or sends a mail. That belongs on a test guest and on no other machine."
 
 # ---- Reading the machine.
 function Read-PolicyValues {

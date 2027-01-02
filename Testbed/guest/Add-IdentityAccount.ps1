@@ -71,8 +71,8 @@
     -EmailAddress in the profile -ProfileName only, and the .prf, the capture and the mint record under
     -WorkDir. It creates, changes and deletes no item.
 
-    It refuses to run for another user than -ExpectedUser (Assert-TestbedGuest, in OutlookMapiInterop.ps1,
-    which has to stand beside it), so it never touches a real profile.
+    It refuses to run on any machine but a test guest (Assert-TestbedGuestIdentity in ScriptHelpers.ps1), so it
+    never touches a real profile. OutlookMapiInterop.ps1 has to stand beside it too.
 
 .PARAMETER Phase
     The step to run. Without -Execute every phase but Verify prints what it would do and changes nothing.
@@ -490,8 +490,8 @@ if ($SelfTest) { Invoke-SelfTest }
 if (-not $Phase) { throw 'Pass -Phase Mint|CaptureMint|Import|CaptureStore|Bind|Verify, or -SelfTest.' }
 
 # ---- Only on a guest from here ----
+Assert-TestbedGuestIdentity
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
 
 # The mint record: what Mint found in ForcePSTPath, and what CaptureMint found minted. $null when there is
 # none; a record that will not read refuses, and is not taken for none.

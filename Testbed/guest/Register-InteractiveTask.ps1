@@ -6,7 +6,7 @@
     Outlook on a guest goes this way.
 
 .DESCRIPTION
-    Runs on a test guest, under Windows PowerShell 5.1. It needs OutlookMapiInterop.ps1 and ScriptHelpers.ps1 beside it.
+    Runs on a test guest, under Windows PowerShell 5.1. It needs ScriptHelpers.ps1 beside it.
 
     The host reaches a guest with PowerShell Direct (Invoke-Command -VMName), which lands in session 0. Outlook never finishes
     starting there, and a call hangs until something times out. A scheduled task with LogonType Interactive runs in the
@@ -53,7 +53,7 @@
     How long to wait for the work to end. Building a corpus takes about 13 minutes.
 
 .PARAMETER ExpectedUser
-    Who may register the task (Assert-TestbedGuest in OutlookMapiInterop.ps1). Who the work runs as is -UserId.
+    Who may register the task (Assert-TestbedGuestIdentity in ScriptHelpers.ps1). Who the work runs as is -UserId.
 
 .PARAMETER RunLevel
     Highest (the default): the work runs elevated, which installers need. Limited: it runs as a program does that a person
@@ -81,15 +81,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
 # Before the job folder, the files and the task.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
 
 if (-not $UserId) { $UserId = "$env:USERDOMAIN\$env:USERNAME" }
 
 # COM does not connect programs at different levels, so a job that talks to an Outlook at the other level fails on every call.
 # A warning and no refusal, because not every job touches Outlook.
-. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 $outlookNow = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)
 if ($outlookNow.Count -gt 0) {
     $workElevated = ($RunLevel -eq 'Highest')

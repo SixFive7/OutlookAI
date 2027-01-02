@@ -401,13 +401,16 @@ function Test-GuestIdentity {
     return ($userOk -and $machineOk)
 }
 
-# For a script that must touch no machine but a test guest: returns on one, by the script's own $ExpectedUser and
-# $ExpectedComputerNamePrefix, else throws a refusal that says who is logged on where, and -Why. Every guest script that
-# writes has to call a guard before its first write; Tools/Checks/check-testbed-references.ps1 checks that.
+# The guest guard: returns on a test guest, else throws a refusal that says who is logged on where, and -Why. It goes by the
+# script's own $ExpectedUser and $ExpectedComputerNamePrefix, and by 'OAI-' in a script without the second: every guest is
+# named so. Every guest script that writes has to call it before its first write, which
+# Tools/Checks/check-testbed-references.ps1 checks. No switch turns it off. For a guest with another user, name that user;
+# a wider default would be no guard.
 function Assert-TestbedGuestIdentity {
-    param([string] $Why)
+    param([string] $Why = 'This script changes Outlook or Windows on the machine it runs on. On a PC that somebody uses, that would be a real profile with real mail.')
     $users = @($script:ExpectedUser)
-    $prefix = [string]$script:ExpectedComputerNamePrefix
+    $prefix = $script:ExpectedComputerNamePrefix
+    if ($null -eq $prefix) { $prefix = 'OAI-' }
     if (Test-GuestIdentity -UserName $env:USERNAME -ComputerName $env:COMPUTERNAME -Users $users -Prefix $prefix) { return }
     throw ("REFUSING TO RUN.`n`n  logged on as : '{0}'          (allowed: {1})`n  computer name: '{2}'      (must start with: '{3}')`n`n{4}" -f $env:USERNAME, ($users -join ', '), $env:COMPUTERNAME, $prefix, $Why)
 }

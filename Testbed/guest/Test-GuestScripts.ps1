@@ -62,6 +62,20 @@ function Invoke-SelfTest {
     }
 
     Write-Host ''
+    Write-Host '== ScriptHelpers.ps1: the guest guard looks at the user and at the computer =='
+    $user = $env:USERNAME; $computer = $env:COMPUTERNAME
+    $script:ExpectedUser = @('vmadmin')
+    try {
+        $env:USERNAME = 'vmadmin'; $env:COMPUTERNAME = 'OAI-INDEXED'
+        Assert-SelfTestEqual 'a test guest passes, in a script that names no computer too' '' ([string](Assert-TestbedGuestIdentity))
+        $env:COMPUTERNAME = 'DEV-PC'
+        Assert-SelfTestThrows 'the guests'' user on another computer is refused' { Assert-TestbedGuestIdentity } 'DEV-PC'
+        $env:USERNAME = 'somebody'; $env:COMPUTERNAME = 'OAI-INDEXED'
+        Assert-SelfTestThrows 'and so is another user on a guest' { Assert-TestbedGuestIdentity } 'somebody'
+    }
+    finally { $env:USERNAME = $user; $env:COMPUTERNAME = $computer }
+
+    Write-Host ''
     Write-Host '== Connect-ExchangeAccount.ps1: what it writes of the windows it sees =='
     # ps51-native-stderr-ok: dot-sources functions of a script, no program
     foreach ($name in @('Short', 'Format-TopWindow', 'Test-SaysSignedOut')) { . (Get-ScriptFunction (Join-Path $PSScriptRoot 'Connect-ExchangeAccount.ps1') $name) }

@@ -39,7 +39,7 @@
     at its own level. Where the hub is not indexed either level works.
 
     WHAT -Execute DOES, IN ORDER:
-      0. The guest guard (Assert-TestbedGuest), before anything touches the machine.
+      0. The guest guard (Assert-TestbedGuestIdentity), before anything touches the machine.
       1. Reads the settings and the manifest's header, and refuses on anything that does not
          agree: a Production profile, no hubPopulationManifestPath, a manifest of another
          population or another store, a manifest that is not a hub population's.
@@ -73,9 +73,9 @@
     touches nothing), and the corpus-tool command lines -Execute would run. Nothing is written and
     no Outlook is started.
 
-    STAGE BESIDE IT in C:\OutlookAI-Q5: ScriptHelpers.ps1 and OutlookMapiInterop.ps1, which it
-    loads, Set-DefaultOutlookProfile.ps1 and Start-OutlookUnelevated.ps1, which it calls, and
-    Register-InteractiveTask.ps1, which runs it.
+    STAGE BESIDE IT in C:\OutlookAI-Q5: ScriptHelpers.ps1, which it loads,
+    Set-DefaultOutlookProfile.ps1 (which loads OutlookMapiInterop.ps1) and
+    Start-OutlookUnelevated.ps1, which it calls, and Register-InteractiveTask.ps1, which runs it.
 
     THE ONE QUIT. Set-DefaultOutlookProfile.ps1 needs Outlook closed, so step 8 closes the Outlook
     step 4 started. Mailbox-safety rule 7 allows a graceful Application.Quit() only when no compose
@@ -167,7 +167,7 @@
     Where this run's log goes. Written anew by each run.
 
 .PARAMETER ExpectedUser
-    The account the guest guard accepts. The default is the guard; see OutlookMapiInterop.ps1.
+    The account the guest guard accepts. The default is the guard; see ScriptHelpers.ps1.
 
 .EXAMPLE
     .\Reset-HubPopulation.ps1
@@ -871,7 +871,7 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest, and nothing on this machine stands in for them:'
-    Write-Host '  * the guest guard (Assert-TestbedGuest), which runs only once this self-test has exited'
+    Write-Host '  * the guest guard (Assert-TestbedGuestIdentity), which runs only once this self-test has exited'
     Write-Host '  * reading the settings file, the manifest, hub-history\ and the Setup keys'
     Write-Host '  * the two profile switches (Set-DefaultOutlookProfile.ps1) and the two Outlook starts'
     Write-Host '  * the one graceful Quit, and OUTLOOK.EXE leaving after it'
@@ -893,8 +893,7 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # The guard comes first: before the log, the settings, the registry, the process list and the tool. For vmadmin
 # on a guest it returns without a word.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
 
 <# Runs one corpus verb, logs and echoes everything it says, and returns its exit code and text. #>
 function Invoke-HubTool {

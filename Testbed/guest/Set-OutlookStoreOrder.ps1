@@ -37,7 +37,7 @@
     The Outlook profile. The default, Outlook, is the Exchange VM's.
 
 .PARAMETER ExpectedUser
-    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
+    The users the guest guard accepts (Assert-TestbedGuestIdentity in ScriptHelpers.ps1).
 
 .PARAMETER SelfTest
     Checks the order made of a list and its stores' flags. Needs no guest, no Outlook and no registry.
@@ -96,8 +96,8 @@ if ($SelfTest) {
 }
 
 # The guard comes first: this changes an Outlook profile, so it may run on a test guest only.
+Assert-TestbedGuestIdentity
 . "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
 Assert-OutlookNotRunning $OutlookRewritesProfileWhy
 
 $root = "HKCU:\Software\Microsoft\Office\16.0\Outlook\Profiles\$ProfileName"

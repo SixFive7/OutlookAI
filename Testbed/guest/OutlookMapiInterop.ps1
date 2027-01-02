@@ -4,8 +4,9 @@
 
 <#
 .SYNOPSIS
-    What the guest scripts that make Outlook profiles and stores share: the guard that keeps them off any other machine, the
-    form of a .pst path, and a session with the running Outlook. Dot-sourced, never run on its own:
+    What the guest scripts that make Outlook profiles and stores share: the form of a .pst path, and a session with the
+    running Outlook. Dot-sourced, never run on its own, and after the guest guard (Assert-TestbedGuestIdentity in
+    ScriptHelpers.ps1):
 
         . "$PSScriptRoot\OutlookMapiInterop.ps1"
 
@@ -27,33 +28,6 @@
 #>
 
 $ErrorActionPreference = 'Stop'
-
-# The guest guard, the first call of every script that writes. These scripts create and change Outlook profiles and stores;
-# on the workstation that would be a real profile with other people's mailboxes in it. The guests log on by themselves as
-# vmadmin (Testbed/README.md section 2), and no other machine here does. No switch turns it off: the only way past it is to
-# name another user.
-function Assert-TestbedGuest {
-    param([string[]] $ExpectedUser = @('vmadmin'))
-
-    $who = $env:USERNAME
-    foreach ($candidate in $ExpectedUser) {
-        if ($who -eq $candidate) { return }
-    }
-
-    throw @"
-REFUSING TO RUN. This session is logged on as '$who', which is not one of: $($ExpectedUser -join ', ').
-
-These scripts create and reconfigure Outlook profiles and stores. On the maintainer's workstation
-that would operate on a real profile carrying real mail and delegate mailboxes.
-
-The testbed guests autologon as 'vmadmin' (Testbed/README.md section 2). If a guest has
-another user, pass it explicitly:
-
-    -ExpectedUser <that user's name>
-
-Do not 'fix' this by widening the default. The default is the guard.
-"@
-}
 
 <#
     The -Why that the scripts which write a profile give Assert-OutlookNotRunning (ScriptHelpers.ps1). Add-OutlookPstStore.ps1

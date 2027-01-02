@@ -331,7 +331,7 @@ function Invoke-SelfTest {
     Write-Host '  * NameSpace.AddStoreEx - including whether it spins'
     Write-Host '  * whether Store.DisplayName follows the root-folder rename'
     Write-Host '  * the FilePath Outlook reports back, and how it normalises the one it was given'
-    Write-Host '  * the guard (Assert-TestbedGuest) and the PST directory check (Resolve-PstPath)'
+    Write-Host '  * the guard (Assert-TestbedGuestIdentity) and the PST directory check (Resolve-PstPath)'
 
     return (Complete-SelfTest)
 }
@@ -342,10 +342,10 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # ---- From here the script touches the machine: a guest only, in session 1 only ----
 
-# For Assert-TestbedGuest, Resolve-PstPath and Invoke-WithOutlookSession.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
+Assert-TestbedGuestIdentity
 
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+# For Resolve-PstPath and Invoke-WithOutlookSession.
+. "$PSScriptRoot\OutlookMapiInterop.ps1"
 
 # Every store Outlook reports, as { DisplayName; FilePath }. Not every kind of store answers for its file.
 function Get-StoreRow {

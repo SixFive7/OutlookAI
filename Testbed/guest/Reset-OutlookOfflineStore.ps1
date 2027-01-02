@@ -50,7 +50,7 @@
     How long -WaitForIndexRoots waits. Default 1200.
 
 .PARAMETER ExpectedUser
-    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
+    The users the guest guard accepts (Assert-TestbedGuestIdentity in ScriptHelpers.ps1).
 
 .PARAMETER SelfTest
     Check the pure part: which files are renamed, and which stores a list of index roots leaves without one. Needs no guest
@@ -185,8 +185,7 @@ if ($SelfTest) {
 }
 
 # Before anything below.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
 
 if ($WaitForIndexRoots) {
     $stores = @()

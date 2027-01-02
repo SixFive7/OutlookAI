@@ -246,12 +246,12 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # EVERYTHING BELOW TOUCHES THE MACHINE. Guest only.
 # =============================================================================================
 
-# Dot-sourced for Assert-TestbedGuest and Invoke-WithOutlookSession.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-
 # Before anything else, the reading paths included: on a person's own PC this would be a real profile with real
 # mailboxes.
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
+
+# For Invoke-WithOutlookSession.
+. "$PSScriptRoot\OutlookMapiInterop.ps1"
 
 <#
     How many MAIL accounts a profile's account-manager key holds: Test-IsMailAccountEntry says which entries are, since

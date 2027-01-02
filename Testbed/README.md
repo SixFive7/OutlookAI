@@ -1419,7 +1419,7 @@ Every script's own help, at its top, says what it does, what it refuses and what
 | Script | What it holds |
 | --- | --- |
 | `guest/ScriptHelpers.ps1` | What the scripts of this repository share, one copy of each. A guest script that uses it needs it beside itself. A script that travels alone carries a copy marked `# travels-alone:`, and `Tools/Checks/check-powershell-51.ps1` check 4 holds every copy to this file |
-| `guest/OutlookMapiInterop.ps1` | The guard that keeps the profile scripts off any other machine, the form of a PST path, and a session with the running Outlook. There is no MAPI in it |
+| `guest/OutlookMapiInterop.ps1` | The form of a PST path, and a session with the running Outlook, for the scripts that make profiles and stores. There is no MAPI in it |
 | `guest/OutlookDialogUia.ps1` | Opens, reads and closes Outlook's own dialogs through UI Automation |
 | `guest/McpStdioClient.ps1` | Starts an MCP server and talks to it over its standard input and output |
 | `guest/StagedLiveTestSettings.ps1` | Reads a field of the settings a run staged on the guest |

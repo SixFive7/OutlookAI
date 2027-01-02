@@ -72,9 +72,9 @@
       2. The Outbox has to be empty. As many items in it as the plan has unread ones mean that
          MSGFLAG_SUBMIT was not cleared on them (ComCorpusMailbox.ApplyMessageFlags).
 
-    STAGE BESIDE IT ScriptHelpers.ps1 and OutlookMapiInterop.ps1, which it loads (Testbed/README.md
-    section 1, step 4a). The second has the guest guard, Assert-TestbedGuest, which runs before
-    anything touches the machine; only -SelfTest runs ahead of it.
+    STAGE BESIDE IT ScriptHelpers.ps1, which it loads (Testbed/README.md section 1, step 4a). That has
+    the guest guard, Assert-TestbedGuestIdentity, which runs before anything touches the machine; only
+    -SelfTest runs ahead of it.
 
     -SelfTest runs every preflight decision and the refusal text on made-up facts. It reads no
     registry, lists no processes, runs no tool and needs no Outlook.
@@ -115,7 +115,7 @@
     items.
 
 .PARAMETER ExpectedUser
-    The account the guest guard accepts. The default is the guard; see OutlookMapiInterop.ps1.
+    The account the guest guard accepts. The default is the guard; see ScriptHelpers.ps1.
 
 .EXAMPLE
     .\Build-Corpus.ps1 -Store 'Outlook Data File' -CorpusId vm-unindexed -Seed 7777 -Anchor 2026-09-16 -Count 20000 -Manifest C:\OutlookAI-Q5\corpus-vm-unindexed.jsonl -Execute
@@ -496,7 +496,7 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest:'
-    Write-Host '  * the guest guard (Assert-TestbedGuest), which runs only once this self-test has exited'
+    Write-Host '  * the guest guard (Assert-TestbedGuestIdentity), which runs only once this self-test has exited'
     Write-Host '  * reading the hive, DefaultProfile, the Profiles subkeys and the account subkeys'
     Write-Host '  * reading ImportPRF and First-Run/FirstRun out of the Setup key'
     Write-Host '  * reading OUTLOOK.EXE out of the process list, with its start time and command line'
@@ -522,8 +522,7 @@ if ($missing.Count -gt 0) {
 
 # The guard comes first: before the tools check, the log, the expectation sheet, the preflight and the dry run,
 # which vets the store over COM.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
 
 if (-not (Test-Path -LiteralPath $ToolsExe)) {
     throw @"

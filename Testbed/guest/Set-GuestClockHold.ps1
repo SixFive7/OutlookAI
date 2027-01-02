@@ -209,9 +209,10 @@ function Test-GuestIdentity {
 }
 
 function Assert-TestbedGuestIdentity {
-    param([string] $Why)
+    param([string] $Why = 'This script changes Outlook or Windows on the machine it runs on. On a PC that somebody uses, that would be a real profile with real mail.')
     $users = @($script:ExpectedUser)
-    $prefix = [string]$script:ExpectedComputerNamePrefix
+    $prefix = $script:ExpectedComputerNamePrefix
+    if ($null -eq $prefix) { $prefix = 'OAI-' }
     if (Test-GuestIdentity -UserName $env:USERNAME -ComputerName $env:COMPUTERNAME -Users $users -Prefix $prefix) { return }
     throw ("REFUSING TO RUN.`n`n  logged on as : '{0}'          (allowed: {1})`n  computer name: '{2}'      (must start with: '{3}')`n`n{4}" -f $env:USERNAME, ($users -join ', '), $env:COMPUTERNAME, $prefix, $Why)
 }

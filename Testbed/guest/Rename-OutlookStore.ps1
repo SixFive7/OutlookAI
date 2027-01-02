@@ -26,7 +26,7 @@
     Rename. Without it, reports what it would do and changes nothing.
 
 .PARAMETER ExpectedUser
-    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
+    The users the guest guard accepts (Assert-TestbedGuestIdentity in ScriptHelpers.ps1).
 
 .EXAMPLE
     .\Rename-OutlookStore.ps1 -StoreFilePath C:\OutlookAI-Tier\Outlook.pst -DisplayName tier@vm.invalid
@@ -42,11 +42,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Before anything else: every path below opens Outlook.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
-
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+
+# Before anything else: every path below opens Outlook.
+Assert-TestbedGuestIdentity
+. "$PSScriptRoot\OutlookMapiInterop.ps1"
 
 if ($DisplayName -match '[\\/]') {
     throw "'$DisplayName' contains a slash. '/' is the one character Outlook is consistently reported to reject in a folder name."

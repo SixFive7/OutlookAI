@@ -40,7 +40,7 @@
     Check the decisions, and exit. Reads no registry and runs on any machine.
 
 .PARAMETER ExpectedUser
-    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
+    The users the guest guard accepts (Assert-TestbedGuestIdentity in ScriptHelpers.ps1).
 
 .PARAMETER Execute
     Write. Without it nothing changes.
@@ -317,7 +317,7 @@ function Invoke-SelfTest {
     Write-Host 'NOT COVERED HERE. These need a guest, and nothing on this machine can stand in for them:'
     Write-Host '  * reading the Office version keys and the shape of each Outlook subkey out of HKCU'
     Write-Host '  * reading DefaultProfile, PickLogonProfile and the Profiles subkeys'
-    Write-Host '  * the two guards (Assert-TestbedGuest, Assert-OutlookNotRunning)'
+    Write-Host '  * the two guards (Assert-TestbedGuestIdentity, Assert-OutlookNotRunning)'
     Write-Host '  * the DefaultProfile and PickLogonProfile writes, and their read-backs'
     Write-Host '  * whether Outlook honours the value at its next logon'
 
@@ -331,11 +331,11 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # ---- Everything below touches the machine.
 
-# For Assert-TestbedGuest and $OutlookRewritesProfileWhy.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-
 # Before anything else, -ListOnly included: on another machine that would read a real profile.
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
+
+# For $OutlookRewritesProfileWhy.
+. "$PSScriptRoot\OutlookMapiInterop.ps1"
 
 $outlookKeyPath = Get-OutlookKeyPath
 $profilesKeyPath = "$outlookKeyPath\Profiles"

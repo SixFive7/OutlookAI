@@ -386,7 +386,7 @@ $settings = [ordered]@{
 }
 $files = @($runtimePath, (Join-Path $stage 'claude-stand-in.cs'), (Join-Path $tree 'Testbed\guest\McpStdioClient.ps1'))
 # Copied now, so that every case of a run has the same files, whatever is edited meanwhile.
-foreach ($f in @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\RehearsalPractice.ps1', 'Testbed\guest\OpenChat.cs', 'Testbed\guest\Set-OfficeFirstRunSuppressed.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookMapiInterop.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core.AddIn\NativeWindows.cs')) {
+foreach ($f in @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\RehearsalPractice.ps1', 'Testbed\guest\OpenChat.cs', 'Testbed\guest\Set-OfficeFirstRunSuppressed.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core.AddIn\NativeWindows.cs')) {
     Copy-Item -LiteralPath (Join-Path $repo $f) -Destination $stage
     $files += Join-Path $stage (Split-Path -Leaf $f)
 }

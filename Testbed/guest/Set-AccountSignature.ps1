@@ -8,7 +8,7 @@
 .DESCRIPTION
     Runs on an Outlook test guest under Windows PowerShell 5.1, in session 1 and with the same rights as the Outlook that
     runs there: Register-InteractiveTask.ps1 -RunLevel Limited, because the mail server attaches to Outlook through COM. It
-    needs OutlookMapiInterop.ps1 and McpStdioClient.ps1 beside it.
+    needs ScriptHelpers.ps1 and McpStdioClient.ps1 beside it.
 
     The account has to be there first (Testbed/README.md section 1 step 7). Without it the signature would be made and
     belong to no account, so this script asks for the account before it writes anything.
@@ -55,7 +55,7 @@
     How long to wait for each answer of the mail server.
 
 .PARAMETER ExpectedUser
-    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
+    The users the guest guard accepts (Assert-TestbedGuestIdentity in ScriptHelpers.ps1).
 
 .PARAMETER Execute
     Write. Without it only the plan is printed.
@@ -79,7 +79,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
+. (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 . "$PSScriptRoot\McpStdioClient.ps1"
 
 # What manage_signature is asked. A signature that is there already has an HTML and an RTF form too, and the server refuses a
@@ -121,7 +121,7 @@ if (-not $Execute) {
     return
 }
 
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
 
 if (-not (Test-Path -LiteralPath $ServerExe)) {
     throw @"

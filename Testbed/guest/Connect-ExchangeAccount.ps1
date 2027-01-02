@@ -94,9 +94,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # First the guard: this drives a mail account's setup, so it runs on a test guest only.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
+Assert-TestbedGuestIdentity
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes

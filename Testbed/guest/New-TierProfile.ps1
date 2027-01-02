@@ -96,7 +96,7 @@
     Check the decisions this script makes, and exit. Touches nothing; opens only the templates beside this script.
 
 .PARAMETER ExpectedUser
-    The users the guest guard accepts (Assert-TestbedGuest in OutlookMapiInterop.ps1).
+    The users the guest guard accepts (Assert-TestbedGuestIdentity in ScriptHelpers.ps1).
 
 .PARAMETER StoreSinkPassword
     Store a POP3 password on every account of -ProfileName whose POP3 server is -SinkHost. Writes only with -Execute, and
@@ -458,8 +458,7 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # Before anything else, the dry run and -Verify included: on another machine even -Verify would read a real profile and write
 # its account values into a log.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
-Assert-TestbedGuest -ExpectedUser $ExpectedUser
+Assert-TestbedGuestIdentity
 
 # ---- Paths and constants. Every registry path this script touches is named here, so that one place shows all of it.
 
