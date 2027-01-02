@@ -33,8 +33,8 @@
     The guest has no network: a server on it answers for GitHub and Microsoft. Docs/live-tier-on-the-vm.md
     section 4.19 says what that leaves unproven.
 
-    EXIT CODES: 0 PASS; 1 FAIL, a check did not hold; 3 not run to its end (the guest, the queue, PowerShell
-    Direct, the limit); 4 refused. summary.txt in the run's folder has every check.
+    EXIT CODES: 0 PASS; 1 FAIL, a check did not hold; 3 no check failed, and it did not come to its end (the
+    guest, the queue, PowerShell Direct, the limit); 4 refused. summary.txt in the run's folder has every check.
 
 .PARAMETER Candidate
     The signed installer, OutlookAI-v<a.b.c.d>.exe.
@@ -93,7 +93,8 @@
     Without it a run leaves out the first two, and says so.
 
 .PARAMETER LimitMinutes
-    How long the cases may take together, from the first restore on. No phase starts after it.
+    How long the cases may take together, from the first restore on. No phase starts after it, and one that runs
+    is ended at it.
 
 .PARAMETER QueueTimeoutMinutes
     How long it may wait for a guest.
@@ -241,6 +242,29 @@ function Get-RuntimePin([string] $RuntimeClass, [string] $PackageClass) {
     return [pscustomobject]@{ LimitSeconds = $limit; Version = $version; Sha512 = $sha; Length = [long]$length; File = "dotnet-runtime-$version-win-x64.zip"; Path = "/dotnet/Runtime/$version/dotnet-runtime-$version-win-x64.zip" }
 }
 
+# The verdict, from the phases that ran and whether the run came to its end. A check that did not hold is a FAIL, also
+# when the run stopped after it.
+function Get-RehearsalVerdict([object[]] $Done, [bool] $Ended) {
+    if (@($Done | Where-Object { $null -ne $_ -and -not $_.Ok }).Count -gt 0) { return 'FAIL' }
+    if ($Ended) { return 'PASS' }
+    return 'INFRA'
+}
+
+# What a phase runs on the guest, in the run's session. An elevated phase is a process of its own, ended at the limit;
+# the others are a task in session 1, where Register-InteractiveTask.ps1 keeps the limit.
+$PhaseCall = {
+    param($Dir, $Command, $Elevated, $Timeout, $LogStem)
+    $ErrorActionPreference = 'Continue'
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+    if ($Elevated) {
+        . (Join-Path $Dir 'ScriptHelpers.ps1')
+        $r = Invoke-Logged -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', "`"$Command; exit `$LASTEXITCODE`"") -LogStem $LogStem -TimeoutMinutes ([int][Math]::Ceiling($Timeout / 60))
+        Get-Content -LiteralPath $r.Out, $r.Err | Out-String -Width 400
+        if ($r.TimedOut) { "ENDED: it was still running after $Timeout s" }
+    }
+    else { try { & (Join-Path $Dir 'Register-InteractiveTask.ps1') -Script $Command -TimeoutSeconds $Timeout -RunLevel Limited *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" } }
+}
+
 function Get-PhaseCommand([string] $Phase) { return "& '$GuestDir\Measure-ReleaseRehearsal.ps1' -Phase $Phase -Dir '$GuestDir' -Execute" }
 
 function Invoke-SelfTest {
@@ -266,6 +290,23 @@ function Invoke-SelfTest {
     foreach ($c in $AllCases.Keys) { Assert-SelfTestTrue "the case $c prepares the guest first, and names an answer the stand-in knows" ($AllCases[$c].Phases[0] -eq 'Prepare' -and @('served', 'refused', 'stalls') -contains $AllCases[$c].Runtime) }
     $pin = Get-RuntimePin (Get-TypeSource (Join-Path $repoRoot 'McpServer\OutlookAI.Core.AddIn\ServerDotnetRuntime.cs')) (Get-TypeSource (Join-Path $repoRoot 'McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs'))
     Assert-SelfTestTrue 'the runtime package''s pins are read from the product' ($pin.Version -match '^\d+\.\d+\.\d+$' -and $pin.Length -gt 1MB -and $pin.LimitSeconds -ge 60 -and $pin.Path.EndsWith($pin.File))
+
+    $held = [pscustomobject]@{ Ok = $true }
+    $failed = [pscustomobject]@{ Ok = $false }
+    Assert-SelfTestEqual 'every check held and the run came to its end' 'PASS' (Get-RehearsalVerdict @($held, $held) $true)
+    Assert-SelfTestEqual 'one did not, and it came to its end or stopped after that' 'FAIL FAIL' "$(Get-RehearsalVerdict @($held, $failed) $true) $(Get-RehearsalVerdict @($held, $failed) $false)"
+    Assert-SelfTestEqual 'it stopped with no check failed, or before the first' 'INFRA INFRA' "$(Get-RehearsalVerdict @($held) $false) $(Get-RehearsalVerdict @() $false)"
+
+    $phaseScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('rehearsal-phase-' + [guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $phaseScratch)
+    try {
+        $guestScripts = Join-Path $PSScriptRoot '..\guest'
+        # ps51-native-stderr-ok: a script block, which hands its one program to Invoke-Logged
+        Assert-SelfTestEqual 'an elevated phase gives what it said' 'said' ((& $PhaseCall $guestScripts "'said'" $true 60 (Join-Path $phaseScratch 'a') | Out-String).Trim())
+        # ps51-native-stderr-ok: a script block, which hands its one program to Invoke-Logged
+        Assert-SelfTestTrue 'and one that does not end is ended at its limit, which is said' ((& $PhaseCall $guestScripts 'Start-Sleep -Seconds 300' $true 0 (Join-Path $phaseScratch 'b') | Out-String).Contains('ENDED: it was still running after 0 s'))
+    }
+    finally { Start-Sleep -Milliseconds 300; Remove-Item -LiteralPath $phaseScratch -Recurse -Force -ErrorAction SilentlyContinue }
 
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
     $runCode = $own.Substring($own.LastIndexOf('if ($SelfTest) { Invoke-SelfTest }'))
@@ -504,13 +545,7 @@ try {
             $left = [int]($LimitMinutes * 60 - $clock.Elapsed.TotalSeconds)
             if ($left -lt 60) { throw "the limit of $LimitMinutes minutes was reached before $case, $phase" }
             $timeout = [math]::Min($timeout, $left)
-            $text = Invoke-Command -Session $session -ScriptBlock {
-                param($dir, $command, $elevated, $timeout)
-                $ErrorActionPreference = 'Continue'
-                Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-                if ($elevated) { & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$command; exit `$LASTEXITCODE" 2>&1 | Out-String -Width 400 }
-                else { try { & (Join-Path $dir 'Register-InteractiveTask.ps1') -Script $command -TimeoutSeconds $timeout -RunLevel Limited *>&1 | Out-String -Width 400 } catch { "GUEST-CALL-THREW: $($_.Exception.Message)" } }
-            } -ArgumentList $GuestDir, (Get-PhaseCommand $phase), ($ElevatedPhases -contains $phase), $timeout 2>&1 | Out-String -Width 400
+            $text = Invoke-Command -Session $session -ScriptBlock $PhaseCall -ArgumentList $GuestDir, (Get-PhaseCommand $phase), ($ElevatedPhases -contains $phase), $timeout, "$GuestDir\$phase" 2>&1 | Out-String -Width 400
             [System.IO.File]::WriteAllText((Join-Path $caseDir "$phase.out.txt"), $text)
             Copy-Item -Path "$GuestDir\results\*" -Destination $caseDir -FromSession $session -Recurse -Force -ErrorAction SilentlyContinue
             $record = Join-Path $caseDir "$phase.json"
@@ -524,9 +559,10 @@ try {
         }
         Say "case $case done"
     }
-    if (@($done | Where-Object { -not $_.Ok }).Count -eq 0) { $verdict = 'PASS' } else { $verdict = 'FAIL'; $why = (@($done | Where-Object { -not $_.Ok } | ForEach-Object { $_.Phase }) -join '; ') + ' did not hold' }
+    $verdict = Get-RehearsalVerdict $done $true
+    if ($verdict -eq 'FAIL') { $why = (@($done | Where-Object { -not $_.Ok } | ForEach-Object { $_.Phase }) -join '; ') + ' did not hold' }
 }
-catch { $why = $_.Exception.Message; Say "STOPPED: $why" }
+catch { $verdict = Get-RehearsalVerdict $done $false; $why = $_.Exception.Message; Say "STOPPED: $why" }
 finally {
     if ($null -ne $session) { Remove-PSSession $session -ErrorAction SilentlyContinue }
     if ($touched) {
@@ -535,7 +571,7 @@ finally {
             if ($after -eq 'Running') { Save-VM -Name $guest }
             Say "rested: $checkpoint restored, $guest $(Get-TestbedVmState $guest)"
         }
-        catch { Say "REST FAILED - restore $checkpoint on $guest and save it by hand: $($_.Exception.Message)"; $verdict = 'INFRA' }
+        catch { Say "REST FAILED - restore $checkpoint on $guest and save it by hand: $($_.Exception.Message)"; if ($verdict -eq 'PASS') { $verdict = 'INFRA'; $why = "$guest is not at rest" } }
     }
     if ($guest) { & (Join-Path $PSScriptRoot 'Set-TestbedLease.ps1') -VMName $guest -Release -Reason $reason | Out-Null; Say "released the lease on $guest" }
 }
