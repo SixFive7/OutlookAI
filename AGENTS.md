@@ -297,7 +297,8 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'T
 - **It tests a commit.** Uncommitted changes are not in the run, which says how many it left out:
   commit first - a work-in-progress commit is fine.
 - **The exit code is the verdict:** 0 pass; 1 a test or self-test failed or was skipped - in the suite or the zone
-  pass - the suite hung, or the filter selected nothing; 2 the revision does not build; 3 not
+  pass - a self-test's own count shows a failure or is missing, the suite hung, or the filter or a
+  `-SelfTestInclude` pattern selected nothing; 2 the revision does not build; 3 not
   tested (the VM, the lock, a time limit); 4 refused. Results land in `.work\build-vm-runs\<run>\`
   of the checkout it ran from: `summary.txt`, `summary.json`, `vm\trx\suite.trx` - and
   `vm\trx\t3\suite-t3.trx`, the other half of the whole suite, which runs beside it since
@@ -310,7 +311,7 @@ pwsh -File Testbed/host/Invoke-TestsOnBuildVm.ps1 -SkipSuite -SelfTestInclude 'T
   a run also waits while the testbed is paused or the host is too busy with work at normal priority, up
   to its `-QueueTimeoutMinutes` (the section on test VMs below). Never use a VM by hand while runs
   may happen; to hold runs off one, take a lease on it with
-  `Testbed/host/Set-TestbedLease.ps1 -VMName <vm> -Reason <why>` and release it after.
+  `Testbed/host/Set-TestbedLease.ps1 -VMName <vm> -Reason <why>` and release it after, with the same `-Reason`.
 - **It runs in UTC** (Q126 (a), decided by the maintainer 2026-10-03), not in this workstation's
   W. Europe: with GitHub's UTC runner gone, it is where a zone-dependent test fails. A failure
   there that W. Europe would not show is a time-zone bug until shown otherwise - fix it with a T1
@@ -342,8 +343,8 @@ and never takes over one somebody else holds), the frozen checkpoint and a check
 Outlook started NOT elevated, `-RunLevel Limited` with the per-run opt-in, and on every path the
 resting checkpoint, the guest saved and the lease released. The graceful restart and step 9a belong
 only to a run from an unfrozen checkpoint (`-Checkpoint`). Exit 0 pass, 1 a test or a safety proof
-failed, 2 the commit did not build or stage, 3 not tested, 4 refused; `summary.txt` in
-`.work\guest-live-runs\<run>\` says why. Run it in the background or with a timeout of an hour or
+failed, 2 the commit did not build or stage, 3 not tested, or tested and the guest not left as asked, 4 refused;
+`summary.txt` in `.work\guest-live-runs\<run>\` says why. Run it in the background or with a timeout of an hour or
 more; like a build run, it waits while the testbed is paused or the host is busy, up to its
 `-LeaseWaitMinutes`.
 
@@ -374,8 +375,9 @@ no `-Execute`; `-RepoPath <worktree> -KeepMinutes 0 -Execute` clears a worktree 
 - and, until 2026-10-03, the Exchange-only read-only live tests (Q74) - which since Q116 (a) run on
   the Exchange VM instead: no live test runs here at all (Mailbox Safety below).
 
-So no `dotnet test` runs a test on the workstation, live or not, and no script's
-`-SelfTest` runs here at all: the runner finds and runs every one of them on the VM. D7 (c) runs
+So no `dotnet test` runs a test on the workstation, live or not, and nobody runs a script's
+`-SelfTest` here: the runner finds and runs every one of them on the VM. The one that does run here is
+that of `Tools/Checks/measurement-gate.ps1`, which the guard `check-measurement-privacy.ps1` starts itself. D7 (c) runs
 one comparison out of two self-tests here, and only that, before a release.
 `dotnet test --list-tests`, which builds and discovers and executes no test, stays usable here -
 it shows what a filter selects before a run on a VM starts.
@@ -401,7 +403,7 @@ paused.** Decided by the maintainer 2026-10-03, in his words: *"Keep them off (a
 not standby in ram) if you do not need them. Make sure they are off when we end this session or
 I will forget and lose performance the coming months."*
 
-- Take a lease (`Testbed/host/Set-TestbedLease.ps1`) before starting or using a VM, and hold it
+- Take a lease (`Testbed/host/Set-TestbedLease.ps1`, always with a `-Reason`) before starting or using a VM, and hold it
   for as long as you use it.
 - `Save-VM` it when more than about ten minutes without guest work lie ahead, and when your task
   ends - then release the lease.
@@ -473,8 +475,8 @@ alone. Its distributable tier also excludes open-source projects, and this repos
 present on the machine: Extended MAPI through the stub `mapi32.dll`, `System.Windows.Automation`
 (UIAutomation), `Add-Type` (the Framework's own `csc.exe`, which needs no SDK), the Office
 Deployment Tool, `oscdimg` from the Windows ADK. None of these is an install the project owns. Also what the build uses
-already: the .NET 11 SDK and its runtime, which the installer carries, and Microsoft's and the test framework's NuGet packages
-under a permissive licence.
+already: the .NET 11 SDK and its runtime, which setup takes from a package beside it or downloads from Microsoft, and Microsoft's and
+the test framework's NuGet packages under a permissive licence.
 
 **What this forbids.** Purchased libraries, third-party COM components, anything requiring a
 licence key, and anything a rebuilder would have to download and install beyond the media
