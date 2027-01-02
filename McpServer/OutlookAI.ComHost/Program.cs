@@ -32,8 +32,7 @@ namespace OutlookAI.ComHost
             using CancellationTokenSource shutdown = new CancellationTokenSource();
             WatchParent(shutdown);
 
-            using NamedPipeClientStream pipe = new NamedPipeClientStream(
-                ".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            using NamedPipeClientStream pipe = ComHostProtocol.ConnectTo(pipeName);
 
             try
             {

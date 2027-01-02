@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using OutlookAI.Core.AddIn;
@@ -75,6 +76,33 @@ namespace OutlookAI.Core.Com
         public bool HasVisibleWindow { get; }
     }
 
+    /// <summary>One window of Outlook's main thread, as Windows described it.</summary>
+    internal readonly struct OutlookUiWindow
+    {
+        internal OutlookUiWindow(IntPtr handle, int processId, int threadId, bool isHiddenMain, bool isHung, bool isVisible)
+        {
+            Handle = handle;
+            ProcessId = processId;
+            ThreadId = threadId;
+            IsHiddenMain = isHiddenMain;
+            IsHung = isHung;
+            IsVisible = isVisible;
+        }
+
+        internal IntPtr Handle { get; }
+
+        internal int ProcessId { get; }
+
+        internal int ThreadId { get; }
+
+        /// <summary>The hidden "Microsoft Outlook" window, and not one that a person sees.</summary>
+        internal bool IsHiddenMain { get; }
+
+        internal bool IsHung { get; }
+
+        internal bool IsVisible { get; }
+    }
+
     /// <summary>
     /// Answers whether Outlook is alive with Win32 alone: no COM, so nothing that can block.
     /// <para>
@@ -88,21 +116,15 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class OutlookLiveness
     {
-        /// <summary>The Explorer and Inspector window class - the windows a user sees.</summary>
+        /// <summary>
+        /// The Explorer and Inspector window class: the windows a user sees. This one and the next exist only once
+        /// Outlook's main thread is up. Other windows of the process can be helpers that other components made on threads of
+        /// their own.
+        /// </summary>
         internal const string ExplorerWindowClass = "rctrl_renwnd32";
 
         /// <summary>The hidden "Microsoft Outlook" top-level window, which exists in a window-less Outlook too.</summary>
         private const string HiddenMainWindowClass = "mspim_wnd32";
-
-        /// <summary>
-        /// Window classes that exist only once Outlook's UI thread is up. Other windows of the process can be helpers that
-        /// other components made on threads of their own.
-        /// </summary>
-        private static readonly string[] UiWindowClasses =
-        {
-            ExplorerWindowClass,     // Explorer / Inspector - the real Outlook UI windows
-            HiddenMainWindowClass,   // "Microsoft Outlook" hidden top-level window
-        };
 
         /// <summary>Probes Outlook. Never throws, never blocks.</summary>
         public static OutlookLivenessState Probe()
@@ -121,48 +143,92 @@ namespace OutlookAI.Core.Com
         /// <summary>Probes Outlook and keeps what the walk over its windows saw. Never throws, never blocks.</summary>
         public static OutlookLivenessSnapshot Snapshot()
         {
-            List<int> pids = new List<int>();
-            try
-            {
-                foreach (Process process in OutlookProcesses.InThisSession())
-                {
-                    try
-                    {
-                        pids.Add(process.Id);
-                    }
-                    finally
-                    {
-                        process.Dispose();
-                    }
-                }
-            }
-            catch (Exception)
+            List<int>? processes = ListProcesses();
+            return Judge(processes, processes == null || processes.Count == 0 ? null : ListUiWindows(processes));
+        }
+
+        /// <summary>
+        /// The verdict on what Windows said. <paramref name="processes"/> is null when it did not list the processes, and
+        /// <paramref name="windows"/> when it did not list the windows.
+        /// </summary>
+        internal static OutlookLivenessSnapshot Judge(IReadOnlyList<int>? processes, IReadOnlyList<OutlookUiWindow>? windows)
+        {
+            if (processes == null)
             {
                 // Read as no Outlook, so the caller goes on to start or attach to one.
                 return new OutlookLivenessSnapshot(
                     OutlookLivenessState.NotRunning, "process enumeration failed", null, null, IntPtr.Zero, false);
             }
 
-            if (pids.Count == 0)
+            if (processes.Count == 0)
             {
                 return new OutlookLivenessSnapshot(OutlookLivenessState.NotRunning, "no OUTLOOK.EXE", null, null, IntPtr.Zero, false);
             }
 
-            int candidates = 0;
-            int hung = 0;
-            bool visible = false;
-            IntPtr mainWindow = IntPtr.Zero;
-            int? mainThread = null;
-            bool mainWindowIsHidden = false;
+            if (windows == null)
+            {
+                return new OutlookLivenessSnapshot(
+                    OutlookLivenessState.Starting, "window enumeration failed", processes[0], null, IntPtr.Zero, false);
+            }
+
+            if (windows.Count == 0)
+            {
+                // On a normal start this lasts a second or two. How long is too long is the start policy's question
+                // (OutlookStartPolicy.StartingLimitMilliseconds).
+                return new OutlookLivenessSnapshot(
+                    OutlookLivenessState.Starting, "running, no UI windows yet", processes[0], null, IntPtr.Zero, false);
+            }
+
+            int hung = windows.Count(w => w.IsHung);
+            OutlookUiWindow main = windows.FirstOrDefault(w => w.IsHiddenMain);
+            if (!main.IsHiddenMain)
+            {
+                main = windows[0];
+            }
+
+            return new OutlookLivenessSnapshot(
+                hung == windows.Count ? OutlookLivenessState.Hung : OutlookLivenessState.Responsive,
+                hung + " of " + windows.Count + " UI windows hung",
+                processes[0],
+                main.ThreadId,
+                main.Handle,
+                windows.Any(w => !w.IsHiddenMain && w.IsVisible));
+        }
+
+        /// <summary>This session's OUTLOOK.EXE, or null when Windows did not say.</summary>
+        internal static List<int>? ListProcesses()
+        {
+            try
+            {
+                List<int> pids = new List<int>();
+                foreach (Process process in OutlookProcesses.InThisSession())
+                {
+                    using (process)
+                    {
+                        pids.Add(process.Id);
+                    }
+                }
+
+                return pids;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>The UI windows of these processes, or null when Windows did not list its windows.</summary>
+        private static List<OutlookUiWindow>? ListUiWindows(List<int> processes)
+        {
+            List<OutlookUiWindow> windows = new List<OutlookUiWindow>();
             try
             {
                 NativeWindows.EnumWindows(
                     (handle, unusedLParam) =>
                     {
                         // Not `_` for the lParam: the discards below would then assign to it.
-                        uint owner;
-                        uint thread = NativeWindows.GetWindowThreadProcessId(handle, out owner);
-                        if (!pids.Contains((int)owner))
+                        uint thread = NativeWindows.GetWindowThreadProcessId(handle, out uint owner);
+                        if (!processes.Contains((int)owner))
                         {
                             return true;
                         }
@@ -170,31 +236,12 @@ namespace OutlookAI.Core.Com
                         StringBuilder className = new StringBuilder(64);
                         _ = NativeWindows.GetClassNameW(handle, className, className.Capacity);
                         string name = className.ToString();
-                        for (int i = 0; i < UiWindowClasses.Length; i++)
+                        bool isHiddenMain = string.Equals(name, HiddenMainWindowClass, StringComparison.Ordinal);
+                        if (isHiddenMain || string.Equals(name, ExplorerWindowClass, StringComparison.Ordinal))
                         {
-                            if (string.Equals(name, UiWindowClasses[i], StringComparison.Ordinal))
-                            {
-                                candidates++;
-                                if (NativeWindows.IsHungAppWindow(handle))
-                                {
-                                    hung++;
-                                }
-
-                                bool isHiddenMain = string.Equals(name, HiddenMainWindowClass, StringComparison.Ordinal);
-                                if (mainWindow == IntPtr.Zero || (isHiddenMain && !mainWindowIsHidden))
-                                {
-                                    mainWindow = handle;
-                                    mainThread = unchecked((int)thread);
-                                    mainWindowIsHidden = isHiddenMain;
-                                }
-
-                                if (!isHiddenMain && NativeWindows.IsWindowVisible(handle))
-                                {
-                                    visible = true;
-                                }
-
-                                break;
-                            }
+                            windows.Add(new OutlookUiWindow(
+                                handle, (int)owner, unchecked((int)thread), isHiddenMain,
+                                NativeWindows.IsHungAppWindow(handle), NativeWindows.IsWindowVisible(handle)));
                         }
 
                         return true;
@@ -203,25 +250,10 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception)
             {
-                return new OutlookLivenessSnapshot(OutlookLivenessState.Starting, "window enumeration failed", pids[0], null, IntPtr.Zero, false);
+                return null;
             }
 
-            if (candidates == 0)
-            {
-                // On a normal start this lasts a second or two. How long is too long is the start policy's question
-                // (OutlookStartPolicy.StartingLimitMilliseconds).
-                return new OutlookLivenessSnapshot(
-                    OutlookLivenessState.Starting, "running, no UI windows yet", pids[0], null, IntPtr.Zero, false);
-            }
-
-            string detail = hung + " of " + candidates + " UI windows hung";
-            return new OutlookLivenessSnapshot(
-                hung == candidates ? OutlookLivenessState.Hung : OutlookLivenessState.Responsive,
-                detail,
-                pids[0],
-                mainThread,
-                mainWindow,
-                visible);
+            return windows;
         }
 
         /// <summary>Human-readable one-liner for health output.</summary>

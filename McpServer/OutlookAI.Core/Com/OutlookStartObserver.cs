@@ -337,6 +337,15 @@ namespace OutlookAI.Core.Com
         /// </param>
         public static OutlookStartObservation Observe(bool? connectLockHeldElsewhere = null)
         {
+            return Observe(connectLockHeldElsewhere, OutlookStartRecord.ReadConnect);
+        }
+
+        /// <param name="connectLockHeldElsewhere">As above.</param>
+        /// <param name="readConnect">
+        /// Reads the record of the connection, after the look at the lock: a holder writes it once it has the lock.
+        /// </param>
+        internal static OutlookStartObservation Observe(bool? connectLockHeldElsewhere, Func<OutlookConnectRecord?> readConnect)
+        {
             DateTime now = DateTime.UtcNow;
             OutlookLivenessSnapshot windows = OutlookLiveness.Snapshot();
             DateTime? started = windows.ProcessId is int pid ? TryGetProcessStartUtc(pid) : null;
@@ -353,7 +362,7 @@ namespace OutlookAI.Core.Com
                 addIn,
                 held,
                 abandoned,
-                OutlookStartRecord.ReadConnect(),
+                readConnect(),
                 windows.ProcessId == null ? null : OutlookStartRecord.ReadNote(OutlookStartRecord.WindowSeenValueName));
             look.Seen = SeenClock.Count(look);
             return look;

@@ -673,7 +673,6 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>Starts the clock of a request's deadline, which the caller's cancel does not stop.</summary>
         private void ArmDeadline(long id, PendingRequest pending)
         {
-            int generation = pending.Generation;
             _ = Task.Delay(TimeSpan.FromMilliseconds(pending.DeadlineMilliseconds), pending.DeadlineCts.Token)
                 .ContinueWith(
                     _ =>
@@ -683,48 +682,60 @@ namespace OutlookAI.ComHost.Supervision
                             return;
                         }
 
-                        // A child that is gone has ended its request already.
-                        if (!IsChildAlive(generation))
-                        {
-                            return;
-                        }
-
-                        OutlookStartLog.Write(
-                            "host.killed",
-                            OutlookStartLog.Field("operation", pending.Operation),
-                            OutlookStartLog.Field("deadlineMs", pending.DeadlineMilliseconds),
-                            OutlookStartLog.Field("callerCancelled", pending.CallerCancelled),
-                            OutlookStartLog.Field("comHost", ChildProcessId));
-
-                        // Nothing else gets a blocked COM call back. The order matters:
-                        //
-                        // 1. The replacement is recorded before the caller is let go, because its next request comes at
-                        // once and must not find a host that still looks ready.
-                        //
-                        // 2. The request ends as a timeout before the kill. The kill breaks the connection, which ends
-                        // every open request as "the host stopped" and would hide the cause.
-                        //
-                        // 3. The kill comes last, because nothing waits for it.
-                        //
-                        // Only an expiry that says something about Outlook counts toward the breaker. Otherwise two slow
-                        // searches of a large mailbox would stop every request for a while.
-                        if (pending.CountsTowardUnresponsive)
-                        {
-                            Interlocked.Increment(ref _consecutiveTimeouts);
-                            Volatile.Write(ref _lastTimeoutTimestamp, Stopwatch.GetTimestamp());
-                        }
-
-                        BeginReplacement(pending.CountsTowardUnresponsive
-                            ? $"'{pending.Operation}' exceeded its {pending.DeadlineMilliseconds} ms budget; the helper process was restarted."
-                            : $"'{pending.Operation}' ran past the {pending.DeadlineMilliseconds} ms budget its caller set for it, so the "
-                              + "helper process was restarted. That alone does not mean that Outlook is not responding.");
-                        pending.Completion.TrySetException(
-                            new ComHostTimeoutException(pending.Operation, pending.DeadlineMilliseconds));
-                        KillChild(generation);
+                        DeadlinePassed(pending);
                     },
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
+        }
+
+        /// <summary>Ends a request whose deadline has passed, and the child with it.</summary>
+        internal void DeadlinePassed(PendingRequest pending)
+        {
+            // A child that is gone has ended its request already.
+            if (!IsChildAlive(pending.Generation))
+            {
+                return;
+            }
+
+            OutlookStartLog.Write(
+                "host.killed",
+                OutlookStartLog.Field("operation", pending.Operation),
+                OutlookStartLog.Field("deadlineMs", pending.DeadlineMilliseconds),
+                OutlookStartLog.Field("callerCancelled", pending.CallerCancelled),
+                OutlookStartLog.Field("comHost", ChildProcessId));
+
+            // Nothing else gets a blocked COM call back. The order matters:
+            //
+            // 1. The replacement is recorded before the caller is let go, because its next request comes at once and must
+            // not find a host that still looks ready.
+            //
+            // 2. The request ends as a timeout before the kill. The kill breaks the connection, which ends every open
+            // request as "the host stopped" and would hide the cause.
+            //
+            // 3. The kill comes last, because nothing waits for it.
+            //
+            // Only an expiry that says something about Outlook counts toward the breaker. Otherwise two slow searches of a
+            // large mailbox would stop every request for a while.
+            if (pending.CountsTowardUnresponsive)
+            {
+                CountTimeout(Stopwatch.GetTimestamp());
+            }
+
+            BeginReplacement(pending.CountsTowardUnresponsive
+                ? $"'{pending.Operation}' exceeded its {pending.DeadlineMilliseconds} ms budget; the helper process was restarted."
+                : $"'{pending.Operation}' ran past the {pending.DeadlineMilliseconds} ms budget its caller set for it, so the "
+                  + "helper process was restarted. That alone does not mean that Outlook is not responding.");
+            pending.Completion.TrySetException(
+                new ComHostTimeoutException(pending.Operation, pending.DeadlineMilliseconds));
+            KillChild(pending.Generation);
+        }
+
+        /// <summary>Counts a deadline that passed at <paramref name="timestamp"/> toward the breaker.</summary>
+        internal void CountTimeout(long timestamp)
+        {
+            Interlocked.Increment(ref _consecutiveTimeouts);
+            Volatile.Write(ref _lastTimeoutTimestamp, timestamp);
         }
 
         private async Task EnsureStartedAsync(long handshakeBudgetMilliseconds)
@@ -753,7 +764,8 @@ namespace OutlookAI.ComHost.Supervision
             await StartChildAsync(handshakeBudgetMilliseconds).ConfigureAwait(false);
         }
 
-        private int CurrentGeneration()
+        /// <summary>The number of the current child.</summary>
+        internal int CurrentGeneration()
         {
             lock (_stateLock)
             {
@@ -769,12 +781,7 @@ namespace OutlookAI.ComHost.Supervision
             string exePath = ResolveChildExecutable();
             string pipeName = ComHostProtocol.NewPipeName();
 
-            NamedPipeServerStream pipe = new NamedPipeServerStream(
-                pipeName,
-                PipeDirection.InOut,
-                maxNumberOfServerInstances: 1,
-                PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous);
+            NamedPipeServerStream pipe = ComHostProtocol.ListenOn(pipeName);
 
             ProcessStartInfo startInfo = new ProcessStartInfo(exePath)
             {
@@ -917,7 +924,7 @@ namespace OutlookAI.ComHost.Supervision
 
                     if (_pending.TryGetValue(response.Id, out PendingRequest? pending))
                     {
-                        _ = pending.Completion.TrySetResult(response);
+                        pending.Answer(response);
                     }
 
                     // No match: a request that its deadline has ended.
@@ -1311,7 +1318,7 @@ namespace OutlookAI.ComHost.Supervision
         /// Marks the child as not usable and counts the replacement, before a waiting caller is let go: its next request
         /// must not be sent on a pipe that is being closed.
         /// </summary>
-        private void BeginReplacement(string message)
+        internal void BeginReplacement(string message)
         {
             lock (_stateLock)
             {
@@ -1353,58 +1360,6 @@ namespace OutlookAI.ComHost.Supervision
 
             _disposed = true;
             TearDownChild(graceMilliseconds: ShutdownExitGraceMilliseconds);
-        }
-
-        private sealed class PendingRequest : IDisposable
-        {
-            private int _callerCancelled;
-
-            internal PendingRequest(string operation, long deadlineMilliseconds, int generation, bool countsTowardUnresponsive)
-            {
-                Operation = operation;
-                DeadlineMilliseconds = deadlineMilliseconds;
-                Generation = generation;
-                CountsTowardUnresponsive = countsTowardUnresponsive;
-            }
-
-            /// <summary>Whether its caller stopped waiting for it; its deadline still stands.</summary>
-            internal bool CallerCancelled => Volatile.Read(ref _callerCancelled) != 0;
-
-            internal void MarkCallerCancelled()
-            {
-                Volatile.Write(ref _callerCancelled, 1);
-            }
-
-            internal string Operation { get; }
-
-            internal long DeadlineMilliseconds { get; }
-
-            /// <summary>The child it was sent to.</summary>
-            internal int Generation { get; }
-
-            /// <summary>
-            /// Whether its deadline passing says that Outlook hangs
-            /// (<see cref="ComHostPolicy.TimeoutIndicatesUnresponsiveness"/>).
-            /// </summary>
-            internal bool CountsTowardUnresponsive { get; }
-
-            internal CancellationTokenSource DeadlineCts { get; } = new CancellationTokenSource();
-
-            internal TaskCompletionSource<ComHostResponse> Completion { get; } =
-                new TaskCompletionSource<ComHostResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            public void Dispose()
-            {
-                try
-                {
-                    DeadlineCts.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                }
-
-                DeadlineCts.Dispose();
-            }
         }
     }
 

@@ -91,6 +91,10 @@ namespace OutlookAI.Core.Com
     /// </summary>
     internal sealed class OutlookStartGuard : IDisposable
     {
+        internal const string OutlookExitedMessage =
+            "Outlook exited while OutlookAI was waiting for it to finish starting. Nothing was opened in it; the next call that "
+            + "needs Outlook starts it again.";
+
         /// <summary>How often a connection waiting for the start lock tries it again.</summary>
         private const int LockPollMilliseconds = 250;
 
@@ -153,15 +157,7 @@ namespace OutlookAI.Core.Com
 
                 if (clock.ElapsedMilliseconds >= OutlookStartPolicy.ConnectLockWaitMilliseconds)
                 {
-                    OutlookStartVerdict waitedOut = OutlookStartPolicy.Decide(new OutlookStartFacts(
-                        observation.Windows.State,
-                        observation.AgeMilliseconds,
-                        observation.AddIn.AsFact,
-                        null,
-                        connectLockHeldElsewhere: true,
-                        connectStepMilliseconds: Math.Max(clock.ElapsedMilliseconds, OutlookStartPolicy.StartingLimitMilliseconds),
-                        finishedStartingBefore: observation.FinishedStartingBefore));
-                    throw NotResponding("lock.timeout", waitedOut, observation, clock);
+                    throw WaitedOut(observation, clock);
                 }
 
                 PumpedStaRunner.PumpedWait(LockPollMilliseconds);
@@ -174,6 +170,20 @@ namespace OutlookAI.Core.Com
                 OutlookStartLog.Field("previousHolderDied", held.PreviousHolderDied ? true : (bool?)null),
                 OutlookStartLog.Field("lockAvailable", held.Held ? (bool?)null : false));
             return new OutlookStartGuard(held, clock, clock.ElapsedMilliseconds);
+        }
+
+        /// <summary>What a connection is told that waited for the lock to its limit, of an Outlook that answers.</summary>
+        internal static Exception WaitedOut(OutlookStartObservation observation, Stopwatch clock)
+        {
+            OutlookStartVerdict waitedOut = OutlookStartPolicy.Decide(new OutlookStartFacts(
+                observation.Windows.State,
+                observation.AgeMilliseconds,
+                observation.AddIn.AsFact,
+                null,
+                connectLockHeldElsewhere: true,
+                connectStepMilliseconds: Math.Max(clock.ElapsedMilliseconds, OutlookStartPolicy.StartingLimitMilliseconds),
+                finishedStartingBefore: observation.FinishedStartingBefore));
+            return NotResponding("lock.timeout", waitedOut, observation, clock);
         }
 
         internal void BeginStep(string step)
@@ -259,9 +269,7 @@ namespace OutlookAI.Core.Com
                     case OutlookStartState.NotRunning:
                         OutlookStartLog.Write("settle.end", OutlookStartLog.Field("outcome", "outlook-exited"),
                             OutlookStartLog.Field("waitedMs", waited.ElapsedMilliseconds));
-                        throw new InvalidOperationException(
-                            "Outlook exited while OutlookAI was waiting for it to finish starting. Nothing was opened in it; "
-                            + "the next call that needs Outlook starts it again.");
+                        throw new InvalidOperationException(OutlookExitedMessage);
 
                     case OutlookStartState.NotResponding:
                         throw NotResponding("settle.end", verdict, observation, waited);

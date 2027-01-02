@@ -273,9 +273,9 @@ internal static class ReadOnlyProductApi
             "removes the start record's not-responding note once Outlook answers again",
 
         // The start log, which holds no mail content, is moved aside when it is full.
-        ["OutlookAI.Core.Com.OutlookStartLog.RotateIfFull|File.Delete"] =
+        ["OutlookAI.Core.Com.OutlookStartLog.Rotate|File.Delete"] =
             "drops the previous start log when the current one is full; OutlookAI's own diagnostics file",
-        ["OutlookAI.Core.Com.OutlookStartLog.RotateIfFull|File.Move"] =
+        ["OutlookAI.Core.Com.OutlookStartLog.Rotate|File.Move"] =
             "moves a full start log aside; OutlookAI's own diagnostics file",
 
         // What RegisterAI last said about each app: OutlookAI's own record, under HKCU\Software\OutlookAI\Mcp\Clients. An

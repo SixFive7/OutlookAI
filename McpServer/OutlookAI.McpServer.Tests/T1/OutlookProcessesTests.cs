@@ -78,7 +78,7 @@ public sealed class OutlookProcessesTests
     [Fact]
     public void TheLivenessCheck_AndIsOutlookRunning_AskOnlyForThisSessionsOutlook()
     {
-        Assert.Contains(IlReader.CalleesOf(Method(typeof(OutlookLiveness), nameof(OutlookLiveness.Snapshot))), IsOutlookProcesses);
+        Assert.Contains(IlReader.CalleesOf(Method(typeof(OutlookLiveness), nameof(OutlookLiveness.ListProcesses))), IsOutlookProcesses);
         Assert.Contains(IlReader.CalleesOf(Method(typeof(OutlookComSession), nameof(OutlookComSession.IsOutlookProcessRunning))), IsOutlookProcesses);
     }
 

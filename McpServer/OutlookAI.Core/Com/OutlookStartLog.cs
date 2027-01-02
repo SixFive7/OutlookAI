@@ -212,17 +212,23 @@ namespace OutlookAI.Core.Com
                     return;
                 }
 
-                if (File.Exists(previousPath))
-                {
-                    File.Delete(previousPath);
-                }
-
-                File.Move(path, previousPath);
+                Rotate(path, previousPath);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 // Somebody is appending: rotate on a later line.
             }
+        }
+
+        /// <summary>Puts the log in the place of the one before it.</summary>
+        internal static void Rotate(string path, string previousPath)
+        {
+            if (File.Exists(previousPath))
+            {
+                File.Delete(previousPath);
+            }
+
+            File.Move(path, previousPath);
         }
     }
 }

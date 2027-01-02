@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -117,6 +118,19 @@ namespace OutlookAI.ComHost.Protocol
         internal static string NewPipeName()
         {
             return "OutlookAI.ComHost." + Guid.NewGuid().ToString("N");
+        }
+
+        /// <summary>The parent's end of the pipe.</summary>
+        internal static NamedPipeServerStream ListenOn(string pipeName)
+        {
+            return new NamedPipeServerStream(
+                pipeName, PipeDirection.InOut, maxNumberOfServerInstances: 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        }
+
+        /// <summary>The child's end of the pipe.</summary>
+        internal static NamedPipeClientStream ConnectTo(string pipeName)
+        {
+            return new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         }
     }
 
