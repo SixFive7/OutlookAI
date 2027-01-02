@@ -572,32 +572,26 @@ foreach ($relative in $scripts) {
 
     foreach ($command in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
         $where = "${relative}:$($command.Extent.StartLineNumber)"
-        if ($null -eq (Get-ErrorRedirection $command)) {
-            # Under Testbed/ and Tools/ a program call dies without a redirection of its own, because the
-            # host or the wrapper supplies one (check 3), so it is judged like a redirected one.
-            if (-not $noRedirectionNeeded -or -not (Test-IsProgramCall $command $context)) { continue }
-            $unredirectedProgramCalls++
-            if (Test-HasMarker $command $lines) { $marked++; continue }
-            $relaxation = Get-Relaxation $command $context
-            if ($null -eq $relaxation) {
-                $stderrProblems += "$where - $(Format-Command $command)`n        calls a native program under 'Stop' in a script under Testbed/ or Tools/, and those run behind a redirection or in a remoting host, where 5.1 dies on its first stderr line whether or not the call redirects anything. Run it through Invoke-NativeCommand { ... } - it is in Testbed/guest/ScriptHelpers.ps1 - or mark it with the reason it cannot die."
+        $died = ''
+        if ($null -ne (Get-ErrorRedirection $command)) {
+            if ((Get-CommandKind $command $context) -eq 'native') {
+                $redirectedCalls++
+                $died = "redirects a native program's stderr under 'Stop'."
             }
-            elseif (-not $relaxation.Loud) {
-                $stderrProblems += "$where - $(Format-Command $command)`n        runs under 'Continue' ($($relaxation.By)) with no try around it, so a missing program would print a message and the caller would read a stale `$LASTEXITCODE. Put the try in."
-            }
-            else {
-                $acceptedBy[$relaxation.Kind] = 1 + [int] $acceptedBy[$relaxation.Kind]
-            }
-            continue
         }
-        $kind = Get-CommandKind $command $context
+        # Under Testbed/ and Tools/ a program call dies without a redirection of its own, because the
+        # host or the wrapper supplies one (check 3), so it is judged like a redirected one.
+        elseif ($noRedirectionNeeded -and (Test-IsProgramCall $command $context)) {
+            $unredirectedProgramCalls++
+            $died = "calls a native program under 'Stop' in a script under Testbed/ or Tools/, and those run behind a redirection or in a remoting host, where 5.1 dies on its first stderr line whether or not the call redirects anything."
+        }
+        else { continue }
 
-        if ($kind -eq 'native') {
-            $redirectedCalls++
+        if ($died) {
             if (Test-HasMarker $command $lines) { $marked++; continue }
             $relaxation = Get-Relaxation $command $context
             if ($null -eq $relaxation) {
-                $stderrProblems += "$where - $(Format-Command $command)`n        redirects a native program's stderr under 'Stop'. Run it through Invoke-NativeCommand { ... } - it is in Testbed/guest/ScriptHelpers.ps1 - or mark it with the reason it cannot die."
+                $stderrProblems += "$where - $(Format-Command $command)`n        $died Run it through Invoke-NativeCommand { ... } - it is in Testbed/guest/ScriptHelpers.ps1 - or mark it with the reason it cannot die."
             }
             elseif (-not $relaxation.Loud) {
                 $stderrProblems += "$where - $(Format-Command $command)`n        runs under 'Continue' ($($relaxation.By)) with no try around it, so a missing program would print a message and the caller would read a stale `$LASTEXITCODE. Put the try in."
@@ -719,7 +713,7 @@ foreach ($relative in $scriptFacts.Keys) {
         elseif (-not $travelsAlone) {
             $restateProblems += "$where - restates $($f.Name) from $($definition.File). Dot-source that file instead; or, if this script reaches a machine on its own, say how on a line '# travels-alone: <how>' and keep the copy identical."
         }
-        elseif (($f.Extent.Text -replace "`r`n", "`n") -ne $definition.Text) {
+        elseif (($f.Extent.Text -replace "`r`n", "`n") -cne $definition.Text) {
             $restateProblems += "$where - its copy of $($f.Name) differs from $($definition.File). A script that travels alone keeps the shared text exactly; change the shared file, then copy it here."
         }
         else {

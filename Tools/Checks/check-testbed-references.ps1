@@ -208,8 +208,9 @@ foreach ($rel in $scanned) {
     $text = Get-Content -LiteralPath $full -Raw
     foreach ($m in [regex]::Matches($text, $refPattern)) {
         $p = $m.Groups[1].Value
-        # A trailing line or line-range citation is a coordinate, not part of the path.
-        $p = [regex]::Replace($p, ':\d+(-\d+)?$', '')
+        # A trailing line or line-range citation is a coordinate, and what follows a # a heading: neither is
+        # part of the path.
+        $p = [regex]::Replace($p, '#.*$|:\d+(-\d+)?$', '')
         $p = $p.TrimEnd('.', ',', ':', ';', ')', '/')
         if (-not $p) { continue }
         # A reference with a wildcard or a placeholder is a shape, not a path.

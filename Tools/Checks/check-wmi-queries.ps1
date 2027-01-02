@@ -191,10 +191,6 @@ try {
 } finally {
     Pop-Location
 }
-if ($files.Count -eq 0) {
-    Write-Host "WMI QUERIES - git ls-files returned nothing under $RepoRoot; a clean result from an empty list would prove nothing."
-    exit 1
-}
 
 $counts = @{}
 $where = @()
@@ -213,6 +209,10 @@ foreach ($file in $files) {
         $counts[$key]++
         $where += "$($file):$($f.Line) $($f.Rule) - $($f.Text)"
     }
+}
+if ($scanned -eq 0) {
+    Write-Host "WMI QUERIES - git ls-files names no code file under $RepoRoot; a clean result from nothing would prove nothing."
+    exit 1
 }
 
 $baseline = $null
