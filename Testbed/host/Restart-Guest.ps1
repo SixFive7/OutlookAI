@@ -67,7 +67,7 @@
 
     Exit codes:
       0  restarted and usable; or a dry run that would have gone ahead
-      1  anything unexpected
+      1  anything unexpected, also when it is not known whether Outlook was asked to quit
       2  refused before anything changed: Outlook's state (an Inspector, a dialog, an Outbox item, the
          installer's mutex), a COM client, a VM that is not ready, a frozen guest without -Refreeze, or
          -Refreeze on a guest that is not frozen
@@ -149,9 +149,9 @@ $ErrorActionPreference = 'Stop'
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 
 # Processes that hold Outlook's object model open while they run. Quit() with one of them attached parks
-# Outlook (README.md, "Outlook Lifetime and the Tray Icon"). testhost and vstest.console are the live
-# suite.
-$script:ComClientProcessNames = @('OutlookAI.McpServer', 'OutlookAI.RemediationTools', 'testhost', 'testhost.x86', 'vstest.console')
+# Outlook (README.md, "Outlook Lifetime and the Tray Icon"). Of the mail server it is the COM host that
+# holds it, also when the server beside it is gone. testhost and vstest.console are the live suite.
+$script:ComClientProcessNames = @('OutlookAI.McpServer', 'OutlookAI.ComHost', 'OutlookAI.RemediationTools', 'testhost', 'testhost.x86', 'vstest.console')
 
 # The quit task's exit codes, as the quit script below gives them.
 $script:QuitCodes = @{
@@ -203,6 +203,17 @@ function Get-QuitMeaning {
     param([int] $Code)
     if ($script:QuitCodes.ContainsKey($Code)) { return $script:QuitCodes[$Code] }
     return "UNEXPECTED($Code)"
+}
+
+# What a quit task that did not quit Outlook means for the run: what to say, and the exit code. 2 is only
+# for the refusals of the quit script, which all come before Quit(). An error the script did not expect may
+# have come from Quit() itself, and a task without an exit code may hang behind it.
+function Get-QuitStop {
+    param([int] $Code)
+    $refused = @(11, 12, 13, 14, 16) -contains $Code
+    $said = "Outlook was NOT quit ($(Get-QuitMeaning $Code))"
+    if (-not $refused -and $Code -ne 10) { $said = "it is not known whether Outlook was asked to quit ($(Get-QuitMeaning $Code))" }
+    return [pscustomobject]@{ Said = $said; Exit = $(if ($refused) { 2 } else { 1 }) }
 }
 
 # Hyper-V's Time Synchronization integration service, by its component id: the display name is
@@ -504,8 +515,11 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'quit code 13 is a refusal for an unreadable default Outbox' 'REFUSED-OUTBOX-UNREADABLE' (Get-QuitMeaning 13)
     Assert-SelfTestEqual 'quit code 16 is a refusal for an open dialog' 'REFUSED-DIALOG-OPEN' (Get-QuitMeaning 16)
     Assert-SelfTestEqual 'an unknown quit code is reported as unexpected' 'UNEXPECTED(99)' (Get-QuitMeaning 99)
+    Assert-SelfTestEqual 'every refusal of the quit script ends the run with 2' '2 2 2 2 2' ((11, 12, 13, 14, 16 | ForEach-Object { (Get-QuitStop $_).Exit }) -join ' ')
+    Assert-SelfTestEqual 'an Outlook that could not be attached to was not quit, which is unexpected' 'Outlook was NOT quit (ATTACH-FAILED)|1' ((Get-QuitStop 10) | ForEach-Object { "$($_.Said)|$($_.Exit)" })
+    Assert-SelfTestEqual 'an error in the quit script, or no exit code at all, leaves it open whether Outlook was asked' @('it is not known whether Outlook was asked to quit (UNEXPECTED(1))|1', 'it is not known whether Outlook was asked to quit (UNEXPECTED(-1))|1') @(1, -1 | ForEach-Object { Get-QuitStop $_ } | ForEach-Object { "$($_.Said)|$($_.Exit)" })
 
-    foreach ($n in @('OutlookAI.McpServer', 'OutlookAI.RemediationTools', 'testhost')) {
+    foreach ($n in @('OutlookAI.McpServer', 'OutlookAI.ComHost', 'OutlookAI.RemediationTools', 'testhost')) {
         Assert-SelfTestEqual "COM client list names $n" $true ($script:ComClientProcessNames -contains $n)
     }
 
@@ -748,10 +762,10 @@ if ($outlookRunning) {
 
     if ($quit.Code -eq 15) { Say '  Outlook exited on its own before the quit task attached.' }
     elseif ($quit.Code -ne 0) {
-        Say "STOPPING: Outlook was NOT quit ($(Get-QuitMeaning $quit.Code)). The guest was NOT restarted. Nothing was forced."
+        $stop = Get-QuitStop $quit.Code
+        Say "STOPPING: $($stop.Said). The guest was NOT restarted. Nothing was forced."
         Say "  job directory in the guest: $($quit.JobDir)"
-        if ($quit.Code -eq 10 -or $quit.Code -eq -1) { exit 1 }
-        exit 2
+        exit $stop.Exit
     }
 
     Say "== waiting up to $OutlookExitTimeoutSeconds s for OUTLOOK.EXE to exit (never killed) =="
