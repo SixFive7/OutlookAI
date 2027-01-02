@@ -843,7 +843,7 @@ choice is left. **He answered Q223, Q248 and Q253 again later that morning: the 
 - **Q223 - the one compose window per Outlook start that still shows.** Its measurement (b) had shown a
   real loss: under Windows' default foreground lock of 200 s, in 1 of the 12 first drafts made more than
   200 s after the last input, Outlook's window took the keyboard focus from the program in front and
-  kept it (`Docs/research/q149-draft-text/README.md`, stage 5). Options: (a) accept it - recommended;
+  kept it (`Docs/research/q149-draft-text/README.md`, cell P6). Options: (a) accept it - recommended;
   (c) the window kept off the screen or minimised while it opens; (d) no compose window, with Outlook's
   main window shown off the screen instead. **His answer, none of the three:** *"find a way to not steal
   focus and not produce a flash. There ought to be a better way. Also, I a munsure of what version I am

@@ -14,7 +14,7 @@ namespace OutlookAI.Core.IndexSearch
     /// than the index, read through Outlook (<c>FreshMerge</c>). So no mail is found or missed by which of the two looked at it.
     /// <para>
     /// The rule is that of Outlook's own search box, because a mail the box shows may not be missed here. It was read out of the
-    /// statements Outlook sends to the index for 82 searches typed into the box (<c>Docs/research/q260-search-truth/</c>):
+    /// statements Outlook sends to the index for 82 searches typed into the box (<c>McpServer/Docs/windows-search.md</c>):
     /// </para>
     /// <list type="bullet">
     /// <item><b>A word</b> is cut at every character that is not a letter, a digit or an underscore, and each

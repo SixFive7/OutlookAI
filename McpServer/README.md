@@ -783,7 +783,7 @@ when the rule that left it out is gone: not one of its 56 mails came in by itsel
 the whole mailbox, or in the five minutes after a restart of Outlook (indexed guest, 2026-12-29). A rebuild of the index
 brings it back, and that is what `byHand` says. After one Outlook has to be started again: while the same Outlook ran on,
 two of four mailboxes had nothing in the new index for 35 minutes, with Windows Search idle, and it began on them when
-Outlook was started anew (`Docs/research/q260-search-truth`, section 3). So a mailbox that is missing while Windows Search
+Outlook was started anew ([Docs/windows-search.md](Docs/windows-search.md)). So a mailbox that is missing while Windows Search
 is done gets the restart first (`SearchRefusalTexts.RestartFirst`): right after a rebuild it is all that is missing, and it
 costs a minute where a rebuild can cost hours. Missing is a mailbox of which the index holds nothing, or of which more is
 missing than it holds and than a refusal can name (10): its mails are never called unreadable.
@@ -1018,7 +1018,7 @@ leaves the other's mail out.
 ### What the words mean
 
 **A search finds what Outlook's own search box finds** (question 260). The rule was read out of the statements the
-box sends for 82 queries (`Docs/research/q260-search-truth/`). `IndexSearch/SearchWords` holds it for both ways a
+box sends for 82 queries ([Docs/windows-search.md](Docs/windows-search.md)). `IndexSearch/SearchWords` holds it for both ways a
 mail is found, the index and the new-mail check. Written twice, a mail would come and go with the index.
 
 - Every word is required, in any order and in any field searched. `search_in` is `everywhere` (the box's 17
@@ -1545,7 +1545,7 @@ today. A newer decision has a question number, and [QUESTIONS.md](../QUESTIONS.m
 **The same letter and number can be something else:**
 
 - **D50 and higher** are in `Docs/overnight-review-2026-10-03.md`, D62 about the generated mail of the test machines for one. That list has a D1 to D49 too, which no comment means.
-- **A number behind a question belongs to that question**: "Q74 C1", "Q74 D1", "question 260, Q8" (`Docs/research/q260-search-truth/`).
+- **A number behind a question belongs to that question**: "Q74 C1", "Q74 D1", "question 260, Q8" ([Docs/windows-search.md](Docs/windows-search.md)).
 - **Beside Q149, "cell" or a count of tries** ("W6, 60 of 60"), L1, W6, B1, C4, P9, D1 and S1-L1 are cells and rules of one measurement of how a draft is written, `Docs/research/q149-draft-text/`.
 - **"Gap B3"**, and a bare A2, B1 or B3 in a comment on the index or the search, are rows of `Docs/completeness-gaps.md`.
 - **"Stage S4" and "survey group A09"** are steps and lists of the refactor that made the code shared (Q154).
