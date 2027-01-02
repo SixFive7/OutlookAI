@@ -58,9 +58,9 @@ public static class LiveHubPopulationFreshness
             ?? throw new InvalidOperationException(
                 $"The hub population manifest records an anchor that is not a UTC instant ('{header.AnchorUtc}').");
 
-        // The indexed guest's hub holds undated contacts too, or all three kinds that are not mail, as its shape key
-        // says. The newest dated item, by which the age goes, is the same with them: the appointments and tasks are dated
-        // older than every mail.
+        // The indexed guest's hub holds all three kinds that are not mail, as its shape key says. The newest dated item, by
+        // which the age goes, is the same with them: the appointments and tasks are dated older than every mail, and the
+        // index gives the contacts no date.
         var options = new CorpusPlanOptions(header.CorpusId, header.Seed, anchor)
         {
             Population = CorpusPopulationKind.Hub,
