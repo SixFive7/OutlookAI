@@ -294,26 +294,40 @@ if ($runtimeVersion -and $runtimeFolder -and $serverTfm -and $comHostTfm -and $r
 
 # ---------------------------------------------------------------------------------------------
 # 10. Failures raised inside the COM host.
-#     Every exception type thrown by the code behind the IOutlookSession contract must be a
-#     `case nameof(...)` in ComHostErrorMapper's switch.
+#     Every exception type made by the code behind the IOutlookSession contract must be a
+#     `case nameof(...)` in ComHostErrorMapper's switch, or stand in $neverLeavesTheHost with what stops it.
 #
 #     The COM host is a child process, so an exception cannot pass to the server by itself: the child
 #     writes it as four fields, and the parent rebuilds the exception from that switch. A type the switch
-#     does not name arrives as ComHostRemoteException, and every layer that decides by exception type
-#     misses it: OutlookTools.GuardAsync, which picks the advice an agent reads, and ComGateway, which
-#     rebuilds its connection on a COMException. A new `throw new SomeException(...)` in the COM layer
-#     compiles all the same.
+#     does not name arrives as ComHostRemoteException, and its own advice for the agent is lost
+#     (IKnownFailure), and so is what decides by type: the mail service, and ComGateway, which rebuilds its
+#     connection on a COMException. A new `throw new SomeException(...)` there compiles all the same.
 #
-#     Core/Com and Core/Text are what runs behind the contract, and ComHost/Host is the dispatch that
-#     calls it. ComHost/Protocol is left out, because nothing it throws travels to the parent: a stream
-#     out of step ends the host. A response too large to send reaches the parent as an error whose type
-#     name the serve loop writes itself, so there is no `throw new` to find for it.
+#     It reads every `new SomeException(`, not only behind a `throw`, because some are made by a method that
+#     hands them to the throw. Behind the contract runs Core/Com and what it calls, and ComHost/Host is the
+#     dispatch. ComHost/Protocol is left out, because nothing it throws travels to the parent: a stream out of
+#     step ends the host. A response too large to send reaches the parent as an error whose type name the serve
+#     loop writes itself, so there is no exception to find for it.
 # ---------------------------------------------------------------------------------------------
 $script:Checks++
 $comHostSourceDirs = @(
     'McpServer/OutlookAI.Core/Com',
     'McpServer/OutlookAI.Core/Text',
+    'McpServer/OutlookAI.Core/Mapi',
+    'McpServer/OutlookAI.Core/Contacts',
+    'McpServer/OutlookAI.Core.AddIn',
     'McpServer/OutlookAI.ComHost/Host')
+$neverLeavesTheHost = @{
+    'DraftWriteException'        = 'OneUndoStep undoes the write and answers with the message.'
+    'FileNotFoundException'      = 'ContactCopies catches it with every IOException and answers without the copy.'
+    'FormatException'            = 'JsonTree reads what AI apps and the log of contact changes hold, in the server and the add-in only.'
+    'InvalidDataException'       = 'DraftFileReader reads attachments for the pane, in the add-in only.'
+    'MapiCallException'          = 'MapiQuestions.Ask catches every failure and answers without that mailbox.'
+    'OperationCanceledException' = 'WhenOutlookIsFree waits for Outlook for the pane, in the add-in only.'
+    'SignatureRefusedException'  = 'The server raises it before it asks the host for a draft; the host says it in its answer.'
+    'TooMuchTextException'       = 'DraftFileReader reads attachments for the pane, in the add-in only.'
+    'Win32Exception'             = 'MapiQuestions.Ask, as for MapiCallException: Outlook''s MAPI library does not load.'
+}
 
 $thrownTypes = New-Object System.Collections.Generic.HashSet[string]
 $comHostFilesScanned = 0
@@ -327,7 +341,7 @@ foreach ($dir in $comHostSourceDirs) {
     foreach ($file in @(Get-ChildItem -LiteralPath $fullDir -Filter '*.cs' -File)) {
         $comHostFilesScanned++
         $source = Get-Content -LiteralPath $file.FullName -Raw
-        foreach ($m in [regex]::Matches($source, 'throw\s+new\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\(')) {
+        foreach ($m in [regex]::Matches($source, 'new\s+([A-Za-z_][A-Za-z0-9_.]*Exception)\s*\(')) {
             # A type is written with and without its namespace, so the last part of the name is
             # compared, which is also what nameof() gives on the other side.
             $null = $thrownTypes.Add(($m.Groups[1].Value -split '\.')[-1])
@@ -341,13 +355,16 @@ $mapperCases = Get-PinnedAll 'McpServer/OutlookAI.ComHost/Supervision/ComHostErr
 if ($comHostFilesScanned -eq 0) {
     Fail "COM host failure types" "no .cs files found under $($comHostSourceDirs -join ', ') - the layout changed and this check no longer proves anything."
 } elseif ($thrownTypes.Count -eq 0) {
-    Fail "COM host failure types" "found no 'throw new' anywhere in $comHostFilesScanned COM-host source files, which cannot be right - the pattern stopped matching and this check has switched itself off."
+    Fail "COM host failure types" "found no exception made anywhere in $comHostFilesScanned COM-host source files, which cannot be right - the pattern stopped matching and this check has switched itself off."
 } elseif ($mapperCases) {
-    $unmapped = @($thrownTypes | Where-Object { $mapperCases -cnotcontains $_ } | Sort-Object)
-    if ($unmapped.Count -gt 0) {
-        Fail "COM host failure types" "the COM host raises $($unmapped -join ', ') but ComHostErrorMapper has no case for $(if ($unmapped.Count -eq 1) { 'it' } else { 'them' }). Raised in the child, $(if ($unmapped.Count -eq 1) { 'it arrives' } else { 'they arrive' }) as ComHostRemoteException instead, so the tool layer cannot choose advice by type and ComGateway cannot recognise a disconnect - the message survives, the meaning does not. Add the case to ComHostErrorMapper.ToException, or raise a type it already models."
+    $unmapped = @($thrownTypes | Where-Object { $mapperCases -cnotcontains $_ -and $neverLeavesTheHost.Keys -cnotcontains $_ } | Sort-Object)
+    $gone = @($neverLeavesTheHost.Keys | Where-Object { -not $thrownTypes.Contains($_) -or $mapperCases -ccontains $_ } | Sort-Object)
+    if ($gone.Count -gt 0) {
+        Fail "COM host failure types" "`$neverLeavesTheHost names $($gone -join ', '), and nothing behind the contract makes $(if ($gone.Count -eq 1) { 'it' } else { 'them' }) any more, or ComHostErrorMapper has a case for it. Take the name out of the list."
+    } elseif ($unmapped.Count -gt 0) {
+        Fail "COM host failure types" "the COM host raises $($unmapped -join ', ') but ComHostErrorMapper has no case for $(if ($unmapped.Count -eq 1) { 'it' } else { 'them' }). Raised in the child, $(if ($unmapped.Count -eq 1) { 'it arrives' } else { 'they arrive' }) as ComHostRemoteException instead, so the agent gets no advice and ComGateway cannot recognise a disconnect - the message survives, the meaning does not. Add the case to ComHostErrorMapper.ToException, raise a type it already models, or, when it is always caught before, name it in `$neverLeavesTheHost with what catches it."
     } else {
-        Pass "COM host failure types" "$($thrownTypes.Count) raised, all modelled ($comHostFilesScanned files scanned)"
+        Pass "COM host failure types" "$($thrownTypes.Count - $neverLeavesTheHost.Count) raised, all modelled ($comHostFilesScanned files scanned)"
     }
 }
 
