@@ -540,10 +540,10 @@ somewhere else.
 REFUSING TO RUN: -ExpectedSha512 was not supplied.
 
 This script is about to run an installer with SYSTEM rights on a machine that is rebuilt from
-committed scripts, and there is deliberately no default hash to fall back on - see THE HASH IS
-MANDATORY in the banner. Microsoft publishes a SHA-512 for every .NET installer on its download
-page and in its release metadata; Testbed/host/Publish-LiveTierPayload.ps1 prints the hash of
-the file you staged so the two can be compared in one line. Record it in Testbed/MEDIA.md.
+committed scripts, and there is no default hash to fall back on. Testbed/MEDIA.md has the SHA-512 of
+the installer it names. For another one, take the SHA-512 that Microsoft publishes on its download page
+and in its release metadata, and record it there; Testbed/host/Publish-LiveTierPayload.ps1 prints the
+hash of the file you staged, to compare.
 "@
         }
 
@@ -635,13 +635,11 @@ SHA-512, and update Testbed/MEDIA.md so the next rebuilder is not doing this aga
         $configXml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  WRITTEN BY Testbed/guest/Install-DotnetSdk.ps1. Not part of the repository - the host-side
-  checkout has no NuGet.config and must not acquire one.
+  Written by Testbed/guest/Install-DotnetSdk.ps1, and no part of the repository.
 
-  THE GUEST HAS NO NETWORK. <clear/> is the load-bearing element: without it an inherited
-  nuget.org source turns every restore into a timeout whose error names a network fault rather
-  than a missing package, which is the wrong thing to go looking for. With it, a package that
-  was not staged fails immediately and says which one.
+  The guest has no network. Without <clear/> an inherited nuget.org source turns every restore into
+  a timeout whose error names a network fault. With it, a package that was not staged fails at once
+  and is named.
 -->
 <configuration>
   <packageSources>
@@ -834,10 +832,8 @@ switch ($verdict) {
 foreach ($n in $notes) { Say "  - $n" }
 
 Say ''
-Say 'REGISTRY AND EXIT CODES ARE NOT THE ANSWER HERE EITHER. The only claim this script makes is'
-Say 'about the rungs it actually ran, listed above. It says nothing about whether the live tier passes,'
-Say 'whether the tier profile is correct, or whether the mailbox guards are satisfied - those are'
-Say 'the runbook, and they are proven by running it.'
+Say 'This says nothing about whether the live tests pass, whether the tier profile is right, or whether'
+Say 'the mailbox guards are satisfied: only a live run shows that.'
 
 if ($verdict -eq $VerdictTestReady) { exit 0 }
 if ($verdict -eq $VerdictSdkOnly)   { exit 2 }

@@ -633,8 +633,8 @@ public static class OaiRehearsalDesk {
     [DllImport("user32.dll")] static extern bool GetCursorPos(out OutlookAI.Core.AddIn.NativeWindows.POINT p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(OutlookAI.Core.AddIn.NativeWindows.POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint which);
-    // Another program's window can lie over this one, and the click would answer that: seen on 2026-12-29 with two setups that
-    // asked at once. So the window comes to the top first, for which a script needs the always-on-top of a moment.
+    // Another program's window can lie over this one, as when two setups ask at once, and the click would answer that one. So
+    // the window comes to the top first, for which a script has to make it always-on-top for a moment.
     public static void ClickOn(IntPtr h) {
         PointAt(h);
         OutlookAI.Core.AddIn.NativeWindows.POINT p; IntPtr window = GetAncestor(h, 2);
@@ -686,11 +686,11 @@ public static class OaiRehearsalDesk {
         for (int i = 1; i <= 20; i++) { System.Threading.Thread.Sleep(30); SetCursorPos(x + (toX - x) * i / 20, y); }
         System.Threading.Thread.Sleep(300); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
-    // The wheel turned down over a point, as far as it goes.
+    // The wheel turned down over a point, 15 notches.
     public static void WheelDown(int x, int y) { SetCursorPos(x, y); for (int i = 0; i < 15; i++) { System.Threading.Thread.Sleep(80); mouse_event(0x0800, 0, 0, unchecked((uint)-120), UIntPtr.Zero); } }
     [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint part, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object found);
     // Whether a check box the add-in draws itself is ticked, as it tells a screen reader: part -4 is the control's own area,
-    // 0x10 the state "checked". UI Automation's .NET library had no such answer from it (2026-12-28).
+    // 0x10 the state "checked". UI Automation's .NET library gives no such answer for it.
     public static bool IsTicked(IntPtr h) {
         Guid iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object found;
         Marshal.ThrowExceptionForHR(AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref iid, out found));
@@ -1257,7 +1257,7 @@ function Test-Uninstall([string] $Label, [switch] $FromReleased) {
     Add-Check 'the uninstaller takes OutlookAI out' ($gone -and -not $s.version -and -not $s.manifest) "$took s, exit $($p.ExitCode), version '$($s.version)', manifest '$($s.manifest)'"
     $lost = @(Get-SettingsLost $before $after)
     $theirs = @($lost | Where-Object { $_ -match $Choices })
-    Add-Check 'every setting is still there, as the changelog says' ($after.Count -gt 0 -and $lost.Count -eq 0) "$($before.Count) value(s) before, $($after.Count) after; gone or changed but setup's own and the AI apps' records: $($lost.Count), $($theirs.Count) of them a choice of the person's: $($theirs -join '; ')"
+    Add-Check 'every setting is still there' ($after.Count -gt 0 -and $lost.Count -eq 0) "$($before.Count) value(s) before, $($after.Count) after; gone or changed but setup's own and the AI apps' records: $($lost.Count), $($theirs.Count) of them a choice of the person's: $($theirs -join '; ')"
     $log = Join-Path $results "uninstall-$Label.log"
     $said = @()
     if (Test-Path -LiteralPath $log) { $said = @([System.IO.File]::ReadAllLines($log) | Where-Object { $_ -match 'Settings: ' } | ForEach-Object { ($_ -replace '^\S+ \S+\s+', '') }) }

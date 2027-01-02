@@ -321,17 +321,17 @@ function Get-SinkEnvironment {
 
     $store = ConvertTo-InbucketStoragePath -Path (Join-Path $Root $StoreDirName)
     return @(
-        [pscustomobject]@{ Name = 'INBUCKET_LOGLEVEL';                Value = $Level;                 Why = 'debug logs every POP3 command line an account sends, PASS included - the evidence for the Outlook half of the password question.' }
+        [pscustomobject]@{ Name = 'INBUCKET_LOGLEVEL';                Value = $Level;                 Why = 'debug logs every POP3 command line an account sends, PASS included, which shows whether Outlook logs in.' }
         [pscustomobject]@{ Name = 'INBUCKET_MAILBOXNAMING';           Value = 'local';                Why = 'A message for NAME@anything is filed under mailbox "name", and POP3 USER name reads exactly that. This is what stops two accounts taking each other''s mail.' }
         [pscustomobject]@{ Name = 'INBUCKET_SMTP_ADDR';               Value = "${SinkHost}:$Smtp";    Why = 'Submission. Loopback only: any other address is an open relay on a test VM.' }
         [pscustomobject]@{ Name = 'INBUCKET_POP3_ADDR';               Value = "${SinkHost}:$Pop3";    Why = 'Retrieval. Loopback only.' }
         [pscustomobject]@{ Name = 'INBUCKET_WEB_ADDR';                Value = "${SinkHost}:$Web";     Why = 'Web UI and REST API. It cannot be switched off, so it is confined to loopback. Nothing under test uses it.' }
-        [pscustomobject]@{ Name = 'INBUCKET_SMTP_TLSENABLED';         Value = 'false';                Why = 'The tier profile sets SMTPUseSSL=0. The default already, written down so it cannot drift.' }
+        [pscustomobject]@{ Name = 'INBUCKET_SMTP_TLSENABLED';         Value = 'false';                Why = 'The tier profile sets SMTPUseSSL=0. The default, written down.' }
         [pscustomobject]@{ Name = 'INBUCKET_POP3_TLSENABLED';         Value = 'false';                Why = 'The tier profile sets POP3UseSSL=0; with this false the capability list offers no STLS.' }
         [pscustomobject]@{ Name = 'INBUCKET_STORAGE_TYPE';            Value = 'file';                 Why = 'Survives a restart, and its message ids are timestamps - the memory store numbers from 1 again after every restart, which would reuse UIDLs.' }
         [pscustomobject]@{ Name = 'INBUCKET_STORAGE_PARAMS';          Value = "path:$store";          Why = 'Where the file store lives. The $ stands for the drive colon; this setting reserves ":" to separate key from value.' }
         [pscustomobject]@{ Name = 'INBUCKET_STORAGE_RETENTIONPERIOD'; Value = '24h';                  Why = 'Mail nobody collected is purged after a day, so a failed run cannot leave residue in the sink for good. The default, written down.' }
-        [pscustomobject]@{ Name = 'INBUCKET_STORAGE_MAILBOXMSGCAP';   Value = '500';                  Why = 'Past this the oldest message in a mailbox is dropped silently. The default, written down; a live run sends thirteen.' }
+        [pscustomobject]@{ Name = 'INBUCKET_STORAGE_MAILBOXMSGCAP';   Value = '500';                  Why = 'Past this the oldest message in a mailbox is dropped silently. The default, written down; a live run sends far fewer.' }
     )
 }
 
@@ -1098,7 +1098,7 @@ function Test-LoginShapes {
             Pass "POP3 accepts $label" 'and the session reaches TRANSACTION'
         }
         catch {
-            Fail "POP3 accepts $label" ($_.Exception.Message + ' - the tier account stores no password, so a sink that refuses this makes Outlook prompt, and on an unattended guest a prompt is a hang.')
+            Fail "POP3 accepts $label" ($_.Exception.Message + ' - Outlook may hold any password or none for this sink, and a sink that refuses one makes Outlook prompt, which on an unattended guest is a hang.')
         }
         finally {
             Close-Pop3Session -Session $session
@@ -1191,7 +1191,7 @@ function Invoke-RoundTripProof {
 
     $elapsed = ((Get-Date) - $started).TotalSeconds
     if ($elapsed -le $RoundTripBudgetSeconds) { Pass 'the round trip fits its budget' (Format-Invariant '{0:N1} s of {1} s' @($elapsed, $RoundTripBudgetSeconds)) }
-    else { Fail 'the round trip fits its budget' (Format-Invariant '{0:N1} s against {1} s. The suite''s tightest arrival deadline is 120 s and has to cover Outlook too.' @($elapsed, $RoundTripBudgetSeconds)) }
+    else { Fail 'the round trip fits its budget' (Format-Invariant '{0:N1} s against {1} s. The live tests wait minutes for a mail, and that has to cover Outlook too.' @($elapsed, $RoundTripBudgetSeconds)) }
 }
 
 function Invoke-IsolationProof {
@@ -1328,7 +1328,7 @@ function Invoke-RestartProof {
     Write-SinkLog ''
     Write-SinkLog "Restart through the scheduled task '$TaskName'."
     if (Test-OutlookRunning) {
-        Note 'SKIPPED: Outlook is running, and restarting the sink under a polling Outlook is the nondeterminism this avoids. Close Outlook and re-run -Verify to prove the restart.'
+        Note 'SKIPPED: Outlook is running, and a restart of the sink would disturb it. Close Outlook and run -Verify again to prove the restart.'
         return
     }
 
@@ -1866,7 +1866,7 @@ function Invoke-SelfTest {
     Write-Host '  - that Inbucket 3.1.1 behaves as its source reads: an empty PASS accepted, DELE at QUIT,'
     Write-Host '    numbers fixed after DELE, TOP working, mailboxes isolated, ids never reused (-Verify);'
     Write-Host '  - that the scheduled task starts it at boot as SYSTEM with no window (reboot, then -Verify);'
-    Write-Host '  - whether Outlook, holding no stored password, logs in or prompts (Docs/live-tier-on-the-vm.md 2.7).'
+    Write-Host '  - whether Outlook logs in to it with the password that New-TierProfile.ps1 -StoreSinkPassword stored.'
     return (Complete-SelfTest)
 }
 
@@ -1914,7 +1914,7 @@ if ($script:Failures.Count -gt 0) {
 if ($verdict) {
     Write-SinkLog "VERDICT: $verdict"
     switch ($verdict) {
-        $VerdictReady  { Write-SinkLog '  The sink answers SMTP and POP3 on loopback and hands back exactly what it was given. Whether Outlook logs in to it without a stored password is a separate question - Docs/live-tier-on-the-vm.md section 2.7.' }
+        $VerdictReady  { Write-SinkLog '  The sink answers SMTP and POP3 on loopback and hands back exactly what it was given. Outlook logs in to it only with a stored password: New-TierProfile.ps1 -StoreSinkPassword stores one.' }
         $VerdictAbsent { Write-SinkLog '  Nothing is installed. Run with -ExpectedSha256 <hash> -Execute.' }
         $VerdictBroken { Write-SinkLog "  Something that should work does not. The FAIL lines say which; the sink's own log is $(Join-Path $InstallRoot.TrimEnd('\') $SinkLogName)." }
     }

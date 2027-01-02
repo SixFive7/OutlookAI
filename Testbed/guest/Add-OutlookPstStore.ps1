@@ -257,7 +257,7 @@ function Invoke-SelfTest {
     Write-Host '== what may be a store display name =='
 
     Assert-SelfTestEqual 'an ordinary name is fine' $null (Test-StoreDisplayName -DisplayName 'Corpus A')
-    Assert-SelfTestEqual 'an @ is fine - measured twice on this build' $null (Test-StoreDisplayName -DisplayName 'test@vm.invalid')
+    Assert-SelfTestEqual 'an @ is fine' $null (Test-StoreDisplayName -DisplayName 'test@vm.invalid')
     Assert-SelfTestEqual 'a dotted address is fine' $null (Test-StoreDisplayName -DisplayName 'identity@vm.invalid')
     Assert-SelfTestEqual 'an empty name refuses' $true ((Test-StoreDisplayName -DisplayName '') -like '*is empty*')
     Assert-SelfTestEqual 'a whitespace-only name refuses' $true ((Test-StoreDisplayName -DisplayName '   ') -like '*is empty*')
@@ -348,9 +348,8 @@ function Invoke-SelfTest {
     Write-Host ''
     Write-Host 'NOT COVERED HERE. These need a guest with Outlook, and nothing here can stand in for them:'
     Write-Host '  * binding Outlook at all, and which profile GetDefaultFolder lands on'
-    Write-Host '  * NameSpace.AddStoreEx - including whether it spins, which it has done once'
-    Write-Host '  * whether Store.DisplayName follows the root-folder rename (measured 2026-09-15,'
-    Write-Host '    by Rename-OutlookStore.ps1, and NOT re-measured by this self-test)'
+    Write-Host '  * NameSpace.AddStoreEx - including whether it spins'
+    Write-Host '  * whether Store.DisplayName follows the root-folder rename'
     Write-Host '  * the FilePath Outlook reports back, and how it normalises the one it was given'
     Write-Host '  * the guard (Assert-TestbedGuest) and the PST directory check (Resolve-PstPath)'
 
@@ -487,9 +486,8 @@ Make '$ProfileName' the default, close Outlook, and run this again:
         Write-Host ''
         $storeType = Get-AddStoreExType -Format $Format
         Write-Host "  calling NameSpace.AddStoreEx('$resolved', $storeType) ..."
-        Write-Host '  IF THIS LINE IS THE LAST THING IN THE TRANSCRIPT, AddStoreEx IS SPINNING. It has done'
-        Write-Host '  that once on this project, unexplained (Docs/autonomous-session-log.md). Nothing here'
-        Write-Host '  can time out a COM call on its own thread. Wait. DO NOT taskkill OUTLOOK.EXE -'
+        Write-Host '  IF THIS LINE IS THE LAST THING IN THE TRANSCRIPT, AddStoreEx IS SPINNING. Nothing'
+        Write-Host '  here can time out a COM call on its own thread. Wait. DO NOT taskkill OUTLOOK.EXE -'
         Write-Host '  mailbox-safety rule 7 forbids it outright. If it never returns, revert the checkpoint.'
         $ns.AddStoreEx($resolved, $storeType)
         Write-Host '  AddStoreEx returned.'
@@ -519,12 +517,9 @@ Make '$ProfileName' the default, close Outlook, and run this again:
         throw @"
 Store.DisplayName reads '$($after.DisplayName)', not '$DisplayName'.
 
-The root folder was renamed and the store did not follow. That is the outcome four research passes
-could not rule out and one guest run (Rename-OutlookStore.ps1, 2026-09-15, build 16.0.17932) then
-did - so if you are seeing it, something about this store or this build is different from that one,
-and it matters: every test that looks a store up by display name will miss this one, on a machine
-that otherwise looks correctly built. Do not build anything further on this profile until it is
-understood.
+The root folder was renamed and the store did not follow. Every test that looks a store up by
+display name will miss this one, on a machine that otherwise looks correctly built. Do not build
+anything further on this profile until it is understood.
 "@
     }
 }
@@ -548,5 +543,5 @@ Write-Host '  bystanderStoreDisplayNames  - refuses every write to it. Corpus an
 Write-Host '                                need it; the HUB and the IDENTITY store must NOT have it.'
 Write-Host 'Testbed/README.md section 3b says why.'
 Write-Host ''
-Write-Host 'Outlook was left running, deliberately: mailbox-safety rule 7 prefers it headless to any'
-Write-Host 'kill, and Build-Corpus.ps1 refuses to run unless Outlook is already up and warm.'
+Write-Host 'Outlook was left running: mailbox-safety rule 7 prefers it headless to any kill, and'
+Write-Host 'Build-Corpus.ps1 refuses to run unless Outlook is already up and warm.'

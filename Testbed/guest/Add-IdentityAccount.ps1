@@ -348,7 +348,7 @@ function Get-MintItemsRefusal {
     if ($unread.Count -gt 0) { return ("the item count of {0} folder(s) would not read ({1}), so nothing proves the store is empty" -f $unread.Count, (($unread | ForEach-Object { $_.Path }) -join ', ')) }
     $held = @($all | Where-Object { $_.Items -gt 0 })
     if ($held.Count -gt 0) {
-        return ("it already holds items ({0}), and a store with items is never attached to a second profile by script (Docs/live-tier-on-the-vm.md section 2.6)" -f (($held | ForEach-Object { '{0}={1}' -f $_.Path, $_.Items }) -join ', '))
+        return ("it already holds items ({0}), and a store with items is never attached to a second profile by script" -f (($held | ForEach-Object { '{0}={1}' -f $_.Path, $_.Items }) -join ', '))
     }
     if ($Truncated) { return 'the folder walk stopped at its limit before it had counted every folder' }
     return $null
@@ -416,7 +416,7 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'a PST folder EntryID carries its node id in its last four bytes, little-endian' ((Get-PstFolderNid (ConvertFrom-HexString $rootHex)) -eq 0x122)
     Assert-SelfTestTrue 'an EntryID of another shape has no PST node id' ($null -eq (Get-PstFolderNid (ConvertFrom-HexString ('00' * 46))))
     $why = Get-DeliveryFolderRefusal -EntryIdHex $rootHex -Name '' -Visible $false
-    Assert-SelfTestTrue 'the measured binding - the PST''s ROOT - is refused, by name' ($null -ne $why -and $why.Contains('non-IPM ROOT'))
+    Assert-SelfTestTrue 'the PST''s root folder is refused, by name' ($null -ne $why -and $why.Contains('non-IPM ROOT'))
     Assert-SelfTestTrue 'even if it were named and reported visible' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex $rootHex -Name 'Inbox' -Visible $true))
     Assert-SelfTestTrue 'Top of Outlook data file is not an Inbox either' ((Get-DeliveryFolderRefusal -EntryIdHex ($uid + '22800000') -Name 'identity@vm.invalid' -Visible $true).Contains('IPM subtree root'))
     Assert-SelfTestTrue 'nor the search root' ($null -ne (Get-DeliveryFolderRefusal -EntryIdHex ($uid + '42800000') -Name 'Search Root' -Visible $true))
@@ -440,15 +440,15 @@ function Invoke-SelfTest {
     # The mint. Each refusal has its control beside it.
     $minted = 'C:\OutlookAI-Tier\Outlook Data File - IdentityMint.pst'
     $before = @('Outlook Data File - CorpusProfile.pst', 'Outlook.pst')
-    Assert-SelfTestTrue 'the mint preflight passes the measured guest: no import pending, a new profile name, ForcePSTPath there (the control)' ($null -eq (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true))
+    Assert-SelfTestTrue 'the mint preflight passes a guest with no import pending, a new profile name and ForcePSTPath there (the control)' ($null -eq (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true))
     $why = Get-MintPreflightRefusal -ImportPrf 'C:\OutlookAI-Tier\identity-account.prf' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true
-    Assert-SelfTestTrue 'a pending ImportPRF - CP-09-ADDIN-READY on both guests - refuses the mint, and says how to complete it' ($null -ne $why -and $why.Contains('ImportPRF') -and $why.Contains('-CancelLogonPrompt'))
+    Assert-SelfTestTrue 'a pending ImportPRF refuses the mint, and says how to complete it' ($null -ne $why -and $why.Contains('ImportPRF') -and $why.Contains('-CancelLogonPrompt'))
     Assert-SelfTestTrue 'a mint profile that already exists refuses (/PIM would open it, not mint)' ((Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $true -MintProfileName 'IdentityMint' -ForcePstPath 'C:\OutlookAI-Tier' -ForcePstPathExists $true).Contains('already exists'))
     Assert-SelfTestTrue 'no ForcePSTPath refuses' ($null -ne (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath '' -ForcePstPathExists $false))
     Assert-SelfTestTrue 'a ForcePSTPath that is not there refuses' ($null -ne (Get-MintPreflightRefusal -ImportPrf '' -MintProfileExists $false -MintProfileName 'IdentityMint' -ForcePstPath 'C:\Nowhere' -ForcePstPathExists $false))
 
     $one = @([pscustomobject]@{ FilePath = $minted; IsDefault = $true })
-    Assert-SelfTestTrue 'the measured minted store is found: the one default store, a new file in ForcePSTPath (the control)' ((Select-MintedStore -Stores $one -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Row.FilePath -eq $minted)
+    Assert-SelfTestTrue 'the minted store is found: the one default store, a new file in ForcePSTPath (the control)' ((Select-MintedStore -Stores $one -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Row.FilePath -eq $minted)
     Assert-SelfTestTrue 'and ForcePSTPath compares without its case or a trailing backslash' ($null -eq (Select-MintedStore -Stores $one -PstsBefore $before -ForcePstPath 'c:\outlookai-tier\').Refusal)
     $two = @($one) + @([pscustomobject]@{ FilePath = 'C:\OutlookAI-Tier\Outlook.pst'; IsDefault = $false })
     Assert-SelfTestTrue 'a mint profile holding two stores refuses' ($null -ne (Select-MintedStore -Stores $two -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
@@ -459,7 +459,7 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'no store at all refuses' ($null -ne (Select-MintedStore -Stores @() -PstsBefore $before -ForcePstPath 'C:\OutlookAI-Tier').Refusal)
 
     $empty = @('Deleted Items', 'Inbox', 'Outbox', 'Sent Items', 'Calendar', 'Contacts', 'Journal', 'Notes', 'Tasks', 'Drafts', 'RSS Feeds') | ForEach-Object { [pscustomobject]@{ Path = $_; Items = 0 } }
-    Assert-SelfTestTrue 'the measured minted store - every folder empty - may be attached (the control)' ($null -eq (Get-MintItemsRefusal -Folders $empty -Truncated $false))
+    Assert-SelfTestTrue 'a minted store whose every folder is empty may be attached (the control)' ($null -eq (Get-MintItemsRefusal -Folders $empty -Truncated $false))
     $withItem = @($empty) + @([pscustomobject]@{ Path = 'Inbox/Sub'; Items = 1 })
     $why = Get-MintItemsRefusal -Folders $withItem -Truncated $false
     Assert-SelfTestTrue 'one item anywhere refuses, and names the folder' ($null -ne $why -and $why.Contains('Inbox/Sub=1'))
@@ -471,9 +471,9 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'the identity store is the minted file the record names, when -PstPath is not given' ((Resolve-IdentityPstPath -BoundPath '' -MintRecord $record).Path -eq $minted)
     Assert-SelfTestTrue '-PstPath wins over the record' ((Resolve-IdentityPstPath -BoundPath 'D:\x.pst' -MintRecord $record).Path -eq 'D:\x.pst')
     Assert-SelfTestTrue 'a record from -Phase Mint alone - nothing minted yet - refuses' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord ([pscustomobject]@{ MintProfile = 'IdentityMint' })).Refusal)
-    Assert-SelfTestTrue 'no record and no -PstPath refuses - there is no default path any more' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord $null).Refusal)
+    Assert-SelfTestTrue 'no record and no -PstPath refuses: there is no default path' ($null -ne (Resolve-IdentityPstPath -BoundPath '' -MintRecord $null).Refusal)
     # The same rule that refuses an AddStoreEx store's root accepts the Inbox of a minted store.
-    Assert-SelfTestTrue 'the minted store''s measured Inbox (node 0x8082) is a delivery folder nothing refuses' ($null -eq (Get-DeliveryFolderRefusal -EntryIdHex '0000000006BC1DA715E59C419E92901D3513E13682800000' -Name 'Inbox' -Visible $true))
+    Assert-SelfTestTrue 'the minted store''s Inbox (node 0x8082) is a delivery folder nothing refuses' ($null -eq (Get-DeliveryFolderRefusal -EntryIdHex '0000000006BC1DA715E59C419E92901D3513E13682800000' -Name 'Inbox' -Visible $true))
 
     Write-Host ''
     Write-Host 'The guest halves - the import, AddStoreEx, the COM reads and whether Outlook honours the bound values - are what -Phase proves, not this.'
@@ -619,7 +619,7 @@ switch ($Phase) {
         $record = [pscustomobject]@{ MintProfile = $MintProfileName; ForcePSTPath = $force; PstsBefore = $before; RecordedAt = (Get-Date).ToString('o') }
         Set-Content -LiteralPath $MintRecordPath -Value ($record | ConvertTo-Json) -Encoding UTF8
         Say "wrote $MintRecordPath"
-        Say "NEXT: start  OUTLOOK.EXE /PIM $MintProfileName  in session 1 (Register-InteractiveTask.ps1) and let it settle ~90 s - it opens 'Outlook Today' with no dialog (measured) - then:"
+        Say "NEXT: start  OUTLOOK.EXE /PIM $MintProfileName  in session 1 (Register-InteractiveTask.ps1) and let it settle ~90 s - it opens 'Outlook Today' with no dialog - then:"
         Say '  .\Add-IdentityAccount.ps1 -Phase CaptureMint -Execute'
     }
     'CaptureMint' {
@@ -692,7 +692,7 @@ switch ($Phase) {
             else { Say "Setup\$n already absent" }
         }
         if ((Get-ItemProperty -LiteralPath $SetupKey).ImportPRF -ne $RenderedPrf) { throw 'ImportPRF did not read back.' }
-        Say 'NEXT: start Outlook once (it imports at start-up and deletes ImportPRF itself - measured).'
+        Say 'NEXT: start Outlook once (it imports at start-up and deletes ImportPRF itself).'
         $minted = Resolve-IdentityPstPath -BoundPath $PstPath -MintRecord (Read-MintRecord)
         if ($minted.Refusal) {
             Say 'The identity store is not minted yet, and a /PIM start must not find an import pending - so let this start complete the import, quit Outlook gracefully (Restart-Guest.ps1 -Execute -CancelLogonPrompt), then:'
@@ -728,8 +728,8 @@ switch ($Phase) {
         $refusal = Get-DeliveryFolderRefusal -EntryIdHex $c.InboxEntryID -Name $c.InboxName -Visible $c.InboxVisible
         if ($refusal) {
             throw ("REFUSING to capture '$($c.DisplayName)' as the identity account's delivery target: $refusal. " +
-                'Binding it anyway is exactly the 2026-09-24 defect - POP3 mail filed where nobody can see it. A store AddStoreEx creates has no ' +
-                'Inbox; the identity store is MINTED instead (-Phase Mint, then -Phase CaptureMint - the banner). Nothing was written.')
+                'Bound to it, the account would file its POP3 mail where nobody can see it. A store AddStoreEx creates has no ' +
+                'Inbox; the identity store is minted instead (-Phase Mint, then -Phase CaptureMint). Nothing was written.')
         }
         if (-not (Test-StoreEntryIdNamesPath -EntryId (ConvertFrom-HexString $c.StoreID) -Path $c.FilePath)) { throw 'The StoreID does not carry the PST path; refusing to record it.' }
         if (-not $Execute) { Say "Dry run. Would write $IdsPath."; return }
@@ -743,7 +743,7 @@ switch ($Phase) {
         $ids = Get-Content -LiteralPath $IdsPath -Raw | ConvertFrom-Json
         if ($ids.FilePath -ine [IO.Path]::GetFullPath($PstPath)) { throw "The capture is for '$($ids.FilePath)', not '$PstPath'." }
         if ($null -eq $ids.PSObject.Properties['InboxVisible']) {
-            throw "REFUSING: $IdsPath was written by a CaptureStore that did not check its Inbox is a visible folder - the version that captured the PST's ROOT on both guests (2026-09-24). Run -Phase CaptureStore -Execute again."
+            throw "REFUSING: $IdsPath does not say whether its Inbox is a visible folder. Run -Phase CaptureStore -Execute again."
         }
         $refusal = Get-DeliveryFolderRefusal -EntryIdHex $ids.InboxEntryID -Name $ids.InboxName -Visible $ids.InboxVisible
         if ($refusal) { throw "REFUSING to bind: the captured delivery folder - $refusal." }

@@ -279,9 +279,9 @@ function Get-NeedsAdministratorNote {
     param($View)
     if ($null -eq $View -or -not $View.NeedsAdministrator) { return $null }
     $ids = @(([string]$View.NeedsAdministrator).Split(';') | Where-Object { $_ })
-    return ("the add-in skipped $($ids.Count) value(s) Windows refused it, and finished its reconcile (Q128): " +
-            ($ids -join ', ') + '. Since Q145 (a) the add-in writes only the user''s own settings, so a build that has it ' +
-            'should list none: a refused one there is a permission on the user''s own Outlook key.')
+    return ("the add-in skipped $($ids.Count) value(s) Windows refused it, and finished its reconcile: " +
+            ($ids -join ', ') + '. The add-in writes only the user''s own settings, so this should list none: ' +
+            'a refused one is a permission on the user''s own Outlook key.')
 }
 
 function Get-TestReadProblems {
@@ -423,8 +423,8 @@ function Resolve-RunMode {
     if ($Execute -and $Verify) { $refusal = 'REFUSING: -Execute and -Verify together. -Verify reads; -Execute does one phase. Pick one.' }
     elseif ($Verify -and $Phase) { $refusal = 'REFUSING: -Verify takes no -Phase - it reads what is here, whichever phase put it there.' }
     elseif ($Execute -and -not $Phase) {
-        $refusal = "REFUSING: -Execute needs -Phase since 2026-10-03 (Q100). It used to install AND start Outlook from one " +
-                   "elevated task, and an elevated Outlook never feeds Windows Search. Run the two halves, in this order:`n" +
+        $refusal = "REFUSING: -Execute needs -Phase. The install must be elevated and the first start of Outlook must not be, " +
+                   "because an elevated Outlook never feeds Windows Search. Run the two, in this order:`n" +
                    "    $(Get-PhaseCommand -Phase $PhaseInstall)`n    $(Get-PhaseCommand -Phase $PhaseFirstRun)"
     }
     if ($refusal) { return [pscustomobject]@{ Mode = $null; Phase = $null; Refusal = $refusal } }
@@ -448,7 +448,7 @@ function Get-ElevationRefusal {
         return "REFUSING TO RUN -Phase ${PhaseInstall}: this session is NOT elevated, and the VSTO runtime is a machine-wide install. Run it through Register-InteractiveTask.ps1 at its default RunLevel Highest:`n    $(Get-PhaseCommand -Phase $PhaseInstall)"
     }
     if ($Phase -eq $PhaseFirstRun -and $Elevated) {
-        return "REFUSING TO RUN -Phase ${PhaseFirstRun}: this session is ELEVATED, and the Outlook it would start over COM would be too - an elevated Outlook never feeds Windows Search (Docs/live-tier-on-the-vm.md section 8 item 22), and COM does not attach across integrity levels, so the live tier could not use it either. Run it through Register-InteractiveTask.ps1 -RunLevel Limited:`n    $(Get-PhaseCommand -Phase $PhaseFirstRun)"
+        return "REFUSING TO RUN -Phase ${PhaseFirstRun}: this session is ELEVATED, and the Outlook it would start over COM would be too - an elevated Outlook never feeds Windows Search, and COM does not attach across integrity levels, so the live tier could not use it either. Run it through Register-InteractiveTask.ps1 -RunLevel Limited:`n    $(Get-PhaseCommand -Phase $PhaseFirstRun)"
     }
     return $null
 }
@@ -512,8 +512,8 @@ function Get-UnfinishedReconcileProblem {
     }
     return ("the add-in HAS run since -Phase $PhaseInstall installed it - its registration reconcile wrote HKCU\$McpKey\$McpReconcileValue at $($Facts.StartedSinceInstallAt) - " +
             "but its tuning reconcile has not finished since: HKCU\$TuningKey\LastReconcileUtc $tuningMarker.$where " +
-            "A build from before Q128 (2026-10-03) stopped at the first write that threw - measured at a value under HKCU\Software\Policies, which only an elevated token may write (Docs/live-tier-on-the-vm.md section 2.3); " +
-            "since Q128 the reconcile skips a refused value and writes LastReconcileUtc whatever it met, so in a build that has it this means the reconcile never reached its end at all.")
+            "The reconcile skips a value that Windows refuses and " +
+            "writes LastReconcileUtc last whatever it met, so it never reached its end.")
 }
 
 # The same comparison as freshness, against the time of the install.
@@ -554,7 +554,7 @@ function Get-ContractChecks {
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningEnabledValueName = "Enabled";'; Why = 'Enabled -> tuning.enabled' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningLastReconcileUtcValueName = "LastReconcileUtc";'; Why = 'LastReconcileUtc -> tuning.lastReconcileUtc' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningPolicyConflictsValueName = "PolicyConflicts";'; Why = 'PolicyConflicts is reported' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningNeedsAdministratorValueName = "NeedsAdministrator";'; Why = 'NeedsAdministrator is reported (Q128)' }
+        @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string TuningNeedsAdministratorValueName = "NeedsAdministrator";'; Why = 'NeedsAdministrator is reported' }
         @{ File = 'McpServer\OutlookAI.Core\Services\HealthReporting.cs'; Needle = 'string? needsAdministrator = readValue(Contract.TuningNeedsAdministratorValueName) as string;'; Why = 'and read as a string, as here' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpKeyPath = AppKeyPath + @"\Mcp";'; Why = 'the registration status is read here' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\AddInServerContract.cs'; Needle = 'public const string McpLastReconcileUtcValueName = "LastReconcileUtc";'; Why = 'the add-in''s second startup marker, Mcp\LastReconcileUtc' }
@@ -562,7 +562,7 @@ function Get-ContractChecks {
         @{ File = 'ThisAddIn.cs'; Needle = 'Task.Run(() => McpRegistrationService.ReconcileClients(McpClientPass.Launch));'; Why = 'and that reconcile runs at every startup' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'public const string DesiredKeyPath = TuningKeyPath + @"\Desired";'; Why = 'the tuning walk is read from Tuning\Desired' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'public const string AppliedKeyPath = TuningKeyPath + @"\Applied";'; Why = 'and Tuning\Applied' }
-        @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'result.NeedsAdministrator.Add(entry.Id);'; Why = 'a value Windows refuses for lack of rights is skipped and listed, and the walk goes on (Q128)' }
+        @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'result.NeedsAdministrator.Add(entry.Id);'; Why = 'a value Windows refuses for lack of rights is skipped and listed, and the walk goes on' }
         @{ File = 'McpServer\OutlookAI.Core\AddIn\TuningReconciler.cs'; Needle = 'WriteBookkeeping(store, result, isStartup, utcNow);'; Why = 'and the bookkeeping, LastReconcileUtc last, is written whatever the walk met' }
         @{ File = 'McpServer\OutlookAI.Core\Services\HealthReporting.cs'; Needle = 'if (value is int number)'; Why = 'only a REG_DWORD counts as a bool' }
         @{ File = 'McpServer\OutlookAI.Core\Services\HealthReporting.cs'; Needle = 'if (AsBool(readValue(Contract.TuningInitializedValueName)) != true)'; Why = 'managed rests on Initialized alone' }
@@ -581,7 +581,7 @@ function Get-ContractChecks {
         @{ File = 'Installer.iss'; Needle = 'certutil'', ExpandConstant(''-f -user -addstore TrustedPublisher'; Why = 'the installer imports the certificate for this user' }
         @{ File = 'Installer.iss'; Needle = 'Subkey: "Software\Microsoft\Office\16.0\Outlook\Resiliency\DoNotDisableAddinList"; ValueType: dword; ValueName: "OutlookAI"'; Why = 'the slow-add-in exemption' }
         @{ File = 'AddInAutomation.cs'; Needle = 'bool GetRestartNeeded();'; Why = 'the call INTO the add-in the first run makes' }
-        @{ File = 'McpServer\OutlookAI.McpServer.Tests\T3\Phase7LiveMcpToolShapeTests.cs'; Needle = 'Assert.True(report.GetProperty("tuning").GetProperty("managed").GetBoolean());'; Why = 'what the Phase-7 test asserts' }
+        @{ File = 'McpServer\OutlookAI.McpServer.Tests\T3\Phase7LiveMcpToolShapeTests.cs'; Needle = 'Assert.True(report.GetProperty("tuning").GetProperty("managed").GetBoolean());'; Why = 'what Phase7LiveMcpToolShapeTests asserts' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.True(report.Tuning.Managed);'; Why = 'what LiveHealthTests asserts' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.True(report.Tuning.Enabled);'; Why = 'what LiveHealthTests asserts' }
         @{ File = 'McpServer\OutlookAI.McpServer.Tests\T2\LiveHealthTests.cs'; Needle = 'Assert.NotNull(report.Tuning.LastReconcileUtc);'; Why = 'what LiveHealthTests asserts' }
@@ -755,7 +755,7 @@ function Assert-InteractiveSession {
     if ($sid -ne 0) { return }
     $why = 'FirstRun starts Outlook, and Outlook cannot finish starting in session 0 - PowerShell Direct lands there, and the call would hang instead of failing.'
     if ($ForPhase -eq $PhaseInstall) {
-        $why = 'Install runs where it was measured: the interactive session, through the task. Over PowerShell Direct its installers have never run, and the first-run half needs the task anyway.'
+        $why = 'The installers are known to work in the interactive session only, through the task, and the first run needs that task anyway.'
     }
     throw @"
 REFUSING TO RUN -Phase $ForPhase IN SESSION 0.
@@ -864,7 +864,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'no NeedsAdministrator reads as none' $null (Get-TuningView $good).NeedsAdministrator
     $five = 'caching.policy.SyncWindowSetting;caching.policy.SyncWindowSettingDays;caching.policy.DownloadSharedFolders;caching.policy.CacheOthersMail;caching.policy.DisableSyncSliderForSharedMailbox'
     $na = $good.Clone(); $na['NeedsAdministrator'] = (V 'String' $five)
-    Assert-SelfTestEqual 'NeedsAdministrator is reported as written (Q128)' $five (Get-TuningView $na).NeedsAdministrator
+    Assert-SelfTestEqual 'NeedsAdministrator is reported as written' $five (Get-TuningView $na).NeedsAdministrator
     $na['NeedsAdministrator'] = (V 'String' '')
     Assert-SelfTestEqual 'an empty NeedsAdministrator reads as none' $null (Get-TuningView $na).NeedsAdministrator
     $na['NeedsAdministrator'] = (V 'String' $five)
@@ -970,7 +970,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $f = $installedFacts.Clone(); $f.RanSinceInstall = $true
     Assert-SelfTestEqual 'the same state written after it is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.RanSinceInstall = $null
-    Assert-SelfTestEqual 'no install record - an install from before the split - reads as before: READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'without an install record the state alone decides: READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.ForbidReady = $true
     $r = Get-AddInVerdict ([pscustomobject]$f)
     Assert-SelfTestEqual '-Phase Install never says READY, even over a valid state an earlier run left' $VerdictNeverRan $r.Verdict
@@ -1000,7 +1000,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     $f.StartedSinceInstall = $true; $f.RanSinceInstall = $true
     Assert-SelfTestEqual 'both markers since the install is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f.RanSinceInstall = $null
-    Assert-SelfTestEqual 'no install record ignores the second marker, as before the split' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    Assert-SelfTestEqual 'without an install record the second marker is not read' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     # Five values that Windows refused, and a reconcile that finished: a note, no problem.
     $f = $installedFacts.Clone(); $f.Tuning = (Get-TuningView $na); $f.TuningDesiredCount = 13
     $f.TuningUnapplied = @(($five -split ';')); $f.StartedSinceInstall = $true; $f.RanSinceInstall = $true
@@ -1017,7 +1017,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Write-Host ''
     Write-Host '== the two phases: which one runs, and how each is started =='
     $m = Resolve-RunMode -Execute $true -Verify $false -Phase ''
-    Assert-SelfTestEqual '-Execute with no -Phase is refused - it used to do both halves' 'True|' ('{0}|{1}' -f [bool]$m.Refusal, $m.Mode)
+    Assert-SelfTestEqual '-Execute with no -Phase is refused' 'True|' ('{0}|{1}' -f [bool]$m.Refusal, $m.Mode)
     $refusal = [string]$m.Refusal
     $i1 = $refusal.IndexOf("-Phase $PhaseInstall -Execute"); $i2 = $refusal.IndexOf("-Phase $PhaseFirstRun -Execute")
     Assert-SelfTestEqual 'and the refusal gives both commands, the install first' $true ($i1 -ge 0 -and $i2 -gt $i1)
@@ -1189,19 +1189,13 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
 
     Write-Host ''
     Write-Host 'NOT COVERED HERE. Only a guest can settle these, and nothing above stands in for them.'
-    Write-Host 'Settled on OutlookAI-Unindexed, 2026-10-03, by the two phases (the banner):'
     Write-Host '  * vstor_redist.exe /q /norestart installs silently from an elevated interactive task, the'
-    Write-Host '    installer /VERYSILENT installs for vmadmin, and the written inclusion entry retires the'
-    Write-Host '    trust prompt for the build''s key - and none of it starts Outlook'
-    Write-Host '  * -Phase Install ends INSTALLED-NEVER-RAN on a fresh guest and over an install that has run'
+    Write-Host '    installer /VERYSILENT installs for vmadmin, and the written inclusion entry keeps the'
+    Write-Host '    trust prompt away for the build''s key - and none of it starts Outlook'
     Write-Host '  * -Phase FirstRun from a RunLevel Limited task starts an Outlook whose token reads NOT'
     Write-Host '    elevated, and the add-in loads in it, connected and answering'
-    Write-Host '  * the unindexed guest is still UNINDEXED after it'
-    Write-Host '  * ADDIN-READY on a fresh guest, once the add-in skips what it may not write (Q128): the five'
-    Write-Host '    Cached Mode policy values are listed as needing an administrator, and the reconcile finishes'
-    Write-Host 'NOT SETTLED:'
-    Write-Host '  * that the indexed guest stays INDEXED, its index taking the first run''s Outlook'
-    Write-Host '  * that the two live tests then pass on BOTH guests, which is the claim all of this is for'
+    Write-Host '  * the guest''s index state is the same after it'
+    Write-Host '  * the live tests that read the add-in''s state then pass'
 
     return (Complete-SelfTest)
 }
@@ -1622,7 +1616,7 @@ function Invoke-FirstRunPhase {
         if ($null -eq $first.TuningAfterSeconds) {
             $noTuning = "the add-in did not write HKCU\$TuningKey\LastReconcileUtc - its tuning reconcile's LAST write - within $FirstRunTimeoutSeconds s of Outlook starting."
             if ($null -ne $first.McpAfterSeconds) {
-                $noTuning += " It DID start: its registration reconcile wrote HKCU\$McpKey\$McpReconcileValue $($first.McpAfterSeconds) s in. So its tuning reconcile started and did not reach its end - the 'tuning walk' line above says how far it got. A build from before Q128 (2026-10-03) stopped at the first write that threw, measured at a value under HKCU\Software\Policies, which only an elevated token may write (Docs/live-tier-on-the-vm.md section 2.3); since Q128 the reconcile skips such a value and always writes LastReconcileUtc."
+                $noTuning += " It DID start: its registration reconcile wrote HKCU\$McpKey\$McpReconcileValue $($first.McpAfterSeconds) s in. So its tuning reconcile started and did not reach its end - the 'tuning walk' line says how far it got."
             }
             $comProblems += $noTuning
         }
@@ -1798,7 +1792,7 @@ Say '== Verify =='
 $installRecord = Read-InstallRecord
 $facts = Get-AddInFacts -RequireFresh $false -StartedUtc ([DateTime]::MinValue) -Payload $payload -InstallRecord $installRecord.Record -InstallRecordProblem $installRecord.Problem
 if (-not $installRecord.Record -and -not $installRecord.Problem) {
-    $facts.Notes += "no install record at $InstallRecordPath - an install made before -Phase existed, or none at all - so whether the installed build has run since it was installed is not asked; the state is read as before the split."
+    $facts.Notes += "no install record at $InstallRecordPath, so whether the installed build has run since it was installed is not asked."
 }
 $ix = Get-InteractionFacts
 Say ("  index exclusion now: PreventIndexingOutlook={0} mapi rules=[{1}]  (read only; the add-in writes neither)" -f $ix.PreventIndexingOutlook, ($ix.MapiRules -join '; '))

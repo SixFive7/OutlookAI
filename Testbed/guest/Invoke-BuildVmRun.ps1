@@ -370,7 +370,7 @@ function Invoke-SelfTest {
     . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
     Start-SelfTest
 
-    Write-Host "Invoke-BuildVmRun.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Pure: no file, no process, no machine state."
+    Write-Host "Invoke-BuildVmRun.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). It starts no process, and writes one temporary file."
     Write-Host ''
     Write-Host '== the filter =='
     Assert-SelfTestEqual 'no request filter is the whole non-live suite' 'Category!=Live' (Get-SuiteFilter '')
@@ -385,14 +385,14 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no filter is not refused' '' ([string](Get-FilterRefusal ''))
 
     Write-Host ''
-    Write-Host '== the suite in two halves, side by side (2026-12-28) =='
+    Write-Host '== the suite in two halves, side by side =='
     $halves = @(Get-SuiteHalves '')
     Assert-SelfTestEqual 'the whole suite is two halves' 2 $halves.Count
     Assert-SelfTestEqual 'their filters are one condition and its opposite, so each test is in exactly one' @('Category!=Live&FullyQualifiedName!~OutlookAI.McpServer.Tests.T3.', 'Category!=Live&FullyQualifiedName~OutlookAI.McpServer.Tests.T3.') @($halves | ForEach-Object { $_.Filter })
     Assert-SelfTestEqual 'and differ in nothing else' $halves[1].Filter $halves[0].Filter.Replace('FullyQualifiedName!~', 'FullyQualifiedName~')
     Assert-SelfTestEqual 'each writes a TRX file and a log of its own, in a folder of its own' @('suite.trx', 't3\suite-t3.trx', 'test', 'test-t3') @($halves[0].Trx, $halves[1].Trx, $halves[0].Name, $halves[1].Name)
     $one = @(Get-SuiteHalves 'FullyQualifiedName~T3.Foo')
-    Assert-SelfTestEqual 'a request''s filter keeps the suite in one piece, into the same file as ever' '1|Category!=Live&(FullyQualifiedName~T3.Foo)|suite.trx' ('{0}|{1}|{2}' -f $one.Count, $one[0].Filter, $one[0].Trx)
+    Assert-SelfTestEqual 'a request''s filter keeps the suite in one piece, into suite.trx' '1|Category!=Live&(FullyQualifiedName~T3.Foo)|suite.trx' ('{0}|{1}|{2}' -f $one.Count, $one[0].Filter, $one[0].Trx)
     Assert-SelfTestEqual 'a half that ran green passed, one with a failing test failed' 'passed|failed' ('{0}|{1}' -f (Get-SuiteHalfState $false $true 0), (Get-SuiteHalfState $false $true 1))
     Assert-SelfTestEqual 'one that timed out, or left no TRX file - even with exit 0, as when no test matched - is broken' 'broken|broken|broken' ('{0}|{1}|{2}' -f (Get-SuiteHalfState $true $true $null), (Get-SuiteHalfState $false $false 1), (Get-SuiteHalfState $false $false 0))
     Assert-SelfTestEqual 'the suite passed only when every half did' 'passed|failed|failed|broken|broken|broken' ('{0}|{1}|{2}|{3}|{4}|{5}' -f (Get-SuiteState @('passed', 'passed')), (Get-SuiteState @('passed', 'failed')), (Get-SuiteState @('failed', 'passed')), (Get-SuiteState @('failed', 'broken')), (Get-SuiteState @('broken', 'passed')), (Get-SuiteState @()))
@@ -473,7 +473,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'every verdict has an exit code, and PASS alone has 0' 'PASS' (@($Verdicts.Keys | Where-Object { $Verdicts[$_] -eq 0 }) -join ',')
 
     Write-Host ''
-    Write-Host '== the zone pass (Q144) =='
+    Write-Host '== the zone pass =='
     Assert-SelfTestEqual 'with no request filter it is the suite, narrowed to the marked tests' 'Category!=Live&TimeZone=Machine' (Get-ZonePassFilter '')
     Assert-SelfTestEqual 'a request filter narrows it as it narrows the suite' 'Category!=Live&(FullyQualifiedName~T1.Foo)&TimeZone=Machine' (Get-ZonePassFilter 'FullyQualifiedName~T1.Foo')
     Assert-SelfTestEqual 'a test run is no-build, no-restore, into a named TRX file, with a hang timeout' @('test', 'p.csproj', '-c', 'Release', '--no-build', '--no-restore', '--filter', 'F', '--logger', 'trx;LogFileName=zone.trx', '--results-directory', 'd', '--blame-hang-timeout', '15m', '--blame-hang-dump-type', 'none') (Get-TestArguments -Project 'p.csproj' -Configuration 'Release' -Filter 'F' -TrxName 'zone.trx' -TrxDir 'd' -HangTimeoutMinutes 15)
@@ -491,7 +491,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the VM did not reach the zone: broken, saying so' 'broken|True' ('{0}|{1}' -f (ZoneState -SwitchError 'Access is denied').State, (ZoneState -SwitchError 'Access is denied').Why.Contains('did not reach the zone'))
     Assert-SelfTestEqual 'the VM could not be put back: broken, even with every test green' 'broken' (ZoneState -RestoreError 'Access is denied').State
     Assert-SelfTestEqual 'a run that timed out: broken' 'broken' (ZoneState -ExitCode $null -TimedOut $true -TrxPresent $false).State
-    Assert-SelfTestEqual 'no TRX file after a clean exit that matched no test: none-selected - a revision before Q144 marks none' 'none-selected' (ZoneState -TrxPresent $false -NoTestMatched $true).State
+    Assert-SelfTestEqual 'no TRX file after a clean exit that matched no test: none-selected' 'none-selected' (ZoneState -TrxPresent $false -NoTestMatched $true).State
     Assert-SelfTestEqual 'no TRX file after a clean exit for another reason: broken' 'broken' (ZoneState -TrxPresent $false).State
     Assert-SelfTestEqual 'no TRX file after a crash: broken, whatever the log says' 'broken' (ZoneState -ExitCode 1 -TrxPresent $false -NoTestMatched $true).State
 
@@ -518,7 +518,7 @@ function Invoke-SelfTest {
         $sayAddContent = @($say[0].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Add-Content' }, $true)).Count
     }
     Assert-SelfTestEqual 'it appends through a stream opened with FileShare.ReadWrite' $true $sayText.Contains('[System.IO.FileShare]::ReadWrite')
-    Assert-SelfTestEqual 'and never through Add-Content, whose handle shuts every reader out (2026-10-03)' 0 $sayAddContent
+    Assert-SelfTestEqual 'and never through Add-Content, whose handle shuts every reader out' 0 $sayAddContent
 
     Write-Host ''
     Write-Host '== a step''s log is read while another process still holds it =='
@@ -593,10 +593,10 @@ REFUSING TO RUN.
   logged on as : '$who'          (allowed: $($ExpectedUser -join ', '))
   computer name: '$machine'      (must be exactly: '$ExpectedComputerName')
 
-This builds a revision and executes its test code. Q94 moved that OFF the maintainer's workstation,
-and the two Outlook guests are not for it either: it runs on the build VM, OutlookAI-Build, whose
-computer name is OAI-BUILD, and nowhere else. Testbed/host/Invoke-TestsOnBuildVm.ps1 is how to run
-it. Do not 'fix' this by widening either default; the defaults are the guard.
+This builds a revision and executes its test code. That runs on the build VMs alone, whose computer
+names start with OAI-BUILD: not on the maintainer's workstation, and not on the Outlook guests.
+Testbed/host/Invoke-TestsOnBuildVm.ps1 is how to run it. Do not 'fix' this by widening either
+default; the defaults are the guard.
 "@
 }
 
