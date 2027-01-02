@@ -29,6 +29,9 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public const string LetItConnect = LookAtIt + " If Outlook is closed: " + StartIt;
 
+        /// <summary>It can go well the next time, without anything done to Outlook.</summary>
+        public const string AskAgain = "Ask again. If the answer is the same: " + LetItConnect;
+
         /// <summary>Outlook runs and gave no answer.</summary>
         public const string LookAtIt =
             "The user looks at Outlook: a window there that waits for an answer holds everything up until it gets one. " + NotAsAdministrator;

@@ -275,6 +275,45 @@ public sealed class OutlookStartPolicyTests
         Assert.Equal(OutlookStuckKind.ConnectStuck, Stuck(OutlookStartSteps.Logon));
     }
 
+    /// <summary>
+    /// A helper that was ended while it connected leaves its step in the record. The next connection takes the lock a moment
+    /// before it writes its own, and a look in between must not add the two up to an Outlook that hangs.
+    /// </summary>
+    [Fact]
+    public void WhatAConnectionThatDiedLeftBehind_IsNotTheStepOfTheOneThatHasTheLock()
+    {
+        DateTime longAgo = DateTime.UtcNow.AddMinutes(-15);
+        OutlookStuckKind Stuck(int host) => OutlookStartPolicy.Decide(OutlookStartObserver.Observe(
+            connectLockHeldElsewhere: true, () => new OutlookConnectRecord(null, null, false, 1, host, OutlookStartSteps.Logon, longAgo, longAgo)).ToFacts()).Stuck;
+
+        Assert.Equal(OutlookStuckKind.ConnectStuck, Stuck(Environment.ProcessId));
+        Assert.Equal(OutlookStuckKind.None, Stuck(4_000_001)); // No process has it: ids are multiples of four.
+    }
+
+    /// <summary>
+    /// It waited its whole time and the one that has the lock was never seen in a step for too long: other chats connect one
+    /// after the other. So Outlook works, and nobody has to end it or start it.
+    /// </summary>
+    [Fact]
+    public void AConnectionThatNeverGotTheLock_IsToldThatOthersConnect_AndNotThatOutlookHangs()
+    {
+        OutlookUnavailableException told = OutlookStartGuard.WaitedOut(OutlookStartPolicy.ConnectLockWaitMilliseconds);
+        Assert.Equal(OutlookNextSteps.AskAgain, told.NextStep);
+        Assert.NotNull(told.RetryAfterSeconds);
+        Assert.Contains("ther OutlookAI sessions", told.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The message says that the next call starts it again, so that is what is asked first, and not that the user starts it.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("OutlookAI tried to start Outlook a moment ago and could not: ")]
+    public void AfterAnOutlookThatExitedWhileItStarted_TheSameCallIsAskedAgain(string before)
+    {
+        OutlookUnavailableException told = new(before + OutlookStartGuard.OutlookExitedMessage);
+        Assert.Equal(OutlookNextSteps.AskAgain, told.NextStep);
+        Assert.NotNull(told.RetryAfterSeconds);
+    }
+
     // ------------------------------------------------------------------ settling
 
     [Fact]

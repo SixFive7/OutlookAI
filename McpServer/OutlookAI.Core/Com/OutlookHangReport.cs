@@ -298,7 +298,7 @@ namespace OutlookAI.Core.Com
                 OutlookStartRecord.StarterOf(startedNote, pid, start)?.ServerProcessId,
                 aboutThis(notRespondingNote) ? notRespondingNote!.AtUtc : (DateTime?)null,
                 connectAboutThis ? connect : null,
-                observation.ConnectLockHeldElsewhere,
+                observation.StepInProgress != null,
                 observation.ObservedUtc,
                 logPath);
         }

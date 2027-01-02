@@ -191,6 +191,12 @@ namespace OutlookAI.Core.Com
         /// <summary>The start record's connection, whatever Outlook it is about; null when there is none.</summary>
         public OutlookConnectRecord? Connect { get; }
 
+        /// <summary>
+        /// Whether that connection is in none of its steps any more because its process ended. The record keeps the step, and
+        /// the next connection has the lock a moment before it writes its own.
+        /// </summary>
+        internal bool ConnectProcessEnded { get; set; }
+
         /// <summary>The start record's note of a window seen on screen, whatever Outlook it is about; null when there is none.</summary>
         public OutlookProcessNote? WindowSeen { get; }
 
@@ -230,7 +236,8 @@ namespace OutlookAI.Core.Com
             : Longest(StepInProgress.StepSinceUtc, Seen.ConnectStepMilliseconds);
 
         /// <summary>The record of the connection that holds the lock and is in one of its steps; null when there is none.</summary>
-        internal OutlookConnectRecord? StepInProgress => ConnectLockHeldElsewhere && Connect is { InProgress: true } ? Connect : null;
+        internal OutlookConnectRecord? StepInProgress =>
+            ConnectLockHeldElsewhere && !ConnectProcessEnded && Connect is { InProgress: true } ? Connect : null;
 
         /// <summary>Whether this Outlook had finished starting and now has no windows: it is shutting down.</summary>
         internal bool IsClosing => Windows.State == OutlookLivenessState.Starting && FinishedStartingBefore;
@@ -364,6 +371,7 @@ namespace OutlookAI.Core.Com
                 abandoned,
                 readConnect(),
                 windows.ProcessId == null ? null : OutlookStartRecord.ReadNote(OutlookStartRecord.WindowSeenValueName));
+            look.ConnectProcessEnded = look.StepInProgress is { } step && !ProcessStamp.IsRunning(new ProcessStamp(step.HostProcessId, 0));
             look.Seen = SeenClock.Count(look);
             return look;
         }

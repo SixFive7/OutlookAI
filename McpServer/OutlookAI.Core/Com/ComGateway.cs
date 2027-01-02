@@ -13,10 +13,10 @@ namespace OutlookAI.Core.Com
     public sealed class OutlookUnavailableException : Exception, IOutlookAway
     {
         /// <summary>
-        /// After how long a call is worth repeating while setup runs. A guess; an earlier call costs nothing, because it is
-        /// refused before Outlook is asked.
+        /// After how long a call is worth repeating that can go well by itself. A guess; an earlier call costs nothing, because
+        /// it is refused before Outlook is asked.
         /// </summary>
-        private const int SetupRetryAfterSeconds = 30;
+        private const int AskAgainAfterSeconds = 30;
 
         public OutlookUnavailableException(string message)
             : base(message)
@@ -37,16 +37,23 @@ namespace OutlookAI.Core.Com
             return new OutlookUnavailableException(NotConnectedMessage + " (" + OutlookComSession.DescribeComFailure(failure) + ").", failure);
         }
 
-        /// <summary>Whether it is setup that keeps Outlook closed: only the message crosses the COM host's pipe, and one text says so.</summary>
-        private bool IsForSetup => Message == OutlookComSession.BeingUpdatedMessage;
-
         /// <inheritdoc />
-        public string? NextStep => IsForSetup
+        public string? NextStep => Says(OutlookComSession.BeingUpdatedMessage)
             ? null
-            : Message.StartsWith(NotConnectedMessage, StringComparison.Ordinal) ? OutlookNextSteps.LetItConnect : OutlookNextSteps.StartIt;
+            : Says(NotConnectedMessage) ? OutlookNextSteps.LetItConnect
+            : CanGoWellTheNextTime ? OutlookNextSteps.AskAgain
+            : OutlookNextSteps.StartIt;
 
         /// <summary>After how many seconds the same call is worth trying again; null when that alone does not help.</summary>
-        public int? RetryAfterSeconds => IsForSetup ? SetupRetryAfterSeconds : (int?)null;
+        public int? RetryAfterSeconds => Says(OutlookComSession.BeingUpdatedMessage) || CanGoWellTheNextTime ? AskAgainAfterSeconds : (int?)null;
+
+        private bool CanGoWellTheNextTime => Says(OutlookStartGuard.OutlookExitedMessage) || Says(OutlookStartGuard.OthersConnectMessage);
+
+        /// <summary>
+        /// The cause is read from the message, because only that crosses the COM host's pipe. A start that failed in the
+        /// background is told with words in front of it.
+        /// </summary>
+        private bool Says(string cause) => Message.IndexOf(cause, StringComparison.Ordinal) >= 0;
     }
 
     /// <summary>

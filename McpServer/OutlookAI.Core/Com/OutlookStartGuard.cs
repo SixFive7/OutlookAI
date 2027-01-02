@@ -91,9 +91,13 @@ namespace OutlookAI.Core.Com
     /// </summary>
     internal sealed class OutlookStartGuard : IDisposable
     {
+        /// <summary>Read by <see cref="OutlookUnavailableException"/>, as is the next one: only the text crosses the COM host's pipe.</summary>
         internal const string OutlookExitedMessage =
             "Outlook exited while OutlookAI was waiting for it to finish starting. Nothing was opened in it; the next call that "
             + "needs Outlook starts it again.";
+
+        internal const string OthersConnectMessage =
+            "Other OutlookAI sessions were connecting to Outlook all the while, one at a time, and the turn of this one did not come.";
 
         /// <summary>How often a connection waiting for the start lock tries it again.</summary>
         private const int LockPollMilliseconds = 250;
@@ -120,6 +124,9 @@ namespace OutlookAI.Core.Com
             _record = new OutlookConnectRecord(
                 null, null, false, ComHostIdentity.ServerProcessId, ComHostIdentity.HostProcessId,
                 OutlookStartSteps.CreateApplication, now, now);
+
+            // At once, so that nobody takes the step of the connection before it for this one's.
+            Save();
         }
 
         /// <summary>How the connection went, once it is connected; null before.</summary>
@@ -130,6 +137,8 @@ namespace OutlookAI.Core.Com
         /// waits, so a hung Outlook or a holder stuck past the limit ends the wait with a report. Runs on the connection's
         /// STA thread.
         /// </summary>
+        /// <exception cref="OutlookNotRespondingException">Outlook, or the connection that has the lock, is stuck.</exception>
+        /// <exception cref="OutlookUnavailableException">Its turn did not come.</exception>
         internal static OutlookStartGuard Enter(bool outlookWasRunning)
         {
             Stopwatch clock = Stopwatch.StartNew();
@@ -157,7 +166,7 @@ namespace OutlookAI.Core.Com
 
                 if (clock.ElapsedMilliseconds >= OutlookStartPolicy.ConnectLockWaitMilliseconds)
                 {
-                    throw WaitedOut(observation, clock);
+                    throw WaitedOut(clock.ElapsedMilliseconds);
                 }
 
                 PumpedStaRunner.PumpedWait(LockPollMilliseconds);
@@ -172,18 +181,14 @@ namespace OutlookAI.Core.Com
             return new OutlookStartGuard(held, clock, clock.ElapsedMilliseconds);
         }
 
-        /// <summary>What a connection is told that waited for the lock to its limit, of an Outlook that answers.</summary>
-        internal static Exception WaitedOut(OutlookStartObservation observation, Stopwatch clock)
+        /// <summary>
+        /// For a connection that waited for the lock to its limit while nothing was stuck. The lock is no queue, so others can
+        /// get it each time, and how long this one waited says nothing about Outlook.
+        /// </summary>
+        internal static OutlookUnavailableException WaitedOut(long waitedMilliseconds)
         {
-            OutlookStartVerdict waitedOut = OutlookStartPolicy.Decide(new OutlookStartFacts(
-                observation.Windows.State,
-                observation.AgeMilliseconds,
-                observation.AddIn.AsFact,
-                null,
-                connectLockHeldElsewhere: true,
-                connectStepMilliseconds: Math.Max(clock.ElapsedMilliseconds, OutlookStartPolicy.StartingLimitMilliseconds),
-                finishedStartingBefore: observation.FinishedStartingBefore));
-            return NotResponding("lock.timeout", waitedOut, observation, clock);
+            OutlookStartLog.Write("lock.timeout", OutlookStartLog.Field("waitedMs", waitedMilliseconds));
+            return new OutlookUnavailableException(OthersConnectMessage);
         }
 
         internal void BeginStep(string step)
