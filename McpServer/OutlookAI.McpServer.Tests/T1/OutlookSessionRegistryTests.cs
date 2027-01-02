@@ -553,6 +553,70 @@ public sealed class OutlookSessionRegistryTests
         });
     }
 
+    /// <summary>
+    /// What is written for a moment only by this process is unknown to the others, and the last of them to leave would close the
+    /// window that keeps Outlook there for this one. So a scanner that lets go at once costs nothing.
+    /// </summary>
+    [Fact]
+    public void AFileThatIsHeldForAMoment_IsWrittenAllTheSame()
+    {
+        using TempRegistry temp = new();
+        temp.Registry(s => true).Update(state => 0, out _);
+        using FileStream scanner = new(temp.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        int pauses = 0;
+        OutlookSessionRegistry registry = new(temp.Path, s => true)
+        {
+            Pause = () =>
+            {
+                pauses++;
+                scanner.Dispose();
+            },
+        };
+
+        registry.Update(
+            state =>
+            {
+                SessionRegistryRules.Join(state, Session(HostA, 1, Outlook));
+                return 0;
+            },
+            out RegistryAccess access);
+
+        Assert.Equal((RegistryAccess.Locked, 1), (access, pauses));
+        Assert.Single(temp.Registry(s => true).TryRead()!.Sessions);
+    }
+
+    /// <summary>
+    /// Outlook refused to have a draft written without its window, so the next one has to show it. Lost with a write that did not
+    /// succeed, the next edit would be refused as well.
+    /// </summary>
+    [Fact]
+    public void ThatADraftHasToShowItsWindow_IsKeptToo_WhenItCouldNotBeWritten()
+    {
+        using TempRegistry temp = new();
+        OutlookSessionRegistry registry = new(temp.Path, s => true) { Pause = () => { } };
+        registry.Update(
+            state =>
+            {
+                SessionRegistryRules.EditorOutcome(state, Outlook, DraftEditorRoute.Promote, editorObtained: true, 5);
+                return 0;
+            },
+            out _);
+        using (new FileStream(temp.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            registry.Update(
+                state =>
+                {
+                    SessionRegistryRules.EditorOutcome(state, Outlook, DraftEditorRoute.Direct, editorObtained: false, 6);
+                    return 0;
+                },
+                out RegistryAccess refused);
+            Assert.Equal(RegistryAccess.Unavailable, refused);
+        }
+
+        Assert.Equal(DraftEditorRoute.Promote, registry.Update(state => SessionRegistryRules.DecideEditorRoute(false, state.Find(Outlook)), out _));
+        Assert.True(registry.TryRead()!.Find(Outlook)!.DirectRefused);
+    }
+
     /// <summary>A scanner can hold the file so that it is read and cannot be replaced.</summary>
     [Fact]
     public void WhatCouldNotBeWritten_IsKept_AndWrittenWithTheNextChange()

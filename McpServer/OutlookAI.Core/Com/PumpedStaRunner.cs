@@ -127,7 +127,11 @@ namespace OutlookAI.Core.Com
                 }
                 else if (wait == NativeMethods.WaitObject0 + 1)
                 {
-                    _shutdown |= !DrainPendingMessages();
+                    // Never by writing _shutdown: Dispose sets it on another thread, also while a message is handled here.
+                    if (!DrainPendingMessages())
+                    {
+                        break;
+                    }
                 }
                 else
                 {

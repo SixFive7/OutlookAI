@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Reflection;
 using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
 using Xunit;
@@ -64,6 +65,44 @@ public sealed class PumpedStaRunnerTests
         Assert.True(ended.Join(TooLong));
         _ = await Assert.ThrowsAsync<ObjectDisposedException>(() => Task.Run(() => quit.Run(() => 1)).WaitAsync(TooLong));
     }
+
+    /// <summary>A message can be handled at the moment the thread is told to end: both the message and the word to end count.</summary>
+    [Fact]
+    public async Task AThreadToldToEndWhileItHandlesAMessage_Ends()
+    {
+        FieldInfo toldToEnd = typeof(PumpedStaRunner).GetField("_shutdown", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        PumpedStaRunner runner = new("test");
+        using ManualResetEventSlim handling = new();
+        bool sawIt = false;
+        TimerCall handler = (_, _, timer, _) =>
+        {
+            _ = KillTimer(IntPtr.Zero, timer);
+            handling.Set();
+            sawIt = SpinWait.SpinUntil(() => (bool)toldToEnd.GetValue(runner)!, TooLong);
+        };
+        Thread thread = runner.Run(() =>
+        {
+            Assert.NotEqual(UIntPtr.Zero, SetTimer(IntPtr.Zero, UIntPtr.Zero, 10, handler));
+            return Thread.CurrentThread;
+        });
+        Assert.True(handling.Wait(TooLong), "the thread never took the message");
+
+        Task told = Task.Run(runner.Dispose);
+
+        Assert.True(thread.Join(TooLong), "the thread goes on after it was told to end");
+        Assert.True(sawIt);
+        await told;
+        GC.KeepAlive(handler);
+    }
+
+    private delegate void TimerCall(IntPtr window, uint message, UIntPtr timer, uint time);
+
+    [DllImport("user32.dll")]
+    private static extern UIntPtr SetTimer(IntPtr window, UIntPtr timer, uint milliseconds, TimerCall call);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool KillTimer(IntPtr window, UIntPtr timer);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Message

@@ -293,8 +293,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Adds to what the file holds what this process could not write into it: its sessions, the pin one of them made, and
-        /// that Word was loaded.
+        /// Adds to what the file holds what this process could not write into it: its sessions, the pin one of them made, that
+        /// Word was loaded, and that the next draft has to go through its window. That last one comes back also when another
+        /// session cleared it since, which costs one more draft in its window; lost, it would cost an edit.
         /// </summary>
         internal static void AddUnwritten(SessionRegistryState state, SessionRegistryState own, Func<string, bool> liveInThisProcess)
         {
@@ -311,6 +312,7 @@ namespace OutlookAI.Core.Com
                     record.PromotedUtcTicks = mine.PromotedUtcTicks;
                 }
 
+                record.DirectRefused |= mine.DirectRefused;
                 if (record.PinWindow == 0 && mine.PinMadeBy is string madeBy && liveInThisProcess(madeBy))
                 {
                     PinMade(state, mine.Outlook, mine.PinWindow, madeBy, mine.PinSinceUtcTicks);
@@ -570,6 +572,9 @@ namespace OutlookAI.Core.Com
         private SessionRegistryState _localCopy = new SessionRegistryState();
         private bool _unwritten;
 
+        /// <summary>The pause before the file is tried again, which a test replaces.</summary>
+        internal Action Pause { get; init; } = () => Thread.Sleep(20);
+
         public OutlookSessionRegistry(string path, Func<ProcessStamp, bool>? isRunning = null, int lockWaitMilliseconds = LockWaitMilliseconds)
         {
             _path = path ?? throw new ArgumentNullException(nameof(path));
@@ -716,7 +721,7 @@ namespace OutlookAI.Core.Com
                 catch (IOException)
                 {
                     // Being replaced this instant: once more.
-                    Thread.Sleep(20);
+                    Pause();
                 }
                 catch (UnauthorizedAccessException)
                 {
@@ -729,19 +734,30 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Saves <paramref name="state"/> whole: written beside the file and swapped in, so a reader never sees half of it.
-        /// Only ever under the lock, because the temporary file has one fixed name. False when the file system refused.
+        /// Only ever under the lock, because the temporary file has one fixed name. False when the file system refused three
+        /// times: a scanner that holds the file for a moment would otherwise hide this session, or its window, from the others.
         /// </summary>
         private bool TrySave(SessionRegistryState state)
         {
-            try
+            byte[] content = new UTF8Encoding(false).GetBytes(SessionRegistryRules.Format(state));
+            for (int attempt = 0; attempt < 3; attempt++)
             {
-                Services.SignatureFiles.WriteFileSafely(_path, new UTF8Encoding(false).GetBytes(SessionRegistryRules.Format(state)));
-                return true;
+                if (attempt > 0)
+                {
+                    Pause();
+                }
+
+                try
+                {
+                    Services.SignatureFiles.WriteFileSafely(_path, content);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PlatformNotSupportedException)
+                {
+                }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PlatformNotSupportedException)
-            {
-                return false;
-            }
+
+            return false;
         }
     }
 }
