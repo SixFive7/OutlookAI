@@ -52,6 +52,12 @@ namespace OutlookAI.TaskPane
         private readonly string[] _sectionDraft = new string[SectionCount];
         private readonly string[] _sectionBaseline = new string[SectionCount];
 
+        /// <summary>Whether the person's own prompts and buttons could not be read, so that none of what is shown may be stored.</summary>
+        private bool _promptsNotRead;
+
+        private const string PromptsNotRead =
+            "Your prompts and buttons could not be read. Close this window and open it again before you change them: nothing is saved now.";
+
         // ===== Controls =====
 
         private TableLayoutPanel _buttonsPage;
@@ -431,16 +437,34 @@ namespace OutlookAI.TaskPane
 
         // ===== Loading and saving =====
 
-        /// <summary>Fills the drafts from the store, and keeps a copy to see later whether anything changed.</summary>
+        /// <summary>
+        /// Fills the drafts from the store, and keeps a copy to see later whether anything changed. Where they do not read, the
+        /// shipped texts stand in their place, and nothing that is done to those is stored: the person's own may be under them.
+        /// </summary>
         private void LoadFromStore()
         {
-            _baseline.AddRange(PromptStore.GetButtons());
+            IList<PromptButton> buttons;
+            string[] sections;
+            try
+            {
+                buttons = PromptStore.ReadButtons();
+                sections = Sections.Select(PromptStore.ReadSection).ToArray();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Prompts: " + ex.Message);
+                _promptsNotRead = true;
+                buttons = PromptStore.GetButtons();
+                sections = Sections.Select(PromptStore.GetSection).ToArray();
+            }
+
+            _baseline.AddRange(buttons);
             _buttons.AddRange(_baseline.Select(button => new ButtonDraft(button)));
 
             _loading = true;
             for (int i = 0; i < SectionCount; i++)
             {
-                string text = ToEditorText(PromptStore.GetSection(Sections[i]));
+                string text = ToEditorText(sections[i]);
                 _sectionDraft[i] = text;
                 _sectionBaseline[i] = text;
                 _sectionEditors[i].Text = text;
@@ -521,11 +545,16 @@ namespace OutlookAI.TaskPane
         private List<string> Store(List<PromptButton> buttons)
         {
             var problems = new List<string>();
+            if (_promptsNotRead)
+            {
+                problems.Add(PromptsNotRead);
+                return problems;
+            }
 
             for (int i = 0; i < SectionCount; i++)
             {
-                // Only what changed: after every write all open panes build their buttons again.
-                if (PromptDefaults.SameText(_sectionDraft[i], PromptStore.GetSection(Sections[i])))
+                // Only what was changed here: after every write all open panes build their buttons again.
+                if (PromptDefaults.SameText(_sectionDraft[i], _sectionBaseline[i]))
                     continue;
                 if (!PromptStore.SetSection(Sections[i], _sectionDraft[i]))
                     problems.Add("\"" + SectionTitle(Sections[i]) + "\" could not be saved.");
@@ -941,7 +970,9 @@ namespace OutlookAI.TaskPane
         /// </summary>
         private void RefreshCommitState()
         {
-            if (HasChanges())
+            if (_promptsNotRead)
+                SetStatus(PromptsNotRead, StatusKind.Failed);
+            else if (HasChanges())
                 SetStatus("Unsaved changes on the Prompts and Buttons tabs.", StatusKind.Neutral);
             else if (_status != StatusKind.Saved)
                 SetStatus("No unsaved changes.", StatusKind.Neutral);

@@ -122,6 +122,16 @@ namespace OutlookAI.TaskPane
             return stack;
         }
 
+        /// <summary>The stack that a tab scrolls, with the space round it that every tab has (<see cref="ApplyMetrics"/>).</summary>
+        private TableLayoutPanel NewPageStack(string name, params Control[] rows)
+        {
+            TableLayoutPanel stack = NewStack(name, rows);
+            _pageStacks.Add(stack);
+            return stack;
+        }
+
+        private readonly List<TableLayoutPanel> _pageStacks = new List<TableLayoutPanel>();
+
         /// <summary>Adds a row that is as high as its control.</summary>
         private static void AddRow(TableLayoutPanel stack, Control child)
         {
@@ -267,12 +277,8 @@ namespace OutlookAI.TaskPane
 
                 _root.Padding = new Padding(pad, gap, pad, gap);
 
-                foreach (string stackName in new[] { "outlookStack", "claudeStack", "appsStack", "updatesStack" })
-                {
-                    Control found = FindByName(this, stackName);
-                    if (found != null)
-                        found.Padding = new Padding(pad, gap, pad, gap);
-                }
+                foreach (TableLayoutPanel stack in _pageStacks)
+                    stack.Padding = new Padding(pad, gap, pad, gap);
 
                 foreach (GroupBox group in new[] { grpSearch, grpCaching, grpOst, grpModel, grpSignature, grpDraftFiles, grpClaude, grpVersion })
                     group.Margin = new Padding(0, 0, 0, gap);
@@ -352,18 +358,6 @@ namespace OutlookAI.TaskPane
             button.Size = new Size(width, height);
         }
 
-        private static Control FindByName(Control parent, string name)
-        {
-            foreach (Control child in parent.Controls)
-            {
-                if (child.Name == name)
-                    return child;
-                Control deeper = FindByName(child, name);
-                if (deeper != null)
-                    return deeper;
-            }
-            return null;
-        }
 
         // ===== Wrapped labels =====
         //

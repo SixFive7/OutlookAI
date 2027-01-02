@@ -210,11 +210,11 @@ namespace OutlookAI.TaskPane
                     return;
                 CachedModeSetting setting = _cachedModeSettings[(int)combo.Tag];
                 (OfflinePeriod period, bool? sharedFolders) = CachedModeSettings.ForExistingAccounts(setting, combo.SelectedIndex);
-                if (MayTakeMailOffThisPc(period, sharedFolders))
+                if (MayTakeMailOffThisPc(period, sharedFolders, out IReadOnlyList<ExistingAccount> asked))
                 {
                     if (OutlookTuningService.SetCachedModeChoice(setting.Key, combo.SelectedIndex))
                     {
-                        SetExistingAccounts(period, sharedFolders);
+                        SetExistingAccounts(asked, period, sharedFolders);
                     }
                     else
                     {

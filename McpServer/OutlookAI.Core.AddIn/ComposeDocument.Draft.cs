@@ -90,7 +90,7 @@ namespace OutlookAI.Core.AddIn
         /// a new draft in the place of this one.
         /// </summary>
         public static string? WhyNoAnswerGoesIn(object document, bool startsOver) => WhyRefused(
-            document, startsOver ? DraftWriteOptions.StartOver(Array.Empty<string>()) : DraftWriteOptions.KeepEverything);
+            document, startsOver ? DraftWriteOptions.StartOver(Array.Empty<string>(), Array.Empty<string>()) : DraftWriteOptions.KeepEverything);
 
         /// <summary>
         /// Looks into the draft region and says why it cannot be written into; null when it can. <paramref name="look"/> is

@@ -121,6 +121,7 @@ namespace OutlookAI.TaskPane
                     if (first == null)
                     {
                         progress(ClaudeProgressText.Reads);
+                        session.BeginReading();
                         DraftVersion draft = await DraftSession.ReadAsync(
                             InvokeOnUI, MailIsFree, () => WithTheMail(item => session.ReadFilesAhead(doc, item)), read, stop);
                         if (draft == null)

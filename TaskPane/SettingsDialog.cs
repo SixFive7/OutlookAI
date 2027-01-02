@@ -142,18 +142,18 @@ namespace OutlookAI.TaskPane
 
             // --- Tabs ---
             _tabOutlook = NewPage("Outlook", "tabOutlook",
-                NewScroller("outlookPage", NewStack("outlookStack",
+                NewScroller("outlookPage", NewPageStack("outlookStack",
                     lblHeader, chkMaster, grpSearch, grpCaching, grpOst, lblRestart)));
             // The Claude Code tab is for OutlookAI's own use of it, in the pane. Where the mail server is registered, and whether
             // the apps ask before its tools, is one question for all AI apps, so that has a tab of its own.
             _tabClaude = NewPage("Claude Code", "tabClaude",
-                NewScroller("claudePage", NewStack("claudeStack", grpModel, grpDraftFiles, grpSignature)));
+                NewScroller("claudePage", NewPageStack("claudeStack", grpModel, grpDraftFiles, grpSignature)));
             _tabApps = NewPage("AI apps", "tabApps",
-                NewScroller("appsPage", NewStack("appsStack", grpApps, grpApproval, grpClaude)));
+                NewScroller("appsPage", NewPageStack("appsStack", grpApps, grpApproval, grpClaude)));
             _tabPrompts = NewPage("Prompts", "tabPrompts", BuildSectionsPage());
             _tabButtons = NewPage("Buttons", "tabButtons", BuildButtonsPage());
             _tabUpdates = NewPage("Updates", "tabUpdates",
-                NewScroller("updatesPage", NewStack("updatesStack", grpVersion)));
+                NewScroller("updatesPage", NewPageStack("updatesStack", grpVersion)));
 
             _pageTabs = new ThemedTabControl
             {

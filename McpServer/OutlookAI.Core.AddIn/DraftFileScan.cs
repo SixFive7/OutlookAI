@@ -44,6 +44,12 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private const long ReadEveryTime = DraftHandover.MostMedia / 4 * 3;
 
+        /// <summary>
+        /// How much of the attachments one step reads: a tenth of a second. Each step goes through the list of all of them, so
+        /// small ones go together.
+        /// </summary>
+        private const long FilesAtOnce = 5 * 1024 * 1024;
+
         /// <summary>A picture that the mail only links to: <c>wdInlineShapeLinkedPicture</c> in the text, <c>msoLinkedPicture</c> beside it.</summary>
         private const int LinkedInText = 4;
 
@@ -109,12 +115,21 @@ namespace OutlookAI.Core.AddIn
                     : DraftSource.Attachment(file.Name, held.Content));
             }
 
-            foreach (Held held in now.Values)
-                held.JustRead = false;
             _held = now;
+            Begin();
+            return sources;
+        }
+
+        /// <summary>
+        /// The reading for a request begins. What was read ahead for an earlier one that was stopped is not taken for this one:
+        /// the person may have changed it since.
+        /// </summary>
+        public void Begin()
+        {
+            foreach (Held held in _held.Values)
+                held.JustRead = false;
             _stepsInText = 0;
             _stepsInFiles = 0;
-            return sources;
         }
 
         /// <summary>
@@ -133,10 +148,16 @@ namespace OutlookAI.Core.AddIn
             }
 
             List<File> files = Files(item);
-            File? next = files.FirstOrDefault(NeedsReading);
-            if (next == null || _stepsInFiles++ >= StepsForEach * files.Count)
+            List<File> unread = files.Where(NeedsReading).ToList();
+            if (unread.Count == 0 || _stepsInFiles++ >= StepsForEach * files.Count)
                 return false;
-            ReadFile(item!, next);
+            long size = 0;
+            foreach (File file in unread.TakeWhile(file => size == 0 || size + file.Size <= FilesAtOnce))
+            {
+                ReadFile(item!, file);
+                size += file.Size;
+            }
+
             return true;
         }
 
@@ -689,6 +710,7 @@ namespace OutlookAI.Core.AddIn
         private static List<File> Files(object? item)
         {
             var files = new List<File>();
+            var keys = new HashSet<string>(StringComparer.Ordinal);
             if (item == null)
                 return files;
             object? attachments = null;
@@ -703,8 +725,13 @@ namespace OutlookAI.Core.AddIn
                     {
                         attachment = ((dynamic)attachments)[i];
                         File? file = LookAt(attachment!, i);
-                        if (file != null)
-                            files.Add(file);
+                        if (file == null)
+                            continue;
+
+                        // Two of one name and size are two files, also where Outlook gives neither a number.
+                        while (!keys.Add(file.Key))
+                            file.Key += " again";
+                        files.Add(file);
                     }
                     catch (Exception ex) when (ComObjects.IsCallFailure(ex))
                     {

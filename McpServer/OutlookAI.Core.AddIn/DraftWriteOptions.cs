@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace OutlookAI.Core.AddIn
@@ -34,17 +35,19 @@ namespace OutlookAI.Core.AddIn
             _asRead = asRead;
         }
 
-        private DraftWriteOptions(IReadOnlyList<string> keep)
-            : this(Array.Empty<string>(), Array.Empty<string>())
+        private DraftWriteOptions(IEnumerable<string> keep, IReadOnlyList<string> remove)
+            : this(remove, Array.Empty<string>())
         {
-            _keep = new HashSet<string>(keep, StringComparer.Ordinal);
+            _keep = new HashSet<string>(keep.Select(ObjectTokens.Unnumbered), StringComparer.Ordinal);
         }
 
         /// <summary>
-        /// The options for a new draft in the place of the old one, which the person confirmed: every object goes but those
-        /// whose whole tokens are in <paramref name="keep"/>, and the new text takes nothing over from the old one's look.
+        /// The options for a new draft in the place of the old one, which the person confirmed: every object goes but those that
+        /// are what a whole token in <paramref name="keep"/> says, and the new text takes nothing over from the old one's look.
+        /// The number does not count: where one that was put in since looks like one that was there, nothing tells which is which,
+        /// and both stay, unless <paramref name="remove"/> names one of them by its number, "picture:1".
         /// </summary>
-        public static DraftWriteOptions StartOver(IReadOnlyList<string> keep) => new DraftWriteOptions(keep);
+        public static DraftWriteOptions StartOver(IEnumerable<string> keep, IReadOnlyList<string> remove) => new DraftWriteOptions(keep, remove);
 
         /// <summary>Whether they are for a new draft (<see cref="StartOver"/>).</summary>
         internal bool StartsOver => _keep != null;
@@ -75,7 +78,8 @@ namespace OutlookAI.Core.AddIn
             HashSet<int> going = new HashSet<int>();
             if (_keep != null)
             {
-                going.UnionWith(objects.Where(o => !_keep.Contains(TokenOf(o, textOf, ObjectTokens.WholeNote))).Select(o => o.Number));
+                going.UnionWith(objects.Where(o => !_keep.Contains(ObjectTokens.Unnumbered(TokenOf(o, textOf, ObjectTokens.WholeNote)))
+                    || Remove.Contains(ObjectTokens.WordFor(o.Kind) + ":" + o.Number.ToString(CultureInfo.InvariantCulture))).Select(o => o.Number));
                 return going;
             }
 
@@ -103,7 +107,11 @@ namespace OutlookAI.Core.AddIn
                 if (byNumberAlone && _asRead == null && objects.Count(o => o.Kind == named.Kind) > 1)
                 {
                     refusal = "the draft holds more than one " + ObjectTokens.WordFor(named.Kind) + ", so the number in "
-                        + name.Trim() + " may be another one's than you mean. Name it by its whole marker. " + holds;
+                        + name.Trim() + " may be another one's than you mean. "
+                        + (NoteOf(named, textOf, ObjectTokens.ShortNoteLimit).Length > 0
+                            ? "Name it by its whole marker. "
+                            : "Outlook does not say what tells this one from the others, so only a person can take it out, in the draft's window. ")
+                        + holds;
                     return going;
                 }
 

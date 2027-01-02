@@ -206,7 +206,9 @@ namespace OutlookAI.TaskPane
             int place = _leftOut.IndexOf(row);
             UiThread.Post(this, _disposedCustom, () =>
             {
-                ShowLeftOut();
+                // What could not be changed may not read either, and no row would look like none left out.
+                if (back)
+                    ShowLeftOut();
                 RelayoutAfterTextChange();
                 if (_leftOut.Count > 0 && place >= 0)
                     _leftOut[Math.Min(place, _leftOut.Count - 1)].Again.Focus();

@@ -86,6 +86,12 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <inheritdoc/>
+        public bool TakeBackNow(string storeEntryId)
+        {
+            return !IsStoreId(storeEntryId) || _registry.TryDelete(AddInServerContract.LeftOutKeyPath, NameOf(storeEntryId));
+        }
+
         private static bool IsStoreId(string? storeEntryId) => Hex.TryDecode(storeEntryId, out _) || UnopenedMailbox.PlaceOf(storeEntryId) != null;
 
         /// <summary>

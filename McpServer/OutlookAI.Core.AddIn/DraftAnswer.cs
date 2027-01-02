@@ -65,7 +65,7 @@ namespace OutlookAI.Core.AddIn
         /// out, while the AI was at work, because the numbers may then be other things'.
         /// </summary>
         public DraftWriteOptions Options => _startsOver
-            ? DraftWriteOptions.StartOver(_asRead.Where(t => !Remove.Contains(NameOf(t))).ToList())
+            ? DraftWriteOptions.StartOver(_asRead.Where(t => !Remove.Contains(NameOf(t))), Remove)
             : new DraftWriteOptions(Remove, Array.Empty<string>(), _asRead);
 
         /// <summary>
@@ -124,11 +124,14 @@ namespace OutlookAI.Core.AddIn
 
         private static DraftAnswer Read(string? answer, string? sent, string? request, bool startsOver)
         {
+            string stood = sent ?? string.Empty;
             string? title = null;
-            string withoutTitle = TitleLine.Replace(answer ?? string.Empty, m =>
+
+            // A person can write about a title line or a removal in the mail itself: one that was in the draft is text.
+            bool IsText(string control) => stood.Contains(control.Trim());
+            string withoutTitle = TitleLine.Replace(Shown(answer ?? string.Empty, stood), m =>
             {
-                // A person can write about such a line in the mail itself: one that was in the draft is text.
-                if ((sent ?? string.Empty).Contains(m.Value.Trim()))
+                if (IsText(m.Value))
                     return m.Value;
                 title = title ?? CleanTitle(m.Groups["title"].Value);
                 return string.Empty;
@@ -136,11 +139,25 @@ namespace OutlookAI.Core.AddIn
             string known = sent + "\n" + request;
             string text = Link.Replace(withoutTitle, m =>
                 Names(known, m.Groups["to"].Value) ? m.Value : m.Value + " (" + m.Groups["to"].Value + ")");
-            List<string> remove = Removal.Matches(text).Cast<Match>().Select(m => m.Groups["name"].Value.ToLowerInvariant()).Distinct().ToList();
+            string Left(Match m) => IsText(m.Value) ? m.Value : string.Empty;
             return new DraftAnswer(
-                remove.Count == 0 ? text : Removal.Replace(AloneOnItsLine.Replace(text, string.Empty), string.Empty), title, remove,
-                ObjectTokens.Any.Matches(sent ?? string.Empty).Cast<Match>().Select(m => m.Value).ToList(),
+                Removal.Replace(AloneOnItsLine.Replace(text, Left), Left),
+                title,
+                Removal.Matches(text).Cast<Match>().Where(m => !IsText(m.Value)).Select(m => m.Groups["name"].Value.ToLowerInvariant()).Distinct().ToList(),
+                ObjectTokens.Any.Matches(stood).Cast<Match>().Select(m => m.Value).ToList(),
                 startsOver);
+        }
+
+        /// <summary>
+        /// An answer without the characters that a mail does not show: the quoted mail can have talked the AI into writing
+        /// something to its sender that the person does not see. A line that stood in the draft is the person's own.
+        /// </summary>
+        private static string Shown(string answer, string stood)
+        {
+            string shown = UnseenCharacters.Without(answer);
+            return shown.Length == answer.Length
+                ? answer
+                : string.Join("\n", answer.Split('\n').Select(line => stood.Contains(line.TrimEnd('\r')) ? line : UnseenCharacters.Without(line)));
         }
 
         /// <summary>A title as a mail can have it, on one line and no longer than Outlook takes; null when nothing is left.</summary>

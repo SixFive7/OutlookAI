@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Text;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Text
 {
@@ -366,9 +367,9 @@ namespace OutlookAI.Core.Text
 
         private static void AppendEscapedText(string text, StringBuilder output, AdjustmentLog notes)
         {
-            string shown = UnseenCharacters.Without(text);
-            bool some = shown.Length != text.Length;
-            text = shown;
+            string all = WithUnseenAsThemselves(text);
+            text = UnseenCharacters.Without(all);
+            bool some = text.Length != all.Length;
             for (int i = 0; i < text.Length; i++)
             {
                 char c = text[i];
@@ -376,9 +377,7 @@ namespace OutlookAI.Core.Text
                 {
                     int len = EntityLength(text, i);
                     if (len == 0) { output.Append("&amp;"); continue; }
-                    string letter = WebUtility.HtmlDecode(text.Substring(i, len));
-                    if (UnseenCharacters.Without(letter).Length == letter.Length) output.Append(text, i, len);
-                    else some = true;
+                    output.Append(text, i, len);
                     i += len - 1;
                 }
                 else if (c == '<') output.Append("&lt;");
@@ -387,6 +386,26 @@ namespace OutlookAI.Core.Text
             }
 
             if (some) notes.Add("removed characters that a mail does not show");
+        }
+
+        /// <summary>
+        /// The text with each character that a mail does not show as the character itself where it was written as an entity: what
+        /// stands in front of it says whether it stays, as with an emoji.
+        /// </summary>
+        private static string WithUnseenAsThemselves(string text)
+        {
+            StringBuilder? written = null;
+            int copied = 0;
+            for (int i = text.IndexOf('&'); i >= 0; i = text.IndexOf('&', i + 1))
+            {
+                int len = EntityLength(text, i);
+                string letter = len == 0 ? string.Empty : WebUtility.HtmlDecode(text.Substring(i, len));
+                if (UnseenCharacters.Without(letter).Length == letter.Length) continue;
+                written = (written ?? new StringBuilder(text.Length)).Append(text, copied, i - copied).Append(letter);
+                copied = i + len;
+            }
+
+            return written == null ? text : written.Append(text, copied, text.Length - copied).ToString();
         }
 
         private static int EntityLength(string text, int start)

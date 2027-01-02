@@ -122,7 +122,7 @@ namespace OutlookAI.TaskPane
             this.btnEditDraft.Size = new System.Drawing.Size(220, 26);
             this.btnEditDraft.Text = "Edit current draft";
             this.btnEditDraft.UseVisualStyleBackColor = true;
-            this.btnEditDraft.Click += new System.EventHandler(this.btnEditDraft_Click);
+            this.btnEditDraft.Click += new System.EventHandler(this.btnEdit_Click);
 
             // btnEditSelection
             this.btnEditSelection.Font = new System.Drawing.Font("Segoe UI", 8F);
@@ -130,7 +130,7 @@ namespace OutlookAI.TaskPane
             this.btnEditSelection.Size = new System.Drawing.Size(220, 26);
             this.btnEditSelection.Text = "Edit selection only";
             this.btnEditSelection.UseVisualStyleBackColor = true;
-            this.btnEditSelection.Click += new System.EventHandler(this.btnEditSelection_Click);
+            this.btnEditSelection.Click += new System.EventHandler(this.btnEdit_Click);
 
             // lblStatus
             this.lblStatus.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;

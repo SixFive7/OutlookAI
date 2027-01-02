@@ -114,20 +114,20 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// What the person has to agree to before <see cref="Set"/>, because it takes mail off the PC; null when it takes none
-        /// off. A period that is not one of Outlook's eleven counts as longer.
+        /// off. A period that is not one of Outlook's eleven counts as longer, and so do settings that do not read.
         /// </summary>
         public static string? QuestionBefore(IEnumerable<ExistingAccount> accounts, OfflinePeriod? period, bool? sharedFolders)
         {
             var goes = new List<string>();
-            foreach (ExistingAccount account in accounts.Where(a => a.Caching != null && !a.IsOnline))
+            foreach (ExistingAccount account in accounts.Where(a => !a.IsOnline))
             {
-                OfflinePeriod? now = account.Caching!.Period;
+                OfflinePeriod? now = account.Caching?.Period;
                 if (period != null && period != OfflinePeriods.All && (now == null || Position(now) > Position(period)))
                 {
                     goes.Add(account.Name + ": mail older than " + period.Label + ".");
                 }
 
-                if (sharedFolders == false && account.Caching.SharedFolders == true)
+                if (sharedFolders == false && account.Caching?.SharedFolders != false)
                 {
                     goes.Add(account.Name + ": the shared folders it opens.");
                 }
@@ -138,6 +138,16 @@ namespace OutlookAI.Core.AddIn
                     + "\r\n\r\nIt stays on the mail server. OutlookAI searches only mailboxes that are on this PC in full, so it will not search these until you set "
                     + "them back. It happens when you restart Outlook; OutlookAI does not restart it for you.\r\n\r\nDo you want this?";
         }
+
+        /// <summary>
+        /// The same for what a person chose. <paramref name="asked"/> is what <see cref="Read"/> gave for the question before it;
+        /// null means that nothing could be asked, and nothing is set then.
+        /// </summary>
+        public ExistingAccountsChange Set(IReadOnlyList<ExistingAccount>? asked, OfflinePeriod? period, bool? sharedFolders) =>
+            asked == null ? NotRead : Set(period, sharedFolders);
+
+        private static readonly ExistingAccountsChange NotRead = new ExistingAccountsChange(
+            false, new[] { "Your Outlook accounts could not be read, so the ones you already have were not changed." });
 
         /// <summary>
         /// Sets the offline period, the box "Download shared folders", or both, of every account that Outlook keeps on this PC; null
@@ -152,7 +162,7 @@ namespace OutlookAI.Core.AddIn
             IReadOnlyList<ExistingAccount>? accounts = Read();
             if (accounts == null)
             {
-                return new ExistingAccountsChange(false, new[] { "Your Outlook accounts could not be read, so the ones you already have were not changed." });
+                return NotRead;
             }
 
             bool changed = false;

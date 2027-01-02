@@ -259,6 +259,7 @@ namespace OutlookAI.TaskPane
             ResetDraftQuestion();
             txtPrompt.Text = "";
             lblStatus.Visible = false;
+            _debugLog.Clear();
             EndSession();
             RefreshSignatureAvailability();
             // Another mail: what the pane put in the last one says nothing about this one.
@@ -314,32 +315,19 @@ namespace OutlookAI.TaskPane
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
 
-        private async void btnEditDraft_Click(object sender, EventArgs e)
+        /// <summary>"Edit current draft" and "Edit selection only".</summary>
+        private async void btnEdit_Click(object sender, EventArgs e)
         {
             UiThread.ComeBackHere();
             try
             {
+                bool selectionOnly = ReferenceEquals(sender, btnEditSelection);
                 if (string.IsNullOrWhiteSpace(txtPrompt.Text))
                 {
-                    ShowStatus("Please enter instructions for editing the draft.", true);
+                    ShowStatus("Please enter instructions for editing the " + (selectionOnly ? "selection." : "draft."), true);
                     return;
                 }
-                await ProcessAction(DraftPrompt.LabelFor(txtPrompt.Text));
-            }
-            catch (Exception ex) { ShowStatus(ex.Message, true); }
-        }
-
-        private async void btnEditSelection_Click(object sender, EventArgs e)
-        {
-            UiThread.ComeBackHere();
-            try
-            {
-                if (string.IsNullOrWhiteSpace(txtPrompt.Text))
-                {
-                    ShowStatus("Please enter instructions for editing the selection.", true);
-                    return;
-                }
-                await ProcessAction(DraftPrompt.LabelFor(txtPrompt.Text), selectionOnly: true);
+                await ProcessAction(DraftPrompt.LabelFor(txtPrompt.Text), selectionOnly);
             }
             catch (Exception ex) { ShowStatus(ex.Message, true); }
         }
@@ -400,8 +388,14 @@ namespace OutlookAI.TaskPane
             try
             {
                 doc = GetWordDocument();
-                // No document: the action itself says so.
-                if (doc == null || _draftReplacement.Press(PressedAt, ComposeDocument.ReadDraftContent(doc)))
+                if (doc == null)
+                {
+                    // Nothing says that the draft is empty, and the next look at it may find one.
+                    ShowStatus(NoMailText, true);
+                    return false;
+                }
+
+                if (_draftReplacement.Press(PressedAt, ComposeDocument.ReadDraftContent(doc)))
                 {
                     ResetDraftQuestion();
                     return true;

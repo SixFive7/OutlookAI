@@ -46,6 +46,13 @@ namespace OutlookAI.Core.AddIn
                 lines = new[] { new DraftLine(Array.Empty<DraftRun>()) }.Concat(lines).ToList();
             }
 
+            if (draft is { EndsInsideALine: true } && !markAtEnd && lines[lines.Count - 1].List != DraftListKind.None
+                && draft.Lines[draft.Lines.Count - 1].List == DraftListKind.None)
+            {
+                // And neither is what follows it on the last line: it gets a line of its own.
+                lines = lines.Concat(new[] { new DraftLine(Array.Empty<DraftRun>()) }).ToList();
+            }
+
             FormattedText now = draft != null ? FormattedText.Of(lines) : string.Join("\n", lines.Select(DraftMarkdown.WithoutFormat));
             DraftWritePlan plan = DraftWritePlan.Create(objects, start, end, now, '\r', string.Empty);
             int room = WordRange.MakeRoomForText(document, ref objects, plan, plan.LacksRoomAbove);

@@ -39,6 +39,12 @@ namespace OutlookAI.Core.AddIn
         /// searchable at the same moment, one tells the user.
         /// </summary>
         bool TakeBack(string storeEntryId);
+
+        /// <summary>
+        /// Takes one back because a person asked. True when it is left out no more, also when a search or another window was
+        /// first; false when the list could not be changed.
+        /// </summary>
+        bool TakeBackNow(string storeEntryId);
     }
 
     /// <summary>What everybody who reads or changes the list does with it.</summary>
@@ -48,15 +54,6 @@ namespace OutlookAI.Core.AddIn
         public static LeftOutMailbox? Of(this IEnumerable<LeftOutMailbox> leftOut, string storeEntryId)
         {
             return leftOut.FirstOrDefault(m => string.Equals(m.StoreEntryId, storeEntryId, StringComparison.OrdinalIgnoreCase));
-        }
-
-        /// <summary>
-        /// Takes one back because a person asked. True when it is left out no more, also when a search or another window was
-        /// first; false when the list could not be changed.
-        /// </summary>
-        public static bool TakeBackNow(this ILeftOutMailboxes leftOut, string storeEntryId)
-        {
-            return leftOut.TakeBack(storeEntryId) || leftOut.Read().Of(storeEntryId) == null;
         }
     }
 }

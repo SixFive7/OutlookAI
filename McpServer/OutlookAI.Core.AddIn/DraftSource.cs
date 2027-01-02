@@ -72,15 +72,25 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether two lists hold the same: the same pictures, whatever number each has now, and the same files by the same
-        /// names, in any order. Null stands for "not asked about", which is no difference.
+        /// Whether two lists hold the same: the same pictures one after the other, whatever number each has now, and the same
+        /// files by the same names, in any order. Two pictures that changed places are a change: the text may read the same, and
+        /// an answer would take the wrong one out. Null stands for "not asked about", which is no difference.
         /// </summary>
         internal static bool AreTheSame(IReadOnlyList<DraftSource>? one, IReadOnlyList<DraftSource>? other)
         {
             if (one == null || other == null)
                 return true;
+            List<DraftSource> inText = one.Where(source => source.InText).ToList();
+            List<DraftSource> inTextNow = other.Where(source => source.InText).ToList();
+            return inText.Count == inTextNow.Count
+                && inText.Zip(inTextNow, (source, now) => source.IsWhat(now) || source.Identity() == now.Identity()).All(same => same)
+                && HaveTheSameFiles(one.Where(source => !source.InText), other.Where(source => !source.InText));
+        }
+
+        private static bool HaveTheSameFiles(IEnumerable<DraftSource> one, IEnumerable<DraftSource> other)
+        {
             // What was not read again is the same object, which saves reading its bytes for a comparison.
-            var rest = other.ToList();
+            List<DraftSource> rest = other.ToList();
             var changed = new List<DraftSource>();
             foreach (DraftSource source in one)
             {

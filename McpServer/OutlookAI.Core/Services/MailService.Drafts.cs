@@ -132,7 +132,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>A text for a draft without what the draft would not show to the person who checks it.</summary>
-        private static string? AsShown(string? text) => text == null ? null : Text.UnseenCharacters.Without(text);
+        private static string? AsShown(string? text) => text == null ? null : UnseenCharacters.Without(text);
 
         /// <summary>
         /// Takes the one body a call gave: <paramref name="body"/> as plain text or <paramref name="bodyHtml"/>. HTML

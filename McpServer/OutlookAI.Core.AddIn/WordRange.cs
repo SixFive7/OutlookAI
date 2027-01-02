@@ -168,6 +168,7 @@ namespace OutlookAI.Core.AddIn
                 if (text.Length > 0 && Show(range!) && IsParagraphMark(document, start + text.Length))
                 {
                     ComObjects.Release(range);
+                    range = null;
                     range = doc.Range(start + text.Length, start + text.Length + 1);
                     _ = Show(range!);
                 }

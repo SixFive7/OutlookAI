@@ -209,7 +209,7 @@ namespace OutlookAI.Core.AddIn
         /// The object of <paramref name="objects"/> that <paramref name="name"/> names - <c>table:2</c>, <c>[[table:2]]</c>
         /// or a whole token - or null. The kind has to be right (<see cref="IndexOf"/>), and a note has to be the one the token
         /// has now (<paramref name="noteOf"/>), so that a draft that changed since it was read does not lose the wrong one.
-        /// <paramref name="byNumberAlone"/> says that the name had no note though the token has one.
+        /// <paramref name="byNumberAlone"/> says that the name had no note.
         /// </summary>
         internal static DraftObject? Find(
             string? name, IReadOnlyList<DraftObject> objects, Func<DraftObject, string> noteOf, out bool byNumberAlone)
@@ -225,7 +225,7 @@ namespace OutlookAI.Core.AddIn
             DraftObject? found = index < 0 ? null : objects[index];
             string note = match.Groups["note"].Value.Trim();
             string whole = found == null ? string.Empty : noteOf(found).Trim();
-            byNumberAlone = found != null && note.Length == 0 && whole.Length > 0;
+            byNumberAlone = found != null && note.Length == 0;
             return found != null && (note.Length == 0 || IsNoteOf(note, whole)) ? found : null;
         }
 
@@ -262,6 +262,12 @@ namespace OutlookAI.Core.AddIn
                 ? all.FindAll(i => CanBe(objects[i]) && objects[i].Size == size)
                 : new List<int>();
             return ofThatSize.Count == 1 ? ofThatSize[0] : word == WordFor(objects[at].Kind) ? at : -1;
+        }
+
+        /// <summary>A text with the tokens in it as they are without their numbers.</summary>
+        internal static string Unnumbered(string text)
+        {
+            return Any.Replace(text, m => m.Value.Remove(m.Groups["n"].Index - m.Index, m.Groups["n"].Length));
         }
 
         /// <summary>The pattern of the tokens whose word is one of <paramref name="words"/>, separated by <c>|</c>.</summary>

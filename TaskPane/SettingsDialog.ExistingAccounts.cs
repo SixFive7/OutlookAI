@@ -80,8 +80,8 @@ namespace OutlookAI.TaskPane
             try
             {
                 (OfflinePeriod period, bool? sharedFolders) = ChosenForExistingAccounts();
-                if (MayTakeMailOffThisPc(period, sharedFolders))
-                    SetExistingAccounts(period, sharedFolders);
+                if (MayTakeMailOffThisPc(period, sharedFolders, out IReadOnlyList<ExistingAccount> asked))
+                    SetExistingAccounts(asked, period, sharedFolders);
             }
             catch (Exception ex)
             {
@@ -93,20 +93,21 @@ namespace OutlookAI.TaskPane
         /// <summary>
         /// Whether to go on: yes when no mail leaves this PC by it, else what the person answers. Enter alone means No.
         /// </summary>
-        private bool MayTakeMailOffThisPc(OfflinePeriod period, bool? sharedFolders)
+        /// <param name="asked">The accounts that the answer is about; null when they could not be read, and then none of them is set.</param>
+        private bool MayTakeMailOffThisPc(OfflinePeriod period, bool? sharedFolders, out IReadOnlyList<ExistingAccount> asked)
         {
-            IReadOnlyList<ExistingAccount> accounts = ExistingAccounts.Of(_profile).Read();
-            string question = accounts == null ? null : ExistingAccounts.QuestionBefore(accounts, period, sharedFolders);
+            asked = ExistingAccounts.Of(_profile).Read();
+            string question = asked == null ? null : ExistingAccounts.QuestionBefore(asked, period, sharedFolders);
             return question == null
                 || MessageBox.Show(this, question, "OutlookAI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
         /// <summary>Sets them, and says below which could not be set.</summary>
-        private void SetExistingAccounts(OfflinePeriod period, bool? sharedFolders)
+        private void SetExistingAccounts(IReadOnlyList<ExistingAccount> asked, OfflinePeriod period, bool? sharedFolders)
         {
             ShowCachedModeStatus(period == null && sharedFolders == null
                 ? ""
-                : string.Join(Environment.NewLine, OutlookTuningService.SetExistingAccounts(_profile, period, sharedFolders).NotDone));
+                : string.Join(Environment.NewLine, OutlookTuningService.SetExistingAccounts(_profile, asked, period, sharedFolders).NotDone));
         }
     }
 }

@@ -153,13 +153,14 @@ namespace OutlookAI.Services
         /// <summary>
         /// Sets the offline period, the box "Download shared folders", or both, of the Exchange accounts in
         /// <paramref name="profile"/>, the one this Outlook runs with; null leaves one as it is. Outlook takes it over at its next
-        /// start. Mail can leave the PC by it, so the person is asked before (<see cref="ExistingAccounts.QuestionBefore"/>).
+        /// start. Mail can leave the PC by it, so the person is asked before (<see cref="ExistingAccounts.QuestionBefore"/>) about the
+        /// accounts in <paramref name="asked"/>; null, when those could not be read, sets nothing.
         /// </summary>
-        public static ExistingAccountsChange SetExistingAccounts(string profile, OfflinePeriod period, bool? sharedFolders)
+        public static ExistingAccountsChange SetExistingAccounts(string profile, IReadOnlyList<ExistingAccount> asked, OfflinePeriod period, bool? sharedFolders)
         {
             lock (_gate)
             {
-                ExistingAccountsChange change = ExistingAccounts.Of(profile).Set(period, sharedFolders);
+                ExistingAccountsChange change = ExistingAccounts.Of(profile).Set(asked, period, sharedFolders);
                 if (change.Changed)
                 {
                     try { Store.Write(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName, 1); }

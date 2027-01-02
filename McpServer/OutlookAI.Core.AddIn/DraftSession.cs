@@ -51,6 +51,14 @@ namespace OutlookAI.Core.AddIn
             _prompt = prompt;
         }
 
+        /// <summary>
+        /// The reading for a request begins (<see cref="ReadFilesAhead"/>, then <see cref="ReadFiles"/>): what an earlier one read
+        /// ahead and never used is read again.
+        /// </summary>
+        public void BeginReading()
+        {
+            _scan.Begin();
+        }
 
         /// <summary>
         /// Reads the pictures and attachments of the open draft, for <see cref="DraftVersion.Files"/>: on Outlook's own

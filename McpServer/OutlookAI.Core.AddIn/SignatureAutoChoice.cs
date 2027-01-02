@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace OutlookAI.Core.AddIn
@@ -212,10 +213,28 @@ namespace OutlookAI.Core.AddIn
         private static int Pictures(string? text) => (text ?? string.Empty).Count(c => c is '/' or '\u0001' or '\uFFFC');
 
         /// <summary>
-        /// The letters and digits in order, since Word lays out spacing and punctuation its own way, and an emoji, which is two
-        /// characters that are neither.
+        /// The letters and digits in order, since Word lays out spacing and punctuation its own way, with the accents and vowel
+        /// signs that are characters of their own, and an emoji, which is two characters that are neither.
         /// </summary>
-        private static string Words(string? text) =>
-            new string((text ?? string.Empty).Where(c => char.IsLetterOrDigit(c) || char.IsSurrogate(c)).ToArray());
+        private static string Words(string? text)
+        {
+            string all = text ?? string.Empty;
+            try
+            {
+                // An accent on its letter or behind it is the same word.
+                all = all.Normalize();
+            }
+            catch (ArgumentException)
+            {
+                // Half an emoji: the text is compared as it stands.
+            }
+
+            return new string(all.Where(c => char.IsLetterOrDigit(c) || char.IsSurrogate(c) || IsPartOfALetter(c)).ToArray());
+        }
+
+        /// <summary>A variation selector is none: it says how an emoji is drawn, and Word and the file need not agree on that.</summary>
+        private static bool IsPartOfALetter(char c) =>
+            CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+                && (c < '\uFE00' || c > '\uFE0F');
     }
 }

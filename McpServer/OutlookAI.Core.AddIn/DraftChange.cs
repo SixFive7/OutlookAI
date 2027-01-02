@@ -127,13 +127,7 @@ namespace OutlookAI.Core.AddIn
 
         private static string[] Unnumbered(string[] texts)
         {
-            return texts.Select(Unnumbered).ToArray();
-        }
-
-        /// <summary>A text with the tokens in it as they are without their numbers.</summary>
-        private static string Unnumbered(string text)
-        {
-            return ObjectTokens.Any.Replace(text, m => m.Value.Remove(m.Groups["n"].Index - m.Index, m.Groups["n"].Length));
+            return texts.Select(ObjectTokens.Unnumbered).ToArray();
         }
 
         /// <summary>The lines of a text as Word gives it, whichever way they end.</summary>

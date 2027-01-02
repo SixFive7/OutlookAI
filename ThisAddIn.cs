@@ -460,22 +460,24 @@ namespace OutlookAI
         /// <summary>Makes the pane of a window and shows it: of a mail's own window, or of a main window with a reply in it.</summary>
         private AITaskPane MakePane(object mail, Outlook.Inspector inspector = null, Outlook.Explorer explorer = null)
         {
+            object window = (object)inspector ?? explorer;
             var control = new AITaskPane(mail, inspector, explorer);
-            CustomTaskPane pane;
             try
             {
-                pane = CustomTaskPanes.Add(control, "AI Assistant", (object)inspector ?? explorer);
+                CustomTaskPane pane = CustomTaskPanes.Add(control, "AI Assistant", window);
+                pane.Width = control.PreferredHostWidth;
+                pane.VisibleChanged += TaskPane_VisibleChanged;
+                pane.Visible = true;
+                return control;
             }
             catch
             {
-                // It listens to the theme, the prompts and the updater, which would keep it until Outlook closes.
+                // Half made it would count as the window's pane, and the next look would make no other. And it listens to the
+                // theme, the prompts and the updater, which would keep it until Outlook closes.
+                RemovePaneForWindow(window);
                 control.Dispose();
                 throw;
             }
-            pane.Width = control.PreferredHostWidth;
-            pane.VisibleChanged += TaskPane_VisibleChanged;
-            pane.Visible = true;
-            return control;
         }
 
         private void RemovePaneForWindow(object window)

@@ -17,15 +17,15 @@ namespace OutlookAI.Core.AddIn
         public EditTurn(string label, string? selected, string result)
         {
             Label = label ?? "";
-            Selected = selected;
+            HadSelection = !string.IsNullOrEmpty(selected);
             Result = result ?? "";
         }
 
         /// <summary>The instruction the edit ran with, verbatim.</summary>
         public string Label { get; }
 
-        /// <summary>The selection it was for; null for the whole draft.</summary>
-        public string? Selected { get; }
+        /// <summary>Whether it was for a part of the draft that was selected, and not for all of it.</summary>
+        public bool HadSelection { get; }
 
         /// <summary>What Claude answered, which is what went into the draft.</summary>
         public string Result { get; }
@@ -199,7 +199,7 @@ namespace OutlookAI.Core.AddIn
             {
                 // Trimmed at the ends, so that a blank line in a stored prompt does not end the heading.
                 string label = history[i].Label.Trim();
-                if (!string.IsNullOrEmpty(history[i].Selected))
+                if (history[i].HadSelection)
                     label += " (only for the part of the draft that was selected then)";
                 prompt.AppendLine("### Turn " + (i + 1).ToString(CultureInfo.InvariantCulture) + " - " + label);
                 prompt.AppendLine("Result:");

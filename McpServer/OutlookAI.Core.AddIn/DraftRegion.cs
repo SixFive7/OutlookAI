@@ -32,9 +32,10 @@ namespace OutlookAI.Core.AddIn
             TimeSpan.FromSeconds(5));
 
         private DraftRegion(
-            int start, int end, bool startsInsideALine, bool isPartOfALine, IReadOnlyList<DraftLine> lines, IReadOnlyList<At> chars)
+            int start, int end, bool startsInsideALine, bool endsInsideALine, bool isPartOfALine, IReadOnlyList<DraftLine> lines, IReadOnlyList<At> chars)
         {
             StartsInsideALine = startsInsideALine;
+            EndsInsideALine = endsInsideALine;
             IsPartOfALine = isPartOfALine;
             Start = start;
             End = end;
@@ -75,6 +76,9 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>Whether text that is not in it stands before it on its first line, as with a selection.</summary>
         public bool StartsInsideALine { get; }
+
+        /// <summary>Whether text that is not in it follows it on its last line.</summary>
+        public bool EndsInsideALine { get; }
 
         /// <summary>Whether it is less than one whole line, whose place in a list is then not said.</summary>
         public bool IsPartOfALine { get; }
@@ -148,8 +152,8 @@ namespace OutlookAI.Core.AddIn
             }
 
             bool startsInside = start > 0 && IsText(document, start - 1);
-
-            bool partOfALine = (startsInside || IsText(document, end)) && !glyphs.Any(g => g.IsMark);
+            bool endsInside = IsText(document, end);
+            bool partOfALine = (startsInside || endsInside) && !glyphs.Any(g => g.IsMark);
             List<DraftLine> lines = new List<DraftLine>();
             List<At> chars = new List<At>();
             for (int i = 0; i <= glyphs.Count;)
@@ -190,7 +194,7 @@ namespace OutlookAI.Core.AddIn
                 i = mark + 1;
             }
 
-            return new DraftRegion(start, end, startsInside, partOfALine, lines, chars);
+            return new DraftRegion(start, end, startsInside, endsInside, partOfALine, lines, chars);
         }
 
         private static IEnumerable<DraftRun> RunsOf(Glyph glyph, Func<int, bool> bold, Func<int, bool> italic)

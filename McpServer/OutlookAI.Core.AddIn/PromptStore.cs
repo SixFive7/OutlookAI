@@ -77,8 +77,8 @@ namespace OutlookAI.Core.AddIn
     /// then are refused.
     /// </para>
     /// <para>
-    /// What does not read counts as not there: the pane is built with these, and an error there costs the person the pane.
-    /// What does not write is told, so that nobody hears "saved" of it.
+    /// What does not read counts as not there: the pane is built with these, and an error there costs the person the pane. Who
+    /// stores them again, or can do without them, asks with a Read that throws. What does not write is told, so that nobody hears "saved" of it.
     /// </para>
     /// </summary>
     public sealed class PromptStoreCore
@@ -89,7 +89,9 @@ namespace OutlookAI.Core.AddIn
         private readonly IWindowsRegistry _registry;
         private readonly object _gate = new object();
 
-        /// <summary>Raised after a write that succeeded.</summary>
+        /// <summary>
+        /// Raised after every write, also one that failed: a part of it can be stored, and every open pane shows what is.
+        /// </summary>
         public event EventHandler Changed = delegate { };
 
         public PromptStoreCore(IWindowsRegistry registry)
@@ -110,26 +112,42 @@ namespace OutlookAI.Core.AddIn
         {
             try
             {
-                string? order = _registry.TryReadText(PromptStore.KeyPath, PromptStore.ButtonsValueName);
-                IList<string> names = order != null ? SplitNames(order) : PromptDefaults.ButtonNames;
-
-                var buttons = new List<PromptButton>(names.Count);
-                foreach (string name in names)
-                {
-                    string prompt;
-                    if (!TryReadButtonOverride(name, out prompt) &&
-                        !PromptDefaults.TryGetButtonPrompt(name, out prompt))
-                        continue;
-
-                    buttons.Add(new PromptButton(name, prompt));
-                }
-                return buttons;
+                return Buttons(_registry.TryReadText);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("PromptStore.GetButtons: " + ex.Message);
                 return PromptDefaults.CreateButtons();
             }
+        }
+
+        /// <summary>The same for whoever stores them again. Throws when something of it cannot be read.</summary>
+        public IList<PromptButton> ReadButtons()
+        {
+            return Buttons(ReadText);
+        }
+
+        private static IList<PromptButton> Buttons(Func<string, string, string?> read)
+        {
+            string? order = read(PromptStore.KeyPath, PromptStore.ButtonsValueName);
+            IList<string> names = order != null ? SplitNames(order) : PromptDefaults.ButtonNames;
+
+            var buttons = new List<PromptButton>(names.Count);
+            foreach (string name in names)
+            {
+                // A blank prompt is no instruction: a shipped button then has its shipped one.
+                string prompt = read(PromptsKeyPath, name) ?? string.Empty;
+                if (prompt.Trim().Length == 0 && !PromptDefaults.TryGetButtonPrompt(name, out prompt))
+                    continue;
+
+                buttons.Add(new PromptButton(name, prompt));
+            }
+            return buttons;
+        }
+
+        private string? ReadText(string keyPath, string valueName)
+        {
+            return _registry.Read(keyPath, valueName) as string;
         }
 
         /// <summary>
@@ -173,6 +191,7 @@ namespace OutlookAI.Core.AddIn
             if (!validation.Succeeded)
                 return validation;
 
+            PromptValidationResult written = PromptValidationResult.Ok();
             lock (_gate)
             {
                 try
@@ -182,7 +201,8 @@ namespace OutlookAI.Core.AddIn
                         names.Add(button.Name);
 
                     // The prompts first, the list next, the deletions last. When a write fails half way, the buttons
-                    // are then the old set or the new one, and none of them is without its prompt.
+                    // are then the old set or the new one, and none of them is without a prompt. A button that is in
+                    // both can have its new prompt in the old set.
                     foreach (PromptButton button in list)
                     {
                         string shipped;
@@ -212,12 +232,12 @@ namespace OutlookAI.Core.AddIn
                 }
                 catch (Exception ex)
                 {
-                    return WriteFailure("buttons", ex);
+                    written = WriteFailure("buttons", ex);
                 }
             }
 
             RaiseChanged();
-            return PromptValidationResult.Ok();
+            return written;
         }
 
         /// <summary>
@@ -248,12 +268,12 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// <see cref="GetSection"/> for who can do without the text: it throws when the registry cannot be read, so that the
-        /// shipped text is not taken for the person's.
+        /// <see cref="GetSection"/> for who stores the text again, or can do without it: it throws when the registry cannot be
+        /// read, so that the shipped text is not taken for the person's.
         /// </summary>
         public string ReadSection(PromptSection section)
         {
-            return _registry.Read(SectionsKeyPath, SectionValueName(section)) as string ?? PromptDefaults.GetSection(section);
+            return ReadText(SectionsKeyPath, SectionValueName(section)) ?? PromptDefaults.GetSection(section);
         }
 
         /// <summary>Stores an edited section. A text that equals the shipped one deletes what was stored.</summary>
@@ -278,13 +298,6 @@ namespace OutlookAI.Core.AddIn
         }
 
         // ===== Internals =====
-
-        private bool TryReadButtonOverride(string name, out string prompt)
-        {
-            prompt = _registry.TryReadText(PromptsKeyPath, name) ?? string.Empty;
-            // A blank prompt is no instruction: a shipped button then has its shipped one.
-            return prompt.Trim().Length > 0;
-        }
 
         private PromptValidationResult Validate(IEnumerable<PromptButton> buttons, out List<PromptButton> accepted)
         {
@@ -361,26 +374,26 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// One write under the lock, with the version of the layout. It reports a failure and does not throw, and
-        /// raises <see cref="Changed"/> only when it succeeded.
+        /// One write under the lock, with the version of the layout. It reports a failure and does not throw.
         /// </summary>
         private bool Write(Action write, string what)
         {
+            bool written = false;
             lock (_gate)
             {
                 try
                 {
                     write();
                     EnsureSchemaVersion();
+                    written = true;
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine("PromptStore write (" + what + "): " + ex.Message);
-                    return false;
                 }
             }
             RaiseChanged();
-            return true;
+            return written;
         }
 
         private PromptValidationResult WriteFailure(string what, Exception ex)
@@ -444,7 +457,7 @@ namespace OutlookAI.Core.AddIn
         public const int SchemaVersion = 1;
 
         /// <summary>
-        /// Raised after a write that succeeded. Static, because several mail windows can be open, and the pane in each
+        /// <see cref="PromptStoreCore.Changed"/>. Static, because several mail windows can be open, and the pane in each
         /// shows the buttons.
         /// </summary>
         public static event EventHandler Changed = delegate { };
@@ -454,6 +467,11 @@ namespace OutlookAI.Core.AddIn
         public static IList<PromptButton> GetButtons()
         {
             return _core.GetButtons();
+        }
+
+        public static IList<PromptButton> ReadButtons()
+        {
+            return _core.ReadButtons();
         }
 
         public static PromptValidationResult ValidateButtons(IEnumerable<PromptButton> buttons)

@@ -48,7 +48,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>
         /// Whether the draft answers a mail that nothing in its open <paramref name="document"/> shows the start of, after
         /// <see cref="Mark"/>: a reply that was begun on a phone, in a browser or in another mail program. What shows it is what
-        /// is stored of <paramref name="item"/>, because Word keeps few of the marks other programs put on a quoted mail.
+        /// is stored of <paramref name="item"/>, because Word keeps few of the marks other programs put on a quoted mail. Where
+        /// Outlook does not give that, the quoted mail of a draft with the title of a reply or a forward is not told either.
         /// </summary>
         public static bool QuoteIsNotTold(object document, object? item)
         {
@@ -60,8 +61,10 @@ namespace OutlookAI.Core.AddIn
             switch (DraftFormat.Of(item))
             {
                 case DraftFormat.Html:
-                    string? html = StoredHtml(item);
-                    return html != null && IsQuotedByAnotherProgram(StoredBody.OfHtml(html), ComObjects.TryGetString(() => MailTitle.Read(item)));
+                    string? title = ComObjects.TryGetString(() => MailTitle.Read(item));
+                    return TryReadStoredHtml(item, out string? html)
+                        ? html != null && IsQuotedByAnotherProgram(StoredBody.OfHtml(html), title)
+                        : AnswersOrForwards.IsMatch(title ?? "");
                 case DraftFormat.Plain:
                     return UnmarkedQuote.HasQuotedLines(WordRange.ReadWholeText(document));
                 default:
@@ -80,11 +83,12 @@ namespace OutlookAI.Core.AddIn
             body.QuotedByAnotherProgram || (body.Blockquote && AnswersOrForwards.IsMatch(title ?? ""));
 
         /// <summary>
-        /// The HTML the draft was last saved with, null for one that was never saved. The open mail itself answers with what
-        /// Word makes of its document.
+        /// The HTML the draft was last saved with, null for one that was never saved; false when Outlook does not give it. The
+        /// open mail itself answers with what Word makes of its document.
         /// </summary>
-        private static string? StoredHtml(object item)
+        private static bool TryReadStoredHtml(object item, out string? html)
         {
+            html = null;
             object? session = null;
             object? folder = null;
             object? stored = null;
@@ -93,17 +97,18 @@ namespace OutlookAI.Core.AddIn
                 string? id = (string?)((dynamic)item).EntryID;
                 if (string.IsNullOrEmpty(id))
                 {
-                    return null;
+                    return true;
                 }
 
                 session = ((dynamic)item).Session;
                 folder = ((dynamic)item).Parent;
                 stored = ((dynamic)session!).GetItemFromID(id, (string?)((dynamic)folder!).StoreID);
-                return (string?)((dynamic)stored!).HTMLBody;
+                html = (string?)((dynamic)stored!).HTMLBody;
+                return html != null;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
-                return null;
+                return false;
             }
             finally
             {
