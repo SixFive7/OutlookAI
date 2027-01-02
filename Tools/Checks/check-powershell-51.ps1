@@ -74,6 +74,10 @@
        goes to catch [System.IO.DirectoryNotFoundException], a type it is not. One clause that names
        both types - catch [A], [B] { ... } - works, and so does one typed clause beside a general one.
 
+    6. Help that Get-Help does not show. A comment directly above the help block, such as #Requires, makes
+       one comment of the two for either PowerShell, and one that does not begin with the help's first word is
+       no help: Get-Help <script> then prints the syntax line alone. An empty line between them mends it.
+
     A script that does not parse fails too. Under 5.1 that is what PowerShell 7-only syntax looks like
     - a ternary, ??, && or || between pipelines - so run this under both shells.
 
@@ -444,6 +448,16 @@ Write-Host "Checking that every PowerShell script under $RepoRoot runs on Window
 Write-Host "(this pass: $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion))"
 Write-Host ''
 
+# Whether a script begins with help that Get-Help does not show (check 6).
+function Test-HelpIsHidden($ast, $tokens) {
+    foreach ($token in $tokens) {
+        if ($token.Kind -eq [System.Management.Automation.Language.TokenKind]::NewLine) { continue }
+        if ($token.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment) { return $false }
+        if ($token.Text -match '(?m)^\s*\.SYNOPSIS\b') { return ($null -eq $ast.GetHelpContent()) }
+    }
+    return $false
+}
+
 # ---------------------------------------------------------------------------------------------
 # The file list. Untracked files too, so that a new script is checked in the commit that adds it.
 # ---------------------------------------------------------------------------------------------
@@ -465,6 +479,7 @@ $paramProblems = @()
 $encodingProblems = @()
 $stderrProblems = @()
 $catchProblems = @()
+$helpProblems = @()
 $tries = 0
 $parsed = 0
 $paramBlocks = 0
@@ -514,6 +529,9 @@ foreach ($relative in $scripts) {
     $lines = @(Get-Content -LiteralPath $full)
     $dotSourced = @(Get-DotSourcedFiles $ast ([System.IO.Path]::GetFullPath($full)) $null)
     $scriptFacts[$relative] = [pscustomobject]@{ Ast = $ast; Lines = $lines; DotSourced = $dotSourced; OnlyInSelfTest = (Test-DotSourcesOnlyInSelfTest $ast) }
+
+    # --- 6. help that Get-Help does not show ---------------------------------------------------
+    if (Test-HelpIsHidden $ast $tokens) { $helpProblems += $relative }
 
     # --- 1. the param() block ----------------------------------------------------------------
     if ($null -ne $ast.ParamBlock) {
@@ -655,6 +673,15 @@ if ($catchProblems.Count -gt 0) {
 }
 else {
     Pass 'no try with two typed catch clauses beside a general one' "$tries try statement(s)"
+}
+
+$script:Checks++
+if ($helpProblems.Count -gt 0) {
+    Fail 'the help a script begins with is what Get-Help shows' (($helpProblems -join "`n    ") +
+        "`n    A comment stands directly above the help block, so PowerShell reads the two as one comment and finds no help. Put an empty line between them.")
+}
+else {
+    Pass 'the help a script begins with is what Get-Help shows' "$parsed script(s)"
 }
 
 # ---------------------------------------------------------------------------------------------
