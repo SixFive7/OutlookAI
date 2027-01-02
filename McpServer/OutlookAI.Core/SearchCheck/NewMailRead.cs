@@ -66,19 +66,15 @@ namespace OutlookAI.Core.SearchCheck
                     continue;
                 }
 
-                List<DateTime> arrived = folder.Select(m => m.ReceivedTime).OfType<DateTime>().OrderBy(t => t).ToList();
+                List<DateTime> arrived = folder.Select(m => m.ReceivedTime).OfType<DateTime>().ToList();
                 if (folder.Key == null || arrived.Count == 0)
                 {
                     continue;
                 }
 
                 DateTime from = sinceUtc(folder.First().StoreId);
-                if (stoppedEarly.Contains(folder.Key) && arrived[0] > from)
-                {
-                    from = arrived[0];
-                }
-
-                byFolder[folder.Key] = new FolderArrivals(from, arrived);
+                DateTime oldest = stoppedEarly.Contains(folder.Key) ? arrived.Min() : from;
+                byFolder[folder.Key] = new FolderArrivals(oldest > from ? oldest : from, arrived);
             }
 
             return new NewMailRead(byFolder, readWhole, new HashSet<string>(sweep.Items.Select(m => m.EntryId), StringComparer.OrdinalIgnoreCase));

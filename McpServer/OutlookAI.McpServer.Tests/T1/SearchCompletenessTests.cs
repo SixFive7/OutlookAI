@@ -31,6 +31,27 @@ public sealed class SearchCompletenessTests
     /// <summary>Every difference has stood for as long as an announcement can take.</summary>
     private static TimeSpan AtRest(string folder, long inOutlook, long inIndex) => DifferenceWatch.AnnouncementTime;
 
+    /// <summary>Both are asked of every folder and of every missing mail, and a mailbox can have thousands of each.</summary>
+    [Fact]
+    public void AFolderIsFoundByItsId_WithoutGoingThroughTheListForEach()
+    {
+        CountedList<OutlookFolderCount> folders = new(Folder("Inbox", 1), Folder("Inbox/Projects", 1));
+        MailboxToJudge mailbox = new() { Name = "alice@example.com", IndexStore = Alice, Folders = folders };
+
+        for (int i = 0; i < 9; i++)
+        {
+            Assert.Equal("Inbox/Projects", mailbox.PathOf("ID:Inbox/Projects", "elsewhere"));
+            Assert.Equal("elsewhere", mailbox.PathOf("id:gone", "elsewhere"));
+            Assert.False(mailbox.LeavesOutFolder("id:Inbox"));
+        }
+
+        Assert.Equal(1, folders.TimesRead);
+
+        // Other folders are looked through anew.
+        mailbox.Folders = new[] { Folder("Archive", 1) };
+        Assert.Equal(("Archive", "elsewhere"), (mailbox.PathOf("id:Archive", "elsewhere"), mailbox.PathOf("id:Inbox", "elsewhere")));
+    }
+
     // ================================================================ the verdict on two numbers
 
     [Theory]

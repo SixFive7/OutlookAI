@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace OutlookAI.Core.IndexSearch
 {
@@ -10,8 +11,7 @@ namespace OutlookAI.Core.IndexSearch
     /// <para>
     /// A search asks for <c>SELECT TOP n ... ORDER BY System.Message.DateReceived DESC</c>, and its rows include contacts and other items
     /// without a date of arrival. Were those put first, they could fill the n, and the mail behind them would be missing without a sign.
-    /// Windows documents no place for a missing value and WS-SQL has no way to ask for one. On the test machine they came last, in every
-    /// mailbox that was measured.
+    /// Windows documents no place for a missing value. On the test machine they came last, in every mailbox that was measured.
     /// </para>
     /// <para>
     /// So two things are done. <see cref="RankableFirst"/> puts the rows without a date last before the list is cut to the number asked
@@ -32,15 +32,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(rows));
             }
 
-            for (int i = 0; i < rows.Count; i++)
-            {
-                if (!rows[i].DateReceivedUtc.HasValue)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return rows.Any(row => !row.DateReceivedUtc.HasValue);
         }
 
         /// <summary>
@@ -93,34 +85,7 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(hits));
             }
 
-            List<int> ranked = new List<int>(hits.Count);
-            List<IndexHit> unranked = new List<IndexHit>();
-            for (int i = 0; i < hits.Count; i++)
-            {
-                if (hits[i].DateReceivedUtc.HasValue)
-                {
-                    ranked.Add(i);
-                }
-                else
-                {
-                    unranked.Add(hits[i]);
-                }
-            }
-
-            ranked.Sort((left, right) =>
-            {
-                int byKey = DateTime.Compare(hits[right].DateReceivedUtc!.Value, hits[left].DateReceivedUtc!.Value);
-                return byKey != 0 ? byKey : left.CompareTo(right);
-            });
-
-            List<IndexHit> ordered = new List<IndexHit>(hits.Count);
-            for (int i = 0; i < ranked.Count; i++)
-            {
-                ordered.Add(hits[ranked[i]]);
-            }
-
-            ordered.AddRange(unranked);
-            return ordered;
+            return hits.OrderByDescending(hit => hit.DateReceivedUtc).ToList();
         }
 
         private static void AppendUnseen(List<IndexHit> target, HashSet<string> seen, IReadOnlyList<IndexHit> source)

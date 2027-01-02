@@ -262,7 +262,18 @@ namespace OutlookAI.Core.SearchCheck
         /// <summary>
         /// Its folders as Outlook counts them: the folders in scope, those the index files as one with them, and no others.
         /// </summary>
-        public IReadOnlyList<OutlookFolderCount> Folders { get; set; } = Array.Empty<OutlookFolderCount>();
+        public IReadOnlyList<OutlookFolderCount> Folders
+        {
+            get => _folders;
+            set => (_folders, _byId) = (value, null);
+        }
+
+        private IReadOnlyList<OutlookFolderCount> _folders = Array.Empty<OutlookFolderCount>();
+        private ILookup<string?, OutlookFolderCount>? _byId;
+
+        /// <summary>Those of <see cref="Folders"/> with this id. Asked of every folder and every missing mail, so not by going through them.</summary>
+        private IEnumerable<OutlookFolderCount> FoldersOf(string folderEntryId) =>
+            (_byId ??= _folders.ToLookup(f => (string?)f.EntryId, OutlookIds.OneFolder))[folderEntryId];
 
         /// <summary>
         /// Where every folder was read to find the ones that were asked for: the paths in the index of all others. What the index holds
@@ -324,15 +335,14 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         internal bool LeavesOutFolder(string folderEntryId)
         {
-            return WholeMailbox && Folders.Any(f => f.IsSyncIssues && OutlookIds.OneFolder.Equals(f.EntryId, folderEntryId));
+            return WholeMailbox && FoldersOf(folderEntryId).Any(f => f.IsSyncIssues);
         }
 
         /// <summary>The path in Outlook of one of its folders; <paramref name="otherwise"/> for an id it does not know.</summary>
         internal string PathOf(string folderEntryId, string otherwise)
         {
-            return Folders.FirstOrDefault(f => OutlookIds.OneFolder.Equals(f.EntryId, folderEntryId))?.Path ?? otherwise;
+            return FoldersOf(folderEntryId).FirstOrDefault()?.Path ?? otherwise;
         }
-
     }
 
     /// <summary>One folder's verdict.</summary>

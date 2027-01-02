@@ -31,10 +31,10 @@ public sealed class IndexOrderDisplacementTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void OrderKeyPresence_IsAComparison_BecauseWsSqlHasNoNullTest()
+    public void OrderKeyPresence_IsAComparison_WithADateBeforeAllMail()
     {
-        // WS-SQL has no other way to ask for a missing value: a row without one fails any comparison. The date is the first one a
-        // FILETIME can hold, so no row that has a date is left out.
+        // A row without a date fails any comparison. The date is the first one a FILETIME can hold, so no row that has a date is
+        // left out.
         Assert.Equal(
             "System.Message.DateReceived >= '1601-01-01 00:00:00'",
             WsSqlBuilder.BuildOrderKeyPresence());

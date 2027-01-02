@@ -398,7 +398,7 @@ namespace OutlookAI.Core.Services
             foreach (MailboxToJudge mailbox in atOnePlace)
             {
                 mailbox.Folders = mailbox.Folders
-                    .Select(f => f.With(f.Items, newMail.CountReadWhole(f.EntryId), readWhole: newMail.CountReadWhole(f.EntryId) != null))
+                    .Select(f => newMail.CountReadWhole(f.EntryId) is var read ? f.With(f.Items, read, readWhole: read != null) : f)
                     .ToList();
             }
 
