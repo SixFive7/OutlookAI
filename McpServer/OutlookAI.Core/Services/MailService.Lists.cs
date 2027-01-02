@@ -311,7 +311,7 @@ namespace OutlookAI.Core.Services
                 Offset = offset > 0 ? offset : (int?)null,
                 Truncated = morePages || tree.WalkCapReached || tree.NotRead.Count > 0,
 
-                // No next page for folders the walk did not reach: the next call would stop at the same place.
+                // No next page for folders the walk did not reach: another walk would stop at the same place.
                 NextOffset = window.NextOffset,
                 WalkCapReached = tree.WalkCapReached ? true : (bool?)null,
                 FoldersNotRead = NotReadView.Of(tree.NotRead),
@@ -351,8 +351,7 @@ namespace OutlookAI.Core.Services
                 advice.Add("INCOMPLETE LISTING - the folder walk stopped at its "
                     + FolderWalkAbsoluteCap.ToString(CultureInfo.InvariantCulture)
                     + "-folder cap, so folders (and possibly whole stores, which are walked one after another) are "
-                    + "missing from this tree. Paging cannot reach them - the next call re-walks and stops in the "
-                    + "same place - so list one store at a time with store_id.");
+                    + "missing from this tree. Paging cannot reach them, so list one store at a time with store_id.");
             }
 
             if (foldersNotRead > 0)

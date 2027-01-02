@@ -293,13 +293,14 @@ here and the defaults are Outlook's to change. The signature data in the mailbox
 ### Folders
 
 `list_folders`, `find_folder` and `create_folder` say in their descriptions what they give and what they refuse. Every
-call walks the folders again, and so does every page, always in the same order. A folder that `create_folder` made has
-its line in the audit log, also one that Outlook did not give back afterwards.
+call walks the folders again, but the pages of `list_folders` after the first come from the walk of the first, for five
+minutes (`KeptForPages`). A folder that `create_folder` made has its line in the audit log, also one that Outlook did
+not give back afterwards.
 
 `truncated` in `list_folders` has two causes. There are more pages, and `nextOffset` is there. Or not everything was
 read, and `folderTotal` is only a lower bound: the walk stopped at 10,000 folders (`walkCapReached`), or
-`foldersNotRead` names what did not open. Paging does not get past the 10,000, since every call walks again and stops
-at the same place: ask for one store at a time.
+`foldersNotRead` names what did not open. Paging does not get past the 10,000, since another walk stops at the same
+place: ask for one store at a time.
 
 **A folder Outlook does not open** is named with the reason, and nothing else fails for it. Every walk over a store's
 folders is a `FolderWalk`, which goes on to the next one: write no loop of your own. `list_folders` and `find_folder`

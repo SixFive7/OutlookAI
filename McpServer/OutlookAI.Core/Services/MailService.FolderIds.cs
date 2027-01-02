@@ -924,6 +924,7 @@ namespace OutlookAI.Core.Services
             string parentEntryId = DecodeFolderIdOrThrow(parentId, "parent_id");
             ValidateFolderName(name);
 
+            _folderPages.Forget();
             (ComFolderDetail? created, string? error) = _gateway.Run(s =>
             {
                 ComFolderDetail? d = s.TryCreateFolder(parentEntryId, name!, out string? e);
@@ -1461,10 +1462,13 @@ namespace OutlookAI.Core.Services
 
         // ------------------------------------------------------------------ list_folders
 
+        /// <summary>The walked folders of a store, or of all of them under an empty text, for the pages of list_folders.</summary>
+        private readonly KeptForPages<string, ComFolderTree> _folderPages = new KeptForPages<string, ComFolderTree>();
+
         /// <summary>
         /// list_folders: the folders of every store, or of the store <paramref name="storeId"/> names, in pages of a
         /// stable order. Each folder carries its folderId, and each store its storeId and the ID of its root folder,
-        /// which is the parent_id for a folder at its top.
+        /// which is the parent_id for a folder at its top. The folders are walked once for all pages.
         /// </summary>
         public FoldersOutcome ListFolders(string? storeId = null, int offset = 0)
         {
@@ -1474,8 +1478,15 @@ namespace OutlookAI.Core.Services
             }
 
             ComStoreDetail? detail = storeId == null ? null : ResolveStoreId(storeId, "store_id");
-            ComFolderTree tree = _gateway.Run(s => s.ListFolders(detail?.StoreId, FolderWalkAbsoluteCap));
-            return PageFolders(tree, offset, TryGetStoreDetailsForIds());
+            ComFolderTree tree = _folderPages.For(
+                detail?.StoreId ?? string.Empty, offset, () => _gateway.Run(s => s.ListFolders(detail?.StoreId, FolderWalkAbsoluteCap)));
+            FoldersOutcome page = PageFolders(tree, offset, TryGetStoreDetailsForIds());
+            if (page.NextOffset == null)
+            {
+                _folderPages.Forget();
+            }
+
+            return page;
         }
     }
 }

@@ -32,13 +32,11 @@ namespace OutlookAI.Core.Services
             new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// How long the contacts of a list are kept for the pages after its first. A contact that was changed since is refused by its
-        /// mark when it is written.
+        /// Every folder with those of its contacts that fit, for the pages of list_contacts. A contact that was changed since is
+        /// refused by its mark when it is written.
         /// </summary>
-        private static readonly TimeSpan ContactListKept = TimeSpan.FromMinutes(5);
-
-        /// <summary>The list whose next page was not asked yet; null when there is none, or when contacts were changed since.</summary>
-        private volatile ContactList? _contactList;
+        private readonly KeptForPages<(string? Filter, string? FolderId, string? StoreId), ContactList> _contactPages =
+            new KeptForPages<(string? Filter, string? FolderId, string? StoreId), ContactList>();
 
         /// <summary>
         /// The contacts that fit <paramref name="filter"/>, per folder: of the folder <paramref name="folderId"/>, of the
@@ -58,11 +56,7 @@ namespace OutlookAI.Core.Services
                     "filter holds no letter and no digit, so there is nothing to look for. Leave it out to list every contact.", nameof(filter));
             }
 
-            (string?, string?, string?) asked = (filter, folderId, storeId);
-            ContactList? kept = _contactList;
-            ContactList list = offset > 0 && kept != null && kept.Asked == asked && MonotonicClock.UtcNow - kept.ReadUtc <= ContactListKept
-                ? kept
-                : ReadContactList(asked);
+            ContactList list = _contactPages.For((filter, folderId, storeId), offset, () => ReadContactList(filter, folderId, storeId));
 
             // With very many folders their lines alone would fill the answer, and every page after it.
             int lines = list.Folders.Sum(f => CharsOf(f.Folder));
@@ -107,7 +101,11 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            _contactList = nextOffset == null ? null : list;
+            if (nextOffset == null)
+            {
+                _contactPages.Forget();
+            }
+
             int notNamed = list.Folders.Count - folders.Count;
             List<string> advice = new List<string>();
             if (list.NotRead.Count > 0)
@@ -133,13 +131,12 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        private ContactList ReadContactList((string? Filter, string? FolderId, string? StoreId) asked)
+        private ContactList ReadContactList(string? filter, string? folderId, string? storeId)
         {
-            DateTime now = MonotonicClock.UtcNow;
-            ComContactFolders listed = ContactFoldersOf(asked.FolderId, asked.StoreId);
+            ComContactFolders listed = ContactFoldersOf(folderId, storeId);
             List<ComNotRead> notRead = listed.NotRead.ToList();
-            ContactFilter fits = ContactFilter.Of(asked.Filter);
-            return new ContactList(asked, now, listed.Folders.Select(folder => (folder, ReadContactRows(folder, fits, notRead))).ToList(), notRead);
+            ContactFilter fits = ContactFilter.Of(filter);
+            return new ContactList(listed.Folders.Select(folder => (folder, ReadContactRows(folder, fits, notRead))).ToList(), notRead);
         }
 
         private ContactRowView ToContactRowView(ComContactRow row, ComContactFolder folder)
@@ -456,21 +453,11 @@ namespace OutlookAI.Core.Services
         private sealed class ContactList
         {
             public ContactList(
-                (string? Filter, string? FolderId, string? StoreId) asked,
-                DateTime readUtc,
-                IReadOnlyList<(ComContactFolder Folder, IReadOnlyList<ComContactRow> Rows)> folders,
-                IReadOnlyList<ComNotRead> notRead)
+                IReadOnlyList<(ComContactFolder Folder, IReadOnlyList<ComContactRow> Rows)> folders, IReadOnlyList<ComNotRead> notRead)
             {
-                Asked = asked;
-                ReadUtc = readUtc;
                 Folders = folders;
                 NotRead = notRead;
             }
-
-            public (string? Filter, string? FolderId, string? StoreId) Asked { get; }
-
-            /// <summary>When reading it began, by the <see cref="MonotonicClock"/>.</summary>
-            public DateTime ReadUtc { get; }
 
             public IReadOnlyList<(ComContactFolder Folder, IReadOnlyList<ComContactRow> Rows)> Folders { get; }
 

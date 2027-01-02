@@ -123,7 +123,7 @@ public sealed class FolderWalkReportingTests
     [Fact]
     public void AWalkStoppedByItsCap_OffersNoContinuation_BecauseNoneExists()
     {
-        // The next call walks the same folders and stops at the same place, so a nextOffset could not work. The advice names the
+        // Another walk reads the same folders and stops at the same place, so a nextOffset could not work. The advice names the
         // way that does: a narrower walk.
         using MailService service = Service(Tree(new[] { Folder(NamedStore, "Inbox") }, walkCapReached: true));
 
@@ -207,6 +207,45 @@ public sealed class FolderWalkReportingTests
         Assert.Equal(3, all.Count);
     }
 
+    [Fact]
+    public void ThePagesAfterTheFirst_WalkNothing_UntilSomethingCanHaveChanged()
+    {
+        int walks = 0;
+        ComFolderTree tree = Tree(Enumerable.Range(0, (3 * MailService.FoldersPerCallCap) - 1)
+            .Select(i => Folder(NamedStore, "F" + i.ToString("D5", CultureInfo.InvariantCulture))).ToList());
+        DirectGateway gateway = new DirectGateway(StandInSession.Create(Stores, standIn => standIn
+            .Answering(nameof(IOutlookSession.ListFolders), _ =>
+            {
+                walks++;
+                return tree;
+            })
+            .Answering(nameof(IOutlookSession.TryCreateFolder), _ => null)));
+        using MailService service = new MailService(gateway, null, new StubIndexClient(Array.Empty<string>(), AliceMailbox.Frontier));
+
+        int Walks(Func<FoldersOutcome> list, out FoldersOutcome page)
+        {
+            int before = walks;
+            page = list();
+            return walks - before;
+        }
+
+        Assert.Equal(1, Walks(() => service.ListFolders(), out FoldersOutcome first));
+        Assert.Equal(0, Walks(() => service.ListFolders(offset: first.NextOffset!.Value), out FoldersOutcome second));
+        Assert.Equal(0, Walks(() => service.ListFolders(offset: second.NextOffset!.Value), out FoldersOutcome third));
+        Assert.Null(third.NextOffset);
+        Assert.Equal(tree.Folders.Select(f => f.Path), new[] { first, second, third }.SelectMany(p => p.Stores).SelectMany(s => s.Folders).Select(f => f.Path));
+
+        // The first page again, another store, a new folder and an Outlook that ended: each is walked anew.
+        int next = first.NextOffset!.Value;
+        Assert.Equal(1, Walks(() => service.ListFolders(), out _));
+        Assert.Equal(1, Walks(() => service.ListFolders(TestFolders.StoreId(NamedStore), next), out _));
+        Assert.Equal(0, Walks(() => service.ListFolders(TestFolders.StoreId(NamedStore), next), out _));
+        Assert.Throws<OperationOutcomeException>(() => service.CreateFolder(TestFolders.FolderId(NamedStore, "Inbox"), "New"));
+        Assert.Equal(1, Walks(() => service.ListFolders(TestFolders.StoreId(NamedStore), next), out _));
+        gateway.SayOutlookIsGone();
+        Assert.Equal(1, Walks(() => service.ListFolders(TestFolders.StoreId(NamedStore), next), out _));
+    }
+
     // ================================================ a shared mailbox's folder, matched by its name
 
     [Fact]
@@ -275,16 +314,17 @@ public sealed class FolderWalkReportingTests
         return new ComFolderTree(folders, walkCapReached, storesUnnamed);
     }
 
+    private static readonly ComStoreDetail[] Stores =
+    {
+        new ComStoreDetail(NamedStore, "store-a", 0, true),
+        new ComStoreDetail(Unnamed, "store-unnamed", 3, null, nameUnreadable: true),
+        new ComStoreDetail(DelegateStore, "store-delegate", 1, true),
+    };
+
     private static MailService Service(ComFolderTree tree)
     {
-        ComStoreDetail[] stores =
-        {
-            new ComStoreDetail(NamedStore, "store-a", 0, true),
-            new ComStoreDetail(Unnamed, "store-unnamed", 3, null, nameUnreadable: true),
-            new ComStoreDetail(DelegateStore, "store-delegate", 1, true),
-        };
         return new MailService(
-            new DirectGateway(StandInSession.Create(stores, standIn => standIn.Answering(nameof(IOutlookSession.ListFolders), _ => tree))),
+            new DirectGateway(StandInSession.Create(Stores, standIn => standIn.Answering(nameof(IOutlookSession.ListFolders), _ => tree))),
             null, new StubIndexClient(Array.Empty<string>(), AliceMailbox.Frontier));
     }
 }
