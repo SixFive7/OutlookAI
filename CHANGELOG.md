@@ -393,6 +393,12 @@ under the MIT License.
   seconds longer, and the first chat then had its tools within 2 seconds. The pane no longer reads
   all your signatures each time it opens.
 
+- ⚡ **Long folder lists, mails to many people and mails in shared mailboxes are read faster.**
+  Every page of `list_folders` walked all folders again; now the walk for the first page serves the
+  others for five minutes. Of a mail to 500 people `read` opened everyone, and now only the 100 it
+  names. And Outlook listed every folder of a shared mailbox again for each mail from one of its
+  deeper folders, where it now does so once.
+
 - 📝 **The texts that tell an AI how to use the mail tools are a quarter shorter, and arrive whole.**
   Claude Code cuts such a text at 2,048 characters. That of `search` had 3,360, so the AI never read
   the rule to warn you about incomplete results. The texts now also say to name one mailbox in
@@ -578,11 +584,16 @@ under the MIT License.
   that is shorter than asked. In each of these 3.1.0.325 looked complete. An unknown mailbox in
   `list_folders` is now an error, where it gave an empty list.
 
+- 🐛 **An AI that changed a draft reads the rest of it from the new text.**
+  A long draft is read in parts. After a change the later parts still came from the old text, for up
+  to 15 minutes, so the AI saw the end of one version behind the beginning of another.
+
 - 🐛 **A move of several mails says what became of each, and an action is not tried in every mailbox.**
   One mail that Outlook refused to move ended the whole call, without a word on those that had gone.
   A failed reply, attachment or opening was tried again in each account, and could leave a stray
   draft, file or window there. And a mail is no longer moved into a folder of which OutlookAI cannot
-  tell whether it lies in Deleted Items.
+  tell whether it lies in Deleted Items. Saving an attachment while Outlook closes connects again and
+  asks once more, where it said that the mail was gone.
 
 - 🐛 **A draft tool that fails leaves no lost draft and never costs you an attachment.**
   A draft that was made before the failure is now named, so that the AI can go on with it or discard
@@ -656,7 +667,8 @@ under the MIT License.
 
 - 🐛 **The audit log no longer loses lines when two chats write to it at once.**
   Each line now carries a number and a checksum, so that a missing or damaged one is noticed. The
-  log also no longer holds the subject of an attached mail that is saved.
+  log also no longer holds the subject of an attached mail that is saved. And `outlook_health` no
+  longer calls a log that is in use for a moment one that cannot be written.
 
 - 🐛 **The AI pane says what went wrong and what to do, and keeps your draft when an answer is no good.**
   An empty answer emptied the draft, and the last piece of a very long one replaced it. Both are an
