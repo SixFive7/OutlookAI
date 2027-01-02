@@ -38,7 +38,32 @@ public sealed class DraftEditTests
     public void MarkChanged_SaysWhy_WhenThereIsNoMailOrItsImportanceDidNotComeBack()
     {
         Assert.Equal("NoCurrentItem", DraftEdit.MarkChanged(new StandInInspector()));
-        Assert.Equal("ImportanceNotRestored", DraftEdit.MarkChanged(new StandInInspector { CurrentItem = new StandInMail(1) { KeepsTheFirstValueWritten = true } }));
+        Assert.Equal(
+            "ImportanceNotRestored: when the user has this draft open, its importance there has to be set back to normal",
+            DraftEdit.MarkChanged(new StandInInspector { CurrentItem = new StandInMail(1) { KeepsTheFirstValueWritten = true } }));
+    }
+
+    /// <summary>The person can have the draft open, and an importance that nobody chose would stay there.</summary>
+    [Theory]
+    [InlineData(0, 1, null)]
+    [InlineData(2, 1, null)]
+    [InlineData(2, 2, "set back to high")]
+    [InlineData(0, 2, "set back to low")]
+    public void AnImportanceThatOutlookDoesNotTakeBackAtOnce_IsSetAgain(int importance, int refusals, string? said)
+    {
+        StandInMail mail = new(importance) { RefusesToTakeBack = refusals };
+
+        string? error = DraftEdit.MarkMailChanged(mail);
+
+        if (said == null)
+        {
+            Assert.Null(error);
+            Assert.Equal(importance, mail.Importance);
+        }
+        else
+        {
+            Assert.EndsWith(said, error, StringComparison.Ordinal);
+        }
     }
 
     [Theory]
@@ -336,6 +361,9 @@ public sealed class DraftEditTests
         /// <summary>Whether every value after the first is taken without effect.</summary>
         public bool KeepsTheFirstValueWritten { get; init; }
 
+        /// <summary>How many values after the first are refused with an error.</summary>
+        public int RefusesToTakeBack { get; init; }
+
         public int Saves { get; private set; }
 
         public void Save() => Saves++;
@@ -349,6 +377,11 @@ public sealed class DraftEditTests
             set
             {
                 Written.Add(value);
+                if (Written.Count > 1 && Written.Count <= 1 + RefusesToTakeBack)
+                {
+                    throw new COMException("busy", RefusedByOutlook);
+                }
+
                 if (!KeepsTheFirstValueWritten || Written.Count == 1)
                 {
                     _importance = value;

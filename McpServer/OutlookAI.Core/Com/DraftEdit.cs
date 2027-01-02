@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System;
 using System.Text;
+using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
@@ -15,6 +17,8 @@ namespace OutlookAI.Core.Com
     /// </summary>
     internal static class DraftEdit
     {
+        private const int LowImportance = 0;
+
         private const int NormalImportance = 1;
 
         private const int HighImportance = 2;
@@ -44,10 +48,26 @@ namespace OutlookAI.Core.Com
             dynamic mail = item;
             int importance = (int)mail.Importance;
             mail.Importance = importance == NormalImportance ? HighImportance : NormalImportance;
-            mail.Importance = importance;
 
-            // The mail may be one the person has open: it is never saved with an importance nobody chose.
-            return (int)mail.Importance == importance ? null : "ImportanceNotRestored";
+            // The mail may be one the person has open, which stays there when nothing is saved. So it is tried twice, and
+            // when it still has an importance nobody chose, the error says which one it had.
+            return TakesImportance(item, importance) || TakesImportance(item, importance) ? null
+                : "ImportanceNotRestored: when the user has this draft open, its importance there has to be set back to "
+                    + (importance == HighImportance ? "high" : importance == LowImportance ? "low" : "normal");
+        }
+
+        /// <summary>Whether the mail has this importance after it was set. An Outlook that went away is the caller's.</summary>
+        private static bool TakesImportance(object item, int importance)
+        {
+            try
+            {
+                ((dynamic)item).Importance = importance;
+                return (int)((dynamic)item).Importance == importance;
+            }
+            catch (Exception ex) when (ComObjects.IsRefusal(ex))
+            {
+                return false;
+            }
         }
 
         /// <summary>
