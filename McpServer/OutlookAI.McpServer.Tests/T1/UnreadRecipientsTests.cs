@@ -168,6 +168,7 @@ public sealed class UnreadRecipientsTests
     }
 
     [Theory]
+    [Trait("TimeZone", "Machine")]
     [InlineData(500, 100, 500)]
     [InlineData(100, 100, null)]
     public void Read_OpensNoMoreThanItNames_AndGivesOutlooksOwnNumber(int there, int opened, int? total)

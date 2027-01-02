@@ -1068,8 +1068,8 @@ namespace OutlookAI.Core.Services
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
                     "Refused: the parent's folders could not all be read (" + unreadable + "), so whether it already has "
-                    + "a folder named '" + name + "' is not known, and a folder made now could not be told from one that was there." + nothing + " Retry when Outlook is responsive (see "
-                    + "outlook_health), or look with find_folder.");
+                    + "a folder named '" + name + "' is not known, and a folder made now could not be told from one that was "
+                    + "there." + nothing + " Retry when Outlook is responsive (see outlook_health), or look with find_folder.");
             }
 
             if (ComErrorTokens.TryRead(error, ComErrorTokens.CreateFailed, out string refusal))
