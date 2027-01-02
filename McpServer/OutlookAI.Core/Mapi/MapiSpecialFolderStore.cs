@@ -10,9 +10,10 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// A mailbox opened through MAPI, for <see cref="SpecialFolders"/>: which folder is its Outbox, its Drafts or its "Sync Issues" is so
-    /// decided in one place, whichever way the mailbox was opened. It only reads. It calls itself no Exchange mailbox, as a lookup
-    /// does that goes by what the mailbox itself shows (<see cref="ComSpecialFolderStore"/>, proven only).
+    /// A mailbox opened through MAPI, for <see cref="SpecialFolders"/>, so that which folder is its Outbox, its Drafts or its
+    /// "Sync Issues" is decided in one place, whichever way the mailbox was opened. It only reads. It says that it is no Exchange
+    /// mailbox, and so the lookup goes by what the mailbox itself shows, as with <see cref="ComSpecialFolderStore"/> when it may
+    /// only use what is proven.
     /// </summary>
     internal sealed class MapiSpecialFolderStore : ISpecialFolderStore
     {
@@ -136,8 +137,9 @@ namespace OutlookAI.Core.Mapi
         public void Release(object? comObject) => ComObjects.Release(comObject);
 
         /// <summary>
-        /// The folder in which new mail arrives, which is what Outlook calls the Inbox; null when the mailbox has none. The copy of a shared mailbox
-        /// asks its server for it each time, and three default folders are found through it, so it is asked once.
+        /// The folder in which new mail arrives, which is what Outlook calls the Inbox; null when the mailbox has none. The copy
+        /// of a shared mailbox asks its server for it each time, and three default folders are found through it, so it is asked
+        /// once.
         /// </summary>
         private byte[]? Inbox()
         {

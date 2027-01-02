@@ -9,15 +9,10 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// Parser for Windows Search MAPI item URLs. Official grammar:
-    /// <c>mapi16://{SID}/StoreDisplayName($HashNumber)/StoreType/FolderA/.../EncodedEntryID[/at=EncodedAttachID:FileName]</c>
-    /// where StoreType is 0 = default-type store, 1 = delegate, 2 = public-folder favorites.
-    ///
-    /// Attachment contents are indexed as separate entries whose URL appends
-    /// <c>/at=&lt;encodedAttachId&gt;:&lt;filename&gt;</c> to the parent message URL - an
-    /// attachment hit maps to its parent message by stripping that suffix.
-    ///
-    /// Pure logic: no COM, no I/O.
+    /// The address of an entry in the search index, taken apart:
+    /// <c>mapi16://{SID}/StoreDisplayName($hash)/StoreType/FolderA/.../EncodedEntryID[/at=EncodedAttachID:FileName]</c>.
+    /// StoreType is 0 for a store of the user's own, 1 for a shared mailbox and 2 for the favorites of the public folders. An
+    /// attachment has an entry of its own, with <c>/at=</c> behind the address of its mail.
     /// </summary>
     public sealed class MapiItemUrl
     {
@@ -51,73 +46,57 @@ namespace OutlookAI.Core.Mapi
             ParentItemUrl = parentItemUrl;
         }
 
-        /// <summary>The unmodified input URL.</summary>
+        /// <summary>The address as it came.</summary>
         public string Raw { get; }
 
-        /// <summary>URL scheme, e.g. "mapi16".</summary>
+        /// <summary>Such as <c>mapi16</c>.</summary>
         public string Scheme { get; }
 
-        /// <summary>The SID path segment including braces, e.g. "{S-1-5-21-...}".</summary>
+        /// <summary>The user's SID in its braces: <c>{S-1-5-21-...}</c>.</summary>
         public string SidSegment { get; }
 
-        /// <summary>The raw store segment, e.g. "alice@example.com($deadbeef)" - spelled as the index spells it.</summary>
+        /// <summary>As the index spells it, such as <c>alice@example.com($deadbeef)</c>.</summary>
         public string StoreSegment { get; }
 
         /// <summary>
-        /// Store display name with the "($hash)" suffix stripped and trimmed, and its
-        /// percent-escapes decoded (<see cref="MapiUrlSegment.Decode"/>): the store's own name,
-        /// as Outlook has it - <c>q99 50% off*?x</c> for the segment
-        /// <c>q99 50%25 off%2A%3Fx($5159380d)</c>. <see cref="StoreSegment"/> keeps the index's
-        /// spelling.
+        /// The store's name as Outlook has it: without <c>($hash)</c> and decoded (<see cref="MapiUrlSegment.Decode"/>).
         /// </summary>
         public string StoreDisplayName { get; }
 
-        /// <summary>Hex hash from the "($hash)" suffix of the store segment, without "$".</summary>
+        /// <summary>The hex digits in <c>($hash)</c>.</summary>
         public string? StoreUrlHash { get; }
 
-        /// <summary>Store type segment: 0 default, 1 delegate, 2 public-folder favorites.</summary>
+        /// <summary>0, 1 or 2, as above; null when the address has none.</summary>
         public int? StoreType { get; }
 
         /// <summary>
-        /// Folder path segments between the store-type segment and the item segment, each
-        /// DECODED (<see cref="MapiUrlSegment.Decode"/>) - the folder names as Outlook has them,
-        /// which is what a COM folder walk, a duplicate check against a swept item's folder and
-        /// a hit's reported folder all compare with. The index spells <c>% / \ * ?</c> in a name
-        /// percent-encoded, so before the decode a hit from a folder called <c>50% off</c> named
-        /// <c>50%25 off</c>, a folder that does not exist. For names without those characters
-        /// the decode changes nothing.
+        /// The folders from the store's top down, each decoded (<see cref="MapiUrlSegment.Decode"/>): by their names as Outlook
+        /// has them, because they are compared with what Outlook gives and shown to people.
         /// </summary>
         public IReadOnlyList<string> FolderSegments { get; }
 
-        /// <summary>The encoded (Hangul-range) EntryID segment, when the URL addresses an item.</summary>
+        /// <summary>The mail's entry id as the address spells it; null when the address is that of a folder.</summary>
         public string? EncodedItemSegment { get; }
 
-        /// <summary>True when the URL addresses an indexed attachment entry (/at= suffix).</summary>
+        /// <summary>Whether it is the address of an attachment.</summary>
         public bool IsAttachment { get; }
 
-        /// <summary>Encoded attachment id (between "/at=" and ":"), for attachment entries.</summary>
+        /// <summary>An attachment's id as the address spells it, between <c>/at=</c> and <c>:</c>.</summary>
         public string? EncodedAttachmentId { get; }
 
-        /// <summary>Attachment file name (after ":"), for attachment entries.</summary>
+        /// <summary>An attachment's file name, behind the <c>:</c>.</summary>
         public string? AttachmentFileName { get; }
 
-        /// <summary>For attachment entries: the parent message URL (the /at= segment stripped).</summary>
+        /// <summary>The address of the mail an attachment is in.</summary>
         public string? ParentItemUrl { get; }
 
-        /// <summary>
-        /// Attempts to decode the item segment as a 24-byte message EntryID. For attachment
-        /// entries this decodes the PARENT message id (the /at= suffix addresses the
-        /// attachment within it).
-        /// </summary>
+        /// <summary>The mail's entry id; for an attachment that of the mail it is in.</summary>
         public bool TryDecodeEntryId(out DecodedEntryId? decoded)
         {
             return EntryIdCodec.TryDecodeMessageEntryId(EncodedItemSegment, out decoded);
         }
 
-        /// <summary>
-        /// Parses a Windows Search MAPI item URL. Returns false for null/empty input or
-        /// URLs that do not follow the mapi scheme + SID + store grammar.
-        /// </summary>
+        /// <summary>Takes an address apart. False for one that does not have the form above.</summary>
         public static bool TryParse(string? url, out MapiItemUrl? parsed)
         {
             parsed = null;
@@ -184,10 +163,7 @@ namespace OutlookAI.Core.Mapi
                 end = suffix;
             }
 
-            // The last remaining segment is the encoded item id when it decodes to the
-            // 24-byte message layout; otherwise the URL addresses a folder (or something
-            // this parser treats as folders - store display names never use the Hangul
-            // encoding range on this profile).
+            // The last part is a mail's entry id when it decodes to one. Otherwise the address is a folder's.
             string? encodedItemSegment = null;
             if (end > folderStart)
             {
@@ -245,17 +221,12 @@ namespace OutlookAI.Core.Mapi
             return -1;
         }
 
-        /// <summary>
-        /// Splits <c>name($hash)</c> into the store's DECODED name and its hash. The hash is hex
-        /// and never encoded; the name is percent-encoded like a folder name
-        /// (<see cref="MapiUrlSegment"/>), and comes back as Outlook spells it.
-        /// </summary>
+        /// <summary>Splits <c>name($hash)</c> into the store's name, decoded, and the hash.</summary>
         private static void SplitStoreSegment(string storeSegment, out string displayName, out string? urlHash)
         {
             displayName = storeSegment;
             urlHash = null;
 
-            // Trailing "($hex)" - the hash Windows Search appends to the display name.
             int open = storeSegment.LastIndexOf("($", StringComparison.Ordinal);
             if (open >= 0 && storeSegment.EndsWith(")", StringComparison.Ordinal))
             {
@@ -270,36 +241,17 @@ namespace OutlookAI.Core.Mapi
             displayName = MapiUrlSegment.Decode(displayName);
         }
 
-        /// <summary>
-        /// Scope prefix addressing the whole store:
-        /// <c>scheme://{SID}/StoreSegment</c>. Use as the SCOPE predicate value.
-        /// </summary>
+        /// <summary>The address of the whole store, for a SCOPE condition.</summary>
         public string StorePrefix => Scheme + "://" + SidSegment + "/" + StoreSegment;
 
         /// <summary>
-        /// Derives the <c>System.ItemFolderPathDisplay</c> value of a FOLDER-level mapi
-        /// URL by pure string transform (verified on
-        /// 25/25 folders across all five stores): <c>'/'</c> + the store segment with its
-        /// <c>($hash)</c> suffix stripped + <c>'/'</c> + every segment after the
-        /// store-type segment.
+        /// The <c>System.ItemFolderPathDisplay</c> of the items in the folder with this address: <c>/</c> and the store's name,
+        /// and behind it the folders. They are names and not as the address spells them: <c>.../0/50%25 off</c> gives
+        /// <c>/account/50% off</c>. False for what is not an address.
         /// <para>
-        /// ⚠ FOOTGUN this rule exists to avoid: for a DELEGATE store the leading name is
-        /// the HOST account, never the delegate's own <c>Store.DisplayName</c> - building
-        /// the path from the display name returns 0 rows, silently, on 15/15 delegate
-        /// folders. Deriving it from the URL is free and was never wrong; the rejected
-        /// alternative (probing the value with <c>DIRECTORY=</c>) is unsound because
-        /// folders can hold attachment-only rows a shallow traversal cannot see.
-        /// </para>
-        /// <para>
-        /// Returns false for anything that is not a mapi URL. A store-root URL yields the
-        /// store's own path (<c>/account</c>), a delegate root <c>/host/delegate</c>.
-        /// </para>
-        /// <para>
-        /// The display path holds NAMES, not URL spellings: every segment - the store name and
-        /// each folder - is decoded (<see cref="MapiUrlSegment.Decode"/>), so the folder URL
-        /// <c>.../0/50%25 off</c> yields <c>/account/50% off</c>. See
-        /// <c>Docs/live-tier-on-the-vm.md</c> section 8 item 26 for the measurement this rests
-        /// on; for a URL holding no escape the result is what it always was.
+        /// It is made from the address because in a shared mailbox the first name is that of the account it is opened with:
+        /// <c>/account/shared mailbox/folder</c>. A path that begins with the shared mailbox's own name finds nothing, without an
+        /// error.
         /// </para>
         /// </summary>
         public static bool TryBuildFolderPathDisplay(string? folderScopeUrl, out string? displayPath)
@@ -310,11 +262,8 @@ namespace OutlookAI.Core.Mapi
                 return false;
             }
 
-            // NOT trimmed at the end: a folder name may END with a space, and the index keeps it
-            // in the URL and in System.ItemFolderPathDisplay (measured on guest one, section 8
-            // item 30). Trimming it here built an equality no row can meet, so a folder search
-            // of such a folder with include_subfolders=false found nothing. A trailing '/' is
-            // always a separator - a '/' inside a name is spelled %2F.
+            // Not trimmed at its end: a folder's name can end with a space, which the index keeps, and without it nothing in that
+            // folder is found. A '/' at the end belongs to no name, because one in a name is spelled %2F.
             string url = folderScopeUrl!.TrimStart().TrimEnd('/');
             int schemeEnd = url.IndexOf("://", StringComparison.Ordinal);
             if (schemeEnd <= 0 || !url.Substring(0, schemeEnd).StartsWith("mapi", StringComparison.OrdinalIgnoreCase))
@@ -330,9 +279,8 @@ namespace OutlookAI.Core.Mapi
 
             SplitStoreSegment(segments[1], out string storeDisplayName, out _);
 
-            // Segment 2 is the store-type digit (0 default, 1 delegate, 2 public folders)
-            // when present; folder segments follow it. A URL without it addresses the
-            // store root.
+            // What stands behind the store is its type, when there is one, and then the folders. The address of a store alone has
+            // neither.
             int folderStart = 2;
             if (segments.Length > 2 && int.TryParse(segments[2], NumberStyles.None, CultureInfo.InvariantCulture, out _))
             {

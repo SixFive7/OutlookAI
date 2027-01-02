@@ -8,42 +8,31 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// The store hash Outlook writes into every Windows Search URL it pushes:
-    /// <c>mapi16://{SID}/&lt;StoreDisplayName&gt;($&lt;hash&gt;)/...</c>. Microsoft documents it
-    /// (<i>Algorithm to Calculate the Store Hash Number</i>, Outlook MAPI reference; the same
-    /// code is MFCMAPI's <c>ComputeStoreHash</c>): <c>h = h * 33 + x</c> over the input's
-    /// little-endian DWORDs, then over its trailing bytes, then - for a public-folder store -
-    /// over the constant <c>'.PUB'</c>, then optionally over the characters of a file path.
+    /// The number behind a store's name in every index address: <c>mapi16://{SID}/StoreDisplayName($hash)/...</c>. Microsoft
+    /// documents it (<i>Algorithm to Calculate the Store Hash Number</i>; the same code is MFCMAPI's <c>ComputeStoreHash</c>):
+    /// <c>h = h * 33 + x</c> over the input's DWORDs, then over the bytes that are left, then for a public-folder store over the
+    /// constant <c>'.PUB'</c>, then over the characters of a file path where there is one.
     /// <para>
-    /// WHICH INPUT, per Microsoft: the store's <c>PR_ENTRYID</c> "in most cases" - which is
-    /// <c>Store.StoreID</c> byte for byte - and, for a cached Exchange store, the
-    /// <c>PR_MAPPING_SIGNATURE</c> found in the profile. MEASURED for the first (Q92/Q99, Office
-    /// LTSC 2024): eight PST stores on a test guest - Unicode and ANSI, renamed, copied to a new
-    /// path, re-keyed by Outlook, mounted in two profiles - each carried exactly
-    /// <c>Compute(Store.StoreID)</c>, two of them predicted from the file path before Outlook
-    /// was asked. MEASURED for the second on the Exchange VM (Q113 (b), 2026-10-03, 2026-12-16 and
-    /// 2026-12-28): a cached primary mailbox and a cached additional one each carried
-    /// <c>Compute</c> of the signature the profile holds. Not measured: public folders.
+    /// The input is the store's <c>PR_ENTRYID</c>, which is <c>Store.StoreID</c>, and for a cached Exchange store the
+    /// <c>PR_MAPPING_SIGNATURE</c> in the profile. Office LTSC 2024 does so: the first with data files, the second with a cached
+    /// mailbox of the user's own and one more beside it. Public folders were not tried.
     /// </para>
     /// <para>
-    /// Pure: no COM, no I/O. The hash is a 32-bit DJB-style value, so it identifies a store
-    /// among the handful one Windows user's index holds, not among all stores everywhere -
-    /// <see cref="OutlookAI.Core.IndexSearch.StoreIndexMatcher"/> refuses any match it finds
-    /// twice rather than picking one.
+    /// It has 32 bits, so it tells apart the few stores of one Windows user and not all there are:
+    /// <see cref="OutlookAI.Core.IndexSearch.StoreIndexMatcher"/> takes no match that it finds twice.
     /// </para>
     /// </summary>
     public static class StoreHash
     {
         /// <summary>
-        /// <c>'.PUB'</c> as the DWORD Microsoft's code hashes in for a public-folder store, so its
-        /// hash differs from the private store's built from the same signature.
+        /// <c>'.PUB'</c> as a number: it makes the hash of a public-folder store differ from that of the mailbox with the same
+        /// signature.
         /// </summary>
         public const uint PublicStoreConstant = 0x2E505542;
 
         /// <summary>
-        /// Microsoft's <c>ComputeHash</c>. <paramref name="fileName"/> is hashed as UTF-16 code
-        /// units, the documented <c>pwzFileName</c> branch - Microsoft's code hashes a path only
-        /// into a cached Exchange store's entry-ID variant, never into a PST's.
+        /// Microsoft's <c>ComputeHash</c>. The characters of <paramref name="fileName"/> go in as UTF-16; Microsoft's code gives
+        /// one only with a cached Exchange store's entry id.
         /// </summary>
         public static uint Compute(byte[] blob, bool publicStore = false, string? fileName = null)
         {
@@ -82,9 +71,7 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// Parses the <c>($hash)</c> digits of a store segment. Compared as a NUMBER, never as
-        /// text: Microsoft documents the digits "without any leading zeros", mapi16 was measured
-        /// that way too, and the two spellings of one value must compare equal.
+        /// The number in <c>($hash)</c>. Numbers are compared and not texts, because Outlook leaves out the zeros in front.
         /// </summary>
         public static bool TryParseUrlHash(string? digits, out uint value)
         {
@@ -98,21 +85,10 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// Every hash Microsoft's <c>ComputeStoreHash</c> can produce for one store, each named by
-        /// its input, so the index's own <c>($hash)</c> decides which one Outlook used rather than
-        /// this code guessing the store's type:
-        /// <list type="bullet">
-        /// <item><c>entryId</c> - <c>Compute(Store.StoreID)</c>; the documented rule for every
-        /// non-Exchange store, measured for a data file.</item>
-        /// <item><c>mappingSignature</c> / <c>profileMappingSignature</c> - the documented rule for
-        /// a cached Exchange store, from the store object and from its profile section, the second measured;
-        /// with <c>'.PUB'</c> for a public-folder store.</item>
-        /// <item><c>entryIdAndPath</c> - the documented entry-ID variant for a cached Exchange
-        /// store, which also hashes in the offline-store path.</item>
-        /// </list>
-        /// Inputs that are absent are skipped. A 32-bit candidate that happens to equal another
-        /// store's hash is what <see cref="OutlookAI.Core.IndexSearch.StoreIndexMatcher"/>'s
-        /// two-claims rule exists for.
+        /// Every hash a store can have in the index, each with what it was made from. The index's own hash then tells which one
+        /// Outlook used, so nothing has to be guessed from the store's type. What did not read is left out. One that by chance
+        /// equals another store's is why <see cref="OutlookAI.Core.IndexSearch.StoreIndexMatcher"/> refuses a hash that two
+        /// stores claim.
         /// </summary>
         public static IReadOnlyList<StoreHashCandidate> Candidates(
             string? storeIdHex,
@@ -153,36 +129,35 @@ namespace OutlookAI.Core.Mapi
         }
     }
 
-    /// <summary>Which documented input a <see cref="StoreHashCandidate"/> was computed from.</summary>
+    /// <summary>What a <see cref="StoreHashCandidate"/> was made from.</summary>
     public enum StoreHashInput
     {
-        /// <summary><c>Store.StoreID</c> (<c>PR_ENTRYID</c>) - every non-Exchange store; measured.</summary>
+        /// <summary><c>Store.StoreID</c>: for every store that is not in Exchange.</summary>
         EntryId = 0,
 
-        /// <summary>The cached Exchange store's <c>PR_MAPPING_SIGNATURE</c> as its profile section holds it - measured.</summary>
+        /// <summary>A cached Exchange store's <c>PR_MAPPING_SIGNATURE</c>, from its section of the profile.</summary>
         ProfileMappingSignature = 1,
 
-        /// <summary>The cached Exchange store's own <c>PR_MAPPING_SIGNATURE</c> - documented input, other route.</summary>
+        /// <summary>The same, from the store itself.</summary>
         MappingSignature = 2,
 
-        /// <summary><c>PR_ENTRYID</c> plus the offline-store path - the documented entry-ID variant for cached Exchange.</summary>
+        /// <summary>
+        /// <c>Store.StoreID</c> with the path of the .ost, which Microsoft documents as well for a cached Exchange store.
+        /// </summary>
         EntryIdAndPath = 3,
     }
 
-    /// <summary>One hash a store might carry in its index URL, and the input it came from.</summary>
+    /// <summary>A hash that a store can have in its index addresses.</summary>
     public sealed class StoreHashCandidate
     {
-        /// <summary>Creates a candidate.</summary>
         public StoreHashCandidate(StoreHashInput input, uint hash)
         {
             Input = input;
             Hash = hash;
         }
 
-        /// <summary>The documented input the hash was computed from.</summary>
         public StoreHashInput Input { get; }
 
-        /// <summary>The hash, as Microsoft's <c>ComputeHash</c> returns it.</summary>
         public uint Hash { get; }
     }
 }

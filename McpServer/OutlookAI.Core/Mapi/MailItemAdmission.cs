@@ -6,80 +6,36 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// THE admission rule for every search tier: <b>an item's CLASS never excludes it</b>.
-    /// What bounds a search is the folder it looks in, never what kind of thing it finds
-    /// there.
+    /// What a search says of a hit that is no ordinary mail. No item is left out for its kind: the folders bound a search, so
+    /// bounces, receipts, meeting requests and posts are found along with mail, and such a hit says what it is
+    /// (<c>itemClass</c>).
     /// <para>
-    /// WHY THIS EXISTS (audit gap B3, maintainer decision 2026-08-18 - "unify all three,
-    /// and prefer returning EVERYTHING where possible"). The tiers that answer one
-    /// search used to admit different item sets, and nothing in the payload said so:
-    /// the index tier required <c>System.Kind</c> to contain <c>email</c>, and the freshness
-    /// sweep filtered nothing at all. So a meeting request the sweep returned
-    /// today vanished once it was indexed.
-    /// </para>
-    /// <para>
-    /// THE RULE IS "NO RULE", DELIBERATELY. The widest was the sweep, which
-    /// filtered nothing, so unifying upwards means the index tier stops filtering too. An
-    /// allowlist of admitted classes was considered and rejected for a reason that decides
-    /// it: the SystemIndex carries no message-class column at all, so an allowlist could
-    /// only ever be enforced in the sweep - which would replace one asymmetry with
-    /// another, in the same payload, for the same query. See
-    /// <see cref="Admits(string?)"/>, which is that decision written as code so it has one
-    /// location and one test.
-    /// </para>
-    /// <para>
-    /// WHAT EACH TIER CAN STILL NOT REACH, since the rule cannot make a tier see what its
-    /// engine does not carry:
-    /// <list type="bullet">
-    /// <item>The freshness sweep only enters folders whose
-    /// <c>DefaultItemType</c> is <c>olMailItem</c>. That is unchanged and is not a class
-    /// filter - it is where mail lives. An appointment sitting in the Calendar is therefore
-    /// out of its reach, while a meeting REQUEST sitting in the Inbox is in it.</item>
-    /// <item>The index tier has no folder-type column and no message-class column, so it
-    /// cannot draw that same line: a message-level row is admitted whatever its kind, which
-    /// takes in the meeting requests this decision is about AND the calendar/contact items
-    /// of the folders the COM tiers never open. That is a REPORTED fact, not a silent one -
-    /// each hit carries <c>itemClass</c> (see <see cref="DescribeIndexRowClass"/>), and the
-    /// direction of the error is the safe one: over-return, which a caller can see and
-    /// filter, rather than under-return, which nothing downstream can detect.</item>
-    /// </list>
+    /// A list of kinds to let in would not work: the index does not have the message class, so only the check of new mail could
+    /// keep to the list, and a meeting request would be found or not by whether it is in the index yet.
     /// </para>
     /// </summary>
     public static class MailItemAdmission
     {
         /// <summary>
-        /// The message class of ordinary mail. Everything from here on is a PREFIX test
-        /// (<c>IPM.Note.SMIME.MultipartSigned</c> is ordinary mail that happens to be
-        /// signed), never an equality test.
+        /// The message class of ordinary mail. The classes of its kinds begin with it, as <c>IPM.Note.SMIME.MultipartSigned</c>.
         /// </summary>
         public const string OrdinaryMailClass = "IPM.Note";
 
         /// <summary>
-        /// Prefix that marks an index-tier class description apart from a real MAPI class:
-        /// the index never opens an item, so the best it can say is the row's
-        /// <c>System.Kind</c>. A caller must be able to tell "Outlook says this is a
-        /// meeting request" from "the index says this row is calendar-shaped".
+        /// Stands in front of what the index says of a hit, its <c>System.Kind</c>, to tell that from a message class: the index
+        /// never opened the item.
         /// </summary>
         public const string IndexKindPrefix = "kind:";
 
-        /// <summary>What <see cref="DescribeIndexRowClass"/> says when the row carried no kind at all.</summary>
+        /// <summary>What <see cref="DescribeIndexRowClass"/> says of an entry without a kind.</summary>
         public const string UnknownIndexKind = IndexKindPrefix + "unknown";
 
-        /// <summary>The one <c>System.Kind</c> value that marks a message-level row as ordinary mail.</summary>
+        /// <summary>The <c>System.Kind</c> of ordinary mail.</summary>
         public const string EmailKind = "email";
 
         /// <summary>
-        /// Message classes this rule is REQUIRED to admit, named so the decision is testable
-        /// rather than merely described. Every one of them was excluded by at least one tier
-        /// before 2026-08-18, and each is mail a user asks about by name: bounce reports and
-        /// read receipts (<c>REPORT.*</c>), meeting requests and their responses, posts, and
-        /// sharing invitations.
-        /// <para>
-        /// It is documentation and a test corpus, NOT a filter - nothing reads it to decide
-        /// admission, because <see cref="Admits(string?)"/> admits everything including the
-        /// classes nobody thought to list here. Treating it as a filter is precisely the
-        /// allowlist this decision rejected.
-        /// </para>
+        /// Classes people ask for by name, which a search has to let in. Only the tests use it: nothing is let in or left out by
+        /// this list (<see cref="Admits(string?)"/>).
         /// </summary>
         public static readonly IReadOnlyList<string> ClassesTheOldFiltersDropped = new[]
         {
@@ -96,18 +52,8 @@ namespace OutlookAI.Core.Mapi
         };
 
         /// <summary>
-        /// Whether a search tier admits an item of <paramref name="messageClass"/>. Always
-        /// true, including for a class that could not be read at all.
-        /// <para>
-        /// A method that cannot return false looks like a placeholder and is not one: it is
-        /// the decision itself, in the single place the three tiers can point at. Written as
-        /// code rather than as a comment for two reasons. It is greppable - a future
-        /// narrowing has to delete a call site that says what it is deleting, instead of
-        /// quietly adding a class test next to the item loop, which is how the three tiers
-        /// drifted apart in the first place. And it is testable: T1 drives every class in
-        /// <see cref="ClassesTheOldFiltersDropped"/> through it, so re-narrowing the rule
-        /// fails the build with the reason attached.
-        /// </para>
+        /// Whether a search lets in an item of this class: always, also when the class did not read. It is a method so that a
+        /// test can hold the rule.
         /// </summary>
         public static bool Admits(string? messageClass)
         {
@@ -116,14 +62,9 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// Whether <paramref name="messageClass"/> is ordinary mail - the case that needs no
-        /// mention in a payload, because a mail search returning mail is not news.
-        /// <para>
-        /// Prefix-matched at a class-name boundary, so <c>IPM.Note.SMIME</c> is ordinary and
-        /// <c>IPM.Notification.Meeting</c> is not. A null or blank class is NOT ordinary: it
-        /// means the read failed, and reporting an unidentified item as ordinary mail would
-        /// be the payload asserting something nobody established.
-        /// </para>
+        /// Whether this is the class of ordinary mail or of a kind of it: <c>IPM.Note.SMIME</c> is,
+        /// <c>IPM.Notification.Meeting</c> is not. False for a class that did not read, because nobody knows then what the item
+        /// is.
         /// </summary>
         public static bool IsOrdinaryMailClass(string? messageClass)
         {
@@ -142,15 +83,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The <c>itemClass</c> a COM-tier hit (freshness sweep, thread
-        /// walk) reports, or null when there is nothing worth saying.
-        /// <para>
-        /// Null for ordinary mail and null when the class could not be read, so the field is
-        /// absent from the overwhelming majority of hits and costs nothing; its PRESENCE is
-        /// the signal that this hit is not an ordinary mail. Widening admission without this
-        /// would hand callers a result set they cannot reason about - which is the tidiness
-        /// half of the price, paid here rather than by narrowing the answer.
-        /// </para>
+        /// The <c>itemClass</c> of a hit that was read in Outlook. Null for ordinary mail and for a class that did not read, so a
+        /// hit that has one is no ordinary mail.
         /// </summary>
         public static string? DescribeComItemClass(string? messageClass)
         {
@@ -163,17 +97,9 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The <c>itemClass</c> an INDEX-tier hit reports, or null when there is nothing
-        /// worth saying. The index never opens the item, so the answer is the row's
-        /// <c>System.Kind</c> behind <see cref="IndexKindPrefix"/> - never a bare class name,
-        /// which would claim an authority this tier does not have.
-        /// <para>
-        /// Null for an attachment-content row (<c>isAttachmentHit</c> already says what it
-        /// is, and the kind describes the ATTACHMENT rather than the mail carrying it) and
-        /// null when the kinds contain <c>email</c>. A message-level row with no kind at all
-        /// reports <see cref="UnknownIndexKind"/>: such rows used to be dropped, so silence
-        /// about them would be the old filter surviving as a blank field.
-        /// </para>
+        /// The <c>itemClass</c> of a hit from the index: its <c>System.Kind</c> behind <see cref="IndexKindPrefix"/>. Null for
+        /// mail, and for the entry of an attachment, which has the kind of the file. An entry without a kind says
+        /// <see cref="UnknownIndexKind"/>.
         /// </summary>
         public static string? DescribeIndexRowClass(IReadOnlyList<string>? kinds, bool isAttachmentRow)
         {

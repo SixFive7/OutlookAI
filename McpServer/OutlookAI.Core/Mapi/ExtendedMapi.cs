@@ -13,14 +13,14 @@ using OutlookAI.Core.Com;
 
 namespace OutlookAI.Core.Mapi
 {
-    // The part of Extended MAPI that reads the folders of a mailbox, for MapiQuestions. Its interfaces ship no type library, so they
-    // are declared by hand from Microsoft's headers (github.com/microsoft/MAPIStubLibrary): EVERY method in the header's order up to
-    // the last one called, because the CLR numbers the slots by that order and one left out sends each later call to another method.
-    // Behind each stands its slot; 0 to 2 are IUnknown's. A method without parameters is one nothing calls, SetProps and
-    // SaveChanges among them, so nothing here can write, however a mailbox was opened (T1/MapiReadsOnlyTests).
+    // The part of Extended MAPI that reads the folders of a mailbox, for MapiQuestions. Its interfaces have no type library, so
+    // they are declared by hand from Microsoft's headers (github.com/microsoft/MAPIStubLibrary): every method in the header's
+    // order up to the last one called, because .NET numbers the slots by that order, and one left out sends each later call to
+    // another method. Behind each stands its slot; 0 to 2 are IUnknown's. A method without parameters is one nothing calls,
+    // SetProps and SaveChanges among them, so nothing here can write, however a mailbox was opened (T1/MapiReadsOnlyTests).
     //
-    // Never call GetProps without a list of properties on a store that Outlook itself handed over: it ended Outlook both times it was
-    // tried (0xC0000005 in OUTLOOK.EXE, 2026-12-28).
+    // Never call GetProps without a list of properties on a store that Outlook itself handed over: that ends Outlook with an
+    // access violation (0xC0000005 in OUTLOOK.EXE).
 
     /// <summary>MAPIX.h, IMAPISession.</summary>
     [ComImport]
@@ -264,7 +264,10 @@ namespace OutlookAI.Core.Mapi
         private static extern IntPtr GetProcAddress(IntPtr library, string name);
     }
 
-    /// <summary>From where a folder of a mailbox is read, as the flag of OpenEntry that says so: none, MAPI_NO_CACHE and MAPI_CACHE_ONLY (MAPIDefS.h).</summary>
+    /// <summary>
+    /// From where a folder of a mailbox is read: the flag of OpenEntry for it, which is none, MAPI_NO_CACHE or MAPI_CACHE_ONLY
+    /// (MAPIDefS.h).
+    /// </summary>
     internal enum ReadFrom : uint
     {
         /// <summary>From where its mailbox was opened. A copy of a shared mailbox asks the server for a folder it does not hold.</summary>
@@ -287,8 +290,8 @@ namespace OutlookAI.Core.Mapi
         internal delegate int GetPropsCall(uint[] tags, uint flags, out uint count, out IntPtr values);
 
         /// <summary>
-        /// The folder with this id, for reading: that neither MAPI_MODIFY nor MAPI_BEST_ACCESS stands in <see cref="ReadFrom"/> is what says so. The one
-        /// place where anything in a mailbox is opened. Null for a folder that Outlook's copy does not hold, when it is asked of the copy.
+        /// The folder with this id, for reading: <see cref="ReadFrom"/> has neither MAPI_MODIFY nor MAPI_BEST_ACCESS. Nothing in
+        /// a mailbox is opened anywhere else. Null when the copy on this PC is asked for a folder it does not hold.
         /// </summary>
         internal static IMapiFolder? OpenToRead(IMapiStore store, byte[] id, ReadFrom from = ReadFrom.WhereTheMailboxIs)
         {

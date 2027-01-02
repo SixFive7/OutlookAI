@@ -10,30 +10,28 @@ using OutlookAI.Core.SearchCheck;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// Which documented layout a folder's entry id has, read from its bytes alone. The kind decides
-    /// which constant bytes a folder ID leaves out.
+    /// Which of the documented forms a folder's entry id has, told from its bytes. It says which bytes a folder ID can leave out.
     /// </summary>
     public enum FolderIdLayout
     {
-        /// <summary>Neither layout below: every byte is kept. Deliberately the ZERO value.</summary>
+        /// <summary>Neither of the two below: every byte is kept.</summary>
         Raw = 0,
 
         /// <summary>
-        /// [MS-PST] 2.4.3.2: 24 bytes - four zero flag bytes, the 16-byte provider UID that is the
-        /// store's record key, and the folder's 4-byte node id, little-endian. Every PST, and every
-        /// OST Outlook keeps in that format (IMAP, Outlook.com).
+        /// A data file's ([MS-PST] 2.4.3.2), 24 bytes: four zero flag bytes, the provider UID of 16, which is the store's record
+        /// key, and the folder's node id of 4, its lowest byte first. So is that of every .ost that Outlook keeps in this format
+        /// (IMAP, Outlook.com).
         /// </summary>
         Pst = 1,
 
         /// <summary>
-        /// [MS-OXCDATA] 2.2.4.1: 46 bytes - four zero flag bytes, the 16-byte provider UID (the
-        /// mailbox GUID), a 2-byte folder type, the 22-byte FID (database GUID and global counter)
-        /// and two zero pad bytes. Exchange, cached or online.
+        /// Exchange's ([MS-OXCDATA] 2.2.4.1), 46 bytes: four zero flag bytes, the provider UID of 16, which is the mailbox's
+        /// GUID, a folder type of 2, the folder's id of 22 (the database's GUID and a counter), and two zero bytes.
         /// </summary>
         Exchange = 2,
     }
 
-    /// <summary>What a store ID names (<see cref="OutlookIds.TryDecodeStoreId"/>).</summary>
+    /// <summary>What a store ID stands for (<see cref="OutlookIds.TryDecodeStoreId"/>).</summary>
     public sealed class StoreIdParts
     {
         internal StoreIdParts(string id, string? providerUidHex, string? storeEntryIdHex)
@@ -43,120 +41,101 @@ namespace OutlookAI.Core.Mapi
             StoreEntryIdHex = storeEntryIdHex;
         }
 
-        /// <summary>The ID in its canonical spelling.</summary>
+        /// <summary>The ID as this server writes it.</summary>
         public string Id { get; }
 
         /// <summary>
-        /// The 16-byte provider UID every entry id in the store carries at bytes 4..19, as upper-case
-        /// hex - a PST's record key, an Exchange mailbox's GUID. Null for a store ID built from the
-        /// store's own entry id instead.
+        /// The provider UID that every entry id in the store has at bytes 4 to 19, as hex: a data file's record key, an Exchange
+        /// mailbox's GUID. Null for a store ID made from the store's own entry id.
         /// </summary>
         public string? ProviderUidHex { get; }
 
-        /// <summary>The store's own entry id (<c>Store.StoreID</c>) as hex, when the ID carries it; null otherwise.</summary>
+        /// <summary>The store's own entry id (<c>Store.StoreID</c>) as hex, when the ID holds it; else null.</summary>
         public string? StoreEntryIdHex { get; }
     }
 
     /// <summary>
-    /// The IDs every OutlookAI tool addresses folders and stores by (Q131-Q136, decided by the
-    /// maintainer 2026-10-11): names are for display only.
+    /// The IDs by which every tool names a folder or a store. Names are only shown.
     /// <para>
-    /// <b>A folder ID is the folder's own entry id</b> - <c>Folder.EntryID</c>, which research
-    /// measured unique and stable: it survives a rename, a move within the mail file, deletion into
-    /// Deleted Items and restarts, and is never handed out again (<c>Docs/live-tier-on-the-vm.md</c>
-    /// section 8 item 31) - <b>re-encoded shorter, with a check character</b> (Q131 (b)). Nothing is
-    /// stored and there is no table: the ID IS the entry id, so any tool can open the folder from it
-    /// with <c>NameSpace.GetFolderFromID</c>, and the Windows Search index can be asked for it with
-    /// Outlook closed (Q132).
+    /// A folder ID is the folder's own entry id (<c>Folder.EntryID</c>), written shorter and with a check character. Nothing has
+    /// to be kept beside it: any tool opens the folder from it (<c>NameSpace.GetFolderFromID</c>), and the search index can be
+    /// asked for the folder while Outlook is closed. In a data file the entry id stays the same when the folder is renamed, moved
+    /// within the file or deleted to Deleted Items and after a restart, and no other folder gets it
+    /// (<c>Docs/live-tier-on-the-vm.md</c> section 8 item 31).
     /// </para>
     /// <para>
-    /// <b>The spelling</b>: one KIND character, the payload in Crockford's base32 (the digits and
-    /// the upper-case letters without I, L, O and U, most significant bit first), and one CHECK
-    /// character. The kind says which constant bytes the payload leaves out:
+    /// It is written as one letter for its kind, its bytes in Crockford's base32 (the digits and the capitals without I, L, O and
+    /// U, the highest bit first), and one check character. The kinds:
     /// </para>
     /// <list type="table">
-    /// <item><term><c>P</c></term><description>a PST-format folder id (<see cref="FolderIdLayout.Pst"/>):
-    /// its four zero flag bytes left out, 20 bytes kept - 34 characters.</description></item>
-    /// <item><term><c>X</c></term><description>an Exchange folder id (<see cref="FolderIdLayout.Exchange"/>):
-    /// its zero flags and zero pad left out, 40 bytes kept - 66 characters.</description></item>
-    /// <item><term><c>R</c></term><description>any other folder id, every byte kept.</description></item>
-    /// <item><term><c>S</c></term><description>a store: the 16-byte provider UID every entry id in
-    /// it carries (bytes 4..19 of its root folder's id) - 28 characters. So a folder ID names its
-    /// store as well, with no lookup: <see cref="StoreIdOfEntryId"/>.</description></item>
-    /// <item><term><c>T</c></term><description>a store whose root folder id carries no provider UID, or
-    /// whose root folder would not read: its own entry id (<c>Store.StoreID</c>), every byte kept. Every
-    /// store's root is read since 2026-11-18, an uncached Exchange store's too, so this is the
-    /// fallback, not a kind of store.</description></item>
+    /// <item><term><c>P</c></term><description>a folder of a data file (<see cref="FolderIdLayout.Pst"/>): 20 bytes, without the
+    /// four zero flag bytes; 34 characters.</description></item>
+    /// <item><term><c>X</c></term><description>a folder in Exchange (<see cref="FolderIdLayout.Exchange"/>): 40 bytes, without
+    /// the zeros in front and behind; 66 characters.</description></item>
+    /// <item><term><c>R</c></term><description>any other folder, with every byte.</description></item>
+    /// <item><term><c>S</c></term><description>a store: the provider UID of 16 bytes that every entry id in it has; 28
+    /// characters. So a folder ID also tells its store (<see cref="StoreIdOfEntryId"/>).</description></item>
+    /// <item><term><c>T</c></term><description>a store whose top folder did not read or has no provider UID: its own entry id
+    /// (<c>Store.StoreID</c>), with every byte.</description></item>
     /// </list>
     /// <para>
-    /// <b>The check character</b> is the polynomial check over GF(32) (generator <c>x</c>, modulus
-    /// <c>x^5 + x^2 + 1</c>, which is primitive): every symbol before it, the kind included, is a
-    /// coefficient, and the check makes the whole ID evaluate to zero. Any ONE wrong character and
-    /// any swap of two characters fewer than 31 places apart change the value, so a mistyped ID is
-    /// refused rather than read as another folder; the fixed lengths of P, X and S catch a dropped
-    /// or added character. It stays inside the 32 symbols, so an ID is letters and digits only.
+    /// The check character is the polynomial check over GF(32) with generator <c>x</c> and modulus <c>x^5 + x^2 + 1</c>, which is
+    /// primitive: every character before it, the kind too, is a coefficient, and with the check the whole comes to zero. Any one
+    /// wrong character, and any two swapped that stand fewer than 31 places apart, change that, so a mistyped ID is refused and
+    /// not taken for another folder. The fixed lengths of P, X and S show a character too few or too many.
     /// </para>
     /// <para>
-    /// <b>Reading one back</b> is forgiving the way Crockford specifies: case does not matter,
-    /// <c>I</c> and <c>L</c> read as <c>1</c>, <c>O</c> as <c>0</c>, and hyphens are ignored.
-    /// Anything else that is not an ID - a folder name, a path, a raw hex entry id - is refused with
-    /// a pointer to <c>find_folder</c> (Q135 (i)): <see cref="DescribeFolderIdProblem"/>.
+    /// When an ID is read back, small letters are as good as capitals, <c>I</c> and <c>L</c> count as <c>1</c> and <c>O</c> as
+    /// <c>0</c>, and hyphens are ignored. Anything that is no ID, as a name, a path or an entry id in hex, is refused with the
+    /// way to <c>find_folder</c> (<see cref="DescribeFolderIdProblem"/>).
     /// </para>
-    /// <para>Pure: no COM, no I/O, net48 and net11 alike.</para>
     /// </summary>
     public static class OutlookIds
     {
-        /// <summary>Crockford's base32 alphabet: digits, then the letters without I, L, O and U.</summary>
+        /// <summary>Crockford's base32: the digits, then the letters without I, L, O and U.</summary>
         public const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-        /// <summary>Kind of a PST-format folder ID.</summary>
         public const char PstFolderKind = 'P';
 
-        /// <summary>Kind of an Exchange folder ID.</summary>
         public const char ExchangeFolderKind = 'X';
 
-        /// <summary>Kind of a folder ID that keeps every byte of its entry id.</summary>
         public const char RawFolderKind = 'R';
 
-        /// <summary>Kind of a store ID built from the store's provider UID.</summary>
         public const char StoreUidKind = 'S';
 
-        /// <summary>Kind of a store ID built from the store's own entry id.</summary>
         public const char RawStoreKind = 'T';
 
-        /// <summary>Bytes of a provider UID (a MAPIUID).</summary>
         public const int ProviderUidLength = 16;
 
-        /// <summary>Length of a PST-format folder ID: kind, 32 symbols, check.</summary>
+        /// <summary>The kind, 32 characters and the check.</summary>
         public const int PstFolderIdLength = 34;
 
-        /// <summary>Length of an Exchange folder ID: kind, 64 symbols, check.</summary>
+        /// <summary>The kind, 64 characters and the check.</summary>
         public const int ExchangeFolderIdLength = 66;
 
-        /// <summary>Length of a store ID built from a provider UID: kind, 26 symbols, check.</summary>
+        /// <summary>The kind, 26 characters and the check.</summary>
         public const int StoreUidIdLength = 28;
 
         private const int PstEntryIdLength = 24;
 
         private const int ExchangeEntryIdLength = 46;
 
-        /// <summary>The longest entry id an ID may carry. Store entry ids run to a few hundred bytes; this is far above any.</summary>
+        /// <summary>The longest entry id an ID can hold. A store's has a few hundred bytes.</summary>
         private const int MaxEntryIdBytes = 4096;
 
         /// <summary>
-        /// The shortest entry id an R or T ID may carry: four flag bytes and a provider UID make every
-        /// MAPI entry id at least this long, so a shorter payload - a word that happens to start with R or T
-        /// and pass the check - is never read as an ID.
+        /// The shortest entry id an R or T ID can hold: four flag bytes and a provider UID are 20 bytes. What is shorter is a
+        /// word that begins with R or T and happens to pass the check.
         /// </summary>
         private const int MinRawEntryIdBytes = 20;
 
-        /// <summary>The shortest spelling that is taken for an attempt at an ID rather than a name, in a refusal.</summary>
+        /// <summary>From this length on, what is refused is taken for a mistyped ID and not for a name.</summary>
         private const int MinIdLookingLength = 20;
 
         // x^5 + x^2 + 1 as a bit mask, the modulus of the check's field.
         private const int FieldModulus = 0x25;
 
-        /// <summary>Which layout an entry id's bytes fit (<see cref="FolderIdLayout"/>).</summary>
+        /// <summary>Which form the bytes of an entry id have.</summary>
         public static FolderIdLayout Classify(byte[] entryId)
         {
             if (entryId == null)
@@ -184,11 +163,10 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// A folder's entry id in the form that lasts, for one that came in the form a shared mailbox's copy on this PC gives; any other
-        /// comes back as it is. That form has 0x80 in the second of the two bytes that say of what kind the id is, and a number in the
-        /// last two. Outlook hands over the one or the other by the way in which it first opened the folder, and opens the folder by either:
-        /// of 37 folders of a shared mailbox it gave the one for 34, and after they had been opened by their lasting ids for 27
-        /// (measured 2026-12-31).
+        /// A folder's entry id in the form that lasts, for one in the form that the copy of a shared mailbox on this PC gives;
+        /// any other comes back as it is. That form has 0x80 in the second of the two bytes that say of what kind the id is, and
+        /// a number in the last two. Outlook hands over the one or the other by the way in which it first opened the folder, and
+        /// opens the folder by either.
         /// </summary>
         internal static string? LastingFolderId(string? entryIdHex)
         {
@@ -200,8 +178,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// What tells the folder with this entry id from every other on its server, as hex: the 22 bytes of its PR_SOURCE_KEY, which stand in every form
-        /// of the id. Null for an id of another kind.
+        /// What tells the folder with this entry id from every other on its server, as hex: the 22 bytes of its PR_SOURCE_KEY,
+        /// which stand in every form of the id. Null for an id of another kind.
         /// </summary>
         internal static string? FolderKeyOf(byte[]? entryId) => entryId?.Length == ExchangeEntryIdLength ? Hex.Upper(entryId).Substring(44, 44) : null;
 
@@ -215,10 +193,7 @@ namespace OutlookAI.Core.Mapi
             public int GetHashCode(string? obj) => obj == null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(LastingFolderId(obj)!);
         }
 
-        /// <summary>
-        /// The folder ID of a folder entry id given as hex (<c>Folder.EntryID</c>), or null when the
-        /// value is not hex. Upper- and lower-case hex give the same ID.
-        /// </summary>
+        /// <summary>The folder ID for a folder's entry id in hex; null when it is not hex.</summary>
         public static string? FolderIdFromEntryId(string? entryIdHex)
         {
             return Hex.TryDecode(entryIdHex, out byte[] bytes) && bytes.Length > 0 && bytes.Length <= MaxEntryIdBytes
@@ -226,7 +201,6 @@ namespace OutlookAI.Core.Mapi
                 : null;
         }
 
-        /// <summary>The folder ID of a folder entry id.</summary>
         public static string FolderIdFromEntryId(byte[] entryId)
         {
             if (entryId == null)
@@ -246,9 +220,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The store ID every entry id of a store implies: <c>S</c> and the provider UID at bytes
-        /// 4..19 - for a folder, an item or the store's root folder alike. Null when the value is
-        /// not hex, is shorter than 20 bytes, or carries an all-zero UID.
+        /// The ID of the store that this entry id belongs to, a folder's or an item's: <c>S</c> and its provider UID. Null when
+        /// it has none (<see cref="ProviderUidHexOf"/>).
         /// </summary>
         public static string? StoreIdOfEntryId(string? entryIdHex)
         {
@@ -257,9 +230,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The store ID of a store, from what Outlook reports for it: <c>S</c> and the provider UID
-        /// its root folder's id carries when there is one, else <c>T</c> and the store's own entry
-        /// id; null when neither reads as hex.
+        /// A store's ID from what Outlook gives of it: <c>S</c> with the provider UID in its top folder's entry id, else <c>T</c>
+        /// with its own entry id. Null when neither is hex.
         /// </summary>
         public static string? StoreIdOf(string? rootFolderEntryIdHex, string? storeEntryIdHex)
         {
@@ -274,7 +246,7 @@ namespace OutlookAI.Core.Mapi
                 : null;
         }
 
-        /// <summary>The store ID for a provider UID given as 32 hex digits.</summary>
+        /// <summary>The store ID for a provider UID of 32 hex digits.</summary>
         public static string StoreIdFromProviderUid(string providerUidHex)
         {
             if (!Hex.TryDecode(providerUidHex, out byte[] uid) || uid.Length != ProviderUidLength)
@@ -286,8 +258,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// Bytes 4..19 of an entry id as upper-case hex - the provider UID (MAPIUID) that routes it to
-        /// its store. Null when the value is not hex, is shorter than 20 bytes, or the UID is all zero.
+        /// Bytes 4 to 19 of an entry id as hex: the provider UID, which says to which store it belongs. Null when the value is
+        /// not hex, has fewer than 20 bytes, or has only zeros there.
         /// </summary>
         public static string? ProviderUidHexOf(string? entryIdHex)
         {
@@ -306,11 +278,9 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The value the Windows Search index keeps in <c>System.ProviderItemID</c> for the folder a
-        /// PST-format entry id names: <c>N</c> and its node id in ten decimal digits
-        /// (<c>N0000032898</c> for node 0x8082) - MEASURED 2026-10-03 (Q114/Q115) on every folder and
-        /// item row compared on the indexed test guest. Unique only within its store. Null for any
-        /// other layout.
+        /// What the search index has in <c>System.ProviderItemID</c> for a folder of a data file: <c>N</c> and its node id in ten
+        /// digits, as <c>N0000032898</c> for 0x8082. It tells the folder only within its store. Null for an entry id of another
+        /// form.
         /// </summary>
         public static string? PstProviderItemId(byte[] entryId)
         {
@@ -323,16 +293,15 @@ namespace OutlookAI.Core.Mapi
             return ProviderItemIdOf(nid);
         }
 
-        /// <summary>The <c>System.ProviderItemID</c> spelling of a node id: <c>N</c> and ten decimal digits.</summary>
+        /// <summary>A node id as <c>System.ProviderItemID</c> spells it.</summary>
         public static string ProviderItemIdOf(uint nid)
         {
             return "N" + nid.ToString("D10", CultureInfo.InvariantCulture);
         }
 
         /// <summary>
-        /// Reads a folder ID back into the folder's entry id (upper-case hex). False, with
-        /// <paramref name="problem"/> saying why in words an agent can act on, for anything that is
-        /// not a folder ID - <see cref="DescribeFolderIdProblem"/>.
+        /// The entry id, in hex, of a folder ID. False for what is no folder ID, and <paramref name="problem"/> then says why
+        /// (<see cref="DescribeFolderIdProblem"/>).
         /// </summary>
         public static bool TryDecodeFolderId(string? id, string parameterName, out string entryIdHex, out string? problem)
         {
@@ -382,8 +351,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// Reads a store ID back. False, with <paramref name="problem"/> saying why, for anything that
-        /// is not a store ID - <see cref="DescribeStoreIdProblem"/>.
+        /// What a store ID stands for. False for what is no store ID, and <paramref name="problem"/> then says why
+        /// (<see cref="DescribeStoreIdProblem"/>).
         /// </summary>
         public static bool TryDecodeStoreId(string? id, string parameterName, out StoreIdParts? parts, out string? problem)
         {
@@ -415,9 +384,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The canonical spelling of an ID as typed - upper case, Crockford's look-alikes mapped,
-        /// hyphens gone - or null when it holds a character no ID has. Used to compare an ID a caller
-        /// passed with one this server computed.
+        /// An ID that was typed, as this server writes it, to compare it with one of its own: in capitals, without hyphens, the
+        /// look-alikes put right. Null when it has a character no ID has.
         /// </summary>
         public static string? Canonical(string? id)
         {
@@ -425,9 +393,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// Why <paramref name="input"/> is not a folder ID, as a refusal an agent can act on: a name or
-        /// path gets the pointer to <c>find_folder</c> (Q135 (i)), a store ID is named as one, a raw
-        /// entry id and a mistyped ID each get their own sentence.
+        /// Why this is not a folder ID, in words that say what to do: a name or a path gets the way to <c>find_folder</c>, and a
+        /// store ID, an entry id in hex and a mistyped ID each have a sentence of their own.
         /// </summary>
         public static string DescribeFolderIdProblem(string parameterName, string? input)
         {
@@ -474,8 +441,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The pointer every refusal of a folder name or path ends with (Q135 (i)): the find_folder call that
-        /// gets the folder's ID - with the last part of a path-like value as the name to ask for.
+        /// How to get a folder's ID by its name, for every answer that refuses a name or a path. Of a path, the last part is
+        /// offered as the name.
         /// </summary>
         public static string FindFolderPointer(string? nameOrPath)
         {
@@ -483,7 +450,7 @@ namespace OutlookAI.Core.Mapi
                 + "list_folders for the whole tree.";
         }
 
-        /// <summary>Why <paramref name="input"/> is not a store ID, as a refusal an agent can act on.</summary>
+        /// <summary>Why this is not a store ID, in words that say what to do.</summary>
         public static string DescribeStoreIdProblem(string parameterName, string? input)
         {
             string shown = Shown(input);
@@ -527,10 +494,7 @@ namespace OutlookAI.Core.Mapi
                 + pointer;
         }
 
-        /// <summary>
-        /// The ID in its canonical spelling plus its check character, for a kind and a payload - the
-        /// one composer every kind goes through.
-        /// </summary>
+        /// <summary>The ID for a kind and its bytes, with its check character.</summary>
         private static string Compose(char kind, byte[] payload)
         {
             StringBuilder sb = new StringBuilder(2 + ((payload.Length * 8) + 4) / 5);
@@ -565,10 +529,7 @@ namespace OutlookAI.Core.Mapi
             return sb.ToString();
         }
 
-        /// <summary>
-        /// The check value for a run of symbols: the run evaluated as a polynomial at the field's
-        /// generator, times the generator once more - so the run plus this value evaluates to zero.
-        /// </summary>
+        /// <summary>The check for a row of characters: with it behind them the whole comes to zero.</summary>
         internal static int CheckValue(IReadOnlyList<int> values)
         {
             int r = 0;
@@ -605,8 +566,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The symbols of an ID as typed, Crockford's way: surrounding whitespace and hyphens dropped,
-        /// case ignored, I and L as 1, O as 0. False for anything holding another character.
+        /// The characters of an ID as it was typed: without hyphens and the white space around it, in capitals, I and L as 1 and
+        /// O as 0. False when it has any other character.
         /// </summary>
         private static bool TryReadSymbols(string? input, out string canonical, out int[] values)
         {
@@ -663,8 +624,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The payload between the kind and the check as bytes - null when its length is not one a
-        /// whole number of bytes produces, or when the padding bits are not zero.
+        /// The bytes between the kind and the check. Null when no whole number of bytes gives so many characters, or when the
+        /// bits left over are not zero.
         /// </summary>
         private static byte[]? DecodePayload(int[] values)
         {
@@ -699,9 +660,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// Whether a value that is not an ID was MEANT as one - long, upper case, symbols of the alphabet
-        /// only, a kind first - so its refusal talks about a mistyped ID. Everything else is a name or a
-        /// path ("Inbox" spells valid symbols too), and its refusal points at find_folder.
+        /// Whether what is no ID was meant as one: it is long, in capitals, and begins with a kind. It is then refused as a
+        /// mistyped ID. All else is a name or a path; "Inbox" too has only characters that an ID can have.
         /// </summary>
         private static bool LooksLikeAnId(string input)
         {
@@ -728,7 +688,7 @@ namespace OutlookAI.Core.Mapi
             return trimmed.Length >= 40 && (trimmed.Length % 2) == 0 && Hex.IsAllDigits(trimmed);
         }
 
-        /// <summary>The input quoted for a message, cut so a pasted document cannot flood the answer.</summary>
+        /// <summary>What was given, in quotes, and cut so that a long text does not fill the answer.</summary>
         private static string Shown(string? input)
         {
             if (input == null)
@@ -741,8 +701,8 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// " (for example \"2026\")" - the last '/'-separated part of a value that looks like a path,
-        /// as the name to ask find_folder for; empty when the value is no use as one.
+        /// The name to ask <c>find_folder</c> for, as an example in the sentence: the last part of what looks like a path. Empty
+        /// when there is none to offer.
         /// </summary>
         private static string LeafHint(string? input)
         {

@@ -22,7 +22,6 @@ namespace OutlookAI.Core.Mapi
         /// <summary>What tells it from every other folder on its server, 22 bytes as hex (PR_SOURCE_KEY).</summary>
         internal string? Key { get; set; }
 
-        /// <summary>The folder's name.</summary>
         internal string Name { get; set; } = string.Empty;
 
         /// <summary>Its path below the top of the mailbox.</summary>
@@ -37,7 +36,7 @@ namespace OutlookAI.Core.Mapi
         /// <summary>Whether programs are asked not to show it, or a folder it stands in (PR_ATTR_HIDDEN).</summary>
         internal bool IsHidden { get; set; }
 
-        /// <summary>For a folder of a shared mailbox: whether Outlook's copy on this PC holds it. Null for any other, which nobody asked.</summary>
+        /// <summary>For a folder of a shared mailbox: whether Outlook's copy on this PC holds it. Null for any other.</summary>
         internal bool? IsHere { get; set; }
     }
 
@@ -68,19 +67,21 @@ namespace OutlookAI.Core.Mapi
     }
 
     /// <summary>
-    /// The folders of a mailbox with the number of items in each, in one table per mailbox. Outlook's object model has no such table: it
-    /// has to be asked folder by folder, from another process, and every call waits for a processor on a busy PC. For 77 folders that took
-    /// 0.7 s, and 3.9 s with every processor at work; the tables took 31 and 238 ms at most (measured 2026-12-29). Nothing here opens an
-    /// item or can write.
+    /// The folders of a mailbox with the number of items in each, in one table per mailbox. Outlook's object model has no such
+    /// table: there every folder is asked by itself from another process, and every call waits for a processor on a busy PC. For
+    /// 77 folders that took 3.9 s with every processor at work, and the tables at most 0.24 s. Nothing here opens an item or can
+    /// write.
     /// <para>
-    /// A shared mailbox is read in another way, because Outlook's copy does not hold all of its folders: of one with 40 it held 23, all with
-    /// an item among them (measured 2026-12-31). For each of the others Outlook, and the copy's own table as well, ask the server three times,
-    /// one answer after the other. On a quiet line Outlook took 2.5 to 4.0 s and this way 0.9 to 1.8; on a busy one it was 5.5 to 9.6 s against
-    /// 1.9 to 5.5, measured before this was finished (runbook 4.21). So the list of the folders comes from the server, in one table. The number
-    /// of a folder the copy holds comes from the copy: it is Outlook's, with what was filed there a moment ago. The number of one it does
-    /// not hold comes from the server at that moment, as Outlook's own does, which asks the server for it every time: this PC has no place for
-    /// that folder's mail, so what is filed there is on the server at once. That last is reasoned and not measured, because no test writes in a
-    /// shared mailbox. And the copy has to have the same folders as the server (<see cref="TakeWhatIsHere"/>).
+    /// A shared mailbox is read in another way, because Outlook's copy does not hold all of its folders: of one with 40 it held
+    /// 23, every folder with an item among them. For each of the others Outlook asks the server three times, one answer after the
+    /// other, and so does the copy's own table. So the list of the folders comes from the server, in one table: 0.9 to 1.8 s,
+    /// where Outlook took 2.5 to 4.0.
+    /// </para>
+    /// <para>
+    /// The number of a folder the copy holds comes from the copy: it is Outlook's, with what was filed there a moment ago. The
+    /// number of one it does not hold comes from the server at that moment, as Outlook's own does: this PC has no place for that
+    /// folder's mail, so what is filed there has to be on the server at once. That last is reasoned and was not measured. And the
+    /// copy has to have the same folders as the server (<see cref="TakeWhatIsHere"/>).
     /// </para>
     /// </summary>
     internal static class MailboxTables
@@ -157,20 +158,21 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// Holds the server's list of a shared mailbox's folders against Outlook's copy, and puts the copy's numbers in it. Throws when the copy has
-        /// other folders: one made on this PC a moment ago is not on the server yet, and one the copy lacks is one Outlook does not list. Outlook is
-        /// asked then, folder by folder. Internal so that T1 can hand it a copy.
+        /// Compares the server's list of a shared mailbox's folders with Outlook's copy, and puts the copy's numbers in it.
+        /// Throws when the copy has other folders: one made on this PC a moment ago is not on the server yet, and one the copy
+        /// lacks is one Outlook does not list. Outlook is asked then, folder by folder.
         /// <para>
-        /// The copy asks the server three times for each folder in a table that it does not hold. In a folder for contacts, appointments and the like
-        /// those are Exchange's own, seven in the contacts of a mailbox, so such a folder is not compared when it has any. What is passed over is a folder
-        /// for mail that was made in one of those on this PC, until it is on the server.
+        /// The copy asks the server three times for each folder in a table that it does not hold. In a folder for contacts,
+        /// appointments and the like those are Exchange's own, seven in the contacts of a mailbox, so such a folder is not
+        /// compared when it has any. What is missed by that is a folder for mail that was made in one of those on this PC, until
+        /// it is on the server.
         /// </para>
         /// </summary>
         /// <param name="top">The id of the mailbox's top folder, from Outlook.</param>
         /// <param name="numberOf">The number of a folder in the copy, alone in its row; null when the copy does not hold the folder.</param>
         /// <param name="foldersIn">
-        /// The copy's folders right in this one, each with its id and its number. Only the ids it gives here lead further down: opened by the id that
-        /// lasts, a folder of the copy has a table without a row in it, also where folders stand in it (measured 2026-12-31).
+        /// The copy's folders right in this one, each with its id and its number. Only the ids it gives here lead further down:
+        /// opened by the id that lasts, a folder of the copy has a table without a row in it, also where folders stand in it.
         /// </param>
         internal static void TakeWhatIsHere(
             IReadOnlyList<TableFolder> folders, string top, Func<byte[], object?[]?> numberOf, Func<byte[], IReadOnlyList<object?[]>> foldersIn)
@@ -242,9 +244,9 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The rows of all folders below the top. An Exchange mailbox gives every depth in one table. A data file gives the folders right
-        /// below alone (measured 2026-12-28), so each folder that has some, or does not say whether it has, and of which none came, is asked
-        /// for them. Internal so that T1 can hand it tables.
+        /// The rows of all folders below the top. An Exchange mailbox gives every depth in one table. A data file gives only the
+        /// folders right below, so each folder that has some, or does not say whether it has, and of which none came, is asked
+        /// for them.
         /// </summary>
         internal static List<object?[]> RowsBelow(byte[] top, Func<byte[], IReadOnlyList<object?[]>> tableOf)
         {
@@ -270,10 +272,11 @@ namespace OutlookAI.Core.Mapi
         }
 
         /// <summary>
-        /// The first of these ids of a folder that has the form in which Outlook gives them, as hex; null when none has. In a data file a
-        /// folder has one id. In an Exchange mailbox a table gives one that is good for the session alone, of another length than the one that
-        /// lasts, which is Outlook's (measured 2026-12-29); all lasting ids of a mailbox are as long as that of its top folder. A folder of a
-        /// shared mailbox can name itself by one of that length in another form, which comes back as the one that lasts.
+        /// The first of these ids of a folder that has the form in which Outlook gives them, as hex; null when none has. In a
+        /// data file a folder has one id. In an Exchange mailbox a table gives one that is good for the session alone, of another
+        /// length than the one that lasts, which is Outlook's; all lasting ids of a mailbox are as long as that of its top
+        /// folder. A folder of a shared mailbox can name itself by one of that length in another form, which comes back as the
+        /// one that lasts.
         /// </summary>
         /// <param name="top">The id of the mailbox's top folder, from Outlook.</param>
         internal static string? OutlooksId(byte[] top, params byte[]?[] ids)
@@ -287,9 +290,9 @@ namespace OutlookAI.Core.Mapi
         private static string? IdOf(object?[] row, byte[] top) => OutlooksId(top, row[IdColumn] as byte[], row[LastingIdColumn] as byte[]);
 
         /// <summary>
-        /// The rows as folders, each before the folders below it. A value a row does not have is not known, never 0 or no. Throws when a
-        /// row leads to no top, or when the folders at the top do not all stand in the same one: then a folder can be missing, or stand
-        /// where it does not belong. Internal so that T1 can hand it rows.
+        /// The rows as folders, each before the folders below it. A value a row does not have is not known, never 0 or no. Throws
+        /// when a row leads to no top, or when the folders at the top do not all stand in the same one: then a folder can be
+        /// missing, or stand where it does not belong.
         /// </summary>
         /// <param name="top">The id of the mailbox's top folder, from Outlook.</param>
         internal static List<TableFolder> FoldersIn(IReadOnlyList<object?[]> rows, byte[] top)

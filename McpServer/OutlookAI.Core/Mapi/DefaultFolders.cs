@@ -22,7 +22,6 @@ namespace OutlookAI.Core.Mapi
         /// <summary>An id by which Outlook opens the folder.</summary>
         internal string EntryId { get; }
 
-        /// <summary>The folder's name.</summary>
         internal string Name { get; }
 
         /// <summary>How many items it holds; null when it does not say.</summary>
@@ -30,9 +29,10 @@ namespace OutlookAI.Core.Mapi
     }
 
     /// <summary>
-    /// Which folders of a mailbox are its default ones, and how many items each holds, for the check of new mail. Outlook takes up to a
-    /// dozen calls from another process to say so of one folder. Whether something came in is left to Outlook: a list of a folder's newest
-    /// mails is ready there, and has to be made in a session of our own, for a folder of 88,000 mails in 99 seconds (measured 2026-12-29).
+    /// Which folders of a mailbox are its default ones, and how many items each holds, for the check of new mail. Outlook takes
+    /// up to a dozen calls from another process to say so of one folder. Whether something came in is left to Outlook, which has
+    /// a list of a folder's newest mails ready: a session of our own has to make that list, in 99 seconds for a folder of 88,000
+    /// mails.
     /// </summary>
     internal static class DefaultFolders
     {
@@ -42,8 +42,8 @@ namespace OutlookAI.Core.Mapi
         private static readonly IReadOnlyDictionary<int, DefaultFolder> None = new Dictionary<int, DefaultFolder>();
 
         /// <summary>
-        /// Reads them for each of <paramref name="mailboxes"/>, in their order, by Outlook's numbers for them. One that is not there did not
-        /// say, or the mailbox has none: Outlook tells which. Never throws.
+        /// Reads them for each of <paramref name="mailboxes"/>, in their order, by Outlook's numbers for them. A folder that is
+        /// missing in the answer did not say, or the mailbox has none: Outlook is then asked. Never throws.
         /// </summary>
         internal static IReadOnlyList<IReadOnlyDictionary<int, DefaultFolder>> Read(
             string profile, IReadOnlyList<ComMailboxToCount> mailboxes, IReadOnlyList<int> folders, int timeLimitMs)
@@ -73,7 +73,7 @@ namespace OutlookAI.Core.Mapi
                 }
                 catch (COMException)
                 {
-                    // Outlook is asked for this folder.
+                    // This folder is missing in the answer, and Outlook is asked for it.
                 }
                 finally
                 {

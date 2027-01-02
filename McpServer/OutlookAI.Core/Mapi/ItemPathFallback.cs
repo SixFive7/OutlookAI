@@ -6,16 +6,12 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Mapi
 {
     /// <summary>
-    /// Fallback mapping input derived from <c>System.ItemPathDisplay</c>:
-    /// the display path has the shape <c>/StoreDisplayName/FolderA/.../ItemDisplayName</c>,
-    /// so the folder path is recovered by stripping the first and last segments. Used when
-    /// an EntryID decode fails verification: walk
-    /// <c>Store.GetRootFolder().Folders(...)</c> down <see cref="FolderPath"/> and probe the
-    /// folder with a narrow subject + received-time restriction.
-    ///
-    /// Known limitation: item display names containing '/' make the split ambiguous - the
-    /// last segment is still taken as the item name, which matches how rarely folder names
-    /// contain slashes compared to subjects.
+    /// Where <c>System.ItemPathDisplay</c> says an item is: <c>/store/folder/.../item</c>, so its folders are what stands between
+    /// the first and the last part. For a hit whose address does not lead to its mail.
+    /// <para>
+    /// A <c>/</c> in a subject looks the same as one between two folders, so what stands before it in the subject is taken for a
+    /// folder.
+    /// </para>
     /// </summary>
     public sealed class ItemPathFallback
     {
@@ -26,19 +22,16 @@ namespace OutlookAI.Core.Mapi
             ItemDisplayName = itemDisplayName;
         }
 
-        /// <summary>First path segment: the store display name.</summary>
+        /// <summary>The first part.</summary>
         public string StoreDisplayName { get; }
 
-        /// <summary>Middle segments: folder names from store root down to the containing folder.</summary>
+        /// <summary>The folders from the store's top down.</summary>
         public IReadOnlyList<string> FolderPath { get; }
 
-        /// <summary>Last segment: the item display name (the subject, for mail).</summary>
+        /// <summary>The last part, for a mail its subject.</summary>
         public string ItemDisplayName { get; }
 
-        /// <summary>
-        /// Derives the fallback path from a <c>System.ItemPathDisplay</c> value. Requires a
-        /// leading '/' and at least a store segment plus an item segment.
-        /// </summary>
+        /// <summary>Takes the path apart. False when it does not begin with '/' or has nothing behind the store.</summary>
         public static bool TryDerive(string? itemPathDisplay, out ItemPathFallback? fallback)
         {
             fallback = null;
