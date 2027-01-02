@@ -124,7 +124,8 @@ namespace OutlookAI.Core.Services
         {
             foreach (SignaturePictureChange change in changes ?? Array.Empty<SignaturePictureChange>())
             {
-                string file = (change?.File ?? string.Empty).Trim();
+                // No other white space goes: with a wide space (U+3000) taken off, a name can be another file's.
+                string file = (change?.File ?? string.Empty).Trim(' ', '\t', '\r', '\n');
                 if (file.Length == 0 || file.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || file == "." || file == "..")
                 {
                     throw new ArgumentException("pictures: '" + file + "' is not a plain file name (no folders) for the picture folder. Nothing was written.");
@@ -167,7 +168,7 @@ namespace OutlookAI.Core.Services
                     throw new ArgumentException("pictures: '" + file + "' needs a path to copy in, or remove=true. Nothing was written.");
                 }
 
-                plan.PicturesToWrite[file] = SignaturePictures.ReadNewPicture(change.Path!.Trim(), file);
+                plan.PicturesToWrite[file] = SignaturePictures.ReadNewPicture(change.Path!.Trim(' ', '\t', '\r', '\n'), file);
                 (existing.Contains(file) ? plan.PicturesReplaced : plan.PicturesAdded).Add(file);
             }
         }

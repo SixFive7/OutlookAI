@@ -1715,6 +1715,24 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Equal(new[] { "it's.png", "filelist.xml" }, ListedPictures());
     }
 
+    /// <summary>A file's name can begin or end with a wide space, and another file can have that name without it.</summary>
+    [Fact]
+    public void Update_APictureIsTheOneOfExactlyThatName()
+    {
+        SeedSignature("Listed", withResources: false);
+        _folder.WriteBytes(Path.Combine("Listed_files", "logo.png"), TestPictures.Png(1, 1));
+        _folder.WriteBytes(Path.Combine("Listed_files", "\u3000logo.png"), TestPictures.Png(1, 1));
+
+        UpdatePictures(new SignaturePictureChange { File = "\u3000logo.png", Remove = true });
+        Assert.Equal(new[] { "logo.png" }, Directory.GetFiles(Path.Combine(Dir, "Listed_files")).Select(Path.GetFileName));
+
+        string path = _folder.Outside("new.png", TestPictures.Png(2, 2));
+        Assert.Contains("does not exist", Assert.Throws<ArgumentException>(
+            () => UpdatePictures(new SignaturePictureChange { File = "new.png", Path = path + "\u3000" })).Message, StringComparison.Ordinal);
+        UpdatePictures(new SignaturePictureChange { File = " new.png ", Path = " " + path + " " });
+        Assert.True(File.Exists(Path.Combine(Dir, "Listed_files", "new.png")));
+    }
+
     private string FileListPath => Path.Combine(Dir, "Listed_files", "filelist.xml");
 
     private void SeedFileList(string xml, Encoding encoding)
