@@ -45,7 +45,8 @@
                      cached mode and connected (500, 600 or 700). SIGNED-IN or NOT-SIGNED-IN, with what was
                      seen. With -Browser: the InPrivate window shows Outlook on the web.
       OpenBrowser    With -Browser: opens Outlook on the web in an InPrivate Edge window.
-      SignOutBrowser With -Browser: signs out there and closes every InPrivate Edge window.
+      SignOutBrowser With -Browser: signs out there, says whether the page confirmed it, and closes every
+                     InPrivate Edge window.
 
     Each step writes <StatusDir>\<Step>.status.txt: a STATE line (READY, DONE, SIGNED-IN, NOT-SIGNED-IN,
     NOT-FOUND, LOST-FOCUS, TIMEOUT, REFUSED, UNEXPECTED or STUCK) and below it what was seen. It never writes a
@@ -262,6 +263,20 @@ function Get-TopWindows {
     return $list
 }
 
+# A window's line in Inspect's record. The title of a mail window is a mail's subject, or a folder and the mailbox's address,
+# so that stays out of the file.
+function Format-TopWindow($Window) {
+    $name = Short $Window.Name
+    $note = ''
+    if ($Window.MailWindow) { $name = '(a mail window)'; $note = ' (Outlook window - not walked)' }
+    return ('TOP "{0}" class={1} process={2} handle={3} offscreen={4}{5}' -f $name, $Window.Class, $Window.Process, $Window.Handle, $Window.Offscreen, $note)
+}
+
+# Whether one of these texts is Microsoft's word that the session has ended. Its page says it in more than one way.
+function Test-SaysSignedOut([string[]] $Texts) {
+    return (@($Texts | Where-Object { $_ -match "(?i)\byou('ve|'re| have| are)? signed out\b|\bsigned out of your account\b|\bclose all browser windows\b" }).Count -gt 0)
+}
+
 # Every element under one window, in the raw view: NetUI and web content put controls under panes that the
 # control view leaves out.
 function Get-Descendants($Element, [int] $Max = 3000) {
@@ -371,7 +386,7 @@ if ($Step -eq 'Inspect') {
     $lines.Add('INSPECT at ' + (Get-Date).ToString('o') + ' session ' + [Diagnostics.Process]::GetCurrentProcess().SessionId)
     $tops = Get-TopWindows
     foreach ($t in $tops) {
-        $lines.Add(('TOP "{0}" class={1} process={2} handle={3} offscreen={4}{5}' -f (Short $t.Name), $t.Class, $t.Process, $t.Handle, $t.Offscreen, $(if ($t.MailWindow) { ' (Outlook window - not walked)' } else { '' })))
+        $lines.Add((Format-TopWindow $t))
     }
     foreach ($t in @($tops | Where-Object { -not $_.MailWindow -and -not $_.Offscreen -and $_.Class -notmatch '^(Shell_TrayWnd|Shell_SecondaryTrayWnd|Progman|ConsoleWindowClass)$' })) {
         $lines.Add('')
@@ -540,10 +555,19 @@ if ($Step -eq 'SignOutBrowser') {
     $detail = @()
     if ($open.Count -gt 0) {
         # Outlook on the web's own sign-out, in the same InPrivate session, and then every InPrivate window
-        # closed: that session's cookies end with its last window.
+        # closed: that session's cookies end with its last window. The session at Microsoft ends only when its page
+        # has loaded, so the record says whether that page was seen.
         Start-Process -FilePath $EdgeExe -ArgumentList '--inprivate', $OwaSignOutUrl | Out-Null
-        Start-Sleep -Seconds 12
-        $detail += ('signed out through ' + $OwaSignOutUrl)
+        $waited = [System.Diagnostics.Stopwatch]::StartNew()
+        $out = $false
+        while (-not $out -and $waited.Elapsed.TotalSeconds -lt $WaitSeconds) {
+            Start-Sleep -Seconds 2
+            foreach ($w in @(Find-PageWindow 'Any')) {
+                if (Test-SaysSignedOut @($w.Name; Get-Descendants $w.Element | ForEach-Object { try { $_.Current.Name } catch { } })) { $out = $true }
+            }
+        }
+        if ($out) { $detail += "signed out through ${OwaSignOutUrl}: the page says so" }
+        else { $detail += "NOT SEEN: no page said within $WaitSeconds s that the session is signed out, after $OwaSignOutUrl was opened" }
         foreach ($w in @(Find-PageWindow 'Any')) { $detail += ('closing "{0}"' -f (Short $w.Name)); [void][OutlookAI.SignInWindow]::PostMessage([IntPtr]$w.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
         Start-Sleep -Seconds 5
     }

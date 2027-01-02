@@ -61,6 +61,17 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual "$($file.Name) times no wait by the clock" '' ($found -join ' | ')
     }
 
+    Write-Host ''
+    Write-Host '== Connect-ExchangeAccount.ps1: what it writes of the windows it sees =='
+    # ps51-native-stderr-ok: dot-sources functions of a script, no program
+    foreach ($name in @('Short', 'Format-TopWindow', 'Test-SaysSignedOut')) { . (Get-ScriptFunction (Join-Path $PSScriptRoot 'Connect-ExchangeAccount.ps1') $name) }
+    $window = [pscustomobject]@{ Name = 'A subject - Message (HTML)'; Class = 'rctrl_renwnd32'; Process = 'OUTLOOK'; Handle = 7; Offscreen = $false; MailWindow = $true }
+    Assert-SelfTestEqual 'the title of a mail window stays out of the record' 'TOP "(a mail window)" class=rctrl_renwnd32 process=OUTLOOK handle=7 offscreen=False (Outlook window - not walked)' (Format-TopWindow $window)
+    $window.Name = 'Email Account Setup'; $window.Class = 'NUIDialog'; $window.MailWindow = $false
+    Assert-SelfTestEqual 'and that of any other window is in it' 'TOP "Email Account Setup" class=NUIDialog process=OUTLOOK handle=7 offscreen=False' (Format-TopWindow $window)
+    Assert-SelfTestTrue 'a page that says the session is signed out is known' ((Test-SaysSignedOut @('Sign out', 'You signed out of your account')) -and (Test-SaysSignedOut @("It's a good idea to close all browser windows.")))
+    Assert-SelfTestTrue 'and one that still loads, or asks which account, is not it' (-not (Test-SaysSignedOut @('Sign out', 'Pick an account', 'Which account do you want to sign out of?', '')))
+
     return (Complete-SelfTest)
 }
 
