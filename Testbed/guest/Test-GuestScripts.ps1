@@ -73,6 +73,15 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'and one that still loads, or asks which account, is not it' (-not (Test-SaysSignedOut @('Sign out', 'Pick an account', 'Which account do you want to sign out of?', '')))
 
     Write-Host ''
+    Write-Host '== Register-InteractiveTask.ps1: no second piece of work beside one that still runs =='
+    # ps51-native-stderr-ok: dot-sources one function of a script, no program
+    . (Get-ScriptFunction (Join-Path $PSScriptRoot 'Register-InteractiveTask.ps1') 'Wait-TaskEnd')
+    Assert-SelfTestEqual 'a task that runs on is waited for, and then not taken over' $false (Wait-TaskEnd { 'Running' } 1)
+    $states = New-Object System.Collections.Generic.Queue[string] (, [string[]]@('Running', 'Running', 'Ready'))
+    Assert-SelfTestEqual 'one that ends meanwhile is' $true (Wait-TaskEnd { $states.Dequeue() } 30)
+    Assert-SelfTestEqual 'and so is one that is gone' $true (Wait-TaskEnd { $null } 30)
+
+    Write-Host ''
     Write-Host '== Complete-FirstLogon.ps1: the number of a language, and the keyboard under it =='
     # ps51-native-stderr-ok: dot-sources functions of a script, no program
     foreach ($name in @('Get-LanguageNumber', 'Get-InputMethodProblem')) { . (Get-ScriptFunction (Join-Path $PSScriptRoot 'Complete-FirstLogon.ps1') $name) }

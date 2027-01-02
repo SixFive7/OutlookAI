@@ -40,7 +40,8 @@
     Inline script text, as an alternative to -ScriptPath.
 
 .PARAMETER TaskName
-    Scheduled task name. Each call registers it anew.
+    Scheduled task name. Each call registers it anew. A call whose task still runs refuses: the work of an earlier call that
+    ended with 3 may be in it.
 
 .PARAMETER JobRoot
     The folder that holds the job folders.
@@ -176,6 +177,25 @@ finally {
     return $paths
 }
 
+# Waits until a task no longer runs, and says whether that came. A task whose work has just ended still reads Running for a
+# moment.
+function Wait-TaskEnd([scriptblock] $ReadState, [int] $Seconds) {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    # ps51-native-stderr-ok: a script block that reads the task's state, no program
+    while ([string](& $ReadState) -eq 'Running') {
+        if ($waited.Elapsed.TotalSeconds -ge $Seconds) { return $false }
+        Start-Sleep -Milliseconds 500
+    }
+    return $true
+}
+
+# Work that an earlier call stopped waiting for still runs. A second piece beside it would share one Outlook with it, and
+# taking its task away does not end it.
+$existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+if ($existing -and -not (Wait-TaskEnd { (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue).State } 30)) {
+    throw "REFUSING: the work of an earlier call still runs in the task '$TaskName'. Wait for it, or end it with Stop-ScheduledTask -TaskName '$TaskName'. Windows ends it itself five minutes after the time that call was willing to wait."
+}
+
 $jobId = [guid]::NewGuid().ToString('N')
 $jobDir = Join-Path $JobRoot $jobId
 New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
@@ -186,7 +206,6 @@ $cmdPath = $job.Cmd
 $outPath = $job.Out
 $exitPath = $job.Exit
 
-$existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($existing) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
 
 # powershell.exe hides its own console with -WindowStyle Hidden. Inside an -ArgumentList for Start-Process the same words do
