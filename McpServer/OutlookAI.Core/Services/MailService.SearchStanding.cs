@@ -27,10 +27,9 @@ namespace OutlookAI.Core.Services
         private readonly ConcurrentDictionary<string, DateTime> _lackedNewMail = new ConcurrentDictionary<string, DateTime>(OutlookIds.OneFolder);
 
         /// <summary>
-        /// The most mails one search looks at one by one while somebody waits for it: some 1 to 4 seconds, at 0.1 to
-        /// 0.4 ms a mail.
+        /// The most mails one search looks at one by one while somebody waits for it, all its folders together: some 1 to 4 seconds, at 0.1 to
+        /// 0.4 ms a mail. A folder that does not fit in what is left of it is looked at beside the search, which waits for that.
         /// </summary>
-        /// <param name="folder">over it is looked at beside the search, which waits for that.</param>
         internal long MostMailsLookedAt { get; set; } = 10_000;
 
         /// <summary>The looks beside the searches, which a test does itself.</summary>
@@ -175,9 +174,10 @@ namespace OutlookAI.Core.Services
         /// <para>
         /// A mail is called unreadable by how long that very mail has been missing, which is not how long the numbers
         /// have stood, and only after Windows Search was asked to read it again and had the time for it
-        /// (<see cref="MailsReadAgain"/>). While Windows Search has other work, a few mails that do not come in the
-        /// time an announced one takes are looked up and asked for as well, and have more time. While it stands still
-        /// or does not say what it does, neither numbers nor a list of mails prove anything.
+        /// (<see cref="MailsReadAgain"/>), or cannot be asked because the mail's address is not known. While Windows
+        /// Search has other work, a few mails that do not come in the time an announced one takes are looked up and
+        /// asked for as well, and have more time. While it stands still or does not say what it does, neither numbers
+        /// nor a list of mails prove anything.
         /// </para>
         /// </summary>
         private SettledFolder SettleFolder(MailboxToJudge mailbox, FolderVerdict folder, SearchJudgement judged, SearchCheckScope scope)

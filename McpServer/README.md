@@ -956,7 +956,8 @@ answer then names that reason.
 after a restart, and not always then. In one run of `T2/LiveOlderMailTests` all 12 older mails were here 155 seconds
 after the restart; in two others none was after 15 and after 45 minutes, with Outlook connected, and the server's
 number said so all the time. Once their folder was shown in Outlook all twelve came within 11 seconds, so the refusal
-says that. That mail comes in while both sides agree on what is here, so no number shows that it is missing.
+and `keep_all_mail` say that. That mail comes in while both sides agree on what is here, so no number shows that it is
+missing.
 `OutlookAI.Core.AddIn/OfflinePeriodHistory` keeps notes in the registry for that: which Outlook ran while the period was shorter.
 While that Outlook runs, searches refuse (`outlookNotRestarted`). For three days after a check first sees another
 Outlook, and for the first three days of a data file, every answer says that older mail may still be missing. So

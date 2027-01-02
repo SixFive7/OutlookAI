@@ -16,10 +16,8 @@ namespace OutlookAI.Core.Services.SearchFixes
     internal sealed class KeepAllMail : ISearchFix
     {
         /// <summary>
-        /// Said before the yes and after it. Measured three times with an Exchange account: without a restart nothing
-        /// came in two minutes, and after it twelve mails of ten to three hundred days old were all here after 155
-        /// seconds in one run, and none of them by themselves after 45 and after 15 minutes in the others. Then their
-        /// folder was shown in Outlook, and 11 seconds later all twelve were here.
+        /// Said before the yes and after it. Without a restart nothing came, and after one Outlook can still leave the older mail on the server
+        /// until its folder is shown in it (McpServer/README.md, "Mail that is only on the server").
         /// </summary>
         private const string AfterTheRestart =
             "Until Outlook has been restarted, every search that covers this mailbox still refuses. After that Outlook should fetch the older mail from the "
