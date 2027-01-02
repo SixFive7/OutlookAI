@@ -243,13 +243,13 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Puts the marker of <paramref name="boundary"/> back when it is gone, over what it marked. That ends where it did,
+        /// Puts the signature's marker back when it is gone, over what it marked. That ends where it did,
         /// counted from the document's end, and starts either there too (<paramref name="movedAlong"/>: only the draft above it
         /// was written) or where it did, counted from the start (it was itself replaced). Best effort.
         /// </summary>
         private static void TryRestoreBookmark(object document, object? bookmarksObject, DraftBoundary boundary, bool movedAlong)
         {
-            if (bookmarksObject == null || boundary.Marker == null)
+            if (bookmarksObject == null || !boundary.HasSignature)
             {
                 return;
             }
@@ -265,11 +265,11 @@ namespace OutlookAI.Core.AddIn
             }
 
             int start = Math.Max(0, boundary.Start + (movedAlong ? moved : 0));
-            TryRestoreBookmark(document, bookmarksObject, boundary.Marker, start, Math.Max(start, boundary.End + moved));
+            TryRestoreBookmark(document, bookmarksObject, start, Math.Max(start, boundary.End + moved));
         }
 
-        /// <summary>Puts a marker back over what it marked, when it is gone. Best effort.</summary>
-        private static void TryRestoreBookmark(object document, object bookmarksObject, string name, int start, int end)
+        /// <summary>Puts the signature's marker over <c>[start, end)</c>, when it is gone. Best effort.</summary>
+        private static void TryRestoreBookmark(object document, object bookmarksObject, int start, int end)
         {
             if (start < 0 || end < start)
             {
@@ -281,13 +281,13 @@ namespace OutlookAI.Core.AddIn
             try
             {
                 dynamic bm = (dynamic)bookmarksObject;
-                if ((bool)bm.Exists(name))
+                if ((bool)bm.Exists(SignatureBookmark))
                 {
                     return;
                 }
 
                 range = ((dynamic)document).Range(start, end);
-                restored = bm.Add(name, range);
+                restored = bm.Add(SignatureBookmark, range);
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {

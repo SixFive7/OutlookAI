@@ -205,7 +205,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
-                TryRestoreBookmark(document, bookmarks, SignatureBookmark, start, end);
+                TryRestoreBookmark(document, bookmarks, start, end);
                 throw;
             }
             finally

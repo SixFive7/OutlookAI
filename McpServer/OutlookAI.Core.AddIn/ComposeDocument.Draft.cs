@@ -211,8 +211,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Where the draft region ends and what marks it, as read before a write.</summary>
         private sealed class DraftBoundary
         {
-            /// <summary>The bookmark that starts where the region ends; null when the region has another end.</summary>
-            public string? Marker;
+            /// <summary>Whether the region ends where the draft's own signature starts.</summary>
+            public bool HasSignature;
 
             public int Start = -1;
 
@@ -238,7 +238,7 @@ namespace OutlookAI.Core.AddIn
             DraftBoundary found = new DraftBoundary { DocumentEnd = WordRange.GetDocumentEnd(document) };
             if (HasItsOwnSignature(bookmarks))
             {
-                found.Marker = SignatureBookmark;
+                found.HasSignature = true;
                 (found.Start, found.End) = BookmarkSpan(bookmarks, SignatureBookmark);
                 found.RegionEnd = found.Start;
             }
@@ -266,15 +266,15 @@ namespace OutlookAI.Core.AddIn
         {
             dynamic doc = document;
             dynamic bm = (dynamic)bookmarks;
-            bool hasBoundary = boundary.Marker != null;
+            bool hasSignature = boundary.HasSignature;
             int belowTheDraft = WordRange.GetDocumentEnd(document) - boundary.RegionEnd;
-            if (hasBoundary)
+            if (hasSignature)
             {
                 object? marker = null;
                 try
                 {
                     // The marker only; the signature's text stays.
-                    marker = bm.Item(boundary.Marker);
+                    marker = bm.Item(SignatureBookmark);
                     ((dynamic)marker!).Delete();
                 }
                 finally
@@ -289,7 +289,7 @@ namespace OutlookAI.Core.AddIn
             bool writes = (text ?? html) != null;
             bool byLine = text != null && layout == DraftTextLayout.Paragraphs;
             bool clears = byLine && options.StartsOver && going.Count == objects.Count;
-            int emptyLines = clears && hasBoundary ? EmptyLinesAtTheEnd(document, boundary.RegionEnd, objects) : 0;
+            int emptyLines = clears && hasSignature ? EmptyLinesAtTheEnd(document, boundary.RegionEnd, objects) : 0;
             List<DraftObject> staying = TakeOut(
                 document, objects, going, 0, boundary.RegionEnd, selected: false, links: byLine, out int insertAt, out int shapesRemoved);
 
@@ -308,7 +308,7 @@ namespace OutlookAI.Core.AddIn
             {
                 // The paragraph the new text then goes in is the old text's own where Word keeps a mail's last one, or where the
                 // one above the quoted mail was split off it: a list's or a heading's, as often as not.
-                bool isTheOldTexts = boundary.AboveQuote ? madeRoom : !hasBoundary && boundary.RegionEnd > 0;
+                bool isTheOldTexts = boundary.AboveQuote ? madeRoom : !hasSignature && boundary.RegionEnd > 0;
                 Clear(document, insertAt - emptyLines);
                 insertAt = emptyLines;
                 if (isTheOldTexts)
@@ -343,24 +343,24 @@ namespace OutlookAI.Core.AddIn
                 int documentEnd = WordRange.GetDocumentEnd(document);
                 int oldTextEnd = clears ? 0 : insertAt;
                 plan = DraftRewrite.Write(
-                    document, 0, oldTextEnd, oldTextEnd, text!, staying, markAtEnd: hasBoundary || boundary.AboveQuote,
-                    hasBoundary ? (from, to) => GiveTheWrittenTextTheNormalStyle(document, to, Array.Empty<DraftObject>()) : (Action<int, int>?)null,
+                    document, 0, oldTextEnd, oldTextEnd, text!, staying, markAtEnd: hasSignature || boundary.AboveQuote,
+                    hasSignature ? (from, to) => GiveTheWrittenTextTheNormalStyle(document, to, Array.Empty<DraftObject>()) : (Action<int, int>?)null,
                     out unchanged);
                 writtenEnd = insertAt + (WordRange.GetDocumentEnd(document) - documentEnd);
             }
             else if (staying.Count > 0)
             {
                 int documentEnd = WordRange.GetDocumentEnd(document);
-                plan = WriteAroundObjects(document, text, html, insertAt, hasBoundary, staying, out newStart, out newEnd);
+                plan = WriteAroundObjects(document, text, html, insertAt, hasSignature, staying, out newStart, out newEnd);
                 writtenEnd = insertAt + (WordRange.GetDocumentEnd(document) - documentEnd);
             }
             else if (html != null)
             {
-                writtenEnd = InsertHtmlIntoDraftRegion(document, html, insertAt, 0, hasBoundary);
+                writtenEnd = InsertHtmlIntoDraftRegion(document, html, insertAt, 0, hasSignature);
             }
             else
             {
-                string written = text!.Replace("\r\n", "\n").Replace('\n', '\v') + (hasBoundary ? "\r\r" : "\r");
+                string written = text!.Replace("\r\n", "\n").Replace('\n', '\v') + (hasSignature ? "\r\r" : "\r");
                 object? range = null;
                 try
                 {
@@ -374,7 +374,7 @@ namespace OutlookAI.Core.AddIn
                 }
             }
 
-            if (hasBoundary)
+            if (hasSignature)
             {
                 // The region moved by what the draft above it grew or shrank.
                 int shifted = boundary.End + (writtenEnd - boundary.RegionEnd);
@@ -401,7 +401,7 @@ namespace OutlookAI.Core.AddIn
                 try
                 {
                     restoreRange = doc.Range(writtenEnd, shifted);
-                    restoredMark = bm.Add(boundary.Marker, restoreRange);
+                    restoredMark = bm.Add(SignatureBookmark, restoreRange);
                 }
                 finally
                 {
@@ -417,7 +417,7 @@ namespace OutlookAI.Core.AddIn
             IReadOnlyList<DraftObject> objectsNow = staying.Count > 0
                 ? DraftObjectScan.Find(document, 0, writtenEnd, selected: false, links: byLine)
                 : staying;
-            if (text != null && layout == DraftTextLayout.LineBreaks && boundary.Marker == SignatureBookmark)
+            if (text != null && layout == DraftTextLayout.LineBreaks && hasSignature)
             {
                 // Once the marker is back over the signature.
                 GiveTheWrittenTextTheNormalStyle(document, writtenEnd, objectsNow);
