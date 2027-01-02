@@ -338,12 +338,12 @@ if ($held) { Out-Line "REFUSING: the add-in installer mutex 'OutlookAISetup' is 
 # runs and cannot start a second one. The process is checked right before it, and an Outlook that has
 # gone is "nothing to quit".
 $app = $null
-$attachUntil = (Get-Date).AddSeconds(20)
+$waited = [Diagnostics.Stopwatch]::StartNew()
 while ($null -eq $app) {
     try { $app = $Marshal::GetActiveObject('Outlook.Application') }
     catch {
         if (@(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue).Count -eq 0) { Out-Line 'OUTLOOK.EXE exited while waiting to attach - nothing to quit'; exit 15 }
-        if ((Get-Date) -ge $attachUntil) { break }
+        if ($waited.Elapsed.TotalSeconds -ge 20) { break }
         Start-Sleep -Seconds 3
     }
 }
@@ -548,6 +548,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the class-object attach is preceded by a check that OUTLOOK.EXE is running' $true (($classLine -gt 0) -and ($quitLines[$classLine - 1] -match 'Get-Process -Name OUTLOOK'))
     $guardAt = $script:QuitScript.IndexOf('if ($theirs -ne $mine)')
     Assert-SelfTestEqual 'the class-object attach happens only when Outlook''s elevation equals the task''s' $true (($guardAt -gt 0) -and ($guardAt -lt $classAt))
+    Assert-SelfTestEqual 'the quit script waits by a stopwatch, because a guest''s clock can jump' $false ($script:QuitScript -match '\(Get-Date\)\.Add')
     Assert-SelfTestEqual 'the quit script never uses New-Object -ComObject' $false ($script:QuitScript -match 'New-Object\s+-ComObject')
     $releaseAt = $script:QuitScript.IndexOf('Release $ns; $ns = $null')
     $quitAt = $script:QuitScript.IndexOf('$app.Quit()')

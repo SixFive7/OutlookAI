@@ -117,6 +117,8 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $hostStart = [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 3, 21, 0, 0), [DateTimeKind]::Utc)
     Assert-SelfTestEqual 'crash events are searched from the GUEST''s clock - a frozen guest''s is hours behind the host''s' '2026-10-03T14:50:00.0000000Z' (Get-CrashEventsSince -GuestRunStartUtc '2026-10-03T14:51:00.0000000Z' -HostRunStartUtc $hostStart)
     Assert-SelfTestEqual 'and from the host''s only when the guest''s could not be read' '2026-10-03T20:59:00.0000000Z' (Get-CrashEventsSince -GuestRunStartUtc '' -HostRunStartUtc $hostStart)
+    # A backtick before the variable: the line is text for the guest.
+    Assert-SelfTestEqual 'what waits on the guest waits by a stopwatch, because the guest''s clock can jump' 0 ([regex]::Matches($runner, '`\$\w+ = \(Get-Date\)\.Add').Count)
     Assert-SelfTestEqual 'the crash search takes the guest''s clock read before the suite' $true $runner.Contains("`$since = Get-CrashEventsSince -GuestRunStartUtc `$guestRunStartUtc")
     Assert-SelfTestEqual 'the frozen branch calls the guard with -Verify' $true $runner.Contains("'Set-GuestClockFrozen.ps1') -VMName `$facts.Name -Verify -Checkpoint `$Checkpoint")
     $x = Get-GuestFacts 'OutlookAI-Exchange'

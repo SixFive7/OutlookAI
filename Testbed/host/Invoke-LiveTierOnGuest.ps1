@@ -2031,7 +2031,7 @@ foreach (`$r in `$roots) {
     }
 }
 "@
-        $list = "`$deadline = (Get-Date).AddSeconds(300); while ((Get-Date) -lt `$deadline -and @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count -gt 0) { Start-Sleep -Seconds 3 }; `"WERFAULT-LEFT `$(@(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count)`"; $(Get-DumpListCommand)"
+        $list = "`$waited = [Diagnostics.Stopwatch]::StartNew(); while (`$waited.Elapsed.TotalSeconds -lt 300 -and @(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count -gt 0) { Start-Sleep -Seconds 3 }; `"WERFAULT-LEFT `$(@(Get-Process -Name WerFault -ErrorAction SilentlyContinue).Count)`"; $(Get-DumpListCommand)"
         $o = Invoke-Guest 'crash-dumps-list' ($list + "`r`n" + $werStage) 600 -Session0
         $script:dumpsFound = @(Select-NewDump (ConvertFrom-DumpListing $o) $script:dumpsBefore)
         $script:werFound = @(ConvertFrom-WerListing $o)
@@ -2439,7 +2439,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 Install-GuestAddIn
                 $o = Invoke-Guest 'addin-firstrun' "& '$GuestRoot\Install-OutlookAIAddIn.ps1' -Phase FirstRun -Execute; exit `$LASTEXITCODE" 900
                 if ($o -notmatch 'ADDIN-READY') { throw 'the tested commit''s add-in did not reach ADDIN-READY - guest\addin-firstrun.log' }
-                $o = Invoke-Guest 'addin-outlook-closed' "`$until = (Get-Date).AddMinutes(4); while ((Get-Process OUTLOOK -ErrorAction SilentlyContinue) -and (Get-Date) -lt `$until) { Start-Sleep -Seconds 5 }; if (Get-Process OUTLOOK -ErrorAction SilentlyContinue) { 'OUTLOOK-STILL-RUNNING' } else { 'OUTLOOK-CLOSED' }" 300 -Session0
+                $o = Invoke-Guest 'addin-outlook-closed' "`$waited = [Diagnostics.Stopwatch]::StartNew(); while ((Get-Process OUTLOOK -ErrorAction SilentlyContinue) -and `$waited.Elapsed.TotalMinutes -lt 4) { Start-Sleep -Seconds 5 }; if (Get-Process OUTLOOK -ErrorAction SilentlyContinue) { 'OUTLOOK-STILL-RUNNING' } else { 'OUTLOOK-CLOSED' }" 300 -Session0
                 if ($o -notmatch 'OUTLOOK-CLOSED') { throw 'Outlook did not close after the add-in''s first start - guest\addin-outlook-closed.log' }
                 # What tells the tests that drive the add-in that this run's add-in is the tested commit's: a file in the
                 # suite's source folder, which the next run's swap renames away whatever checkpoint it starts from.
