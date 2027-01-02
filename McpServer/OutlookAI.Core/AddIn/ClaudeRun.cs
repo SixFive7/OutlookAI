@@ -14,7 +14,9 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Anthropic refused what it was given, for another reason than its size.</summary>
         Refused,
 
-        /// <summary>It may lie in what the conversation holds, or Claude Code has gone: a new one that gets everything may do.</summary>
+        /// <summary>
+        /// It may lie in what the conversation holds, or Claude Code has gone: a new one that gets everything may do.
+        /// </summary>
         Conversation,
 
         /// <summary>Anything a new conversation does not change: the sign-in, a limit, the service, a refusal, silence.</summary>
@@ -60,9 +62,9 @@ namespace OutlookAI.Core.AddIn
         public ClaudeTrouble Trouble { get; }
 
         /// <summary>
-        /// "document" or "image" when Claude Code took a file out of the request because Anthropic refused it, and went on
-        /// without; else null. It drops every other file of that message too from the next request on (measured on 2.1.358,
-        /// 2026-12-28), so such a conversation has ended.
+        /// "document" or "image" when Claude Code took a file out of the request because Anthropic refused it, and went
+        /// on without; else null. It drops every other file of that message too from the next request on (seen with
+        /// 2.1.358), so such a conversation has ended.
         /// </summary>
         public string? RemovedMedia { get; }
 

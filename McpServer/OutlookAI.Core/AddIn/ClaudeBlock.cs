@@ -8,8 +8,8 @@ using System.Text;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// A part of a message to Claude: words, a picture or a PDF. Written to Claude Code as it is read, so a large file is
-    /// never a string in memory.
+    /// A part of a message to Claude: words, a picture or a PDF. Written to Claude Code as it is read, so a large file
+    /// is never a string in memory.
     /// </summary>
     public sealed class ClaudeBlock
     {
@@ -47,8 +47,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Words. Claude Code takes a message whose words begin with a slash for a command of its own - "/clear" throws the
-        /// conversation away (measured on 2.1.358, 2026-12-28) - so such words get a line above them.
+        /// Words. Claude Code takes a message whose words begin with a slash for a command of its own - "/clear" throws
+        /// the conversation away (seen with 2.1.358) - so such words get a line above them.
         /// </summary>
         public static ClaudeBlock Text(string words)
         {

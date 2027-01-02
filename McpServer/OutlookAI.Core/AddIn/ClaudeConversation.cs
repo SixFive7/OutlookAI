@@ -11,22 +11,22 @@ using System.Threading.Tasks;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// A conversation with Claude Code: one process that stays open and answers one message after another, so that what it
-    /// was given once, files above all, need not be given or paid for again. Nothing of it is on disk.
+    /// A conversation with Claude Code: one process that stays open and answers one message after another, so that what
+    /// it was given once, files above all, need not be given or paid for again. Nothing of it is on disk.
     /// <para>
-    /// <b>It ends</b> with <see cref="Dispose"/>, with Outlook (<see cref="ClaudeRunning"/>), an hour after its last answer
-    /// (<see cref="KeptFor"/>), and with any message that brought no answer. That last one is a must: Claude Code goes on
-    /// after a request that failed, but leaves the files of that message out of every later one without a word (measured on
-    /// 2.1.358, 2026-12-28). A message the person stopped is no failure; its files stay.
+    /// <b>It ends</b> with <see cref="Dispose"/>, with Outlook (<see cref="ClaudeRunning"/>), an hour after its last
+    /// answer (<see cref="KeptFor"/>), and with any message that brought no answer. That last one is a must: Claude
+    /// Code goes on after a request that failed, but leaves the files of that message out of every later one without a
+    /// word (seen with 2.1.358). A message the person stopped is no failure; its files stay.
     /// </para>
     /// <para>
     /// A conversation that has ended says so (<see cref="IsOpen"/>, <see cref="ClaudeTrouble.Conversation"/>), and the
-    /// caller begins a new one with everything in it. One message at a time; <see cref="Dispose"/> and <see cref="End"/>
-    /// may be called while one is answered, from any thread, and return at once.
+    /// caller begins a new one with everything in it. One message at a time; <see cref="Dispose"/> and
+    /// <see cref="End"/> may be called while one is answered, from any thread, and return at once.
     /// </para>
     /// <para>
-    /// A single question is a conversation of one message (<see cref="AskOnce"/>). Each of these blocks its thread until the
-    /// answer is there, so the add-in never calls one on Outlook's own.
+    /// A single question is a conversation of one message (<see cref="AskOnce"/>). Each of these blocks its thread
+    /// until the answer is there, so the add-in never calls one on Outlook's own.
     /// </para>
     /// </summary>
     public sealed class ClaudeConversation : IDisposable
@@ -38,8 +38,8 @@ namespace OutlookAI.Core.AddIn
         public static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
 
         /// <summary>
-        /// How long Claude Code gets to look at an interrupt before it is given another: one that comes before it has begun
-        /// with the message is confirmed and does nothing (measured on 2.1.358, 2026-12-28).
+        /// How long Claude Code gets to act on an interrupt before it is given another: one that comes before it has
+        /// begun with the message is confirmed and does nothing (seen with 2.1.358).
         /// </summary>
         private const int InterruptEveryMs = 1000;
 

@@ -7,10 +7,10 @@ using System.Linq;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The empty folder a pane request runs Claude Code in. Claude Code loads instructions, settings, hooks and servers
-    /// from the folder it is started in, without asking when it runs like this, and until 2026-12-26 that was whichever
-    /// folder Outlook had. It is a folder of OutlookAI's own under <see cref="SharedState.Root"/>, made here and used
-    /// only while it is a real folder with nothing in it. One that is not is left alone, and the next name is used.
+    /// The empty folder a pane request runs Claude Code in, because Claude Code loads instructions, settings, hooks and
+    /// servers from the folder it is started in, without asking when it runs like this. It is a folder of OutlookAI's
+    /// own under <see cref="SharedState.Root"/>, used only while it is a real folder with nothing in it. One that is
+    /// not is left alone, and the next name is used.
     /// </summary>
     public static class ClaudeWorkFolder
     {

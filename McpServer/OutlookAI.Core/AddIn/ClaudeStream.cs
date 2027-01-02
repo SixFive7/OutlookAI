@@ -89,9 +89,8 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The answer, or why there is none. Every rule the pane has had since it read one JSON document stands: a run
-        /// Claude Code marks as failed is never an answer, whatever its exit code - its text would otherwise go into the
-        /// mail - and neither is an empty one, which would empty the draft.
+        /// The answer, or why there is none. A run that Claude Code marks as failed is never an answer, whatever its
+        /// exit code, because its text would go into the mail; neither is an empty one, which would empty the draft.
         /// </summary>
         public ClaudeAnswer Answer(string? stderr, int? exitCode)
         {
@@ -109,9 +108,10 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// What kind of trouble left it without an answer, by the kind of error Claude Code names in its result (2.1.358). A
-        /// conversation it shortened counts as one that cannot go on, also with an answer: a summary took the place of the
-        /// files. OutlookAI switches that off (<see cref="ClaudeCommand"/>), so this is for a version that does it anyway.
+        /// What kind of trouble left it without an answer, by the kind of error Claude Code names in its result
+        /// (2.1.358). A conversation it shortened counts as one that cannot go on, also with an answer: a summary took
+        /// the place of the files. OutlookAI switches that off (<see cref="ClaudeCommand"/>); this is for a version
+        /// that does it anyway.
         /// </summary>
         public ClaudeTrouble Trouble(int? exitCode)
         {
@@ -213,9 +213,9 @@ namespace OutlookAI.Core.AddIn
                         _wroteText = true;
                     break;
                 case "message_delta":
-                    // The API stopped at the limit on one message. Claude Code then asks for the rest, and its result holds
-                    // only the last message, marked as a success (measured on 2.1.358, 2026-12-28). A message that was
-                    // still thinking loses nothing: the whole text comes in the next one.
+                    // The API stopped at the limit on one message. Claude Code then asks for the rest, and its result
+                    // holds only the last message, marked as a success (seen with 2.1.358). A message that was still
+                    // thinking loses nothing: the whole text comes in the next one.
                     if (own && _wroteText && JsonTree.Text(delta, "stop_reason") == "max_tokens")
                         _cutOff = true;
                     break;

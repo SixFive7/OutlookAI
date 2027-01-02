@@ -54,9 +54,9 @@ namespace OutlookAI.Core.AddIn
     public static class ClaudeProgressText
     {
         /// <summary>
-        /// "Working... 3 min 20 s", with what Claude Code last said it was doing when that helps. While it works in what the
-        /// person typed since it was last asked, the line says that, in the maintainer's words (question 264). Below it stands
-        /// which pictures and attachments went along (<see cref="DraftParcel.Sentence"/>).
+        /// "Working... 3 min 20 s", with what Claude Code last said it was doing. While it works in what the person
+        /// typed since it was last asked, the line says that. Below it stands which pictures and attachments went along
+        /// (<see cref="DraftParcel.Sentence"/>).
         /// </summary>
         public static string Working(TimeSpan running, string? detail, bool incorporating = false, string? files = null)
         {
