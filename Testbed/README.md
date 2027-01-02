@@ -685,7 +685,7 @@ In PowerShell 7, at the top of the checkout, as a user who may manage Hyper-V, t
 
 ```powershell
 $vm = 'OutlookAI-Exchange'
-$machines = 'E:\Hyper-V\OutlookAI'          # the folder that holds one folder per test machine
+$machines = '<the folder that holds one folder per test machine>'
 $signIns = (Get-Location).Path              # the checkout whose live-fixtures folder holds the sign-in files
 . Testbed/host/TestbedPool.ps1
 $cred = Testbed/host/Get-GuestCredential.ps1 -VMName $vm -RepoRoot $signIns
@@ -805,7 +805,6 @@ two things that E1 does were done by hand, the password that never expires and t
 | E5 | 4 minutes | 6 GB |
 | E6 | 66 minutes, 42 of them Windows' updates | 25 GB, and up to 31 GB while it runs |
 | E7 | 74 minutes, 67 of them tests | none |
-
 
 **What the build changes, and where.** On the machine: all of the above, and a checkpoint takes it back. In the two
 mailboxes: no mail, contact or appointment; Outlook makes the folders and settings of its own that it makes in every

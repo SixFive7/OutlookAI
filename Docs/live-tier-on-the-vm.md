@@ -1222,7 +1222,7 @@ stores by id rests on it:
 ### 4.10 Waiting runs ask Hyper-V nothing
 
 `Get-VM` and its like run inside Hyper-V's service, and a read of `Win32_OperatingSystem` takes over a second of a processor
-in the WMI service. Eighteen runs that each asked every few seconds made this PC slow: about half a processor for each run
+in the WMI service. Eighteen runs that each asked every few seconds made the PC slow: about half a processor for each run
 that waited. So a run that waits holds a ticket in `%SystemDrive%\OutlookAI-Testbed\queue\`, tells a free VM from its lock
 and lease files, and sleeps until one of those files changes or 30 seconds have passed. That costs nothing that can be
 measured. A run that has a VM reads its state with one narrow query by its id. `Testbed/host/TestbedPool.ps1` has it, and

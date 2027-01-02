@@ -212,6 +212,13 @@ edit of `media.json` and of this table. For RegisterAI also of `THIRD-PARTY-NOTI
 refuses another one. For the VSTO runtime also of `Testbed/guest/Install-OutlookAIAddIn.ps1`, which goes into the guest alone
 and so holds the hash itself.
 
+**A release rehearsal** (`Testbed/host/Invoke-ReleaseRehearsal.ps1`) fetches the newest release and Microsoft's .NET packages
+itself into `.work\media`, and refuses one without the hash its maker publishes. Two programs it does not fetch: a copy of
+`claude.exe` and one of `codex.exe`, in `.work\media\ai-apps`. Any version does, and no login goes with them. Claude Code's
+own installer, `https://claude.ai/install.ps1`, puts its program at `%USERPROFILE%\.local\bin\claude.exe` (last used:
+2.1.358); Codex' is `codex-x86_64-pc-windows-msvc.exe` of `https://github.com/openai/codex/releases`, renamed (last used:
+0.180.0-alpha.5.1). Without that folder the rehearsal leaves both apps out, and says so.
+
 ## The programs on the PC that builds
 
 Nothing here fetches or installs them. What the scripts call, with the version they were last run with:
