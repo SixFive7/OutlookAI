@@ -6,7 +6,5 @@
     "checkout, in .work/personal-data/identifiers.json; the guard refuses this file if it carries any.",
     "One entry per line."
   ],
-  "baseline": [
-    { "path": "Docs/live-tier-on-the-vm.md", "rule": "email", "count": 1 }
-  ]
+  "baseline": []
 }
