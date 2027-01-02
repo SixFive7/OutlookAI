@@ -345,7 +345,7 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 Assert-TestbedGuestIdentity
 
 # For Resolve-PstPath and Invoke-WithOutlookSession.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
+. "$PSScriptRoot\GuestOutlook.ps1"
 
 # Every store Outlook reports, as { DisplayName; FilePath }. Not every kind of store answers for its file.
 function Get-StoreRow {

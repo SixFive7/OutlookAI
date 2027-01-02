@@ -74,7 +74,7 @@
     no Outlook is started.
 
     STAGE BESIDE IT in C:\OutlookAI-Q5: ScriptHelpers.ps1, which it loads,
-    Set-DefaultOutlookProfile.ps1 (which loads OutlookMapiInterop.ps1) and
+    Set-DefaultOutlookProfile.ps1 (which loads GuestOutlook.ps1) and
     Start-OutlookUnelevated.ps1, which it calls, and Register-InteractiveTask.ps1, which runs it.
 
     THE ONE QUIT. Set-DefaultOutlookProfile.ps1 needs Outlook closed, so step 8 closes the Outlook

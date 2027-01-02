@@ -6,7 +6,7 @@
 
 .DESCRIPTION
     Runs on a test guest, in the interactive session and with the same rights as Outlook, under Windows PowerShell 5.1. It
-    needs OutlookMapiInterop.ps1 and ScriptHelpers.ps1 beside it, and refuses any other machine, a dry run included, because
+    needs GuestOutlook.ps1 and ScriptHelpers.ps1 beside it, and refuses any other machine, a dry run included, because
     even that lists the stores of a profile.
 
     Outlook makes the data file of the live tests' account itself (New-TierProfile.ps1) and calls it 'Outlook Data File'. The
@@ -46,7 +46,7 @@ $ErrorActionPreference = 'Stop'
 
 # Before anything else: every path below opens Outlook.
 Assert-TestbedGuestIdentity
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
+. "$PSScriptRoot\GuestOutlook.ps1"
 
 if ($DisplayName -match '[\\/]') {
     throw "'$DisplayName' contains a slash. '/' is the one character Outlook is consistently reported to reject in a folder name."

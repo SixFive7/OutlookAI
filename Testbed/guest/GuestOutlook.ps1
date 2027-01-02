@@ -8,12 +8,12 @@
     running Outlook. Dot-sourced, never run on its own, and after the guest guard (Assert-TestbedGuestIdentity in
     ScriptHelpers.ps1):
 
-        . "$PSScriptRoot\OutlookMapiInterop.ps1"
+        . "$PSScriptRoot\GuestOutlook.ps1"
 
 .DESCRIPTION
     Windows PowerShell 5.1.
 
-    Despite its name it makes no MAPI call, and no script here does. Where each job is done:
+    No script here makes an Extended MAPI call. Where each job is done:
 
       create a profile            New-TierProfile.ps1 and New-OutlookProfile.ps1, by importing a .prf file
       add a data file             Add-OutlookPstStore.ps1, with NameSpace.AddStoreEx

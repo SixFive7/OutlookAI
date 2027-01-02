@@ -251,7 +251,7 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 Assert-TestbedGuestIdentity
 
 # For Invoke-WithOutlookSession.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
+. "$PSScriptRoot\GuestOutlook.ps1"
 
 <#
     How many MAIL accounts a profile's account-manager key holds: Test-IsMailAccountEntry says which entries are, since

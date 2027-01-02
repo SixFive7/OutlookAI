@@ -14,10 +14,8 @@
 // nothing can late-bind to them - not PowerShell, not VBScript - and they have to be declared by
 // hand, IN EXACT VTABLE ORDER, with the right IIDs.
 //
-// THE RULE THIS FILE LIVES BY, AND WHY. In September 2026 this repository's MAPI interop declared
-// IProfAdmin with an IID that named no interface at all, the QueryInterface failed with
-// E_NOINTERFACE, and the failure was blamed on Office for a week (Testbed/guest/OutlookMapiInterop.ps1,
-// REOPEN section). A wrong IID fails loudly; a wrong SLOT ORDER is worse, because it calls a
+// THE RULE THIS FILE LIVES BY, AND WHY. With a wrong IID the cast fails with E_NOINTERFACE, which
+// looks as if Windows had no such interface. A wrong SLOT ORDER is worse, because it calls a
 // DIFFERENT method with the same stack shape and can succeed at doing the wrong thing. So:
 //
 //   * every IID and CLSID below is copied from the Windows SDK's SearchAPI.h, version

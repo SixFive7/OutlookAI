@@ -5,7 +5,7 @@
     Says which Outlook profile opens by default, and makes another one the default, without a question at Outlook's start.
 
 .DESCRIPTION
-    Runs on a test guest with Outlook closed, under Windows PowerShell 5.1. It needs OutlookMapiInterop.ps1 and
+    Runs on a test guest with Outlook closed, under Windows PowerShell 5.1. It needs GuestOutlook.ps1 and
     ScriptHelpers.ps1 beside it, and refuses any other machine.
 
     A guest has more than one profile: the live tests use one with an account, and the corpus is built in one without.
@@ -335,7 +335,7 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 Assert-TestbedGuestIdentity
 
 # For $OutlookRewritesProfileWhy.
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
+. "$PSScriptRoot\GuestOutlook.ps1"
 
 $outlookKeyPath = Get-OutlookKeyPath
 $profilesKeyPath = "$outlookKeyPath\Profiles"

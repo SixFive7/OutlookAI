@@ -97,7 +97,7 @@ if ($SelfTest) {
 
 # The guard comes first: this changes an Outlook profile, so it may run on a test guest only.
 Assert-TestbedGuestIdentity
-. "$PSScriptRoot\OutlookMapiInterop.ps1"
+. "$PSScriptRoot\GuestOutlook.ps1"
 Assert-OutlookNotRunning $OutlookRewritesProfileWhy
 
 $root = "HKCU:\Software\Microsoft\Office\16.0\Outlook\Profiles\$ProfileName"
