@@ -189,6 +189,15 @@ public sealed class MoveBatchFailureTests
         Assert.InRange(gateway.Budgets[2], 1, gateway.Budgets[1] - 150);
     }
 
+    /// <summary>One mail can get this too, behind a long call: "a smaller batch" would be no help there.</summary>
+    [Fact]
+    public void AMailThatWasNotAttempted_IsToldWhichTimeWasOver_AndToCallAgain()
+    {
+        string minutes = (MailService.MoveBatchBudgetMs / 60_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Contains("the " + minutes + " minutes in which one call starts its moves were over", MailService.BatchBudgetExhaustedMessage, StringComparison.Ordinal);
+        Assert.EndsWith("Call again with the rest.", MailService.BatchBudgetExhaustedMessage, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

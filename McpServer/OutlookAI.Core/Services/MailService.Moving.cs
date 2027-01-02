@@ -13,10 +13,10 @@ namespace OutlookAI.Core.Services
     /// <summary>Moving mails: archive_mail, and what move_mail shares with it.</summary>
     public sealed partial class MailService
     {
-        /// <summary>What an id of a batch gets that the time left no longer covers.</summary>
+        /// <summary>What an id gets when what is left of <see cref="MoveBatchBudgetMs"/> is too little to begin with it.</summary>
         internal const string BatchBudgetExhaustedMessage =
-            "Not attempted: the batch ran out of its time budget. The items above were processed - re-issue the rest "
-            + "as a smaller batch.";
+            "Not attempted: the 4 minutes in which one call starts its moves were over. A wait for another call to Outlook "
+            + "counts too. Call again with the rest.";
 
         /// <summary>The most ids one move_mail or archive_mail call takes.</summary>
         public const int MoveIdsCap = 50;

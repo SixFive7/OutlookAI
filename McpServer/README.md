@@ -685,9 +685,10 @@ moved: `unchanged`, and the same call can be sent again (`NotMoved`). One that o
 and its result is that of any move. Only of a mail seen in neither is it `unknown`. OutlookAI never moves it a second
 time by itself.
 
-**A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`), in which finding a mail counts
-too; the mails left are answered as not attempted. A move that Outlook already has runs on to its own deadline of 300
-seconds, so one that hangs can take the batch past the 240. That mail is answered with `outcome: unknown`.
+**A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`), in which finding a mail and
+waiting for another call count too; the mails left are answered as not attempted. A move that Outlook already has runs
+on to its own deadline of 300 seconds, so one that hangs can take the batch past the 240. That mail is answered with
+`outcome: unknown`.
 
 **The target is checked once, before anything moves**, and `create_folder` checks its parent the same way
 (`SpecialFolderGuards`). Refused are the top of a mailbox, a folder that is not for mail, the Outbox, and Deleted

@@ -386,8 +386,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The least time a mail of a batch is begun with. With less it is reported as not tried, with the advice to
-        /// ask for the rest in a smaller batch. The COM host refuses a deadline shorter than this, which would come
-        /// back as a bare timeout.
+        /// call again with it. The COM host refuses a deadline shorter than this, which would come back as a bare timeout.
         /// </summary>
         public const int MinimumItemBudgetMs = 1_000;
 
