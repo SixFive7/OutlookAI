@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace OutlookAI.Core.AddIn
@@ -67,15 +68,7 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Every argument, quoted when it has to be, separated by one space.</summary>
         public static string Join(IEnumerable<string> arguments)
         {
-            var sb = new StringBuilder();
-            foreach (string argument in arguments)
-            {
-                if (sb.Length > 0)
-                    sb.Append(' ');
-                sb.Append(Quote(argument));
-            }
-
-            return sb.ToString();
+            return string.Join(" ", arguments.Select(Quote));
         }
     }
 }

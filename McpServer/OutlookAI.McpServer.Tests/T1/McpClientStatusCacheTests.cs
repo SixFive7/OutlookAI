@@ -41,6 +41,49 @@ public sealed class McpClientStatusCacheTests
         }
     }
 
+    private static McpClientStatusReading Says(string word) => new McpClientStatusReading(null, new RegisterAiProblem(word + "'s problem", word + "'s log"));
+
+    /// <summary>
+    /// The reading in the registry is four values, and every mail server reads them while the add-in writes them. A reader gets one whole
+    /// reading or none, never one reading's error beside another's log.
+    /// </summary>
+    [Fact]
+    public void AReadingThatIsReadWhileAnotherIsWrittenIsWholeOrNone()
+    {
+        var registry = new FakeRegistry();
+        var store = new RegistryMcpClientStatusStore(registry);
+        var first = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        store.Write(Says("first"), first);
+        var seen = new List<string>();
+        void Look()
+        {
+            if (new RegistryMcpClientStatusStore(registry).TryRead(out McpClientStatusReading read, out DateTime at))
+                seen.Add(read.Problem + "|" + read.Log + "|" + at.Minute);
+        }
+
+        // A look before every write of the second reading.
+        registry.BeforeWrite = Look;
+        store.Write(Says("second"), first.AddMinutes(1));
+        registry.BeforeWrite = null;
+        Look();
+
+        // And the third is written in the middle of a look at the second.
+        registry.RefusesRead = (_, value) =>
+        {
+            if (value == AddInServerContract.McpClientsStatusLogValueName)
+            {
+                registry.RefusesRead = (_, _) => null;
+                store.Write(Says("third"), first.AddMinutes(2));
+            }
+
+            return null;
+        };
+        Look();
+        Look();
+
+        Assert.Equal(new[] { "first's problem|first's log|0", "second's problem|second's log|1", "third's problem|third's log|2" }, seen);
+    }
+
     private sealed class Rig
     {
         public MemoryStore Store { get; } = new MemoryStore();

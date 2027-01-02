@@ -22,14 +22,27 @@ namespace OutlookAI.Core.AddIn
     /// <summary>
     /// The reading in the registry, under <see cref="AddInServerContract.McpClientsKeyPath"/>, shared by every process of the user:
     /// the mail servers of every session, the add-in and setup's helper. Never throws.
+    /// <para>
+    /// It is four values, and a reader takes no claim. So the time goes first and comes back last, and a reader looks at it before and
+    /// after the others: the one time at both says that they belong together.
+    /// </para>
     /// </summary>
     public class RegistryMcpClientStatusStore : IMcpClientStatusStore
     {
+        private readonly IWindowsRegistry _registry;
+
+        /// <summary>The registry of this PC, or another in a test.</summary>
+        public RegistryMcpClientStatusStore(IWindowsRegistry? registry = null)
+        {
+            _registry = registry ?? WindowsRegistry.Live;
+        }
+
         /// <inheritdoc/>
         public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc)
         {
             reading = null!;
-            if (!DateTime.TryParse(Text(AddInServerContract.McpClientsStatusReadUtcValueName), CultureInfo.InvariantCulture,
+            string? time = Text(AddInServerContract.McpClientsStatusReadUtcValueName);
+            if (!DateTime.TryParse(time, CultureInfo.InvariantCulture,
                     DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out readUtc))
                 return false;
 
@@ -37,6 +50,8 @@ namespace OutlookAI.Core.AddIn
             string? log = McpClientRecord.Blank(Text(AddInServerContract.McpClientsStatusLogValueName));
             RegisterAiDocument? document = null;
             if (problem == null && !RegisterAiDocument.TryParse(Text(AddInServerContract.McpClientsStatusDocumentValueName) ?? "", out document, out _))
+                return false;
+            if (Text(AddInServerContract.McpClientsStatusReadUtcValueName) != time)
                 return false;
 
             reading = new McpClientStatusReading(document, problem == null ? null : new RegisterAiProblem(problem, log));
@@ -48,8 +63,8 @@ namespace OutlookAI.Core.AddIn
         {
             if (reading == null)
                 return;
-            // The time last, and only after the rest: a reader in the middle then does not find the new time on half a reading.
-            _ = Write(AddInServerContract.McpClientsStatusDocumentValueName, reading.Document?.Text ?? "")
+            _ = _registry.TryDelete(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpClientsStatusReadUtcValueName)
+                && Write(AddInServerContract.McpClientsStatusDocumentValueName, reading.Document?.Text ?? "")
                 && Write(AddInServerContract.McpClientsStatusProblemValueName, reading.Problem ?? "")
                 && Write(AddInServerContract.McpClientsStatusLogValueName, reading.Log == reading.Problem ? "" : reading.Log ?? "")
                 && Write(AddInServerContract.McpClientsStatusReadUtcValueName, DateTime.SpecifyKind(readUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture));
@@ -70,9 +85,9 @@ namespace OutlookAI.Core.AddIn
             WindowsRegistry.Live.TryDelete(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpClientsStatusReadUtcValueName);
         }
 
-        private static string? Text(string valueName) => WindowsRegistry.Live.TryReadText(AddInServerContract.McpClientsKeyPath, valueName);
+        private string? Text(string valueName) => _registry.TryReadText(AddInServerContract.McpClientsKeyPath, valueName);
 
-        private static bool Write(string valueName, string value) => WindowsRegistry.Live.TryWrite(AddInServerContract.McpClientsKeyPath, valueName, value);
+        private bool Write(string valueName, string value) => _registry.TryWrite(AddInServerContract.McpClientsKeyPath, valueName, value);
     }
 
     /// <summary>What a caller may show of the last reading, and whether a new one is being taken.</summary>
@@ -101,7 +116,7 @@ namespace OutlookAI.Core.AddIn
 
     /// <summary>
     /// RegisterAI's status reading for a caller that must not wait for it: <c>outlook_health</c>, which agents call often and which
-    /// has a budget of seconds. <see cref="Current"/> never runs RegisterAI: it gives the last reading while that is at most
+    /// has a budget of seconds. <see cref="Current"/> never waits for RegisterAI: it gives the last reading while that is at most
     /// <see cref="MaxAge"/> old, and otherwise starts a new one in the background and says so. OutlookAI Settings, where a person
     /// waits for the answer, uses <see cref="Read"/>. Never throws.
     /// <para>
@@ -160,7 +175,9 @@ namespace OutlookAI.Core.AddIn
             return readUtc <= nowUtc.AddMinutes(1) && nowUtc - readUtc <= MaxAge;
         }
 
-        /// <summary>The last reading while it is fresh; otherwise none, with a new one started in the background. Never runs RegisterAI.</summary>
+        /// <summary>
+        /// The last reading while it is fresh; otherwise none, with a new one started in the background. Never waits for RegisterAI.
+        /// </summary>
         public McpClientStatusSnapshot Current()
         {
             DateTime now = _utcNow();

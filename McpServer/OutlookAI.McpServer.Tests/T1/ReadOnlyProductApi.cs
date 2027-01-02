@@ -290,6 +290,8 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|QuietRegistry.TryWrite"] =
             "writes one value of OutlookAI's own RegisterAI status reading, in a refresh a stale outlook_health call "
             + "starts on the thread pool; no mail and no Outlook setting",
+        ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|QuietRegistry.TryDelete"] =
+            "takes that reading's time away while its other values are written",
 
         // The mailboxes left out of searches: OutlookAI's own list, under HKCU\Software\OutlookAI\Search\LeftOut. A search that
         // finds one of them complete again takes its mark away, so that it takes part from then on. That does write, and it is
