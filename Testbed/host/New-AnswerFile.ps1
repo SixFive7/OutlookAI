@@ -213,6 +213,27 @@ function Get-AnswerVolumeProblems {
     return $problems.ToArray()
 }
 
+# Why the filled file may not go into a folder, or ''. It holds the password and this repository is public, so no
+# folder that git tracks will do. Both paths are full ones without a backslash at the end. They are compared with one
+# added: a folder whose name only starts like another's is not inside it.
+function Get-OutputRefusal {
+    param([string] $OutFull, [string] $RepoFull)
+    $scratch = Join-Path $RepoFull '.work'
+    if (($OutFull -split '\\') -contains 'Testbed') {
+        return "Refusing to write a filled answer file under Testbed/: $OutFull. Testbed/ is committed and this repository is public."
+    }
+    if (("$OutFull\").StartsWith("$RepoFull\", [StringComparison]::OrdinalIgnoreCase) -and
+        -not ("$OutFull\").StartsWith("$scratch\", [StringComparison]::OrdinalIgnoreCase)) {
+        return @"
+Refusing to write inside the repository outside gitignored scratch.
+    asked for : $OutFull
+    allowed   : $scratch\... (gitignored), or any path outside $RepoFull
+The output holds the guest password in clear text.
+"@
+    }
+    return ''
+}
+
 function Invoke-SelfTest {
     Start-SelfTest
     Write-Host "New-AnswerFile.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). The committed template and first-logon script, synthetic values: no credential, nothing written."
@@ -243,6 +264,13 @@ function Invoke-SelfTest {
     $emptied = ([regex]'<Value>synthetic-not-a-password</Value>').Replace($filled, '<Value></Value>', 1)
     Assert-SelfTestEqual 'an empty password is refused' $true ((@(Get-AnswerVolumeProblems -FilledText $emptied -FirstLogonText $firstLogon) -join ' ').Contains('empty password'))
     Assert-SelfTestEqual 'an answer file that does not parse is refused' $true ((@(Get-AnswerVolumeProblems -FilledText '<unattend>' -FirstLogonText $firstLogon) -join ' ').Contains('not well-formed'))
+
+    Write-Host '== where the filled file may go =='
+    Assert-SelfTestEqual 'the scratch folder that git ignores, and a folder in it' @('', '') @((Get-OutputRefusal 'C:\src\repo\.work' 'C:\src\repo'), (Get-OutputRefusal 'C:\src\Repo\.WORK\testbed-answer\x' 'C:\src\repo'))
+    Assert-SelfTestEqual 'the repository itself and any other folder in it are refused' @($true, $true) @((Get-OutputRefusal 'C:\src\repo' 'C:\src\repo').Contains('outside gitignored scratch'), (Get-OutputRefusal 'C:\src\repo\Docs' 'C:\src\repo').Contains('outside gitignored scratch'))
+    Assert-SelfTestEqual 'so is one whose name only starts with .work: git does not ignore it' $true (Get-OutputRefusal 'C:\src\repo\.workfoo' 'C:\src\repo').Contains('outside gitignored scratch')
+    Assert-SelfTestEqual 'a folder beside the repository whose name starts with the repository''s is outside it' '' (Get-OutputRefusal 'C:\src\repo-answers' 'C:\src\repo')
+    Assert-SelfTestEqual 'Testbed/ is refused, wherever it stands' $true (Get-OutputRefusal 'C:\elsewhere\Testbed\x' 'C:\src\repo').Contains('under Testbed/')
 
     return (Complete-SelfTest)
 }
@@ -299,25 +327,12 @@ foreach ($required in @($TemplatePath, $FirstLogonScriptPath)) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Where output may go. The filled file holds the password and this repository is public, so a wrong
-# place is refused before any folder is made.
+# Where output may go: a wrong place is refused before any folder is made.
 # ---------------------------------------------------------------------------------------------
 $outFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir).TrimEnd('\')
 $repoFull = (Resolve-Path -LiteralPath $RepoRoot).ProviderPath.TrimEnd('\')
-$scratchFull = Join-Path $repoFull '.work'
-
-if (($outFull -split '\\') -contains 'Testbed') {
-    throw "Refusing to write a filled answer file under Testbed/: $outFull. Testbed/ is committed and this repository is public."
-}
-if ($outFull.StartsWith($repoFull, [StringComparison]::OrdinalIgnoreCase) -and
-    -not $outFull.StartsWith($scratchFull, [StringComparison]::OrdinalIgnoreCase)) {
-    throw @"
-Refusing to write inside the repository outside gitignored scratch.
-    asked for : $outFull
-    allowed   : $scratchFull\... (gitignored), or any path outside $repoFull
-The output holds the guest password in clear text.
-"@
-}
+$refusal = Get-OutputRefusal -OutFull $outFull -RepoFull $repoFull
+if ($refusal) { throw $refusal }
 
 # Asked before the credential is read or anything is written: replacing the ISO deletes it first.
 $existingIso = Join-Path $outFull ($VMName + '-unattend.iso')
