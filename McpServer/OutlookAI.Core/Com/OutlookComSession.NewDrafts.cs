@@ -717,9 +717,8 @@ namespace OutlookAI.Core.Com
             ComObjects.TryRead(() => (object?)((dynamic)item).SendUsingAccount, out object? account) ? account : null;
 
         /// <summary>
-        /// <see cref="DecideSignature"/> for a draft that exists, by the account that delivers into its mailbox, which
-        /// is also the one send uses. Whether the draft is a reply is not known here, so a policy that forces a
-        /// signature for either kind counts.
+        /// <see cref="DecideSignature"/> for a draft that exists, by the account that send uses for it. Whether it is a
+        /// reply or a forward, its place in the conversation tells (<see cref="MailTitle.AnswersAnother"/>).
         /// </summary>
         private AddIn.SignatureDecision DecideSignatureForDraft(object draft, ComSignatureOverride requested)
         {
@@ -741,7 +740,8 @@ namespace OutlookAI.Core.Com
                 string? storeId = store == null ? null : TryGetString(() => (string?)((dynamic)store!).StoreID);
                 string? storeName = store == null ? null : TryGetString(() => (string?)((dynamic)store!).DisplayName);
                 account = FindSendingAccount(draft, storeId, storeName, out _, out _);
-                return DecideSignature(requested, account, draft, replyOrForward: null);
+                return DecideSignature(
+                    requested, account, draft, MailTitle.AnswersAnother(TryGetString(() => (string?)((dynamic)draft).ConversationIndex)));
             }
             finally
             {

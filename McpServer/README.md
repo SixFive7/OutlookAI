@@ -268,8 +268,9 @@ where Outlook was not measured.
 The result says which signature went in and why: `signature`, `signatureSource` (`requested`, `accountDefault` or
 `none`), `signatureReason`, `signatureProfile`, and `signatureSuggestion`, the account's own default or roaming
 signature when that is not what went in. `signatureApplied: false` with `signatureError` means that the chosen
-signature could not be put in. `update_draft` answers only for a signature the call asked for. It does not know whether
-the draft is a reply, so it suggests the account's own default only where that is the same for new mail and replies.
+signature could not be put in. `update_draft` answers only for a signature the call asked for. Whether the draft is a
+reply or a forward it knows from its place in the conversation. Where Outlook does not give that, it suggests the
+account's own default only when it is the same for new mail and for replies.
 
 **Policy** (`SignaturePolicy`) is read and never written: Cloud Policy, then Group Policy, then the deployed
 `Common\MailSettings`.

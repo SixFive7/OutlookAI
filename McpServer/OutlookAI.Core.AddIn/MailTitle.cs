@@ -65,6 +65,14 @@ namespace OutlookAI.Core.AddIn
             return indexBack && topicBack;
         }
 
+        /// <summary>
+        /// Whether a mail is a reply or a forward, by its ConversationIndex in hexadecimal; null when that does not tell.
+        /// </summary>
+        internal static bool? AnswersAnother(string? index)
+        {
+            return Hex.TryDecode(index, out byte[] bytes) && bytes.Length > 0 ? bytes.Length > FirstIndexLength : (bool?)null;
+        }
+
         private static bool TrySetProperty(object item, string name, object value)
         {
             try

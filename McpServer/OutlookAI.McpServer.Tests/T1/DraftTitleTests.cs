@@ -272,6 +272,18 @@ public sealed class DraftTitleTests
         Assert.Equal(answers ? index : FakeMail.IndexOfAnotherThread, mail.ConversationIndex);
     }
 
+    /// <summary>A signature that is fixed for replies alone, or for new mail alone, is asked for by it.</summary>
+    [Theory]
+    [InlineData(FirstIndex + "8000000000", true)]
+    [InlineData(FirstIndex, false)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    [InlineData("no hexadecimal", null)]
+    public void WhetherADraftAnswersAnotherMail(string? index, bool? answers)
+    {
+        Assert.Equal(answers, MailTitle.AnswersAnother(index));
+    }
+
     /// <summary>The server's word whether the thread was kept (<c>conversationTopicPreserved</c>).</summary>
     [Theory]
     [InlineData(FirstIndex + "8000000000", "Offer", false, false, true)]
