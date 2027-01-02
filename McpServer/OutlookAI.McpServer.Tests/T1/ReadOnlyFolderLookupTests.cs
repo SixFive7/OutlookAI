@@ -1403,10 +1403,8 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void TheDiscard_SaysTheDraftWasNotDeleted_OnlyAboveTheDelete()
     {
-        // Q96 question 4 (b). The marker that lets a failure say "the draft was NOT deleted" must
-        // flip IMMEDIATELY before Delete() - the one call that moves the draft - and nothing above
-        // it may delete, move, save or send anything. Moving the delete above it, or anything
-        // between them, would turn the sentence into a false claim; so the order is pinned.
+        // The marker on which a failure says "the draft was not deleted" has to turn right before Delete(), the one call that
+        // moves the draft, and nothing above it may delete, move, save or send. Otherwise that sentence is false.
         string body = CodeOnly(MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession", "TryDiscardDraft"));
         const string Flip = "deleteStarted = true;";
 
@@ -1437,11 +1435,9 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData("TryCreateDerivedDraft")]
     public void TheDraftCreators_SayNoDraftExists_OnlyAboveTheFirstStepThatCanSaveOne(string member)
     {
-        // Q96 (iii). The marker that lets a failure say "no draft was saved" must flip before
-        // the compose - ComposeReopened, whose Save is the first step that can put the item in
-        // the mailbox - and nothing above it may save, display or close anything. Moving a
-        // saving call above it would turn the sentence back into a false claim, so the order is
-        // pinned rather than left to reading.
+        // The marker on which a failure says "no draft was saved" has to turn before ComposeReopened, whose Save is the first
+        // step that can put the draft in the mailbox, and nothing above it may save, show or close. Otherwise that sentence is
+        // false.
         string body = CodeOnly(MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession", member));
 
         int declared = body.IndexOf("bool draftMayExist = false;", StringComparison.Ordinal);
@@ -1528,8 +1524,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData("ResolveArchiveFolderCore")]
     public void EveryReadOnlyLookup_GoesThroughTheResolver(string member)
     {
-        // The positive half of the scan above: the members that used to call GetDefaultFolder
-        // directly now reach SpecialFolders.Resolve, which is pinned behaviourally above.
+        // The other half of the scan above: each of these reaches the resolver that makes nothing.
         string body = MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession", member);
 
         Assert.True(
@@ -1547,9 +1542,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData("IsInDeletedItems", "SpecialFolderGuards.IsInDeletedItems,")]
     public void EveryWriteToolGuard_GoesThroughTheNonCreatingGuard(string member, string guard)
     {
-        // Decision A, direction 1: the two checks that only compare folder identities left the
-        // reviewed list above. This is the positive half - each reaches its guard, which is
-        // pinned behaviourally in the section on the write tools' guards.
+        // The two checks that only compare folders reach the guards, which are tested above.
         string body = MemberBody("McpServer/OutlookAI.Core/Com/OutlookComSession", member);
 
         Assert.Contains(guard, body, StringComparison.Ordinal);
@@ -1684,7 +1677,7 @@ public sealed class ReadOnlyFolderLookupTests
             || normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>The source of one member: its declaration line through the next member declaration.</summary>
+    /// <summary>The source of one member, from its declaration to the next one's.</summary>
     private static string MemberBody(string type, string member)
     {
         return SourceText.Member(SourceText.OfType(type), member, type);

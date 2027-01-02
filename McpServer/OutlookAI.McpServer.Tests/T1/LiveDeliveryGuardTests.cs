@@ -48,8 +48,8 @@ public sealed class LiveDeliveryGuardTests
     [Fact]
     public void NoFixtureArmsTheMachineGuardsOnItsOwn()
     {
-        // The funnel is the ONE place. A fixture arming them itself is how one collection came to
-        // be the only one that did, and how a filter that skipped it skipped them too.
+        // One place only. When a fixture arms them itself, a filter that leaves that fixture out leaves the checks out
+        // too.
         foreach (string type in LiveTypes("T2"))
         {
             if (type is "T2/LiveStoreCountTripwire" or "T2/LiveMailSink" or "T2/LiveCorpusFreshness")
@@ -103,7 +103,7 @@ public sealed class LiveDeliveryGuardTests
             }
         }
 
-        // A scan that found no sender at all has stopped proving anything.
+        // A scan that finds no senders proves nothing.
         Assert.True(senders >= 10, "only " + senders + " live test class(es) send mail - the scan has stopped finding them");
         Assert.Empty(offenders);
     }

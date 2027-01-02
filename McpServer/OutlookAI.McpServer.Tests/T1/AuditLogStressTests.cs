@@ -153,10 +153,8 @@ public sealed class AuditLogStressTests : IDisposable
     [Fact]
     public void EightWriterProcesses_WithTheLockDisabled_StillOverwriteNothing_AndInterleaveNothing()
     {
-        // The measurement Q117 asked for. Nothing orders these appends: the only thing between eight
-        // processes writing lines of up to 64 KB to one file is FILE_APPEND_DATA. Every line must still
-        // arrive whole - a byte of one line inside another would fail its checksum - and none may be
-        // lost. Order is NOT asserted (that is what the lock is for); how much of it was lost is reported.
+        // Nothing orders these appends. That a line arrives whole, and none is lost, rests on FILE_APPEND_DATA alone: a byte
+        // of one line inside another would fail its checksum. The order is the lock's work, so it is only reported here.
         Writer[] writers = StartWriters("lockoff", lockOn: false, count: 8, lines: LinesPerWriter);
         Stopwatch elapsed = Go(writers);
         WaitAll(writers);
@@ -183,8 +181,7 @@ public sealed class AuditLogStressTests : IDisposable
             Assert.True(torn.WaitOne(StartTimeout), "the tearing writer never reported its half line");
         }
 
-        // 2. Four ordinary writers and one that appends until it is killed - all of them now waiting on
-        //    the lock the tearing writer holds.
+        // 2. Four ordinary writers, and one that appends until it is killed. All of them wait for the lock of the first.
         Writer[] finite = StartWriters("killrun", lockOn: true, count: 4, lines: 75);
         Writer endless = StartWriter("endless", lockOn: true, lines: -1, finite[0].StartEvent);
         Writer[] all = finite.Concat(new[] { endless }).ToArray();
@@ -205,7 +202,7 @@ public sealed class AuditLogStressTests : IDisposable
         endless.Process.Kill();
         Assert.True(endless.Process.WaitForExit(30_000), "the endless writer did not die");
 
-        // 4. One more writer after both deaths: whatever they left, its line must start clean.
+        // 4. One more writer. Whatever the two dead ones left, its line has to start clean.
         Writer after = StartWriter("after", lockOn: true, lines: 1, EventName("after"));
         WaitReady(new[] { after });
         Go(new[] { after });

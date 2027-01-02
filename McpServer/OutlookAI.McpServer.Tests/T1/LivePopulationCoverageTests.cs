@@ -167,14 +167,8 @@ public sealed class LivePopulationCoverageTests
     [Fact]
     public void BothCallSitesStillGoThroughTheGuard()
     {
-        // The one thing a pure function cannot pin: that the live tests still ASK it. Unlike the
-        // identity pair - where obtaining the list needs a sink, so the old property no longer
-        // compiles - these two populations are a public settings property and a public tool
-        // result, and nothing can stop a future edit reading them directly again. So this reads
-        // the sources, which is the substitute this file's own precedent already uses.
-        // The delegate tests moved out of LiveFolderScopeTests into their own class on
-        // 2026-10-03 (Q74 B1) - its collection fixture writes, and they run only on the read-only
-        // workstation. The guard moved with them, and the old file keeps no copy of the read.
+        // The compiler does not keep a live test from reading these two lists without the guard, so their sources are
+        // read. The tests that use delegate mailboxes stand together in the first file, and the second has none.
         string folderScope = SourceText.LiveSource("LiveDelegateFolderScopeTests");
         Assert.Equal(0, SourceText.Count(SourceText.LiveSource("LiveFolderScopeTests"), "ExpectedDelegateStoreDisplayNames"));
 

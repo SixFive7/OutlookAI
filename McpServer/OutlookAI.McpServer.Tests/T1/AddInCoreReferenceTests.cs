@@ -66,8 +66,8 @@ public sealed class AddInCoreReferenceTests
     }
 
     /// <summary>
-    /// Testbed/host/Publish-AddInPayload.ps1 and Tools/Switch-AddInBuild.ps1 pass the add-in's settings
-    /// as GLOBAL properties, and a global property flows into every referenced project unless the
+    /// Testbed/host/Publish-AddInPayload.ps1 and Tools/Switch-AddInBuild.ps1 pass the add-in's settings as global
+    /// properties, and a global property flows into every referenced project unless the
     /// reference removes it. PrepareForRunDependsOn, which keeps those builds from registering the add-in, names
     /// VisualStudioForApplicationsBuild, which the library does not have (MSB4057); DefineConstants
     /// (VSTO40;TRACE) would replace the library's own symbols, NETFRAMEWORK among them.

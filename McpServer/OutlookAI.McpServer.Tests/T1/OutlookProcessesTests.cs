@@ -85,10 +85,9 @@ public sealed class OutlookProcessesTests
     [Fact]
     public void NoServerCode_ListsOutlookProcesses_ButThroughTheSessionFilter()
     {
-        // The rule holds by construction: a lookup of OUTLOOK.EXE anywhere else would count another user's.
-        // Process.GetProcessesByName stays allowed in the one generic helper, which health uses for the search
-        // indexer - a service, in session 0 for every user - and in the add-in's updater, which looks for the mail
-        // server in its own session. The image name itself stands only here.
+        // A lookup of OUTLOOK.EXE anywhere else would count another user's. Process.GetProcessesByName is allowed in the one
+        // general helper, which health uses for the search indexer, a service in session 0 for every user, and in the add-in's
+        // updater, which looks for the mail server in its own session. The image name itself stands only here.
         Assembly[] server = { typeof(OutlookProcesses).Assembly, typeof(OutlookAI.Core.AddIn.ComObjects).Assembly, typeof(ComHostSupervisor).Assembly, typeof(OutlookTools).Assembly };
         List<string> listers = new();
         List<string> namers = new();

@@ -199,10 +199,8 @@ public sealed class IdentityDraftCoverageTests
     [Fact]
     public void NeitherIdentityTestCanReachTheAccountListWithoutTheGuard()
     {
-        // The one thing a pure function cannot pin: that the live tests still ASK it. Obtaining
-        // the list now requires a sink to announce through and a name for what would not run, so
-        // the old zero-argument property no longer compiles - but re-deriving the list from
-        // IdentityAccountsAmong would, and would restore the silent green pass exactly.
+        // The live tests have to ask it. A list they made themselves from IdentityAccountsAmong would bring the empty green
+        // test back.
         foreach (string type in new[] { "LiveDraftTests", "LiveDraftOptionsTests" })
         {
             string source = SourceText.LiveSource(type);

@@ -36,8 +36,7 @@ public sealed class LiveEarlyReturnGuardTests
         RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Every live test class this file reads for guards. A bare name is under <c>T2/</c>; the stdio
-    /// tier's classes carry their folder.
+    /// The live test classes read here for guards. A bare name is under <c>T2/</c>; the others carry their folder.
     /// </summary>
     public static IEnumerable<object[]> GuardedClasses()
     {
@@ -257,9 +256,8 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void ABareProductionCheckIsAlwaysFollowedByItsAnnouncement()
     {
-        // RequireProductionPopulation throws on Production and does NOTHING on Portable, so on its
-        // own it is exactly the silent green this file exists to stop. Wherever a test calls it
-        // directly, a PROVED NOTHING line has to come before the return it guards.
+        // RequireProductionPopulation throws on Production and does nothing on Portable. So a test that calls it
+        // directly has to print a PROVED NOTHING line before it returns, or it passes there without a word.
         foreach (string type in GuardedClasses().Select(row => (string)row[0]))
         {
             string[] lines = SourceLines(type);
@@ -308,8 +306,7 @@ public sealed class LiveEarlyReturnGuardTests
     [InlineData("LiveDisconnectRecoveryTests", "SKIP(3b)")]
     public void TheLinesThatUsedToStandInForAResultAreGone(string type, string oldLine)
     {
-        // Each of these was printed immediately before a green return, and was the whole of what
-        // the run said about a test that had asserted nothing.
+        // Any of these lines before a return would be all that a run says about a test that checked nothing.
         Assert.DoesNotContain(oldLine, SourceText.LiveSource(type), StringComparison.Ordinal);
     }
 
@@ -409,9 +406,8 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void TheThreadCheckRunsOnlyBehindBothItsGuards()
     {
-        // Line 83's silent skip, stated as the shape that replaced it: the thread call sits inside
-        // the conversation guard, which sits inside the openable-hit guard - so neither check can be
-        // skipped without its PROVED NOTHING line or its Production refusal coming first.
+        // The thread call sits inside the guard of the conversation, and that one inside the guard of the openable hit.
+        // So neither check is left out without its PROVED NOTHING line or its refusal on Production.
         string[] body = TestMethodBody("LiveHeadlessGuaranteeTests", "NonShowMeOperations_NeverCreateAnOutlookWindow");
         int hitGuard = Array.FindIndex(body, l => l.Contains("OpenableHubHitPopulation,", StringComparison.Ordinal));
         int conversationGuard = Array.FindIndex(body, l => l.Contains("ConversationPopulation,", StringComparison.Ordinal));
@@ -428,8 +424,7 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void ASearchThatNeitherAnsweredNorWasRefused_Fails()
     {
-        // The live test may leave no way out: no early return, and an error other than a refusal is a failure
-        // (question 260). Until then an index out of reach was let through, because a search failed there.
+        // The live test may leave no way out: no early return, and an error other than a refusal fails it.
         string[] body = TestMethodBody("T3/OutlookAvailabilityLiveTests", "SearchAnswersOrIsRefused_AndNeverAnythingElse");
         string joined = string.Join("\n", body);
         Assert.DoesNotContain(body, IsEarlyReturn);

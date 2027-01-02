@@ -42,9 +42,7 @@ public sealed class CorpusPopulationTests
     private const int HubSearchRowCeiling = 80;
 
     /// <param name="undated">
-    /// Switch the population's UNDATED items on - off by default since 2026-10-03 (Q98 (a),
-    /// <see cref="CorpusPlanOptions.IncludeUndatedItems"/>). Every test about those items asks for
-    /// them, so the machinery they test stays pinned for the day they come back.
+    /// Adds the undated items (<see cref="CorpusPlanOptions.IncludeUndatedItems"/>), which no command of the tool does.
     /// </param>
     private static CorpusPlan Plan(CorpusPopulationKind kind, string store, long seed = 8181, string? id = null, bool undated = false, bool allKinds = false)
         => new(new CorpusPlanOptions(id ?? kind.ToString().ToLowerInvariant() + "-synthetic", seed, Anchor)

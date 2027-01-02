@@ -32,8 +32,7 @@ public sealed class DiscardReLocateTests
     [Fact]
     public void TheKeptIdCounts_OnlyWhenItOpensInDeletedItems()
     {
-        // An id that still opens somewhere ELSE - in Drafts, say, because the discard did not move it
-        // at all - is not a re-located copy, and must never be reported as one.
+        // An id that still opens in another folder, such as Drafts, belongs to a draft that was not moved.
         string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryKeptEntryIdInFolder(", "        ", "OutlookComSession");
 
         Assert.Contains("GetItemFromID(entryId)", body, StringComparison.Ordinal);

@@ -69,8 +69,7 @@ public sealed class ComChildObjectReleaseTests
     [Fact]
     public void TheMailerHoldsEveryCollectionItCounts()
     {
-        // The inline chain the same fix took out: folder.Items.Count left the Items collection for
-        // the garbage collector. Collections are held and released one by one there.
+        // A chain such as folder.Items.Count leaves the Items collection to the garbage collector.
         Assert.DoesNotMatch(new Regex(@"\b\w+\.(Items|Folders|Attachments|Recipients|Columns)\.(Count|Add|Item)\b"), SourceText.LiveSource("LiveOutlookTestMailer"));
     }
 }

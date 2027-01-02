@@ -307,8 +307,8 @@ public sealed class CensusReadingStrengthTests
     [Fact]
     public void TheLiveCensusStillRecordsTheReasonItWasGiven()
     {
-        // That the COM census still asks. Dropping the reason there would restore the guess while
-        // leaving every assertion above green.
+        // The census itself needs an Outlook, so this reads its source: without the reason there, the message would be a
+        // guess again.
         string source = SourceText.LiveSource("LiveOutlookTestMailer");
 
         Assert.Contains(
