@@ -196,7 +196,7 @@ namespace OutlookAI.TaskPane
                       + (_toolsWithoutAskingChosen ? "" : "The box is ticked from the start: an app that you set by hand to ask keeps asking until you use it. ")
                       + "Clear the box to leave it to each app whether it asks. "
                     : "OutlookAI takes its approval out of the AI apps, so each app decides whether it asks before a tool. At every Outlook start it also takes out an approval of all its tools that you gave in an app yourself; one for a single tool stays. An app that cannot ask says so in its own line above. ")
-                + "Either way, OutlookAI's own instructions tell the AI to ask you before it sends a mail.";
+                + "Either way, OutlookAI's own instructions tell the AI to ask you before it sends a mail, unless you told it to send without asking.";
         }
 
         /// <summary>

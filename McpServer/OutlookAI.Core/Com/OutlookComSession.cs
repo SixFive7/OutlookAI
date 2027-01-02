@@ -263,9 +263,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// As <see cref="Connect(bool, Action{OutlookComSession})"/>, with the pin optional. Only the measurement in
-        /// <c>LiveQ149WindowlessComposeTests</c> passes <paramref name="lifetimePin"/> false, to see whether the pin is
-        /// what keeps an Outlook without a window running. Internal, so that nothing else can write drafts without one.
+        /// As <see cref="Connect(bool, Action{OutlookComSession})"/>, with the pin optional. Only the live tests that write
+        /// drafts without a window pass <paramref name="lifetimePin"/> false, to see whether the pin is what keeps such an
+        /// Outlook running. Internal, so that nothing else can write drafts without one.
         /// </summary>
         internal static OutlookComSession Connect(bool allowStartingOutlook, Action<OutlookComSession>? onOutlookGone, bool lifetimePin)
         {

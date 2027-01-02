@@ -118,9 +118,9 @@ namespace OutlookAI.TaskPane
                         + Environment.NewLine + command + Environment.NewLine + Environment.NewLine
                         + "Use --scope user instead of --scope project to cover every project, which is what "
                         + "Claude Code's switch on this tab does." + Environment.NewLine + Environment.NewLine
-                        + "This names the real path so it works in any shell. The \"Add to a specific project…\" "
-                        + "button writes the portable ${LOCALAPPDATA} form instead, which is the one to keep if "
-                        + "the file goes into source control.",
+                        + "This names the real path so it works in any shell. For a file that goes into source control "
+                        + "use the \"Add to a specific project…\" button: when OutlookAI is in its usual folder, it writes "
+                        + "${LOCALAPPDATA}, which works for teammates too.",
                     "OutlookAI",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
