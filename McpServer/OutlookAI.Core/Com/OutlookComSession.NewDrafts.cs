@@ -228,6 +228,7 @@ namespace OutlookAI.Core.Com
 
             string? capturedError = null;
             string? capturedSavedEntryId = null;
+            string? replyToAdvice = null;
             ComDraftCreateResult? result = _runner.Run<ComDraftCreateResult?>(() =>
             {
                 // Without a pin, closing the draft's inspector can end an Outlook that has no window.
@@ -288,6 +289,7 @@ namespace OutlookAI.Core.Com
                         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
                     };
                     dynamic draft = mail!;
+                    replyToAdvice = kind == ComDerivedDraftKind.Forward ? null : AnswersElsewhere.Advice(source!, TryGetSenderSmtp(sourceItem));
 
                     // A shared mailbox has no account that delivers into it. Outlook then chooses the account, and the
                     // answer says so.
@@ -396,6 +398,11 @@ namespace OutlookAI.Core.Com
                     Release(source);
                 }
             });
+
+            if (result != null)
+            {
+                result.ReplyToAdvice = replyToAdvice;
+            }
 
             savedDraftEntryId = capturedSavedEntryId;
             error = capturedError;

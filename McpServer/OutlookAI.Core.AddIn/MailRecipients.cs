@@ -34,7 +34,15 @@ namespace OutlookAI.Core.AddIn
         /// <paramref name="addressesKnown"/>: each of those read has the address a person knows, or none at all. False where Outlook
         /// gave no list to read that from, as of a bounce, which has none.
         /// </summary>
-        internal static List<ComRecipientInfo> Read(object item, int most, out bool complete, out bool addressesKnown)
+        internal static List<ComRecipientInfo> Read(object item, int most, out bool complete, out bool addressesKnown) =>
+            Read(item, mail => ((dynamic)mail).Recipients, most, out complete, out addressesKnown);
+
+        /// <summary>Who gets the answers to a mail that asks for them elsewhere than at its sender; empty for one that does not.</summary>
+        internal static List<ComRecipientInfo> ReadReplyTo(object item) =>
+            Read(item, mail => ((dynamic)mail).ReplyRecipients, int.MaxValue, out _, out _);
+
+        private static List<ComRecipientInfo> Read(
+            object item, Func<object, object?> listOf, int most, out bool complete, out bool addressesKnown)
         {
             addressesKnown = true;
             List<ComRecipientInfo> recipients = new List<ComRecipientInfo>();
@@ -43,7 +51,7 @@ namespace OutlookAI.Core.AddIn
             object? recipientsObject = null;
             try
             {
-                recipientsObject = ((dynamic)item).Recipients;
+                recipientsObject = listOf(item);
                 dynamic collection = (dynamic)recipientsObject!;
                 int count = collection.Count;
                 for (int i = 1; i <= Math.Min(count, most); i++)

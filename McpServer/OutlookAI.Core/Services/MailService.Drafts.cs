@@ -661,6 +661,7 @@ namespace OutlookAI.Core.Services
                     ? attachmentViews.Sum(a => a.SizeBytes ?? 0)
                     : (long?)null,
                 AttachmentsRequested = attachments.Count > 0 ? attachments.Count : (int?)null,
+                ReplyToAdvice = created.ReplyToAdvice,
                 Kind = kind,
                 Id = hitId,
                 SourceEntryId = sourceEntryId,

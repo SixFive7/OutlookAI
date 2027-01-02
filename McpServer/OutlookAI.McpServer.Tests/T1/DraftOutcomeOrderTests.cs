@@ -22,7 +22,7 @@ public sealed class DraftOutcomeOrderTests
 
     private static readonly string[] DraftOrder =
     {
-        "kind", "id", "sourceEntryId", "entryId", "store", "folder", "account", "accountResolved", "subject", "signatureInjected", "signature", "signatureSource", "signatureReason", "signatureProfile", "signatureSuggestion", "signatureSuggestionReason", "signatureApplied", "signatureError", "displayed", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "bodyFormat", "bodyPlacement", "composeSurfacePromoted", "composeSurfaceError", "composeSurfaceAdvice", "htmlAdjustments", "attachments", "attachmentsTotalBytes", "attachmentsRequested",
+        "kind", "id", "sourceEntryId", "entryId", "store", "folder", "account", "accountResolved", "subject", "signatureInjected", "signature", "signatureSource", "signatureReason", "signatureProfile", "signatureSuggestion", "signatureSuggestionReason", "signatureApplied", "signatureError", "displayed", "conversationId", "recipients", "recipientsTruncated", "recipientsTotal", "unresolvedRecipients", "unresolvedRecipientsTruncated", "unresolvedRecipientsTotal", "unresolvedRecipientsAdvice", "conversationTopicPreserved", "importance", "readReceiptRequested", "bodyFormat", "bodyPlacement", "composeSurfacePromoted", "composeSurfaceError", "composeSurfaceAdvice", "htmlAdjustments", "attachments", "attachmentsTotalBytes", "attachmentsRequested", "replyToAdvice",
     };
 
     private static readonly string[] UpdateOrder =

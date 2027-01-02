@@ -1257,6 +1257,9 @@ namespace OutlookAI.Core.Com
         /// <summary>Addresses Outlook did not find in the address book.</summary>
         public IReadOnlyList<string> UnresolvedRecipients { get; }
 
+        /// <summary>What to say of a reply that does not go to the sender of its mail (<see cref="AnswersElsewhere"/>); null otherwise.</summary>
+        public string? ReplyToAdvice { get; set; }
+
         /// <summary>
         /// Whether the draft stayed in its conversation although it got another subject; null when it got none.
         /// </summary>

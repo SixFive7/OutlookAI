@@ -177,6 +177,12 @@ namespace OutlookAI.Core.Services
 
         /// <summary>How many files were asked for, to compare with the list of attachments; null for none.</summary>
         public int? AttachmentsRequested { get; set; }
+
+        /// <summary>
+        /// What to tell the user of a reply that goes to another address than the mail came from, because the mail asks
+        /// for that; null otherwise.
+        /// </summary>
+        public string? ReplyToAdvice { get; set; }
     }
 
     /// <summary>
