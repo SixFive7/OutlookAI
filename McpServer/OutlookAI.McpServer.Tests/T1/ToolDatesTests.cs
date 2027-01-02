@@ -58,6 +58,14 @@ public sealed class ToolDatesTests
         Assert.Equal(Utc("2026-09-30T19:17:00"), ToolDates.Before("2026-10-01T02:30", ComDateValueTests.OddDaylightZone));
     }
 
+    /// <summary>.NET gives one and the same object for the zone it read first, so another one each time was read again.</summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void TheZoneOfThePc_IsReadAgainEachTime()
+    {
+        Assert.NotSame(ToolDates.PcZone, ToolDates.PcZone);
+    }
+
     /// <summary>.NET keeps the zone the process began with. Only <see cref="ToolDates.PcZone"/> asks Windows again.</summary>
     [Fact]
     public void NoToolAsksForTheZoneInAnotherWay()

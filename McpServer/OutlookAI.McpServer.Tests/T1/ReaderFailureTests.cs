@@ -107,6 +107,19 @@ public sealed class ReaderFailureTests
         Assert.Equal((string.Empty, null, null), (empty.Body, empty.BodyTruncated, empty.HeaderOnly));
     }
 
+    /// <summary>A logo in the text is in the list of attachments. The store does not count it, and the index goes by the store.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANewMailWithAFileInIt_HasAttachments_WhenItsStoreSaysSo(bool said)
+    {
+        Calls calls = new();
+        Part mail = new(calls) { ["EntryID"] = "00C3", ["Body"] = "See the logo.", ["Attachments"] = new Part(calls, new Part(calls) { ["FileName"] = "logo.png" }) };
+        mail.Properties["0x0E1B000B"] = said;
+
+        Assert.Equal(said, OutlookComSession.SnapshotBrief(new object(), mail, null, null, includeBody: true).HasAttachments);
+    }
+
     [Fact]
     public void ATextOutlookDoesNotGive_IsSaidInTheAnswer()
     {
@@ -249,7 +262,8 @@ public sealed class ReaderFailureTests
                         ?? throw new COMException("The property is not there.", unchecked((int)0x8004010F));
                     return true;
                 case "GetProperties":
-                    result = ((object[])args![0]!).Select(_ => (object)unchecked((int)0x8004010F)).ToArray();
+                    result = ((object[])args![0]!).Select(name =>
+                        Properties.FirstOrDefault(p => ((string)name).EndsWith(p.Key, StringComparison.Ordinal)).Value ?? unchecked((int)0x8004010F)).ToArray();
                     return true;
                 default:
                     return _members.TryGetValue(binder.Name, out result);
