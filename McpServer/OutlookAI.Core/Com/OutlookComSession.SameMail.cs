@@ -105,7 +105,7 @@ namespace OutlookAI.Core.Com
         {
             object? root = null;
             IReadOnlyList<object> namesakes = Array.Empty<object>();
-            bool allRead = true;
+            bool allRead = false;
             IReadOnlyList<(string? Name, object Folder)> ChildrenOf(object folder)
             {
                 IReadOnlyList<(string? Name, object Folder)> children = ReadChildFolders(folder, out bool every);
@@ -116,12 +116,8 @@ namespace OutlookAI.Core.Com
             try
             {
                 root = WalkToFolder(storeDisplayName, Array.Empty<string>(), out _, storeEntryId);
-                if (root == null)
-                {
-                    return Array.Empty<ComMailCandidate>();
-                }
-
-                namesakes = FolderPathCandidates.FindAll<object>(root, folderPath, ChildrenOf, Release);
+                allRead = root != null;
+                namesakes = root == null ? namesakes : FolderPathCandidates.FindAll<object>(root, folderPath, ChildrenOf, Release);
                 foreach (object namesake in namesakes)
                 {
                     if (alreadyReadEntryId != null
@@ -146,14 +142,10 @@ namespace OutlookAI.Core.Com
 
                     reason = HitLocator.MoreInformative(reason, failure);
                 }
-
-                if (!allRead && string.Equals(reason, "FolderNotFound", StringComparison.Ordinal))
-                {
-                    reason = HitLocator.FoldersNotAllRead;
-                }
             }
             catch (Exception ex) when (IsRefusal(ex))
             {
+                allRead = false;
             }
             finally
             {
@@ -163,6 +155,11 @@ namespace OutlookAI.Core.Com
                 }
 
                 Release(root);
+            }
+
+            if (!allRead && string.Equals(reason, "FolderNotFound", StringComparison.Ordinal))
+            {
+                reason = HitLocator.FoldersNotAllRead;
             }
 
             return Array.Empty<ComMailCandidate>();

@@ -219,7 +219,22 @@ public sealed class FolderWalkTests
         Assert.Equal((null, "url:FolderNotFound fallback:NoItemPathDisplay", 1), Locate(new ComFolderPathList(new[] { new[] { "Inbox" } })));
     }
 
-    private static (string? EntryId, string? Error, int Walks) Locate(params ComFolderPathList[] trees)
+    [Fact]
+    public void ASharedMailboxesHitThatIsNoLongerInItsFolder_IsNotSaidToHaveNoFolder()
+    {
+        // The path names the account the shared mailbox is opened with, so the folder it leads to is not there.
+        ComFolderPathList all = new(new[] { new[] { "Archive", "2024" } });
+        (_, string? error, _) = Locate("/alice@example.com/Shared Mailbox/2024/Offer", "NoSubjectTimeMatch", all);
+        Assert.Equal("url:NoSubjectTimeMatch fallback:FolderNotFound", error);
+        Assert.Contains("Search again for a fresh id", LocateFailureAdvice.Describe(error), StringComparison.Ordinal);
+    }
+
+    private static (string? EntryId, string? Error, int Walks) Locate(params ComFolderPathList[] trees) => Locate(null, null, trees);
+
+    /// <param name="itemPath">What the index says of where the mail is.</param>
+    /// <param name="noMail">Why the folder that is there gives no mail; null when it gives one.</param>
+    /// <param name="trees">What each reading of the mailbox's folders gives.</param>
+    private static (string? EntryId, string? Error, int Walks) Locate(string? itemPath, string? noMail, params ComFolderPathList[] trees)
     {
         int walks = 0;
         IOutlookSession session = ForwardingSession.Create((method, args) =>
@@ -230,11 +245,13 @@ public sealed class FolderWalkTests
             }
 
             IReadOnlyList<string> path = (IReadOnlyList<string>)args![2]!;
-            args[4] = path.Count > 1 ? null : "FolderNotFound";
-            return path.Count > 1 ? new[] { new ComMailCandidate("AA01", null, new ComMailMarks("Offer", null, null, null, null)) } : Array.Empty<ComMailCandidate>();
+            bool there = path.Count > 1 && path[0] == "Archive";
+            args[4] = there ? noMail : "FolderNotFound";
+            return there && noMail == null ? new[] { new ComMailCandidate("AA01", null, new ComMailMarks("Offer", null, null, null, null)) } : Array.Empty<ComMailCandidate>();
         });
         HitLocationResult located = HitLocator.Locate(session, new IndexHit
         {
+            ItemPathDisplay = itemPath,
             StorePrefix = AliceMailbox.StorePrefix,
             StoreDisplayName = AliceMailbox.Store,
             StoreType = 1,

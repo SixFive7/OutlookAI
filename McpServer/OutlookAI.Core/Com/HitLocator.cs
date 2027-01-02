@@ -84,6 +84,9 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public const string FoldersNotAllRead = "FoldersNotAllRead";
 
+        /// <summary>What stands in the reason between that of the hit's address and that of System.ItemPathDisplay.</summary>
+        internal const string SecondWay = " fallback:";
+
         /// <summary>
         /// The most folders read when a folder is looked for by its name alone: as many as for a search of it, because the two use
         /// one list.
@@ -173,7 +176,7 @@ namespace OutlookAI.Core.Com
                 }
             }
 
-            return Failed("url:" + urlError + " fallback:" + fallbackError);
+            return Failed("url:" + urlError + SecondWay + fallbackError);
         }
 
         /// <summary>

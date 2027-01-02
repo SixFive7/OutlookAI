@@ -50,9 +50,24 @@ public sealed class LocateFailureAdviceTests
     [InlineData("url:RootFolderUnavailable fallback:RootFolderUnavailable", "outlook_health")]
     [InlineData("url:FoldersNotAllRead fallback:FolderNotFound", "is not known")]
     [InlineData("url:UrlNotParsable fallback:NoItemPathDisplay", "does not say where it is")]
+    [InlineData("url:COMException 0x80010001 fallback:COMException 0x80010001", "Try again in a moment")]
     public void EveryKnownTokenGetsItsOwnRemedy(string token, string expected)
     {
         Assert.Contains(expected, LocateFailureAdvice.Describe(token), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The second way looks in other folders than the mail's in a shared mailbox, and for a subject with a slash. That it finds
+    /// none of them does not say that the mail's folder is gone.
+    /// </summary>
+    [Theory]
+    [InlineData("url:NoSubjectTimeMatch fallback:FolderNotFound", "Search again for a fresh id")]
+    [InlineData("url:COMException 0x80010001 fallback:FolderNotFound", "Try again in a moment")]
+    [InlineData("url:UrlNotParsable fallback:FolderNotFound", "does not say where it is")]
+    public void AFolderTheSecondWayDoesNotFind_IsNotSaidToBeGone(string error, string expected)
+    {
+        Assert.Contains(expected, LocateFailureAdvice.Remedy(error), StringComparison.Ordinal);
+        Assert.DoesNotContain("no longer exists", LocateFailureAdvice.Remedy(error), StringComparison.Ordinal);
     }
 
     [Fact]

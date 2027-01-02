@@ -42,10 +42,16 @@ namespace OutlookAI.Core.Com
                 + string.Join(", ", entryIds.Take(MostNamed)) + more + ".";
         }
 
-        /// <summary>What to do about it: the second half of <see cref="Describe"/>.</summary>
+        /// <summary>
+        /// What to do about it: the second half of <see cref="Describe"/>. By the reason of the first way alone, which is that of the
+        /// hit's address. The second way reads the folders out of a path that is another one in a shared mailbox, and where the
+        /// subject holds a slash: that it finds no such folder says nothing of the folder the mail is in.
+        /// </summary>
         public static string Remedy(string? locateError)
         {
             string token = locateError ?? string.Empty;
+            int second = token.IndexOf(HitLocator.SecondWay, StringComparison.Ordinal);
+            token = second < 0 ? token : token.Substring(0, second);
 
             if (Mentions(token, StoreTwins.NameNotUnique))
             {
@@ -86,7 +92,13 @@ namespace OutlookAI.Core.Com
                 return "Outlook could not open the folders of that mailbox. outlook_health says how Outlook is; then try again.";
             }
 
-            if (Mentions(token, "UrlNotParsable") || Mentions(token, "NoItemPathDisplay"))
+            if (Mentions(token, "Exception"))
+            {
+                return "Outlook refused while it was looked for, as it does when it is busy. Try again in a moment. If the same hit keeps "
+                    + "failing, it can be opened only by hand in Outlook.";
+            }
+
+            if (Mentions(token, "UrlNotParsable"))
             {
                 return "The search index does not say where it is. Search again; if the same hit comes back, ignore it: it can be opened "
                     + "only by hand in Outlook.";
