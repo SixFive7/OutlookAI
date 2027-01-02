@@ -50,10 +50,7 @@ public sealed class LiveUiSearchBackendTests
     [Trait("Requires", "AddInRegistry")]
     public void FlippingUserHiveValue_DrivesAdviceAndHealthField_BothStates()
     {
-        // The user-hive flip only controls the EFFECTIVE state while no policy-hive
-        // value exists (policy is authoritative by design). A policy value used to turn this
-        // into a SKIP line and a green result; it is the Q57 pattern now (Q101): a refusal on a
-        // Production profile, a PROVED NOTHING line on a Portable one.
+        // A value set by policy goes before the one this test changes.
         int? policyValue = HealthReporting.OutlookSearchKeys.ByPolicy((key, name) => ReadDword(key), AddInServerContract.DisableServerAssistedSearchValueName);
         if (policyValue.HasValue)
         {

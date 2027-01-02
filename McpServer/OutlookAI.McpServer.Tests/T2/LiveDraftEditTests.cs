@@ -85,7 +85,7 @@ public sealed partial class LiveDraftEditTests
 
     /// <summary>
     /// The same with an Office object or a chart in the draft. In the first seconds after one went in, Word answers an undo with
-    /// "nothing to undo" (2026-12-28), so the edit comes a while later, as a person's.
+    /// "nothing to undo", so the edit comes a while later, as a person's.
     /// </summary>
     [Theory]
     [InlineData("Excel.Sheet.12")]

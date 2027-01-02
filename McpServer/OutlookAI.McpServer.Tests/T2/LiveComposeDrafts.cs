@@ -781,14 +781,13 @@ internal static class Q149Editor
     internal const int DirectReadIntervalMs = 250;
 
     /// <summary>
-    /// Opens one of this run's items by EntryID in an inspector, reads its editor DIRECTLY - the inspector never
-    /// activated, no window parked or hidden, as the product's direct route reads one in a windowed Outlook - reads how
-    /// Word lays it out, and closes the inspector discarding: nothing is written. Null with the reason when the editor
-    /// could not be had, as an Outlook with no window refuses it.
+    /// Opens one of this run's items in an inspector, reads how Word lays it out, and closes the inspector without saving.
+    /// The editor is read directly: the inspector is never activated and no window is moved or hidden, as the product does
+    /// in an Outlook with a window. Null with the reason when there is no editor, as in an Outlook without a window.
     /// <para>
-    /// Not promoted since 2026-11-20 (the coordinator's direction, runbook 4.15): re-opening the product's drafts and promoting their inspectors is the step the mso40uiwin32client.dll crash needs - a
-    /// loop of the product's drafts doing that and nothing else crashed Outlook on its 121st - and this reader did it
-    /// between the product's drafts in the typed-text tests. T1 <c>DraftReadPromotionTests</c> holds this reader to the direct read.
+    /// It must not promote the inspector. Opening the product's drafts again and promoting their inspectors, one after
+    /// another, is what crashes Outlook in mso40uiwin32client.dll. T1 <c>DraftReadPromotionTests</c> holds this reader to
+    /// the direct read.
     /// </para>
     /// </summary>
     internal static (List<WordParagraphLook>? Look, string? Failure) ReadLookOf(Q149Run run, Q149OutlookClient client, string entryId, string storeId)

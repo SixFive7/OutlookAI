@@ -4763,9 +4763,9 @@ public static partial class LiveOutlookTestMailer
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> on every compose window whose mail carries the test tag and this run's marker - the
-    /// inspector, its mail and its window - for a draft that is not known by its EntryID, because nobody saved it. Returns how
-    /// many there were.
+    /// Runs <paramref name="work"/> on every compose window whose mail carries the tag and this run's marker: its
+    /// inspector, its mail and its window. For a draft without a known EntryID, because nobody saved it. Returns how many
+    /// there were.
     /// </summary>
     internal static int WorkInTaggedWindows(string storeDisplayName, string uniqueMarker, Action<object, object, IntPtr> work)
     {
@@ -4813,7 +4813,7 @@ public static partial class LiveOutlookTestMailer
         });
     }
 
-    /// <summary>Refuses a mail that lies in another store. One that was never saved lies nowhere yet, and may say so.</summary>
+    /// <summary>Refuses a mail that is in another store. One that was never saved is nowhere yet, and passes.</summary>
     private static void RequireInStore(object mail, string storeDisplayName)
     {
         object? folder = null;

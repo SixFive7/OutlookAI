@@ -178,7 +178,10 @@ public sealed class LiveQ149TypedTextTests
             + (windows.Length == 0 ? "no window" : string.Join("; ", windows)));
     }
 
-    /// <summary>Outlook's own compose window, typed into: the draft saved with no inspector, re-opened, displayed, typed, read, discarded, deleted.</summary>
+    /// <summary>
+    /// Outlook's own compose window, typed into. The draft is saved without an inspector, opened again, displayed,
+    /// typed in, read, closed without saving, and deleted.
+    /// </summary>
     private string Typed(Q149OutlookClient client, string storeId, string sourceEntryId, string kind, int iteration)
     {
         Q149Attempt attempt = new(Q149Cells.Q211, iteration);
@@ -218,7 +221,9 @@ public sealed class LiveQ149TypedTextTests
         }
     }
 
-    /// <summary>The product's draft of the same text - a text body, as an agent writes one - read the same way, then deleted.</summary>
+    /// <summary>
+    /// The product's draft of the same text, given as plain text like an agent's, read the same way and then deleted.
+    /// </summary>
     private string Product(Q149OutlookClient client, string storeId, string sourceEntryId, string kind, int iteration, string? signatureName, int slot)
     {
         string source = signatureName == null ? "product-no-signature" : "product-signature";
@@ -267,9 +272,9 @@ public sealed class LiveQ149TypedTextTests
     }
 
     /// <summary>
-    /// On the client's STA: opens the draft in a compose window a person would see, types at the insertion point Outlook
-    /// gave it, reads Word's layout, and closes the window discarding. Returns the layout, where the insertion point was,
-    /// and the failure when the editor could not be had.
+    /// On the client's own thread: opens the draft in a compose window as a person sees it, types at the insertion
+    /// point Outlook gave it, reads Word's layout, and closes the window without saving. Returns the layout, where the
+    /// insertion point was, and the failure when the editor could not be had.
     /// </summary>
     private (List<WordParagraphLook>? Look, int Caret, string? Failure) TypeIntoTheComposeWindow(object nameSpace, string entryId, string storeId, string token)
     {

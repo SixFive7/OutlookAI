@@ -825,9 +825,9 @@ public sealed class LiveDraftAsAskedTests
     }
 
     /// <summary>
-    /// What the person typed in the draft's open window since it was last saved is nowhere else, so an update that is refused
-    /// leaves the window as it was, and the next one that is not refused saves what he typed. The draft is a reply that was
-    /// started in another mail program, whose quoted mail Word does not show.
+    /// What the person typed in the draft's open window and did not save is nowhere else, so an update that is refused
+    /// leaves the window as it was, and the next one that is not refused saves what they typed. The draft is a reply that
+    /// was started in another mail program, whose quoted mail Word does not show.
     /// </summary>
     [Fact]
     [Trait("Requires", "MailAccount")]
