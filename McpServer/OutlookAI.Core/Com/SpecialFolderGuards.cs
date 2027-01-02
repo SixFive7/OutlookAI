@@ -27,7 +27,10 @@ namespace OutlookAI.Core.Com
         /// <summary>move_mail: the target is the store's Deleted Items or a folder under it.</summary>
         public const string TargetIsDeletedItems = "TargetIsDeletedItems";
 
-        /// <summary>move_mail: where the store's Deleted Items or Outbox is could not be established, so the move is refused.</summary>
+        /// <summary>
+        /// move_mail: where the store's Deleted Items or Outbox is could not be established, for the target or for a mail that can be
+        /// waiting to be sent, so the move is refused.
+        /// </summary>
         public const string TargetGuardUnreadable = "TargetGuardUnreadable";
 
         /// <summary>move_mail: a folder above the target did not read, so whether it stands in Deleted Items is not known, and the move is refused.</summary>

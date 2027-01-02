@@ -438,6 +438,7 @@ namespace OutlookAI.Core.Services
 
             if (comError.StartsWith("CrossStoreTarget:", StringComparison.Ordinal)
                 || Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotStarted, out _)
+                || Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.WindowsNotRead, out _)
                 || Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotMoved, out _))
             {
                 return Com.MutationOutcome.Unchanged;
@@ -542,6 +543,13 @@ namespace OutlookAI.Core.Services
                     + "responsive (see outlook_health).";
             }
 
+            if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.WindowsNotRead, out string unanswered))
+            {
+                return "A window of Outlook did not say which mail it shows (" + unanswered + "), so the user can have this draft open "
+                    + "there and be working in it. Nothing was moved. Call again; if it keeps happening, ask them to close the draft and "
+                    + "any message Outlook waits on.";
+            }
+
             if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotMoved, out string refusedMove))
             {
                 return "Outlook answered the move with an error (" + refusedMove + "). Nothing was moved: the mail is still in its folder, with "
@@ -569,9 +577,9 @@ namespace OutlookAI.Core.Services
                 case "TargetIsOutbox":
                     return "Refused: mail is not moved to the Outbox. A draft is sent with send.";
                 case SpecialFolderGuards.TargetGuardUnreadable:
-                    return "Refused: whether '" + targetFolder + "' is the store's Deleted Items (or a folder in it) or its Outbox could "
-                        + "not be checked - Outlook would not say which folders those are - so the move was refused. Nothing was moved. "
-                        + "Retry when Outlook is responsive (see outlook_health).";
+                    return "Refused: Outlook would not say which folders are the store's Deleted Items and its Outbox. So it could not be "
+                        + "checked that mail may go to '" + targetFolder + "', and that it does not wait to be sent. Nothing was moved. Retry "
+                        + "when Outlook is responsive (see outlook_health).";
                 case SpecialFolderGuards.TargetPathUnreadable:
                     return "Refused: whether '" + targetFolder + "' stands in Deleted Items could not be checked - Outlook did not give "
                         + "every folder above it - so the move was refused. Nothing was moved. Retry when Outlook is responsive (see "

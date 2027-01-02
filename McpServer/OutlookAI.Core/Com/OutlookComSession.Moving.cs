@@ -214,7 +214,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Why a mail that was not sent yet has to stay where it is, or null. One that waits in the Outbox would never go out
         /// from another folder. One that the person has open with changes that are not saved would leave its window without a
-        /// mail to save them to. Runs on the STA thread.
+        /// mail to save them to. When Outlook does not say which folder the Outbox is, or which mail a window shows, it can be one
+        /// of these, and it stays too. Runs on the STA thread.
         /// </summary>
         private string? WhatKeepsTheMail(object item, object store, MoveOrigin origin)
         {
@@ -223,18 +224,24 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, origin.StoreId);
-            if (SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out string? outbox) == DefaultFolderResolution.Resolved
-                && SameId(outbox, origin.FolderEntryId)
-                && ComObjects.TryGetValue(() => (bool)((dynamic)item).Submitted) != false)
+            if (ComObjects.TryGetValue(() => (bool)((dynamic)item).Submitted) != false)
             {
-                return ComErrorTokens.WaitsInOutbox;
+                ComSpecialFolderStore special = new ComSpecialFolderStore(store, _namespace!, origin.StoreId);
+                switch (SpecialFolderGuards.ResolveEntryId(special, SpecialFolders.OlFolderOutbox, out string? outbox))
+                {
+                    case DefaultFolderResolution.Resolved when SameId(outbox, origin.FolderEntryId):
+                        return ComErrorTokens.WaitsInOutbox;
+                    case DefaultFolderResolution.Unreadable:
+                        return SpecialFolderGuards.TargetGuardUnreadable;
+                }
             }
 
-            object? inWindow = MailInItsWindow(item, out _, out object? mainWindow, out _);
+            object? inWindow = MailInItsWindow(item, out _, out object? mainWindow, out string? notRead);
             try
             {
-                return inWindow != null && OpenDraftWindow.HoldsUnsaved(item, inWindow) ? ComErrorTokens.OpenWithUnsavedChanges : null;
+                return inWindow != null
+                    ? OpenDraftWindow.HoldsUnsaved(item, inWindow) ? ComErrorTokens.OpenWithUnsavedChanges : null
+                    : notRead == null ? null : ComErrorTokens.With(ComErrorTokens.WindowsNotRead, notRead);
             }
             finally
             {
