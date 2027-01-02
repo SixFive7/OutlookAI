@@ -11,6 +11,66 @@ namespace OutlookAI.Core.Com
     // Writing a draft's text in Word's editor, and reading back what was stored.
     public sealed partial class OutlookComSession
     {
+        /// <summary>What <see cref="ReviseHeldDocument"/> is to write in a draft.</summary>
+        private sealed class DraftToWrite
+        {
+            /// <summary>The new text; null leaves the one that is there.</summary>
+            internal ComDraftBody? Body { get; init; }
+
+            /// <summary>The signature that is put in; null for none.</summary>
+            internal ComSignatureOverride? Signature { get; init; }
+
+            /// <summary>
+            /// Whether that is the account's default one. Without a file, or when Outlook has put it in already, it is left
+            /// out and that is no failure.
+            /// </summary>
+            internal bool SignatureIsAccountDefault { get; init; }
+
+            /// <summary>Whether the signature that is there goes.</summary>
+            internal bool RemoveSignature { get; init; }
+
+            /// <summary>
+            /// Whether this is a reply or forward that Outlook has just made, in which nobody has written anything yet.
+            /// </summary>
+            internal bool JustDerived { get; init; }
+
+            /// <summary>What the draft was before an update; null for a draft that is being made.</summary>
+            internal DraftBefore? Stored { get; init; }
+
+            /// <summary>Outlook's main window when the user has the draft open in its reading pane; null otherwise.</summary>
+            internal object? MainWindow { get; init; }
+        }
+
+        /// <summary>What came of it. What was not reached is as in a new one.</summary>
+        private sealed class WrittenDraft
+        {
+            /// <summary>Why nothing was written; null when it was written and saved.</summary>
+            internal string? Error { get; private set; }
+
+            /// <summary>Whether a save had begun: only before it is a failure sure to have left the draft as it was.</summary>
+            internal bool SaveStarted { get; set; }
+
+            /// <summary>What an update found in the open document, before it wrote there.</summary>
+            internal DraftAsOpened? Opened { get; set; }
+
+            internal bool OutlookPutInTheSignature { get; set; }
+
+            internal bool AccountDefaultApplied { get; set; }
+
+            internal bool SignatureRemoved { get; set; }
+
+            /// <summary>Whether Outlook showed no window, and one was activated for the editor and hidden again.</summary>
+            internal bool PromotedWindowless { get; set; }
+
+            internal DraftWriteReport Objects { get; set; } = DraftWriteReport.Nothing;
+
+            internal WrittenDraft Failed(string error)
+            {
+                Error = error;
+                return this;
+            }
+        }
+
         /// <summary>
         /// Writes a text and a signature in a draft through Word's editor. Every draft goes through here: update_draft
         /// calls it, and the creators through <see cref="ComposeReopened"/>. In order: get the one inspector and its
@@ -25,41 +85,20 @@ namespace OutlookAI.Core.Com
         /// <para>
         /// A window that the user has the draft open in is never closed. The edit is one step there, which the user's
         /// Ctrl+Z takes back, and which is taken back here after a failure, because what the user typed since the last
-        /// save is nowhere else. The same goes for a reply in the reading pane of <paramref name="mainWindow"/>, which
-        /// has no inspector (<see cref="OpenDraftWindow.InReadingPane"/>).
+        /// save is nowhere else. The same goes for a reply in the reading pane of <see cref="DraftToWrite.MainWindow"/>,
+        /// which has no inspector (<see cref="OpenDraftWindow.InReadingPane"/>).
         /// </para>
         /// </summary>
-        /// <param name="justDerived">
-        /// Whether this is a reply or forward that Outlook has just made, in which nobody has written anything yet.
-        /// </param>
-        private (bool Ok, string? Error) ReviseHeldDocument(
-            object draftObject,
-            ComDraftBody? body,
-            ComSignatureOverride? signatureOverride,
-            bool measureSignatureInjection,
-            out long textBeforeTouch,
-            out long textAfterTouch,
-            bool signatureIsAccountDefault,
-            out bool accountDefaultApplied,
-            bool removeSignature,
-            out bool signatureRemoved,
-            out bool promotedWindowless,
-            DraftEditorGate editorGate,
-            bool justDerived,
-            DraftBefore? stored,
-            object? mainWindow,
-            out DraftAsOpened? opened,
-            out bool saveStarted,
-            out DraftWriteReport objects)
+        private WrittenDraft ReviseHeldDocument(object draftObject, DraftToWrite asked)
         {
-            saveStarted = false;
-            objects = DraftWriteReport.Nothing;
-            textBeforeTouch = 0;
-            textAfterTouch = 0;
-            accountDefaultApplied = false;
-            signatureRemoved = false;
-            promotedWindowless = false;
-            opened = null;
+            WrittenDraft done = new WrittenDraft();
+            DraftEditorGate editorGate = EditorGate();
+            ComDraftBody? body = asked.Body;
+            ComSignatureOverride? signatureOverride = asked.Signature;
+            bool signatureIsAccountDefault = asked.SignatureIsAccountDefault;
+            bool removeSignature = asked.RemoveSignature;
+            DraftBefore? stored = asked.Stored;
+            object? mainWindow = asked.MainWindow;
             dynamic draft = draftObject;
             object? inspector = null;
             object? document = null;
@@ -77,7 +116,7 @@ namespace OutlookAI.Core.Com
                 {
                     if (!signatureIsAccountDefault)
                     {
-                        return (false, ComposeDocument.SignatureFileMissing);
+                        return done.Failed(ComposeDocument.SignatureFileMissing);
                     }
 
                     // The account's default signature has no file any more, so there is none, as in Outlook itself.
@@ -87,10 +126,11 @@ namespace OutlookAI.Core.Com
                 // Ask for the inspector once and hold it. Each GetInspector makes another hidden inspector, and a
                 // second one after the first was released has made an Outlook without a window hang for good.
                 //
-                // This is the moment at which Outlook could put in the account's default signature itself, which the
-                // length of the text before and after tells. It has done that only in an inspector on the object a
-                // creator returned, which is never opened (ComposeReopened).
-                if (measureSignatureInjection)
+                // This is the moment at which Outlook could put in the account's default signature itself in a draft that
+                // is being made, which the length of the text before and after tells. It has done that only in an
+                // inspector on the object a creator returned, which is never opened (ComposeReopened).
+                long textBeforeTouch = 0;
+                if (stored == null)
                 {
                     textBeforeTouch = CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty);
                 }
@@ -108,18 +148,15 @@ namespace OutlookAI.Core.Com
 
                 if (inspector == null)
                 {
-                    return (false, "NoInspector");
+                    return done.Failed("NoInspector");
                 }
 
                 // Only an update can find a window of the user: nobody has seen a draft that is still being made.
                 openOnScreen = mainWindow != null || (stored != null && NativeWindows.IsWindowVisible(NativeWindows.WindowOf(inspector)));
 
-                if (measureSignatureInjection)
-                {
-                    textAfterTouch = CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty);
-                }
-
-                if (signatureIsAccountDefault && textAfterTouch > textBeforeTouch)
+                done.OutlookPutInTheSignature = stored == null
+                    && CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty) > textBeforeTouch;
+                if (signatureIsAccountDefault && done.OutlookPutInTheSignature)
                 {
                     // Outlook put in the default signature itself, so it is not added a second time.
                     signatureOverride = null;
@@ -142,7 +179,7 @@ namespace OutlookAI.Core.Com
                 else
                 {
                     // Reported only when Outlook had no window that a person could see.
-                    promotedWindowless = route == DraftEditorRoute.Promote && windowless;
+                    done.PromotedWindowless = route == DraftEditorRoute.Promote && windowless;
                     wordBefore = WordRange.ReadWholeText(document!);
                 }
 
@@ -151,7 +188,7 @@ namespace OutlookAI.Core.Com
                 // mail. In a saved draft the user's text stands above it, so the line that Outlook puts above a quote
                 // tells where it begins, and a signature is known by its words. This has to come before anything is
                 // written.
-                if (error == null && justDerived)
+                if (error == null && asked.JustDerived)
                 {
                     _ = UnmarkedQuote.MarkWhatIsThere(document!);
                 }
@@ -163,10 +200,10 @@ namespace OutlookAI.Core.Com
                 if (error == null && stored != null)
                 {
                     // What an update does not replace has to be there afterwards, also when the update fails.
-                    opened = DraftAsOpened.Read(document!, openOnScreen);
+                    done.Opened = DraftAsOpened.Read(document!, openOnScreen);
 
                     // The part exists and is not marked, so the new text would take its place.
-                    string? notShown = stored.NotShownIn(opened);
+                    string? notShown = stored.NotShownIn(done.Opened);
                     error = notShown == null ? null : ComErrorTokens.With(ComErrorTokens.PartNotInEditor, notShown);
                 }
 
@@ -174,7 +211,7 @@ namespace OutlookAI.Core.Com
                 {
                     object written = document!;
                     ComSignatureOverride? signature = signatureOverride;
-                    DraftAsOpened? held = opened;
+                    DraftAsOpened? held = done.Opened;
                     void ReadTextAfter()
                     {
                         if (held != null && body != null)
@@ -187,7 +224,7 @@ namespace OutlookAI.Core.Com
                     {
                         // The window stays open, so the mail in it is saved. Saving is part of the one step, so that a
                         // failed save takes the text back too.
-                        (error, signatureRemoved, accountDefaultApplied, objects) = AsOneStep(
+                        (error, done.SignatureRemoved, done.AccountDefaultApplied, done.Objects) = AsOneStep(
                             written, held!, signature == null && !removeSignature,
                             () => WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature),
                             () =>
@@ -201,7 +238,7 @@ namespace OutlookAI.Core.Com
                     }
                     else
                     {
-                        (error, signatureRemoved, accountDefaultApplied, objects) =
+                        (error, done.SignatureRemoved, done.AccountDefaultApplied, done.Objects) =
                             WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature);
                         wordAfter = WordRange.ReadWholeText(written);
                         if (error == null)
@@ -250,21 +287,21 @@ namespace OutlookAI.Core.Com
                         ComposeSurface.DirectEditNotKept(editorGate);
                     }
 
-                    return (false, ComErrorTokens.EditNotKept);
+                    return done.Failed(ComErrorTokens.EditNotKept);
                 }
 
-                return (flushed, error);
+                return flushed ? done : done.Failed(error ?? "BodyReplaceFailed");
             }
             catch (Exception ex) when (!flushed && IsComCallFailure(ex))
             {
                 // Not after the save. Then only reading the draft back is left, and when that fails nobody knows
                 // whether the text is in it. The caller has to report an error, because a creator that is told "not
                 // placed" puts the text in a second time.
-                return (false, DescribeComFailure(ex));
+                return done.Failed(DescribeComFailure(ex));
             }
             finally
             {
-                saveStarted = saving;
+                done.SaveStarted = saving;
                 if (!flushed && inspector != null && !openOnScreen)
                 {
                     // Close without saving, so that a failed edit leaves the draft as it was. After a success the

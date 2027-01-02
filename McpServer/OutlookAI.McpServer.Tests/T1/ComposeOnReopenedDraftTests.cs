@@ -207,8 +207,8 @@ public sealed class ComposeOnReopenedDraftTests
     {
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
         int marked = body.IndexOf("UnmarkedDraft.Mark(", StringComparison.Ordinal);
-        int read = body.IndexOf("opened = DraftAsOpened.Read(document!, openOnScreen);", StringComparison.Ordinal);
-        int refused = body.IndexOf("stored.NotShownIn(opened)", StringComparison.Ordinal);
+        int read = body.IndexOf("done.Opened = DraftAsOpened.Read(document!, openOnScreen);", StringComparison.Ordinal);
+        int refused = body.IndexOf("stored.NotShownIn(done.Opened)", StringComparison.Ordinal);
         Assert.True(marked >= 0 && read > marked && refused > read && refused < FirstWrite(body), "a part the editor does not show must be missed before anything is written over it");
         string update = CodeOnly(MemberBody("TryUpdateDraft"));
         Assert.True(
@@ -219,7 +219,7 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("expected = DraftExpectation.OfAnUpdate(", update, StringComparison.Ordinal);
     }
 
-    private const string HandsOverTheStoredDraft = @"justDerived: false,\s+before, mainWindow, out opened,";
+    private const string HandsOverTheStoredDraft = @"new DraftToWrite\s+\{[^}]*Stored = before,\s+MainWindow = mainWindow,\s+\}";
 
     /// <summary>
     /// The window a person has the draft open in holds what they typed since the last save, and nothing else does;
@@ -250,7 +250,7 @@ public sealed class ComposeOnReopenedDraftTests
         // when one of them fails (DraftAsOpenedTests, OneUndoStepTests). Nothing else undoes a step in the person's
         // window.
         Assert.Matches(
-            @"if \(openOnScreen\)\s+\{\s+\(error, signatureRemoved, accountDefaultApplied, objects\) = AsOneStep\(\s+written, held!, signature == null && !removeSignature,\s+"
+            @"if \(openOnScreen\)\s+\{\s+\(error, done\.SignatureRemoved, done\.AccountDefaultApplied, done\.Objects\) = AsOneStep\(\s+written, held!, signature == null && !removeSignature,\s+"
             + @"\(\) => WriteInto\([^;]+;\s+string\? refused = DraftEdit\.MarkChanged\(inspector!\);\s+saving = refused == null;\s+return refused \?\? DraftEdit\.Save\(inspector!\);",
             body);
         Assert.Contains("OneUndoStep.Run(document, \"OutlookAI\", () =>", CodeOnly(MemberBody("AsOneStep")), StringComparison.Ordinal);
@@ -399,7 +399,7 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.True(firstMark > marked && firstMark < closeSave, "Close(olSave) must be marked as the start of the save");
         Assert.True(secondMark > closeSave && secondMark < currentItemSave, "CurrentItem.Save() must be marked as the start of the save");
         Assert.Equal(2, Count(body, "saving = true;"));
-        Assert.Contains("saveStarted = saving;", body[body.LastIndexOf("finally", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains("done.SaveStarted = saving;", body[body.LastIndexOf("finally", StringComparison.Ordinal)..], StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -411,7 +411,7 @@ public sealed class ComposeOnReopenedDraftTests
     public void TheQuotedMail_IsMarkedBeforeTheFirstWrite_AndWholeOnlyInAReplyOrForwardJustMade()
     {
         string body = CodeOnly(MemberBody("ReviseHeldDocument"));
-        int fresh = body.IndexOf("if (error == null && justDerived)", StringComparison.Ordinal);
+        int fresh = body.IndexOf("if (error == null && asked.JustDerived)", StringComparison.Ordinal);
         Assert.True(fresh > body.IndexOf("ComposeSurface.ObtainWordEditor(", StringComparison.Ordinal), "a draft is marked once its editor is there");
         Assert.True(body.IndexOf("UnmarkedQuote.MarkWhatIsThere(document!)", StringComparison.Ordinal) > fresh);
         int saved = body.IndexOf("else if (error == null)", fresh, StringComparison.Ordinal);
@@ -423,7 +423,9 @@ public sealed class ComposeOnReopenedDraftTests
         Assert.Contains("justDerived: true, ref capturedSavedEntryId, out ", CodeOnly(MemberBody("TryCreateDerivedDraft")), StringComparison.Ordinal);
         Assert.Contains("justDerived: false, ref capturedSavedEntryId, out ", CodeOnly(MemberBody("TryCreateNewDraft")), StringComparison.Ordinal);
         Assert.Matches(HandsOverTheStoredDraft, CodeOnly(MemberBody("TryUpdateDraft")));
-        Assert.Contains("EditorGate(), justDerived, stored: null,", CodeOnly(MemberBody("ComposeReopened")), StringComparison.Ordinal);
+        string making = CodeOnly(MemberBody("ComposeReopened"));
+        Assert.Contains("JustDerived = justDerived,", making, StringComparison.Ordinal);
+        Assert.DoesNotContain("Stored = ", making, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -644,11 +644,17 @@ namespace OutlookAI.Core.Com
             ComSignatureOverride? toInsert = signature.FilePath != null
                 ? new ComSignatureOverride(signature.Name!, signature.FilePath)
                 : null;
-            (bool placed, string? error) = ReviseHeldDocument(
-                mail!, body, toInsert, measureSignatureInjection: true,
-                out long textBefore, out long textAfter, signatureIsAccountDefault: signature.IsDefault, out bool defaultApplied,
-                removeSignature: signature.RemoveExisting, out bool _, out bool promotedWindowless, EditorGate(), justDerived, stored: null, mainWindow: null,
-                out DraftAsOpened? _, out bool _, out DraftWriteReport _);
+            WrittenDraft written = ReviseHeldDocument(
+                mail!,
+                new DraftToWrite
+                {
+                    Body = body,
+                    Signature = toInsert,
+                    SignatureIsAccountDefault = signature.IsDefault,
+                    RemoveSignature = signature.RemoveExisting,
+                    JustDerived = justDerived,
+                });
+            bool placed = written.Error == null;
             if (!placed)
             {
                 // Without the editor the text is still not lost. The draft is as it was saved, without a signature, and
@@ -657,11 +663,11 @@ namespace OutlookAI.Core.Com
             }
 
             // Promoted means that Outlook showed no window and one had to be activated for the editor.
-            bool outlookInjected = placed && textAfter > textBefore && !signature.RemoveExisting;
+            bool outlookInjected = placed && written.OutlookPutInTheSignature && !signature.RemoveExisting;
             bool applied = placed && toInsert != null;
             return new ComposeOutcome(
-                signature.Name, SignatureInjected: outlookInjected || defaultApplied, OverrideApplied: applied,
-                OverrideError: placed ? null : error, WordPlaced: placed, SurfacePromoted: placed && promotedWindowless,
+                signature.Name, SignatureInjected: outlookInjected || written.AccountDefaultApplied, OverrideApplied: applied,
+                OverrideError: written.Error, WordPlaced: placed, SurfacePromoted: placed && written.PromotedWindowless,
                 ComSignatureOutcome.From(signature, applied || (outlookInjected && signature.IsDefault) ? signature.Name : null));
         }
 

@@ -133,16 +133,24 @@ namespace OutlookAI.Core.Com
 
                     if (body != null || signatureOverride != null)
                     {
-                        (bool ok, string? composeError) = ReviseHeldDocument(
-                            item!, body, toInsert, measureSignatureInjection: false, out _, out _, signatureIsAccountDefault: false, out _,
-                            removeSignature: signature?.RemoveExisting == true, out bool signatureRemoved, out _, EditorGate(), justDerived: false,
-                            before, mainWindow, out opened, out bool saveStarted, out objects);
-                        if (!ok)
+                        WrittenDraft written = ReviseHeldDocument(
+                            item!,
+                            new DraftToWrite
+                            {
+                                Body = body,
+                                Signature = toInsert,
+                                RemoveSignature = signature?.RemoveExisting == true,
+                                Stored = before,
+                                MainWindow = mainWindow,
+                            });
+                        if (written.Error != null)
                         {
-                            capturedError = RevisionFailure(saveStarted, composeError ?? "BodyReplaceFailed");
+                            capturedError = RevisionFailure(written.SaveStarted, written.Error);
                             return null;
                         }
 
+                        opened = written.Opened;
+                        objects = written.Objects;
                         wordPlaced = true;
                         bodyReplaced = body is { LeavesText: false };
                         overrideApplied = toInsert != null;
@@ -156,7 +164,7 @@ namespace OutlookAI.Core.Com
                             changed.Add("objectsRemoved");
                         }
 
-                        if (toInsert != null || signatureRemoved)
+                        if (toInsert != null || written.SignatureRemoved)
                         {
                             changed.Add("signature");
                         }
@@ -164,7 +172,7 @@ namespace OutlookAI.Core.Com
                         if (signature != null)
                         {
                             signatureOutcome = ComSignatureOutcome.From(
-                                signature, toInsert?.Name, signature.RemoveExisting ? signatureRemoved : (bool?)null);
+                                signature, toInsert?.Name, signature.RemoveExisting ? written.SignatureRemoved : (bool?)null);
                         }
 
                         // Without a new text the old one has to be there still, without a new signature the old one,
