@@ -241,7 +241,8 @@ function Invoke-SelfTest {
     $script:TestbedGateDirectoryOverride = Join-Path $orderScratch 'gate'
     try {
         & {
-            function Get-TestbedVmSizes { return $sizes }
+            $asked = New-Object System.Collections.Generic.List[string]
+            function Get-TestbedVmSizes { $asked.Add('sizes'); return $sizes }
             function Get-TestbedProcessorBudget { return 12 }
             foreach ($vm in @(Get-TestbedVmNames)) { $sizes[$vm].HoldsBytes = 8GB }
             $TestbedHostReserveBytes = 0L
@@ -263,6 +264,18 @@ function Invoke-SelfTest {
             $buildRun = Join-TestbedQueue -Run 'r-build' -What 'self-test, a build run after it' -Candidates $TestbedPools['build']
             & $holdLeases @('OutlookAI-Build2', 'OutlookAI-Build3')
             Assert-SelfTestEqual 'one build VM comes free: the 4 processors do not go to the later build run' 'False|run r-live, queued before this one, waits for OutlookAI-Indexed, and with OutlookAI-Build taken it would not fit when the first of the test VMs in use is free: 8 - 4 + 4 + 6 is 14 of the 12 logical processors they may have together' (& $try 'r-build' $buildRun 'OutlookAI-Build')
+            Assert-SelfTestEqual 'that start asked Hyper-V for the VMs'' sizes once' 1 $asked.Count
+            & {
+                $TestbedHostReserveBytes = 1024TB
+                Assert-SelfTestTrue 'the processors are asked before the memory' ((& $try 'r-build' $null 'OutlookAI-Indexed').StartsWith('False|the test VMs in use hold 8 of the 12'))
+                function Get-TestbedProcessorBudget { return 64 }
+                Assert-SelfTestTrue 'and the memory once they fit' ((& $try 'r-build' $null 'OutlookAI-Indexed').StartsWith('False|the host has '))
+            }
+            $asked.Clear()
+            $loaded = Enter-TestbedStart -Look ([pscustomobject]@{ Go = $true; BusyPercent = 99.0; NormalPercent = 99.0; Seconds = 30.0; Note = '' }) -Run 'r-build' -VmName 'OutlookAI-Build'
+            $unnamed = Enter-TestbedStart -Look $quietLook -Run 'r-build'
+            Exit-TestbedStart $unnamed
+            Assert-SelfTestEqual 'neither a start that the load holds back nor one that names no VM asks Hyper-V anything' 'False|True|0' "$($loaded.Go)|$($unnamed.Go)|$($asked.Count)"
             Assert-SelfTestTrue 'nor yet to the live run, whose guest needs 6' ((& $try 'r-live' $liveTicket 'OutlookAI-Indexed').StartsWith('False|the test VMs in use hold 8 of the 12'))
             & $holdLeases @('OutlookAI-Build2')
             Assert-SelfTestTrue 'a second comes free: the build run still waits' ((& $try 'r-build' $buildRun 'OutlookAI-Build').StartsWith('False|OutlookAI-Indexed goes to run r-live'))
@@ -300,9 +313,6 @@ function Invoke-SelfTest {
         $TestbedLoadReadings.Clear()
         Remove-Item -LiteralPath $orderScratch -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $loadCode = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
-    $startAt = $loadCode.IndexOf('function Enter-TestbedStart')
-    Assert-SelfTestEqual 'the budget is decided in the start, under the gate''s claim, after the load and only for a VM the start names' $true ($startAt -gt 0 -and $loadCode.IndexOf('if (-not $why -and $VmName) {', $startAt) -gt $loadCode.IndexOf('$why = Get-TestbedGateVerdict -Pause (Get-TestbedPause)', $startAt))
 
     Write-Host ''
     Write-Host '== the memory budget =='
@@ -313,12 +323,17 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'and waits with 24, counting the guest''s growth before it shows in the free memory' 'the host has 24.0 GB available, and the test VMs in use will take 4.0 GB more as they grow to their realistic sizes (OutlookAI-Indexed 4.0 GB more); OutlookAI-Build2 needs 6.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 24GB -InUse $growing -Candidate 'OutlookAI-Build2' -CandidateBytes 6GB)
     Assert-SelfTestEqual 'a VM holding more than its realistic size takes nothing back' '' (Get-TestbedMemoryVerdict -AvailableBytes 22GB -InUse @([pscustomobject]@{ Name = 'OutlookAI-Indexed'; RealisticBytes = 6GB; HoldsBytes = 7GB }) -Candidate 'OutlookAI-Build' -CandidateBytes 6GB)
     Assert-SelfTestEqual 'with none in use, a VM waits until its size and the 16 GB fit' 'the host has 21.0 GB available; OutlookAI-Exchange needs 8.0 GB, and 16 GB stay free for the maintainer' (Get-TestbedMemoryVerdict -AvailableBytes 21GB -InUse @() -Candidate 'OutlookAI-Exchange' -CandidateBytes 8GB)
-    $loadText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
-    $startText = $loadText.Substring($loadText.IndexOf('function Enter-TestbedStart'))
-    $turnText = [regex]::Match($loadText, '(?s)function Get-TestbedTurnVerdict \{.*?\n\}').Value
-    Assert-SelfTestEqual 'the start asks Hyper-V once, narrowly, after the load: the processors, then the memory' $true ($startText.IndexOf('$sizes = Get-TestbedVmSizes') -gt $startText.IndexOf('$why = Get-TestbedGateVerdict') -and $startText.IndexOf('Get-TestbedTurnVerdict -InUse') -gt $startText.IndexOf('$sizes = Get-TestbedVmSizes') -and $turnText.IndexOf('Get-TestbedMemoryVerdict') -gt $turnText.IndexOf('Get-TestbedBudgetVerdict') -and ([regex]::Matches($loadText, '\$sizes = Get-TestbedVmSizes')).Count -eq 1)
-    $sizesText = [regex]::Match($loadText, '(?s)function Get-TestbedVmSizes \{.*?\n\}').Value
-    Assert-SelfTestEqual 'with one query of Msvm_SummaryInformation for what it reads, never Get-VM' $true ($sizesText.Contains('SELECT Name, NumberOfProcessors, MemoryUsage FROM Msvm_SummaryInformation WHERE') -and -not $sizesText.Contains('Get-VM '))
+    & {
+        $asked = New-Object System.Collections.Generic.List[string]
+        $id = '11111111-2222-3333-4444-555555555555'
+        Set-Item function:local:Get-TestbedVms { param([string[]] $Name) return [pscustomobject]@{ Name = 'OutlookAI-Build'; Id = $id } }
+        Set-Item function:local:Get-TestbedCimSession { return $null }
+        function Get-CimInstance { param($CimSession, [string] $Namespace, [string] $Query, $ErrorAction) $asked.Add($Query); return [pscustomobject]@{ Name = $id; NumberOfProcessors = 4; MemoryUsage = 6144 } }
+        $script:TestbedVmIdsByName = $null
+        try { $read = Get-TestbedVmSizes } finally { $script:TestbedVmIdsByName = $null }
+        Assert-SelfTestEqual 'the sizes are read with one query of Hyper-V, for what is used and for the testbed''s VMs alone' "SELECT Name, NumberOfProcessors, MemoryUsage FROM Msvm_SummaryInformation WHERE Name='$id'" ($asked -join ' | ')
+        Assert-SelfTestEqual 'the processors, and the memory in bytes' "4 $(6GB)" "$($read['OutlookAI-Build'].Processors) $($read['OutlookAI-Build'].HoldsBytes)"
+    }
 
     Write-Host ''
     Write-Host '== the switch, the starts and the waiting runs, on a scratch directory =='
@@ -438,11 +453,13 @@ function Invoke-SelfTest {
         [void](Set-TestbedPauseOff)
         $waited = Wait-TestbedGate -Run 'r-wait' -What 'a self-test wait' -TimeoutMinutes 0 -Say { param($line) $said.Add($line) } -LimitPercent 101 -WindowSeconds 1 -PollSeconds 1
         Assert-SelfTestEqual 'switch off: the wait ends at once' 'True|0' ("{0}|{1}" -f $waited.Go, [int]$waited.WaitedSeconds)
-        $gateText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestbedLoad.ps1'))
-        $waitAt = $gateText.IndexOf('function Wait-TestbedGate')
-        $waitBody = ''
-        if ($waitAt -ge 0) { $waitBody = $gateText.Substring($waitAt) }
-        Assert-SelfTestEqual 'between looks a waiting run sleeps on the testbed''s files, 30 s at most - never a poll of its own' $true ($waitBody.Contains('[void](Wait-TestbedChange -Seconds $PollSeconds)') -and $waitBody.Contains('[int] $PollSeconds = $TestbedWaitSeconds') -and -not $waitBody.Contains('Start-Sleep') -and $TestbedWaitSeconds -eq 30)
+        & {
+            $slept = New-Object System.Collections.Generic.List[string]
+            Set-Item function:local:Wait-TestbedChange { param([int] $Seconds) $slept.Add("$Seconds s"); if ($slept.Count -eq 2) { [void](Set-TestbedPauseOff) } }
+            [void](Set-TestbedPauseOn -Reason 'self-test')
+            $waited = Wait-TestbedGate -Run 'r-wait' -What 'a self-test wait' -TimeoutMinutes 5 -Say { param($line) $said.Add($line) } -LimitPercent 101 -WindowSeconds 1
+            Assert-SelfTestEqual 'between looks a waiting run sleeps on the testbed''s files, 30 s at most, and goes on with the first look that lets it' 'True|30 s, 30 s' "$($waited.Go)|$($slept -join ', ')"
+        }
 
         # The start, under the gate's claim, which TestbedLeasePath.ps1 keeps in the machine's own leases
         # directory.
