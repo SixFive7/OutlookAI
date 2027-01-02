@@ -104,4 +104,14 @@ public sealed class SourceTextTests
 
         Assert.Equal("        Right();", SourceText.MemberBody(lines, "partial void End(", "    ", "C"));
     }
+
+    /// <summary>A member of one expression has no braces, and the next pair is another member's.</summary>
+    [Fact]
+    public void AMemberWithoutBraces_HasNoBody_AndTheNextOnesIsNotTakenForIt()
+    {
+        string[] lines = { "    int Wanted()", "        => Right();", "", "    /// <summary>Another; one.</summary>", "    void Other()", "    {", "        Wrong();", "    }" };
+
+        Assert.ThrowsAny<XunitException>(() => SourceText.MemberBody(lines, "int Wanted(", "    ", "C"));
+        Assert.Equal("        Wrong();", SourceText.MemberBody(lines, "void Other(", "    ", "C"));
+    }
 }

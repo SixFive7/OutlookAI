@@ -72,7 +72,11 @@ internal static class SourceText
         return string.Join("\n", body.Split('\n').Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
     }
 
-    /// <summary>The lines between the first brace pair at <paramref name="braceIndent"/> after line <paramref name="declaration"/>.</summary>
+    /// <summary>
+    /// The lines between the first brace pair at <paramref name="braceIndent"/> after line <paramref name="declaration"/>. A member
+    /// that ends before that pair has no body of its own (an arrow and one expression), and then this fails: the pair is the
+    /// next member's.
+    /// </summary>
     public static string[] BodyAfter(string[] lines, int declaration, string braceIndent, string where, string what)
     {
         string openBrace = braceIndent + "{";
@@ -80,6 +84,9 @@ internal static class SourceText
         int open = Array.FindIndex(lines, declaration, l => string.Equals(l, openBrace, StringComparison.Ordinal));
         int close = open < 0 ? -1 : Array.FindIndex(lines, open + 1, l => string.Equals(l, closeBrace, StringComparison.Ordinal));
         Assert.True(open > declaration && close > open, "could not find the body of " + what + " in " + where);
+        Assert.False(
+            lines[declaration..open].Any(l => CodeOnly(l).TrimEnd().EndsWith(';')),
+            what + " in " + where + " has no body between braces: the next ones belong to another member");
         return lines[(open + 1)..close];
     }
 
