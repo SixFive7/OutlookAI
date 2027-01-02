@@ -109,6 +109,9 @@ namespace OutlookAI.Core.Services
                     DisplayName = a.DisplayName,
                     DeliveryStore = a.DeliveryStoreDisplayName,
                     DeliveryStoreId = DeliveryStoreIdOf(a, stores),
+                    OpenFailure = a.SmtpAddress == null && a.DisplayName == null && a.DeliveryStoreOpenFailure != null
+                        ? "Outlook did not open this account (" + a.DeliveryStoreOpenFailure + ")"
+                        : null,
                 }).ToList(),
                 Stores = storeViews,
             };

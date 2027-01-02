@@ -19,6 +19,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>The ID of that mailbox, for store_id.</summary>
         public string? DeliveryStoreId { get; set; }
+
+        /// <summary>Why nothing else is known of this account; absent for one that Outlook opened.</summary>
+        public string? OpenFailure { get; set; }
     }
 
     /// <summary>One mailbox of list_accounts.</summary>

@@ -215,7 +215,8 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// Why <c>Account.DeliveryStore</c> did not open, in the words of
         /// <see cref="OutlookAI.Core.AddIn.ComObjects.DescribeFailure"/>; null when it opened or the account has none. It can
-        /// tell whose mailbox a store is that does not open (<see cref="StoreOpenFailures"/>).
+        /// tell whose mailbox a store is that does not open (<see cref="StoreOpenFailures"/>). Without an address and a name, it is
+        /// why the account itself did not open.
         /// </summary>
         public string? DeliveryStoreOpenFailure { get; }
     }

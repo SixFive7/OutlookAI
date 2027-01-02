@@ -11,7 +11,9 @@ namespace OutlookAI.Core.Com
     // Accounts and mailboxes: what the profile holds, and the account that belongs to a mailbox.
     public sealed partial class OutlookComSession
     {
-        /// <summary>The mail accounts of the profile.</summary>
+        /// <summary>
+        /// The mail accounts of the profile. One that Outlook refuses to give has no address and no name, only what Outlook answered.
+        /// </summary>
         public IReadOnlyList<ComAccountInfo> GetAccounts()
         {
             EnsureNotDisposed();
@@ -25,16 +27,22 @@ namespace OutlookAI.Core.Com
                 {
                     session = ns.Session;
                     accounts = ((dynamic)session!).Accounts;
-                    dynamic accountCollection = (dynamic)accounts!;
-                    int count = accountCollection.Count;
+                    AccountList collection = new AccountList(accounts!);
+                    int count = collection.Count;
                     for (int i = 1; i <= count; i++)
                     {
                         object? account = null;
                         object? deliveryStore = null;
                         try
                         {
-                            account = accountCollection[i];
-                            dynamic acc = (dynamic)account!;
+                            account = collection[i];
+                            if (account == null)
+                            {
+                                result.Add(new ComAccountInfo(null, null, null, deliveryStoreOpenFailure: collection.Refusal));
+                                continue;
+                            }
+
+                            dynamic acc = account;
                             string? smtp = TryGetString(() => (string?)acc.SmtpAddress);
                             string? display = TryGetString(() => (string?)acc.DisplayName);
                             string? deliveryName = null;
@@ -346,7 +354,7 @@ namespace OutlookAI.Core.Com
             {
                 session = ns.Session;
                 accounts = ((dynamic)session!).Accounts;
-                dynamic collection = (dynamic)accounts!;
+                AccountList collection = new AccountList(accounts!);
                 int count = collection.Count;
                 for (int i = 1; i <= count; i++)
                 {
@@ -360,6 +368,7 @@ namespace OutlookAI.Core.Com
                     Release(account);
                 }
 
+                collection.ThrowIfOneWasRefused();
                 return null;
             }
             finally
@@ -384,7 +393,7 @@ namespace OutlookAI.Core.Com
             {
                 session = ns.Session;
                 accounts = ((dynamic)session!).Accounts;
-                dynamic collection = (dynamic)accounts!;
+                AccountList collection = new AccountList(accounts!);
                 int count = collection.Count;
                 for (int i = 1; i <= count; i++)
                 {
