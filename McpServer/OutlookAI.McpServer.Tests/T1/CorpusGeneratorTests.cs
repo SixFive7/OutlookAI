@@ -338,108 +338,41 @@ public class CorpusGeneratorTests
     private static CorpusStoreFacts GoodFacts(string name = "Corpus PST")
         => new(name, true, 3, @"D:\corpus\corpus.pst");
 
-    [Fact]
-    public void Store_AcceptedOnlyWhenTheAllowlistAndAllFourFactsAgree()
-    {
-        Assert.Equal(
-            CorpusStoreRefusal.None,
-            CorpusSafety.EvaluateStore(GoodFacts(), new[] { "Corpus PST" }));
-    }
-
-    [Fact]
-    public void Store_RefusedWithoutAnAllowlist()
-    {
-        Assert.Equal(CorpusStoreRefusal.NoAllowlist, CorpusSafety.EvaluateStore(GoodFacts(), null));
-        Assert.Equal(CorpusStoreRefusal.NoAllowlist, CorpusSafety.EvaluateStore(GoodFacts(), Array.Empty<string>()));
-    }
-
-    [Fact]
-    public void Store_RefusedWhenItIsNotOnTheAllowlist()
-    {
-        Assert.Equal(
-            CorpusStoreRefusal.NotOnAllowlist,
-            CorpusSafety.EvaluateStore(GoodFacts("Production Mailbox"), new[] { "Corpus PST" }));
-    }
-
-    [Fact]
-    public void Store_AllowlistMatchesWholeNamesOnlyAndNeverAPattern()
-    {
-        // A prefix, a suffix or a wildcard does not match: a pattern can match more than was meant.
-        Assert.Equal(
-            CorpusStoreRefusal.NotOnAllowlist,
-            CorpusSafety.EvaluateStore(GoodFacts("Corpus PST (production)"), new[] { "Corpus PST" }));
-        Assert.Equal(
-            CorpusStoreRefusal.NotOnAllowlist,
-            CorpusSafety.EvaluateStore(GoodFacts("Corpus"), new[] { "Corpus PST" }));
-        Assert.Equal(
-            CorpusStoreRefusal.NotOnAllowlist,
-            CorpusSafety.EvaluateStore(GoodFacts("Corpus PST"), new[] { "*" }));
-        Assert.Equal(
-            CorpusStoreRefusal.NotOnAllowlist,
-            CorpusSafety.EvaluateStore(GoodFacts("Corpus PST"), new[] { "%" }));
-    }
-
-    [Fact]
-    public void Store_AllowlistIgnoresCaseAndSurroundingWhitespace()
-    {
-        Assert.Equal(
-            CorpusStoreRefusal.None,
-            CorpusSafety.EvaluateStore(GoodFacts("corpus pst"), new[] { "  Corpus PST  " }));
-    }
-
-    [Fact]
-    public void Store_RefusedWhenItBelongsToAMailAccount()
-    {
-        Assert.Equal(
-            CorpusStoreRefusal.NotADataFileStore,
-            CorpusSafety.EvaluateStore(GoodFacts() with { IsDataFileStore = false }, new[] { "Corpus PST" }));
-    }
-
+    /// <summary>
+    /// A corpus is written only into a data file of its own, whose whole name was given, and of which everything is known.
+    /// </summary>
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(4)]
-    public void Store_RefusedForEveryExchangeStoreType(int exchangeStoreType)
+    [InlineData(CorpusStoreRefusal.None, "Corpus PST", true, 3, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.None, "corpus pst", true, 3, @"D:\corpus\corpus.pst", "  Corpus PST  ")]
+    [InlineData(CorpusStoreRefusal.NoAllowlist, "Corpus PST", true, 3, @"D:\corpus\corpus.pst", null)]
+    [InlineData(CorpusStoreRefusal.NotOnAllowlist, "Production Mailbox", true, 3, @"D:\corpus\corpus.pst", "Corpus PST")]
+    // A prefix, a suffix or a wildcard does not match: a pattern can match more than was meant.
+    [InlineData(CorpusStoreRefusal.NotOnAllowlist, "Corpus PST (production)", true, 3, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.NotOnAllowlist, "Corpus", true, 3, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.NotOnAllowlist, "Corpus PST", true, 3, @"D:\corpus\corpus.pst", "*")]
+    [InlineData(CorpusStoreRefusal.NotOnAllowlist, "Corpus PST", true, 3, @"D:\corpus\corpus.pst", "%")]
+    // The store of a mail account.
+    [InlineData(CorpusStoreRefusal.NotADataFileStore, "Corpus PST", false, 3, @"D:\corpus\corpus.pst", "Corpus PST")]
+    // Every kind of Exchange store.
+    [InlineData(CorpusStoreRefusal.ExchangeStore, "Corpus PST", true, 0, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.ExchangeStore, "Corpus PST", true, 1, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.ExchangeStore, "Corpus PST", true, 2, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.ExchangeStore, "Corpus PST", true, 4, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.NotAPstFile, "Corpus PST", true, 3, @"D:\corpus\corpus.ost", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.NotAPstFile, "Corpus PST", true, 3, @"D:\corpus\corpus", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.NotAPstFile, "Corpus PST", true, 3, "", "Corpus PST")]
+    // What could not be read.
+    [InlineData(CorpusStoreRefusal.Unprovable, "Corpus PST", null, 3, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.Unprovable, "Corpus PST", true, null, @"D:\corpus\corpus.pst", "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.Unprovable, "Corpus PST", true, 3, null, "Corpus PST")]
+    [InlineData(CorpusStoreRefusal.NoStoreName, null, true, 3, @"D:\corpus\corpus.pst", "Corpus PST")]
+    public void OnlyADataFileThatWasNamed_AndIsKnownToBeOne_IsWrittenTo(
+        CorpusStoreRefusal expected, string? name, bool? isDataFile, int? exchangeStoreType, string? filePath, string? allowed)
     {
-        Assert.Equal(
-            CorpusStoreRefusal.ExchangeStore,
-            CorpusSafety.EvaluateStore(
-                GoodFacts() with { ExchangeStoreType = exchangeStoreType }, new[] { "Corpus PST" }));
-    }
+        CorpusStoreFacts facts = new(name, isDataFile, exchangeStoreType, filePath);
 
-    [Theory]
-    [InlineData(@"D:\corpus\corpus.ost")]
-    [InlineData(@"D:\corpus\corpus")]
-    [InlineData("")]
-    public void Store_RefusedWhenTheBackingFileIsNotAPst(string filePath)
-    {
-        Assert.Equal(
-            CorpusStoreRefusal.NotAPstFile,
-            CorpusSafety.EvaluateStore(GoodFacts() with { FilePath = filePath }, new[] { "Corpus PST" }));
-    }
-
-    [Fact]
-    public void Store_RefusedWhenAFactCouldNotBeRead()
-    {
-        // A store of which something is not known is not written to.
-        foreach (CorpusStoreFacts facts in new[]
-                 {
-                     GoodFacts() with { IsDataFileStore = null },
-                     GoodFacts() with { ExchangeStoreType = null },
-                     GoodFacts() with { FilePath = null },
-                 })
-        {
-            Assert.Equal(CorpusStoreRefusal.Unprovable, CorpusSafety.EvaluateStore(facts, new[] { "Corpus PST" }));
-        }
-    }
-
-    [Fact]
-    public void Store_RefusedWhenItHasNoName()
-    {
-        Assert.Equal(
-            CorpusStoreRefusal.NoStoreName,
-            CorpusSafety.EvaluateStore(GoodFacts() with { DisplayName = null }, new[] { "Corpus PST" }));
+        Assert.Equal(expected, CorpusSafety.EvaluateStore(facts, allowed == null ? null : new[] { allowed }));
+        Assert.Equal(CorpusStoreRefusal.NoAllowlist, CorpusSafety.EvaluateStore(facts, Array.Empty<string>()));
     }
 
     [Fact]
@@ -491,50 +424,22 @@ public class CorpusGeneratorTests
 
     private static CorpusProfileFacts NoAccounts() => new(0, 0, 0);
 
-    [Fact]
-    public void Profile_AcceptedOnlyWhenThereAreNoAccountsAtAll()
+    /// <summary>
+    /// An account can send a mail from any store, because <c>SendUsingAccount</c> is set per mail, and items that end up in the
+    /// Outbox would be sent. So only a profile without accounts is written to.
+    /// </summary>
+    [Theory]
+    [InlineData(CorpusStoreRefusal.None, 0, 0, 0)]
+    [InlineData(CorpusStoreRefusal.TargetIsAccountDeliveryStore, 2, 1, 0)]
+    [InlineData(CorpusStoreRefusal.ProfileCanSend, 1, 0, 0)]
+    [InlineData(CorpusStoreRefusal.ProfileUnprovable, null, 0, 0)]
+    [InlineData(CorpusStoreRefusal.ProfileUnprovable, 3, 0, 1)]
+    // An account whose delivery store did not read may deliver here too, so the answer is "not proven" and not "one account
+    // delivers here".
+    [InlineData(CorpusStoreRefusal.ProfileUnprovable, 3, 1, 1)]
+    public void OnlyAProfileThatHasNoAccount_IsWrittenTo(CorpusStoreRefusal expected, int? accounts, int delivering, int unread)
     {
-        Assert.Equal(CorpusStoreRefusal.None, CorpusSafety.EvaluateProfile(NoAccounts()));
-    }
-
-    [Fact]
-    public void Profile_RefusedWhenAnAccountDeliversIntoTheTargetStore()
-    {
-        // Items that end up in the Outbox would be sent by a profile with an account.
-        Assert.Equal(
-            CorpusStoreRefusal.TargetIsAccountDeliveryStore,
-            CorpusSafety.EvaluateProfile(new CorpusProfileFacts(2, 1, 0)));
-    }
-
-    [Fact]
-    public void Profile_RefusedWhenAnyAccountExistsEvenIfNoneDeliversHere()
-    {
-        // An account can send a mail from any store, because SendUsingAccount is set per mail. So only a profile
-        // without accounts cannot send from this one.
-        Assert.Equal(
-            CorpusStoreRefusal.ProfileCanSend,
-            CorpusSafety.EvaluateProfile(new CorpusProfileFacts(1, 0, 0)));
-    }
-
-    [Fact]
-    public void Profile_RefusedWhenItCannotBeProven()
-    {
-        Assert.Equal(
-            CorpusStoreRefusal.ProfileUnprovable,
-            CorpusSafety.EvaluateProfile(new CorpusProfileFacts(null, 0, 0)));
-        Assert.Equal(
-            CorpusStoreRefusal.ProfileUnprovable,
-            CorpusSafety.EvaluateProfile(new CorpusProfileFacts(3, 0, 1)));
-    }
-
-    [Fact]
-    public void Profile_UnprovableOutranksDeliveringSoTheWeakerVerdictIsNeverReported()
-    {
-        // An account whose delivery store did not read may deliver here, so the answer is "not proven" and not "one
-        // account delivers here".
-        Assert.Equal(
-            CorpusStoreRefusal.ProfileUnprovable,
-            CorpusSafety.EvaluateProfile(new CorpusProfileFacts(3, 1, 1)));
+        Assert.Equal(expected, CorpusSafety.EvaluateProfile(new CorpusProfileFacts(accounts, delivering, unread)));
     }
 
     [Fact]
@@ -803,61 +708,35 @@ public class CorpusGeneratorTests
     private static string TaggedSubject(int ordinal, string corpusId = CorpusId)
         => new CorpusPlan(new CorpusPlanOptions(corpusId, 1, Anchor)).BuildSubject(ordinal);
 
+    /// <summary>
+    /// An item is deleted only when its id is on the list and its subject carries both tags of this corpus. The id alone is not
+    /// enough: an EntryID can be mistyped, or stand for another item by now.
+    /// <para>
+    /// A pattern such as "-like '*[OutlookAI-Corpus:vm1]*'" reads the brackets as a set of characters. It then matches nearly
+    /// every subject in a mailbox, and a delete by it takes real mail. The rule looks for the text itself.
+    /// </para>
+    /// </summary>
     [Fact]
-    public void MayDelete_NeedsBothTheEntryIdAndTheTag()
+    public void MayDelete_NeedsTheEntryIdAndBothTags()
     {
         HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ABC123" });
         Assert.True(CorpusSafety.MayDelete("ABC123", TaggedSubject(1), allowlist, CorpusId));
-    }
-
-    [Fact]
-    public void MayDelete_RefusesAnIdThatIsNotOnTheAllowlist()
-    {
-        HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ABC123" });
         Assert.False(CorpusSafety.MayDelete("DEF456", TaggedSubject(1), allowlist, CorpusId));
-    }
 
-    [Fact]
-    public void MayDelete_RefusesAnAllowlistedIdWhoseSubjectDoesNotCarryTheTags()
-    {
-        // The id alone is not enough: an EntryID can be mistyped, or stand for another item by now.
-        HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ABC123" });
-        Assert.False(CorpusSafety.MayDelete("ABC123", "Quarterly figures", allowlist, CorpusId));
-        Assert.False(CorpusSafety.MayDelete("ABC123", null, allowlist, CorpusId));
-        Assert.False(CorpusSafety.MayDelete("ABC123", string.Empty, allowlist, CorpusId));
-    }
-
-    [Fact]
-    public void MayDelete_RefusesAnotherCorpusInTheSameStore()
-    {
-        HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ABC123" });
-        Assert.False(CorpusSafety.MayDelete("ABC123", TaggedSubject(1, "vm2"), allowlist, CorpusId));
-    }
-
-    [Fact]
-    public void MayDelete_RefusesASubjectMissingTheMailboxSafetyTag()
-    {
-        HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ABC123" });
-        string corpusTagOnly = CorpusPlan.CorpusTagOpen + CorpusId + "#0000001] renewal invoice";
-        Assert.False(CorpusSafety.MayDelete("ABC123", corpusTagOnly, allowlist, CorpusId));
-    }
-
-    [Fact]
-    public void MayDelete_RefusesEverySubjectAWildcardMatchWouldHaveSwallowed()
-    {
-        // A pattern such as "-like '*[OutlookAI-Corpus:vm1]*'" reads the brackets as a set of characters. It then
-        // matches nearly every subject in a mailbox, and a delete by it takes real mail. The rule looks for the text
-        // itself, which is in none of these.
-        HashSet<string> allowlist = CorpusSafety.BuildEntryIdAllowlist(new[] { "ABC123" });
-        foreach (string subject in new[]
+        foreach (string? subject in new[]
                  {
+                     null,
+                     string.Empty,
+                     "Quarterly figures",
+                     TaggedSubject(1, "vm2"), // another corpus in the same store
+                     CorpusPlan.CorpusTagOpen + CorpusId + "#0000001] renewal invoice", // no safety tag
+                     "[OutlookAI-McpTest] plain test artifact", // safety tag but no corpus tag
                      "Outlook",
                      "Corpus",
                      "A",
                      "invoice renewal",
                      "OutlookAI-Corpus:vm1#0000001", // the tag text without its brackets
                      "[OutlookAI-Corpus vm1#0000001]", // no colon
-                     "[OutlookAI-McpTest] plain test artifact", // safety tag but no corpus tag
                  })
         {
             Assert.False(
