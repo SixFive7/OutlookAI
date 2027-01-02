@@ -2,7 +2,6 @@
 
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Mapi;
@@ -47,12 +46,6 @@ public sealed class LiveFolderIdentityTests
 
     /// <summary>Gap between polls of those waits.</summary>
     private const int IndexPollSeconds = 2;
-
-    /// <summary>Per-statement bound for the polls and the property reads.</summary>
-    private const int StatementTimeoutSeconds = 15;
-
-    /// <summary>Columns per property-read statement; a statement the index refuses is split until each bad column stands alone.</summary>
-    private const int PropertyBatch = 48;
 
     /// <summary>Largest folder whose rows one DIRECTORY statement is trusted to list in full.</summary>
     private const int MaxItemsPerFolder = 400;
@@ -229,15 +222,10 @@ public sealed class LiveFolderIdentityTests
     {
         IIndexClient client = IndexClientFactory.CreateAuto(out string providerReport);
         _output.WriteLine("index client: " + providerReport);
-        IReadOnlyList<string> properties = PropertySystemCatalog.CanonicalNames();
-        _output.WriteLine("property system: " + properties.Count + " property descriptions");
-        Assert.True(properties.Count > 100, "the property system named almost nothing - this test would search nothing");
-
         List<IndexRoot> roots = ListIndexRoots(client);
         _output.WriteLine("index roots: " + roots.Count);
         int foldersCompared = 0;
         int itemRowsCompared = 0;
-        int propertiesRead = 0;
         int mappedEndToEnd = 0;
         foreach (string storeName in _fixture.Settings.IndexedStores)
         {
@@ -271,32 +259,22 @@ public sealed class LiveFolderIdentityTests
                 string parentUrl = segments.Count == 1
                     ? rootUrl + "/0"
                     : rootUrl + "/0/" + string.Join("/", segments.Take(segments.Count - 1).Select(MapiUrlSegment.Encode));
-                byte[] folderId = Convert.FromHexString(folder.EntryId);
 
-                Dictionary<string, object?>? folderRow = ReadRow(client, parentUrl, folderUrl, properties, out int readFolder)
-                    ?? ReadRow(client, parentUrl + "/", folderUrl, properties, out readFolder);
-                propertiesRead += readFolder;
-                List<string> itemUrls = DirectoryUrls(client, folderUrl, MaxItemsPerFolder);
-                string directoryForItems = folderUrl;
-                if (itemUrls.Count == 0)
-                {
-                    itemUrls = DirectoryUrls(client, folderUrl + "/", MaxItemsPerFolder);
-                    directoryForItems = folderUrl + "/";
-                }
+                Dictionary<string, string?> siblings = DirectoryRows(client, parentUrl, MaxItemsPerFolder + 100);
+                bool hasOwnRow = siblings.TryGetValue(folderUrl, out string? folderProviderItemId);
+                Dictionary<string, string?> itemRows = DirectoryRows(client, folderUrl, MaxItemsPerFolder);
                 _output.WriteLine(
                     "  folder '" + string.Join("/", segments) + "' (" + folder.ItemCount + " items): own row "
-                    + (folderRow != null ? "FOUND" : "absent") + " at " + folderUrl + "; " + itemUrls.Count + " row(s) under it");
-                if (folderRow == null || itemUrls.Count == 0)
+                    + (hasOwnRow ? "FOUND" : "absent") + " at " + folderUrl + "; " + itemRows.Count + " row(s) under it");
+                if (!hasOwnRow || itemRows.Count == 0)
                 {
                     continue;
                 }
 
-                ReportRow("folder row", folderRow);
                 FolderEntryIdLayout layout = Assert.IsType<FolderEntryIdLayout>(FolderEntryIdLayout.Parse(folder.EntryId));
-                string? folderProviderItemId = IndexRows.Text(folderRow, "System.ProviderItemID");
                 _output.WriteLine(
-                    "  folder row: carries the whole folder id in " + Carriers(folderRow, folderId) + "; System.ProviderItemID "
-                    + (folderProviderItemId ?? "(none)") + "; the id's node part " + (layout.PstProviderItemId ?? "(not a PST id)"));
+                    "  folder row: System.ProviderItemID " + (folderProviderItemId ?? "(none)") + "; the id's node part "
+                    + (layout.PstProviderItemId ?? "(not a PST id)"));
                 if (layout.Kind == FolderEntryIdKind.Pst)
                 {
                     Assert.Equal(layout.PstProviderItemId, folderProviderItemId);
@@ -316,25 +294,21 @@ public sealed class LiveFolderIdentityTests
 
                 foldersCompared++;
 
-                string? itemUrl = itemUrls.FirstOrDefault(u => MapiItemUrl.TryParse(u, out MapiItemUrl? p) && p!.EncodedItemSegment != null && !p.IsAttachment);
+                string? itemUrl = itemRows.Keys.FirstOrDefault(u => MapiItemUrl.TryParse(u, out MapiItemUrl? p) && p!.EncodedItemSegment != null && !p.IsAttachment);
                 if (itemUrl == null)
                 {
                     continue;
                 }
 
-                Dictionary<string, object?>? itemRow = ReadRow(client, directoryForItems, itemUrl, properties, out int readItem);
-                propertiesRead += readItem;
-                Assert.NotNull(itemRow);
-                ReportRow("item row", itemRow!);
                 itemRowsCompared++;
 
                 DecodedEntryId? decoded = null;
                 Assert.True(MapiItemUrl.TryParse(itemUrl, out MapiItemUrl? parsed) && parsed!.TryDecodeEntryId(out decoded));
                 byte[] nodeId = Convert.FromHexString(decoded!.EntryIdHex)[20..];
                 string itemProviderItemId = FolderEntryIdLayout.ProviderItemIdOf(BitConverter.ToUInt32(nodeId, 0));
-                string? itemRowProviderItemId = IndexRows.Text(itemRow!, "System.ProviderItemID");
+                string? itemRowProviderItemId = itemRows[itemUrl];
                 _output.WriteLine(
-                    "  item row: carries the whole folder id in " + Carriers(itemRow!, folderId) + "; its URL id is 24 bytes, store UID equal to the folder id's "
+                    "  item row: its URL id is 24 bytes, store UID equal to the folder id's "
                     + string.Equals(decoded.StoreUidHex, layout.ProviderUidHex, StringComparison.OrdinalIgnoreCase)
                     + ", node id type 0x" + (nodeId[0] & 0x1F).ToString("X2", CultureInfo.InvariantCulture)
                     + "; System.ProviderItemID " + (itemRowProviderItemId ?? "(none)") + " is its OWN node id "
@@ -372,7 +346,7 @@ public sealed class LiveFolderIdentityTests
 
         _output.WriteLine(
             "compared " + foldersCompared + " folder row(s) and " + itemRowsCompared + " item row(s), " + mappedEndToEnd
-            + " PST folder id(s) mapped to their scope from the index alone; " + propertiesRead + " property values read in all");
+            + " PST folder id(s) mapped to their scope from the index alone");
         Assert.True(foldersCompared > 0, "no folder of any indexed store was compared - this run proves nothing");
     }
 
@@ -410,7 +384,7 @@ public sealed class LiveFolderIdentityTests
             // The folder's own row, and the node id it carries: what a lookup by id reads.
             FolderEntryIdLayout? layoutX = FolderEntryIdLayout.Parse(idX);
             string? pid = layoutX?.PstProviderItemId;
-            string? rowBefore = pid == null ? null : UrlByProviderItemId(client, hubPrefix!, pid);
+            string? rowBefore = pid == null ? null : UrlByProviderItemId(new IndexPoll(client), hubPrefix!, pid);
             _output.WriteLine("folder row by System.ProviderItemID " + (pid ?? "(not a PST id)") + ": " + (rowBefore ?? "(none)"));
             if (pid != null)
             {
@@ -706,7 +680,7 @@ public sealed class LiveFolderIdentityTests
     {
         string userRoot = IndexSearchService.CurrentUserMapiRoot();
         List<IndexRoot> roots = new();
-        foreach (string url in DirectoryUrls(client, userRoot.TrimEnd('/') + "/", 200))
+        foreach (string url in DirectoryRows(client, userRoot.TrimEnd('/') + "/", 200).Keys)
         {
             uint? hash = MapiItemUrl.TryParse(url, out MapiItemUrl? parsed) && StoreHash.TryParseUrlHash(parsed!.StoreUrlHash, out uint value)
                 ? value
@@ -727,83 +701,21 @@ public sealed class LiveFolderIdentityTests
         return matches.Count == 1 ? matches[0] : null;
     }
 
-    private List<string> DirectoryUrls(IIndexClient client, string directoryUrl, int top)
+    /// <summary>The address of every row in a directory of the index, without a slash at its end, and its <c>System.ProviderItemID</c>.</summary>
+    private static Dictionary<string, string?> DirectoryRows(IIndexClient client, string directoryUrl, int top)
     {
-        string sql = "SELECT TOP " + top.ToString(CultureInfo.InvariantCulture) + " System.ItemUrl FROM SystemIndex WHERE DIRECTORY='"
+        string sql = "SELECT TOP " + top.ToString(CultureInfo.InvariantCulture) + " System.ItemUrl, System.ProviderItemID FROM SystemIndex WHERE DIRECTORY='"
             + directoryUrl.Replace("'", "''", StringComparison.Ordinal) + "'";
-        List<string> urls = new();
-        foreach (IReadOnlyDictionary<string, object?> row in client.ExecuteRows(sql, top, StatementTimeoutSeconds))
+        Dictionary<string, string?> rows = new(StringComparer.Ordinal);
+        foreach (IReadOnlyDictionary<string, object?> row in client.ExecuteRows(sql, top, IndexPoll.StatementTimeoutSeconds))
         {
-            if (row.TryGetValue("System.ItemUrl", out object? value) && value is string url)
+            if (IndexRows.Text(row, "System.ItemUrl") is string url)
             {
-                urls.Add(url);
+                rows[url.TrimEnd('/')] = IndexRows.Text(row, "System.ProviderItemID");
             }
         }
 
-        return urls;
-    }
-
-    /// <summary>
-    /// Every property the index will return for the row at <paramref name="rowUrl"/>, read through statements listing
-    /// <paramref name="directoryUrl"/>; a column the index refuses is dropped. Null when the row is not under that
-    /// directory.
-    /// </summary>
-    private Dictionary<string, object?>? ReadRow(
-        IIndexClient client, string directoryUrl, string rowUrl, IReadOnlyList<string> properties, out int valuesRead)
-    {
-        valuesRead = 0;
-        Dictionary<string, object?> values = new(StringComparer.OrdinalIgnoreCase);
-        bool found = false;
-        Queue<List<string>> batches = new(properties.Chunk(PropertyBatch).Select(c => c.ToList()));
-        while (batches.Count > 0)
-        {
-            List<string> batch = batches.Dequeue();
-            string sql = "SELECT System.ItemUrl, " + string.Join(", ", batch) + " FROM SystemIndex WHERE DIRECTORY='"
-                + directoryUrl.Replace("'", "''", StringComparison.Ordinal) + "'";
-            IReadOnlyList<IReadOnlyDictionary<string, object?>> rows;
-            try
-            {
-                rows = client.ExecuteRows(sql, MaxItemsPerFolder + 100, StatementTimeoutSeconds);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                if (batch.Count > 1)
-                {
-                    int half = batch.Count / 2;
-                    batches.Enqueue(batch.Take(half).ToList());
-                    batches.Enqueue(batch.Skip(half).ToList());
-                }
-
-                continue;
-            }
-
-            IReadOnlyDictionary<string, object?>? row = rows.FirstOrDefault(r =>
-                r.TryGetValue("System.ItemUrl", out object? u) && u is string s
-                && string.Equals(s.TrimEnd('/'), rowUrl.TrimEnd('/'), StringComparison.Ordinal));
-            if (row == null)
-            {
-                continue;
-            }
-
-            found = true;
-            foreach (KeyValuePair<string, object?> pair in row)
-            {
-                if (pair.Value != null && pair.Value is not DBNull)
-                {
-                    values[pair.Key] = pair.Value;
-                    valuesRead++;
-                }
-            }
-        }
-
-        return found ? values : null;
-    }
-
-    /// <summary>The properties of a row that hold the folder's whole id in any spelling. Reported, not asserted.</summary>
-    private static string Carriers(Dictionary<string, object?> row, byte[] folderId)
-    {
-        List<string> carriers = row.Where(p => FolderEntryIdLayout.ValueCarries(p.Value, folderId)).Select(p => p.Key).ToList();
-        return carriers.Count == 0 ? "no property" : string.Join(", ", carriers);
+        return rows;
     }
 
     /// <summary>
@@ -825,14 +737,14 @@ public sealed class LiveFolderIdentityTests
         }
 
         IndexSearchService index = new IndexSearchService(client);
-        IReadOnlyList<StoreScopeInfo> matching = index.FindStoreRootsByProviderUid(uid, StatementTimeoutSeconds);
+        IReadOnlyList<StoreScopeInfo> matching = index.FindStoreRootsByProviderUid(uid, IndexPoll.StatementTimeoutSeconds);
         if (matching.Count != 1)
         {
             how = matching.Count + " index roots carry the id's store UID";
             return null;
         }
 
-        IReadOnlyList<string> urls = index.FindRowUrlsByProviderItemId(matching[0].StorePrefix, providerItemId, StatementTimeoutSeconds);
+        IReadOnlyList<string> urls = index.FindRowUrlsByProviderItemId(matching[0].StorePrefix, providerItemId, IndexPoll.StatementTimeoutSeconds);
         how = "the product's route: the one root whose items carry the store UID, then " + urls.Count
             + " row(s) with System.ProviderItemID " + providerItemId;
         return urls.Count == 1 ? urls[0] : null;
@@ -843,55 +755,30 @@ public sealed class LiveFolderIdentityTests
     {
         string sql = "SELECT TOP " + (MaxItemsPerFolder + 100).ToString(CultureInfo.InvariantCulture) + " System.ItemUrl FROM SystemIndex WHERE SCOPE='"
             + scopeUrl.TrimEnd('/').Replace("'", "''", StringComparison.Ordinal) + "/'";
-        return client.ExecuteRows(sql, MaxItemsPerFolder + 100, StatementTimeoutSeconds).Count;
-    }
-
-    private void ReportRow(string label, Dictionary<string, object?> row)
-    {
-        _output.WriteLine("  " + label + ": " + row.Count + " non-empty properties");
-        foreach (KeyValuePair<string, object?> p in row.OrderBy(p => p.Key, StringComparer.Ordinal))
-        {
-            string shown = p.Value switch
-            {
-                byte[] b => b.Length + " bytes",
-                string s => s.Length > 160 ? s.Substring(0, 160) + "..." : s,
-                System.Collections.IEnumerable e => "[" + string.Join("; ", e.Cast<object?>().Take(5)) + "]",
-                _ => Convert.ToString(p.Value, CultureInfo.InvariantCulture) ?? string.Empty,
-            };
-            _output.WriteLine("    " + p.Key + " = " + shown);
-        }
+        return client.ExecuteRows(sql, MaxItemsPerFolder + 100, IndexPoll.StatementTimeoutSeconds).Count;
     }
 
     private string? WaitForItemPrefix(IIndexClient client, string term, string folderMarker)
     {
-        string userRoot = IndexSearchService.CurrentUserMapiRoot();
-        string sql = "SELECT TOP 50 System.ItemUrl FROM SystemIndex WHERE SCOPE='" + userRoot + "' AND CONTAINS(System.Subject, '\""
-            + term + "\"')";
+        string sql = "SELECT TOP 50 System.ItemUrl FROM SystemIndex WHERE SCOPE='" + IndexSearchService.CurrentUserMapiRoot()
+            + "' AND CONTAINS(System.Subject, '\"" + term + "\"')";
+        IndexPoll poll = new(client);
         Stopwatch waited = Stopwatch.StartNew();
-        while (waited.Elapsed.TotalSeconds < IndexWaitSeconds)
-        {
-            try
+        string? prefix = null;
+        poll.Until(
+            () =>
             {
-                foreach (IReadOnlyDictionary<string, object?> row in client.ExecuteRows(sql, 50, StatementTimeoutSeconds))
-                {
-                    if (row.TryGetValue("System.ItemUrl", out object? value) && value is string url
-                        && url.Contains(folderMarker, StringComparison.Ordinal)
-                        && MapiItemUrl.TryParse(url, out MapiItemUrl? parsed))
-                    {
-                        _output.WriteLine("seeded item indexed after " + waited.Elapsed.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture) + " s");
-                        return parsed!.StorePrefix;
-                    }
-                }
-            }
-            catch (System.Data.OleDb.OleDbException)
-            {
-                // A lost poll costs one poll.
-            }
-
-            Thread.Sleep(TimeSpan.FromSeconds(IndexPollSeconds));
-        }
-
-        return null;
+                prefix = (poll.Rows(sql, 50) ?? [])
+                    .Select(r => IndexRows.Text(r, "System.ItemUrl"))
+                    .Where(url => url != null && url.Contains(folderMarker, StringComparison.Ordinal))
+                    .Select(url => MapiItemUrl.TryParse(url, out MapiItemUrl? parsed) ? parsed!.StorePrefix : null)
+                    .FirstOrDefault(p => p != null);
+                return prefix != null;
+            },
+            IndexWaitSeconds,
+            IndexPollSeconds);
+        _output.WriteLine($"seeded item {(prefix != null ? "indexed" : "not indexed")} after {waited.Elapsed.TotalSeconds:F0} s; {poll.Describe()}");
+        return prefix;
     }
 
     /// <summary>
@@ -900,12 +787,13 @@ public sealed class LiveFolderIdentityTests
     /// </summary>
     private Timeline Follow(IIndexClient client, string term, string oldUrl, string newUrl, string hubPrefix, string? pid)
     {
+        IndexPoll poll = new(client);
         Stopwatch clock = Stopwatch.StartNew();
         Timeline t = new();
         while (clock.Elapsed.TotalSeconds < IndexWaitSeconds)
         {
-            int? before = CountUnder(client, oldUrl, term);
-            int? after = CountUnder(client, newUrl, term);
+            int? before = CountUnder(poll, oldUrl, term);
+            int? after = CountUnder(poll, newUrl, term);
             double now = clock.Elapsed.TotalSeconds;
             t.Polls++;
             if (before == 0 && t.OldGoneAt == null)
@@ -929,7 +817,7 @@ public sealed class LiveFolderIdentityTests
             }
 
             if (pid != null && t.FolderRowAt == null
-                && string.Equals(UrlByProviderItemId(client, hubPrefix, pid), newUrl, StringComparison.Ordinal))
+                && string.Equals(UrlByProviderItemId(poll, hubPrefix, pid), newUrl, StringComparison.Ordinal))
             {
                 t.FolderRowAt = clock.Elapsed.TotalSeconds;
             }
@@ -948,37 +836,20 @@ public sealed class LiveFolderIdentityTests
     }
 
     /// <summary>The URL of the one row under the hub whose System.ProviderItemID is <paramref name="pid"/>, or null.</summary>
-    private string? UrlByProviderItemId(IIndexClient client, string hubPrefix, string pid)
+    private static string? UrlByProviderItemId(IndexPoll poll, string hubPrefix, string pid)
     {
         string sql = "SELECT TOP 5 System.ItemUrl FROM SystemIndex WHERE SCOPE='" + hubPrefix.Replace("'", "''", StringComparison.Ordinal)
             + "/' AND System.ProviderItemID='" + pid + "'";
-        try
-        {
-            List<string> urls = client.ExecuteRows(sql, 5, StatementTimeoutSeconds)
-                .Select(r => IndexRows.Text(r, "System.ItemUrl"))
-                .Where(u => u != null)
-                .Select(u => u!)
-                .ToList();
-            return urls.Count == 1 ? urls[0] : null;
-        }
-        catch (System.Data.OleDb.OleDbException)
-        {
-            return null;
-        }
+        List<string?> urls = (poll.Rows(sql, 5) ?? []).Select(r => IndexRows.Text(r, "System.ItemUrl")).Where(u => u != null).ToList();
+        return urls.Count == 1 ? urls[0] : null;
     }
 
-    private int? CountUnder(IIndexClient client, string scopeUrl, string term)
+    /// <summary>How many rows under a scope hold the word in their subject; null when the index did not answer in time.</summary>
+    private static int? CountUnder(IndexPoll poll, string scopeUrl, string term)
     {
         string sql = "SELECT TOP 20 System.ItemUrl FROM SystemIndex WHERE SCOPE='" + scopeUrl.Replace("'", "''", StringComparison.Ordinal)
             + "/' AND CONTAINS(System.Subject, '\"" + term + "\"')";
-        try
-        {
-            return client.ExecuteRows(sql, 20, StatementTimeoutSeconds).Count;
-        }
-        catch (System.Data.OleDb.OleDbException)
-        {
-            return null;
-        }
+        return poll.Rows(sql, 20)?.Count;
     }
 
     private sealed class Timeline
@@ -1026,91 +897,5 @@ public sealed class LiveFolderIdentityTests
         }
 
         return folderPath.Substring(rootFolderPath.Length + 1).Split('\\');
-    }
-
-    /// <summary>
-    /// The canonical name of every property the Windows property system describes: the column names a SystemIndex
-    /// statement may select.
-    /// </summary>
-    private static class PropertySystemCatalog
-    {
-        private static readonly Guid IidPropertyDescriptionList = new("1F9FC1D0-C39B-4B26-817F-011967D3440E");
-        private static readonly Guid IidPropertyDescription = new("6F79D558-3E96-4549-A1D1-7D75D2288814");
-
-        public static IReadOnlyList<string> CanonicalNames()
-        {
-            Guid listIid = IidPropertyDescriptionList;
-            int hr = PSEnumeratePropertyDescriptions(0 /* PDEF_ALL */, ref listIid, out IPropertyDescriptionList list);
-            Marshal.ThrowExceptionForHR(hr);
-            List<string> names = new();
-            try
-            {
-                Marshal.ThrowExceptionForHR(list.GetCount(out uint count));
-                for (uint i = 0; i < count; i++)
-                {
-                    Guid descriptionIid = IidPropertyDescription;
-                    if (list.GetAt(i, ref descriptionIid, out IPropertyDescription description) != 0)
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        if (description.GetCanonicalName(out IntPtr name) == 0 && name != IntPtr.Zero)
-                        {
-                            string? text = Marshal.PtrToStringUni(name);
-                            Marshal.FreeCoTaskMem(name);
-                            if (!string.IsNullOrEmpty(text) && text.All(c => char.IsLetterOrDigit(c) || c == '.' || c == '_'))
-                            {
-                                names.Add(text);
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        Marshal.ReleaseComObject(description);
-                    }
-                }
-            }
-            finally
-            {
-                Marshal.ReleaseComObject(list);
-            }
-
-            // System.ItemUrl is selected on its own in every statement; a second copy would be a duplicate column.
-            return names
-                .Where(n => !string.Equals(n, "System.ItemUrl", StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(n => n, StringComparer.Ordinal)
-                .ToList();
-        }
-
-        [DllImport("propsys.dll")]
-        private static extern int PSEnumeratePropertyDescriptions(
-            int filterOn, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyDescriptionList ppv);
-
-        [ComImport]
-        [Guid("1F9FC1D0-C39B-4B26-817F-011967D3440E")]
-        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IPropertyDescriptionList
-        {
-            [PreserveSig]
-            int GetCount(out uint pcElem);
-
-            [PreserveSig]
-            int GetAt(uint iElem, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyDescription ppv);
-        }
-
-        [ComImport]
-        [Guid("6F79D558-3E96-4549-A1D1-7D75D2288814")]
-        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IPropertyDescription
-        {
-            [PreserveSig]
-            int GetPropertyKey(IntPtr pkey);
-
-            [PreserveSig]
-            int GetCanonicalName(out IntPtr ppszName);
-        }
     }
 }

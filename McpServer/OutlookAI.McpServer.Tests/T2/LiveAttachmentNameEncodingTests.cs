@@ -42,7 +42,6 @@ public sealed class LiveAttachmentNameEncodingTests
 {
     private const int IndexWaitSeconds = 300;
     private const int IndexPollSeconds = 5;
-    private const int StatementTimeoutSeconds = 15;
 
     /// <summary>The characters that an attachment's file name cannot be given on a test machine.</summary>
     private static readonly char[] Unreachable = { '/', '\\', '*', '?' };
@@ -272,43 +271,31 @@ public sealed class LiveAttachmentNameEncodingTests
     /// <summary>Waits until the index has the entry of each probe's attachment, looked for by the probe's own word.</summary>
     private Dictionary<int, IReadOnlyDictionary<string, object?>> WaitForAttachmentRows(string tokenRoot, IReadOnlyList<int> wanted)
     {
-        IIndexClient client = IndexClientFactory.CreateAuto(out _);
+        IndexPoll poll = new(IndexClientFactory.CreateAuto(out _));
         Dictionary<int, IReadOnlyDictionary<string, object?>> found = new();
         Stopwatch waited = Stopwatch.StartNew();
-        while (found.Count < wanted.Count && waited.Elapsed.TotalSeconds < IndexWaitSeconds)
-        {
-            foreach (int i in wanted)
+        poll.Until(
+            () =>
             {
-                if (found.ContainsKey(i))
+                foreach (int i in wanted.Where(i => !found.ContainsKey(i)))
                 {
-                    continue;
-                }
-
-                string sql = "SELECT TOP 10 System.ItemUrl, System.Subject, System.ItemNameDisplay, System.ItemPathDisplay FROM SystemIndex "
-                    + "WHERE SCOPE='" + IndexSearchService.CurrentUserMapiRoot() + "' AND CONTAINS(System.Search.Contents, '\""
-                    + tokenRoot + i.ToString(CultureInfo.InvariantCulture) + "\"')";
-                try
-                {
-                    IReadOnlyDictionary<string, object?>? row = client.ExecuteRows(sql, 10, StatementTimeoutSeconds)
+                    string sql = "SELECT TOP 10 System.ItemUrl, System.Subject, System.ItemNameDisplay, System.ItemPathDisplay FROM SystemIndex "
+                        + "WHERE SCOPE='" + IndexSearchService.CurrentUserMapiRoot() + "' AND CONTAINS(System.Search.Contents, '\""
+                        + tokenRoot + i.ToString(CultureInfo.InvariantCulture) + "\"')";
+                    IReadOnlyDictionary<string, object?>? row = poll.Rows(sql, 10)?
                         .FirstOrDefault(r => IndexRowFilter.IsAttachmentRow(IndexRows.Text(r, "System.ItemUrl")));
                     if (row != null)
                     {
                         found[i] = row;
                     }
                 }
-                catch (Exception ex) when (ex is System.Data.OleDb.OleDbException)
-                {
-                    // One lost poll.
-                }
-            }
 
-            if (found.Count < wanted.Count)
-            {
-                Thread.Sleep(TimeSpan.FromSeconds(IndexPollSeconds));
-            }
-        }
+                return found.Count == wanted.Count;
+            },
+            IndexWaitSeconds,
+            IndexPollSeconds);
 
-        _output.WriteLine($"attachment rows: {found.Count} of {wanted.Count} after {waited.Elapsed.TotalSeconds:F0} s");
+        _output.WriteLine($"attachment rows: {found.Count} of {wanted.Count} after {waited.Elapsed.TotalSeconds:F0} s; {poll.Describe()}");
         return found;
     }
 

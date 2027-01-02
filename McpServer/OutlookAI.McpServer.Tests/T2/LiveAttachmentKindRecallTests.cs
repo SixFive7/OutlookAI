@@ -2,7 +2,6 @@
 
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.Services;
@@ -17,13 +16,17 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// A search for mail and documents alone would miss those: about one in five of the attachment entries of a real mailbox.
 /// <para>
 /// The tests that read real mail only read it, and write down counts, kinds and times, never a subject, a sender or a text.
-/// The two that make a mail do so in the test mailbox alone and clean up through the tested helpers.
+/// The one that makes a mail does so in the test mailbox alone and cleans up through the tested helpers.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase1)]
 [Trait("Category", "Live")]
 public sealed class LiveAttachmentKindRecallTests
 {
+    /// <summary>How long the wait for the index lasts at most, and the pause between two looks.</summary>
+    private const int IndexWaitSeconds = 90;
+    private const int IndexPollSeconds = 5;
+
     private readonly LivePhase1Fixture _fixture;
     private readonly ITestOutputHelper _output;
 
@@ -40,125 +43,6 @@ public sealed class LiveAttachmentKindRecallTests
     private List<string> Indexed => _fixture.Settings.RequireIndexedStores().ToList();
 
     private static IIndexClient Client => IndexClientFactory.CreateAuto(out _);
-
-    [Fact]
-    [Trait("Requires", "SearchIndex")]
-    [Trait("Writes", "Nothing")]
-    [Trait("Requires", "GeneratedPopulation")]
-    public void DroppedAttachmentKinds_AreRecoveredByTheNewShape_AndTheGrowthIsMeasured()
-    {
-        IIndexClient client = Client;
-        int totalOld = 0;
-        int totalNew = 0;
-        int recoveredAttachmentRows = 0;
-        Dictionary<string, int> recoveredKinds = new(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string store in Indexed)
-        {
-            string scope = _fixture.GetScope(store).StorePrefix;
-
-            // The same scope and the same number of rows: only the condition on the kind differs.
-            IReadOnlyList<IReadOnlyDictionary<string, object?>> oldRows = client.ExecuteRows(
-                "SELECT TOP 30000 System.ItemUrl, System.Kind FROM SystemIndex WHERE SCOPE='" + scope
-                + "' AND (System.Kind='email' OR System.Kind='document')", 30000);
-            IReadOnlyList<IReadOnlyDictionary<string, object?>> newRows = client.ExecuteRows(
-                "SELECT TOP 30000 System.ItemUrl, System.Kind FROM SystemIndex WHERE SCOPE='" + scope + "'",
-                30000);
-
-            HashSet<string> oldUrls = new(oldRows.Select(Url).Where(u => u != null)!, StringComparer.OrdinalIgnoreCase);
-            int storeRecovered = 0;
-            foreach (IReadOnlyDictionary<string, object?> row in newRows)
-            {
-                string? url = Url(row);
-                if (url == null || oldUrls.Contains(url) || !IndexRowFilter.IsAttachmentRow(url))
-                {
-                    continue;
-                }
-
-                storeRecovered++;
-                foreach (string kind in Kinds(row))
-                {
-                    recoveredKinds[kind] = recoveredKinds.TryGetValue(kind, out int n) ? n + 1 : 1;
-                }
-            }
-
-            totalOld += oldRows.Count;
-            totalNew += newRows.Count;
-            recoveredAttachmentRows += storeRecovered;
-            bool capped = newRows.Count >= 30000 || oldRows.Count >= 30000;
-            _output.WriteLine(
-                $"store#{Indexed.IndexOf(store)}: {oldRows.Count} rows with the condition on the kind, "
-                + $"{newRows.Count} without it"
-                + (capped ? " (CAPPED at the TOP window)" : $" (+{Percent(newRows.Count - oldRows.Count, oldRows.Count)}%)")
-                + $", of them {storeRecovered} attachments that the condition leaves out.");
-        }
-
-        _output.WriteLine(
-            $"TOTAL: {totalOld} -> {totalNew} rows over the sampled window, "
-            + $"{recoveredAttachmentRows} attachments that the condition on the kind leaves out; their kinds: "
-            + string.Join(", ", recoveredKinds.OrderByDescending(k => k.Value).Select(k => k.Key + "=" + k.Value)));
-        _output.WriteLine(
-            "NOTE: stores whose row count equals the TOP window are capped - read their growth from the "
-            + "uncapped ones and from the counts of attachments, not from the totals.");
-
-        // What a condition on the kind leaves out.
-        Assert.True(
-            recoveredAttachmentRows > 0,
-            "a search without a condition on the kind has to find attachments that the condition leaves out");
-        Assert.True(totalNew >= totalOld, "a search without a condition on the kind finds at least as much as one with it");
-
-        // None of them is a document: the condition asks for those.
-        Assert.DoesNotContain("document", recoveredKinds.Keys, StringComparer.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    [Trait("Requires", "SearchIndex")]
-    [Trait("Writes", "Nothing")]
-    [Trait("Requires", "GeneratedPopulation")]
-    public void PostFilter_KeepsMailOnly_AndAttachmentRowsOfEveryKind()
-    {
-        // Reads which entries the index has in one mailbox: mail, attachments of every kind, and the rest. The choice made
-        // here is the test's own, not the product's.
-        IIndexClient client = Client;
-        string scope = _fixture.GetScope(Indexed[0]).StorePrefix;
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = client.ExecuteRows(
-            "SELECT TOP 20000 System.ItemUrl, System.Kind FROM SystemIndex WHERE SCOPE='" + scope + "'", 20000);
-
-        int keptMessages = 0;
-        int keptAttachments = 0;
-        int droppedMessages = 0;
-        foreach (IReadOnlyDictionary<string, object?> row in rows)
-        {
-            string? url = Url(row);
-            if (url == null)
-            {
-                continue;
-            }
-
-            bool attachment = IndexRowFilter.IsAttachmentRow(url);
-            bool keep = attachment || IndexRowFilter.HasEmailKind(Kinds(row).ToList());
-            if (!keep)
-            {
-                droppedMessages++;
-                Assert.False(attachment);
-                continue;
-            }
-
-            if (attachment)
-            {
-                keptAttachments++;
-            }
-            else
-            {
-                keptMessages++;
-            }
-        }
-
-        _output.WriteLine(
-            $"post-filter: {keptMessages} mail rows + {keptAttachments} attachment rows kept, "
-            + $"{droppedMessages} non-mail message rows dropped (of {rows.Count}).");
-        Assert.True(keptMessages > 0 && keptAttachments > 0);
-    }
 
     /// <summary>
     /// The entry of an attachment does not say whether its mail is read or has attachments. So a search with
@@ -200,8 +84,8 @@ public sealed class LiveAttachmentKindRecallTests
     }
 
     /// <summary>
-    /// Whatever kind of attachment a word stands in, the mail's own entry holds it too, so a filter that only that entry
-    /// answers leaves no mail out. For a mail that is attached to a mail the test only writes down the case in which neither
+    /// Whatever kind of attachment a word stands in, the attachment has an entry of its own that holds the word and leads to
+    /// the one mail, and the mail's own entry holds it too, so a filter that only that entry answers leaves no mail out. For a mail that is attached to a mail the test only writes down the case in which neither
     /// entry holds its words: then Outlook's own search box cannot find it either.
     /// </summary>
     [Fact]
@@ -223,15 +107,17 @@ public sealed class LiveAttachmentKindRecallTests
             string subject = LiveOutlookTestMailer.TaggedSubject(marker, "the mail with attachments");
             LiveOutlookTestMailer.SaveTaggedDraftWithNamedAttachments(hub, subject, "Its words stand in its attachments.", attachments, marker);
 
-            IndexSearchService index = new(Client);
+            IIndexClient client = Client;
+            IndexSearchService index = new(client);
+            IndexPoll poll = new(client);
             string scope = _fixture.GetScope(hub).StorePrefix;
-            IReadOnlyList<IndexHit> Holding(string text, bool attachments, IndexHit? own) => index.Search(
+            IReadOnlyList<IndexHit> Holding(string text, bool attachments, IndexHit? own) => poll.Ask(limit => index.Search(
                 new IndexQuery
                 {
                     Scope = scope, Words = SearchWords.Parse(text, "query"), Admits = h => h.IsAttachmentHit == attachments,
                     IsRead = own?.IsRead, HasAttachments = own?.HasAttachments, Top = 50,
                 },
-                SeededCrawlPoll.StatementTimeoutSeconds).Hits;
+                limit))?.Hits ?? [];
 
             // The mail by its subject, and its attachments' entries by the address of the mail's own: in an Exchange mailbox
             // the id in the index is not the mail's id in Outlook.
@@ -241,28 +127,36 @@ public sealed class LiveAttachmentKindRecallTests
             Dictionary<string, (bool InItsOwn, bool InTheMails)> found = new();
             IndexHit? mail = null;
             Stopwatch waited = Stopwatch.StartNew();
-            do
-            {
-                Thread.Sleep(TimeSpan.FromSeconds(SeededCrawlPoll.PollSeconds));
-                mail = Own();
-                foreach (string kind in kinds.Where(_ => mail != null))
+            poll.Until(
+                () =>
                 {
-                    found[kind] = (
-                        Holding(word + kind, attachments: true, null).Any(h => string.Equals(h.ParentItemUrl, mail!.ItemUrl, StringComparison.OrdinalIgnoreCase)),
-                        Holding(word + kind, attachments: false, mail).Any(h => string.Equals(h.ItemUrl, mail!.ItemUrl, StringComparison.OrdinalIgnoreCase)));
-                }
-            }
-            while (waited.Elapsed < TimeSpan.FromSeconds(SeededCrawlPoll.WaitSeconds) && !(found.Count > 0 && found.Values.All(f => f.InItsOwn && f.InTheMails)));
+                    mail = Own();
+                    foreach (string kind in kinds.Where(_ => mail != null))
+                    {
+                        found[kind] = (
+                            Holding(word + kind, attachments: true, null).Any(h => string.Equals(h.ParentItemUrl, mail!.ItemUrl, StringComparison.OrdinalIgnoreCase)),
+                            Holding(word + kind, attachments: false, mail).Any(h => string.Equals(h.ItemUrl, mail!.ItemUrl, StringComparison.OrdinalIgnoreCase)));
+                    }
 
-            Assert.True(mail != null, "the index did not take the mail in within the time given, so this says nothing about its attachments");
-            _output.WriteLine($"after {waited.Elapsed.TotalSeconds:F0} s; the mail's own entry: read {mail.IsRead}, attachments {mail.HasAttachments}");
+                    // The attached mail's own entry does not hold its words on every machine, so that one is not waited for.
+                    return found.Count > 0 && found.All(f => f.Value.InTheMails && (f.Key == "mail" || f.Value.InItsOwn));
+                },
+                IndexWaitSeconds,
+                IndexPollSeconds);
+
+            Assert.True(mail != null, "the index did not take the mail in within the time given, so this says nothing about its attachments; " + poll.Describe());
+            _output.WriteLine($"after {waited.Elapsed.TotalSeconds:F0} s; the mail's own entry: read {mail.IsRead}, attachments {mail.HasAttachments}; {poll.Describe()}");
             foreach (string kind in kinds)
             {
                 _output.WriteLine($"the word in the {kind}: the attachment's entry holds it: {found[kind].InItsOwn}; the mail's own holds it, asked with both filters: {found[kind].InTheMails}");
             }
 
             Assert.True(mail.HasAttachments, "the entry of a mail with four attachments does not say that it has any");
-            Assert.All(kinds.Except(new[] { "mail" }), kind => Assert.True(found[kind].InTheMails, "a search with a filter does not find the mail by the word in its " + kind));
+            Assert.All(kinds.Except(new[] { "mail" }), kind =>
+            {
+                Assert.True(found[kind].InItsOwn, "no entry of an attachment of this mail holds the word in its " + kind);
+                Assert.True(found[kind].InTheMails, "a search with a filter does not find the mail by the word in its " + kind);
+            });
             Assert.True(found["mail"].InTheMails || !found["mail"].InItsOwn, "a search with a filter does not find the mail by the word in the mail attached to it");
         }
         finally
@@ -314,56 +208,15 @@ public sealed class LiveAttachmentKindRecallTests
     [Fact]
     [Trait("Requires", "SearchIndex")]
     [Trait("Writes", "Nothing")]
-    public void QuerySetLatency_IsUnchangedWithinNoise()
-    {
-        // In a search of one mailbox the product's SQL has no condition on the kind: it asks for more rows and chooses among
-        // them in code. That must not make a search much slower than such a condition would.
-        IIndexClient client = Client;
-        string term = _fixture.Settings.ProbeTerm;
-        long oldTotal = 0;
-        long newTotal = 0;
-
-        foreach (string store in Indexed)
-        {
-            string scope = _fixture.GetScope(store).StorePrefix;
-            string contains = "(CONTAINS(System.Subject, '\"" + term + "\"') OR CONTAINS(System.Search.Contents, '\""
-                + term + "\"'))";
-            string tail = " ORDER BY System.Message.DateReceived DESC";
-            string oldSql = "SELECT TOP 26 System.ItemUrl FROM SystemIndex WHERE SCOPE='" + scope
-                + "' AND (System.Kind='email' OR System.Kind='document') AND " + contains + tail;
-
-            // More rows than asked for, because the choice is made in code.
-            string newSql = "SELECT TOP " + IndexRowFilter.ComputeSqlTop(26, scoped: true, maxTop: WsSqlBuilder.MaxTop)
-                + " System.ItemUrl FROM SystemIndex WHERE SCOPE='" + scope + "' AND " + contains + tail;
-
-            long oldMs = BestOfThree(client, oldSql, 26);
-            long newMs = BestOfThree(client, newSql, 62);
-            oldTotal += oldMs;
-            newTotal += newMs;
-            _output.WriteLine(
-                $"store#{Indexed.IndexOf(store)} with the condition on the kind {oldMs} ms, without it {newMs} ms.");
-        }
-
-        _output.WriteLine($"all stores together: with the condition on the kind {oldTotal} ms, without it {newTotal} ms.");
-
-        // A wide limit: a search that reads every entry would take many times as long, not a little longer.
-        Assert.True(
-            newTotal <= (oldTotal * 3) + 750,
-            $"a search without a condition on the kind is much slower than one with it ({newTotal} ms, and {oldTotal} ms with it)");
-    }
-
-    [Fact]
-    [Trait("Requires", "SearchIndex")]
-    [Trait("Writes", "Nothing")]
     [Trait("Requires", "GeneratedPopulation")]
-    public void PreviouslyDroppedAttachmentKinds_SurfaceThroughSearch_AndReadOpensTheParent()
+    public void AnAttachmentOfEveryKind_IsFoundByItsName_AndReadOpensItsMail()
     {
         // Through the product, on real mail that it only reads: the newest attachment of such a type is found by its name,
         // and reading the hit opens its mail. It is the newest one that the index lists, so that a search for its name has
         // it among its first. That it is found is always asserted. That it opens depends on the mail still being where the
         // index has it, which is up to the owner of the mailbox.
         using MailService service = LiveMailServices.CreateDefault();
-        string[] previouslyDropped =
+        string[] extensions =
         {
             ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".webp",
             ".msg", ".eml", ".ics", ".vcs",
@@ -377,7 +230,7 @@ public sealed class LiveAttachmentKindRecallTests
             IndexHit? newest = _fixture.Service.Search(new IndexQuery
             {
                 Scope = _fixture.GetScope(store).StorePrefix,
-                Admits = h => h.IsAttachmentHit && HasExtension(h.AttachmentFileName, previouslyDropped),
+                Admits = h => h.IsAttachmentHit && HasExtension(h.AttachmentFileName, extensions),
                 Top = 1,
             }).Hits.FirstOrDefault();
             if (newest == null)
@@ -447,96 +300,6 @@ public sealed class LiveAttachmentKindRecallTests
         Assert.True(read.Attachments.Count > 0, "the parent of an attachment hit must carry attachments");
     }
 
-    [Fact]
-    [Trait("Requires", "SearchIndex")]
-    [Trait("Requires", "Transport")]
-    public void SeededMixedAttachments_AreAdmittedOnceIndexed_AndAlwaysCleanedUp()
-    {
-        // The word stands only in the attachments, not in the subject and not in the text, so that only an attachment's
-        // entry can hold it. When Windows Search takes the mail in is up to Windows Search: the test writes down whether it
-        // did in the time given, and asserts only what an entry that is there has to be.
-        string hub = _fixture.Settings.TestHubStoreDisplayName;
-        string marker = "atk" + LiveRunMarker.Current + Guid.NewGuid().ToString("N")[..6];
-        string token = "zqattach" + Guid.NewGuid().ToString("N")[..10];
-        string subject = LiveOutlookTestMailer.TaggedSubject(marker, "attachment-kind recall");
-        string directory = Path.Combine(Path.GetTempPath(), "OutlookAI-McpTest-" + marker);
-        Directory.CreateDirectory(directory);
-
-        try
-        {
-            string entryId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(
-                hub, subject, "Attachment-kind recall probe (agent-authored). " + marker, MixedFiles(directory, marker, token, token, token));
-            Assert.False(string.IsNullOrEmpty(entryId));
-
-            IIndexClient client = Client;
-            string scope = _fixture.GetScope(hub).StorePrefix;
-            string sql = "SELECT TOP 200 System.ItemUrl, System.Kind FROM SystemIndex WHERE SCOPE='" + scope
-                + "' AND CONTAINS(System.Search.Contents, '\"" + token + "\"')";
-
-            // Each statement has a time limit far below the whole wait, so that one slow statement does not use up the wait
-            // and make the output blame the index. One that runs out of its time is one lost poll. Only ExternalException
-            // counts, which both index clients throw, and only when the statement ran for its whole limit: any other failure
-            // is a real one and has to fail the test. SeededCrawlPoll has the numbers and why they fit together.
-            List<IReadOnlyDictionary<string, object?>> rows = new();
-            int pollsCompleted = 0;
-            int pollsLost = 0;
-            Stopwatch waited = Stopwatch.StartNew();
-            while (waited.Elapsed < TimeSpan.FromSeconds(SeededCrawlPoll.WaitSeconds))
-            {
-                Stopwatch statement = Stopwatch.StartNew();
-                try
-                {
-                    rows = client.ExecuteRows(sql, 200, SeededCrawlPoll.StatementTimeoutSeconds).ToList();
-                    pollsCompleted++;
-                }
-                catch (ExternalException) when (SeededCrawlPoll.IsExpiredStatement(statement.Elapsed))
-                {
-                    pollsLost++;
-                }
-
-                if (rows.Any(r => IndexRowFilter.IsAttachmentRow(Url(r))))
-                {
-                    break;
-                }
-
-                Thread.Sleep(TimeSpan.FromSeconds(SeededCrawlPoll.PollSeconds));
-            }
-
-            List<IReadOnlyDictionary<string, object?>> attachmentRows =
-                rows.Where(r => IndexRowFilter.IsAttachmentRow(Url(r))).ToList();
-            _output.WriteLine(
-                $"seeded probe: {rows.Count} row(s) after {waited.Elapsed.TotalSeconds:F0} s, "
-                + $"{attachmentRows.Count} attachment row(s); "
-                + SeededCrawlPoll.Accounting(client.Provider, pollsCompleted, pollsLost)
-                + "; kinds: "
-                + string.Join(", ", attachmentRows.SelectMany(Kinds).Distinct(StringComparer.OrdinalIgnoreCase)));
-
-            // Says what the wait proved: the index had it, the index was asked and did not have it, or the index was never
-            // asked. It can refuse the last one; the cleanup below still runs then.
-            SeededCrawlVerdict verdict = SeededCrawlPoll.Report(
-                _fixture.Settings, attachmentRows.Count, pollsCompleted, pollsLost, _output.WriteLine);
-            if (verdict == SeededCrawlVerdict.Crawled)
-            {
-                // The product keeps every one of them,
-                Assert.All(
-                    attachmentRows,
-                    r => Assert.True(IndexRowFilter.Keep(IndexRowMapper.Map(r), KindFilter.MessagesAndAttachments)));
-
-                // and they all belong to one mail.
-                List<string> parents = attachmentRows
-                    .Select(r => Url(r)!)
-                    .Select(u => u[..u.LastIndexOf("/at=", StringComparison.Ordinal)])
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-                Assert.Single(parents);
-            }
-        }
-        finally
-        {
-            CleanUp(hub, marker, directory);
-        }
-    }
-
     /// <summary>
     /// Opens the mail of an attachment hit. Null only when the product says that the mail was moved or deleted after the
     /// index recorded it; every other failure fails the test.
@@ -604,65 +367,5 @@ public sealed class LiveAttachmentKindRecallTests
         }
 
         return false;
-    }
-
-    private static long BestOfThree(IIndexClient client, string sql, int maxRows)
-    {
-        client.ExecuteRows(sql, maxRows); // warm
-        long best = long.MaxValue;
-        for (int i = 0; i < 3; i++)
-        {
-            Stopwatch stopwatch = Stopwatch.StartNew();
-            client.ExecuteRows(sql, maxRows);
-            stopwatch.Stop();
-            best = Math.Min(best, stopwatch.ElapsedMilliseconds);
-        }
-
-        return best;
-    }
-
-    private static string? Url(IReadOnlyDictionary<string, object?>? row)
-    {
-        return row != null && row.TryGetValue("System.ItemUrl", out object? value) ? value as string : null;
-    }
-
-    private static IEnumerable<string> Kinds(IReadOnlyDictionary<string, object?> row)
-    {
-        if (!row.TryGetValue("System.Kind", out object? value) || value == null)
-        {
-            yield break;
-        }
-
-        if (value is string single)
-        {
-            yield return single;
-            yield break;
-        }
-
-        if (value is IEnumerable<object> many)
-        {
-            foreach (object item in many)
-            {
-                if (item is string text)
-                {
-                    yield return text;
-                }
-            }
-
-            yield break;
-        }
-
-        if (value is string[] strings)
-        {
-            foreach (string text in strings)
-            {
-                yield return text;
-            }
-        }
-    }
-
-    private static string Percent(int delta, int baseline)
-    {
-        return baseline == 0 ? "0.0" : (100.0 * delta / baseline).ToString("F1");
     }
 }

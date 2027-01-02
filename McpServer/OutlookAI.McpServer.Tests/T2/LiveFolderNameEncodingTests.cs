@@ -16,10 +16,9 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// (<see cref="MapiUrlSegment"/>), and folder names with a space or a <c>/</c> at either end.
 /// <para>
 /// For each character the first test prints what Outlook and the index do with it before it asserts anything: whether
-/// Outlook takes it in a folder name at all; how the index spells the folder in an item's URL, in
-/// <c>System.ItemFolderPathDisplay</c> and in <c>System.ItemPathDisplay</c>; the folder's own row; and which statement
-/// shapes find the item. One nested folder puts two encoded segments in one path, and one name only looks like an escape
-/// (<c>%2A</c>), which only a one-pass encoder and decoder get right.
+/// Outlook takes it in a folder name at all, and how the index spells the folder in an item's URL, in
+/// <c>System.ItemFolderPathDisplay</c> and in <c>System.ItemPathDisplay</c>. One nested folder puts two encoded segments in
+/// one path, and one name only looks like an escape (<c>%2A</c>), which only a one-pass encoder and decoder get right.
 /// </para>
 /// <para>
 /// It asserts, for every name Outlook took: the URL spells it exactly as <see cref="MapiUrlSegment.EncodePath"/> does; a
@@ -50,12 +49,6 @@ public sealed class LiveFolderNameEncodingTests
 
     /// <summary>Gap between polls of that wait.</summary>
     private const int IndexPollSeconds = 3;
-
-    /// <summary>
-    /// Bound per statement for the wait's polls, far below the client's default: a lost poll costs one poll
-    /// (<see cref="SeededCrawlPoll"/> says why that is right for a poll loop).
-    /// </summary>
-    private const int StatementTimeoutSeconds = 15;
 
     private readonly LiveMoveArchiveFixture _fixture;
     private readonly ITestOutputHelper _output;
@@ -96,20 +89,10 @@ public sealed class LiveFolderNameEncodingTests
 
             IIndexClient client = IndexClientFactory.CreateAuto(out string providerReport);
             _output.WriteLine("index client: " + providerReport);
-            string? hubPrefix = WaitForIndex(client, runTerm, cases, Parent);
-            if (hubPrefix != null)
+            WaitForIndex(client, runTerm, cases, Parent);
+            foreach (EncodingCase c in cases.Where(c => c.ItemUrl != null))
             {
-                ReportFolderRows(client, hubPrefix, cases);
-                IndexSearchService index = new IndexSearchService(client);
-                foreach (EncodingCase c in cases.Where(c => c.ItemUrl != null))
-                {
-                    MeasureStatements(index, hubPrefix, c);
-                }
-
-                foreach (EncodingCase c in cases.Where(c => c.ItemUrl != null))
-                {
-                    SearchThroughTheProduct(c);
-                }
+                SearchThroughTheProduct(c);
             }
 
             foreach (EncodingCase c in cases)
@@ -152,23 +135,11 @@ public sealed class LiveFolderNameEncodingTests
 
             IIndexClient client = IndexClientFactory.CreateAuto(out string providerReport);
             _output.WriteLine("index client: " + providerReport);
-            string? hubPrefix = WaitForIndex(client, runTerm, cases, EdgeParent);
-            if (hubPrefix != null)
+            WaitForIndex(client, runTerm, cases, EdgeParent);
+            foreach (EdgeCase c in cases.Where(c => c.ItemUrl != null))
             {
-                // The folders' own rows, by which a folder ID of a mail file is searched first, for the record: whether a
-                // row's URL keeps a name's edge space or '/'.
-                ListDirectory(client, hubPrefix + "/0/" + EdgeParent);
-                EdgeCase? nested = cases.FirstOrDefault(c => c.Names.Count > 2 && c.Placed);
-                if (nested != null)
-                {
-                    ListDirectory(client, hubPrefix + "/0/" + EdgeParent + "/" + MapiUrlSegment.Encode(nested.Names[1]));
-                }
-
-                foreach (EdgeCase c in cases.Where(c => c.ItemUrl != null))
-                {
-                    c.Recursive = ProbeFolder(c.Term, c.Subject, c.Path, () => c.FolderId!, includeSubfolders: true);
-                    c.NonRecursive = ProbeFolder(c.Term, c.Subject, c.Path, () => c.FolderId!, includeSubfolders: false);
-                }
+                c.Recursive = ProbeFolder(c.Term, c.Subject, c.Path, () => c.FolderId!, includeSubfolders: true);
+                c.NonRecursive = ProbeFolder(c.Term, c.Subject, c.Path, () => c.FolderId!, includeSubfolders: false);
             }
 
             foreach (EdgeCase c in cases)
@@ -523,7 +494,7 @@ public sealed class LiveFolderNameEncodingTests
         Assert.False(string.IsNullOrEmpty(draft.EntryId));
         entryIds.Add(draft.EntryId);
 
-        if (!c.NeedsHelper)
+        if (!c.HoldsASlash)
         {
             MoveMailOutcome moved = Service.MoveMail(new[] { draft.EntryId }, LiveIds.EnsureTestFolder(Service, Hub, c.ProductPath));
             MoveItemView item = Assert.Single(moved.Items);
@@ -579,26 +550,19 @@ public sealed class LiveFolderNameEncodingTests
 
     /// <summary>
     /// Polls the user's MAPI root for this run's items until each placed one has a row in its new folder under
-    /// <paramref name="parent"/> (not the Drafts row it had first), or the time is up. Returns the hub's store prefix as
-    /// the index spells it, read off the first such row, or null when none arrived.
+    /// <paramref name="parent"/> (not the Drafts row it had first), or the time is up.
     /// </summary>
-    private string? WaitForIndex(IIndexClient client, string runTerm, IReadOnlyList<FolderCase> cases, string parent)
+    private void WaitForIndex(IIndexClient client, string runTerm, IReadOnlyList<FolderCase> cases, string parent)
     {
-        string userRoot = IndexSearchService.CurrentUserMapiRoot();
-        string sql = "SELECT TOP 200 System.ItemUrl, System.Subject, System.ItemFolderPathDisplay, System.ItemPathDisplay, "
-            + "System.ItemNameDisplay FROM SystemIndex WHERE SCOPE='" + userRoot + "' AND CONTAINS(System.Subject, '\""
-            + runTerm + "\"')";
+        string sql = "SELECT TOP 200 System.ItemUrl, System.Subject, System.ItemFolderPathDisplay, System.ItemPathDisplay FROM SystemIndex WHERE SCOPE='"
+            + IndexSearchService.CurrentUserMapiRoot() + "' AND CONTAINS(System.Subject, '\"" + runTerm + "\"')";
         string marker = "/0/" + parent + "/";
-        string? hubPrefix = null;
-        int completed = 0;
-        int lost = 0;
+        IndexPoll poll = new(client);
         Stopwatch waited = Stopwatch.StartNew();
-        while (true)
-        {
-            Stopwatch statement = Stopwatch.StartNew();
-            try
+        poll.Until(
+            () =>
             {
-                foreach (IReadOnlyDictionary<string, object?> row in client.ExecuteRows(sql, 200, StatementTimeoutSeconds))
+                foreach (IReadOnlyDictionary<string, object?> row in poll.Rows(sql, 200) ?? [])
                 {
                     string? url = IndexRows.Text(row, "System.ItemUrl");
                     string? subject = IndexRows.Text(row, "System.Subject");
@@ -617,161 +581,32 @@ public sealed class LiveFolderNameEncodingTests
                     c.ItemFolderPathDisplay = IndexRows.Text(row, "System.ItemFolderPathDisplay");
                     c.ItemPathDisplay = IndexRows.Text(row, "System.ItemPathDisplay");
                     c.IndexedAfter = waited.Elapsed;
-                    if (hubPrefix == null && MapiItemUrl.TryParse(url, out MapiItemUrl? parsed) && parsed != null)
-                    {
-                        hubPrefix = parsed.StorePrefix;
-                    }
                 }
 
-                completed++;
-            }
-            catch (Exception ex) when (ex is System.Data.OleDb.OleDbException && statement.Elapsed.TotalSeconds >= StatementTimeoutSeconds - 1)
-            {
-                lost++;
-            }
-
-            if (cases.Where(c => c.Placed).All(c => c.ItemUrl != null) || waited.Elapsed.TotalSeconds >= IndexWaitSeconds)
-            {
-                break;
-            }
-
-            Thread.Sleep(TimeSpan.FromSeconds(IndexPollSeconds));
-        }
+                return cases.Where(c => c.Placed).All(c => c.ItemUrl != null);
+            },
+            IndexWaitSeconds,
+            IndexPollSeconds);
 
         _output.WriteLine(
-            $"index wait: {waited.Elapsed.TotalSeconds:F0} s, {completed} completed poll(s), {lost} lost to the "
-            + $"{StatementTimeoutSeconds}s bound; {cases.Count(c => c.ItemUrl != null)} of {cases.Count(c => c.Placed)} placed item(s) "
-            + "found in their folders; hub prefix " + (hubPrefix ?? "(none)"));
-        return hubPrefix;
-    }
-
-    /// <summary>
-    /// The folders' own rows: a listing of this test's parent folder, and of the percent folder for the nested one, at
-    /// the URL the parent's listing gave and not at a spelling assumed here. Printed only; the item rows carry the
-    /// assertions.
-    /// </summary>
-    private void ReportFolderRows(IIndexClient client, string hubPrefix, List<EncodingCase> cases)
-    {
-        string parentUrl = hubPrefix + "/0/" + Parent;
-        List<string> childUrls = ListDirectory(client, parentUrl);
-        EncodingCase percent = cases[0];
-        string? percentRow = childUrls.FirstOrDefault(u =>
-            u.EndsWith("/" + MapiUrlSegment.Encode(percent.Segments[^1]), StringComparison.Ordinal)
-            || u.EndsWith("/" + percent.Segments[^1], StringComparison.Ordinal));
-        if (percentRow != null)
-        {
-            ListDirectory(client, percentRow);
-        }
-    }
-
-    private List<string> ListDirectory(IIndexClient client, string directoryUrl)
-    {
-        List<string> urls = new();
-        string sql = "SELECT TOP 100 System.ItemUrl, System.ItemNameDisplay, System.ItemFolderPathDisplay, System.ItemPathDisplay "
-            + "FROM SystemIndex WHERE DIRECTORY='" + directoryUrl.Replace("'", "''", StringComparison.Ordinal) + "'";
-        try
-        {
-            foreach (IReadOnlyDictionary<string, object?> row in client.ExecuteRows(sql, 100, StatementTimeoutSeconds))
-            {
-                string? url = IndexRows.Text(row, "System.ItemUrl");
-                if (url == null)
-                {
-                    continue;
-                }
-
-                urls.Add(url);
-                _output.WriteLine(
-                    "row under '" + directoryUrl + "': url=" + url + " | name=" + IndexRows.Text(row, "System.ItemNameDisplay")
-                    + " | folderPathDisplay=" + IndexRows.Text(row, "System.ItemFolderPathDisplay")
-                    + " | pathDisplay=" + IndexRows.Text(row, "System.ItemPathDisplay"));
-            }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _output.WriteLine("listing '" + directoryUrl + "' failed: " + ex.GetType().Name + ": " + ex.Message);
-        }
-
-        _output.WriteLine("listing '" + directoryUrl + "': " + urls.Count + " row(s)");
-        return urls;
-    }
-
-    /// <summary>
-    /// The statement shapes, each run straight against the index with the case's own term: the scope with the raw name
-    /// (with subfolders, and with its folder path), the encoded scope, the encoded scope with the display path spelled as
-    /// names and as the URL spells it, and the scope the product builds. Printed only.
-    /// </summary>
-    private void MeasureStatements(IndexSearchService index, string hubPrefix, EncodingCase c)
-    {
-        Assert.True(MapiItemUrl.TryParse(hubPrefix, out MapiItemUrl? hub) && hub != null);
-        string rawPath = string.Join("/", c.Segments);
-        string encodedPath = string.Join("/", c.Segments.Select(MapiUrlSegment.Encode));
-        string rawScope = hubPrefix + "/0/" + rawPath;
-        string encodedScope = hubPrefix + "/0/" + encodedPath;
-        string displayNames = "/" + hub!.StoreDisplayName + "/" + rawPath;
-        int hash = hub.StoreSegment.LastIndexOf("($", StringComparison.Ordinal);
-        string hubAsSpelled = hash > 0 ? hub.StoreSegment[..hash].TrimEnd() : hub.StoreSegment;
-        string displayUrlSpelling = "/" + hubAsSpelled + "/" + encodedPath;
-
-        c.RawRecursive = Count(index, rawScope, null, c.Term);
-        c.RawNonRecursive = Count(index, rawScope, new[] { displayNames }, c.Term);
-        c.EncodedRecursive = Count(index, encodedScope, null, c.Term);
-        c.EncodedWithDisplayNames = Count(index, encodedScope, new[] { displayNames }, c.Term);
-        c.EncodedWithDisplayUrlSpelling = displayUrlSpelling == displayNames
-            ? "(same as names)"
-            : Count(index, encodedScope, new[] { displayUrlSpelling }, c.Term);
-
-        if (!c.NeedsHelper)
-        {
-            FolderScopeResolution deep = FolderPathScopes.OfPrimary(hubPrefix, c.ProductPath, true);
-            FolderScopeResolution own = FolderPathScopes.OfPrimary(hubPrefix, c.ProductPath, false);
-            c.ResolverRecursive = Count(index, deep.Scope!, deep.FolderPaths, c.Term) + " via " + deep.Scope;
-            c.ResolverNonRecursive = Count(index, own.Scope!, own.FolderPaths, c.Term)
-                + " via " + own.Scope + " + " + string.Join(",", own.FolderPaths ?? Array.Empty<string>());
-        }
-    }
-
-    private static string Count(IndexSearchService index, string scope, IReadOnlyList<string>? folderPaths, string term)
-    {
-        try
-        {
-            IndexSearchResult result = index.Search(new IndexQuery
-            {
-                Scope = scope,
-                FolderPathsAnyOf = folderPaths,
-                Words = SearchWords.Parse(term, "query"),
-                Kinds = KindFilter.MessagesAndAttachments,
-                Top = 10,
-            });
-            return result.Hits.Count.ToString(CultureInfo.InvariantCulture);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            return "THREW " + ex.GetType().Name + ": " + ex.Message;
-        }
+            $"index wait: {waited.Elapsed.TotalSeconds:F0} s, {cases.Count(c => c.ItemUrl != null)} of {cases.Count(c => c.Placed)} placed item(s) "
+            + "found in their folders; " + poll.Describe());
     }
 
     // ------------------------------------------------------------------ the product
 
     /// <summary>
-    /// The product end to end, from the index alone: a folder search, with and without subfolders, the folder the hit
-    /// reports, and how <c>read</c> located it. A name holding <c>/</c> has no path of its own, because a path splits on
-    /// it, so its item is searched for through its parent and by the folder's own ID.
+    /// The product end to end, from the index alone: a search of the folder by its ID, with and without subfolders, the folder
+    /// the hit reports, and how <c>read</c> located it.
     /// </summary>
     private void SearchThroughTheProduct(EncodingCase c)
     {
-        if (c.NeedsHelper)
-        {
-            c.Recursive = Probe(c, Parent, includeSubfolders: true);
-            c.DirectRequestOfASlashName = Probe(c, c.ProductPath, includeSubfolders: false);
-            return;
-        }
-
         c.Recursive = Probe(c, c.ProductPath, includeSubfolders: true);
         c.NonRecursive = Probe(c, c.ProductPath, includeSubfolders: false);
 
-        if (c.Segments.Count > 2)
+        if (c.Segments.Count > 2 || c.HoldsASlash)
         {
-            // The nested item from its PARENT's folder: in scope with subfolders, out without.
+            // The item from its PARENT's folder: in scope with subfolders, out without.
             string parentPath = string.Join("/", c.Segments.Take(c.Segments.Count - 1));
             c.FromParentWithSubfolders = Probe(c, parentPath, includeSubfolders: true);
             c.FromParentWithoutSubfolders = Probe(c, parentPath, includeSubfolders: false);
@@ -853,14 +688,7 @@ public sealed class LiveFolderNameEncodingTests
 
             string reportedFolder = string.Join("/", c.Segments);
             Check(problems, c, "recursive", c.Recursive, reportedFolder);
-            if (!c.NeedsHelper)
-            {
-                Check(problems, c, "non-recursive", c.NonRecursive, reportedFolder);
-            }
-            else
-            {
-                Check(problems, c, "by its own ID", c.DirectRequestOfASlashName, reportedFolder);
-            }
+            Check(problems, c, "non-recursive", c.NonRecursive, reportedFolder);
 
             if (c.FromParentWithSubfolders != null)
             {
@@ -1067,8 +895,8 @@ public sealed class LiveFolderNameEncodingTests
         /// <summary>Folder names from the store root down, as Outlook is asked to name them.</summary>
         public IReadOnlyList<string> Segments { get; }
 
-        /// <summary>A name holding '/' splits a path in two, so the helper makes it.</summary>
-        public bool NeedsHelper => Segments.Any(s => s.IndexOf('/') >= 0);
+        /// <summary>A name holding '/' splits a path in two, so the folder is made by the helper and not by its path.</summary>
+        public bool HoldsASlash => Segments.Any(s => s.IndexOf('/') >= 0);
 
         /// <summary>The folder's path, its names joined by <c>/</c>.</summary>
         public string ProductPath => string.Join("/", Segments);
@@ -1077,20 +905,6 @@ public sealed class LiveFolderNameEncodingTests
 
         public bool? ListedByListFolders { get; set; }
 
-        public string? RawRecursive { get; set; }
-
-        public string? RawNonRecursive { get; set; }
-
-        public string? EncodedRecursive { get; set; }
-
-        public string? EncodedWithDisplayNames { get; set; }
-
-        public string? EncodedWithDisplayUrlSpelling { get; set; }
-
-        public string? ResolverRecursive { get; set; }
-
-        public string? ResolverNonRecursive { get; set; }
-
         public ProductProbe? Recursive { get; set; }
 
         public ProductProbe? NonRecursive { get; set; }
@@ -1098,8 +912,6 @@ public sealed class LiveFolderNameEncodingTests
         public ProductProbe? FromParentWithSubfolders { get; set; }
 
         public ProductProbe? FromParentWithoutSubfolders { get; set; }
-
-        public ProductProbe? DirectRequestOfASlashName { get; set; }
 
         public string Describe()
         {
@@ -1113,15 +925,10 @@ public sealed class LiveFolderNameEncodingTests
                 + Environment.NewLine + "    item url: " + (ItemUrl ?? "-")
                 + Environment.NewLine + "    ItemFolderPathDisplay: " + (ItemFolderPathDisplay ?? "-")
                 + Environment.NewLine + "    ItemPathDisplay: " + (ItemPathDisplay ?? "-")
-                + Environment.NewLine + "    statements: raw scope " + (RawRecursive ?? "-") + ", raw scope + names " + (RawNonRecursive ?? "-")
-                + ", encoded scope " + (EncodedRecursive ?? "-") + ", encoded + display as names " + (EncodedWithDisplayNames ?? "-")
-                + ", encoded + display as url spelling " + (EncodedWithDisplayUrlSpelling ?? "-")
-                + Environment.NewLine + "    resolver: recursive " + (ResolverRecursive ?? "-") + "; non-recursive " + (ResolverNonRecursive ?? "-")
                 + Environment.NewLine + "    product: recursive " + (Recursive?.ToString() ?? "-")
                 + "; non-recursive " + (NonRecursive?.ToString() ?? "-")
                 + (FromParentWithSubfolders != null ? "; from parent with subfolders " + FromParentWithSubfolders : string.Empty)
-                + (FromParentWithoutSubfolders != null ? "; from parent without subfolders " + FromParentWithoutSubfolders : string.Empty)
-                + (DirectRequestOfASlashName != null ? "; asked for directly " + DirectRequestOfASlashName : string.Empty);
+                + (FromParentWithoutSubfolders != null ? "; from parent without subfolders " + FromParentWithoutSubfolders : string.Empty);
         }
     }
 }
