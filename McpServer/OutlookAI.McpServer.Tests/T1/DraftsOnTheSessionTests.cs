@@ -73,6 +73,49 @@ public sealed class DraftsOnTheSessionTests : IDisposable
 
     // ------------------------------------------------------------------ throwing a draft away
 
+    /// <summary>
+    /// The id it has in Deleted Items is the way back. Another mail of the same subject there is not it, and a wrong id would bring
+    /// that one back.
+    /// </summary>
+    [Fact]
+    public void ADiscardedDraft_IsFoundAgainByWhatNoOtherMailHas()
+    {
+        StandInMailItem draft = _mailbox.Drafts.Put("RE: The plan");
+        draft.PropertyAccessor.All[SearchKey] = new byte[] { 1, 2, 3, 4 };
+        foreach (byte last in new byte[] { 5, 6 })
+        {
+            _mailbox.DeletedItems.Put("RE: The plan").PropertyAccessor.All[SearchKey] = new byte[] { 1, 2, 3, last };
+        }
+
+        string before = draft.EntryID;
+        ComDraftDiscardResult? discarded = _session.TryDiscardDraft(before, _mailbox.StoreID, out string? error);
+
+        Assert.Null(error);
+        Assert.NotEqual(before, draft.EntryID);
+        Assert.Equal(draft.EntryID, discarded!.NewEntryId);
+    }
+
+    [Fact]
+    public void ADiscardedDraftThatCannotBeToldFromAnother_HasNoIdToGoBackTo()
+    {
+        FakeOutlookList items = FakeOutlookList.Of(Mail("RE: The plan", key: null), Mail("RE: The plan", key: 7));
+
+        Assert.Null(OutlookComSession.FindSameMail(items, "RE: The plan", null, "AA"));
+        Assert.Null(OutlookComSession.FindSameMail(items, "RE: The plan", "08", "AA"));
+        Assert.NotNull(OutlookComSession.FindSameMail(items, "RE: The plan", "07", "AA"));
+
+        StandInMailItem Mail(string subject, byte? key)
+        {
+            StandInMailItem mail = _mailbox.DeletedItems.Put(subject);
+            if (key is byte value)
+            {
+                mail.PropertyAccessor.All[SearchKey] = new[] { value };
+            }
+
+            return mail;
+        }
+    }
+
     /// <summary>The user is at work in it, or may be, and what they typed would be lost.</summary>
     [Theory]
     [InlineData("in a window with changes", ComErrorTokens.OpenWithUnsavedChanges)]

@@ -450,8 +450,9 @@ Every named refusal of `update_draft` and `discard_draft` is `unchanged`, but fo
 ### Discarding a draft
 
 `discard_draft` takes a draft that is unsent, stands in a Drafts folder and is in this server's memory of its own
-drafts. It moves it to Deleted Items; `move_mail` with `newEntryId` and `fromFolderId` puts it back. There is no
-`newEntryId` when the draft could not be found again there.
+drafts. It moves it to Deleted Items; `move_mail` with `newEntryId` and `fromFolderId` puts it back. The draft is found
+again there by its `PR_SEARCH_KEY`, which no other mail has (`FindSameMail`). Without one, or when none of the newest
+mails there has it, there is no `newEntryId`: another mail's would bring that one back.
 
 That memory is `ServerDraftRegistry`: by EntryID, the drafts that the five draft tools returned, and one that was
 saved before its creation failed. A draft leaves it when 512 newer ones have pushed it out, and when the server ends.

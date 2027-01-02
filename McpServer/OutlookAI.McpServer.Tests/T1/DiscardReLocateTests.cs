@@ -42,14 +42,8 @@ public sealed class DiscardReLocateTests
     [Fact]
     public void AStoreOfUnknownKind_CountsAsExchange()
     {
-        // Where the kind cannot be read the store counts as Exchange: there the old id can still open for a moment.
-        string text = CoreSource();
-
-        Assert.Contains("bool exchangeStore = true;", text, StringComparison.Ordinal);
-        Assert.Contains(
-            "TryFindDiscardedCopy(deletedItemsEntryId, info.Subject, info.EntryId, exchangeStore)",
-            text,
-            StringComparison.Ordinal);
+        // There the old id can still open for a moment, so it is not asked for.
+        Assert.Contains("bool exchangeStore = true;", CoreSource(), StringComparison.Ordinal);
     }
 
     private static string CoreSource()

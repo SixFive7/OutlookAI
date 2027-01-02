@@ -673,6 +673,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     ComDraftInfo info = SnapshotDraft(item!);
+                    string? searchKey = TryGetPropertyBinaryHex(item!, SearchKeySchema);
 
                     // Read before the delete: after it, the draft's folder is Deleted Items.
                     string? deletedItemsName = null;
@@ -723,7 +724,7 @@ namespace OutlookAI.Core.Com
 
                     string? newEntryId = deletedItemsEntryId == null
                         ? null
-                        : TryFindDiscardedCopy(deletedItemsEntryId, info.Subject, info.EntryId, exchangeStore);
+                        : TryFindDiscardedCopy(deletedItemsEntryId, info.Subject, searchKey, info.EntryId, exchangeStore);
                     if (inWindow != null && NativeWindows.IsWindowVisible(window))
                     {
                         CloseDiscarding(inWindow);
@@ -893,11 +894,15 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private const int DiscardRelocateScanCap = 40;
 
+        /// <summary>PR_SEARCH_KEY: a mail keeps it when it is moved, and no other mail but a copy has the same.</summary>
+        private const string SearchKeySchema = "http://schemas.microsoft.com/mapi/proptag/0x300B0102";
+
         /// <summary>
         /// Looks in Deleted Items for the draft that was just discarded and returns its EntryID there: a new one on
         /// Exchange, the same one in a data file. Null when it is not found; nothing depends on it.
         /// </summary>
-        private string? TryFindDiscardedCopy(string deletedItemsEntryId, string? subject, string oldEntryId, bool exchangeStore)
+        private string? TryFindDiscardedCopy(
+            string deletedItemsEntryId, string? subject, string? searchKey, string oldEntryId, bool exchangeStore)
         {
             // A data file keeps the EntryID, so one look is enough, and the search below, which passes over the old id,
             // could find another draft of the same subject. Exchange gives a new id, and the old one can still open for
@@ -923,51 +928,7 @@ namespace OutlookAI.Core.Com
                 }
 
                 items = ((dynamic)folder!).Items;
-                dynamic collection = (dynamic)items!;
-                try
-                {
-                    collection.Sort("[LastModificationTime]", true);
-                }
-                catch (Exception ex) when (IsComCallFailure(ex))
-                {
-                }
-
-                int count = collection.Count;
-                int scanned = 0;
-                for (int i = 1; i <= count && scanned < DiscardRelocateScanCap; i++, scanned++)
-                {
-                    object? candidate = null;
-                    try
-                    {
-                        candidate = collection[i];
-                        if (!IsMailItem(candidate!))
-                        {
-                            continue;
-                        }
-
-                        string? candidateSubject = TryGetString(() => (string?)((dynamic)candidate!).Subject);
-                        if (!string.Equals(candidateSubject ?? string.Empty, subject ?? string.Empty, StringComparison.Ordinal))
-                        {
-                            continue;
-                        }
-
-                        string? candidateId = TryGetString(() => (string?)((dynamic)candidate!).EntryID);
-                        if (candidateId != null
-                            && !string.Equals(candidateId, oldEntryId, StringComparison.OrdinalIgnoreCase))
-                        {
-                            return candidateId;
-                        }
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                    }
-                    finally
-                    {
-                        Release(candidate);
-                    }
-                }
-
-                return null;
+                return FindSameMail(items!, subject, searchKey, oldEntryId);
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
@@ -978,6 +939,62 @@ namespace OutlookAI.Core.Com
                 Release(items);
                 Release(folder);
             }
+        }
+
+        /// <summary>
+        /// The EntryID of the draft among the newest of <paramref name="items"/>: the mail with its subject and its
+        /// <paramref name="searchKey"/>, under another id. The subject alone is not enough, because two drafts can have
+        /// the same one, and an undo would bring back the wrong one. So null when the key did not read. Internal for the
+        /// tests.
+        /// </summary>
+        internal static string? FindSameMail(object items, string? subject, string? searchKey, string oldEntryId)
+        {
+            dynamic collection = items;
+            try
+            {
+                collection.Sort("[LastModificationTime]", true);
+            }
+            catch (Exception ex) when (IsComCallFailure(ex))
+            {
+            }
+
+            int count = collection.Count;
+            for (int i = 1; i <= Math.Min(count, DiscardRelocateScanCap); i++)
+            {
+                object? candidate = null;
+                try
+                {
+                    candidate = collection[i];
+                    if (!IsMailItem(candidate!))
+                    {
+                        continue;
+                    }
+
+                    string? candidateSubject = TryGetString(() => (string?)((dynamic)candidate!).Subject);
+                    if (!string.Equals(candidateSubject ?? string.Empty, subject ?? string.Empty, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    string? candidateId = TryGetString(() => (string?)((dynamic)candidate!).EntryID);
+                    if (candidateId != null
+                        && !string.Equals(candidateId, oldEntryId, StringComparison.OrdinalIgnoreCase)
+                        && searchKey != null
+                        && string.Equals(TryGetPropertyBinaryHex(candidate!, SearchKeySchema), searchKey, StringComparison.Ordinal))
+                    {
+                        return candidateId;
+                    }
+                }
+                catch (Exception ex) when (IsComCallFailure(ex))
+                {
+                }
+                finally
+                {
+                    Release(candidate);
+                }
+            }
+
+            return null;
         }
     }
 }
