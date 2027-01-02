@@ -48,7 +48,7 @@ public sealed class SoakToolSurfaceCiTests
         JsonElement tool = await GetToolAsync(client, "list_folders");
         JsonElement properties = tool.GetProperty("inputSchema").GetProperty("properties");
 
-        Assert.False(properties.TryGetProperty("depth", out _), "list_folders must not expose a depth parameter (D37)");
+        Assert.False(properties.TryGetProperty("depth", out _), "list_folders must not expose a depth parameter");
         Assert.True(properties.TryGetProperty("offset", out JsonElement offset), "list_folders must expose offset paging");
         Assert.Equal("integer", offset.GetProperty("type").GetString());
 
@@ -106,7 +106,7 @@ public sealed class SoakToolSurfaceCiTests
         JsonElement properties = schema.GetProperty("properties");
 
         Assert.True(properties.TryGetProperty("signature", out JsonElement signature),
-            $"{toolName} must expose the signature parameter (D37)");
+            $"{toolName} must expose the signature parameter");
 
         // It may be left out, and then the account's default signature goes in.
         if (schema.TryGetProperty("required", out JsonElement required))
@@ -220,9 +220,9 @@ public sealed class SoakToolSurfaceCiTests
         Assert.True(properties.TryGetProperty("name", out _));
         Assert.True(properties.TryGetProperty("body_text", out _));
         Assert.True(properties.TryGetProperty("body_html", out _));
-        Assert.True(properties.TryGetProperty("body_rtf", out _), "Q159: the RTF rendition is edited in its own right");
-        Assert.True(properties.TryGetProperty("replace", out _), "Q159: in-place text edits");
-        Assert.True(properties.TryGetProperty("pictures", out _), "Q159: pictures added, replaced, removed");
+        Assert.True(properties.TryGetProperty("body_rtf", out _), "the RTF form can be edited on its own");
+        Assert.True(properties.TryGetProperty("replace", out _), "a text can be edited in place");
+        Assert.True(properties.TryGetProperty("pictures", out _), "pictures can be added, replaced and removed");
         Assert.True(properties.TryGetProperty("default_for", out JsonElement setDefault),
             "manage_signature must expose the default_for object");
 

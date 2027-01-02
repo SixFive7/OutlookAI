@@ -41,7 +41,7 @@ public sealed class MoveArchiveLiveMcpToolTests
         string seedSubject = _fixture.TaggedSubject("t3 move seed");
         try
         {
-            DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "T3 D39 seed body " + Marker, null);
+            DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "T3 seed body " + Marker, null);
             ComMailBrief arrived = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
 
             await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(8));
@@ -70,7 +70,7 @@ public sealed class MoveArchiveLiveMcpToolTests
             Assert.Equal(0, move.GetProperty("failed").GetInt32());
             Assert.Equal(_fixture.TestFolderName, move.GetProperty("targetFolder").GetString());
             Assert.Equal(testFolderId, move.GetProperty("targetFolderId").GetString());
-            Assert.False(move.TryGetProperty("createdFolders", out _), "move_mail creates no folder since Q134 (i)");
+            Assert.False(move.TryGetProperty("createdFolders", out _), "move_mail creates no folder");
             Assert.Contains("newEntryId", move.GetProperty("advice").EnumerateArray().Select(a => a.GetString()!).Single(),
                 StringComparison.Ordinal);
 

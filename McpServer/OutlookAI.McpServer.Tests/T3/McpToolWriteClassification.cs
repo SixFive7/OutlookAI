@@ -58,17 +58,17 @@ public static class McpToolWriteClassification
             ["list_accounts"] = new(McpToolEffect.ReadOnly,
                 "reads the profile's accounts and stores"),
             ["list_folders"] = new(McpToolEffect.ReadOnly,
-                "walks a folder tree by reading it (a read-only lookup never creates a folder since Q84)"),
+                "walks a folder tree by reading it, and creates no folder"),
             ["find_folder"] = new(McpToolEffect.ReadOnly,
-                "walks folder trees by reading them and returns candidates; it never acts (Q136 (ii))"),
+                "walks folder trees by reading them and returns candidates; it never acts"),
             ["list_signatures"] = new(McpToolEffect.ReadOnly,
                 "reads the signature directory and the profile's signature registry values"),
             ["outlook_health"] = new(McpToolEffect.ReadOnly,
-                "reads store and index state; may start Outlook, never changes it"),
+                "reads the state of the mailboxes and the index; it never starts Outlook"),
             ["audit_log"] = new(McpToolEffect.ReadOnly,
-                "reads the server's own audit log, changes nothing; never touches Outlook (Q93)"),
+                "reads the server's own audit log, changes nothing; never touches Outlook"),
             ["wait_for_result"] = new(McpToolEffect.ReadOnly,
-                "waits for a call that was let through itself, and gives its result; it starts nothing (265)"),
+                "waits for a call that was let through itself, and gives its result; it starts nothing"),
             ["list_contacts"] = new(McpToolEffect.ReadOnly,
                 "reads the tables of the contacts folders; it opens no contact"),
             ["read_contacts"] = new(McpToolEffect.ReadOnly,
@@ -77,9 +77,9 @@ public static class McpToolWriteClassification
             ["save_attachment"] = new(McpToolEffect.Writes,
                 "writes the attachment to a file on disk"),
             ["move_mail"] = new(McpToolEffect.Writes,
-                "moves items between folders (it creates none since Q134 (i))"),
+                "moves items between folders, and creates none"),
             ["create_folder"] = new(McpToolEffect.Writes,
-                "creates a mail folder (Q134 (i))"),
+                "creates a mail folder"),
             ["archive_mail"] = new(McpToolEffect.Writes,
                 "moves items to the Archive folder, creating it if it is missing"),
             ["manage_signature"] = new(McpToolEffect.Writes,
@@ -98,7 +98,7 @@ public static class McpToolWriteClassification
             ["discard_draft"] = new(McpToolEffect.Writes, "moves a draft to Deleted Items"),
             ["send"] = new(McpToolEffect.Writes, "sends mail"),
             ["fix_search"] = new(McpToolEffect.Writes,
-                "moves mails Windows cannot read, restarts the Windows Search service, sets an account's offline period, or leaves a mailbox out of searches (260)"),
+                "moves mails Windows cannot read, restarts the Windows Search service, sets an account's offline period, or leaves a mailbox out of searches"),
             ["change_contacts"] = new(McpToolEffect.Writes, "creates, changes, moves and deletes contacts"),
             ["undo_contact_changes"] = new(McpToolEffect.Writes, "puts back what a run of change_contacts did"),
         };
@@ -136,10 +136,10 @@ public static class McpToolWriteClassification
             ? "'" + tool + "' is classified write-capable (" + Tools[tool!].Why + ")"
             : "'" + (tool ?? "(no tool name)") + "' is not classified at all, and a tool nobody has shown to be read-only "
                 + "is refused like a write";
-        return Refused + " before it was sent: " + what + ". This process is a live run on a READ-ONLY machine - "
-            + "its live-test settings declare a profile that may write nothing (see LiveWriteAccess), which is the "
-            + "maintainer's workstation - so the test-side client sends only tools classified read-only in "
-            + nameof(McpToolWriteClassification) + ". A test that needs this tool runs on a test guest. A NEW read-only "
+        return Refused + " before it was sent: " + what + ". This process is a live run on a read-only machine: "
+            + "its live-test settings declare no profile, or one that may write nothing (see LiveWriteAccess), "
+            + "so the test-side client sends only tools classified read-only in "
+            + nameof(McpToolWriteClassification) + ". A test that needs this tool runs on a test guest. A new read-only "
             + "tool is classified there, with its reason, never by loosening this gate.";
     }
 }

@@ -40,7 +40,7 @@ public sealed class LiveMcpToolShapeTests
         });
         JsonElement hits = search.GetProperty("hits");
         Assert.True(hits.GetArrayLength() >= 1, "probe term must hit");
-        Assert.False(search.TryGetProperty("mode", out _), "search results must not carry a mode field (D34)");
+        Assert.False(search.TryGetProperty("mode", out _), "search results must not carry a mode field");
         JsonElement firstIndexHit = hits.EnumerateArray()
             .First(h => h.GetProperty("source").GetString() == "index");
         string hitId = firstIndexHit.GetProperty("id").GetString()!;

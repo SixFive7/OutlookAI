@@ -168,7 +168,7 @@ public sealed class StdioHubOnlyGate : IDisposable
 
             case "manage_signature":
                 return Refused + ": manage_signature on the Exchange VM's test account - a signature written here may "
-                    + "roam into the mailbox, where no sweep removes it (Q147 R1). Tests that write signatures declare Requires=" + LiveRunFilters.LocalSignatures
+                    + "roam into the mailbox, where no sweep removes it. Tests that write signatures declare Requires=" + LiveRunFilters.LocalSignatures
                     + ", which this VM's filter leaves out.";
 
             case "fix_search":

@@ -55,7 +55,7 @@ public sealed class Phase5LiveMcpToolShapeTests
                 account = Hub,
                 to = Hub,
                 subject = sendSubject,
-                body = "Phase-5 send round-trip body " + Marker,
+                body = "Send round-trip body " + Marker,
                 display = false,
             });
             string draftEntryId = draft.GetProperty("entryId").GetString()!;
@@ -70,14 +70,14 @@ public sealed class Phase5LiveMcpToolShapeTests
             string token = step1.GetProperty("confirmToken").GetString()!;
             Assert.StartsWith("confirm-", token, StringComparison.Ordinal);
             Assert.Contains("NOT SENT", step1.GetProperty("warning").GetString(), StringComparison.Ordinal);
-            Assert.False(step1.TryGetProperty("tokenExpiresInSeconds", out _), "the code has no clock since Q257");
+            Assert.False(step1.TryGetProperty("tokenExpiresInSeconds", out _), "the code has no time limit");
             Assert.Contains(Marker, step1.GetProperty("body").GetString(), StringComparison.Ordinal);
             Assert.Equal(sendSubject, step1.GetProperty("subject").GetString());
             Assert.Equal(Hub, step1.GetProperty("account").GetString(), ignoreCase: true);
             Assert.Equal(Hub, step1.GetProperty("store").GetString(), ignoreCase: true);
             Assert.Equal(draftEntryId, step1.GetProperty("entryId").GetString(), ignoreCase: true);
             Assert.True(step1.GetProperty("recipients").GetArrayLength() >= 1);
-            _output.WriteLine($"step1 golden: preview with code in {step1Watch.ElapsedMilliseconds} ms");
+            _output.WriteLine($"step 1: preview with code in {step1Watch.ElapsedMilliseconds} ms");
 
             // --- A code of another draft is refused.
             JsonElement bogus = await client.CallToolAsync("send", new

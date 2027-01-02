@@ -244,7 +244,7 @@ public sealed class ComHostSupervisionCiTests
         Assert.True(
             reclaimed,
             "the cancelled request's COM host is still alive 45 s after the cancel, past its 15 s deadline: the cancel "
-            + "disarmed the deadline, and the wedged call holds the host for good (Q179 (b))");
+            + "disarmed the deadline, and the wedged call holds the host for good");
 
         // And the server goes on answering.
         JsonElement signatures = await CallRawAsync(client, "list_signatures", new { });

@@ -139,9 +139,9 @@ public sealed class DescriptionBudgetCiTests
     {
         _output.WriteLine(
             $"MCP description sizes, in UTF-16 code units (string.Length). Budget: {ClientTruncationBudget} "
-            + "for the initialize instructions and each tool description (MEASURED Claude Code 2.1.234 "
-            + "truncation, 2026-08-18). Parameter descriptions are measured and reported but have NO budget: "
-            + "the same capture put 20,000 characters through one intact. UTF-8 bytes shown for information "
+            + "for the initialize instructions and each tool description (read from what Claude Code 2.1.234 "
+            + "sends). Parameter descriptions are measured and reported but have no budget: "
+            + "it sent one of 20,000 characters whole. UTF-8 bytes shown for information "
             + "only: the client never counts them.");
         _output.WriteLine(
             "If a cut ever happens it is invisible here and visible to the model: the string arrives as a "
@@ -237,13 +237,13 @@ public sealed class DescriptionBudgetCiTests
             message.AppendLine(
                 $"  {entry.Surface} '{entry.Label}': {entry.Measured} units "
                 + $"({entry.Utf8Bytes} UTF-8 bytes, which the client never counts) - "
-                + $"{entry.Measured - budget} OVER the MEASURED client cap of {budget}. Claude Code cuts "
+                + $"{entry.Measured - budget} over the client's cap of {budget}. Claude Code cuts "
                 + "this silently and mid-sentence, and everything past the cut never reaches the model. "
                 + $"The cut would land at: \"...{Excerpt(entry.Text, budget)}\"");
         }
 
         message.AppendLine("Shorten the description, or move the detail into the tool's runtime payload");
-        message.Append("(advice/scope/sweep blocks) or onto per-parameter descriptions, which carry their own budget.");
+        message.Append("(its advice) or to the descriptions of its parameters, which Claude Code does not cut.");
         return message.ToString();
     }
 

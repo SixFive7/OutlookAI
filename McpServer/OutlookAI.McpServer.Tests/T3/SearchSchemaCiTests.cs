@@ -34,10 +34,10 @@ public sealed class SearchSchemaCiTests
         JsonElement properties = searchTool!.Value.GetProperty("inputSchema").GetProperty("properties");
 
         Assert.False(properties.TryGetProperty("mode", out _),
-            "the search schema must not expose a 'mode' parameter (removed by D34)");
+            "the search schema must not expose a 'mode' parameter");
         foreach (string retired in new[] { "exhaustive", "resume_token" })
         {
-            Assert.False(properties.TryGetProperty(retired, out _), "the search schema must not expose '" + retired + "' (question 260)");
+            Assert.False(properties.TryGetProperty(retired, out _), "the search schema must not expose '" + retired + "'");
         }
 
         Assert.DoesNotContain("exhaustive", searchTool.Value.GetRawText(), StringComparison.OrdinalIgnoreCase);
@@ -73,11 +73,11 @@ public sealed class SearchSchemaCiTests
         JsonElement properties = searchTool!.Value.GetProperty("inputSchema").GetProperty("properties");
 
         Assert.True(properties.TryGetProperty("search_in", out JsonElement searchIn),
-            "the search schema must expose the 'search_in' parameter (D40, renamed 2026-07-26)");
+            "the search schema must expose the 'search_in' parameter");
         Assert.Contains("string", DescribeJsonType(searchIn.GetProperty("type")), StringComparison.Ordinal);
 
         Assert.False(properties.TryGetProperty("term_scope", out _),
-            "the search schema must not expose the old 'term_scope' name (renamed to 'search_in')");
+            "the search schema must not expose 'term_scope': the argument is called 'search_in'");
 
         // Its description names the three values and which one is the default.
         string paramDescription = searchIn.GetProperty("description").GetString()!;

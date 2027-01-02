@@ -82,7 +82,7 @@ public sealed class OutlookHealthLiveToolShapeTests
         bool hasHeadless = outlook.TryGetProperty("headless", out JsonElement headless);
         if (!running)
         {
-            Assert.False(comConnected, "comConnected=true while Outlook is not running (SF-1 regression)");
+            Assert.False(comConnected, "comConnected=true while Outlook is not running");
             Assert.False(hasHeadless && headless.ValueKind is not JsonValueKind.Null,
                 "headless must be omitted when Outlook is not running");
         }

@@ -500,7 +500,7 @@ public sealed class McpStdioClient : IAsyncDisposable
             + "arguments are refused before any COM work, or move this test into a class carrying "
             + "Category=Live with Requires=OutlookInstance on the method, and start the client with "
             + $"outlookReachingTools: {nameof(McpStdioClient)}.{nameof(OutlookReachingToolsAllowed)}. "
-            + "T1 LiveTierInventoryTests pins that pairing.");
+            + "T1 LiveTierInventoryTests holds the two together.");
     }
 
     /// <summary>
@@ -539,7 +539,7 @@ public sealed class McpStdioClient : IAsyncDisposable
         }
 
         throw new InvalidOperationException(
-            refusal + " The server process this tier starts appends to the machine's REAL audit log, which no test "
+            refusal + " The server process these tests start writes to the machine's real audit log, which no test "
             + "may write or read: move the assertion in-process (T1, where AuditIsolation redirects the log), or "
             + "into a class carrying Category=Live that starts this client with outlookReachingTools: "
             + $"{nameof(McpStdioClient)}.{nameof(OutlookReachingToolsAllowed)}.");
@@ -551,7 +551,7 @@ public sealed class McpStdioClient : IAsyncDisposable
         if (string.Equals(tool, "audit_log", StringComparison.Ordinal))
         {
             // It reads the real log, and a failed assertion would print what it read. T1 holds the tool, over a log of its own.
-            return "'audit_log' READS the server's audit log - on this machine the maintainer's real one - for every "
+            return "'audit_log' reads the server's audit log, the real one of whoever runs the tests, for every "
                 + "argument shape that passes validation.";
         }
 
@@ -565,7 +565,7 @@ public sealed class McpStdioClient : IAsyncDisposable
             if (!string.IsNullOrWhiteSpace(id) && !IsHitId(id!))
             {
                 return "'discard_draft' with an id that is not a hit id reaches the server's registry check, whose "
-                    + "refusal is AUDITED before any COM work.";
+                    + "refusal goes to the audit log before Outlook is asked.";
             }
         }
 
