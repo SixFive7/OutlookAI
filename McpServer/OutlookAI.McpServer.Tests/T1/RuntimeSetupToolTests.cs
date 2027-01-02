@@ -18,7 +18,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class RuntimeSetupToolTests : IClassFixture<RuntimeSetupToolTests.StandIn>
 {
-    /// <summary>A program under the helper's name that notes how it was started, waits, and exits, as the files beside it say.</summary>
+    /// <summary>A program under the helper's name that notes how it was started, waits for a file when it is told to, and exits with the code it is given.</summary>
     public sealed class StandIn : IDisposable
     {
         private const string Source = """
@@ -32,7 +32,8 @@ public sealed class RuntimeSetupToolTests : IClassFixture<RuntimeSetupToolTests.
                     string own = AppDomain.CurrentDomain.BaseDirectory;
                     File.WriteAllText(Path.Combine(own, "started.txt"), args.Length + "|" + Environment.CurrentDirectory);
                     string[] orders = File.ReadAllText(Path.Combine(own, "orders.txt")).Split(' ');
-                    Thread.Sleep(int.Parse(orders[1]));
+                    for (int i = 0; orders[1] == "waits" && i < 1200 && !File.Exists(Path.Combine(own, "go-on.txt")); i++)
+                        Thread.Sleep(50);
                     return int.Parse(orders[0]);
                 }
             }
@@ -52,11 +53,14 @@ public sealed class RuntimeSetupToolTests : IClassFixture<RuntimeSetupToolTests.
 
         public string Started => Path.Combine(Path.GetDirectoryName(Executable)!, "started.txt");
 
-        public void Order(int exitCode, int milliseconds = 0)
+        public void Order(int exitCode, bool waits = false)
         {
-            File.WriteAllText(Path.Combine(Path.GetDirectoryName(Executable)!, "orders.txt"), exitCode.ToString(CultureInfo.InvariantCulture) + " " + milliseconds.ToString(CultureInfo.InvariantCulture));
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(Executable)!, "orders.txt"), exitCode.ToString(CultureInfo.InvariantCulture) + (waits ? " waits" : " ends"));
             File.Delete(Started);
         }
+
+        /// <summary>Lets one that waits go on to its end.</summary>
+        public void GoOn() => File.WriteAllText(Path.Combine(Path.GetDirectoryName(Executable)!, "go-on.txt"), string.Empty);
 
         public void Dispose() => ScratchFiles.TryDeleteTree(InstallDir);
     }
@@ -97,13 +101,25 @@ public sealed class RuntimeSetupToolTests : IClassFixture<RuntimeSetupToolTests.
     [Fact]
     public void ARunThatDoesNotEndIsLetBe()
     {
-        _standIn.Order(0, milliseconds: 8000);
-        Stopwatch clock = Stopwatch.StartNew();
+        // A stand-in of its own: it still runs when this test has its answer, and the other tests give theirs new orders.
+        using var standIn = new StandIn();
+        standIn.Order(0, waits: true);
 
-        string? sentence = RuntimeSetupTool.Run(_standIn.Executable, TimeSpan.FromSeconds(1));
+        string? sentence = RuntimeSetupTool.Run(standIn.Executable, TimeSpan.FromSeconds(1));
 
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(6), "it waited " + clock.Elapsed);
-        Assert.StartsWith("The last try was not done within", sentence, StringComparison.Ordinal);
+        Process[] left = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(standIn.Executable));
+        try
+        {
+            Assert.StartsWith("The last try was not done within", sentence, StringComparison.Ordinal);
+            Assert.Contains(left, process => string.Equals(process.MainModule?.FileName, standIn.Executable, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            standIn.GoOn();
+            foreach (Process process in left)
+                using (process)
+                    process.WaitForExit(30_000);
+        }
     }
 
     [Fact]

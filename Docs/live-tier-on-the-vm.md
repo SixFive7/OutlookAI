@@ -63,7 +63,7 @@ refuses the tier.
   never a delegate mailbox, and the hub is in it. It is empty on the unindexed guest, and there every index test refuses,
   where iterating nothing would pass (`LiveTestSettings.RequireIndexedStores`).
 
-`T1/StoreListSplitTests` holds the loader's rules and, from the compiled code, which reader reads which list.
+`T1/WatchedAndIndexedStoresTests` holds the loader's rules and, from the compiled code, which reader reads which list.
 
 **The order of the indexed list matters.** Several index tests read its first entry, so the hub comes first: its population
 has attachments, unread mail and senders. The exclude-subfolders measurement takes the first entry that is not the hub and

@@ -1072,6 +1072,31 @@ internal sealed class SearchWorld
         private static IReadOnlyDictionary<string, object?> Row(params (string Name, object? Value)[] columns)
             => columns.ToDictionary(c => c.Name, c => c.Value, StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>A mail as <c>read</c> gets it from Outlook.</summary>
+    internal static ComItemDetail Detail(Mail mail, Folder folder, string body, string? folderPath = null)
+    {
+        return new ComItemDetail(
+            entryId: mail.EntryId,
+            storeDisplayName: folder.Mailbox.Name,
+            folderPath: folderPath ?? "\\\\" + folder.Mailbox.Name + "\\" + folder.Path,
+            itemClass: 43,
+            subject: mail.Subject,
+            senderName: "Bob",
+            senderAddress: "bob@example.com",
+            receivedTime: mail.ReceivedUtc,
+            sentTime: mail.ReceivedUtc,
+            recipients: Array.Empty<ComRecipientInfo>(),
+            body: body,
+            bodyTotalChars: body.Length,
+            bodyOrigin: "text",
+            attachments: Array.Empty<ComAttachmentInfo>(),
+            sizeBytes: mail.Size,
+            isRead: true,
+            conversationId: null,
+            internetMessageId: null,
+            headers: null);
+    }
 }
 
 /// <summary>The list of mailboxes left out, in memory; <see cref="AnotherServerWasFirst"/>: the mark is already gone when it is taken away.</summary>

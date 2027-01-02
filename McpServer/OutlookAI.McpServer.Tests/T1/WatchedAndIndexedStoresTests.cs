@@ -24,7 +24,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// scope of the identity mailbox, and no other test here would see it.
 /// </para>
 /// </summary>
-public sealed class StoreListSplitTests
+public sealed class WatchedAndIndexedStoresTests
 {
     private const string Hub = "hub@split.invalid";
     private const string Corpus = "corpus@split.invalid";
@@ -54,7 +54,7 @@ public sealed class StoreListSplitTests
     [Theory]
     [InlineData(LiveMachineProfile.Portable)]
     [InlineData(LiveMachineProfile.Production)]
-    public void Absent_TheIndexedListIsTheWatchedList_ExactlyAsBeforeTheSplit(LiveMachineProfile profile)
+    public void WithoutAnIndexedList_TheWatchedListTakesItsPlace(LiveMachineProfile profile)
     {
         LiveTestSettings settings = Settings(indexed: null, profile);
         LiveTestSettings.Validate(settings);

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-using System.Diagnostics;
 
 using OutlookAI.Core.AddIn;
 using OutlookAI.McpServer.Tests.T2;
@@ -19,7 +18,7 @@ public sealed class ServerWarmUpTests : IClassFixture<ServerWarmUpTests.StandIn>
 {
     private const string What = "The mail server's first start, made by setup: ";
 
-    /// <summary>A program under the server's name that notes how it was started, waits, and exits, as the file beside it says.</summary>
+    /// <summary>A program under the server's name that notes how it was started, waits for a file when it is told to, and exits with the code it is given.</summary>
     public sealed class StandIn : IDisposable
     {
         private const string Source = """
@@ -32,7 +31,8 @@ public sealed class ServerWarmUpTests : IClassFixture<ServerWarmUpTests.StandIn>
                 {
                     string own = AppDomain.CurrentDomain.BaseDirectory;
                     string[] orders = File.ReadAllText(Path.Combine(own, "orders.txt")).Split(' ');
-                    Thread.Sleep(int.Parse(orders[1]));
+                    for (int i = 0; orders[1] == "waits" && i < 1200 && !File.Exists(Path.Combine(own, "go-on.txt")); i++)
+                        Thread.Sleep(50);
                     File.WriteAllText(Path.Combine(own, "ended.txt"), string.Join(",", args) + "|" + Environment.CurrentDirectory);
                     return int.Parse(orders[0]);
                 }
@@ -56,11 +56,14 @@ public sealed class ServerWarmUpTests : IClassFixture<ServerWarmUpTests.StandIn>
         /// <summary>Written last of all, so that it says that the program was left to end.</summary>
         public string Ended => Path.Combine(Folder, "ended.txt");
 
-        public void Order(string exitCodeAndMilliseconds)
+        public void Order(string exitCodeAndWhetherItWaits)
         {
-            File.WriteAllText(Path.Combine(Folder, "orders.txt"), exitCodeAndMilliseconds);
+            File.WriteAllText(Path.Combine(Folder, "orders.txt"), exitCodeAndWhetherItWaits);
             File.Delete(Ended);
         }
+
+        /// <summary>Lets one that waits go on to its end.</summary>
+        public void GoOn() => File.WriteAllText(Path.Combine(Folder, "go-on.txt"), string.Empty);
 
         public void Dispose() => ScratchFiles.TryDeleteTree(_root);
     }
@@ -72,7 +75,7 @@ public sealed class ServerWarmUpTests : IClassFixture<ServerWarmUpTests.StandIn>
     [Fact]
     public void TheServerGetsTheOneArgument_InItsOwnFolder()
     {
-        _standIn.Order("0 0");
+        _standIn.Order("0 ends");
 
         using ServerWarmUp warmUp = ServerWarmUp.Start(_standIn.Executable);
 
@@ -84,7 +87,7 @@ public sealed class ServerWarmUpTests : IClassFixture<ServerWarmUpTests.StandIn>
     [Fact]
     public void AFailureIsSaid()
     {
-        _standIn.Order("3 0");
+        _standIn.Order("3 ends");
 
         using ServerWarmUp warmUp = ServerWarmUp.Start(_standIn.Executable);
 
@@ -94,15 +97,15 @@ public sealed class ServerWarmUpTests : IClassFixture<ServerWarmUpTests.StandIn>
     [Fact]
     public void SetupGoesOnWithoutIt_AndItEndsByItself()
     {
-        _standIn.Order("0 6000");
-        Stopwatch clock = Stopwatch.StartNew();
+        _standIn.Order("0 waits");
 
         using (ServerWarmUp warmUp = ServerWarmUp.Start(_standIn.Executable))
         {
             Assert.Matches("^" + What + @"not done after \d+\.\d s\. Setup goes on, and it ends by itself\.$", warmUp.Outcome(TimeSpan.FromSeconds(1)));
-            Assert.False(File.Exists(_standIn.Ended), "it had ended after " + clock.Elapsed);
+            Assert.False(File.Exists(_standIn.Ended));
         }
 
+        _standIn.GoOn();
         Assert.True(SpinWait.SpinUntil(() => File.Exists(_standIn.Ended), TimeSpan.FromMinutes(1)));
     }
 

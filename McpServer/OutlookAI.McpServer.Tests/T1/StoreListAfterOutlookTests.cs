@@ -60,8 +60,7 @@ public sealed class StoreListAfterOutlookTests
         // asks by itself, as it should.
         scene.Service.StoreListWaitMs = (int)Ample.TotalMilliseconds;
         Task first = scene.StartMove();
-        Task second = Task.Run(scene.Move);
-        await Task.Delay(200);
+        Task second = Threads.StartedAndWaiting(scene.Move);
         scene.LetOutlookAnswer();
 
         await Task.WhenAll(first, second).WaitAsync(Ample);

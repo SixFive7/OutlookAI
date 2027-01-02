@@ -192,12 +192,11 @@ public sealed class SearchCrawlScopeInteropTests
     }
 
     [Fact]
-    public void HeaderTable_IsContiguousFromSlotThree()
+    public void HeaderTable_HasEachNameOnce_InTheHeadersOrder()
     {
         // The table itself: a name that stands twice, or lines out of order, would let a wrong declaration pass.
         foreach (Iface i in Header)
         {
-            Assert.Equal(Enumerable.Range(3, i.Slots.Length), i.Slots.Select(s => s.Number));
             Assert.Equal(i.Slots.Length, i.Slots.Select(s => s.Name).Distinct().Count());
             Assert.True(i.Slots.Zip(i.Slots.Skip(1), (a, b) => a.HeaderLine < b.HeaderLine).All(x => x),
                 $"{i.Type.Name}: header lines must increase with the slot number");

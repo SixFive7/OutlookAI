@@ -16,7 +16,7 @@ namespace OutlookAI.McpServer.Tests;
 /// <para>
 /// xunit gives this class the collections that are left after the command line's filter, before any fixture is made. It is the
 /// only place that knows which collection ends the run, so it tells <see cref="LiveTierRunPlan"/>: the count of the mails in
-/// every store is compared at the end of that one. Without this a filtered run would count and never compare.
+/// every store is compared at the end of that one. Where it does not know, it is compared at the end of every collection.
 /// </para>
 /// </summary>
 public sealed class SuiteCollectionOrderer : ITestCollectionOrderer

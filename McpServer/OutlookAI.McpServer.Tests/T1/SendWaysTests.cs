@@ -713,7 +713,7 @@ public sealed class SendWaysTests
     // ---------------------------------------------------------------- the wire
 
     [Fact]
-    public async Task ARefusal_ReachesTheWire_AsUnchanged_AndNoLongerSendsTheModelBackForAFreshToken()
+    public async Task ARefusal_ReachesTheWire_AsUnchanged_AndAsksForNoFreshToken()
     {
         Draft draft = new Draft();
         using MailService service = draft.Service();

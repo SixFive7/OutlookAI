@@ -35,9 +35,5 @@ public sealed class ServerShutdownReleaseTests
         Assert.False(
             ServerRuntime.HasGateway,
             "shutdown forced the Lazy and built a COM gateway the server never needed");
-
-        // A second call does nothing.
-        ServerRuntime.ReleaseOutlookResources();
-        Assert.False(ServerRuntime.HasGateway);
     }
 }

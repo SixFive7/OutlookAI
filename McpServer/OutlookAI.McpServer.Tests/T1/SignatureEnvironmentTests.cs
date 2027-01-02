@@ -197,7 +197,7 @@ public sealed class SignatureEnvironmentTests
     // ------------------------------------------------------------------ roaming
 
     [Fact]
-    public void Roaming_TheMaintainersLtsc2021_CannotRoam()
+    public void Roaming_Ltsc2021_CannotRoam()
     {
         SignatureRoaming roaming = SignatureRoaming.Read(new FakeSignatureSettings());
 

@@ -23,12 +23,7 @@ public sealed class StoreWriteAllowlistTests
     }
 
     [Theory]
-    [InlineData(StoreWriteKind.Send)]
-    [InlineData(StoreWriteKind.Draft)]
-    [InlineData(StoreWriteKind.Delete)]
-    [InlineData(StoreWriteKind.Move)]
-    [InlineData(StoreWriteKind.Folder)]
-    [InlineData(StoreWriteKind.Contact)]
+    [MemberData(nameof(EveryKindOfWrite))]
     public void Hub_PermitsEveryKindOfWrite(StoreWriteKind kind)
     {
         StoreWriteAllowlist allowlist = Build();
@@ -38,12 +33,7 @@ public sealed class StoreWriteAllowlistTests
     }
 
     [Theory]
-    [InlineData(StoreWriteKind.Send)]
-    [InlineData(StoreWriteKind.Draft)]
-    [InlineData(StoreWriteKind.Delete)]
-    [InlineData(StoreWriteKind.Move)]
-    [InlineData(StoreWriteKind.Folder)]
-    [InlineData(StoreWriteKind.Contact)]
+    [MemberData(nameof(EveryKindOfWrite))]
     public void DelegateStore_ThrowsForEveryKindOfWrite(StoreWriteKind kind)
     {
         StoreWriteAllowlist allowlist = Build();
@@ -170,9 +160,11 @@ public sealed class StoreWriteAllowlistTests
     public void TheWorkstation_RefusesThisKindOfWrite_ToEveryStore_TheHubIncluded(StoreWriteKind kind)
     {
         // On a read-only machine a write to any store throws, the test mailbox included.
-        StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(Workstation());
+        LiveTestSettings settings = Workstation();
+        StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(settings);
 
         Assert.True(allowlist.RefusesEveryWrite);
+        Assert.Empty(allowlist.IdentityAccountsAmong(settings.ExpectedStoreDisplayNames));
         foreach (string store in new[] { Hub, Identity, SecondPrimary, DelegateStore, "Another Person", "stranger@example.test" })
         {
             Assert.False(allowlist.IsAllowed(store, kind), store + " still permits " + kind + " on the read-only machine");
@@ -184,22 +176,6 @@ public sealed class StoreWriteAllowlistTests
             // The ordinary refusal advises to widen the settings. Here nobody may follow that.
             Assert.Contains("Do NOT change machineProfile", refused.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("widen the live-test settings", refused.Message, StringComparison.Ordinal);
-        }
-    }
-
-    [Fact]
-    public void TheWorkstation_GrantsItsOtherPrimaryMailboxes_NoIdentityDraftAnyMore()
-    {
-        // These two hold real mail. On a machine that may write, the identity grant would let a test make and delete drafts in
-        // them.
-        LiveTestSettings settings = Workstation();
-        StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(settings);
-
-        Assert.Empty(allowlist.IdentityAccountsAmong(settings.ExpectedStoreDisplayNames));
-        foreach (string primary in new[] { Identity, SecondPrimary })
-        {
-            Assert.False(allowlist.IsAllowed(primary, StoreWriteKind.Draft));
-            Assert.False(allowlist.IsAllowed(primary, StoreWriteKind.Delete));
         }
     }
 

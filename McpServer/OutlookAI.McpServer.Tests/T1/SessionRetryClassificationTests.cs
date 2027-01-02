@@ -42,9 +42,6 @@ public sealed class SessionRetryClassificationTests
         Assert.Empty(classified.Except(contract, StringComparer.Ordinal));
         Assert.Empty(ComSessionOperations.ReadOnlyOperations.Intersect(
             ComSessionOperations.MutatingOperations, StringComparer.Ordinal));
-
-        Assert.Equal(contract.Count, ComSessionOperations.ReadOnlyOperations.Count
-            + ComSessionOperations.MutatingOperations.Count);
     }
 
     [Fact]

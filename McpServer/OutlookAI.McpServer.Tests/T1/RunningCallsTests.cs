@@ -50,7 +50,7 @@ public sealed class RunningCallsTests
     }
 
     [Fact]
-    public void TheStillRunningAnswer_IsWhatBrowserAiSaysToo()
+    public void TheStillRunningAnswer_IsWordForWordThis()
     {
         // BrowserAI uses the same words, so a change here is a change in both programs.
         CallToolResult answer = OutlookTools.StillRunning("5f0c2a9be1d34786a0b1c2d3e4f50617", "move_mail", 45);

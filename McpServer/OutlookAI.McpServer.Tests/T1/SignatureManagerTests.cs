@@ -932,7 +932,7 @@ public sealed class SignatureManagerTests : IDisposable
     }
 
     [Fact]
-    public void OfTwoChangesAtOnce_BothStand()
+    public async Task OfTwoChangesAtOnce_BothStand()
     {
         // The second begins after the first has read the files and before it writes them - where the first asks for the time.
         SeedSignature("Busy", withResources: false);
@@ -940,29 +940,17 @@ public sealed class SignatureManagerTests : IDisposable
         {
             Action = "update", Name = "Busy", Replace = new[] { new SignatureTextEdit { Find = find, Replace = replace } },
         };
-        Exception? failed = null;
-        Thread second = new Thread(() =>
-        {
-            try
-            {
-                Manage(Edit("text", "words"));
-            }
-            catch (Exception ex)
-            {
-                failed = ex;
-            }
-        });
+        Task? second = null;
         File.WriteAllText(Path.Combine(Dir, "Busy.htm"), "<html><body><p>old text</p></body></html>");
 
         Manage(Edit("old", "new"), utcNow: () =>
         {
-            second.Start();
-            second.Join(TimeSpan.FromSeconds(2)); // without a claim it is through long before that
+            // Without a claim it is through without having waited.
+            second ??= Threads.StartedAndWaiting(() => Manage(Edit("text", "words")));
             return DateTime.UtcNow;
         });
 
-        Assert.True(second.Join(TimeSpan.FromSeconds(30)), "the second change never got its turn");
-        Assert.Null(failed);
+        await second!.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("new words", File.ReadAllText(Path.Combine(Dir, "Busy.txt")));
         Assert.Contains("new words", File.ReadAllText(Path.Combine(Dir, "Busy.htm")), StringComparison.Ordinal);
     }
@@ -1345,33 +1333,39 @@ public sealed class SignatureManagerTests : IDisposable
     // ------------------------------------------------------------------ validation matrix
 
     [Theory]
-    [InlineData("destroy", "X", "b", null, null, null)]               // unknown action
-    [InlineData("", "X", "b", null, null, null)]                      // empty action
-    [InlineData("create", "", "b", null, null, null)]                 // empty name
-    [InlineData("create", "a/b", "b", null, null, null)]              // path separator
-    [InlineData("create", "a\\b", "b", null, null, null)]             // path separator
-    [InlineData("create", "a?b", "b", null, null, null)]              // invalid file char
-    [InlineData("create", "CON", "b", null, null, null)]              // reserved device name
-    [InlineData("create", "dot.", "b", null, null, null)]             // trailing dot
-    [InlineData("create", "X", null, null, null, null)]               // create without any body
-    [InlineData("delete", "X", "b", null, null, null)]                // delete with body
-    [InlineData("create", "X", "b", null, "a@b.example", null)]            // account without scope or profile
-    [InlineData("create", "X", "b", null, null, "new")]               // scope without account
-    [InlineData("create", "X", "b", null, "a@b.example", "everything")]    // bad scope
-    [InlineData("delete", "X", null, null, "a@b.example", "new")]          // a default with delete
-    [InlineData("set_default", "X", "b", null, "a@b.example", "new")]      // content with set_default
-    public void InvalidRequests_AreRejected_WithArgumentException(
-        string action, string name, string? bodyText, string? bodyHtml, string? account, string? scope)
+    [InlineData("destroy", "X", "b", null, null, "action must be")]
+    [InlineData("", "X", "b", null, null, "action must be")]
+    [InlineData("create", "", "b", null, null, "name is required")]
+    [InlineData("create", "a/b", "b", null, null, "characters that are not allowed")]
+    [InlineData("create", "a\\b", "b", null, null, "characters that are not allowed")]
+    [InlineData("create", "a?b", "b", null, null, "characters that are not allowed")]
+    [InlineData("create", "CON", "b", null, null, "reserved Windows device name")]
+    [InlineData("create", "dot.", "b", null, null, "must not end with a dot")]
+    [InlineData("create", "New", null, null, null, "is required for 'create'")]
+    [InlineData("delete", "X", "b", null, null, "delete takes no content")]
+    [InlineData("create", "New", "b", "a@b.example", null, "default_for.profile is required")]
+    [InlineData("create", "New", "b", null, "new", "default_for.profile is required")]
+    [InlineData("create", "New", "b", "a@b.example", "everything", "default_for.scope must be")]
+    [InlineData("delete", "X", null, "a@b.example", "new", "cannot be combined with delete")]
+    [InlineData("set_default", "X", "b", "a@b.example", "new", "set_default takes no content")]
+    public void AnInvalidRequest_IsRefusedForWhatIsWrongWithIt_AndChangesNothing(
+        string action, string name, string? bodyText, string? account, string? scope, string says)
     {
-        Assert.ThrowsAny<ArgumentException>(() => Manage(new ManageSignatureRequest
+        // X is there, so a request that is let through changes or deletes it.
+        SeedSignature("X", withResources: false);
+
+        ArgumentException refused = Assert.ThrowsAny<ArgumentException>(() => Manage(new ManageSignatureRequest
         {
             Action = action,
             Name = name,
             BodyText = bodyText,
-            BodyHtml = bodyHtml,
             DefaultForAccount = account,
             DefaultForScope = scope,
         }));
+
+        Assert.Contains(says, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(new[] { "X.htm", "X.txt" }, Directory.GetFileSystemEntries(Dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal("old text", File.ReadAllText(Path.Combine(Dir, "X.txt")));
     }
 
     [Fact]

@@ -36,12 +36,21 @@ internal static class Threads
     /// Starts <paramref name="work"/> on a thread of its own and comes back once that thread waits for something: a lock, an
     /// event, another thread. With that, a test of a wait needs no pause that is long enough on every machine.
     /// </summary>
-    public static Thread StartedAndWaiting(Action work)
+    public static Task StartedAndWaiting(Action work)
     {
-        var thread = new Thread(() => work());
-        thread.Start();
-        Waits(thread);
-        return thread;
+        Thread? thread = null;
+        Task running = Task.Factory.StartNew(
+            () =>
+            {
+                Volatile.Write(ref thread, Thread.CurrentThread);
+                work();
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref thread) != null, TimeSpan.FromSeconds(30)), "the other thread did not start");
+        Waits(thread!);
+        return running;
     }
 
     /// <summary>Comes back once <paramref name="thread"/> waits for something, and fails when it ends or never does.</summary>

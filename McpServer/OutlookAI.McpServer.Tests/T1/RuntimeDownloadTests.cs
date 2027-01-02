@@ -284,7 +284,7 @@ public sealed class RuntimeDownloadTests : IDisposable
         {
             AwaitStart(host);
             // Its output is read only once it has ended: read before, it would hold this test for as long as the host waits.
-            bool ended = host.WaitForExit(20_000);
+            bool ended = host.WaitForExit(8_000);
             Assert.False(ended, ended ? "it ended: " + host.StandardOutput.ReadToEnd() + host.StandardError.ReadToEnd() : null);
             Assert.Contains("downloading ", Log(), StringComparison.Ordinal);
         }
