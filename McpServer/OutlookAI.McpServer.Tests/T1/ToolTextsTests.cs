@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using OutlookAI.Core.Text;
 using OutlookAI.McpServer.Tools;
 using Xunit;
 using static OutlookAI.McpServer.Tests.T1.BudgetCompositionTests;
@@ -52,6 +53,34 @@ public sealed class ToolTextsTests
     {
         Assert.Equal("true = unread mail only; false = no filter.", ParameterDescription(nameof(OutlookTools.Search), "unread_only"));
         Assert.Contains("false = only mail without", ParameterDescription(nameof(OutlookTools.Search), "has_attachments"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A name cut at its comma can be somebody else in the address book. The example has to be one that is read as one recipient.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(OutlookTools.NewDraft), "to")]
+    [InlineData(nameof(OutlookTools.ReplyDraft), "cc")]
+    [InlineData(nameof(OutlookTools.ReplyAllDraft), "cc")]
+    [InlineData(nameof(OutlookTools.ForwardDraft), "to")]
+    [InlineData(nameof(OutlookTools.UpdateDraft), "to")]
+    public void AListOfRecipients_SaysHowANameWithACommaIsWritten(string tool, string parameter)
+    {
+        Assert.Contains(
+            "A name with a comma needs its address behind it: " + RecipientList.NameWithComma + ".",
+            ParameterDescription(tool, parameter), StringComparison.Ordinal);
+        Assert.Equal(RecipientList.NameWithComma, Assert.Single(RecipientList.Read(RecipientList.NameWithComma)));
+    }
+
+    /// <summary>What a style of body_html may do stands in the description, so that an AI does not hide words or wonder where they came from.</summary>
+    [Theory]
+    [InlineData(nameof(OutlookTools.NewDraft))]
+    [InlineData(nameof(OutlookTools.UpdateDraft))]
+    public void BodyHtml_SaysThatHiddenTextIsMadeVisible(string tool)
+    {
+        string says = ParameterDescription(tool, "body_html");
+        Assert.Contains("Text that a style hides is made VISIBLE", says, StringComparison.Ordinal);
+        Assert.Contains("field codes, ids, classes, titles and event handlers", says, StringComparison.Ordinal);
     }
 
     /// <summary>A tool that can change something says what the outcome of an error means, and one that cannot does not.</summary>

@@ -29,8 +29,11 @@ namespace OutlookAI.Core.Text
         private static readonly Regex WithAddress = new Regex(
             "^(?<name>(?:" + QuotedText + @"|[^""<>])*)<\s*(?<address>" + Address + @")\s*>$", RegexOptions.CultureInvariant | RegexOptions.Singleline);
 
+        /// <summary>How a recipient is written whose name holds a comma, for every text that says so.</summary>
+        public const string NameWithComma = "\"Jansen, Piet\" <piet@example.com>";
+
         private const string HowToWrite = " Put ';' between recipients, and a name with a comma in double quotes with its address behind it, as in "
-            + "\"Jansen, Piet\" <piet@example.com>. Nothing was created or changed.";
+            + NameWithComma + ". Nothing was created or changed.";
 
         /// <summary>The recipients, each as Outlook is given it; none for an empty list.</summary>
         /// <exception cref="ArgumentException">It cannot be told where one recipient ends and the next begins. The message says how to write it.</exception>

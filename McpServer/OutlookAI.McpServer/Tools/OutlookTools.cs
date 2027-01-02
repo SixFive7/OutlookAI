@@ -17,6 +17,7 @@ using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using OutlookAI.Core.Services.SearchFixes;
+using OutlookAI.Core.Text;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.McpServer.Tools;
@@ -610,14 +611,22 @@ public static partial class OutlookTools
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.ShowSearchResults(query, scope, folder_id, store_id));
     }
 
+    /// <summary>How a list of recipients is written (<see cref="RecipientList"/>).</summary>
+    private const string RecipientsForm = "separated by ';' or ','. A name with a comma needs its address behind it: "
+        + RecipientList.NameWithComma + ".";
+
     // The cap on unresolvedRecipients is named here without its number: an attribute argument is a compile-time
     // constant, so a number written here would be a second copy of MailService.UnresolvedRecipientsCap. The flags
     // beside the list say whether it was cut, and how many there are.
-    private const string CcHint = "Cc address(es), separated by ';' or ','. ADDED to those Outlook put on the draft, which "
+    private const string CcHint = "Cc address(es), " + RecipientsForm + CcAdded;
+
+    private const string CcBesideToHint = "Cc address(es), written like to." + CcAdded;
+
+    private const string CcAdded = " ADDED to those Outlook put on the draft, which "
         + "are never replaced. An address that does not resolve stays on the draft for the user to fix, and "
         + "unresolvedRecipients names it (unresolvedRecipientsTruncated=true: there are more).";
 
-    private const string BccHint = "Bcc address(es), separated by ';' or ','. ADDED like cc, and reported in "
+    private const string BccHint = "Bcc address(es), written and ADDED like cc, and reported in "
         + "unresolvedRecipients like cc; the other recipients never see them.";
 
     // What the outcome of an error says, appended to every tool that can change something. It is written once, so
@@ -657,10 +666,11 @@ public static partial class OutlookTools
         "Your new text as HTML, instead of body. Omit to keep the text. " + BodyHtmlForm;
 
     private const string BodyHtmlForm = "It goes in as REAL HTML above the signature and any quoted original, which stay as they are. "
-        + "Send a fragment, without <html> or <body>, and do NOT escape it or wrap it in <pre>. Kept, each with its inline style: h1-h6, "
-        + "p, br, hr, bold, italic, underline, sub/sup, lists, blockquote, pre/code, table, span, div, and links (http, https, mailto, "
-        + "tel). Dropped: script, style blocks, img, media, ids, classes and event handlers. Malformed markup is REPAIRED. "
-        + "htmlAdjustments lists what was changed: read it. Check the result with read include_html=true.";
+        + "Send a fragment, without <html> or <body>, and do NOT escape it or wrap it in <pre>. Kept, with the inline styles that only "
+        + "change how text looks: h1-h6, p, br, hr, bold, italic, underline, sub/sup, lists, blockquote, pre/code, table, span, div, and "
+        + "links (http, https, mailto, tel). Dropped: script, style blocks, img, media, field codes, ids, classes, titles and event "
+        + "handlers. Text that a style hides is made VISIBLE, and malformed markup is repaired. htmlAdjustments lists what was changed: "
+        + "read it. Check the result with read include_html=true.";
 
     // The paths Outlook crashes on or does not attach (DraftAttachments) stand in the description too, so that an
     // agent knows them before the refusal.
@@ -680,7 +690,7 @@ public static partial class OutlookTools
         + "(conversationTopicPreserved says so); in a POP3/IMAP mailbox or a data file it gets a conversationId of its own. "
         + "Max 255 characters.";
 
-    private const string ToHint = "To address(es), separated by ';' or ','.";
+    private const string ToHint = "To address(es), " + RecipientsForm;
 
     private const string ReplyToIdHint = "Hit id (e.g. h12) or EntryID of the mail to reply to.";
 
@@ -705,7 +715,7 @@ public static partial class OutlookTools
             + "lists or tables: exactly one of body or body_html is required.")]
         string? body = null,
         [Description(BodyHtmlHint)] string? body_html = null,
-        [Description(CcHint)] string? cc = null,
+        [Description(CcBesideToHint)] string? cc = null,
         [Description(BccHint)] string? bcc = null,
         [Description(DerivedDisplayHint)] bool display = true,
         [Description(SignatureHint)] string? signature = null,
@@ -776,7 +786,7 @@ public static partial class OutlookTools
         [Description(ToHint)] string to,
         [Description(DerivedBodyHint)] string? body = null,
         [Description(BodyHtmlHint)] string? body_html = null,
-        [Description(CcHint)] string? cc = null,
+        [Description(CcBesideToHint)] string? cc = null,
         [Description(BccHint)] string? bcc = null,
         [Description(DerivedSubjectHint)] string? subject = null,
         [Description(DerivedDisplayHint)] bool display = true,
@@ -815,12 +825,12 @@ public static partial class OutlookTools
         [Description("New subject line, at most 255 characters. Omit to keep the current one. A reply or forward keeps its threading "
             + "(conversationTopicPreserved says so).")]
         string? subject = null,
-        [Description("REPLACEMENT To list, separated by ';' or ',': give the full list. Omit to keep the current one.")]
+        [Description("REPLACEMENT To list, " + RecipientsForm + " Give the full list. Omit to keep the current one.")]
         string? to = null,
-        [Description("REPLACEMENT Cc list, separated by ';' or ',': give the full list, or an empty string to clear Cc. "
+        [Description("REPLACEMENT Cc list, written like to: give the full list, or an empty string to clear Cc. "
             + "Omit to keep the current one.")]
         string? cc = null,
-        [Description("REPLACEMENT Bcc list, separated by ';' or ',': give the full list, or an empty string to clear Bcc. "
+        [Description("REPLACEMENT Bcc list, written like to: give the full list, or an empty string to clear Bcc. "
             + "Omit to keep the current one.")]
         string? bcc = null,
         [Description("'low', 'normal' or 'high'. Omit to keep what the draft has.")] string? importance = null,
