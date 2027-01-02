@@ -362,8 +362,14 @@ namespace OutlookAI.Core.Services
                 return _index.ScopeHasAnyItem(mailbox.Root.StorePrefix, timeoutSeconds);
             }
 
-            List<IReadOnlyList<string>?> places = mailbox.Store.SharedNames.Select(name => SharedPlacesOf(mailbox, name, map, open, timeoutSeconds)).ToList();
+            List<IReadOnlyList<string>?> places = PlacesOfShared(mailbox, map, open, timeoutSeconds);
             return places.Any(p => p?.Count > 0) ? true : places.Contains(null) ? (bool?)null : false;
+        }
+
+        /// <summary><see cref="SharedPlacesOf"/> for each name the index can have for a shared mailbox.</summary>
+        private List<IReadOnlyList<string>?> PlacesOfShared(StoreIndexMatch mailbox, StoreIndexMap map, IReadOnlyList<ComStoreDetail> open, int timeoutSeconds)
+        {
+            return mailbox.Store.SharedNames.Select(name => SharedPlacesOf(mailbox, name, map, open, timeoutSeconds)).ToList();
         }
 
         /// <summary>
@@ -774,14 +780,27 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The places in the index whose newest mail says from when on a search in all mailboxes reads each one from
-        /// Outlook, with the entry id of the mailbox. A mailbox without a place of its own is not in it, and keeps the
-        /// widest window.
+        /// Outlook, with the entry id of the mailbox: its own place, or those of a shared one below the accounts that opened
+        /// it. A mailbox without a place, and a shared one that cannot be told from another of its name, is not in it and
+        /// keeps the widest window.
         /// </summary>
-        private static IEnumerable<(string StoreEntryId, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
+        private IEnumerable<(string StoreEntryId, IReadOnlyList<string> Places)> StoreFrontierScopes(StoreIndexMap? map)
         {
-            return (map?.Stores ?? Array.Empty<StoreIndexMatch>())
-                .Where(m => m.Root != null && !string.IsNullOrEmpty(m.Store.StoreEntryId))
-                .Select(m => (m.Store.StoreEntryId!, m.Root!.StorePrefix));
+            // The shared ones last: where asking for one of their places fails, the others have their window.
+            foreach (StoreIndexMatch mailbox in (map?.Stores ?? Array.Empty<StoreIndexMatch>())
+                .Where(m => !string.IsNullOrEmpty(m.Store.StoreEntryId)).OrderBy(m => m.Root == null))
+            {
+                if (mailbox.Root != null)
+                {
+                    yield return (mailbox.Store.StoreEntryId!, new[] { mailbox.Root.StorePrefix });
+                }
+                else if (mailbox.Kind == StoreIndexMatchKind.Delegate
+                    && PlacesOfShared(mailbox, map!, LastKnownStoreListing() ?? Array.Empty<ComStoreDetail>(), SearchIndexTimeoutSeconds) is { } places
+                    && !places.Contains(null))
+                {
+                    yield return (mailbox.Store.StoreEntryId!, places.SelectMany(p => p!).ToList());
+                }
+            }
         }
 
         /// <summary>

@@ -979,9 +979,9 @@ The Outbox and Drafts are read whole, up to the 1,000 mails that changed last (`
 
 - **It begins 10 minutes before the newest mail the index holds of that mailbox**, or seven days back where it holds
   none, and takes the newest 200 mails of a folder. `after` and `before` never narrow it, because the numbers come out
-  only with every mail the index lacks. **A shared mailbox always gets the seven days**, also when the index holds
-  newer mail of it, because the newest mail is asked at a mailbox's own place in the index and a shared one stands
-  below the account that opened it (`StoreFrontierScopes`).
+  only with every mail the index lacks. A shared mailbox stands in the index below each account that opened it, and
+  the place with the older newest mail counts (`StoreFrontierScopes`). Where it cannot be told from another mailbox of
+  its name, it gets the seven days.
 - **Outlook looks for the new mail**, because it has a list of a folder's newest mails ready. Made in a MAPI session
   of our own, that list took 99 s for 88,000 mails.
 - **It sees no mail whose date lies before that**, such as an old mail that was just moved into the folder, nor an

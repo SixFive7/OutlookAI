@@ -424,6 +424,14 @@ internal sealed class SearchWorld
             account.IndexPrefix, account.IndexName, account, key));
     }
 
+    /// <summary>The place the index has for a shared mailbox below a second account that opened it. Outlook lists the mailbox once.</summary>
+    internal Mailbox AlsoBelow(Mailbox account, Mailbox shared)
+    {
+        Mailbox there = new(shared.Detail, account.IndexPrefix, account.IndexName, account, shared.Key);
+        _onlyInTheIndex.Add(there);
+        return there;
+    }
+
     /// <summary>An organization's public folders, which Outlook lists among the mailboxes.</summary>
     internal Mailbox PublicFolders(string name, string storeEntryId) => Add(new Mailbox(new ComStoreDetail(name, storeEntryId, 2, false), null, name, null));
 

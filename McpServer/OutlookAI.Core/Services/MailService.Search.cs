@@ -484,20 +484,19 @@ namespace OutlookAI.Core.Services
 
             try
             {
-                // Each mailbox by the place in the index that is its own.
                 StoreIndexMap? map = TryGetStoreIndexMap(SearchIndexTimeoutSeconds);
-                foreach ((string storeEntryId, string storePrefix) in StoreFrontierScopes(map))
+                foreach ((string storeEntryId, IReadOnlyList<string> places) in StoreFrontierScopes(map))
                 {
-                    IndexStalenessReport scoped =
-                        _index.GetStaleness(storePrefix, SearchIndexTimeoutSeconds);
-                    if (!scoped.NewestIndexedReceivedUtc.HasValue)
+                    // Of a shared mailbox that two accounts opened, one place can be behind the other.
+                    List<DateTime?> newest = places.Select(place => _index.GetStaleness(place, SearchIndexTimeoutSeconds).NewestIndexedReceivedUtc).ToList();
+                    if (newest.Count == 0 || newest.Contains(null))
                     {
-                        // It has a place in the index, and no mail there.
+                        // The index has no mail of it there.
                         continue;
                     }
 
                     plan.PerStoreBaseUtc ??= new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-                    plan.PerStoreBaseUtc[storeEntryId] = scoped.NewestIndexedReceivedUtc.Value;
+                    plan.PerStoreBaseUtc[storeEntryId] = newest.Min()!.Value;
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
