@@ -178,6 +178,15 @@
     <Compile Include="TaskPane\AITaskPane.Designer.cs">
       <DependentUpon>AITaskPane.cs</DependentUpon>
     </Compile>
+    <Compile Include="TaskPane\AITaskPane.Layout.cs">
+      <DependentUpon>AITaskPane.cs</DependentUpon>
+    </Compile>
+    <Compile Include="TaskPane\AITaskPane.Request.cs">
+      <DependentUpon>AITaskPane.cs</DependentUpon>
+    </Compile>
+    <Compile Include="TaskPane\AITaskPane.Signature.cs">
+      <DependentUpon>AITaskPane.cs</DependentUpon>
+    </Compile>
     <Compile Include="TaskPane\PageWheel.cs" />
     <Compile Include="TaskPane\UiThread.cs" />
     <Compile Include="TaskPane\SettingsDialog.cs">
