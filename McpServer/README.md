@@ -157,7 +157,9 @@ What OutlookAI does beyond the contract:
 The four tools read and write contacts, and nothing more: they find no doubles and merge nothing, because the agent
 has every value and does that better.
 
-- **Every page of `list_contacts` reads every folder and every contact again**, and ends at 50,000 characters.
+- **A page of `list_contacts` ends at 50,000 characters, and the pages after the first ask Outlook nothing**: they come from the
+  contacts the first one read, for five minutes, until contacts are changed or Outlook ends. Where the lines of the folders alone
+  would fill half a page, it names only the folders of its contacts and counts the others in `foldersNotNamed`.
 - **One list of fields** (`Core/Contacts/ContactFields.cs`), with the names of Outlook's own properties, serves the
   listing, the reading, the writing, the check of what is asked, and the undo. A field that Outlook works out from
   another, a city from an address, is put back with it (`ContactField.Family`).

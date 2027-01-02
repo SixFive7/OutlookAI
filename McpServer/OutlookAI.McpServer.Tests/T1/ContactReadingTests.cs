@@ -13,11 +13,13 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class ContactReadingTests : IDisposable
 {
     private readonly FakeContacts _contacts = new();
+    private readonly DirectGateway _gateway;
     private readonly MailService _service;
 
     public ContactReadingTests()
     {
-        _service = new MailService(new DirectGateway(_contacts.Session));
+        _gateway = new DirectGateway(_contacts.Session);
+        _service = new MailService(_gateway);
     }
 
     public void Dispose() => _service.Dispose();
@@ -176,6 +178,73 @@ public sealed class ContactReadingTests : IDisposable
         Assert.Equal(700, ids.Distinct().Count());
         Assert.Equal(ids[0], _service.ListContacts().Folders[0].Contacts[0].Id);
         Assert.Empty(_service.ListContacts(offset: 5000).Folders[0].Contacts);
+    }
+
+    [Fact]
+    public void ThePagesAfterTheFirst_AskOutlookNothing_UntilSomethingCanHaveChanged()
+    {
+        ComContactFolder work = _contacts.AddFolder();
+        _contacts.AddFolder(path: "Contacts/Empty");
+        for (int i = 0; i < 700; i++)
+        {
+            _contacts.Add(work, "FullName", "Ana Example " + i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), "Email1Address", "ana." + i + "@example.com");
+        }
+
+        int Asked(Func<ContactListOutcome> list, out ContactListOutcome page)
+        {
+            int before = _contacts.Calls.Count;
+            page = list();
+            return _contacts.Calls.Count - before;
+        }
+
+        Assert.NotEqual(0, Asked(() => _service.ListContacts("example"), out ContactListOutcome first));
+        Assert.Equal(0, Asked(() => _service.ListContacts("example", offset: first.NextOffset!.Value), out ContactListOutcome second));
+        Assert.Equal(700, second.Matched);
+        Assert.Equal("Ana Example " + first.NextOffset.Value.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), second.Folders[0].Contacts[0].Fields["FullName"]);
+
+        // Another list, the first page again, a change, and an Outlook that ended: each is read anew.
+        Assert.NotEqual(0, Asked(() => _service.ListContacts(offset: first.NextOffset.Value), out _));
+        Assert.NotEqual(0, Asked(() => _service.ListContacts("example"), out _));
+        _service.ChangeContacts(new[]
+        {
+            new ContactChangeRequest { Action = "create", FolderId = TestFolders.FolderId("Work", "Contacts"), Fields = new Dictionary<string, object?> { ["FullName"] = "Aaa Example" } },
+        });
+        Assert.NotEqual(0, Asked(() => _service.ListContacts("example", offset: first.NextOffset.Value), out ContactListOutcome changed));
+        Assert.Equal(701, changed.Matched);
+        _gateway.SayOutlookIsGone();
+        Assert.NotEqual(0, Asked(() => _service.ListContacts("example", offset: first.NextOffset.Value), out _));
+    }
+
+    [Fact]
+    public void WithVeryManyFolders_APageNamesThoseOfItsContacts_AndCountsTheOthers()
+    {
+        for (int f = 0; f < 150; f++)
+        {
+            ComContactFolder folder = _contacts.AddFolder("Team", "Contacts/" + f.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), shared: true);
+            for (int i = 0; i < (f == 0 ? 0 : 10); i++)
+            {
+                _contacts.Add(folder, "FullName", "Ana Example " + i, "Email1Address", "ana." + i + "@example.com");
+            }
+        }
+
+        List<string> ids = new();
+        int pages = 0;
+        int? offset = 0;
+        while (offset != null)
+        {
+            ContactListOutcome page = _service.ListContacts(offset: offset.Value);
+            Assert.InRange(JsonSerializer.SerializeToUtf8Bytes(page, OutlookTools.Json).Length, 1, MailService.ContactAnswerChars * 11 / 10);
+            Assert.Equal(1490, page.Matched);
+            Assert.All(page.Folders, f => Assert.NotEmpty(f.Contacts));
+            Assert.Equal(150, page.Folders.Count + page.FoldersNotNamed);
+            Assert.Contains("foldersNotNamed", page.Advice, StringComparison.Ordinal);
+            ids.AddRange(page.Folders.SelectMany(f => f.Contacts).Select(c => c.Id));
+            offset = page.NextOffset;
+            pages++;
+        }
+
+        Assert.Equal(1490, ids.Distinct().Count());
+        Assert.InRange(pages, 2, 15);
     }
 
     [Fact]

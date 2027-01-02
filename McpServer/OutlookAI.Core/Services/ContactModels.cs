@@ -18,13 +18,16 @@ namespace OutlookAI.Core.Services
         /// <summary>What to ask for the next page; absent when this page is the last.</summary>
         public int? NextOffset { get; set; }
 
-        /// <summary>Every contacts folder, one without a contact on this page too.</summary>
+        /// <summary>Every contacts folder, one without a contact on this page too, unless there are very many.</summary>
         public IReadOnlyList<ContactFolderView> Folders { get; set; } = Array.Empty<ContactFolderView>();
+
+        /// <summary>With very many folders: how many have no contact on this page and are not in <see cref="Folders"/>.</summary>
+        public int? FoldersNotNamed { get; set; }
 
         /// <summary>What could not be read; absent when everything was.</summary>
         public IReadOnlyList<NotReadView>? NotRead { get; set; }
 
-        /// <summary>What follows from <see cref="NotRead"/>.</summary>
+        /// <summary>What follows from <see cref="NotRead"/> and <see cref="FoldersNotNamed"/>.</summary>
         public string? Advice { get; set; }
     }
 

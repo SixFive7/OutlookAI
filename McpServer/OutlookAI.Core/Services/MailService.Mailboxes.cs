@@ -929,6 +929,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private void ForgetOutlook()
         {
+            _contactList = null;
             lock (_catalogLock)
             {
                 ForgetMailboxLists();

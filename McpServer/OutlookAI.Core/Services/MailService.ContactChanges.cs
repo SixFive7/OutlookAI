@@ -52,6 +52,7 @@ namespace OutlookAI.Core.Services
             }
 
             IReadOnlyList<ContactStep> steps = CheckContactChanges(changes, sharedStoreIds);
+            _contactList = null;
             ContactCopies.RemoveOld();
             ContactRunState run = new ContactRunState("change_contacts", undoes: null);
             foreach (ContactStep step in steps.TakeWhile(_ => run.StoppedAt == null))
@@ -113,6 +114,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public ContactUndoOutcome UndoContactChanges(string run)
         {
+            _contactList = null;
             ContactCopies.RemoveOld();
             ContactRun undone = ContactCopies.Read(run) ?? throw new ArgumentException(
                 "There is no run '" + run + "' to undo: its copies were kept " + ContactCopies.KeptDays.ToString(CultureInfo.InvariantCulture)

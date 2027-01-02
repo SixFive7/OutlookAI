@@ -32,9 +32,18 @@ namespace OutlookAI.Core.Services
             new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
+        /// How long the contacts of a list are kept for the pages after its first. A contact that was changed since is refused by its
+        /// mark when it is written.
+        /// </summary>
+        private static readonly TimeSpan ContactListKept = TimeSpan.FromMinutes(5);
+
+        /// <summary>The list whose next page was not asked yet; null when there is none, or when contacts were changed since.</summary>
+        private volatile ContactList? _contactList;
+
+        /// <summary>
         /// The contacts that fit <paramref name="filter"/>, per folder: of the folder <paramref name="folderId"/>, of the
         /// mailbox <paramref name="storeId"/>, or of every mailbox. A page starts at <paramref name="offset"/> and ends by the
-        /// size of the answer.
+        /// size of the answer. Outlook is asked once for all pages.
         /// </summary>
         public ContactListOutcome ListContacts(string? filter = null, string? folderId = null, string? storeId = null, int offset = 0)
         {
@@ -49,65 +58,100 @@ namespace OutlookAI.Core.Services
                     "filter holds no letter and no digit, so there is nothing to look for. Leave it out to list every contact.", nameof(filter));
             }
 
-            ComContactFolders listed = ContactFoldersOf(folderId, storeId);
-            List<ComNotRead> notRead = listed.NotRead.ToList();
-            ContactFilter fits = ContactFilter.Of(filter);
+            (string?, string?, string?) asked = (filter, folderId, storeId);
+            ContactList? kept = _contactList;
+            ContactList list = offset > 0 && kept != null && kept.Asked == asked && MonotonicClock.UtcNow - kept.ReadUtc <= ContactListKept
+                ? kept
+                : ReadContactList(asked);
+
+            // With very many folders their lines alone would fill the answer, and every page after it.
+            int lines = list.Folders.Sum(f => CharsOf(f.Folder));
+            bool everyFolder = lines <= ContactAnswerChars / 2;
             List<ContactFolderView> folders = new List<ContactFolderView>();
-            int matched = 0;
-            int chars = 0;
+            int chars = everyFolder ? lines : 0;
+            int place = 0;
             int? nextOffset = null;
-            foreach (ComContactFolder folder in listed.Folders)
+            foreach ((ComContactFolder folder, IReadOnlyList<ComContactRow> rows) in list.Folders)
             {
                 List<ContactRowView> onPage = new List<ContactRowView>();
-                IReadOnlyList<ComContactRow> rows = ReadContactRows(folder, fits, notRead);
                 foreach (ComContactRow row in rows)
                 {
-                    int place = matched++;
-                    if (place < offset || nextOffset != null)
+                    int at = place++;
+                    if (at < offset || nextOffset != null)
                     {
                         continue;
                     }
 
-                    chars += row.Values.Sum(v => v.Key.Length + CharsInAnswer(v.Value) + 6) + 70;
-                    if (chars > ContactAnswerChars && place > offset)
+                    chars += row.Values.Sum(v => v.Key.Length + CharsInAnswer(v.Value) + 6) + 70 + (everyFolder || onPage.Count > 0 ? 0 : CharsOf(folder));
+                    if (chars > ContactAnswerChars && at > offset)
                     {
-                        nextOffset = place;
+                        nextOffset = at;
                         continue;
                     }
 
-                    onPage.Add(new ContactRowView
-                    {
-                        Id = ContactIdOf(row.EntryId, folder.StoreEntryId),
-                        Mark = MarkOf(row.ModifiedUtc),
-                        Group = row.IsGroup ? true : (bool?)null,
-                        Fields = ContactFieldsForAnswer(row.Values),
-                        CutOff = row.Values.Any(v => v.Value.Length >= OutlookComSession.TableTextLimit)
-                            ? row.Values.Where(v => v.Value.Length >= OutlookComSession.TableTextLimit).Select(v => v.Key).ToList()
-                            : null,
-                    });
+                    onPage.Add(ToContactRowView(row, folder));
                 }
 
-                chars += CharsInAnswer(folder.Path) + 400;
-                folders.Add(new ContactFolderView
+                if (everyFolder || onPage.Count > 0)
                 {
-                    FolderId = OutlookIds.FolderIdFromEntryId(folder.EntryId),
-                    Folder = folder.Path,
-                    Store = folder.StoreDisplayName,
-                    StoreId = StoreIdForEntries(folder.StoreEntryId, folder.EntryId),
-                    Shared = folder.Shared ? true : (bool?)null,
-                    Matched = rows.Count,
-                    Contacts = onPage,
-                });
+                    folders.Add(new ContactFolderView
+                    {
+                        FolderId = OutlookIds.FolderIdFromEntryId(folder.EntryId),
+                        Folder = folder.Path,
+                        Store = folder.StoreDisplayName,
+                        StoreId = StoreIdForEntries(folder.StoreEntryId, folder.EntryId),
+                        Shared = folder.Shared ? true : (bool?)null,
+                        Matched = rows.Count,
+                        Contacts = onPage,
+                    });
+                }
+            }
+
+            _contactList = nextOffset == null ? null : list;
+            int notNamed = list.Folders.Count - folders.Count;
+            List<string> advice = new List<string>();
+            if (list.NotRead.Count > 0)
+            {
+                advice.Add(ContactsNotReadAdvice);
+            }
+
+            if (notNamed > 0)
+            {
+                advice.Add("There are too many contacts folders to name them all: those without a contact in this answer are only counted, in "
+                    + "foldersNotNamed. store_id gives those of one mailbox.");
             }
 
             return new ContactListOutcome
             {
-                Matched = matched,
+                Matched = place,
                 Offset = offset > 0 ? offset : (int?)null,
                 NextOffset = nextOffset,
                 Folders = folders,
-                NotRead = NotReadView.Of(notRead),
-                Advice = notRead.Count == 0 ? null : ContactsNotReadAdvice,
+                FoldersNotNamed = notNamed == 0 ? (int?)null : notNamed,
+                NotRead = NotReadView.Of(list.NotRead),
+                Advice = advice.Count == 0 ? null : string.Join(" ", advice),
+            };
+        }
+
+        private ContactList ReadContactList((string? Filter, string? FolderId, string? StoreId) asked)
+        {
+            DateTime now = MonotonicClock.UtcNow;
+            ComContactFolders listed = ContactFoldersOf(asked.FolderId, asked.StoreId);
+            List<ComNotRead> notRead = listed.NotRead.ToList();
+            ContactFilter fits = ContactFilter.Of(asked.Filter);
+            return new ContactList(asked, now, listed.Folders.Select(folder => (folder, ReadContactRows(folder, fits, notRead))).ToList(), notRead);
+        }
+
+        private ContactRowView ToContactRowView(ComContactRow row, ComContactFolder folder)
+        {
+            List<string> cutOff = row.Values.Where(v => v.Value.Length >= OutlookComSession.TableTextLimit).Select(v => v.Key).ToList();
+            return new ContactRowView
+            {
+                Id = ContactIdOf(row.EntryId, folder.StoreEntryId),
+                Mark = MarkOf(row.ModifiedUtc),
+                Group = row.IsGroup ? true : (bool?)null,
+                Fields = ContactFieldsForAnswer(row.Values),
+                CutOff = cutOff.Count == 0 ? null : cutOff,
             };
         }
 
@@ -381,6 +425,9 @@ namespace OutlookAI.Core.Services
             return OutlookComSession.IsComCallFailure(ex) ? OutlookComSession.DescribeComFailure(ex) : ex.Message;
         }
 
+        /// <summary>About how much of an answer the line of a folder takes, without its contacts.</summary>
+        private static int CharsOf(ComContactFolder folder) => CharsInAnswer(folder.Path) + 400;
+
         private static int CharsOf(ContactView view)
         {
             return 500
@@ -403,6 +450,31 @@ namespace OutlookAI.Core.Services
         private static int CharsInAnswer(string? text)
         {
             return text == null ? 0 : Encoding.UTF8.GetByteCount(text) + text.Count(c => c < ' ' || c == '"' || c == '\\');
+        }
+
+        /// <summary>What one list of contacts found: every folder, with those of its contacts that fit.</summary>
+        private sealed class ContactList
+        {
+            public ContactList(
+                (string? Filter, string? FolderId, string? StoreId) asked,
+                DateTime readUtc,
+                IReadOnlyList<(ComContactFolder Folder, IReadOnlyList<ComContactRow> Rows)> folders,
+                IReadOnlyList<ComNotRead> notRead)
+            {
+                Asked = asked;
+                ReadUtc = readUtc;
+                Folders = folders;
+                NotRead = notRead;
+            }
+
+            public (string? Filter, string? FolderId, string? StoreId) Asked { get; }
+
+            /// <summary>When reading it began, by the <see cref="MonotonicClock"/>.</summary>
+            public DateTime ReadUtc { get; }
+
+            public IReadOnlyList<(ComContactFolder Folder, IReadOnlyList<ComContactRow> Rows)> Folders { get; }
+
+            public IReadOnlyList<ComNotRead> NotRead { get; }
         }
     }
 }
