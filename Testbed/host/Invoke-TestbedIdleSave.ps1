@@ -20,6 +20,10 @@
       - it has no live lease,
       - it has been up longer than -MinimumUptimeMinutes.
 
+    The leases are read first, for all VMs at once, and Hyper-V is asked after that, which takes seconds. So
+    a VM's lease is read once more directly before the save, under the claim a run holds while it takes one: a
+    run that took the VM meanwhile keeps it, and one that wants it now waits until it is saved.
+
     When Hyper-V cannot be asked, it says so, saves nothing and exits 1. Every line also goes to
     C:\OutlookAI-Testbed\idle-save.log.
 
@@ -38,6 +42,10 @@
 .PARAMETER WhatIf
     Says what would be saved and changes nothing.
 
+.PARAMETER SelfTest
+    Checks, on leases in a scratch directory, that a VM whose lease was taken meanwhile is not saved. No
+    Hyper-V: the save itself is a stand-in. Runs on the build VM with every other -SelfTest.
+
 .EXAMPLE
     Testbed/host/Invoke-TestbedIdleSave.ps1 -WhatIf
     Testbed/host/Register-IdleSaveTask.ps1        # to run it on a schedule
@@ -47,13 +55,62 @@ param(
     # Its default is set below and not here: Windows PowerShell 5.1 leaves $PSScriptRoot empty while it
     # evaluates param() defaults (Tools/Checks/check-powershell-51.ps1, rule 1).
     [string[]] $VMName,
-    [int] $MinimumUptimeMinutes = 10
+    [int] $MinimumUptimeMinutes = 10,
+    [switch] $SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
+
+# Saves a VM unless it has a live lease by now, and returns whether it did. The look and the save are one step
+# under the lease's claim. $Save is the self-test's way in.
+function Save-UnleasedVm {
+    param([string] $Name, [scriptblock] $Save = { param($vm) Save-VM -Name $vm -ErrorAction Stop }, [int] $ClaimTimeoutSeconds = 5)
+    $claim = Enter-TestbedLeaseClaim -VMName $Name -TimeoutSeconds $ClaimTimeoutSeconds
+    try {
+        if ($null -ne (Get-TestbedLease -VMName $Name)) { return $false }
+        & $Save $Name
+        return $true
+    }
+    finally { $claim.Dispose() }
+}
+
+function Invoke-SelfTest {
+    . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+    Start-SelfTest
+    Write-Host "Invoke-TestbedIdleSave.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). Leases on a scratch directory; no Hyper-V, nothing is saved."
+    $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-idle-save-selftest-' + [guid]::NewGuid().ToString('N'))
+    $script:TestbedLeaseDirectoryOverride = $scratch
+    $saved = New-Object System.Collections.Generic.List[string]
+    $save = { param($vm) $saved.Add($vm) }
+    $vm = 'OutlookAI-SelfTest'
+    $leasePath = Join-Path (Get-TestbedLeaseDirectory) "$vm.lease.json"
+    try {
+        Assert-SelfTestEqual 'a VM nobody has is saved' @('True', $vm) @([string](Save-UnleasedVm -Name $vm -Save $save), ($saved -join ','))
+        $saved.Clear()
+        [System.IO.File]::WriteAllText($leasePath, ([pscustomobject]@{ vmName = $vm; expiresUnix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 600; reason = 'a run that came meanwhile' } | ConvertTo-Json))
+        Assert-SelfTestEqual 'one whose lease was taken since the first look is not' @('False', '') @([string](Save-UnleasedVm -Name $vm -Save $save), ($saved -join ','))
+        [System.IO.File]::Delete($leasePath)
+        Assert-SelfTestThrows 'while it is saved nobody can take its lease' { Save-UnleasedVm -Name $vm -Save { param($name) $second = Enter-TestbedLeaseClaim -VMName $name -TimeoutSeconds 0; $second.Dispose() } } 'the lease claim on OutlookAI-SelfTest stayed held'
+        $claim = Enter-TestbedLeaseClaim -VMName $vm -TimeoutSeconds 5
+        try { Assert-SelfTestThrows 'and one whose lease is being taken at that moment is left alone' { Save-UnleasedVm -Name $vm -Save $save -ClaimTimeoutSeconds 0 } 'stayed held' }
+        finally { $claim.Dispose() }
+        Assert-SelfTestEqual 'with nothing saved' 0 $saved.Count
+        $own = [System.IO.File]::ReadAllText($PSCommandPath)
+        $body = $own.Substring($own.LastIndexOf('if ($SelfTest) { exit'))
+        Assert-SelfTestEqual 'the script saves through that one function' @('True', 'False') @([string]$body.Contains('Save-UnleasedVm -Name $name'), [string]$body.Contains('Save-VM -Name'))
+    }
+    finally {
+        $script:TestbedLeaseDirectoryOverride = ''
+        Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return (Complete-SelfTest)
+}
+
+if ($SelfTest) { exit (Invoke-SelfTest) }
+
 if (-not $PSBoundParameters.ContainsKey('VMName')) {
     $VMName = @(Get-TestbedVmNames)
 }
@@ -116,8 +173,8 @@ foreach ($name in $unleased) {
 
     if ($PSCmdlet.ShouldProcess($name, 'Save-VM')) {
         try {
-            Save-VM -Name $name -ErrorAction Stop
-            Write-Line "saved $name (unleased, up $([math]::Round($vm.Uptime.TotalHours,1))h, $([math]::Round($vm.MemoryAssigned/1GB,1)) GB reclaimed)"
+            if (Save-UnleasedVm -Name $name) { Write-Line "saved $name (unleased, up $([math]::Round($vm.Uptime.TotalHours,1))h, $([math]::Round($vm.MemoryAssigned/1GB,1)) GB reclaimed)" }
+            else { Write-Verbose "$name got a lease since the first look; leaving it alone." }
         } catch {
             Write-Line "FAILED to save ${name}: $($_.Exception.Message)"
         }
