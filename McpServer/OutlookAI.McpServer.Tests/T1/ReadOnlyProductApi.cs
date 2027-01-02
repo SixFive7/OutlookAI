@@ -53,7 +53,7 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Com.HitLocationResult"] = Data,
         ["OutlookAI.Core.Com.LocateFailureAdvice"] = Data,
 
-        ["OutlookAI.Core.Com.SpecialFolders"] = "the Q84 non-creating resolver: reads a store's default-folder ids and never creates a folder",
+        ["OutlookAI.Core.Com.SpecialFolders"] = "reads a store's default-folder ids and never makes a folder",
         // To start Outlook or attach to it counts as a read, and letting go of a COM reference changes no data.
         ["OutlookAI.Core.Com.OutlookAutomation"] = "starts or attaches to Outlook and finds a store by its name; it changes no data",
         ["OutlookAI.Core.Com.StoreWalker"] = "walks Outlook's store list: fetches each store and releases it; it changes no data",
@@ -155,21 +155,21 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.RemediationTools.CorpusPlanOptions"] = Data,
         ["OutlookAI.RemediationTools.CorpusPlanReport"] = Data,
         ["OutlookAI.RemediationTools.CorpusDefaultFolders"] =
-            "finds a store's default folders, Contacts and the Calendar among them, and never creates one (Q84)",
+            "finds a store's default folders, Contacts and the Calendar among them, and never makes one",
     };
 
     /// <summary>Single product members (every overload of the name) that change nothing.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Members = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["OutlookAI.Core.Com.OutlookComSession.Connect"] = "attaches to Outlook, starting it headless if it is not running (S7/D17)",
-        ["OutlookAI.Core.Com.OutlookComSession.Dispose"] = "releases COM references; closes only the invisible pin Explorer this session itself opened (D49)",
+        ["OutlookAI.Core.Com.OutlookComSession.Connect"] = "attaches to Outlook, starting it without a window if it is not running",
+        ["OutlookAI.Core.Com.OutlookComSession.Dispose"] = "releases COM references; closes only the hidden window this session itself opened to keep Outlook up",
         ["OutlookAI.Core.Com.ComGateway.GetOrConnect"] = "hands out the session it holds, or attaches to Outlook as Connect does when that one is dead",
         ["OutlookAI.Core.Com.ComGateway.Dispose"] = "disposes the session it holds",
         ["OutlookAI.Core.Com.OutlookComSession.IsComCallFailure"] = "classifies an exception",
         ["OutlookAI.Core.Com.OutlookComSession.GetStores"] = "reads the profile's stores",
         ["OutlookAI.Core.Com.OutlookComSession.GetStoreDetails"] = "reads the profile's stores and their Exchange type",
         ["OutlookAI.Core.Com.OutlookComSession.GetProfileName"] = "reads the name of the profile Outlook runs with",
-        ["OutlookAI.Core.Com.OutlookComSession.CountFolders"] = "reads each folder's number of items, as the search check does (question 260)",
+        ["OutlookAI.Core.Com.OutlookComSession.CountFolders"] = "reads each folder's number of items, as the search check does",
         ["OutlookAI.Core.Com.OutlookComSession.CountsOf"] = "turns a mailbox's table that was read into counts; asks nothing",
         ["OutlookAI.Core.Com.OutlookComSession.CountOutboxItems"] = "counts the items in each Outbox",
         ["OutlookAI.Core.Com.OutlookComSession.FindMails"] = "reads the rows of one folder's table; no mail is opened",
@@ -180,7 +180,7 @@ internal static class ReadOnlyProductApi
             "reads the newest mails of each mailbox's default folders - the check of new mail behind the search tool",
         ["OutlookAI.Core.Com.OutlookComSession.IsReadWhole"] = "compares a folder's kind with the Outbox and Drafts",
         ["OutlookAI.Core.Com.OutlookComSession.ListFolderPaths"] = "walks a store's folder tree by reading it",
-        ["OutlookAI.Core.Com.OutlookComSession.ListFolders"] = "walks a folder tree by reading it (no folder is created since Q84)",
+        ["OutlookAI.Core.Com.OutlookComSession.ListFolders"] = "walks a folder tree by reading it; it makes no folder",
         ["OutlookAI.Core.Com.OutlookLiveness.Probe"] = "asks Windows whether Outlook's window answers; touches no COM",
         ["OutlookAI.Core.Com.OutlookLiveness.Describe"] = "formats a liveness reading",
         ["OutlookAI.Core.AddIn.ComObjects.Release"] = "lets go of a COM reference",
@@ -200,8 +200,8 @@ internal static class ReadOnlyProductApi
             "reads a draft's recipients, subject and state - what the send path reads before it sends; it sends nothing",
         ["OutlookAI.Core.Com.IOutlookSession.TryDescribeFolder"] =
             "opens one folder by its entry id (GetFolderFromID) and describes it - the store the Exchange VM's stdio gate "
-            + "checks a create_folder parent against; GetFolderFromID creates nothing (Q131-Q136)",
-        ["OutlookAI.Core.Com.IOutlookSession.CountFolders"] = "reads each folder's number of items, as the search check does (question 260)",
+            + "checks a create_folder parent against; GetFolderFromID makes nothing",
+        ["OutlookAI.Core.Com.IOutlookSession.CountFolders"] = "reads each folder's number of items, as the search check does",
         ["OutlookAI.Core.Com.IOutlookSession.CountMailboxes"] = "reads the table of each mailbox's folders, over a MAPI session of its own",
         ["OutlookAI.Core.Com.IOutlookSession.GetProfileName"] = "reads the name of the profile Outlook runs with",
         ["OutlookAI.Core.Mapi.MapiQuestions.Ask"] =
@@ -228,17 +228,17 @@ internal static class ReadOnlyProductApi
         ["OutlookAI.Core.Services.MailService.Thread"] = "the thread tool: reads a conversation",
         ["OutlookAI.Core.Services.MailService.ListAccounts"] = "the list_accounts tool: reads the profile's accounts and stores",
         ["OutlookAI.Core.Services.MailService.ListFolders"] = "the list_folders tool: reads a folder tree",
-        ["OutlookAI.Core.Services.MailService.FindFolder"] = "the find_folder tool: walks folder trees by reading them and returns candidates; it never acts (Q136 (ii))",
+        ["OutlookAI.Core.Services.MailService.FindFolder"] = "the find_folder tool: walks folder trees by reading them and returns candidates; it never acts",
         ["OutlookAI.Core.Services.MailService.Health"] = "the outlook_health tool: reads state; its audit check opens the log for append and writes nothing",
         ["OutlookAI.Core.Services.MailService.CheckSearch"] =
-            "the search check: counts items per folder in Outlook and in the index and asks Windows Search for its state (question 260)",
+            "the search check: counts items per folder in Outlook and in the index and asks Windows Search for its state",
         ["OutlookAI.Core.Services.MailService.StoreIdOf"] = "gives a mailbox's id in the form the tools use; it asks nobody",
         ["OutlookAI.Core.Services.MailService.NewMailOf"] = "turns a sweep already made into arrival times per folder, for the search check",
         ["OutlookAI.Core.Services.MailService.FindMissingMails"] =
-            "the search check's lookup: reads one folder's table and the index's rows of that folder, and pairs them (question 260)",
+            "the search check's lookup: reads one folder's table and the index's rows of that folder, and pairs them",
         ["OutlookAI.Core.Com.OutlookProcesses.InThisSession"] =
             "lists this Windows session's OUTLOOK.EXE processes (Process.GetProcessesByName and each one's session id); the "
-            + "live tier's watch on Outlook holds them to read their exit codes (stream K2, question 9 (a)) and touches no mail",
+            + "live tests' watch on Outlook holds them to read their exit codes and touches no mail",
     };
 
     /// <summary>
@@ -249,19 +249,18 @@ internal static class ReadOnlyProductApi
     internal static readonly IReadOnlyDictionary<string, string> InProductExemptions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["OutlookAI.Core.Com.OutlookComSession.LeaveRegistry|Close"] =
-            "closes the invisible pin Explorer the session itself made, when it never joined the session registry and started "
-            + "Outlook, or when its window could not be read and so was never recorded (D49, Q118 (a)): a window OutlookAI owns, "
-            + "never an item, a folder or the user's own window",
+            "closes the hidden window the session itself made to keep Outlook up (its pin), when it never joined the session "
+            + "registry and started Outlook, or when that window could not be read and so was never recorded: a window OutlookAI "
+            + "owns, never an item, a folder or the user's own window",
         ["OutlookAI.Core.Com.OutlookComSession.ClosePin|Close"] =
-            "closes the lifetime pin the session itself made, as the last session out or after Outlook's Quit (Q118 (a)), and "
-            + "only while its recorded window is still hidden: a window OutlookAI owns, never an item, a folder or a window a "
-            + "person can see",
+            "closes the pin the session itself made, as the last session out or after Outlook's Quit, and only while its "
+            + "recorded window is still hidden: a window OutlookAI owns, never an item, a folder or a window a person can see",
         ["OutlookAI.Core.Com.ComposeSurface.TryClosePinByWindow|Close"] =
-            "closes the lifetime pin another OutlookAI session made, found among Outlook's Explorers by the window handle the "
-            + "session registry recorded, and only while that window is hidden (Q118 (a)): a window OutlookAI owns, never an "
-            + "item, a folder or a window a person can see",
+            "closes the pin another OutlookAI session made, found among Outlook's Explorers by the window handle the session "
+            + "registry recorded, and only while that window is hidden: a window OutlookAI owns, never an item, a folder or a "
+            + "window a person can see",
         ["OutlookAI.Core.Com.OutlookSessionRegistry.TrySave|SignatureManager.WriteFileSafely"] =
-            "writes OutlookAI's own session registry, %LOCALAPPDATA%\\OutlookAI\\outlook-sessions.txt (Q118 (a)), through Core's "
+            "writes OutlookAI's own session registry, %LOCALAPPDATA%\\OutlookAI\\outlook-sessions.txt, through Core's "
             + "one file replace: which OutlookAI sessions are attached to Outlook and the pin they share - never the mailbox, "
             + "the profile or the user's files. A signature write through the same member is still a finding on every other path",
 
@@ -331,15 +330,15 @@ internal static class ReadOnlyProductApi
     internal static readonly IReadOnlyDictionary<string, string> RefusalOnlyToolNames = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["StdioHubOnlyGate.RefusalFor"] =
-            "the Exchange VM's hub-only gate (2026-10-08) switches on the tool name to decide, before sending, whom a write "
+            "the Exchange VM's hub-only gate switches on the tool name to decide, before sending, whom a write "
             + "addresses and which item it touches - it returns a refusal or nothing, and sends no tool itself",
         ["StdioHubOnlyGate.TargetRefusal"] =
             "compares the tool name with 'send' to refuse a send by hit id before it is sent; it sends nothing",
         ["StdioHubOnlyGate.ReadThroughTheProduct"] =
             "compares the tool name with 'send' to read a draft's recipients the way the send path reads them; it sends nothing",
         ["McpStdioClient.DescribeAuditLogContact"] =
-            "compares the tool name with 'discard_draft' to REFUSE, before sending, a call the server would answer by "
-            + "writing its real audit log (Q86); the client never sends it",
+            "compares the tool name with 'discard_draft' to refuse, before sending, a call the server would answer by "
+            + "writing its real audit log; the client never sends it",
     };
 
     /// <summary>
@@ -352,7 +351,7 @@ internal static class ReadOnlyProductApi
     internal static readonly IReadOnlyDictionary<string, string> GatedTestCalls = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["LiveStoreCountTripwire.CollectionFinished|LiveArtifactSweep.AtCollectionEnd"] =
-            "the end of every collection (stream K2, question 9 (a)): the run's items swept by tag and by the EntryIDs the "
+            "the end of every collection: the run's items swept by tag and by the EntryIDs the "
             + "ledger recorded, and after an unexpected end of Outlook a restart and a second sweep. It returns before all of "
             + "that when LiveWriteAccess.RefusesEveryWrite(settings.MachineProfile) - where no test wrote and no Outlook is "
             + "restarted",

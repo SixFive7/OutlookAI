@@ -1485,23 +1485,23 @@ public sealed class ReadOnlyFolderLookupTests
     private static readonly Dictionary<string, string> ReviewedCreatingLookups = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["McpServer/OutlookAI.Core/Com/SpecialFolders::CallDefaultFolder"] =
-            "the resolver's ONE call: an Exchange store as before, any other store only once the folder is proven to exist",
+            "the resolver's one call: for an Exchange store at once, for any other only when the folder is proven to be there",
         ["McpServer/OutlookAI.Core/Com/SpecialFolders::GetDefaultFolder"] =
-            "ComSpecialFolderStore's COM implementation of ISpecialFolderStore.GetDefaultFolder",
+            "ISpecialFolderStore.GetDefaultFolder as it asks Outlook, in ComSpecialFolderStore",
         ["McpServer/OutlookAI.Core/Com/SpecialFolders::GetDefaultFolderMayCreate"] =
-            "the declaration of the product's explicit creating entry point",
+            "the declaration of the product's own call that may make a folder",
         ["McpServer/OutlookAI.Core/Com/ArchiveFolderResolution::ResolveForMove"] =
-            "archive_mail: the one path allowed to create (Q84 (c)); it reports what it created",
+            "archive_mail: it may make the Archive folder, and says so",
         ["McpServer/OutlookAI.Core/Com/ComposeSurface::TryPinProcess"] =
-            "NOT CHANGED (D49 process pin): NameSpace.GetDefaultFolder(6), the default store's Inbox; see the Q84 report",
+            "the hidden window that keeps Outlook up is opened on the default store's Inbox (NameSpace.GetDefaultFolder(6))",
         ["McpServer/OutlookAI.Core/Com/OutlookComSession::EnsureVisibleExplorer"] =
-            "NOT CHANGED (display tools): NameSpace.GetDefaultFolder(6), the default store's Inbox; see the Q84 report",
+            "the tools that show something open Outlook's main window on the default store's Inbox (NameSpace.GetDefaultFolder(6))",
         ["McpServer/OutlookAI.Core/Com/OutlookComSession::TryCreateNewDraft"] =
-            "WRITE PATH (may create): the new draft's destination, Drafts of the account's delivery store",
+            "may make it: the Drafts folder a new draft goes into, of the account's delivery store",
         ["McpServer/OutlookAI.Core/Com/OutlookComSession::TryCreateDerivedDraft"] =
-            "WRITE PATH (may create): a reply/forward's destination, Drafts of its source store",
+            "may make it: the Drafts folder a reply or forward goes into, of the mail's own store",
         ["McpServer/OutlookAI.Core/Com/OutlookComSession::TryDiscardDraft"] =
-            "WRITE PATH (may create): the Deleted Items a discarded draft goes to",
+            "may make it: the Deleted Items a discarded draft goes into",
     };
 
     [Fact]
@@ -1517,9 +1517,9 @@ public sealed class ReadOnlyFolderLookupTests
             .ToList();
         Assert.True(
             unreviewed.Count == 0,
-            "These product members call a lookup that CREATES a folder on a store that lacks it (measured on a PST "
-            + "for GetDefaultFolder 23 and 39), and are not on the reviewed list: " + string.Join(", ", unreviewed)
-            + ". A read-only path must use SpecialFolders.Resolve instead (Q84). Only the move-to-archive path may create.");
+            "These product members call a lookup that makes the folder in a store that does not have it, and are not on "
+            + "the reviewed list: " + string.Join(", ", unreviewed)
+            + ". What only reads or compares uses SpecialFolders.Resolve; what may make a folder goes on the list, with its reason.");
 
         List<string> stale = ReviewedCreatingLookups.Keys
             .Where(site => !found.Contains(site, StringComparer.Ordinal))
@@ -1573,7 +1573,7 @@ public sealed class ReadOnlyFolderLookupTests
     {
         Assert.True(
             store.Created.Count == 0,
-            "a read-only lookup CREATED folder(s) " + string.Join(", ", store.Created) + " in the store");
+            "a lookup that only reads made folder(s) " + string.Join(", ", store.Created) + " in the store");
     }
 
     /// <summary>
