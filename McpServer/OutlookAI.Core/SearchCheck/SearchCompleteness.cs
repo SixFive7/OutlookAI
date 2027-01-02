@@ -158,7 +158,7 @@ namespace OutlookAI.Core.SearchCheck
         /// whole mailbox leaves them out, and so does its count; one that names such a folder treats it as any other. Not among
         /// them is a folder the index files as one with a folder of the user's that holds something: the two are counted and searched
         /// together, and only what is missing from the user's counts (<see cref="LeavesOutFolder"/>).
-        /// Whether they are left out at all is decided where Outlook counts the folders (<see cref="ComFolderCount.IsSyncIssues"/>).
+        /// Whether they are left out at all is decided where Outlook counts the folders (<see cref="OutlookAI.Core.Com.ComFolderCount.IsSyncIssues"/>).
         /// </summary>
         internal IReadOnlyList<OutlookFolderCount> SyncIssues { get; set; } = Array.Empty<OutlookFolderCount>();
 
