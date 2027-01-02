@@ -91,18 +91,8 @@ namespace OutlookAI.Core.Com
                 object? itemObject = null;
                 try
                 {
-                    try
-                    {
-                        itemObject = OpenItem(entryIdHex, storeId);
-                    }
-                    catch (Exception ex) when (IsRefusal(ex))
-                    {
-                        // Only a failure to open the item gets this token, because read then tries the other stores.
-                        capturedError = ComErrorTokens.ItemNotFound;
-                        return null;
-                    }
-
-                    return SnapshotDetail(itemObject!, includeHeaders, includeBody, includeHtml);
+                    capturedError = OpenMailItem(entryIdHex, storeId, out itemObject, anyClass: true);
+                    return capturedError == null ? SnapshotDetail(itemObject!, includeHeaders, includeBody, includeHtml) : null;
                 }
                 catch (Exception ex) when (IsRefusal(ex))
                 {
@@ -295,69 +285,68 @@ namespace OutlookAI.Core.Com
                 return null;
             }
 
-            string? capturedError = null;
-            string? capturedPath = null;
-            long capturedSize = 0;
-            string? path = _runner.Run<string?>(() =>
-            {
-                object? itemObject = null;
-                object? attachments = null;
-                object? attachment = null;
-                try
-                {
-                    try
-                    {
-                        itemObject = OpenItem(entryIdHex, storeId);
-                    }
-                    catch (Exception ex) when (IsComCallFailure(ex))
-                    {
-                        // Only a failure to open the item gets this token, because save_attachment then tries the other
-                        // stores. On any later failure that would save one file for each store.
-                        capturedError = ComErrorTokens.ItemNotFound;
-                        return null;
-                    }
-
-                    dynamic item = itemObject!;
-                    attachments = item.Attachments;
-                    dynamic attachmentCollection = (dynamic)attachments!;
-                    int count = attachmentCollection.Count;
-                    if (attachmentIndex < 1 || attachmentIndex > count)
-                    {
-                        capturedError = string.Format(
-                            CultureInfo.InvariantCulture, "AttachmentIndexOutOfRange (count={0})", count);
-                        return null;
-                    }
-
-                    attachment = attachmentCollection[attachmentIndex];
-
-                    (string savedPath, long savedSize) = Services.AttachmentFileWriter.Save(
-                        attachment!, targetDirectory, left => capturedPath = left);
-                    capturedSize = savedSize;
-                    return savedPath;
-                }
-                catch (Services.AttachmentFolderRefusedException refused)
-                {
-                    // The folder changed after the check above. Nothing was made or written.
-                    capturedError = ComErrorTokens.With(ComErrorTokens.SaveFolderRefused, refused.Message);
-                    return null;
-                }
-                catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
-                {
-                    capturedError = WhyNotSaved(ex);
-                    return null;
-                }
-                finally
-                {
-                    Release(attachment);
-                    Release(attachments);
-                    Release(itemObject);
-                }
-            });
-
-            sizeBytes = capturedSize;
-            leftPath = capturedPath;
-            error = capturedError;
+            long size = 0;
+            string? left = null;
+            string? failure = null;
+            string? path = _runner.Run(() => SaveAttachment(_namespace!, entryIdHex, storeId, attachmentIndex, targetDirectory, out size, out left, out failure));
+            sizeBytes = size;
+            leftPath = left;
+            error = failure;
             return path;
+        }
+
+        /// <summary>The same over Outlook's session, without the check of the folder. Runs on the STA thread.</summary>
+        internal static string? SaveAttachment(
+            object session, string entryIdHex, string? storeId, int attachmentIndex, string? targetDirectory, out long sizeBytes, out string? leftPath, out string? error)
+        {
+            sizeBytes = 0;
+            leftPath = null;
+
+            // Before anything that a failure is told of below: an Outlook that is gone has to be seen as gone, and not as a file that
+            // was not saved.
+            error = OpenMailItem(session, entryIdHex, storeId, out object? itemObject, anyClass: true);
+            if (error != null)
+            {
+                return null;
+            }
+
+            string? left = null;
+            object? attachments = null;
+            object? attachment = null;
+            try
+            {
+                attachments = ((dynamic)itemObject!).Attachments;
+                dynamic attachmentCollection = (dynamic)attachments!;
+                int count = attachmentCollection.Count;
+                if (attachmentIndex < 1 || attachmentIndex > count)
+                {
+                    error = string.Format(CultureInfo.InvariantCulture, "AttachmentIndexOutOfRange (count={0})", count);
+                    return null;
+                }
+
+                attachment = attachmentCollection[attachmentIndex];
+                (string savedPath, long savedSize) = Services.AttachmentFileWriter.Save(attachment!, targetDirectory, leftBehind => left = leftBehind);
+                sizeBytes = savedSize;
+                return savedPath;
+            }
+            catch (Services.AttachmentFolderRefusedException refused)
+            {
+                // The folder changed after it was checked. Nothing was made or written.
+                error = ComErrorTokens.With(ComErrorTokens.SaveFolderRefused, refused.Message);
+                return null;
+            }
+            catch (Exception ex) when (IsComCallFailure(ex) || ex is IOException)
+            {
+                error = WhyNotSaved(ex);
+                return null;
+            }
+            finally
+            {
+                leftPath = left;
+                Release(attachment);
+                Release(attachments);
+                Release(itemObject);
+            }
         }
 
         /// <summary>
@@ -510,19 +499,8 @@ namespace OutlookAI.Core.Com
                 object? itemObject = null;
                 try
                 {
-                    try
-                    {
-                        itemObject = OpenItem(entryIdHex, storeId);
-                    }
-                    catch (Exception ex) when (IsRefusal(ex))
-                    {
-                        // Only a failure to open the mail gets this token, because archive_mail then tries the other
-                        // stores.
-                        capturedError = ComErrorTokens.ItemNotFound;
-                        return null;
-                    }
-
-                    return SnapshotDraft(itemObject!);
+                    capturedError = OpenMailItem(entryIdHex, storeId, out itemObject, anyClass: true);
+                    return capturedError == null ? SnapshotDraft(itemObject!) : null;
                 }
                 catch (Exception ex) when (IsRefusal(ex))
                 {

@@ -771,10 +771,16 @@ namespace OutlookAI.Core.Com
         /// </summary>
         private string? OpenMailItem(string entryIdHex, string? storeId, out object? item, bool anyClass = false)
         {
+            return OpenMailItem(_namespace!, entryIdHex, storeId, out item, anyClass);
+        }
+
+        /// <summary>The same over Outlook's session.</summary>
+        private static string? OpenMailItem(object session, string entryIdHex, string? storeId, out object? item, bool anyClass)
+        {
             item = null;
             try
             {
-                item = OpenItem(entryIdHex, storeId);
+                item = OpenItem(session, entryIdHex, storeId);
             }
             catch (Exception ex) when (IsRefusal(ex))
             {
