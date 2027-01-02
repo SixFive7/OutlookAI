@@ -1430,7 +1430,7 @@ refused, 21 failed, 22 not attempted, 23 settings not set.
 ### Project scope (`.mcp.json`)
 
 **Add to a specific project...** in OutlookAI Settings merges the `outlookai` entry into `<folder>/.mcp.json`
-(`McpRegistrationService.TryRegisterInProject`). It is the one MCP file the add-in writes itself. The rules are in
+(`McpProjectConfig.TryAddServer`). It is the one MCP file the add-in writes itself. The rules are in
 `McpConfigEditor`, held by `T1/McpConfigEditorTests`:
 
 - Only the value of `mcpServers` changes; every other byte stays. A file that does not parse, or reads back empty, is

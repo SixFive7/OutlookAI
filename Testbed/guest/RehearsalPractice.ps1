@@ -804,7 +804,7 @@ function Set-FreeSpace([long] $Bytes) {
     Start-Sleep -Seconds 3
     return "$([math]::Round($drive.AvailableFreeSpace / 1MB)) MB free"
 }
-$NamesTheDisk = 'MB free|make room|disk space|space on the disk|disk is full|room for it on your disk'
+$NamesTheDisk = 'MB free|make room|disk space|space on the disk|disk is full|room for the runtime on the disk'
 
 function Invoke-FullDiskUpdate {
     $free = Set-FreeSpace 20MB

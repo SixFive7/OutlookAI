@@ -23,9 +23,6 @@ public sealed class AiAppsTabTests
     public void CheckAgainIsNeverSwitchedOff_SoTheFocusStaysOnIt()
     {
         Assert.DoesNotContain("btnCheckApps.Enabled", SourceText.OfType(Dialog), StringComparison.Ordinal);
-
-        // Pressed while a check runs, it asks for one more after it.
-        Assert.Matches(@"if \(_clientsBusy\)\s*\{\s*_clientsAgain = true;\s*return;", Member("private void ReconcileClientsNow("));
     }
 
     /// <summary>
@@ -51,7 +48,7 @@ public sealed class AiAppsTabTests
     [Fact]
     public void APassForgetsTheReadingFromBeforeIt_AndTheWindowTakesNoneBesideTheClaim()
     {
-        Assert.Matches(@"(?s)RegistryMcpClientStatusStore\.Invalidate\(\);.*Task\.Run\(", Member("private void ReconcileClientsNow("));
+        Assert.Matches(@"(?s)RegistryMcpClientStatusStore\.Invalidate\(\);.*RunForTheApps\(", Member("private void ReconcileClientsNow("));
 
         string refresh = Member("private void RefreshApps(");
         Assert.Contains("McpClientStatusCache.ForInstall(installDir).Read()", refresh, StringComparison.Ordinal);

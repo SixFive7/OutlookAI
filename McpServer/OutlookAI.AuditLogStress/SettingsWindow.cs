@@ -39,11 +39,13 @@ namespace OutlookAI.AuditLogStress
     /// This program's .NET Framework build. It opens OutlookAI Settings as a click on its button does, from the add-in's own
     /// files, which it compiles: a control that is used before it is made keeps the whole window away, and the add-in
     /// itself loads only in an Outlook (<c>T1/SettingsWindowOpensTests</c>). HKEY_CURRENT_USER is an empty key of this
-    /// process's own meanwhile, so the window finds no installed OutlookAI and changes nothing.
+    /// process's own meanwhile, so the window finds no installed OutlookAI and changes nothing, or the one of a test.
     /// <code>
     /// settings-window &lt;mailboxes left out&gt; [locked]
     ///     opens it and says what it shows; locked: after Outlook settings that an earlier OutlookAI locked were unlocked, at
     ///     the second of two starts.
+    /// settings-window apps &lt;install folder&gt;
+    ///     uses the approval box of the AI apps tab twice while the RegisterAI of that folder runs, and closes the window.
     /// settings-window lock
     ///     locks them for the user who runs it, on the Exchange test machine alone (T2/LiveEarlierPolicyRemovalTests).
     /// read-file &lt;path&gt;
@@ -68,6 +70,11 @@ namespace OutlookAI.AuditLogStress
                     return LockOnTheExchangeMachine(Console.Out.WriteLine);
                 }
 
+                if (args.Length == 3 && args[0] == "settings-window" && args[1] == "apps")
+                {
+                    return InAnOwnRegistry(() => UseABoxTwiceAndClose(args[2], Console.Out.WriteLine));
+                }
+
                 if ((args.Length == 2 || (args.Length == 3 && args[2] == "locked")) && args[0] == "settings-window")
                 {
                     return Open(int.Parse(args[1], CultureInfo.InvariantCulture), args.Length == 3, Console.Out.WriteLine);
@@ -80,7 +87,7 @@ namespace OutlookAI.AuditLogStress
                     return 0;
                 }
 
-                Console.Error.WriteLine("usage: settings-window <mailboxes left out> [locked] | settings-window lock | read-file <path>");
+                Console.Error.WriteLine("usage: settings-window <mailboxes left out> [locked] | settings-window apps <install folder> | settings-window lock | read-file <path>");
                 return 2;
             }
             catch (Exception ex)
@@ -90,8 +97,8 @@ namespace OutlookAI.AuditLogStress
             }
         }
 
-        /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
-        private static int Open(int leftOut, bool locked, Action<string> say)
+        /// <summary>Does the work on a thread for windows, with an empty key as HKEY_CURRENT_USER.</summary>
+        private static int InAnOwnRegistry(Func<int> work)
         {
             string name = @"Software\OutlookAI-SettingsWindow-" + Guid.NewGuid().ToString("N");
             using (RegistryKey own = Registry.CurrentUser.CreateSubKey(name))
@@ -100,6 +107,24 @@ namespace OutlookAI.AuditLogStress
             }
 
             try
+            {
+                return OnAThreadForWindows(work);
+            }
+            finally
+            {
+                using (SafeRegistryHandle back = new SafeRegistryHandle(IntPtr.Zero, false))
+                {
+                    Redirect(back);
+                }
+
+                Registry.CurrentUser.DeleteSubKeyTree(name, false);
+            }
+        }
+
+        /// <summary>Says "opened" with what it shows, or why it did not open; 0 when it opened.</summary>
+        private static int Open(int leftOut, bool locked, Action<string> say)
+        {
+            return InAnOwnRegistry(() =>
             {
                 for (int i = 1; i <= leftOut; i++)
                 {
@@ -112,25 +137,75 @@ namespace OutlookAI.AuditLogStress
                     });
                 }
 
-                return OnAThreadForWindows(() =>
+                if (locked)
                 {
-                    if (locked)
-                    {
-                        LockAndUnlock(say);
-                    }
-
-                    return Show(say);
-                });
-            }
-            finally
-            {
-                using (SafeRegistryHandle back = new SafeRegistryHandle(IntPtr.Zero, false))
-                {
-                    Redirect(back);
+                    LockAndUnlock(say);
                 }
 
-                Registry.CurrentUser.DeleteSubKeyTree(name, false);
+                return Show(say);
+            });
+        }
+
+        /// <summary>
+        /// Clears the approval box while RegisterAI is asked what the apps hold, ticks it again while it registers, and closes the
+        /// window. What was asked of RegisterAI stands in the file it writes (<c>T1/SettingsWindowOpensTests</c>).
+        /// </summary>
+        private static int UseABoxTwiceAndClose(string installDir, Action<string> say)
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(AddInServerContract.AppKeyPath))
+            {
+                key.SetValue(AddInServerContract.InstallDirValueName, installDir);
             }
+
+            string? problem = SettingsDialog.ShowSettings();
+            if (problem != null)
+            {
+                say(problem);
+                return 1;
+            }
+
+            string calls = Path.Combine(installDir, "RegisterAI", "calls.txt");
+            CheckBox box = (CheckBox)Find(Application.OpenForms.OfType<SettingsDialog>().Single(), "approval box", c => c.Name == "chkToolsWithoutAsking");
+            say("asked what the apps hold: " + Comes(() => Count(calls, "status ") == 1));
+            box.Checked = false;
+            say("registered: " + Comes(() => Count(calls, "register ") == 1));
+            box.Checked = true;
+            SettingsDialog.CloseIfOpen();
+            say("closed: " + !SettingsDialog.IsOpen);
+            say("registered again: " + Comes(() => Count(calls, "register ") == 2));
+            say("all ended: " + Comes(() => Count(calls, "ended") == Count(calls, "") - Count(calls, "ended")));
+            return 0;
+        }
+
+        private static int Count(string file, string start)
+        {
+            if (!File.Exists(file))
+            {
+                return 0;
+            }
+
+            using (StreamReader reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+            {
+                return reader.ReadToEnd().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries).Count(l => l.StartsWith(start, StringComparison.Ordinal));
+            }
+        }
+
+        /// <summary>Whether it comes true within 20 seconds, while the window works on.</summary>
+        private static bool Comes(Func<bool> condition)
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            while (!condition())
+            {
+                if (clock.Elapsed > TimeSpan.FromSeconds(20))
+                {
+                    return false;
+                }
+
+                Application.DoEvents();
+                Thread.Sleep(20);
+            }
+
+            return true;
         }
 
         /// <summary>

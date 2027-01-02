@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using OutlookAI.Core.AddIn;
@@ -26,8 +27,8 @@ namespace OutlookAI.TaskPane
     /// </para>
     /// <para>
     /// RegisterAI takes about a second when nothing has to change and up to half a minute, so it runs on the thread pool and its
-    /// answer comes back through <see cref="UiThread.Post"/>. A change made meanwhile starts another run after it, so the last
-    /// choice wins.
+    /// answer comes back through <see cref="UiThread.Post"/>. A change made meanwhile is applied by another run right after it, also
+    /// when the window has been closed by then, so the last choice wins.
     /// </para>
     /// </summary>
     public partial class SettingsDialog
@@ -54,8 +55,8 @@ namespace OutlookAI.TaskPane
         /// <summary>A RegisterAI run is going.</summary>
         private bool _clientsBusy;
 
-        /// <summary>A change came in while one ran: run once more when it is back.</summary>
-        private bool _clientsAgain;
+        /// <summary>1 while there is a change that no run has taken up. Through <see cref="Interlocked"/>: the run is on another thread.</summary>
+        private int _clientsChanged;
 
         /// <summary>Whether the state line says a problem. Kept for its colour, which a change of the look sets again.</summary>
         private bool _appsProblem;
@@ -202,45 +203,45 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Brings every app to the settings on the thread pool and shows what they hold when it is back. A call while one runs is
-        /// kept, and runs once after it.
+        /// Brings every app to the settings on the thread pool and shows what they hold when it is back. A call while something runs
+        /// is taken up right after it.
         /// </summary>
         private void ReconcileClientsNow()
         {
-            if (_clientsBusy)
-            {
-                _clientsAgain = true;
-                return;
-            }
-
             if (McpClientRegistrar.InstalledDirectory() == null)
             {
                 RefreshApps();
                 return;
             }
 
-            _clientsBusy = true;
             SetAppsState("Bringing the AI apps to these settings...", false);
             RelayoutAfterTextChange();
             // The kept reading is from before this pass: a window opened meanwhile has to wait for the pass.
             RegistryMcpClientStatusStore.Invalidate();
+            Interlocked.Exchange(ref _clientsChanged, 1);
+            if (!_clientsBusy)
+                RunForTheApps(() => null);
+        }
 
+        /// <summary>Runs RegisterAI on the thread pool: for <paramref name="first"/>, and then for every change made meanwhile.</summary>
+        private void RunForTheApps(Func<McpClientStatusReading> first)
+        {
+            _clientsBusy = true;
             Task.Run(() =>
             {
-                McpClientReconcileResult result = McpRegistrationService.ReconcileClients(McpClientPass.Settings);
+                McpClientStatusReading reading = first();
+                // Here and not once the window has the answer: it can be closed by then, and the change is stored and has to be applied.
+                // A pass reads every app at its end, unless it did not get its turn.
+                while (Interlocked.Exchange(ref _clientsChanged, 0) != 0)
+                    reading = McpRegistrationService.ReconcileClients(McpClientPass.Settings)?.Reading;
+
                 UiThread.Post(this, _disposedCustom, () =>
                 {
                     _clientsBusy = false;
-                    if (_clientsAgain)
-                    {
-                        _clientsAgain = false;
+                    if (Volatile.Read(ref _clientsChanged) != 0)
                         ReconcileClientsNow();
-                        return;
-                    }
-
-                    // The pass reads every app at its end, unless it did not get its turn.
-                    if (result != null && result.Reading != null)
-                        ShowReading(result.Reading);
+                    else if (reading != null)
+                        ShowReading(reading);
                     else
                         RefreshApps();
                 });
@@ -281,26 +282,9 @@ namespace OutlookAI.TaskPane
                 return;
             }
 
-            _clientsBusy = true;
             SetAppsState(AskingText, false);
             RelayoutAfterTextChange();
-
-            Task.Run(() =>
-            {
-                McpClientStatusReading reading = McpClientStatusCache.ForInstall(installDir).Read();
-                UiThread.Post(this, _disposedCustom, () =>
-                {
-                    _clientsBusy = false;
-                    if (_clientsAgain)
-                    {
-                        _clientsAgain = false;
-                        ReconcileClientsNow();
-                        return;
-                    }
-
-                    ShowReading(reading);
-                });
-            });
+            RunForTheApps(() => McpClientStatusCache.ForInstall(installDir).Read());
         }
 
         private const string AskingText = "Asking RegisterAI what the AI apps hold...";

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using OutlookAI.Core.AddIn;
+using OutlookAI.McpServer.Tests.T2;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -60,6 +61,61 @@ public sealed class SettingsWindowOpensTests
 
         Assert.StartsWith("refused: ", said, StringComparison.Ordinal);
         Assert.Equal(2, exitCode);
+    }
+
+    /// <summary>
+    /// A box of the AI apps tab is stored at the click and applied by RegisterAI, which takes up to half a minute. Who uses one again
+    /// meanwhile and closes the window would otherwise have apps that go on running every tool without asking, or the other way round,
+    /// until Outlook starts again.
+    /// </summary>
+    [Fact]
+    public async Task TheLastChoiceOnTheAiAppsTabIsApplied_AlsoWhenTheWindowClosesRightAfterIt()
+    {
+        string installDir = Path.Combine(Path.GetTempPath(), "OutlookAI-SettingsWindow-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string registerAi = Path.Combine(installDir, "RegisterAI");
+            Directory.CreateDirectory(registerAi);
+            Directory.CreateDirectory(Path.Combine(installDir, "McpServer"));
+            File.WriteAllText(Path.Combine(installDir, "McpServer", "OutlookAI.McpServer.exe"), "");
+            foreach (string verb in new[] { "status", "register" })
+                File.WriteAllText(Path.Combine(registerAi, verb + ".json"), RegisterAiDocuments.Document(verb, 0, []));
+            string source = Path.Combine(registerAi, "standin.cs");
+            File.WriteAllText(source, """
+                using System;
+                using System.IO;
+                using System.Threading;
+                class Program
+                {
+                    static int Main(string[] args)
+                    {
+                        string own = AppDomain.CurrentDomain.BaseDirectory;
+                        File.AppendAllText(Path.Combine(own, "calls.txt"), string.Join(" ", args) + "\r\n");
+                        Thread.Sleep(1500);
+                        Console.Out.Write(File.ReadAllText(Path.Combine(own, args[0] + ".json")));
+                        File.AppendAllText(Path.Combine(own, "calls.txt"), "ended\r\n");
+                        return 0;
+                    }
+                }
+                """);
+            ClaudeCliStandIn.Compile(source, Path.Combine(registerAi, "RegisterAI.exe"));
+
+            (int exitCode, string said) = await StressProgram.Run(StressProgram.Net48, TimeSpan.FromMinutes(2), "settings-window", "apps", StressProgram.Quote(installDir));
+            _output.WriteLine(said);
+            string calls = File.ReadAllText(Path.Combine(registerAi, "calls.txt"));
+            _output.WriteLine(calls);
+
+            Assert.Equal(0, exitCode);
+            Assert.DoesNotContain("False", said, StringComparison.Ordinal);
+            string[] registered = calls.Split("\r\n").Where(l => l.StartsWith("register ", StringComparison.Ordinal)).ToArray();
+            Assert.Equal(2, registered.Length);
+            Assert.Contains(" --tool-approval unset ", registered[0], StringComparison.Ordinal);
+            Assert.Contains(" --tool-approval approve ", registered[1], StringComparison.Ordinal);
+        }
+        finally
+        {
+            ScratchFiles.TryDeleteTree(installDir);
+        }
     }
 
     private async Task<string[]> Open(string rows, params string[] with)

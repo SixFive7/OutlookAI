@@ -3,7 +3,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Text;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Services
@@ -11,7 +10,7 @@ namespace OutlookAI.Services
     /// <summary>
     /// OutlookAI's mail server in the AI apps on this PC, from the add-in's side: every app kept as OutlookAI Settings say
     /// (<see cref="McpClientReconciler"/>), and the <c>.mcp.json</c> of one project, which a button in the settings window writes
-    /// (<see cref="McpConfigEditor"/>). It uses no Outlook object, so it may run on a worker thread.
+    /// (<see cref="McpProjectConfig"/>). It uses no Outlook object, so it may run on a worker thread.
     /// </summary>
     internal static class McpRegistrationService
     {
@@ -49,79 +48,19 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// Puts the mail server into the <c>.mcp.json</c> of <paramref name="folderPath"/>, for that project alone, beside the servers
-        /// and settings that are there. A file that does not parse is refused. Claude Code asks the person to approve the server when it
-        /// first uses it in that folder; that question is theirs to answer. Never throws.
+        /// Puts the mail server into the <c>.mcp.json</c> of one project, which the person picked
+        /// (<see cref="McpProjectConfig.TryAddServer"/>). Never throws.
         /// </summary>
         internal static bool TryRegisterInProject(string folderPath, out string configPath, out string error)
         {
+            string serverPath = ResolveInstalledServerPath();
+            if (serverPath != null)
+                return McpProjectConfig.TryAddServer(folderPath, serverPath, out configPath, out error);
+
             configPath = "";
-            error = "";
-
-            try
-            {
-                if (string.IsNullOrEmpty(folderPath) || !Directory.Exists(folderPath))
-                {
-                    error = "That folder no longer exists.";
-                    return false;
-                }
-
-                string serverPath = ResolveInstalledServerPath();
-                if (serverPath == null)
-                {
-                    error = "The OutlookAI mail server was not found next to the installed add-in, so there is nothing to register.";
-                    return false;
-                }
-
-                string command = McpConfigEditor.PreferredCommand(serverPath, McpConfigEditor.ProcessEnvironmentLookup());
-                configPath = Path.Combine(folderPath, McpConfigEditor.ProjectConfigFileName);
-
-                // Only a file that is not there may be made from nothing: one that reads empty may be one that is just being written
-                // (McpConfigEditor.ExistsButReadsEmpty).
-                bool fileExists = File.Exists(configPath);
-                string raw = "";
-                if (fileExists)
-                {
-                    try
-                    {
-                        raw = ReadSharedSettled(configPath);
-                    }
-                    catch (Exception ex)
-                    {
-                        error = "Could not read the existing " + McpConfigEditor.ProjectConfigFileName + ": " + ex.Message;
-                        return false;
-                    }
-                }
-
-                string updated, buildError;
-                if (!McpConfigEditor.TryBuildProjectConfig(raw, fileExists, command, out updated, out buildError))
-                {
-                    error = "The existing " + McpConfigEditor.ProjectConfigFileName
-                            + " could not be updated safely — " + buildError + ". It was left untouched.";
-                    return false;
-                }
-
-                // Already right: no write, so no change in source control.
-                if (string.Equals(updated, raw, StringComparison.Ordinal))
-                    return true;
-
-                string writeError;
-                if (!TryWriteAtomically(configPath, updated, out writeError))
-                {
-                    error = "Could not write " + configPath + ": " + writeError;
-                    return false;
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                return false;
-            }
+            error = "The OutlookAI mail server was not found next to the installed add-in, so there is nothing to register.";
+            return false;
         }
-
-        // ===== The installed server =====
 
         /// <summary>How far up from this assembly to look for the McpServer folder. An installed add-in lies beside it.</summary>
         private const int ServerSearchParentLevels = 4;
@@ -154,83 +93,6 @@ namespace OutlookAI.Services
             }
 
             return null;
-        }
-
-        // ===== Files =====
-
-        private const int EmptyReadAttempts = 3;
-        private const int EmptyReadPauseMs = 50;
-
-        /// <summary>
-        /// Reads the file, and again while it reads empty: Claude Code empties it before it writes it, and a read in between finds
-        /// nothing. The caller refuses one that stays empty. About 100 ms at most, because the settings window waits for it.
-        /// </summary>
-        private static string ReadSharedSettled(string path)
-        {
-            string text = ReadShared(path);
-
-            for (int attempt = 1; attempt < EmptyReadAttempts && text.Trim().Length == 0; attempt++)
-            {
-                System.Threading.Thread.Sleep(EmptyReadPauseMs);
-                try
-                {
-                    text = ReadShared(path);
-                }
-                catch (Exception ex)
-                {
-                    // The empty read stands, and the caller refuses it.
-                    System.Diagnostics.Debug.WriteLine("config re-read: " + ex.Message);
-                    break;
-                }
-            }
-
-            return text;
-        }
-
-        /// <summary>Reads a file that Claude Code may have open for writing, which <see cref="File.ReadAllText(string)"/> cannot.</summary>
-        private static string ReadShared(string path)
-        {
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-            using (var reader = new StreamReader(stream))
-            {
-                return reader.ReadToEnd();
-            }
-        }
-
-        /// <summary>
-        /// Writes a new file beside the old one and swaps the two, so that the file is never half written. The copy of the old one that
-        /// the swap leaves is deleted.
-        /// </summary>
-        private static bool TryWriteAtomically(string targetPath, string content, out string error)
-        {
-            error = null;
-            string dir = Path.GetDirectoryName(targetPath);
-            string name = Path.GetFileName(targetPath);
-            string temp = Path.Combine(dir, name + ".outlookai-new");
-            string backup = Path.Combine(dir, name + ".outlookai-backup");
-
-            try
-            {
-                // No BOM: Claude Code reads it as plain UTF-8.
-                File.WriteAllText(temp, content, new UTF8Encoding(false));
-
-                if (File.Exists(targetPath))
-                    File.Replace(temp, targetPath, backup, true);
-                else
-                    File.Move(temp, targetPath);
-
-                try { if (File.Exists(backup)) File.Delete(backup); }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("backup cleanup: " + ex.Message); }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                try { if (File.Exists(temp)) File.Delete(temp); }
-                catch { }
-                return false;
-            }
         }
     }
 }
