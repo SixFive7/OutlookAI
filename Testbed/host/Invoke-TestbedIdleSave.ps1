@@ -108,7 +108,9 @@ function Invoke-SelfTest {
         $register = Join-Path $PSScriptRoot 'Register-IdleSaveTask.ps1'
         [void](Register-ScheduledTask -TaskName $task -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument '//B') -Settings (New-ScheduledTaskSettingsSet -Disable))
         try {
+            # ps51-native-stderr-ok: a script of this repository, not a program
             Assert-SelfTestEqual 'the task goes without a question to Hyper-V' @("Removed $task.", 0) @((& $register -Unregister -TaskName $task), @(Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).Count)
+            # ps51-native-stderr-ok: a script of this repository, not a program
             Assert-SelfTestEqual 'and one that is not there is not said to be removed' "There is no task $task." (& $register -Unregister -TaskName $task)
         }
         finally { Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue }
