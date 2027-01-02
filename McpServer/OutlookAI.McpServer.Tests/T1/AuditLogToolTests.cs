@@ -423,7 +423,14 @@ public sealed class AuditLogToolTests
 
     private static AuditLogScan Scan(
         bool fileFound = true, long lines = 0, long malformed = 0, bool incomplete = false, IReadOnlyList<string>? operationsSeen = null) =>
-        new(fileFound, Array.Empty<AuditLogEntry>(), 0, lines, malformed, incomplete, operationsSeen ?? Array.Empty<string>());
+        new()
+        {
+            FileFound = fileFound,
+            LinesScanned = lines,
+            MalformedLines = malformed,
+            IncompleteLastLine = incomplete,
+            OperationsSeen = operationsSeen ?? Array.Empty<string>(),
+        };
 
     /// <summary>
     /// Every test here that writes, locks or reads the log asks this first. Without the redirect the log is the real one, and
