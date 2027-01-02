@@ -9,20 +9,14 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.ComHost.Host
 {
     /// <summary>
-    /// The child side of the pipe: reads operation requests, invokes them against the
-    /// real COM session, and writes results back.
+    /// The child's side of the pipe: reads requests, runs them on the COM session and writes the answers back.
     /// <para>
-    /// Dispatch is by reflection over the shared contract interface rather than a
-    /// hand-written switch. Both ends bind to the same <see cref="Type"/>, so a method
-    /// added to the contract is automatically callable, and there is no second list of
-    /// operation names to drift out of step with the first.
+    /// Requests are found by reflection over the contract interface that both ends share, so a method added to it can be
+    /// called without a second list of names.
     /// </para>
     /// <para>
-    /// Requests are handled STRICTLY SERIALLY. That is not a limitation to be optimised
-    /// away later - all Outlook work funnels onto one pumped STA thread regardless, so
-    /// concurrency here would only queue deeper. Serial handling also gives the parent a
-    /// simple, true model: if a request has not answered, that request is the one that is
-    /// stuck.
+    /// One request at a time. All Outlook work runs on one STA thread anyway, and it tells the parent something simple and
+    /// true: the request that has no answer yet is the one that is stuck.
     /// </para>
     /// </summary>
     internal sealed class ComHostServer
@@ -35,11 +29,7 @@ namespace OutlookAI.ComHost.Host
         private readonly int _maxFrameBytes;
 
         /// <param name="pipe">The connected pipe to the parent.</param>
-        /// <param name="target">The object the contract calls are dispatched to.</param>
-        /// <param name="contract">The interface whose methods are callable.</param>
-        /// <param name="maxFrameBytes">
-        /// Test seam. Production takes the default, so the shipped ceiling is
-        /// <see cref="ComHostProtocol.MaxFrameBytes"/>; a test lowers it to reach the
+        /// <param name="maxFrameBytes">Test seam: a lower limit than <see cref="ComHostProtocol.MaxFrameBytes"/>.</param>
         /// refusal path below without building a 64 MB answer to provoke it.
         /// </param>
         internal ComHostServer(Stream pipe, object target, Type contract, int maxFrameBytes = ComHostProtocol.MaxFrameBytes)
@@ -74,15 +64,14 @@ namespace OutlookAI.ComHost.Host
                 }
                 catch (IOException)
                 {
-                    // Parent went away mid-frame.
+                    // The parent went away in the middle of a frame.
                     return;
                 }
 
                 if (request == null)
                 {
-                    // Clean EOF: the parent closed the pipe. Exiting here is what makes a
-                    // parent shutdown reliably take the child with it, independently of
-                    // the job object.
+                    // The parent closed the pipe. Ending here is what lets the child go in order, with its Outlook objects
+                    // released.
                     return;
                 }
 
@@ -93,15 +82,8 @@ namespace OutlookAI.ComHost.Host
                 }
                 catch (ComHostProtocolException ex)
                 {
-                    // The answer is too large to frame. Answering with the refusal is the
-                    // whole fix: this used to leave the serve loop, print to stderr and end
-                    // the process, so a caller that asked for too much was told the COM host
-                    // had gone away - and every LATER request died with the host too,
-                    // including the ones that would have fitted.
-                    //
-                    // The refusal frame is a few hundred bytes, so it cannot hit the same
-                    // limit. Only an IOException can stop it, and that means the parent is
-                    // already gone.
+                    // The answer is too large for a frame. It is answered with a refusal, which always fits: leaving the
+                    // loop would end this process, and every later request with it.
                     try
                     {
                         await WriteAsync(TooLarge(request, ex), cancellationToken).ConfigureAwait(false);
@@ -119,19 +101,8 @@ namespace OutlookAI.ComHost.Host
         }
 
         /// <summary>
-        /// Turns a framing refusal into an answer the caller can act on.
-        /// <para>
-        /// Names the operation as well as the size and the limit. The size alone says the
-        /// answer was too big; the operation is what tells the caller WHICH request to ask
-        /// for less of, and it is known here and nowhere further up.
-        /// </para>
-        /// <para>
-        /// It used to end "The work itself succeeded and nothing was changed", unconditionally,
-        /// which for a mutating operation asserts both halves of a contradiction: the work ran
-        /// to completion - <c>Invoke</c> returns before anything is framed - so a draft was
-        /// created, an item was moved or a mail was sent, and the sentence said nothing had
-        /// been. It now branches on the same classification the rest of the product uses.
-        /// </para>
+        /// A refusal to frame an answer, as an answer the caller can act on: the operation, the size and the limit, and
+        /// whether something was changed. The work itself ran to its end before anything was framed.
         /// </summary>
         private static ComHostResponse TooLarge(ComHostRequest request, ComHostProtocolException refusal)
         {
@@ -142,7 +113,7 @@ namespace OutlookAI.ComHost.Host
                 + MutationOutcome.DescribeAnswerLost(request.Operation));
         }
 
-        /// <summary>Pushes an unsolicited event to the parent (e.g. Outlook exited).</summary>
+        /// <summary>Sends the parent an event that answers no request, such as Outlook having gone.</summary>
         internal async Task SendEventAsync(string eventName)
         {
             try
@@ -153,16 +124,12 @@ namespace OutlookAI.ComHost.Host
             }
             catch (Exception)
             {
-                // An event is advisory. Losing one must never take down the host: the
-                // parent's own liveness checks cover the same ground more slowly.
+                // An event only saves the parent time; losing one must not end this process.
             }
         }
 
         private async Task WriteAsync(ComHostResponse response, CancellationToken cancellationToken)
         {
-            // Encoded OUTSIDE the write lock on purpose: a refusal must not have taken the
-            // lock, or the substitute frame the serve loop writes next would deadlock
-            // against it.
             byte[] frame = ComHostProtocol.EncodeFrame(response, _maxFrameBytes);
             await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -198,9 +165,8 @@ namespace OutlookAI.ComHost.Host
 
             try
             {
-                // Test-only, and a no-op unless OUTLOOKAI_COMHOST_FAULT is set. Applied
-                // before the call reaches Outlook so the timeout/kill/respawn path is
-                // exercisable on a machine with no Outlook at all.
+                // Test seam: does nothing unless OUTLOOKAI_COMHOST_FAULT is set. Before the call reaches Outlook, so that
+                // the deadline, the kill and the new child can be tested without one.
                 ComHostFaultInjection.Apply(request.Operation);
 
                 object? result = method.Invoke(_target, arguments);
@@ -220,9 +186,6 @@ namespace OutlookAI.ComHost.Host
             }
             catch (Exception ex)
             {
-                // No TargetInvocationException case of its own: FromException peels the
-                // whole chain. One unwrap rule, in one place - two of them is how the
-                // second stops matching the first.
                 return FromException(request.Id, ex);
             }
         }
@@ -249,8 +212,6 @@ namespace OutlookAI.ComHost.Host
                     continue;
                 }
 
-                // Absent argument: use the declared default when there is one, otherwise
-                // the type's default. Optional parameters are common on this contract.
                 bound[i] = parameter.HasDefaultValue
                     ? parameter.DefaultValue
                     : DefaultOf(parameter.ParameterType);
@@ -270,8 +231,7 @@ namespace OutlookAI.ComHost.Host
         }
 
         /// <summary>
-        /// Captures the post-invocation values of by-ref parameters so the caller's own
-        /// <c>out</c> variables can be filled in on the far side.
+        /// The values of the by-ref parameters after the call, so that the caller's own <c>out</c> variables can be filled.
         /// </summary>
         private static Dictionary<string, JsonElement>? CollectOutputs(MethodInfo method, object?[] arguments)
         {
@@ -312,23 +272,8 @@ namespace OutlookAI.ComHost.Host
         }
 
         /// <summary>
-        /// Peels reflection wrappers off a failure before it becomes the wire error.
-        /// <para>
-        /// This is the LAST point at which a wrapper can be caught: past here, Type,
-        /// Message, HResult and Reason are all that survive, and every one of them is read
-        /// off the exception handed in. A <see cref="TargetInvocationException"/> answers
-        /// them with "TargetInvocationException", "Exception has been thrown by the target
-        /// of an invocation.", null and null - which is precisely the four-way loss that
-        /// hid a good, specific, actionable message from every caller until 2026-08-18.
-        /// </para>
-        /// <para>
-        /// The routing proxy now unwraps its own hop, so in a correct build this loop runs
-        /// once (for this method's own reflective dispatch) and no further. It is written as
-        /// a loop anyway because the failure it guards against is silent: a reflective layer
-        /// added anywhere below would re-flatten everything and break no test that does not
-        /// specifically look for it. The depth cap only stops a self-referential chain from
-        /// spinning; nothing legitimate approaches it.
-        /// </para>
+        /// Takes the reflection wrappers off a failure before it becomes the wire error. Only type, message, HRESULT and
+        /// reason cross the pipe, and a <see cref="TargetInvocationException"/> has nothing useful in any of them.
         /// </summary>
         private static Exception Unwrap(Exception ex)
         {
@@ -344,8 +289,8 @@ namespace OutlookAI.ComHost.Host
         }
 
         /// <summary>
-        /// Draft and send refusals carry a machine-readable Reason the tool layer surfaces
-        /// verbatim. Read reflectively so this file needs no reference to those types.
+        /// The machine-readable reason that draft and send refusals carry. Read by reflection, so that their types are not
+        /// named here.
         /// </summary>
         private static string? TryReadReason(Exception ex)
         {

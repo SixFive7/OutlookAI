@@ -7,31 +7,18 @@ using System.Text.Json.Serialization;
 namespace OutlookAI.ComHost.Protocol
 {
     /// <summary>
-    /// The wire contract between the MCP server (parent) and the COM host (child).
+    /// What the MCP server (parent) and the COM host (child) send each other: frames of a 4-byte little-endian length and
+    /// that many bytes of UTF-8 JSON.
     /// <para>
-    /// Framing is length-prefixed rather than newline-delimited on purpose: payloads
-    /// carry mail bodies and HTML that contain newlines in abundance, and a length
-    /// prefix cannot be desynchronised by content. A desync here would reproduce, one
-    /// layer down, exactly the class of silent hang this architecture exists to remove.
-    /// </para>
-    /// <para>
-    /// Every frame is: 4-byte little-endian unsigned length, then that many bytes of
-    /// UTF-8 JSON. <see cref="MaxFrameBytes"/> bounds a single frame so a corrupt or
-    /// hostile length cannot make the reader allocate without limit.
+    /// A length and not a line end, because mail bodies are full of line ends, and a reader that loses its place hangs
+    /// without a word. <see cref="MaxFrameBytes"/> keeps a broken length from allocating without limit.
     /// </para>
     /// </summary>
     internal static class ComHostProtocol
     {
         /// <summary>
-        /// Hard ceiling on one frame. `read` can legitimately return ~0.5 MB; 64 MB was
-        /// chosen as far above any real payload and far below a denial-of-service
-        /// allocation.
-        /// <para>
-        /// "Far above any real payload" was an assumption, and a sweep of an unindexed
-        /// store could approach it (see Docs/magic-numbers.md). It is now checkable
-        /// rather than asserted: <see cref="ComHostFrameMeter"/> records the largest frame
-        /// actually seen and <c>outlook_health</c> reports it beside this number.
-        /// </para>
+        /// The largest frame. A large `read` is about 0.5 MB; the largest one seen is in outlook_health
+        /// (<see cref="ComHostFrameMeter"/>), and Docs/magic-numbers.md says what could come near this.
         /// </summary>
         internal const int MaxFrameBytes = 64 * 1024 * 1024;
 
@@ -39,15 +26,12 @@ namespace OutlookAI.ComHost.Protocol
         internal const string PipeNameVariable = "OUTLOOKAI_COMHOST_PIPE";
 
         /// <summary>
-        /// Environment variable carrying the parent PID so the child can exit if orphaned. Core reads the same
-        /// variable to name the server in the start record and log, so the name is defined there.
+        /// Environment variable with the parent's process id, so that the child can end when the parent is gone. Core reads
+        /// it too, to name the server in the start record and log, so the name is defined there.
         /// </summary>
         internal const string ParentPidVariable = OutlookAI.Core.Com.ComHostIdentity.ParentPidVariable;
 
-        /// <summary>
-        /// Shared serializer options. Web defaults (camelCase) to match the tool payload
-        /// convention, nulls omitted to keep frames small, and no indentation.
-        /// </summary>
+        /// <summary>The serializer options of both ends.</summary>
         internal static readonly JsonSerializerOptions Json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -55,17 +39,7 @@ namespace OutlookAI.ComHost.Protocol
             Converters = { new ComDraftBodyConverter() },
         };
 
-        /// <summary>
-        /// Builds one frame, or refuses to.
-        /// <para>
-        /// <paramref name="maxFrameBytes"/> exists so the refusal branch can be reached
-        /// without allocating a real 64 MB payload. Production never passes it: both
-        /// callers take the default, so the shipped limit is still the constant above.
-        /// The alternative was a test that allocates past the constant, in a tier that
-        /// runs in about two minutes - and an untested refusal is how this branch came to
-        /// kill the host in the first place.
-        /// </para>
-        /// </summary>
+        /// <summary>Builds one frame, or refuses to. <paramref name="maxFrameBytes"/> is a test seam.</summary>
         internal static byte[] EncodeFrame<T>(T message, int maxFrameBytes = MaxFrameBytes)
         {
             byte[] payload = JsonSerializer.SerializeToUtf8Bytes(message, Json);
@@ -84,8 +58,7 @@ namespace OutlookAI.ComHost.Protocol
         }
 
         /// <summary>
-        /// Reads one frame. Returns null on a clean end of stream (the peer closed the
-        /// pipe), which callers must treat as "peer gone", never as "keep waiting".
+        /// Reads one frame, or returns null when the other side closed the pipe: it is gone, and waiting on is no use.
         /// </summary>
         internal static async Task<TMessage?> ReadFrameAsync<TMessage>(Stream stream, CancellationToken cancellationToken)
             where TMessage : class
@@ -114,11 +87,8 @@ namespace OutlookAI.ComHost.Protocol
                 return null;
             }
 
-            // Measured here as well as on encode because the two ends are different
-            // PROCESSES: the answers that get big are built in the child, whose counters
-            // die with it, and this is the only place the parent - the side with a health
-            // surface - ever learns how big they were. Recorded after the payload is fully
-            // read, so the number means "this much actually crossed".
+            // Here as well as when a frame is built: the large answers are built in the child, whose counts end with it,
+            // and only the parent's are shown.
             ComHostFrameMeter.Shared.RecordFrame(length);
 
             return JsonSerializer.Deserialize<TMessage>(payload, Json)
@@ -135,8 +105,7 @@ namespace OutlookAI.ComHost.Protocol
                     .ConfigureAwait(false);
                 if (read == 0)
                 {
-                    // Clean EOF. Partway through a frame this is a truncated write by a
-                    // peer that died mid-send - still "gone", not "retry".
+                    // The end of the stream. In the middle of a frame it means that the other side died while it sent.
                     return false;
                 }
 
@@ -146,7 +115,6 @@ namespace OutlookAI.ComHost.Protocol
             return true;
         }
 
-        /// <summary>Builds a per-process-unique pipe name.</summary>
         internal static string NewPipeName()
         {
             return "OutlookAI.ComHost." + Guid.NewGuid().ToString("N");
@@ -173,28 +141,15 @@ namespace OutlookAI.ComHost.Protocol
     }
 
     /// <summary>
-    /// Raised when the COM host produced an answer too large to fit in one frame, so it
-    /// was refused instead of sent.
+    /// Raised when the COM host's answer was too large for one frame. The work in Outlook ran to its end and only the
+    /// answer was refused, so <see cref="Operation"/> is needed to say whether something was changed.
     /// <para>
-    /// Public, and living beside the limit rather than with the supervision exceptions,
-    /// because all three layers need to name it: the child stamps it on the wire error,
-    /// <c>ComHostErrorMapper</c> rebuilds it, and the tool layer catches it to choose the
-    /// advice an agent reads. Before this existed the refusal escaped the serve loop and
-    /// ended the child process, so the caller was told the host had gone away - the one
-    /// fact that says nothing about what to do next, and which invites a retry of the
-    /// exact request that cannot succeed.
-    /// </para>
-    /// <para>
-    /// Nothing failed in Outlook when this is raised: the work COMPLETED, and only the
-    /// reply was refused. That is why it is not modelled as a transport fault - and it is
-    /// also why the wording here used to be wrong. "Nothing was changed" is true of a
-    /// search whose answer was too big and false of a draft that was created, so
-    /// <see cref="Operation"/> carries the name the tool layer needs to tell the two apart.
+    /// Public, and here beside the limit, because three layers name it: the child puts it on the wire,
+    /// <c>ComHostErrorMapper</c> builds it again, and the tool layer catches it for its advice.
     /// </para>
     /// </summary>
     public sealed class ComHostResponseTooLargeException : Exception
     {
-        /// <summary>Creates the exception.</summary>
         public ComHostResponseTooLargeException(string message, string? operation = null)
             : base(message)
         {
@@ -202,83 +157,72 @@ namespace OutlookAI.ComHost.Protocol
         }
 
         /// <summary>
-        /// The contract operation whose answer was refused, or null when the parent could
-        /// not attribute it. Null must not be read as "a read": callers state no outcome at
-        /// all rather than guess one.
+        /// The operation whose answer was refused, or null when that is not known: then no outcome may be stated.
         /// </summary>
         public string? Operation { get; }
     }
 
-    /// <summary>A parent -> child operation request.</summary>
+    /// <summary>A request of the parent.</summary>
     internal sealed class ComHostRequest
     {
-        /// <summary>Correlation id, unique for the life of one child connection.</summary>
+        /// <summary>Unique for the life of one child connection.</summary>
         public long Id { get; set; }
 
-        /// <summary>Operation name - the <see cref="OutlookAI.Core.Com.IOutlookSession"/> method being invoked.</summary>
+        /// <summary>The <see cref="OutlookAI.Core.Com.IOutlookSession"/> method to call.</summary>
         public string Operation { get; set; } = string.Empty;
 
-        /// <summary>JSON-encoded argument object for the operation, or null for no-arg operations.</summary>
+        /// <summary>The arguments by name, or null for an operation that has none.</summary>
         public JsonElement? Arguments { get; set; }
     }
 
-    /// <summary>A child -> parent response, or an unsolicited event when <see cref="Event"/> is set.</summary>
+    /// <summary>The child's answer, or an event that answers no request when <see cref="Event"/> is set.</summary>
     internal sealed class ComHostResponse
     {
-        /// <summary>Correlation id echoing the request; 0 for unsolicited events.</summary>
+        /// <summary>The id of the request; 0 for an event.</summary>
         public long Id { get; set; }
 
-        /// <summary>Set for unsolicited notifications (e.g. Outlook exited). Null for replies.</summary>
+        /// <summary>A name from <see cref="ComHostEvents"/>; null for an answer.</summary>
         public string? Event { get; set; }
 
-        /// <summary>True when the operation completed; false when <see cref="Error"/> describes a failure.</summary>
         public bool Ok { get; set; }
 
-        /// <summary>JSON-encoded return value; absent for void operations.</summary>
+        /// <summary>The return value; absent for an operation that has none, and for null.</summary>
         public JsonElement? Result { get; set; }
 
         /// <summary>
-        /// Values of <c>out</c>/<c>ref</c> parameters, keyed by parameter name.
-        /// <para>
-        /// Not an optional nicety: most of the contract reports failure detail through
-        /// <c>out string? error</c> rather than by throwing, and the service layer
-        /// branches on that string (for example retrying across stores only when it reads
-        /// "ItemNotFound"). Dropping these on the floor would silently change behaviour
-        /// rather than break the build.
-        /// </para>
+        /// The values of <c>out</c> and <c>ref</c> parameters by name. Much of the contract reports a failure in <c>out
+        /// string? error</c>, and the service layer acts on it: it tries other stores only when it reads "ItemNotFound".
         /// </summary>
         public Dictionary<string, JsonElement>? Outputs { get; set; }
 
-        /// <summary>Structured failure, faithfully carrying the child-side exception shape.</summary>
         public ComHostError? Error { get; set; }
     }
 
     /// <summary>
-    /// A child-side failure, rendered so the parent can rethrow an equivalent exception.
-    /// Preserving the type name and HRESULT matters: <c>ComGateway</c> keys its
-    /// disconnect-retry and session-unusable decisions off exactly those.
+    /// A failure in the child, with what the parent needs to raise the same exception. Its type and HRESULT are what
+    /// <c>ComGateway</c> and the tool layer decide by.
     /// </summary>
     internal sealed class ComHostError
     {
-        /// <summary>Exception type name, e.g. "COMException", "OutlookUnavailableException".</summary>
+        /// <summary>The exception's type name, such as "COMException".</summary>
         public string Type { get; set; } = string.Empty;
 
         public string Message { get; set; } = string.Empty;
 
-        /// <summary>HRESULT for COM failures; null otherwise.</summary>
+        /// <summary>The HRESULT of a COM failure; else null.</summary>
         public int? HResult { get; set; }
 
-        /// <summary>Machine-readable refusal code for draft/send refusals.</summary>
+        /// <summary>The machine-readable reason of a refused draft or send.</summary>
         public string? Reason { get; set; }
     }
 
-    /// <summary>Unsolicited child -> parent event names.</summary>
+    /// <summary>The events the child sends without being asked.</summary>
     internal static class ComHostEvents
     {
-        /// <summary>The child's Outlook signalled Quit or its process exited; the parent must drop cached session state.</summary>
+        /// <summary>Outlook said that it quits, or its process ended: the parent drops what it remembers of it.</summary>
         internal const string OutlookGone = "outlookGone";
 
-        /// <summary>The child finished starting and is ready to serve operations.</summary>
+        /// <summary>The child is ready for its first request.</summary>
         internal const string Ready = "ready";
     }
 }

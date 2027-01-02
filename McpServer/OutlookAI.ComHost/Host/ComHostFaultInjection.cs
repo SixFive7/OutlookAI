@@ -8,52 +8,28 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.ComHost.Host
 {
     /// <summary>
-    /// Test-only fault injection for the COM host, driven by an environment variable.
+    /// Faults for tests of the COM host, asked for by environment variables that are unset in production. An Outlook that
+    /// hangs cannot be had on demand, and not safely on a machine with real mail.
     /// <para>
-    /// This exists because the behaviour that matters most in this architecture -
-    /// "a wedged Outlook call becomes a bounded, structured failure and the next call
-    /// succeeds" - is otherwise only reachable by genuinely wedging a real Outlook. That
-    /// is not reproducible, not safe to do on a machine holding real mail, and impossible
-    /// in CI.
+    /// Syntax of <c>OUTLOOKAI_COMHOST_FAULT</c>, several separated by <c>;</c>, of which the first that names an operation
+    /// decides it: <list type="bullet"> <item><c>hang:*</c> or <c>hang:OperationName</c> - never answer</item>
+    /// <item><c>crash:*</c> or <c>crash:OperationName</c> - end the process at once</item> <item><c>delay:2500:*</c> -
+    /// answer, but only after the given milliseconds</item> <item><c>throw:*</c> - fail with a COMException</item>
+    /// <item><c>sessionthrow:folder:*</c>, <c>sessionthrow:com:*</c> or <c>sessionthrow:stuck:*</c> - fail inside the
+    /// Outlook session; the last as a connection does that gave up on Outlook</item> <item><c>sessionanswer:2500:*</c> -
+    /// answer after the given milliseconds, from a stand-in for the session: nothing reaches Outlook, and a created draft
+    /// exists only in the answer</item> </list>
     /// </para>
     /// <para>
-    /// Faults are applied BEFORE the call reaches Outlook, on purpose: it means the whole
-    /// timeout / kill / respawn path can be exercised on a machine with no Outlook at all,
-    /// which is exactly where CI runs.
-    /// </para>
-    /// <para>
-    /// Syntax, in <c>OUTLOOKAI_COMHOST_FAULT</c>:
-    /// <list type="bullet">
-    /// <item><c>hang:*</c> or <c>hang:OperationName</c> - never answer (simulates a wedged COM call)</item>
-    /// <item><c>crash:*</c> or <c>crash:OperationName</c> - exit the process abruptly</item>
-    /// <item><c>delay:2500:*</c> - answer, but only after the given milliseconds</item>
-    /// <item><c>throw:*</c> - fail with a COMException</item>
-    /// <item><c>sessionthrow:folder:*</c> / <c>sessionthrow:com:*</c> / <c>sessionthrow:stuck:*</c> - fail INSIDE the
-    /// Outlook session, behind the routing proxy's reflective invoke; the last as a connection does that gave up on Outlook</item>
-    /// <item><c>sessionanswer:2500:*</c> - answer after the given milliseconds, from a stand-in for
-    /// the Outlook session: nothing reaches Outlook, and a created draft exists only in the answer</item>
-    /// </list>
-    /// Several specifications are separated by <c>;</c>, and the first that names an operation decides it.
-    /// Unset - the overwhelmingly normal case - costs one null check per call.
-    /// </para>
-    /// <para>
-    /// A second variable, <c>OUTLOOKAI_COMHOST_EXIT_DELAY_MS</c>, makes this process slow to
-    /// EXIT rather than slow to answer. See <see cref="ApplyExitDelay"/>.
-    /// </para>
-    /// <para>
-    /// <c>sessionthrow</c> is deliberately NOT another <see cref="Apply"/> kind, and the
-    /// difference is the whole reason it exists. <c>Apply</c> runs in
-    /// <see cref="ComHostServer"/>, ABOVE the routing proxy, so a fault raised there never
-    /// crosses the reflective invoke where child-side exceptions used to be flattened into
-    /// "Exception has been thrown by the target of an invocation." A regression test built
-    /// on <c>throw</c> would therefore have passed both before and after that fix.
-    /// <c>sessionthrow</c> substitutes the SESSION, so the failure travels the exact path a
-    /// real one does - and still needs no Outlook, because the substitute never connects.
+    /// The first four act in <see cref="ComHostServer"/>, before the routing proxy. The <c>session</c> kinds take the
+    /// session's place behind it, so their failure crosses the same reflective call as a real one; one raised before it
+    /// would not show that the message is lost there. <c>OUTLOOKAI_COMHOST_EXIT_DELAY_MS</c> makes the process slow to end
+    /// (<see cref="ApplyExitDelay"/>).
     /// </para>
     /// </summary>
     internal static class ComHostFaultInjection
     {
-        /// <summary>The <c>sessionthrow</c> kind, which fails behind the routing proxy rather than in front of it.</summary>
+        /// <summary>The kind that fails behind the routing proxy.</summary>
         internal const string SessionThrowKind = "sessionthrow";
 
         /// <summary>The kind that answers in the session's place, after a wait.</summary>
@@ -63,10 +39,8 @@ namespace OutlookAI.ComHost.Host
         internal const string AnsweredDraftEntryId = "00000000A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A501000000";
 
         /// <summary>
-        /// The message the <c>folder</c> shape raises. Deliberately modelled on the real
-        /// folder-resolution error - the one whose loss started this - so the
-        /// test asserts on the shape of message that actually goes missing: specific, and
-        /// carrying the next action.
+        /// The message of the <c>folder</c> shape, in the form of the real one for a folder that is not there: specific,
+        /// and with the next step in it.
         /// </summary>
         internal const string SessionFolderMessage =
             "Folder 'Nope/Missing' was not found in store 'InjectedStore' (no child folder named 'Nope'). "
@@ -78,30 +52,26 @@ namespace OutlookAI.ComHost.Host
         /// <summary>The message the <c>stuck</c> shape raises.</summary>
         internal const string SessionStuckMessage = "Injected: Outlook has stopped responding.";
 
-        /// <summary>RPC_E_DISCONNECTED - the HRESULT that must survive the crossing for the disconnect logic to work.</summary>
+        /// <summary>RPC_E_DISCONNECTED, which the recovery after a disconnect goes by.</summary>
         internal const int SessionComHResult = unchecked((int)0x80010108);
 
         /// <summary>Environment variable naming the fault to inject. Unset in production.</summary>
         internal const string Variable = "OUTLOOKAI_COMHOST_FAULT";
 
         /// <summary>
-        /// Environment variable making this process SLOW TO EXIT, in milliseconds. Unset in
-        /// production, and deliberately a second variable rather than another
-        /// <see cref="Variable"/> kind: every kind there names an operation, and this one
-        /// does not - it fires once, on the way out, whatever the child was serving. A test
-        /// also needs it ALONGSIDE an operation fault, which one spec string cannot express.
+        /// Environment variable that makes this process slow to end, in milliseconds. One of its own, because it belongs to
+        /// no operation and a test needs it beside a fault of <see cref="Variable"/>.
         /// </summary>
         internal const string ExitDelayVariable = "OUTLOOKAI_COMHOST_EXIT_DELAY_MS";
 
-        /// <summary>
-        /// The ceiling on <see cref="ExitDelayVariable"/>. A typo cannot park the child for
-        /// longer than the parent would ever wait for it anyway.
-        /// </summary>
+        /// <summary>The ceiling on <see cref="ExitDelayVariable"/>: longer than the parent waits for it.</summary>
         internal const int MaxExitDelayMilliseconds = 30_000;
 
         private static readonly string? Spec = Environment.GetEnvironmentVariable(Variable);
 
-        /// <summary>The specifications in <see cref="Spec"/>, each split at its colons; one with no target is dropped.</summary>
+        /// <summary>
+        /// The specifications in <see cref="Spec"/>, each split at its colons; one that names no operation is left out.
+        /// </summary>
         private static readonly string[][] Specs = (Spec ?? string.Empty)
             .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Select(one => one.Split(':', StringSplitOptions.TrimEntries))
@@ -110,35 +80,18 @@ namespace OutlookAI.ComHost.Host
 
         private static readonly string? ExitDelaySpec = Environment.GetEnvironmentVariable(ExitDelayVariable);
 
-        /// <summary>True when any fault is configured. Reported by health so an injected fault is never mistaken for a real one.</summary>
+        /// <summary>Whether a fault is set. outlook_health says so, so that it is never taken for a real one.</summary>
         internal static bool IsActive => !string.IsNullOrWhiteSpace(Spec) || !string.IsNullOrWhiteSpace(ExitDelaySpec);
 
-        /// <summary>
-        /// The configured fault specification, for diagnostics. The exit delay is appended
-        /// rather than folded in, so a run that sets only <see cref="Variable"/> - which is
-        /// every existing test - still reports exactly the string it set.
-        /// </summary>
+        /// <summary>The faults that are set, for outlook_health.</summary>
         internal static string? Description => string.IsNullOrWhiteSpace(ExitDelaySpec)
             ? Spec
             : $"{Spec} +exitdelay:{ExitDelaySpec}ms".TrimStart();
 
         /// <summary>
-        /// Makes this process take a while to exit, when <see cref="ExitDelayVariable"/> asks
-        /// for it. A no-op - one null check - in every production run.
-        /// <para>
-        /// It stands in for the one thing a CI box cannot produce: the time a real
-        /// <c>OutlookComSession.Dispose</c> takes to unadvise its sink, close the pin
-        /// Explorer and release its references. Without it, the parent's shutdown grace is
-        /// unfalsifiable in CI - a child with no Outlook session exits instantly, so a grace
-        /// of 250 ms, 2000 ms or none at all all look identical from outside. With it, the
-        /// grace has an observable consequence: the parent either waits for the child or
-        /// terminates it mid-exit.
-        /// </para>
-        /// <para>
-        /// This is a delay, NOT a COM release. It proves the child was GIVEN time to run its
-        /// exit path; it cannot prove anything about what that path does to Outlook, which
-        /// needs a real Outlook and lives in the live tier.
-        /// </para>
+        /// Makes this process take a while to end, when <see cref="ExitDelayVariable"/> asks for it. It stands in for the
+        /// time that releasing Outlook takes. A child without an Outlook ends at once, and then no test could tell whether
+        /// the parent waits for it.
         /// </summary>
         internal static void ApplyExitDelay()
         {
@@ -152,7 +105,6 @@ namespace OutlookAI.ComHost.Host
             Thread.Sleep(Math.Min(delay, MaxExitDelayMilliseconds));
         }
 
-        /// <summary>Applies any configured fault for <paramref name="operation"/>.</summary>
         internal static void Apply(string operation)
         {
             string[]? parts = For(operation);
@@ -166,9 +118,8 @@ namespace OutlookAI.ComHost.Host
             switch (kind.ToLowerInvariant())
             {
                 case "hang":
-                    // Block this thread forever. The host serves serially, so this models a
-                    // wedged COM call faithfully: nothing else is answered either, and only
-                    // the parent killing the process can end it.
+                    // The host serves one request at a time, so nothing else is answered either, as with a COM call that
+                    // hangs.
                     Thread.Sleep(Timeout.Infinite);
                     return;
 
@@ -193,16 +144,13 @@ namespace OutlookAI.ComHost.Host
             }
         }
 
-        /// <summary>
-        /// Hands back a stand-in session that fails <paramref name="operation"/>, when one
-        /// is configured. False - and no allocation - in every production run.
-        /// </summary>
+        /// <summary>Hands back a stand-in session for <paramref name="operation"/>, when one is asked for.</summary>
         internal static bool TrySessionFault(string operation, out IOutlookSession? session)
         {
             session = null;
             string[]? parts = For(operation);
 
-            // kind:shape:target - the shape is required, so a two-part spec is not this.
+            // kind:shape:operation; one of two parts is another kind.
             if (parts == null || parts.Length < 3)
             {
                 return false;
@@ -232,15 +180,8 @@ namespace OutlookAI.ComHost.Host
         }
 
         /// <summary>
-        /// Stands in for the real Outlook session and fails every call it is given, or answers it after a wait.
-        /// <para>
-        /// A <see cref="DispatchProxy"/> for two reasons. It satisfies all 26 contract
-        /// members without 26 stubs that would need updating whenever the contract grows.
-        /// And - the load-bearing one - it is a real object reached through
-        /// <c>targetMethod.Invoke(session, args)</c>, so the exception it raises travels the
-        /// same reflective hop a real session's does, which is where the message used to be
-        /// lost.
-        /// </para>
+        /// Stands in for the Outlook session and fails every call it is given, or answers it after a wait. It is called by
+        /// reflection as the real session is, so its exception comes the same way.
         /// </summary>
         internal class FaultingSession : DispatchProxy
         {

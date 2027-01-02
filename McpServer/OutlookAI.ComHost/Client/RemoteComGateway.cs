@@ -7,17 +7,10 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.ComHost.Client
 {
     /// <summary>
-    /// The MCP server's <see cref="IComGateway"/>: hands the service layer a session that
-    /// lives in another process.
+    /// The MCP server's <see cref="IComGateway"/>: it hands the service layer a session that lives in another process.
     /// <para>
-    /// Note what is deliberately absent compared with the in-process
-    /// <see cref="ComGateway"/>: there is no retry-the-whole-operation-on-disconnect here.
-    /// That recovery still exists, but it belongs to the COM host, which retries a single
-    /// call against a rebuilt session. Retrying at this level would replay an entire
-    /// multi-call operation, and one of those operations is <c>TrySendDraft</c> - the
-    /// existing design keeps double-send impossible by making the only escape route an
-    /// exception thrown before any COM work happens, and a coarse retry here would quietly
-    /// undo that.
+    /// It never runs an operation again after a disconnect. The COM host repeats a single call on a rebuilt session, and
+    /// only one that reads; here a repeat would be of a whole operation, and <c>TrySendDraft</c> in it would send twice.
     /// </para>
     /// </summary>
     [SupportedOSPlatform("windows")]
@@ -48,9 +41,7 @@ namespace OutlookAI.ComHost.Client
         public bool IsConnected => _supervisor.State == ComHostState.Ready;
 
         /// <summary>
-        /// Always null for a remote session. The flag is a child-side diagnostic that no
-        /// production path reads; surfacing it would cost a round trip to answer a
-        /// question only the live tests ask, and they use an in-process gateway.
+        /// Always null: the flag lives in the COM host, and only live tests ask for it, of a gateway in their own process.
         /// </summary>
         public bool? QuitSinkActive => null;
 
@@ -71,10 +62,8 @@ namespace OutlookAI.ComHost.Client
                 return false;
             }
 
-            // No host, no session - answer immediately. Starting one here would be wrong
-            // twice over: it contradicts the in-process gateway's contract ("never
-            // reconnects - probing must not start Outlook"), and it would let a liveness
-            // PROBE cold-start Outlook and block for as long as that takes.
+            // No host, no session. Starting one here could start Outlook, which a question whether it is connected may
+            // never do.
             if (_supervisor.State != ComHostState.Ready)
             {
                 return false;
@@ -82,9 +71,7 @@ namespace OutlookAI.ComHost.Client
 
             try
             {
-                // Bounded by the health-probe budget: this is asked precisely when Outlook
-                // may be unresponsive, so it must answer either way rather than join the
-                // problem it is reporting on.
+                // Asked when Outlook may not respond, so it has to answer within the health probe's budget.
                 using (ComHostRequestContext.Enter(CancellationToken.None, ComHostPolicy.HealthProbeDeadlineMilliseconds))
                 {
                     _ = _session.GetProfileName();
@@ -98,20 +85,16 @@ namespace OutlookAI.ComHost.Client
             }
             catch (Exception)
             {
-                // Any failure - timeout, no child, dead Outlook - means "not connected".
-                // The reason is reported separately through LastFailureMessage.
+                // No answer in time, no child or a dead Outlook: each means "not connected". LastFailureMessage has the
+                // reason.
                 return false;
             }
         }
 
         /// <inheritdoc />
         /// <remarks>
-        /// The lambda gets an AGGREGATE budget, not just a per-call one. Each contract call
-        /// inside it is one bounded round trip, and an operation that makes several - hit
-        /// location makes 1 + up to 3 + N, the archive path walks every store - previously
-        /// gave each of them a full budget and so had no bound of its own. The aggregate is
-        /// the same ordinary operation deadline, measured from here across the whole lambda,
-        /// so it follows <c>OUTLOOKAI_COMHOST_DEADLINE_MS</c> like everything else.
+        /// The whole lambda shares one budget, the ordinary operation deadline. Without it an operation that makes many calls, as
+        /// the archive path does over every store, would have a full deadline for each and no limit of its own.
         /// </remarks>
         public T Run<T>(Func<IOutlookSession, T> operation)
         {
@@ -129,9 +112,8 @@ namespace OutlookAI.ComHost.Client
 
         /// <inheritdoc />
         /// <remarks>
-        /// The recovery argument is accepted and ignored: this side has never had a re-run
-        /// to suppress. The classification it carries is honoured one process away, by the
-        /// COM host's routing proxy, where a single contract call is the unit being retried.
+        /// <paramref name="recovery"/> is not used: nothing is run again on this side. The COM host's <c>GatewayRoutingProxy</c>
+        /// decides it for each call.
         /// </remarks>
         public T Run<T>(Func<IOutlookSession, T> operation, ComSessionRecovery recovery)
         {
@@ -144,8 +126,7 @@ namespace OutlookAI.ComHost.Client
             ArgumentNullException.ThrowIfNull(operation);
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            // The explicit budget bounds the whole lambda as well as each call in it:
-            // health asking for 5 s means 5 s of health, not 5 s per round trip.
+            // The budget is for the whole lambda as well as for each call in it: health's 5 s are 5 s of health.
             using (ComHostRequestContext.Enter(
                 ComHostRequestContext.Token,
                 deadlineOverrideMilliseconds: budgetMilliseconds,
@@ -169,9 +150,8 @@ namespace OutlookAI.ComHost.Client
                 unresponsive: _supervisor.IsUnresponsive,
                 consecutiveTimeouts: _supervisor.ConsecutiveTimeouts,
 
-                // Read from the process-wide meter rather than the supervisor: the counters
-                // measure the PIPE, which outlives every individual child, and a restart
-                // must not erase what the previous child taught us about payload sizes.
+                // The process-wide meter, because the pipe outlives every child: a restart does not erase the largest
+                // answer seen.
                 largestFrameBytes: Protocol.ComHostFrameMeter.Shared.LargestFrameBytes,
                 frameLimitBytes: Protocol.ComHostProtocol.MaxFrameBytes,
                 framesRefusedTooLarge: Protocol.ComHostFrameMeter.Shared.FramesRefusedTooLarge);

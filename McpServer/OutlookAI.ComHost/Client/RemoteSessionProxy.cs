@@ -10,20 +10,14 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.ComHost.Client
 {
     /// <summary>
-    /// Parent-side <see cref="IOutlookSession"/>: every call becomes one bounded round
-    /// trip to the COM host.
+    /// The server's <see cref="IOutlookSession"/>: every call becomes one round trip to the COM host, with a deadline.
     /// <para>
-    /// A <see cref="DispatchProxy"/> so the two ends of the contract cannot drift. The
-    /// child dispatches by reflecting over the same interface, so adding a method to
-    /// <see cref="IOutlookSession"/> makes it work on both sides at once, with no
-    /// hand-written pair to keep in step.
+    /// A <see cref="DispatchProxy"/>, and the child dispatches by reflection over the same interface, so a method added to
+    /// <see cref="IOutlookSession"/> works on both sides without a hand-written pair.
     /// </para>
     /// <para>
-    /// The call blocks the calling thread. That is safe here in a way it was not before,
-    /// and the distinction is the whole point of this architecture: the wait is bounded
-    /// by the supervisor's deadline, and the supervisor can always make it end by killing
-    /// the child. The old in-process design blocked on a COM call that nothing could
-    /// interrupt.
+    /// The call blocks the calling thread. That is safe because the supervisor ends the wait at the deadline by ending the
+    /// child.
     /// </para>
     /// </summary>
     [SupportedOSPlatform("windows")]
@@ -50,32 +44,24 @@ namespace OutlookAI.ComHost.Client
             ParameterInfo[] parameters = targetMethod.GetParameters();
             Dictionary<string, object?> arguments = BuildArguments(parameters, args);
 
-            // Which hang detector stands over this call. The table is in Core
-            // (ComOperationClasses) rather than here, because "the sweep may take ten
-            // minutes, read may not" is the load-bearing decision of the whole budget
-            // ladder and a private method on a DispatchProxy is a line no test can execute.
+            // The table is in Core (ComOperationClasses), where a test can read it.
             ComHostOperationClass operationClass = ComOperationClasses.ClassOf(targetMethod.Name);
 
-            // Shrink this call to what is left of the enclosing operation's AGGREGATE
-            // budget. Without it, a lambda that makes many contract calls got a full
-            // deadline for each and the operation as a whole was unbounded.
+            // At most what is left of the enclosing operation's aggregate budget.
             long callDeadline = ComHostPolicy.DeadlineFor(
                 operationClass, ComHostRequestContext.DeadlineOverrideMilliseconds);
             long effectiveDeadline = ComHostPolicy.EffectiveDeadlineMilliseconds(
                 callDeadline, ComHostRequestContext.RemainingAggregateMilliseconds);
             if (effectiveDeadline <= 0)
             {
-                // The AGGREGATE is what ran out, not this call's own budget, so the message
-                // says so: the earlier round trips of this same operation spent it.
+                // The aggregate ran out and not this call's own budget, and the message says so.
                 throw new TimeoutException(
                     $"The Outlook operation ran out of its overall time budget before '{targetMethod.Name}' could be sent "
                     + "to Outlook - earlier steps of the same call used it up. Ask for less (fewer ids, one folder) and call again.");
             }
 
-            // Recorded BEFORE the round trip, because the failure this serves is one that
-            // never comes back: a call that raises a bare COMException carries no operation
-            // name of its own, and the tool layer needs one to decide whether "retry" is
-            // safe advice.
+            // Before the round trip, because one that fails with a bare COMException names no operation, and the tool layer
+            // needs the name to decide whether "call again" is safe advice.
             ComHostRequestContext.NoteOperation(targetMethod.Name);
 
             // A caller that gave the whole call a limit gets its answer within it: outlook_health. Every other waits for
@@ -112,8 +98,7 @@ namespace OutlookAI.ComHost.Client
             {
                 ParameterInfo parameter = parameters[i];
 
-                // A pure `out` parameter carries no input value; sending its uninitialised
-                // slot would be noise at best and a deserialization failure at worst.
+                // An out parameter carries no input.
                 if (parameter.IsOut)
                 {
                     continue;

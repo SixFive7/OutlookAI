@@ -8,17 +8,8 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.ComHost.Protocol
 {
     /// <summary>
-    /// Wire encoding for <see cref="ComDraftBody"/>.
-    /// <para>
-    /// Written by hand for two reasons. The type has a private constructor and only
-    /// static factories, so the serializer cannot build it; and it exposes a computed
-    /// <c>FormatName</c> that would otherwise round-trip as a phantom property.
-    /// </para>
-    /// <para>
-    /// The alternative - annotating the type in Core - was rejected deliberately: Core
-    /// also targets net48, where System.Text.Json is unavailable, and it carries an
-    /// explicit no-JSON-dependency rule. Keeping the encoding here preserves that.
-    /// </para>
+    /// How a <see cref="ComDraftBody"/> crosses the pipe. Written by hand, because the type has a private constructor and
+    /// only factories. It stands here and not in Core: Core is also built for net48, where System.Text.Json is not there.
     /// </summary>
     internal sealed class ComDraftBodyConverter : JsonConverter<ComDraftBody>
     {
@@ -88,8 +79,7 @@ namespace OutlookAI.ComHost.Protocol
                 }
             }
 
-            // Rebuild through the factories so the type's own invariant - exactly one of
-            // Text/Html populated - is restored by its own code rather than asserted here.
+            // Through the factories, so that the type itself sees to it that exactly one of the two is filled.
             ComDraftBody body = isHtml ? ComDraftBody.FromHtml(html) : ComDraftBody.FromText(text);
             if (remove == null)
             {

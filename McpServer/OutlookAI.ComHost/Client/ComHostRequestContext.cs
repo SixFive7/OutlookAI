@@ -6,27 +6,16 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.ComHost.Client
 {
     /// <summary>
-    /// Ambient per-request state for calls that reach the COM host.
+    /// What a tool's call carries along to the COM host without a parameter in every method between: the client's
+    /// cancellation, the time limits, and the name of the last operation. The tool layer sets it and
+    /// <see cref="RemoteSessionProxy"/> reads it.
     /// <para>
-    /// The service layer is synchronous across roughly 4,000 lines and 26 gateway call
-    /// sites, and threading a <see cref="CancellationToken"/> through all of it would be
-    /// a very large change for a small gain: the MCP SDK suppresses the response of a
-    /// cancelled request regardless, so the token's only real job here is to stop the
-    /// caller waiting. An <see cref="AsyncLocal{T}"/> carries it instead, set once by the
-    /// tool layer and read by the session proxy.
+    /// A limit per call bounds one round trip. A gateway operation can make many, so it also has an aggregate budget, and
+    /// every call's deadline is cut to what is left of that.
     /// </para>
     /// <para>
-    /// The same channel carries the AGGREGATE budget of the enclosing gateway operation.
-    /// A per-call deadline bounds one round trip; a gateway operation is a lambda that may
-    /// make many of them, and without an aggregate each one independently got a full
-    /// budget, so the operation as a whole had no bound. <see cref="RemoteSessionProxy"/>
-    /// shrinks every call's deadline to what is left.
-    /// </para>
-    /// <para>
-    /// Note what this deliberately does NOT do: cancelling does not abandon the deadline.
-    /// The supervisor keeps its watchdog armed for the abandoned operation, because the
-    /// COM host serves requests serially and a wedged-but-unwatched call would otherwise
-    /// block every later one.
+    /// A cancel stops the waiting and not the deadline. The COM host serves one request at a time, so a call that hangs
+    /// with nobody watching it would hold up every later one.
     /// </para>
     /// </summary>
     public static class ComHostRequestContext
@@ -44,16 +33,15 @@ namespace OutlookAI.ComHost.Client
         public static long? DeadlineOverrideMilliseconds => CurrentDeadlineOverride.Value;
 
         /// <summary>
-        /// What is left of the enclosing gateway operation's aggregate budget, or null when
-        /// no enclosing operation declared one. Can go negative-in-spirit: the value is
-        /// clamped at zero and the proxy refuses to dispatch below the dispatch floor.
+        /// What is left of the enclosing gateway operation's aggregate budget, never below 0, or null when none was
+        /// declared.
         /// </summary>
         public static long? RemainingAggregateMilliseconds => CurrentAggregate.Value?.RemainingMilliseconds;
 
         /// <summary>
-        /// Leaves <paramref name="milliseconds"/> out of the enclosing operation's aggregate budget: time a request waited for
-        /// Outlook to start or for its turn. An update_draft that waited five minutes behind a scan would otherwise make its
-        /// first step and have no time left for the second.
+        /// Leaves <paramref name="milliseconds"/> out of the enclosing operation's aggregate budget: time a request waited
+        /// for Outlook to start or for its turn. An update_draft that waited five minutes behind a scan would otherwise
+        /// make its first step and have no time left for the second.
         /// </summary>
         internal static void DoNotCount(long milliseconds)
         {
@@ -61,48 +49,28 @@ namespace OutlookAI.ComHost.Client
         }
 
         /// <summary>
-        /// True when this call's explicit budget is for its own WORK and the supervisor may
-        /// still apply the cold-start connect floor on top of it.
-        /// <para>
-        /// An explicit budget normally outranks the floor, and it has to: outlook_health's
-        /// 5 s probe was once silently widened to the floor, and health took 200 s+ to answer.
-        /// But the freshness sweep's explicit budget, 30 s then, was suppressing the floor too,
-        /// so on a FRESH host the very first search had to fit the COM attach and the whole
-        /// sweep into it - on a machine where attaching to a large OST takes longer than that,
-        /// the sweep could never succeed, and each attempt killed the host and restarted
-        /// Outlook. So the caller says which it means.
-        /// </para>
+        /// True when the explicit budget of this call is for its own work, so that a fresh COM host may still get the
+        /// connect floor on top of it. The check of recent mail sets it: otherwise its first run would have to fit the
+        /// connection to Outlook into its own budget. outlook_health does not, because its 5 s are all the time it has.
         /// </summary>
         public static bool AllowConnectFloor => CurrentConnectFloorOptIn.Value;
 
         /// <summary>
-        /// The last <see cref="OutlookAI.Core.Com.IOutlookSession"/> operation this request
-        /// dispatched to the COM host, or null when it dispatched none.
+        /// The last <see cref="OutlookAI.Core.Com.IOutlookSession"/> operation this request sent to the COM host, or null
+        /// when it sent none. A read after a change does not take the change's place.
         /// <para>
-        /// It exists for one job: a raw <see cref="System.Runtime.InteropServices.COMException"/>
-        /// or a stray cancellation reaches the tool layer carrying no operation name, and the
-        /// advice attached to it used to say "retry" to every caller alike - right for a read
-        /// and, for a move or a send, an invitation to do it twice. The name is what
-        /// <c>ComSessionOperations.IsRetryable</c> needs in order to answer honestly.
-        /// </para>
-        /// <para>
-        /// It is the LAST call rather than the failing one, which is the best answer
-        /// obtainable here and never a worse one: the COM host serves requests serially, so
-        /// the last call dispatched is the one that was in flight. A read after a call that changes
-        /// something does not take its place: what a failure then says has to cover the change. Null when nothing was
-        /// dispatched, and callers must treat null as "do not state an outcome" rather than
-        /// as a mutation, because a failure raised before any COM work changed nothing.
+        /// A <see cref="System.Runtime.InteropServices.COMException"/> or a stray cancellation reaches the tool layer
+        /// without an operation's name, and the advice to call again is right after a read and wrong after a move or a send
+        /// (<c>ComSessionOperations.IsRetryable</c>). Null means that no outcome may be stated: a failure before the first
+        /// request changed nothing.
         /// </para>
         /// </summary>
         public static string? LastOperationName => CurrentTrace.Value?.Last;
 
         /// <summary>
-        /// Starts recording dispatched operation names for the current logical call. The
-        /// recorder is a mutable object held by an <see cref="AsyncLocal{T}"/> rather than a
-        /// string value, and that is load-bearing: an AsyncLocal ASSIGNMENT made inside a
-        /// <c>Task.Run</c> body does not flow back out to the awaiting caller, so a string
-        /// would always read as null exactly where it is needed. The reference flows in, the
-        /// proxy mutates the shared object, and the caller reads it after the await.
+        /// Starts recording the names of the operations that are sent for the current call. The <see cref="AsyncLocal{T}"/>
+        /// holds an object that is written to, and not the name itself: what a <c>Task.Run</c> body assigns to an
+        /// AsyncLocal does not come back to the caller that awaits it.
         /// </summary>
         public static IDisposable TraceOperations()
         {
@@ -112,8 +80,7 @@ namespace OutlookAI.ComHost.Client
         }
 
         /// <summary>
-        /// Records that <paramref name="operationName"/> is being dispatched. A no-op when
-        /// nothing is tracing, so the session proxy never has to ask.
+        /// Records that <paramref name="operationName"/> is being sent. Does nothing when nobody is tracing.
         /// </summary>
         public static void NoteOperation(string operationName)
         {
@@ -137,9 +104,7 @@ namespace OutlookAI.ComHost.Client
             CurrentDeadlineOverride.Value = deadlineOverrideMilliseconds;
             CurrentConnectFloorOptIn.Value = allowConnectFloor;
 
-            // Every Enter fully defines the ambient state, including clearing an aggregate
-            // it does not declare - a scope that inherited a stale budget would bound work
-            // it knows nothing about.
+            // Every Enter sets the whole state, so a scope that declares no aggregate does not inherit an older one.
             CurrentAggregate.Value = aggregateBudgetMilliseconds is > 0
                 ? new AggregateBudget(Stopwatch.GetTimestamp(), aggregateBudgetMilliseconds.Value)
                 : null;
@@ -148,9 +113,8 @@ namespace OutlookAI.ComHost.Client
         }
 
         /// <summary>
-        /// The mutable recorder behind <see cref="LastOperationName"/>. Volatile because it
-        /// is written on the pool thread the service layer runs on and read on the thread
-        /// that awaited it.
+        /// The recorder behind <see cref="LastOperationName"/>. Volatile, because it is written on the pool thread that
+        /// does the work and read on the thread that awaited it.
         /// </summary>
         private sealed class OperationTrace
         {
@@ -189,8 +153,7 @@ namespace OutlookAI.ComHost.Client
         }
 
         /// <summary>
-        /// An aggregate budget as an absolute start plus a total, so it survives async hops. One object for the whole
-        /// operation, so what a request in the supervisor leaves out is left out for the next one too.
+        /// One object for the whole operation, so that what one request leaves out is left out for the next one too.
         /// </summary>
         private sealed class AggregateBudget
         {
