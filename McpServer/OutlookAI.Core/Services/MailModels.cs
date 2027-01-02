@@ -8,50 +8,54 @@ using OutlookAI.Core.IndexSearch;
 
 namespace OutlookAI.Core.Services
 {
-    /// <summary>Parameters for one search call (mirrors the MCP tool arguments).</summary>
+    /// <summary>What one search asks for, as the tool gets it.</summary>
     public sealed class SearchRequest
     {
         /// <summary>The words searched for, read as Outlook's own search box reads them (<see cref="SearchWords"/>). Optional.</summary>
         public string? Query { get; set; }
 
         /// <summary>
-        /// Where the words of <see cref="Query"/> are looked for: every property Outlook's search box
-        /// looks in (default), the subject alone, or the text alone. Honored identically by both tiers.
+        /// Where the words of <see cref="Query"/> are looked for: everywhere Outlook's search box looks, in the subject
+        /// alone, or in the text alone. It is the same in the index and in Outlook.
         /// </summary>
         public SearchIn SearchIn { get; set; } = SearchInValues.Default;
 
         /// <summary>
-        /// For tests and diagnostics: does without the check of new mail, and answers from the index alone. It is refused
-        /// sooner, for a mail that came in just now counts as missing. Not a parameter of the search tool.
+        /// For tests: answers from the index alone, without the check of recent mail. It is refused more often, because
+        /// a mail that just came in counts as missing. The search tool has no such argument.
         /// </summary>
         public bool IndexOnly { get; set; }
 
         /// <summary>
-        /// The store to search, by its ID (<see cref="OutlookAI.Core.Mapi.OutlookIds"/>, Q133) - the
-        /// storeId list_accounts, list_folders and find_folder return. Never a display name.
+        /// The mailbox to search, by its ID (<see cref="OutlookAI.Core.Mapi.OutlookIds"/>), as list_accounts,
+        /// list_folders and find_folder give it. Never a name.
         /// </summary>
         public string? StoreId { get; set; }
 
         /// <summary>
-        /// The folder to search, by its ID (Q131) - the folderId list_folders and find_folder return.
-        /// It names its store too, so it needs no <see cref="StoreId"/>; one given with it must agree.
-        /// Never a name or a path (Q135).
+        /// The folder to search, by its ID, as list_folders and find_folder give it. It names its mailbox too; a
+        /// <see cref="StoreId"/> beside it has to agree. Never a name or a path.
         /// </summary>
         public string? FolderId { get; set; }
 
-        /// <summary>The scoped store's display name - set by the search from <see cref="StoreId"/> or <see cref="FolderId"/>, never by a caller.</summary>
+        /// <summary>
+        /// The name of the mailbox that is searched. The search sets it, from <see cref="StoreId"/> or
+        /// <see cref="FolderId"/>.
+        /// </summary>
         internal string? ScopeStoreName { get; set; }
 
-        /// <summary>The same store by its own entry id, where Outlook named it.</summary>
+        /// <summary>The entry id of that mailbox, where Outlook gave one.</summary>
         internal string? ScopeStoreEntryId { get; set; }
 
-        /// <summary>The scoped folder's names joined by '/', for reading only - set by the search from <see cref="FolderId"/>.</summary>
+        /// <summary>The names of the folder that is searched, joined by '/', for reading. The search sets it.</summary>
         internal string? ScopeFolderPath { get; set; }
 
-        /// <summary>The scoped folder's entry id (hex) - set by the search from <see cref="FolderId"/>; what the sweep opens.</summary>
+        /// <summary>
+        /// The entry id of the folder that is searched, which the check of recent mail opens. The search sets it.
+        /// </summary>
         internal string? ScopeFolderEntryId { get; set; }
 
-        /// <summary>The code the answer gave that held this search back once (<see cref="HeldBackOnce"/>).</summary>
+        /// <summary>The code the answer gave that held this search back (<see cref="HeldBackOnce"/>).</summary>
         public string? HeldBackCode { get; set; }
 
         /// <summary>What says that a later call is the same search - set by search and thread.</summary>
@@ -60,154 +64,126 @@ namespace OutlookAI.Core.Services
         /// <summary>This call as <see cref="HeldBackOnce"/> sees it, over all its looks - set by search and thread.</summary>
         internal HeldBackOnce.Attempt Attempt { get; set; } = null!;
 
-        /// <summary>True when Outlook reports another folder with the scoped folder's names path - set by the search.</summary>
+        /// <summary>True when another folder has the same path. The search sets it.</summary>
         internal bool ScopeFolderPathShared { get; set; }
 
         /// <summary>
-        /// Whether <see cref="Folder"/> covers its SUBFOLDERS too. Default true (user
-        /// decision, soak fix 15) - it matches what the index tier always did.
+        /// Whether what is below <see cref="FolderId"/> is searched too, in the index and in Outlook. Without a folder
+        /// it says nothing: a mailbox is always searched whole.
         /// <para>
-        /// Honored by both tiers: index (recursive SCOPE vs SCOPE + folder-path
-        /// equality) and freshness sweep (subtree walk vs single folder).
-        /// Ignored without a <see cref="Folder"/>: a whole store is recursive either way.
-        /// </para>
-        /// <para>
-        /// ⚠ Delegate mailboxes are indexed FLAT (no folder nesting), so the index tier
-        /// covers a delegate subtree by matching each contained folder NAME. When that set
-        /// cannot be built or is too large the query widens to the whole delegate mailbox
-        /// and says so in advice - it is never narrowed silently.
+        /// The index files all folders of a delegate mailbox side by side, so there they are found by name. When that
+        /// list cannot be made or is too long, the whole mailbox is asked and the answer says so.
         /// </para>
         /// </summary>
         public bool IncludeSubfolders { get; set; } = true;
 
-        /// <summary>Sender filter: words of a name or an address, read as <see cref="Query"/>'s are.</summary>
+        /// <summary>The sender: words of a name or an address, read as those of <see cref="Query"/>.</summary>
         public string? From { get; set; }
 
-        /// <summary>Recipient filter (To, Cc and Bcc): words of a name or an address, read as <see cref="Query"/>'s are.</summary>
+        /// <summary>
+        /// The recipient, in To, Cc or Bcc: words of a name or an address, read as those of <see cref="Query"/>.
+        /// </summary>
         public string? To { get; set; }
 
-        /// <summary>Only items received at or after this UTC instant.</summary>
+        /// <summary>Only mail received at this time or later.</summary>
         public DateTime? AfterUtc { get; set; }
 
-        /// <summary>Only items received before this UTC instant.</summary>
+        /// <summary>Only mail received before this time.</summary>
         public DateTime? BeforeUtc { get; set; }
 
-        /// <summary>True = only unread mail.</summary>
         public bool? UnreadOnly { get; set; }
 
-        /// <summary>Filter on attachment presence.</summary>
         public bool? HasAttachments { get; set; }
 
         /// <summary>
-        /// Include indexed attachment-content entries of ANY attachment type - documents,
-        /// images, embedded messages, invites, media (soak fix 16). Default true.
+        /// Whether the text of attachments is searched too, of every kind: documents, pictures, mails, invitations,
+        /// media.
         /// </summary>
         public bool IncludeAttachmentHits { get; set; } = true;
 
-        /// <summary>Maximum hits returned (compact payloads - T1-pinned caps in <see cref="MailService"/>).</summary>
         public int Top { get; set; } = MailService.SearchTopDefault;
 
-        /// <summary>Snippet length per hit (0 disables snippets).</summary>
+        /// <summary>How many characters of each mail are given; 0 for none.</summary>
         public int SnippetChars { get; set; } = MailService.SnippetCharsDefault;
     }
 
-    /// <summary>One agent-facing hit: compact triage payload.</summary>
+    /// <summary>One mail that was found, short enough to choose from.</summary>
     public sealed class HitSummary
     {
-        /// <summary>Opaque hit id for read/save_attachment/thread ("h1", "h2", ...). Cached per server process.</summary>
+        /// <summary>
+        /// The id for read, save_attachment and thread ("h1", "h2", ...). It is known as long as this server runs.
+        /// </summary>
         public string Id { get; set; } = string.Empty;
 
         /// <summary>
-        /// "index" (SystemIndex row), "live" (freshness gap-sweep result, D19) or "com" (thread's live conversation walk). Everything but "index"
-        /// came from Outlook directly.
+        /// "index", "live" (the check of recent mail) or "com" (the conversation, for thread). The last two come from
+        /// Outlook.
         /// </summary>
         public string Source { get; set; } = "index";
 
-        /// <summary>Subject.</summary>
         public string? Subject { get; set; }
 
-        /// <summary>Sender display name.</summary>
         public string? FromName { get; set; }
 
-        /// <summary>Sender address.</summary>
         public string? FromAddress { get; set; }
 
-        /// <summary>Received timestamp, UTC.</summary>
         public DateTime? ReceivedUtc { get; set; }
 
-        /// <summary>Store display name (delegate hits already routed to the delegate store).</summary>
+        /// <summary>The name of the mailbox; for a shared mailbox its own, not that of its owner.</summary>
         public string? Store { get; set; }
 
-        /// <summary>The store's ID (Q133), read off the hit's own entry id; absent when that does not carry one.</summary>
+        /// <summary>The ID of the mailbox, from the entry id of the mail; null when that holds none.</summary>
         public string? StoreId { get; set; }
 
         /// <summary>
-        /// The folder within the store, its names from the store's top down joined by '/' - for reading
-        /// only; <see cref="FolderId"/> is its address. The same form for every tier: index, live
-        /// (gap-sweep) and conversation hits, as list_folders and read print a folder. A
-        /// delegate (shared) mailbox's index hit names only the folder itself, which is all that mailbox's
-        /// index records.
+        /// The names of the folder from the top of its mailbox down, joined by '/', for reading; <see cref="FolderId"/>
+        /// is its address. For a hit of the index in a shared mailbox it is the folder's own name alone, because the
+        /// index has no more.
         /// </summary>
         public string? Folder { get; set; }
 
         /// <summary>
-        /// The folder's ID (Q131) where the tier that found the hit knows it - live hits;
-        /// an index hit's folder is known by its names only, and read gives its folderId.
+        /// The ID of the folder, for a hit from Outlook. The index knows a folder by its names only; read gives its ID.
         /// </summary>
         public string? FolderId { get; set; }
 
-        /// <summary>"inbox"/"sent" for live (gap-sweep) hits; absent for index hits.</summary>
+        /// <summary>The kind of folder, such as "inbox" or "sent", for a hit of the check of recent mail.</summary>
         public string? FolderKind { get; set; }
 
-        /// <summary>Index snippet (System.Search.AutoSummary), truncated for triage.</summary>
+        /// <summary>The beginning of the text.</summary>
         public string? Snippet { get; set; }
 
-        /// <summary>Item size in bytes.</summary>
         public long? SizeBytes { get; set; }
 
-        /// <summary>Read state.</summary>
         public bool? IsRead { get; set; }
 
-        /// <summary>Whether the item has attachments.</summary>
         public bool? HasAttachments { get; set; }
 
-        /// <summary>True when this hit is an attachment-CONTENT match; read resolves the parent mail.</summary>
+        /// <summary>True when this hit is an attachment-CONTENT match; read resolves the mail it is in.</summary>
         public bool IsAttachmentHit { get; set; }
 
-        /// <summary>Matched attachment file name, for attachment hits.</summary>
+        /// <summary>The name of the attachment that was found.</summary>
         public string? AttachmentFileName { get; set; }
 
-        /// <summary>Conversation id for the thread tool.</summary>
+        /// <summary>The conversation, for thread.</summary>
         public string? ConversationId { get; set; }
 
         /// <summary>
-        /// What this hit IS, when it is not ordinary mail - present only then, so it costs
-        /// nothing on the usual result and its presence is itself the signal.
+        /// What this is when it is no ordinary mail; null for ordinary mail. Bounces, receipts, meeting requests and
+        /// posts are found with the mail, and have to be told from it.
         /// <para>
-        /// It exists because the search tiers stopped filtering by item class (gap
-        /// B3): bounce reports, read receipts, meeting requests, responses, posts and
-        /// sharing invitations now come back beside mail in every tier, and a widened result
-        /// set a caller cannot tell apart is worse than the narrow one it replaced.
-        /// </para>
-        /// <para>
-        /// TWO VOCABULARIES, ON PURPOSE, because the two kinds of tier know different
-        /// things. A hit from Outlook (<c>source</c> <c>live</c>/<c>com</c>)
-        /// carries the real MAPI message class - <c>REPORT.IPM.Note.NDR</c>,
-        /// <c>IPM.Schedule.Meeting.Request</c>. A hit from the index carries
-        /// <c>kind:&lt;System.Kind&gt;</c> instead (<c>kind:calendar</c>,
-        /// <c>kind:unknown</c>), because that tier never opens the item and reporting a bare
-        /// class name would claim an authority it does not have. The prefix is what keeps
-        /// the two apart at a glance;
-        /// <see cref="OutlookAI.Core.Mapi.MailItemAdmission"/> owns both renderings.
+        /// For a hit from Outlook it is the real class, such as <c>REPORT.IPM.Note.NDR</c>. For one from the index it
+        /// is <c>kind:</c> and the kind that Windows gave it, such as <c>kind:calendar</c>, because the index does not
+        /// open the item. <see cref="OutlookAI.Core.Mapi.MailItemAdmission"/> makes both.
         /// </para>
         /// </summary>
         public string? ItemClass { get; set; }
     }
 
     /// <summary>
-    /// What a search read from Outlook itself: the mail that came in since the index last took something in. It says what was
-    /// done and never whether something is missing, because an answer is complete and anything else is refused
-    /// (<see cref="SearchCheck.SearchRefusedException"/>, question 260).
+    /// What a search read from Outlook itself: the mail that came in since the index last took something in. It never
+    /// says that something is missing, because an answer is complete and anything else is refused
+    /// (<see cref="SearchCheck.SearchRefusedException"/>).
     /// </summary>
     public sealed class SweepInfo
     {
@@ -215,66 +191,58 @@ namespace OutlookAI.Core.Services
         public bool Performed { get; set; }
 
         /// <summary>
-        /// Sweep window start (UTC): the WIDEST window this sweep opened. An unscoped sweep opens one per mailbox, each from
-        /// that mailbox's own index frontier, so one whose index lags by hours is read back hours while a current one is read
-        /// back minutes; this is the earliest of them.
+        /// From when on it read: the earliest start. Without a mailbox named each has a start of its own, from its own
+        /// newest mail in the index.
         /// </summary>
         public DateTime? GapStartUtc { get; set; }
 
-        /// <summary>
-        /// Which folders it read, as a sentence: the folder searched (soak fix 13), or the default folders of the mailboxes
-        /// searched. Rendered from <see cref="ScopeShape"/> (<see cref="MailService.DescribeSweepScope"/>).
-        /// </summary>
+        /// <summary>Which folders it read, as a sentence (<see cref="MailService.DescribeSweepScope"/>).</summary>
         public string? Scope { get; set; }
 
         /// <summary>
-        /// The same as a token: <c>default_folders</c> - Inbox, Sent Items, Deleted Items, Junk Email, the Outbox and Drafts, without
-        /// what is below them - <c>folder</c> or <c>folder_only</c> (<see cref="MailService.ClassifySweepScope"/>, gap E2). Null
-        /// when it did not run. New mail in any other folder makes the numbers differ, and the search is refused until the
-        /// index has it.
+        /// The same as one word: <c>default_folders</c> (Inbox, Sent Items, Deleted Items, Junk Email, Outbox and
+        /// Drafts, without what is below them), <c>folder</c> or <c>folder_only</c>
+        /// (<see cref="MailService.ClassifySweepScope"/>). Null when it did not run. Recent mail in any other folder
+        /// makes the numbers differ, and the search is refused until the index has it.
         /// </summary>
         public string? ScopeShape { get; set; }
 
-        /// <summary>Folders swept.</summary>
         public int FoldersSwept { get; set; }
 
-        /// <summary>
-        /// The swept folders as <c>store/folder path</c>, listed while the set is small
-        /// enough to be useful (omitted for a wide all-stores sweep - the count and
-        /// <see cref="Scope"/> describe those).
-        /// </summary>
+        /// <summary>The folders it read, as <c>mailbox/path</c>, when they are not too many to list.</summary>
         public IReadOnlyList<string>? Folders { get; set; }
 
         /// <summary>
-        /// True when <see cref="Folders"/> was dropped because the sweep covered more
-        /// than <see cref="MailService.SweptFolderListCap"/> folders. Without this the
-        /// omission is indistinguishable from "no folders to report" - a cap must never
-        /// be invisible. Null when the list is present.
+        /// True when <see cref="Folders"/> is missing because there were more than
+        /// <see cref="MailService.SweptFolderListCap"/>.
         /// </summary>
         public bool? FolderListOmitted { get; set; }
 
-        /// <summary>Folders it did not come to: Outlook did not open them, or the check's time or folder limit was reached first.</summary>
+        /// <summary>
+        /// Folders it did not read: Outlook did not open them, or the time or the number of folders ran out first.
+        /// </summary>
         public int FoldersSkipped { get; set; }
 
         /// <summary>
-        /// Default folders the mailboxes in scope do not have (a data file with no Junk Email, say), so that swept, skipped
-        /// and absent add up to the folders <see cref="Scope"/> names. Null when all of them exist.
+        /// Default folders that a mailbox does not have, such as Junk Email in a data file. With those read and those
+        /// skipped they add up to the folders of <see cref="Scope"/>. Null when all exist.
         /// </summary>
         public int? FoldersAbsent { get; set; }
 
-        /// <summary>Folders Outlook opened and did not list the mails of.</summary>
+        /// <summary>Folders Outlook opened and gave no list of the mail in.</summary>
         public int FoldersFailed { get; set; }
 
-        /// <summary>Mails Outlook listed and did not open (gap H1).</summary>
+        /// <summary>Mails that Outlook listed and did not open.</summary>
         public int RowsUnreadable { get; set; }
 
-        /// <summary>Items in the window before term filtering.</summary>
+        /// <summary>Mails it read, before the words and filters of the search.</summary>
         public int ItemsSeen { get; set; }
 
         /// <summary>
         /// The folders with more new mail than one check reads (<see cref="MailService.SweepPerFolderCap"/>), as
-        /// <c>store/folder path</c>; null when none. This and the next two are for measurements
-        /// (<c>Docs/measurement-gate.md</c>): what they cost an answer shows in the numbers of mails, by which a search refuses.
+        /// <c>mailbox/path</c>; null when none. This and the next two are for measurements
+        /// (<c>Docs/measurement-gate.md</c>): whether a mail is missing is told by the numbers of mails, and the search
+        /// is refused then.
         /// </summary>
         public IReadOnlyList<string>? ItemCappedFolders { get; set; }
 
@@ -282,66 +250,58 @@ namespace OutlookAI.Core.Services
         public int? SortRefusedFolders { get; set; }
 
         /// <summary>
-        /// Mails whose text was cut (<see cref="Com.OutlookComSession.SweepBodyCharsCap"/>, <see cref="Com.OutlookComSession.SweepBodyBytesBudget"/>);
-        /// null when none was. One in the Outbox does not count: its table gives only the beginning.
+        /// Mails whose text was cut (<see cref="Com.OutlookComSession.SweepBodyCharsCap"/>,
+        /// <see cref="Com.OutlookComSession.SweepBodyBytesBudget"/>); null when none was. One in the Outbox does not
+        /// count: Outlook gives only its beginning.
         /// </summary>
         public int? ItemsBodyCapped { get; set; }
 
-        /// <summary>Swept items dropped as already present in the index results.</summary>
+        /// <summary>Mails it read that the index gave too.</summary>
         public int Duplicates { get; set; }
 
-        /// <summary>Sweep wall-clock cost.</summary>
         public long ElapsedMs { get; set; }
 
-        /// <summary>Content-free error when the sweep could not run.</summary>
+        /// <summary>Why it could not run, without anything of a mail.</summary>
         public string? Error { get; set; }
     }
 
-    /// <summary>
-    /// How a folder-scoped search was actually resolved (present only when the request
-    /// carried a folder, or a store the index has no place for).
-    /// </summary>
+    /// <summary>Where a search in a folder was done; also for a mailbox that the index has no place for.</summary>
     public sealed class SearchScopeInfo
     {
-        /// <summary>Display name of the store searched.</summary>
         public string? Store { get; set; }
 
-        /// <summary>The store's ID (Q133).</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>The folder searched, as its names joined by '/' - for reading only.</summary>
+        /// <summary>The names of the folder, joined by '/', for reading.</summary>
         public string? Folder { get; set; }
 
-        /// <summary>The folder's ID as requested (Q131).</summary>
+        /// <summary>The ID of the folder, as it was asked.</summary>
         public string? FolderId { get; set; }
 
         /// <summary>
-        /// How the folder was found in the search index: <c>index</c> - its own index row, by the node
-        /// id its ID carries (Q132, a local mail file, no Outlook needed) - or <c>outlook</c> - its
-        /// names, read from Outlook. Absent when no folder was named.
+        /// How the folder was found in the index: <c>index</c>, by its ID alone, as for a data file, or <c>outlook</c>,
+        /// by its names as Outlook gave them. Null when no folder was named.
         /// </summary>
         public string? FolderFoundVia { get; set; }
 
         /// <summary>
-        /// True - and present only then - when another folder of the store has the same path (a folder of the
-        /// same name beside it, or beside a folder above it). The index files both under one path; the hits are
-        /// the mails of this folder alone, told apart by Outlook's own list of them.
+        /// True when another folder of the mailbox has the same path, else null. The index files both under one path;
+        /// the hits are those of this folder alone, by Outlook's own list of its mail.
         /// </summary>
         public bool? PathShared { get; set; }
 
-        /// <summary>Whether subfolders were requested.</summary>
         public bool IncludeSubfolders { get; set; }
 
         /// <summary>
-        /// The resolution shape: <c>folder</c> (recursive folder scope),
-        /// <c>folder_only</c> (folder without subfolders), <c>delegate_folders</c> (flat
-        /// delegate namespace, matched by folder name), <c>delegate_store_widened</c> (more folder names than
-        /// one statement takes: the whole shared mailbox was asked, and only what stands in the folder is a hit) or
-        /// <c>store_not_indexed</c> (the index has no place for this mailbox, and it holds no mail).
+        /// What was asked of the index: <c>folder</c> (the folder and what is below it), <c>folder_only</c>,
+        /// <c>delegate_folders</c> (a shared mailbox, by the names of its folders), <c>delegate_store_widened</c> (more
+        /// names than one query takes, so the whole shared mailbox was asked, and only what stands in the folder is a
+        /// hit), <c>store</c>, or <c>store_not_indexed</c> (the index has no place for this mailbox, and it holds no
+        /// mail).
         /// </summary>
         public string Shape { get; set; } = string.Empty;
 
-        /// <summary>How many flat folder names the delegate query matched (delegate scopes only).</summary>
+        /// <summary>How many names of folders were asked for, in a shared mailbox.</summary>
         public int? FolderNamesMatched { get; set; }
     }
 
@@ -349,245 +309,231 @@ namespace OutlookAI.Core.Services
     public sealed class IndexTierInfo
     {
         /// <summary>
-        /// Index stores (<c>name($hash)</c>) an UNSCOPED search left out although they carry the name of a store
-        /// of this profile: that store is tied to another index store of the name, which was searched. Windows Search
-        /// keeps such an old copy after an Outlook data file is moved or made anew; another profile's store of the same
-        /// name looks the same (decided 2026-11-18). Nothing of this profile is missing; outlook_health names the store each
-        /// belongs to. Null when there are none - on every scoped search. At most
-        /// <see cref="MailService.SweptFolderListCap"/> are listed.
+        /// Places in the index, as <c>name($hash)</c>, that carry the name of a mailbox here and were left out of a
+        /// search in all mailboxes, because that mailbox is tied to another place. Windows Search keeps such a copy
+        /// when a data file is moved or made anew, and a mailbox of another profile with that name looks the same.
+        /// outlook_health names the mailbox of each. Null when there are none. At most
+        /// <see cref="MailService.SweptFolderListCap"/>.
         /// </summary>
         public IReadOnlyList<string>? StoreCopiesLeftOut { get; set; }
 
-        /// <summary>Rows the SQL statement returned, before admission (the denominator of <see cref="RowsDropped"/>).</summary>
+        /// <summary>The rows the index gave, hits or not.</summary>
         public int RowsScanned { get; set; }
 
         /// <summary>
-        /// Rows that are no hits (<see cref="SearchCheck.SearchedPlaces"/>): of the wrong shape for what was asked - an
-        /// attachment row under <c>include_attachment_hits: false</c> - of mail that is gone from Outlook, or of a place that is
-        /// not searched. No message row is dropped for its item class (gap B3).
+        /// The rows that are no hits (<see cref="SearchCheck.SearchedPlaces"/>): an attachment when none were asked
+        /// for, mail that is gone from Outlook, or a place that is not searched.
         /// </summary>
         public int RowsDropped { get; set; }
     }
 
-    /// <summary>Search outcome (search tool payload).</summary>
+    /// <summary>What search answers.</summary>
     public sealed class SearchOutcome
     {
         /// <summary>
-        /// Of which mailboxes mail can be on the server alone, so that it was not searched, in a sentence for the user; null when there are none. It
-        /// stands first, so that nobody reads the hits without it.
+        /// Of which mailboxes mail can be on the server alone and so was not searched, as a sentence for the user; null
+        /// when there are none. It comes first, so that nobody reads the hits without it.
         /// </summary>
         public string? NotOnThisPc { get; set; }
 
-        /// <summary>Merged hits, newest first.</summary>
+        /// <summary>The hits, the newest first.</summary>
         public IReadOnlyList<HitSummary> Hits { get; set; } = Array.Empty<HitSummary>();
 
         /// <summary>
-        /// True when the 'top' cap cut the result list - more matches EXIST
-        /// (raise top or narrow the query). Determined by
-        /// over-fetching one row past the cap, so true is definite, not a guess.
+        /// True when there are more matches than <c>top</c>. One row more than asked is read, so this is certain.
         /// </summary>
         public bool Truncated { get; set; }
 
         /// <summary>
-        /// The mailboxes this search would have covered and did not, because the user left them out (question 270); null when
-        /// there are none. To be said with the result.
+        /// The mailboxes that the user left out of searches and that this one would have covered; null when there are
+        /// none. To be told with the result.
         /// </summary>
         public IReadOnlyList<NotSearchedMailbox>? NotSearched { get; set; }
 
-        /// <summary>Index query wall-clock cost.</summary>
         public long IndexElapsedMs { get; set; }
 
-        /// <summary>Freshness-sweep diagnostics.</summary>
+        /// <summary>What was read from Outlook.</summary>
         public SweepInfo? Sweep { get; set; }
 
-        /// <summary>Index-tier diagnostics.</summary>
+        /// <summary>What the index gave.</summary>
         public IndexTierInfo? Index { get; set; }
 
-        /// <summary>How the folder scope resolved (folder-scoped searches only).</summary>
+        /// <summary>Where a search in a folder was done.</summary>
         public SearchScopeInfo? Scope { get; set; }
 
         /// <summary>What the caller has to know about this answer, in sentences for the user; null when there is nothing to say.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>Recipient view for read results.</summary>
+    /// <summary>One recipient in an answer.</summary>
     public sealed class RecipientView
     {
-        /// <summary>"to", "cc" or "bcc".</summary>
         public string Kind { get; set; } = "to";
 
-        /// <summary>Display name.</summary>
         public string? Name { get; set; }
 
-        /// <summary>SMTP address when resolvable.</summary>
+        /// <summary>The SMTP address, where Outlook gives one.</summary>
         public string? Address { get; set; }
     }
 
-    /// <summary>Attachment view for read results.</summary>
+    /// <summary>One attachment in an answer.</summary>
     public sealed class AttachmentView
     {
-        /// <summary>1-based index for save_attachment.</summary>
+        /// <summary>The number for save_attachment, from 1.</summary>
         public int Index { get; set; }
 
-        /// <summary>File name.</summary>
         public string? FileName { get; set; }
 
-        /// <summary>Size in bytes.</summary>
         public long? SizeBytes { get; set; }
     }
 
-    /// <summary>Read outcome (read tool payload).</summary>
+    /// <summary>What read answers.</summary>
     public sealed class ReadOutcome
     {
-        /// <summary>The hit id this read resolved (echoed back when one was used).</summary>
+        /// <summary>The id of the hit, when one was asked for.</summary>
         public string? Id { get; set; }
 
-        /// <summary>REAL Outlook EntryID (usable directly in future read/save_attachment calls).</summary>
+        /// <summary>The EntryID of the mail, which read and save_attachment take too.</summary>
         public string EntryId { get; set; } = string.Empty;
 
-        /// <summary>Store display name.</summary>
         public string? Store { get; set; }
 
-        /// <summary>The store's ID (Q133).</summary>
         public string? StoreId { get; set; }
 
         /// <summary>
-        /// The folder's names from the top of its store down, joined by <c>/</c> (<c>Inbox/Projects</c>), as
-        /// every other tool prints a folder - for reading only; <see cref="FolderId"/> is its address and the
-        /// store is beside it. Until 2026-11-18 this was Outlook's own <c>FolderPath</c>, with the store's name,
-        /// backslashes and Outlook's escapes (<see cref="MailService.DescribeReadFolder"/>).
+        /// The names of the folder from the top of its mailbox down, joined by <c>/</c> (<c>Inbox/Projects</c>), for
+        /// reading; <see cref="FolderId"/> is its address.
         /// </summary>
         public string? Folder { get; set; }
 
-        /// <summary>The folder's ID (Q131): pass it as folder_id to search this folder or to move mail back into it.</summary>
+        /// <summary>The ID of the folder, for a search in it or to move mail back into it.</summary>
         public string? FolderId { get; set; }
 
-        /// <summary>Subject.</summary>
         public string? Subject { get; set; }
 
-        /// <summary>Sender display name.</summary>
         public string? FromName { get; set; }
 
-        /// <summary>Sender SMTP address.</summary>
         public string? FromAddress { get; set; }
 
-        /// <summary>Received timestamp, UTC.</summary>
         public DateTime? ReceivedUtc { get; set; }
 
-        /// <summary>Sent timestamp, UTC.</summary>
         public DateTime? SentUtc { get; set; }
 
-        /// <summary>To/Cc/Bcc recipients (capped - check RecipientsTruncated).</summary>
+        /// <summary>The recipients, at most <see cref="MailService.RecipientsCap"/>.</summary>
         public IReadOnlyList<RecipientView> Recipients { get; set; } = Array.Empty<RecipientView>();
 
-        /// <summary>True when Recipients was capped at the payload limit, or Outlook did not give all of them (present only then).</summary>
+        /// <summary>
+        /// True when <see cref="Recipients"/> is not complete: there were more than the cap, or Outlook did not give
+        /// all. Null otherwise.
+        /// </summary>
         public bool? RecipientsTruncated { get; set; }
 
-        /// <summary>Real recipient count before capping (present only when capped).</summary>
+        /// <summary>How many there are, when the cap cut the list.</summary>
         public int? RecipientsTotal { get; set; }
 
-        /// <summary>Plain-text body window [bodyOffset, bodyOffset + max_body_chars) of the full body.</summary>
+        /// <summary>
+        /// The text, from <see cref="BodyOffset"/> on, at most the number of characters that was asked.
+        /// </summary>
         public string Body { get; set; } = string.Empty;
 
         /// <summary>
-        /// Effective start of the returned body window within the full body (omitted
-        /// when 0, i.e. the body starts at its beginning). Continue reading with
-        /// body_offset = bodyOffset + body.length while bodyTruncated.
+        /// Where in the whole text <see cref="Body"/> begins; null for the beginning. To go on, read with body_offset =
+        /// bodyOffset + the length of body while bodyTruncated is true.
         /// </summary>
         public int? BodyOffset { get; set; }
 
-        /// <summary>Full body length in characters (all windows).</summary>
+        /// <summary>The length of the whole text.</summary>
         public long BodyTotalChars { get; set; }
 
-        /// <summary>True when more body exists BEYOND the returned window.</summary>
+        /// <summary>True when more text comes after <see cref="Body"/>.</summary>
         public bool BodyTruncated { get; set; }
 
         /// <summary>
-        /// "text" (Outlook's own plain-text rendering), "html-converted", "none" for a mail without text, or "unreadable" when Outlook
-        /// did not give it.
+        /// "text" (from Outlook), "html-converted", "none" for a mail without text, or "unreadable" when Outlook did
+        /// not give it.
         /// </summary>
         public string BodyOrigin { get; set; } = "text";
 
         /// <summary>
-        /// Stored HTML body (Outlook's own HTMLBody), only when include_html=true - the
-        /// only way to see formatting, signature placement and quote boundaries, which the
-        /// plain-text body collapses. Windowed from its start with the same max_body_chars
-        /// budget as the text body (batch B, B2). Left out where Outlook gave none (<see cref="Advice"/>).
+        /// The HTML of the mail as Outlook has it, from its beginning, only with include_html. It shows formatting, the
+        /// place of the signature and where a quoted mail begins. Null where Outlook gave none (<see cref="Advice"/>).
         /// </summary>
         public string? BodyHtml { get; set; }
 
-        /// <summary>Full HTML body length in characters (only when include_html=true).</summary>
+        /// <summary>The length of the whole HTML.</summary>
         public long? BodyHtmlTotalChars { get; set; }
 
-        /// <summary>True when BodyHtml was cut at the character budget (only when include_html=true).</summary>
+        /// <summary>True when <see cref="BodyHtml"/> was cut.</summary>
         public bool? BodyHtmlTruncated { get; set; }
 
-        /// <summary>Total item size in bytes.</summary>
         public long? SizeBytes { get; set; }
 
-        /// <summary>Read state.</summary>
         public bool? IsRead { get; set; }
 
-        /// <summary>Conversation id for the thread tool.</summary>
+        /// <summary>The conversation, for thread.</summary>
         public string? ConversationId { get; set; }
 
-        /// <summary>Internet Message-ID (durable across moves - use for dedupe, not EntryID).</summary>
+        /// <summary>The Message-ID. Unlike the EntryID it stays the same when the mail moves.</summary>
         public string? InternetMessageId { get; set; }
 
-        /// <summary>Transport headers (only when include_headers=true; may be truncated).</summary>
+        /// <summary>The headers from the transport, only with include_headers.</summary>
         public string? Headers { get; set; }
 
-        /// <summary>True when Headers was cut at the cap.</summary>
+        /// <summary>True when <see cref="Headers"/> was cut.</summary>
         public bool? HeadersTruncated { get; set; }
 
         /// <summary>
-        /// Attachments (save via save_attachment with the same id + index). Capped -
-        /// check AttachmentsTruncated; indexes beyond the cap remain saveable, they are
-        /// just not listed.
+        /// The attachments, at most <see cref="MailService.AttachmentsCap"/>. Those that are left out can be saved too,
+        /// by their number.
         /// </summary>
         public IReadOnlyList<AttachmentView> Attachments { get; set; } = Array.Empty<AttachmentView>();
 
-        /// <summary>True when Attachments was capped at the payload limit, or Outlook did not give all of them (present only then).</summary>
+        /// <summary>
+        /// True when <see cref="Attachments"/> is not complete: there were more than the cap, or Outlook did not give
+        /// all. Null otherwise.
+        /// </summary>
         public bool? AttachmentsTruncated { get; set; }
 
-        /// <summary>Real attachment count before capping (present only when capped).</summary>
+        /// <summary>How many there are, when the cap cut the list.</summary>
         public int? AttachmentsTotal { get; set; }
 
         /// <summary>What to do instead, when this is no mail but a contact, or which text of it Outlook did not give.</summary>
         public string? Advice { get; set; }
 
-        /// <summary>How the hit was located ("cached", "entryId", "urlSegments", "delegateLeafName", "itemPathDisplay", "directEntryId").</summary>
+        /// <summary>
+        /// How the mail was found ("cached", "entryId", "urlSegments", "delegateLeafName", "itemPathDisplay" or
+        /// "directEntryId").
+        /// </summary>
         public string? LocatedVia { get; set; }
 
-        /// <summary>Locate cost for this call (0 when served from cache).</summary>
+        /// <summary>How long finding it took; null when it was known.</summary>
         public long? LocateMs { get; set; }
     }
 
-    /// <summary>save_attachment outcome.</summary>
+    /// <summary>What save_attachment answers.</summary>
     public sealed class SaveAttachmentOutcome
     {
-        /// <summary>The hit id used.</summary>
         public string? Id { get; set; }
 
-        /// <summary>Parent item's real EntryID.</summary>
+        /// <summary>The EntryID of the mail.</summary>
         public string EntryId { get; set; } = string.Empty;
 
-        /// <summary>1-based attachment index saved.</summary>
         public int AttachmentIndex { get; set; }
 
-        /// <summary>Saved file name (sanitized, uniquified).</summary>
+        /// <summary>
+        /// The name of the file: without what Windows does not allow, and with a number when the name was taken.
+        /// </summary>
         public string FileName { get; set; } = string.Empty;
 
-        /// <summary>Absolute path of the saved file - read it from here.</summary>
+        /// <summary>The full path of the file.</summary>
         public string SavedPath { get; set; } = string.Empty;
 
-        /// <summary>Saved file size in bytes.</summary>
         public long SizeBytes { get; set; }
     }
 
     /// <summary>
-    /// What Outlook's own view of the conversation gave one <c>thread</c> call. It needs a mail to start from: COM cannot
-    /// look up a conversation by its id. The answer is whole without it too, or it would have been refused.
+    /// What Outlook's own view of the conversation gave. It needs a mail to start from, because Outlook cannot look up
+    /// a conversation by its id. The answer is complete without it too.
     /// </summary>
     public sealed class ThreadLiveInfo
     {
@@ -595,333 +541,316 @@ namespace OutlookAI.Core.Services
         public bool Performed { get; set; }
 
         /// <summary>
-        /// Why it did not - <c>NoAnchorItem</c> when only <c>conversation_id</c> was passed - or what kept it from being all
-        /// of the conversation in that mailbox (<see cref="Com.ComConversation.NotWhole"/>). One word, never mail content.
+        /// Why it did not, such as <c>NoAnchorItem</c> when only <c>conversation_id</c> was given, or why it is not all
+        /// of the conversation in that mailbox (<see cref="Com.ComConversation.NotWhole"/>). One word, never anything
+        /// of a mail.
         /// </summary>
         public string? Error { get; set; }
 
-        /// <summary>The mailbox Outlook read: the one the mail passed as <c>id</c> stands in.</summary>
+        /// <summary>The mailbox Outlook read, which is the one of the mail that was given as <c>id</c>.</summary>
         public string? AnchorStore { get; set; }
 
-        /// <summary>The members it gave.</summary>
+        /// <summary>The mails it gave.</summary>
         public int MembersWalked { get; set; }
 
-        /// <summary>Those of them the index did not give.</summary>
+        /// <summary>Those of them that the index did not give.</summary>
         public int MembersAdded { get; set; }
 
-        /// <summary>What it took, finding the mail included.</summary>
+        /// <summary>How long it took, with finding the mail.</summary>
         public long ElapsedMs { get; set; }
     }
 
     /// <summary>
-    /// thread outcome: every member in the mailboxes it read. A conversation of which a member could be missing is no outcome
-    /// but a <see cref="SearchCheck.SearchRefusedException"/> (question 260).
+    /// What thread answers: every mail of the conversation in the mailboxes that were read. When one could be missing,
+    /// it is refused (<see cref="SearchCheck.SearchRefusedException"/>).
     /// </summary>
     public sealed class ThreadOutcome
     {
         /// <summary>See <see cref="SearchOutcome.NotOnThisPc"/>.</summary>
         public string? NotOnThisPc { get; set; }
 
-        /// <summary>Conversation id the thread was resolved for.</summary>
         public string? ConversationId { get; set; }
 
         /// <summary>
-        /// What the member list rests on: "index" when the index gave members, "com" when only Outlook's own conversation
-        /// did. Each hit's own <c>source</c> says where that member came from.
+        /// "index" when the index gave any of the mails, "com" when only Outlook's conversation did. The <c>source</c>
+        /// of each hit says where it came from.
         /// </summary>
         public string Source { get; set; } = "index";
 
-        /// <summary>Thread members, oldest first - from the index and from Outlook's own conversation, each once.</summary>
+        /// <summary>The mails, the oldest first, each once.</summary>
         public IReadOnlyList<HitSummary> Hits { get; set; } = Array.Empty<HitSummary>();
 
-        /// <summary>True when the conversation has more members than 'top'; the oldest are the ones left out.</summary>
+        /// <summary>True when the conversation has more mails than <c>top</c>; the oldest are left out.</summary>
         public bool Truncated { get; set; }
 
         /// <summary>
-        /// The mailbox <c>store_id</c> named, when only that one was looked up in the index: a member in another mailbox is
-        /// here only when Outlook's own conversation gave it. Null when every mailbox was read.
+        /// The mailbox of <c>store_id</c>, when only that one was looked up in the index. A mail in another one is then
+        /// here only when Outlook's conversation gave it. Null when every mailbox was read.
         /// </summary>
         public string? ScopeStore { get; set; }
 
         /// <summary>The mailboxes the user left out of searches, which this answer would have covered; null when there are none.</summary>
         public IReadOnlyList<NotSearchedMailbox>? NotSearched { get; set; }
 
-        /// <summary>What Outlook's own view of the conversation gave. Always present.</summary>
+        /// <summary>What Outlook's own view of the conversation gave. It is always there.</summary>
         public ThreadLiveInfo? Live { get; set; }
 
         /// <summary>What the caller has to know about the mailboxes that were read; null when there is nothing to say.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
 
-        /// <summary>Wall-clock cost of the thread lookup.</summary>
         public long ElapsedMs { get; set; }
     }
 
     /// <summary>
-    /// Per-store index-freshness row of the outlook_health report.
-    /// <para>
-    /// The rows are the UNION of what the index knows and what Outlook reports, not the
-    /// index's list alone. They were the index's alone, so a store Outlook has mounted and
-    /// the index has never seen simply did not appear - and that is the exact condition
-    /// that makes searches of it refuse, i.e. the one thing this block
-    /// most needs to say. Two lists that disagree, with nothing naming the disagreement,
-    /// was the defect.
-    /// </para>
+    /// One mailbox in outlook_health's report on the index. There is a row for each mailbox that the index knows and
+    /// for each that Outlook has, so that one the index lacks is seen.
     /// </summary>
     public sealed class StoreStaleness
     {
-        /// <summary>The store's ID (Q133); absent when Outlook did not list the store.</summary>
+        /// <summary>The ID of the mailbox; null when Outlook did not list it.</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>Store display name.</summary>
         public string Store { get; set; } = string.Empty;
 
         /// <summary>
-        /// Newest indexed DateReceived under that store's scope (UTC). Absent when the
-        /// index holds no mail for the store, which <see cref="InLocalIndex"/> tells apart
-        /// from a probe that could not be run.
+        /// The newest mail the index has of it; null when it has none (<see cref="InLocalIndex"/>) or could not be
+        /// asked.
         /// </summary>
         public DateTime? NewestIndexedUtc { get; set; }
 
         /// <summary>
-        /// Whether the local index holds anything for this store. False means that a search over it is
-        /// refused while it holds mail. Null when the store was
-        /// not probed - never guessed - and when the index may hold its mail without saying so: an <c>ambiguous</c>
-        /// store, and one whose hash would not read while an index store of its name belongs to nobody.
+        /// Whether the index holds anything of it. False means that a search over it is refused while it holds mail.
+        /// Null when it was not looked up, or when the index may hold its mail without saying so: it is
+        /// <c>ambiguous</c>, or its hash could not be read while a place of its name belongs to nobody.
         /// </summary>
         public bool? InLocalIndex { get; set; }
 
         /// <summary>
-        /// How the store was tied to its slice of the index (Q92/Q99, Q113), by one rule for every store:
-        /// <c>nameAndHash</c> - the index store's name is this store's and its <c>($hash)</c> is too, so the match is
-        /// certain; <c>none</c> - no index store carries both, so nothing there is known to be this store's, and a store
-        /// of the same name is never taken for it; <c>ambiguous</c> - another store of this profile
-        /// shares both the name and the hash of its index store, so the index cannot tell their mail
-        /// apart (<see cref="MatchNote"/> names the other store). <c>delegateFolder</c> - a shared mailbox, looked for
-        /// below the account that opened it. <c>secondView</c> - another entry of a mailbox that has a row of its own.
-        /// Null when the store list came from the index alone (Outlook not running).
+        /// How the mailbox was tied to its place in the index. <c>nameAndHash</c>: the place has its name and its hash,
+        /// which is certain. <c>none</c>: no place has both; one with the same name alone is never taken.
+        /// <c>ambiguous</c>: another mailbox of the profile has the same name and hash, so the index cannot tell their
+        /// mail apart (<see cref="MatchNote"/>). <c>delegateFolder</c>: a shared mailbox, which is looked for below the
+        /// account that opened it. <c>secondView</c>: another entry of a mailbox that has a row of its own. Null when
+        /// the list came from the index alone, because Outlook does not run.
         /// </summary>
         public string? MatchedBy { get; set; }
 
         /// <summary>
-        /// For <c>nameAndHash</c>: which input's hash the index
-        /// carries - <c>entryId</c> (every non-Exchange store), <c>profileMappingSignature</c>,
-        /// <c>mappingSignature</c> or <c>entryIdAndPath</c> (the cached-Exchange inputs).
+        /// For <c>nameAndHash</c>, what the hash in the index was made of: <c>entryId</c> for every mailbox that is not
+        /// on Exchange, and <c>profileMappingSignature</c>, <c>mappingSignature</c> or <c>entryIdAndPath</c> for one
+        /// that is.
         /// </summary>
         public string? MatchedInput { get; set; }
 
         /// <summary>
-        /// The store's segment in the index - its name there and its hash, <c>name($hash)</c> - when it
-        /// was tied to one, and for <c>ambiguous</c> the index store it shares. A data file's name there is its
-        /// OWN (its root folder's), which can differ from <see cref="Store"/>, the name its
-        /// profile gives it.
+        /// The place in the index, as <c>name($hash)</c>; for <c>ambiguous</c> the one it shares. For a data file the
+        /// name there is that of its own root folder, which can differ from the name in the profile
+        /// (<see cref="Store"/>).
         /// </summary>
         public string? IndexStore { get; set; }
 
         /// <summary>
-        /// Why the store was not tied, when there is something to say: for <c>ambiguous</c>, the
-        /// other store it cannot be told apart from; for <c>none</c>, the near misses - its hash on
-        /// an index store of another name (a rename the index has not caught up with), an index
-        /// store of its name with another hash (another store's) - and what of the store would not read or, for its kind,
-        /// was never measured.
+        /// Why it was not tied, when there is something to say. For <c>ambiguous</c>, the other mailbox. For
+        /// <c>none</c>, a place that has its hash under another name, as after renaming, or its name with another hash,
+        /// and what of the mailbox could not be read.
         /// </summary>
         public string? MatchNote { get; set; }
 
         /// <summary>
-        /// Other index stores (<c>name($hash)</c>) that carry the name of <see cref="IndexStore"/> and belong to no store of
-        /// this profile (decided 2026-11-18): what Windows Search keeps of an Outlook data file that was moved or made anew,
-        /// or another profile's store of the same name. Searches leave them out. Absent when there are none.
+        /// Other places in the index, as <c>name($hash)</c>, that carry the name of <see cref="IndexStore"/> and belong
+        /// to no mailbox of this profile: what Windows Search keeps of a data file that was moved or made anew, or a
+        /// mailbox of another profile. Searches leave them out. Null when there are none.
         /// </summary>
         public IReadOnlyList<string>? StoreCopies { get; set; }
     }
 
-    /// <summary>Account view for list_accounts.</summary>
+    /// <summary>One account of list_accounts.</summary>
     public sealed class AccountView
     {
-        /// <summary>Account SMTP address.</summary>
         public string? SmtpAddress { get; set; }
 
-        /// <summary>Account display name.</summary>
         public string? DisplayName { get; set; }
 
-        /// <summary>Store new mail lands in.</summary>
+        /// <summary>The mailbox its new mail comes in.</summary>
         public string? DeliveryStore { get; set; }
 
-        /// <summary>The delivery store's ID (Q133) - what store_id takes.</summary>
+        /// <summary>The ID of that mailbox, for store_id.</summary>
         public string? DeliveryStoreId { get; set; }
     }
 
-    /// <summary>Store view for list_accounts (D22/D25 searchability flags).</summary>
+    /// <summary>One mailbox of list_accounts.</summary>
     public sealed class StoreView
     {
         /// <summary>
-        /// The store's ID (Q133) - what every store_id argument takes. Names are for reading only:
-        /// two stores may share one.
+        /// The ID of the mailbox, which every store_id argument takes. Names are for reading: two mailboxes can have
+        /// one.
         /// </summary>
         public string? StoreId { get; set; }
 
         /// <summary>
-        /// The ID of the store's root folder - the top of its folder tree: pass it as parent_id to
-        /// create_folder to make a top-level folder. Absent when Outlook did not read it.
+        /// The ID of the top of its folders. As parent_id of create_folder it makes a folder at the top. Null when
+        /// Outlook did not give it.
         /// </summary>
         public string? RootFolderId { get; set; }
 
-        /// <summary>Store display name (use as the search tool's store argument).</summary>
+        /// <summary>The name of the mailbox, for reading.</summary>
         public string DisplayName { get; set; } = string.Empty;
 
         /// <summary>
-        /// True when <see cref="DisplayName"/> is a <c>Com.StoreNaming</c> LABEL because
-        /// Outlook would not report this store's real name (gap G2) - so it is the one entry
-        /// in this list that CANNOT be used as the <c>store</c> argument, since a store scope
-        /// is matched against the display name that could not be read. Null otherwise.
-        /// <para>
-        /// Such a store was absent from this list entirely until 2026-08-18, which made
-        /// <c>list_accounts</c> - the tool whose whole job is to say what stores exist -
-        /// quietly incomplete.
-        /// </para>
+        /// True when <see cref="DisplayName"/> is a label (<c>Com.StoreNaming</c>), because Outlook did not give the
+        /// real name. Null otherwise.
         /// </summary>
         public bool? NameUnreadable { get; set; }
 
-        /// <summary>True for delegate/shared mailbox caches (distinct from the 3 accounts).</summary>
+        /// <summary>True for the mailbox of somebody else.</summary>
         public bool IsDelegate { get; set; }
 
-        /// <summary>Cached Exchange Mode state; false = server-only.</summary>
+        /// <summary>
+        /// What Outlook says of Cached Exchange Mode. Of a shared mailbox it says false also when its mail is on this
+        /// PC.
+        /// </summary>
         public bool? IsCachedExchange { get; set; }
 
         /// <summary>What kind of store it is, one of <see cref="Com.StoreTypes"/>.</summary>
         public int? ExchangeStoreType { get; set; }
 
-        /// <summary>True for a store Outlook reads from its server and does not keep on this PC, as an Online Archive - invisible to local search (D22/D25). Never a data file.</summary>
+        /// <summary>
+        /// True for a mailbox that Outlook reads from the server and does not keep on this PC, such as an online
+        /// archive. Local search does not see it. Never true for a data file.
+        /// </summary>
         public bool OnlineOnly { get; set; }
 
         /// <summary>
-        /// The display name of the store this one is a second view of (decision 207 (b), 2026-11-18): the same mailbox
-        /// is in the profile twice - its own cached store and the online entry Exchange automaps for an account with
-        /// Full Access to it - and that store is the one kept and indexed. Both show the mailbox's one storeId, which
-        /// resolves to that store, and list_folders, find_folder and search cover the mailbox once, through it. Null
-        /// for a store that is its mailbox's own entry.
+        /// The name of the mailbox this is a second view of. Exchange adds an entry for a mailbox to an account with
+        /// full access to it, and the profile then has that mailbox twice. Both have its one storeId, and list_folders,
+        /// find_folder and search cover it once, by its own entry. Null for that entry.
         /// </summary>
         public string? SecondViewOf { get; set; }
 
         /// <summary>
-        /// False when the local index holds nothing of this store, so search cannot cover it: it is
-        /// <see cref="OnlineOnly"/>, or it is on this PC and has no mail, or Windows Search has not taken it in.
+        /// False when the index holds nothing of it, so that search cannot cover it: it is <see cref="OnlineOnly"/>, it
+        /// has no mail, or Windows Search has not taken it in.
         /// </summary>
         public bool LocallySearchable { get; set; }
 
-        /// <summary>Whether any indexed item was found for this store (null = not probed).</summary>
+        /// <summary>Whether the index holds anything of it; null when that is not known.</summary>
         public bool? InLocalIndex { get; set; }
 
-        /// <summary>Set when the user left this mailbox out of searches (question 270); null for every other store.</summary>
+        /// <summary>Set when the user left this mailbox out of searches.</summary>
         public LeftOutOfSearchesView? LeftOutOfSearches { get; set; }
 
         /// <summary>
-        /// Why the store would not open (question 243), in words; null for every store that opened. Such a store is listed
-        /// under a label (nameUnreadable: true) with no storeId: nothing can be searched or opened in it until Outlook can
-        /// open it again, and the flags beside it describe nothing.
+        /// Why the mailbox did not open, in words; null when it did. It has a label for a name (nameUnreadable) and no
+        /// storeId, nothing in it can be searched or opened, and the other fields say nothing of it.
         /// </summary>
         public string? OpenFailure { get; set; }
 
-        /// <summary>The account whose own mailbox this unopened store is, when that can be told; null otherwise.</summary>
+        /// <summary>
+        /// The account whose own mailbox this is, where that can be told and it did not open; null otherwise.
+        /// </summary>
         public string? MailboxOfAccount { get; set; }
     }
 
-    /// <summary>One store that would not open (question 243), as outlook_health reports it.</summary>
+    /// <summary>One mailbox that did not open, in outlook_health.</summary>
     public sealed class StoreNotOpenedView
     {
-        /// <summary>The store's 1-based position in Outlook's store list, the profile's order.</summary>
+        /// <summary>Its place in Outlook's list, from 1, which is the order of the profile.</summary>
         public int? Position { get; set; }
 
-        /// <summary>Its label - a store that will not open gives no name to read.</summary>
+        /// <summary>Its label; a mailbox that does not open gives no name.</summary>
         public string Store { get; set; } = string.Empty;
 
-        /// <summary>What it answered, as recorded: <c>COMException 0x80040111</c>, say.</summary>
+        /// <summary>What Outlook said, such as <c>COMException 0x80040111</c>.</summary>
         public string Failure { get; set; } = string.Empty;
 
         /// <summary>What that means, in words.</summary>
         public string Reason { get; set; } = string.Empty;
 
-        /// <summary>The account whose own mailbox it is, when that can be told: one store would not open, and one account's mailbox.</summary>
+        /// <summary>The account whose own mailbox it is, when that can be told.</summary>
         public string? MailboxOfAccount { get; set; }
     }
 
-    /// <summary>list_accounts outcome.</summary>
+    /// <summary>What list_accounts answers.</summary>
     public sealed class AccountsOutcome
     {
-        /// <summary>Profile mail accounts.</summary>
         public IReadOnlyList<AccountView> Accounts { get; set; } = Array.Empty<AccountView>();
 
-        /// <summary>All stores (accounts + delegates + anything else mounted).</summary>
+        /// <summary>Every mailbox that is open: those of the accounts, shared ones and data files.</summary>
         public IReadOnlyList<StoreView> Stores { get; set; } = Array.Empty<StoreView>();
     }
 
-    /// <summary>One installed signature for list_signatures.</summary>
+    /// <summary>One signature of list_signatures.</summary>
     public sealed class SignatureView
     {
-        /// <summary>Signature name - the draft tools' 'signature' argument.</summary>
+        /// <summary>Its name, for the <c>signature</c> argument of the draft tools.</summary>
         public string Name { get; set; } = string.Empty;
 
-        /// <summary>Short plain-text excerpt (first lines) - use it to detect each signature's language/purpose.</summary>
+        /// <summary>Its first lines, which show its language and purpose.</summary>
         public string? Excerpt { get; set; }
 
-        /// <summary>The renditions present: html, rtf, text. A mail format whose rendition is missing gets no signature.</summary>
+        /// <summary>The formats it has: html, rtf, text. A mail in a format it lacks gets no signature.</summary>
         public IReadOnlyList<string> Formats { get; set; } = Array.Empty<string>();
 
-        /// <summary>How many pictures its picture folder holds (absent when none).</summary>
+        /// <summary>How many pictures it has; null for none.</summary>
         public int? Pictures { get; set; }
 
         /// <summary>
-        /// For Outlook's local copy of a roaming signature ("Name (address)"): the account it belongs to,
-        /// the only one that can use it while roaming is possible. Absent for a signature of this device.
+        /// For Outlook's copy of a roaming signature, "Name (address)": the account it belongs to, the only one that
+        /// can use it while roaming is possible. Null for a signature of this PC.
         /// </summary>
         public string? Account { get; set; }
 
-        /// <summary>True when it is a local copy of a signature kept in a mailbox: Outlook manages it, so OutlookAI will not edit it.</summary>
+        /// <summary>
+        /// True for a copy of a signature that is kept in a mailbox. Outlook manages it, so OutlookAI does not change
+        /// it.
+        /// </summary>
         public bool? ManagedInMailbox { get; set; }
 
-        /// <summary>Where it is a default: profile, account and scope (new | reply).</summary>
+        /// <summary>Where it is a default.</summary>
         public IReadOnlyList<SignatureDefaultUseView>? DefaultFor { get; set; }
     }
 
-    /// <summary>One place a signature is a default (list_signatures).</summary>
+    /// <summary>One place where a signature is a default.</summary>
     public sealed class SignatureDefaultUseView
     {
-        /// <summary>The Outlook profile.</summary>
         public string Profile { get; set; } = string.Empty;
 
-        /// <summary>The account's address.</summary>
         public string Account { get; set; } = string.Empty;
 
-        /// <summary>new | reply.</summary>
+        /// <summary>new or reply.</summary>
         public string Scope { get; set; } = string.Empty;
     }
 
-    /// <summary>One mail account of one profile, with its defaults (list_signatures).</summary>
+    /// <summary>One account of a profile in list_signatures, with its default signatures.</summary>
     public sealed class SignatureAccountView
     {
-        /// <summary>Account SMTP address - default_for.account.</summary>
+        /// <summary>Its address, for default_for.account.</summary>
         public string Account { get; set; } = string.Empty;
 
-        /// <summary>pop3 | imap | exchange.</summary>
+        /// <summary>pop3, imap or exchange.</summary>
         public string? Kind { get; set; }
 
-        /// <summary>The profile entry's own name, when it is not the address (an Exchange account added under an alias, say).</summary>
+        /// <summary>
+        /// Its name in the profile, when that is not the address, as for an Exchange account that was added by an
+        /// alias.
+        /// </summary>
         public string? AccountName { get; set; }
 
-        /// <summary>The account's own new-message default in this profile (absent = none recorded).</summary>
+        /// <summary>Its own default for a new mail in this profile; null for none.</summary>
         public string? NewMessage { get; set; }
 
-        /// <summary>The account's own reply/forward default in this profile (absent = none recorded).</summary>
+        /// <summary>Its own default for a reply or forward in this profile; null for none.</summary>
         public string? ReplyForward { get; set; }
 
-        /// <summary>The new-message signature a draft from this account gets when signature is left out (absent = none).</summary>
+        /// <summary>What a new mail from this account gets when no signature is given; null for none.</summary>
         public string? EffectiveNewMessage { get; set; }
 
-        /// <summary>The reply/forward signature a draft from this account gets when signature is left out (absent = none).</summary>
+        /// <summary>What a reply or forward from this account gets when no signature is given; null for none.</summary>
         public string? EffectiveReplyForward { get; set; }
 
         /// <summary>
-        /// Where the effective defaults come from: account, or the policy that disables signatures (cloudPolicy |
-        /// groupPolicy). A policy's or deployed default never decides them: Outlook was measured not to use one (2026-11-18).
+        /// Where those two come from: account, or the policy that turns signatures off (cloudPolicy or groupPolicy). A
+        /// default set by a policy is never used, because Outlook does not use one either.
         /// </summary>
         public string? DefaultsFrom { get; set; }
 
@@ -932,759 +861,661 @@ namespace OutlookAI.Core.Services
         public string? DefaultsLocked { get; set; }
     }
 
-    /// <summary>One Outlook profile (list_signatures). Every profile is listed - and named in every answer (Q155).</summary>
+    /// <summary>One Outlook profile in list_signatures.</summary>
     public sealed class SignatureProfileView
     {
-        /// <summary>The profile name - default_for.profile.</summary>
+        /// <summary>Its name, for default_for.profile.</summary>
         public string Name { get; set; } = string.Empty;
 
-        /// <summary>True for the profile recorded as the default (the one Outlook starts with unless told otherwise).</summary>
+        /// <summary>True for the profile Outlook starts with when nothing else is said.</summary>
         public bool? Default { get; set; }
 
-        /// <summary>True for the profile the running Outlook has open - whose defaults the draft tools use.</summary>
+        /// <summary>True for the profile that Outlook has open now, whose defaults the draft tools use.</summary>
         public bool? Running { get; set; }
 
-        /// <summary>The profile's mail accounts.</summary>
         public IReadOnlyList<SignatureAccountView> Accounts { get; set; } = Array.Empty<SignatureAccountView>();
     }
 
-    /// <summary>The signature folder (list_signatures).</summary>
+    /// <summary>The folder of the signatures, in list_signatures.</summary>
     public sealed class SignatureFolderView
     {
-        /// <summary>The folder, absolute.</summary>
         public string Path { get; set; } = string.Empty;
 
-        /// <summary>registry (Outlook's recorded Common\General\Signatures value) | default.</summary>
+        /// <summary>registry (Outlook's own value Common\General\Signatures) or default.</summary>
         public string Source { get; set; } = "default";
 
-        /// <summary>False when the folder does not exist yet (no signature has ever been made).</summary>
+        /// <summary>False when there is no such folder yet, because no signature was ever made.</summary>
         public bool Exists { get; set; }
     }
 
-    /// <summary>The administrator's signature rules in force (list_signatures; absent when none).</summary>
+    /// <summary>What the administrator set for signatures, in list_signatures.</summary>
     public sealed class SignaturePolicyView
     {
-        /// <summary>True when policy disables signatures altogether.</summary>
+        /// <summary>True when a policy turns signatures off.</summary>
         public bool? SignaturesDisabled { get; set; }
 
-        /// <summary>cloudPolicy | groupPolicy, for <see cref="SignaturesDisabled"/>.</summary>
+        /// <summary>cloudPolicy or groupPolicy, for <see cref="SignaturesDisabled"/>.</summary>
         public string? DisabledBy { get; set; }
 
-        /// <summary>The new-message signature set for every account.</summary>
+        /// <summary>The signature set for new mail of every account.</summary>
         public string? NewMessage { get; set; }
 
-        /// <summary>cloudPolicy | groupPolicy | preference.</summary>
+        /// <summary>cloudPolicy, groupPolicy or preference.</summary>
         public string? NewMessageFrom { get; set; }
 
-        /// <summary>The reply/forward signature set for every account.</summary>
+        /// <summary>The signature set for replies and forwards of every account.</summary>
         public string? ReplyForward { get; set; }
 
-        /// <summary>cloudPolicy | groupPolicy | preference.</summary>
+        /// <summary>cloudPolicy, groupPolicy or preference.</summary>
         public string? ReplyForwardFrom { get; set; }
     }
 
-    /// <summary>Roaming signatures on this computer (list_signatures).</summary>
+    /// <summary>Whether signatures roam on this PC, in list_signatures.</summary>
     public sealed class SignatureRoamingView
     {
-        /// <summary>off | possible | unknown (treated as possible).</summary>
+        /// <summary>off, possible or unknown, which counts as possible.</summary>
         public string State { get; set; } = "unknown";
 
-        /// <summary>Why.</summary>
         public string Reason { get; set; } = string.Empty;
     }
 
-    /// <summary>One picture file of a signature's picture folder (list_signatures with name).</summary>
+    /// <summary>One picture file of a signature, in list_signatures with a name.</summary>
     public sealed class SignaturePictureView
     {
-        /// <summary>The file name in the folder - what 'pictures' changes name.</summary>
+        /// <summary>Its name in the folder, for the <c>pictures</c> argument.</summary>
         public string File { get; set; } = string.Empty;
 
-        /// <summary>The file's absolute path - open it to see the picture.</summary>
         public string Path { get; set; } = string.Empty;
 
-        /// <summary>Its size.</summary>
         public long Bytes { get; set; }
 
-        /// <summary>image/png and the like.</summary>
+        /// <summary>Such as image/png.</summary>
         public string ContentType { get; set; } = string.Empty;
 
-        /// <summary>Pixel width, when the header says.</summary>
+        /// <summary>In pixels, where the file says so.</summary>
         public int? Width { get; set; }
 
-        /// <summary>Pixel height, when the header says.</summary>
+        /// <summary>In pixels, where the file says so.</summary>
         public int? Height { get; set; }
 
-        /// <summary>True when the HTML rendition shows it (src, background).</summary>
+        /// <summary>True when the HTML shows it.</summary>
         public bool ReferencedByHtml { get; set; }
     }
 
-    /// <summary>One picture embedded in the RTF rendition (list_signatures with name).</summary>
+    /// <summary>One picture in the RTF of a signature, in list_signatures with a name.</summary>
     public sealed class SignatureRtfPictureView
     {
         /// <summary>N in <c>[[picture:N]]</c>.</summary>
         public int Number { get; set; }
 
-        /// <summary>png | jpeg | emf | wmf | bitmap | unknown.</summary>
+        /// <summary>png, jpeg, emf, wmf, bitmap or unknown.</summary>
         public string Kind { get; set; } = string.Empty;
 
-        /// <summary>Its size.</summary>
         public int Bytes { get; set; }
 
-        /// <summary>Displayed width in pixels at 96 dpi, when recorded.</summary>
+        /// <summary>As shown, in pixels at 96 dpi, where the RTF says so.</summary>
         public int? Width { get; set; }
 
-        /// <summary>Displayed height in pixels at 96 dpi, when recorded.</summary>
+        /// <summary>As shown, in pixels at 96 dpi, where the RTF says so.</summary>
         public int? Height { get; set; }
 
-        /// <summary>SHA-256 of the picture's bytes - equal to a picture file's when they are the same picture.</summary>
+        /// <summary>Of its bytes, which equals that of a picture file when they are the same picture.</summary>
         public string Sha256 { get; set; } = string.Empty;
     }
 
-    /// <summary>One signature in full: every rendition and its pictures (list_signatures with name, Q159).</summary>
+    /// <summary>One signature in full, in list_signatures with a name.</summary>
     public sealed class SignatureDetailView
     {
-        /// <summary>Signature name.</summary>
         public string Name { get; set; } = string.Empty;
 
-        /// <summary>The renditions present.</summary>
+        /// <summary>The formats it has.</summary>
         public IReadOnlyList<string> Formats { get; set; } = Array.Empty<string>();
 
-        /// <summary>The .htm rendition's source, decoded. Pictures are referenced as <see cref="PictureReference"/>&lt;file&gt;.</summary>
+        /// <summary>
+        /// The source of the .htm file as text. Pictures are referenced as <see cref="PictureReference"/>&lt;file&gt;.
+        /// </summary>
         public string? Html { get; set; }
 
-        /// <summary>The encoding the .htm is stored in (kept on update).</summary>
+        /// <summary>The encoding of the .htm file, which a change keeps.</summary>
         public string? HtmlEncoding { get; set; }
 
         /// <summary>
-        /// The .rtf rendition's source with each embedded picture shown as <c>[[picture:N]]</c> - send it back
-        /// edited as body_rtf and every token still in it becomes its picture again, byte for byte.
+        /// The source of the .rtf file, with <c>[[picture:N]]</c> for each picture in it. Sent back as body_rtf, each
+        /// of these that is still in it becomes the same picture again.
         /// </summary>
         public string? Rtf { get; set; }
 
-        /// <summary>The .txt rendition.</summary>
+        /// <summary>The text of the .txt file.</summary>
         public string? Text { get; set; }
 
-        /// <summary>The encoding the .txt is stored in (kept on update).</summary>
+        /// <summary>The encoding of the .txt file, which a change keeps.</summary>
         public string? TextEncoding { get; set; }
 
-        /// <summary>The relative reference the HTML uses for a picture of this signature: its picture folder, <c>Name_files/</c> or the like, URL-encoded.</summary>
+        /// <summary>
+        /// How the HTML refers to a picture of this signature: its folder, such as <c>Name_files/</c>, URL-encoded.
+        /// </summary>
         public string PictureReference { get; set; } = string.Empty;
 
-        /// <summary>The picture folder's pictures.</summary>
+        /// <summary>The pictures in its folder.</summary>
         public IReadOnlyList<SignaturePictureView>? Pictures { get; set; }
 
-        /// <summary>The picture folder's other files (Word's filelist.xml, theme data) - kept as they are.</summary>
+        /// <summary>The other files in that folder, such as Word's filelist.xml, which are kept as they are.</summary>
         public IReadOnlyList<string>? OtherFiles { get; set; }
 
-        /// <summary>Pictures the HTML refers to that are not in the folder.</summary>
+        /// <summary>Pictures that the HTML refers to and the folder lacks.</summary>
         public IReadOnlyList<string>? MissingPictures { get; set; }
 
-        /// <summary>The pictures embedded in the RTF rendition.</summary>
+        /// <summary>The pictures in the RTF.</summary>
         public IReadOnlyList<SignatureRtfPictureView>? RtfPictures { get; set; }
 
-        /// <summary>For a roaming copy, the account it belongs to.</summary>
+        /// <summary>For a roaming signature, the account it belongs to.</summary>
         public string? Account { get; set; }
 
-        /// <summary>True when it is Outlook's copy of a mailbox signature: read-only for OutlookAI.</summary>
+        /// <summary>True for Outlook's copy of a signature in a mailbox, which OutlookAI does not change.</summary>
         public bool? ManagedInMailbox { get; set; }
 
         /// <summary>Where it is a default.</summary>
         public IReadOnlyList<SignatureDefaultUseView>? DefaultFor { get; set; }
 
-        /// <summary>Renditions cut at the size cap - edit those with replace, not by sending them back whole.</summary>
+        /// <summary>
+        /// The formats that were cut because they are too long. Those are changed with <c>replace</c> and not sent back
+        /// whole.
+        /// </summary>
         public IReadOnlyList<string>? Truncated { get; set; }
     }
 
-    /// <summary>list_signatures outcome.</summary>
+    /// <summary>What list_signatures answers.</summary>
     public sealed class SignaturesOutcome
     {
-        /// <summary>Installed signatures, name-sorted.</summary>
+        /// <summary>The signatures by name.</summary>
         public IReadOnlyList<SignatureView> Signatures { get; set; } = Array.Empty<SignatureView>();
 
-        /// <summary>Every Outlook profile with its mail accounts and their defaults.</summary>
+        /// <summary>Every Outlook profile with its accounts and their defaults.</summary>
         public IReadOnlyList<SignatureProfileView> Profiles { get; set; } = Array.Empty<SignatureProfileView>();
 
-        /// <summary>The profile recorded as the default, when one is.</summary>
+        /// <summary>The profile Outlook starts with, when one is set.</summary>
         public string? DefaultProfile { get; set; }
 
-        /// <summary>The profile the running Outlook has open, when Outlook runs and answered.</summary>
+        /// <summary>The profile that Outlook has open, when it runs and answered.</summary>
         public string? RunningProfile { get; set; }
 
-        /// <summary>Why <see cref="RunningProfile"/> is absent, when it is.</summary>
+        /// <summary>Why <see cref="RunningProfile"/> is missing.</summary>
         public string? RunningProfileNote { get; set; }
 
-        /// <summary>The folder the signatures are read from and written to.</summary>
         public SignatureFolderView Folder { get; set; } = new SignatureFolderView();
 
-        /// <summary>The administrator's rules in force (absent when none).</summary>
+        /// <summary>What the administrator set; null when nothing is.</summary>
         public SignaturePolicyView? Policy { get; set; }
 
-        /// <summary>Roaming signatures on this computer.</summary>
         public SignatureRoamingView Roaming { get; set; } = new SignatureRoamingView();
 
-        /// <summary>The one signature asked for by name, in full.</summary>
+        /// <summary>The signature that was asked for by name, in full.</summary>
         public SignatureDetailView? Signature { get; set; }
 
-        /// <summary>What to know before choosing.</summary>
         public string? Note { get; set; }
 
         /// <summary>Parts of the settings that could not be read.</summary>
         public IReadOnlyList<string>? Problems { get; set; }
     }
 
-    /// <summary>One in-place text edit's result (manage_signature replace): how often it was replaced, per rendition.</summary>
+    /// <summary>How often one <c>replace</c> of manage_signature was done, in each format.</summary>
     public sealed class SignatureReplacementView
     {
-        /// <summary>The text found.</summary>
         public string Find { get; set; } = string.Empty;
 
-        /// <summary>Occurrences replaced in the .htm (absent when it has no .htm).</summary>
+        /// <summary>In the .htm file; null when there is none.</summary>
         public int? Html { get; set; }
 
-        /// <summary>Occurrences replaced in the .rtf.</summary>
+        /// <summary>In the .rtf file; null when there is none.</summary>
         public int? Rtf { get; set; }
 
-        /// <summary>Occurrences replaced in the .txt.</summary>
+        /// <summary>In the .txt file; null when there is none.</summary>
         public int? Text { get; set; }
     }
 
-    /// <summary>manage_signature outcome (soak fix D38, Q147, Q159).</summary>
+    /// <summary>What manage_signature answers.</summary>
     public sealed class ManageSignatureOutcome
     {
-        /// <summary>Executed action: create | update | delete | set_default | clear_default.</summary>
+        /// <summary>What was done: create, update, delete, set_default or clear_default.</summary>
         public string Action { get; set; } = string.Empty;
 
-        /// <summary>Signature name operated on.</summary>
         public string Name { get; set; } = string.Empty;
 
-        /// <summary>The signature folder.</summary>
         public string? Folder { get; set; }
 
-        /// <summary>Absolute paths of the files written: renditions, pictures, Word's filelist.xml.</summary>
+        /// <summary>The full paths of the files that were written: formats, pictures, Word's filelist.xml.</summary>
         public IReadOnlyList<string>? FilesWritten { get; set; }
 
-        /// <summary>The renditions written (html, rtf, text) - on update only the ones that changed.</summary>
+        /// <summary>The formats that were written (html, rtf, text); for an update those that changed.</summary>
         public IReadOnlyList<string>? FormatsWritten { get; set; }
 
-        /// <summary>On create, the renditions derived because they were not given.</summary>
+        /// <summary>For create, the formats that were made from the others.</summary>
         public IReadOnlyList<string>? FormatsDerived { get; set; }
 
-        /// <summary>Pictures added to the picture folder.</summary>
         public IReadOnlyList<string>? PicturesAdded { get; set; }
 
-        /// <summary>Pictures replaced in it.</summary>
         public IReadOnlyList<string>? PicturesReplaced { get; set; }
 
-        /// <summary>Pictures removed from it.</summary>
         public IReadOnlyList<string>? PicturesRemoved { get; set; }
 
-        /// <summary>The replace edits and how often each was applied.</summary>
+        /// <summary>Each <c>replace</c> and how often it was done.</summary>
         public IReadOnlyList<SignatureReplacementView>? Replacements { get; set; }
 
-        /// <summary>Absolute paths removed by delete (files and picture folders).</summary>
+        /// <summary>The full paths of what delete removed, files and folders.</summary>
         public IReadOnlyList<string>? FilesDeleted { get; set; }
 
-        /// <summary>Backup directory holding the previous file set (always present for update/delete; on create only where a picture folder was left).</summary>
+        /// <summary>
+        /// The folder with the files as they were before. Always there for update and delete; for create only when a
+        /// folder of pictures was left from before.
+        /// </summary>
         public string? BackupPath { get; set; }
 
         /// <summary>The profile whose default was set or cleared.</summary>
         public string? Profile { get; set; }
 
-        /// <summary>Account whose default was recorded.</summary>
+        /// <summary>The account whose default was set.</summary>
         public string? DefaultSetForAccount { get; set; }
 
-        /// <summary>Scope recorded for that account: new | reply | both.</summary>
+        /// <summary>For what it was set: new, reply or both.</summary>
         public string? DefaultSetScope { get; set; }
 
-        /// <summary>Every default value set or cleared, with the value before - what restores it.</summary>
+        /// <summary>Every default that was set or cleared, with what it was before.</summary>
         public IReadOnlyList<SignatureDefaultChange>? DefaultsChanged { get; set; }
 
-        /// <summary>Defaults, in any profile, that named a deleted signature and were cleared.</summary>
+        /// <summary>The defaults, in any profile, that named a deleted signature and were cleared.</summary>
         public IReadOnlyList<SignatureDefaultChange>? DefaultsCleared { get; set; }
 
-        /// <summary>Operational guidance (e.g. Outlook restart pickup of default changes).</summary>
+        /// <summary>Such as that Outlook has to start again before it uses a new default.</summary>
         public string? Advice { get; set; }
     }
 
-    /// <summary>Folder view for list_folders.</summary>
+    /// <summary>One folder of list_folders.</summary>
     public sealed class FolderView
     {
-        /// <summary>The folder's ID (Q131) - what every folder_id and parent_id argument takes.</summary>
+        /// <summary>The ID of the folder, which every folder_id and parent_id argument takes.</summary>
         public string? FolderId { get; set; }
 
-        /// <summary>Store-relative path ('/'-separated) - use as the search tool's folder argument.</summary>
+        /// <summary>Its path in the mailbox, with '/' between the names, for reading.</summary>
         public string Path { get; set; } = string.Empty;
 
-        /// <summary>Total items.</summary>
         public long? Items { get; set; }
 
-        /// <summary>Unread items.</summary>
         public long? Unread { get; set; }
     }
 
-    /// <summary>Folders of one store for list_folders.</summary>
+    /// <summary>The folders of one mailbox in list_folders.</summary>
     public sealed class StoreFoldersView
     {
-        /// <summary>The store's ID (Q133).</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>The ID of the store's root folder - parent_id for a top-level create_folder.</summary>
+        /// <summary>The ID of the top of its folders, as parent_id to make a folder there.</summary>
         public string? RootFolderId { get; set; }
 
-        /// <summary>Store display name.</summary>
         public string Store { get; set; } = string.Empty;
 
         /// <summary>
-        /// True when <see cref="Store"/> is a LABEL rather than a name, because Outlook
-        /// would not report this store's display name (gap G2, <c>Com.StoreNaming</c>).
-        /// <para>
-        /// The store used to be dropped from this listing entirely, so its whole folder tree
-        /// was missing with nothing saying so. It is listed now, and this flag is the half
-        /// that keeps the fix honest: the label CANNOT be passed back as the <c>store</c>
-        /// argument of <c>search</c> or <c>list_folders</c>, because a store scope is
-        /// resolved by comparing against the very display name that could not be read.
-        /// </para>
+        /// True when <see cref="Store"/> is a label (<c>Com.StoreNaming</c>), because Outlook did not give the name.
+        /// Null otherwise.
         /// </summary>
         public bool? NameUnreadable { get; set; }
 
-        /// <summary>This page's folders of the store (full tree, stable traversal order).</summary>
+        /// <summary>Its folders on this page.</summary>
         public IReadOnlyList<FolderView> Folders { get; set; } = Array.Empty<FolderView>();
     }
 
-    /// <summary>list_folders outcome (full tree, offset-paged in stable traversal order).</summary>
+    /// <summary>What list_folders answers: all folders, page by page, always in the same order.</summary>
     public sealed class FoldersOutcome
     {
-        /// <summary>Folder trees per store (this page).</summary>
+        /// <summary>The folders on this page, by mailbox.</summary>
         public IReadOnlyList<StoreFoldersView> Stores { get; set; } = Array.Empty<StoreFoldersView>();
 
         /// <summary>
-        /// Total folders in the full traversal (all pages) - a LOWER BOUND when
-        /// <see cref="WalkCapReached"/> or <see cref="FoldersNotRead"/> is set, since the
-        /// walk that produced it did not see the whole tree.
+        /// How many folders there are on all pages. There are more when <see cref="WalkCapReached"/> or
+        /// <see cref="FoldersNotRead"/> is set.
         /// </summary>
         public int FolderTotal { get; set; }
 
-        /// <summary>Echo of a non-zero requested offset (omitted for the first page).</summary>
+        /// <summary>Where this page begins; null for the first one.</summary>
         public int? Offset { get; set; }
 
         /// <summary>
-        /// True when this answer is not the whole tree - either more folders exist beyond
-        /// this page (continue with <see cref="NextOffset"/>) or the walk itself was cut
-        /// short (<see cref="WalkCapReached"/>, gap G3) or could not open a folder (<see cref="FoldersNotRead"/>).
-        /// <para>
-        /// It used to mean only the first of those, and it was computed against the list the
-        /// walk had ALREADY truncated - so the one case it could not see was the one that
-        /// mattered: a tree cut off at the walk cap paged out as <c>truncated: false</c>,
-        /// i.e. as a complete answer. The two causes are told apart by the flags beside it,
-        /// and only the pageable one carries a <see cref="NextOffset"/>: paging cannot get
-        /// past a walk cap, because the next call re-walks and stops at the same place.
-        /// </para>
+        /// True when folders are missing here: more pages come (<see cref="NextOffset"/>), the walk stopped early
+        /// (<see cref="WalkCapReached"/>), or a folder did not open (<see cref="FoldersNotRead"/>). Only for the first
+        /// does a next page help.
         /// </summary>
         public bool Truncated { get; set; }
 
-        /// <summary>The offset that continues the listing (present only when more PAGES exist).</summary>
+        /// <summary>Where the next page begins; null when there is none.</summary>
         public int? NextOffset { get; set; }
 
         /// <summary>
-        /// True when the folder walk stopped at <see cref="MailService.FolderWalkAbsoluteCap"/>,
-        /// so folders - and, once the cap falls mid-profile, whole stores - were never
-        /// visited. Null when the walk covered the tree. Not pageable: narrow with
-        /// <c>store</c> instead.
+        /// True when the walk stopped at <see cref="MailService.FolderWalkAbsoluteCap"/> folders, so that folders or
+        /// whole mailboxes are missing. Null otherwise. Another page does not help: the next call stops at the same
+        /// place. Listing one mailbox does.
         /// </summary>
         public bool? WalkCapReached { get; set; }
 
         /// <summary>
-        /// The folders Outlook would not open, or whose folders it would not list, so that something in them is missing here. Null
-        /// when every folder opened.
+        /// The folders that Outlook did not open, or did not list the folders of, so that something is missing. Null
+        /// when there are none.
         /// </summary>
         public IReadOnlyList<NotReadView>? FoldersNotRead { get; set; }
 
         /// <summary>
-        /// Stores listed under a <c>Com.StoreNaming</c> label because Outlook would not
-        /// report their display name (gap G2). Null when every store named itself.
+        /// How many mailboxes are listed under a label, because Outlook did not give their name. Null when none is.
         /// </summary>
         public int? StoresUnnamed { get; set; }
 
         /// <summary>
-        /// The stores whose folders are not in this listing because they would not open (question 243), each as its label
-        /// and what it answered. Null when every store opened.
+        /// The mailboxes whose folders are missing because they did not open, each with what Outlook said. Null when
+        /// there are none.
         /// </summary>
         public IReadOnlyList<string>? StoresUnopened { get; set; }
 
-        /// <summary>
-        /// What a caller has to know about this listing that the counters alone do not say -
-        /// the same role <c>advice</c> plays on a search. Null when the listing is complete
-        /// and every store named itself, which is the usual case.
-        /// </summary>
+        /// <summary>What to know about folders that are missing here. Null when nothing is.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>open_in_outlook outcome.</summary>
+    /// <summary>What open_in_outlook answers.</summary>
     public sealed class OpenInOutlookOutcome
     {
-        /// <summary>The hit id used (when one was).</summary>
+        /// <summary>The id of the hit, when one was asked for.</summary>
         public string? Id { get; set; }
 
-        /// <summary>REAL EntryID of the item now shown in an Outlook Inspector window.</summary>
+        /// <summary>The EntryID of the mail that is open in a window of Outlook now.</summary>
         public string EntryId { get; set; } = string.Empty;
 
-        /// <summary>Subject of the displayed item.</summary>
         public string? Subject { get; set; }
 
-        /// <summary>Always true on success - the item is on screen.</summary>
+        /// <summary>Always true: a failure is an error.</summary>
         public bool Displayed { get; set; }
     }
 
-    /// <summary>goto_folder outcome.</summary>
+    /// <summary>What goto_folder answers.</summary>
     public sealed class GotoFolderOutcome
     {
-        /// <summary>Store display name navigated to.</summary>
         public string Store { get; set; } = string.Empty;
 
-        /// <summary>The store's ID (Q133).</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>The folder now on screen, as its names joined by '/' - for reading only.</summary>
+        /// <summary>The folder that is shown now, as its names joined by '/', for reading.</summary>
         public string? Folder { get; set; }
 
-        /// <summary>The ID of the folder now on screen (Q131).</summary>
+        /// <summary>The ID of that folder.</summary>
         public string? FolderId { get; set; }
 
-        /// <summary>ActiveExplorer().CurrentFolder.FolderPath after navigation (\\Store\Folder\...).</summary>
+        /// <summary>Outlook's own path of the folder it shows (\\Store\Folder\...).</summary>
         public string? ExplorerFolderPath { get; set; }
 
-        /// <summary>Explorer window caption after navigation.</summary>
+        /// <summary>The title of Outlook's window.</summary>
         public string? ExplorerCaption { get; set; }
 
-        /// <summary>Always true on success - the folder is on screen.</summary>
+        /// <summary>Always true: a failure is an error.</summary>
         public bool Displayed { get; set; }
     }
 
     /// <summary>
-    /// What every draft tool's result says about the draft - <see cref="DraftOutcome"/> for new_draft, reply_draft,
-    /// replyall_draft and forward_draft, <see cref="UpdateDraftOutcome"/> for update_draft - declared once (question 233
-    /// (c), decided 2026-11-30 and, for the four signature fields, 2026-12-15, under the 154 rule: no code duplicated).
-    /// Each result's JSON keeps the key order it had when it declared these fields itself, and the two orders differ:
-    /// the signature fields come right after the subject in a new or derived draft's, and after the read receipt in
-    /// update_draft's. So no position is written on a field here; the server's tool layer gives each result its own
-    /// order where it writes them (<c>DraftResultKeyOrder</c>, a contract modifier on its JSON settings), and T1
-    /// DraftOutcomeOrderTests holds both orders through those settings.
+    /// What every draft tool says of the draft: <see cref="DraftOutcome"/> for the ones that make one,
+    /// <see cref="UpdateDraftOutcome"/> for update_draft. The order of the fields in the JSON differs between the two,
+    /// because the fields of the signature stand in another place. So no order is set here: <c>DraftResultKeyOrder</c>
+    /// gives each its own, and T1 DraftOutcomeOrderTests holds both.
     /// </summary>
     public abstract class DraftOutcomeBase
     {
         /// <summary>
-        /// The hit id the request referred to, when one was used: the source mail's for a reply or forward, the draft's
-        /// own for an update.
+        /// The id of the hit, when one was asked for: of the mail that is answered or forwarded, or of the draft that
+        /// is changed.
         /// </summary>
         public string? Id { get; set; }
 
-        /// <summary>REAL EntryID of the saved draft (usable with read/open_in_outlook).</summary>
+        /// <summary>The EntryID of the saved draft.</summary>
         public string EntryId { get; set; } = string.Empty;
 
-        /// <summary>Store holding the draft.</summary>
         public string? Store { get; set; }
 
-        /// <summary>Drafts folder name (localized).</summary>
+        /// <summary>The name of the Drafts folder, in the language of the mailbox.</summary>
         public string? Folder { get; set; }
 
-        /// <summary>SmtpAddress the draft will send as (SendUsingAccount).</summary>
+        /// <summary>The address the draft is sent from.</summary>
         public string? Account { get; set; }
 
-        /// <summary>
-        /// The draft's subject as saved (RE:/FW: prefixes included for derived drafts; after the update for an update).
-        /// </summary>
+        /// <summary>The subject as it was saved, with RE: or FW: for a reply or forward.</summary>
         public string? Subject { get; set; }
 
-        /// <summary>True when the draft was (re)opened in an Outlook window for the user (D4 default).</summary>
+        /// <summary>True when the draft was opened in a window of Outlook.</summary>
         public bool Displayed { get; set; }
 
         /// <summary>
-        /// Conversation id: a derived draft threads with its source, and a subject rewrite keeps it on Exchange (A3). With
-        /// a subject override in a non-Exchange store it is the id Outlook derives from the kept topic, not the source's
-        /// (measured on a renamed reply, decision 2026-10-03).
+        /// The conversation. A reply or forward is in that of its mail, and on Exchange it stays there with another
+        /// subject. In another kind of mailbox Outlook then gives it an id of its own.
         /// </summary>
         public string? ConversationId { get; set; }
 
-        /// <summary>Recipients on the saved draft (capped - check RecipientsTruncated).</summary>
+        /// <summary>The recipients of the draft, at most <see cref="MailService.RecipientsCap"/>.</summary>
         public IReadOnlyList<RecipientView>? Recipients { get; set; }
 
-        /// <summary>True when Recipients was capped at the payload limit, or Outlook did not give all of them (present only then).</summary>
+        /// <summary>
+        /// True when <see cref="Recipients"/> is not complete: there were more than the cap, or Outlook did not give
+        /// all. Null otherwise.
+        /// </summary>
         public bool? RecipientsTruncated { get; set; }
 
-        /// <summary>Real recipient count before capping (present only when capped).</summary>
+        /// <summary>How many there are, when the cap cut the list.</summary>
         public int? RecipientsTotal { get; set; }
 
         /// <summary>
-        /// Addresses Outlook could NOT resolve against the address book (present only
-        /// when there are any). They stay on the draft - the user can fix them in the
-        /// compose window - but they are never dropped silently (batch A, A2).
-        /// <para>
-        /// CAPPED at <see cref="MailService.UnresolvedRecipientsCap"/>. Check
-        /// <see cref="UnresolvedRecipientsTruncated"/> before reporting this list as complete.
-        /// </para>
+        /// The addresses that Outlook could not find; null for none. They stay on the draft, where the user can correct
+        /// them. At most <see cref="MailService.UnresolvedRecipientsCap"/>.
         /// </summary>
         public IReadOnlyList<string>? UnresolvedRecipients { get; set; }
 
-        /// <summary>
-        /// True when <see cref="UnresolvedRecipients"/> lists fewer addresses than failed to
-        /// resolve; null when it is complete - the has-more half of the cap at
-        /// <see cref="MailService.UnresolvedRecipientsCap"/>.
-        /// </summary>
+        /// <summary>True when <see cref="UnresolvedRecipients"/> was cut; null when it is complete.</summary>
         public bool? UnresolvedRecipientsTruncated { get; set; }
 
-        /// <summary>
-        /// How many addresses failed to resolve in total, when that is more than the list
-        /// shows. Null otherwise - the list is then its own total, exactly as
-        /// <see cref="RecipientsTotal"/> works for the resolved list.
-        /// </summary>
+        /// <summary>How many there are, when the list was cut; null otherwise.</summary>
         public int? UnresolvedRecipientsTotal { get; set; }
 
         /// <summary>
-        /// What to do about a CUT unresolved list, present only with
-        /// <see cref="UnresolvedRecipientsTruncated"/>
-        /// (<see cref="MailService.DescribeUnresolvedRecipientCap"/>). Rendered from the same
-        /// two values as the fields above, so the sentence and the fields cannot disagree - one cap,
-        /// one wording, whichever draft tool hit it.
+        /// What to do when the list was cut (<see cref="MailService.DescribeUnresolvedRecipientCap"/>).
         /// </summary>
         public string? UnresolvedRecipientsAdvice { get; set; }
 
         /// <summary>
-        /// Only present when the subject of a derived draft was overridden or replaced: whether the
-        /// original conversation topic could be carried over so the draft still groups
-        /// with the source thread (batch A, A3).
+        /// Whether the topic of the conversation stayed, so that the draft is still grouped with it. Null when the
+        /// subject was not changed.
         /// </summary>
         public bool? ConversationTopicPreserved { get; set; }
 
-        /// <summary>Draft importance when it is not the default ("low" or "high").</summary>
+        /// <summary>"low" or "high"; null for normal.</summary>
         public string? Importance { get; set; }
 
-        /// <summary>Present (true) only when a read receipt is requested.</summary>
+        /// <summary>True when a read receipt is asked for; null otherwise.</summary>
         public bool? ReadReceiptRequested { get; set; }
 
         /// <summary>
-        /// The signature that went in, absent for none (<see cref="DraftOutcome.SignatureSource"/> says where it came
-        /// from); for update_draft, the signature this update asked for, when it asked for one ("none" when it removed it).
+        /// The signature that went in, null for none (<see cref="DraftOutcome.SignatureSource"/> says why). For
+        /// update_draft the one that was asked for, "none" when it was taken out.
         /// </summary>
         public string? Signature { get; set; }
 
         /// <summary>
-        /// Whether the chosen signature was inserted, absent when none was chosen; for update_draft, whether the swap it
-        /// asked for was applied. False on a new or derived draft means it carries NO signature - the account default is
-        /// not put in its place - and update_draft with the same signature retries it.
+        /// Whether that signature went in; null when none was asked for. False means that the draft has no signature:
+        /// the default does not take its place. update_draft with the same signature tries again.
         /// </summary>
         public bool? SignatureApplied { get; set; }
 
         /// <summary>
-        /// Why that signature, or why none, in one sentence; for update_draft, present when a signature was swapped or
-        /// removed.
+        /// Why this signature, or why none. For update_draft only when a signature was put in or taken out.
         /// </summary>
         public string? SignatureReason { get; set; }
 
-        /// <summary>
-        /// The sending account's own default, when the draft got - or after an update has - something else: pass it to
-        /// update_draft to switch.
-        /// </summary>
+        /// <summary>The default signature of the account, when the draft has another. update_draft takes it.</summary>
         public string? SignatureSuggestion { get; set; }
 
-        /// <summary>
-        /// Which body form was used: "text" (from body) or "html" (from body_html); for an update, present only when a
-        /// body was supplied.
-        /// </summary>
+        /// <summary>"text" (from body) or "html" (from body_html); for an update, null without a body.</summary>
         public string? BodyFormat { get; set; }
 
         /// <summary>
-        /// How the body reached the item: "wordEditor" (composed inside the held Inspector
-        /// like Outlook's own compose window - the normal path) or "html" (the fallback
-        /// wholesale HTMLBody assignment). On "html" the rendering is less faithful, so
-        /// check the draft with read include_html=true. For an update, present only when a body was supplied.
+        /// "wordEditor" when the text went in through Outlook's editor, as in its own window, or "html" when it was set
+        /// as a whole. Then it can look less good: read with include_html shows it. For an update, null without a body.
         /// </summary>
         public string? BodyPlacement { get; set; }
 
         /// <summary>
-        /// Only present when body_html was supplied AND normalization changed something:
-        /// exactly what was dropped, unwrapped, escaped or repaired, so the agent can see
-        /// how its markup was altered instead of guessing (batch B, B1).
+        /// What was changed in body_html: taken out, unwrapped, escaped or repaired. Null when nothing was.
         /// </summary>
         public IReadOnlyList<string>? HtmlAdjustments { get; set; }
 
         /// <summary>
-        /// Files actually on the SAVED draft (name + size read back from Outlook, not
-        /// echoed from the request - D46/C3). Absent when the draft carries none.
+        /// The files on the saved draft, as Outlook gives them and not as they were asked for. Null for none.
         /// </summary>
         public IReadOnlyList<AttachmentView>? Attachments { get; set; }
 
-        /// <summary>Total size of the attachment set in bytes (present only with attachments).</summary>
+        /// <summary>Total size of the attachment set in bytes; null for none.</summary>
         public long? AttachmentsTotalBytes { get; set; }
     }
 
-    /// <summary>Draft-tool outcome: the draft is SAVED, never sent.</summary>
+    /// <summary>What the tools that make a draft answer. The draft is saved and not sent.</summary>
     public sealed class DraftOutcome : DraftOutcomeBase
     {
         /// <summary>"new", "reply", "replyall" or "forward".</summary>
         public string Kind { get; set; } = "new";
 
-        /// <summary>EntryID of the source mail (derived drafts).</summary>
+        /// <summary>The EntryID of the mail that is answered or forwarded.</summary>
         public string? SourceEntryId { get; set; }
 
-        /// <summary>True when SendUsingAccount was pinned from a matched Account object.</summary>
+        /// <summary>True when the account it is sent from was set.</summary>
         public bool AccountResolved { get; set; }
 
         /// <summary>
-        /// True when a DEFAULT signature went into the body: the account's or the policy's, inserted by
-        /// OutlookAI (since the 2026-10-04 crash fix Outlook never gets the chance), or one Outlook added
-        /// itself. False for a signature the agent named - see <see cref="Signature"/>.
+        /// True when a default signature went in, by OutlookAI or by Outlook itself. False for one that was asked for
+        /// (<see cref="DraftOutcomeBase.Signature"/>).
         /// </summary>
         public bool SignatureInjected { get; set; }
 
-        /// <summary>requested | accountDefault | none (policyDefault is gone since 2026-11-18: Outlook was measured not to use one).</summary>
+        /// <summary>requested, accountDefault or none.</summary>
         public string? SignatureSource { get; set; }
 
-        /// <summary>The Outlook profile whose defaults decided it.</summary>
+        /// <summary>The Outlook profile whose defaults were used.</summary>
         public string? SignatureProfile { get; set; }
 
         /// <summary>Why <see cref="SignatureSuggestion"/>.</summary>
         public string? SignatureSuggestionReason { get; set; }
 
-        /// <summary>Content-free reason the chosen signature could not be inserted; the draft exists, without a signature.</summary>
+        /// <summary>
+        /// Why the signature did not go in, without anything of a mail. The draft is there, without one.
+        /// </summary>
         public string? SignatureError { get; set; }
 
         /// <summary>
-        /// D49: present (true) only when Outlook was window-less and gave the Word editor no other way than through a
-        /// compose window, shown for a moment. Purely informational - the
-        /// draft is composed to the full standard either way; it exists so headless
-        /// composition is observable instead of assumed.
+        /// True when Outlook showed no window and gave its editor only after a window was opened for a moment. Null
+        /// otherwise. The draft is as good either way.
         /// </summary>
         public bool? ComposeSurfacePromoted { get; set; }
 
         /// <summary>
-        /// D49: present ONLY when the composition fell back to the HTMLBody splice, naming
-        /// the content-free reason the Word surface was unavailable. Never gated on a
-        /// signature override having been requested: a fallback draft is a lesser draft
-        /// whatever the caller asked for, and D48 shipped precisely because that was silent.
+        /// Why Outlook's editor was not used; null when it was. It is told whatever was asked, because such a draft has
+        /// less than it should.
         /// </summary>
         public string? ComposeSurfaceError { get; set; }
 
-        /// <summary>D49: what the caller can do about a degraded composition. Present with <see cref="ComposeSurfaceError"/>.</summary>
+        /// <summary>What to do then.</summary>
         public string? ComposeSurfaceAdvice { get; set; }
 
-        /// <summary>
-        /// How many files the call asked to attach - present only when attachments were
-        /// requested, so a mismatch with the Attachments list is visible rather than silent.
-        /// </summary>
+        /// <summary>How many files were asked for, to compare with the list of attachments; null for none.</summary>
         public int? AttachmentsRequested { get; set; }
     }
 
     /// <summary>
-    /// update_draft outcome. Everything is read back from the SAVED draft;
-    /// <see cref="Changed"/> names exactly which parts this call rewrote, so an agent can
-    /// see that an omitted field really was left alone.
+    /// What update_draft answers, from the draft as it was saved. <see cref="Changed"/> names the parts that were
+    /// changed.
     /// </summary>
     public sealed class UpdateDraftOutcome : DraftOutcomeBase
     {
-        /// <summary>Always "updated" on success (a refusal comes back as an error object).</summary>
+        /// <summary>Always "updated"; a refusal is an error.</summary>
         public string Status { get; set; } = "updated";
 
         /// <summary>
-        /// Present and true only when this call FINISHED an earlier update whose outcome was
-        /// unknown, instead of performing a fresh revision. Absent on an ordinary update, so
-        /// an agent never has to read it to know nothing unusual happened.
+        /// True when this call finished an earlier one of which nobody knew how it ended; null otherwise.
         /// </summary>
         public bool? Resumed { get; set; }
 
-        /// <summary>What <see cref="Resumed"/> means for the fields beside it; present only with it.</summary>
+        /// <summary>What that means for the other fields.</summary>
         public string? ResumedAdvice { get; set; }
 
-        /// <summary>Which parts this call actually changed (body, subject, to, cc, bcc, ...).</summary>
+        /// <summary>The parts that were changed (body, subject, to, cc, bcc, ...).</summary>
         public IReadOnlyList<string>? Changed { get; set; }
 
-        /// <summary>For signature="none": true when the draft's signature was removed, false when it had none to remove.</summary>
+        /// <summary>For signature="none": true when the signature was taken out, false when there was none.</summary>
         public bool? SignatureRemoved { get; set; }
 
         /// <summary>
-        /// The pictures, tables, charts and Office objects the draft held before this call and still holds, each as its marker
-        /// (<c>[[picture:1]]</c>, a table's with its text), numbered as the draft now stands. What came with the new body is
+        /// The pictures, tables, charts and Office objects that the draft had before and still has, each by its marker
+        /// (<c>[[picture:1]]</c>, a table's with its text), numbered as they are now. What came with the new body is
         /// not among them.
         /// </summary>
         public IReadOnlyList<string>? ObjectsKept { get; set; }
 
-        /// <summary>The ones this call took out, numbered as the draft stood before it.</summary>
+        /// <summary>Those that were taken out, numbered as they were before.</summary>
         public IReadOnlyList<string>? ObjectsRemoved { get; set; }
 
         /// <summary>What to do about <see cref="ObjectsKept"/>, and what the body's own markers did not do.</summary>
         public string? ObjectsAdvice { get; set; }
 
-        /// <summary>File names this call added.</summary>
         public IReadOnlyList<string>? AttachmentsAdded { get; set; }
 
-        /// <summary>File names this call removed.</summary>
         public IReadOnlyList<string>? AttachmentsRemoved { get; set; }
 
-        /// <summary>
-        /// Requested removals that matched nothing on the draft - reported rather than
-        /// silently ignored, so a misspelled file name is visible.
-        /// </summary>
+        /// <summary>Files to take out that the draft does not have, such as a name with a typing mistake.</summary>
         public IReadOnlyList<string>? AttachmentsNotFound { get; set; }
 
-        /// <summary>
-        /// Files Outlook refused at attach time despite passing the pre-COM checks. Never
-        /// silent: the rest of the update stands, and these names say exactly what did not
-        /// make it onto the draft.
-        /// </summary>
+        /// <summary>Files that Outlook refused to attach. The rest of the change was done.</summary>
         public IReadOnlyList<string>? AttachmentsFailed { get; set; }
 
-        /// <summary>Requested removals not done, because Outlook refused the new file of that name: the old one is still there.</summary>
+        /// <summary>Files that were not taken out because Outlook refused the new one of that name.</summary>
         public IReadOnlyList<string>? AttachmentsKept { get; set; }
 
         /// <summary>
-        /// Present (non-zero) only when the revision LOST inline images the draft already
-        /// carried (D47) - a draft whose signature image was still a <c>file:///</c> link
-        /// instead of an embedded resource, which Word cannot re-serialize. Paired with
-        /// <see cref="InlineImagesAdvice"/>, which names the fix.
+        /// How many pictures in the text were lost; null for none. Word cannot keep a picture that is only a link to a
+        /// file (<c>file:///</c>). <see cref="InlineImagesAdvice"/> says what helps.
         /// </summary>
         public int? InlineImagesDropped { get; set; }
 
-        /// <summary>What to do about <see cref="InlineImagesDropped"/>; null when none were lost.</summary>
         public string? InlineImagesAdvice { get; set; }
     }
 
     /// <summary>
-    /// discard_draft outcome. The delete is SOFT: the draft is in
-    /// Deleted Items, and <see cref="NewEntryId"/> + <see cref="FromFolder"/> make the
-    /// operation reversible exactly like a move (D39).
+    /// What discard_draft answers. The draft is in Deleted Items, and with <see cref="NewEntryId"/> and
+    /// <see cref="FromFolderId"/> it can be moved back.
     /// </summary>
     public sealed class DiscardDraftOutcome
     {
-        /// <summary>Always "discarded" on success.</summary>
+        /// <summary>Always "discarded".</summary>
         public string Status { get; set; } = "discarded";
 
-        /// <summary>True - the draft was soft-deleted.</summary>
+        /// <summary>Always true.</summary>
         public bool Discarded { get; set; }
 
-        /// <summary>The hit id the draft was referenced by, when one was used.</summary>
+        /// <summary>The id of the hit, when one was asked for.</summary>
         public string? Id { get; set; }
 
-        /// <summary>EntryID the draft had in Drafts (now stale).</summary>
+        /// <summary>The EntryID it had, which opens nothing now.</summary>
         public string EntryId { get; set; } = string.Empty;
 
-        /// <summary>EntryID in Deleted Items when it could be re-located (EntryIDs change on any move).</summary>
+        /// <summary>The EntryID it has in Deleted Items, when it was found there.</summary>
         public string? NewEntryId { get; set; }
 
-        /// <summary>Store the draft lived in.</summary>
         public string? Store { get; set; }
 
-        /// <summary>Folder it was discarded from - for reading only.</summary>
+        /// <summary>The folder it was in, for reading.</summary>
         public string? FromFolder { get; set; }
 
-        /// <summary>
-        /// ID of the folder it was discarded from (Q131) - the undo address: move_mail with newEntryId and
-        /// this as folder_id puts it back.
-        /// </summary>
+        /// <summary>The ID of the folder it was in. move_mail puts it back with this as folder_id.</summary>
         public string? FromFolderId { get; set; }
 
-        /// <summary>Deleted Items folder name it went to.</summary>
+        /// <summary>The name of Deleted Items, in the language of the mailbox.</summary>
         public string? ToFolder { get; set; }
 
-        /// <summary>Subject of the discarded draft.</summary>
         public string? Subject { get; set; }
 
         /// <summary>How to undo it.</summary>
@@ -1692,517 +1523,484 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// send-tool outcome (Q257). Status "confirmation_required": NOTHING was sent - the preview, with
-    /// what would go out and the confirm code that sends it. Status "sent": the mail went out with the
-    /// verified identity reported here. Status "already_sent": nothing was sent by this call, because an
-    /// earlier call already sent this draft.
+    /// What send answers. "confirmation_required": nothing was sent, and this shows what would go out, with the code
+    /// that sends it. "sent": the mail went out from the account named here. "already_sent": an earlier call sent it,
+    /// and this one sent nothing.
     /// </summary>
     public sealed class SendOutcome
     {
-        /// <summary>"confirmation_required" (nothing sent), "sent", or "already_sent" (nothing sent by this call).</summary>
         public string Status { get; set; } = "confirmation_required";
 
-        /// <summary>True when the mail has gone out - by this call ("sent") or an earlier one ("already_sent").</summary>
+        /// <summary>True when the mail went out, by this call or an earlier one.</summary>
         public bool Sent { get; set; }
 
-        /// <summary>What the caller must do with this answer (the preview, a mail already sent, and one that went out with changes the user had not saved).</summary>
+        /// <summary>What to do with this answer.</summary>
         public string? Warning { get; set; }
 
-        /// <summary>The confirm code that sends this draft as it is now (preview only).</summary>
+        /// <summary>The code that sends the draft as it is now (preview only).</summary>
         public string? ConfirmToken { get; set; }
 
-        /// <summary>The hit id the draft was referenced by (when one was used).</summary>
+        /// <summary>The id of the hit, when one was asked for.</summary>
         public string? Id { get; set; }
 
-        /// <summary>Draft EntryID this call worked on (on Exchange it stops resolving once the mail is sent).</summary>
+        /// <summary>The EntryID of the draft. On Exchange it opens nothing once the mail is sent.</summary>
         public string EntryId { get; set; } = string.Empty;
 
-        /// <summary>Store the draft lives/lived in.</summary>
         public string? Store { get; set; }
 
-        /// <summary>Folder the draft is in (preview only).</summary>
+        /// <summary>The folder of the draft (preview only).</summary>
         public string? Folder { get; set; }
 
-        /// <summary>SmtpAddress of the sending identity - always the account owning the draft's store.</summary>
+        /// <summary>The address it is sent from, which is the account of the mailbox that holds the draft.</summary>
         public string? Account { get; set; }
 
-        /// <summary>True when the SendUsingAccount getter readback matched right before Send() (status "sent").</summary>
+        /// <summary>True when the account read back right before <c>Send()</c> was that one (status "sent").</summary>
         public bool? AccountVerified { get; set; }
 
-        /// <summary>SentOnBehalfOfName applied to the outgoing mail, when requested.</summary>
+        /// <summary>Who the mail was sent on behalf of, when that was asked for.</summary>
         public string? SentOnBehalfOf { get; set; }
 
-        /// <summary>Draft subject (so the model can restate to the user WHAT would be / was sent).</summary>
         public string? Subject { get; set; }
 
-        /// <summary>Recipients the mail would go / went to (capped - check RecipientsTruncated).</summary>
+        /// <summary>The recipients, at most <see cref="MailService.RecipientsCap"/>.</summary>
         public IReadOnlyList<RecipientView>? Recipients { get; set; }
 
-        /// <summary>True when Recipients was capped at the payload limit (present only then; the mail still goes to ALL recipients).</summary>
+        /// <summary>
+        /// True when <see cref="Recipients"/> is not complete; null otherwise. The mail goes to all of them.
+        /// </summary>
         public bool? RecipientsTruncated { get; set; }
 
-        /// <summary>Real recipient count before capping (present only when capped).</summary>
+        /// <summary>How many there are, when the cap cut the list.</summary>
         public int? RecipientsTotal { get; set; }
 
-        /// <summary>The mail's text as it would go out, plain text, signature and quoted mail included (preview only; capped).</summary>
+        /// <summary>
+        /// The text as it would go out, with the signature and the quoted mail (preview only), from its beginning.
+        /// </summary>
         public string? Body { get; set; }
 
-        /// <summary>Length of the whole text, of which Body is the start (preview only).</summary>
+        /// <summary>The length of the whole text (preview only).</summary>
         public int? BodyTotalChars { get; set; }
 
-        /// <summary>True when Body was cut (present only then): read gives the rest.</summary>
+        /// <summary>True when <see cref="Body"/> was cut; null otherwise. read gives the rest.</summary>
         public bool? BodyTruncated { get; set; }
 
-        /// <summary>The files the mail would carry (preview only; present only when there are any).</summary>
+        /// <summary>The files that would go with it (preview only); null for none.</summary>
         public IReadOnlyList<AttachmentView>? Attachments { get; set; }
 
-        /// <summary>True when Attachments was capped (present only then; the mail still carries every file).</summary>
+        /// <summary>
+        /// True when <see cref="Attachments"/> was cut; null otherwise. Every file goes with the mail.
+        /// </summary>
         public bool? AttachmentsTruncated { get; set; }
 
-        /// <summary>Real attachment count before capping (present only when capped).</summary>
+        /// <summary>How many there are, when the cap cut the list.</summary>
         public int? AttachmentsTotal { get; set; }
 
-        /// <summary>The user's words this send went out on, as the audit log keeps them (present only when given).</summary>
+        /// <summary>The user's words this mail was sent on, as the audit log has them.</summary>
         public string? UserDirection { get; set; }
 
         /// <summary>
-        /// Why a confirm_token passed beside the user's words was set aside - "draft_changed" or
-        /// "wrong_confirm_token" - when the words sent the mail anyway (Q257; present only then).
+        /// Why a confirm_token beside the user's words did not count, "draft_changed" or "wrong_confirm_token", when
+        /// the words sent the mail.
         /// </summary>
         public string? ConfirmTokenIgnored { get; set; }
 
-        /// <summary>When an earlier call sent this draft, UTC (status "already_sent", when the audit log recorded it).</summary>
+        /// <summary>When an earlier call sent it, where the audit log has that (status "already_sent").</summary>
         public DateTime? SentAtUtc { get; set; }
     }
 
-    /// <summary>Outlook block of the health report (Phase 7).</summary>
+    /// <summary>Outlook in outlook_health.</summary>
     public sealed class OutlookHealthView
     {
-        /// <summary>Whether OUTLOOK.EXE is running for this user.</summary>
         public bool Running { get; set; }
 
         /// <summary>
-        /// True when the running Outlook is headless (no window, tray icon only - the
-        /// D17 autostart state; launch Outlook normally to promote it to a windowed
-        /// session). False when a window exists; null when Outlook is not running.
+        /// True when Outlook runs without a window, as when OutlookAI started it; starting Outlook as usual opens one.
+        /// Null when Outlook does not run.
         /// </summary>
         public bool? Headless { get; set; }
 
-        /// <summary>Installed classic-Outlook build (OUTLOOK.EXE file version; null when not found).</summary>
+        /// <summary>The version of the OUTLOOK.EXE that is installed; null when it was not found.</summary>
         public string? Version { get; set; }
 
-        /// <summary>True while the add-in installer holds the OutlookAISetup mutex (D17: COM tools retry later).</summary>
+        /// <summary>True while the setup of OutlookAI runs, which keeps Outlook closed.</summary>
         public bool InstallerMutexHeld { get; set; }
 
         /// <summary>
-        /// True when this server holds a COM session that Outlook ANSWERED just now (probed liveness, SF-1). Null
-        /// when Outlook was not asked, because an earlier call still had it; <see cref="Busy"/> then names that call.
+        /// True when this server is connected and Outlook answered just now. Null when it was not asked, because it
+        /// still works on an earlier call (<see cref="Busy"/>).
         /// </summary>
         public bool? ComConnected { get; set; }
 
         /// <summary>
-        /// That Outlook is at work for an earlier call of this server, which one, and that its stores were therefore not
-        /// read. Null otherwise. Not a problem, so it leaves the report's status alone.
+        /// That Outlook is at work for an earlier call of this server, which one, and that its mailboxes were not read
+        /// for that reason; null otherwise. It is no problem, so the status stays "ok".
         /// </summary>
         public string? Busy { get; set; }
 
         /// <summary>
-        /// Whether Outlook is servicing its message queue, according to Windows itself -
-        /// not to us. False means COM calls into it would not return.
-        /// <para>
-        /// This is judged with a Win32 check that costs microseconds and cannot block, so
-        /// it is trustworthy even when everything COM-shaped is stuck. Null when Outlook is
-        /// not running.
-        /// </para>
+        /// Whether Outlook handles its messages, as Windows says. False means that a call to it would not come back.
+        /// Outlook itself is not asked, so this is right also when it hangs. Null when it does not run.
         /// </summary>
         public bool? Responding { get; set; }
 
         /// <summary>"not running", "starting", "responsive" or "not responding".</summary>
         public string? State { get; set; }
 
-        /// <summary>Store count reachable over COM (null when Outlook is not running - health never starts it).</summary>
+        /// <summary>How many mailboxes Outlook has open; null when it does not run or did not answer.</summary>
         public int? StoresReachable { get; set; }
 
-        /// <summary>Reachable store display names.</summary>
+        /// <summary>Their names.</summary>
         public IReadOnlyList<string>? Stores { get; set; }
 
         /// <summary>
-        /// The stores that would not open when Outlook was asked for its stores (question 243): Outlook answered, and these
-        /// stores of it did not - which is not Outlook failing to answer. Left out of <see cref="StoresReachable"/>; each is
-        /// named by its position, what it answered and, when it can be told, whose mailbox it is. Null when every store opened.
+        /// The mailboxes that did not open although Outlook answered, with what it said and, where it can be told,
+        /// whose each is. They are not in <see cref="StoresReachable"/>. Null when there are none.
         /// </summary>
         public IReadOnlyList<StoreNotOpenedView>? StoresNotOpened { get; set; }
 
         /// <summary>
-        /// How Outlook is being reached and whether that path is healthy. With the COM
-        /// host this reports the child's state, its PID, and how many times it has been
-        /// restarted - a climbing restart count is the visible trace of Outlook wedging
-        /// and being recovered from, which was previously indistinguishable from silence.
+        /// The helper process that talks to Outlook: its state, its process and how often it was started again. A
+        /// number that grows means that Outlook hangs again and again.
         /// </summary>
         public ComHostDiagnostics? ComHost { get; set; }
 
         /// <summary>
-        /// The running Outlook's start, and OutlookAI's part in it (Q178 (e)): its process and start time,
-        /// whether OutlookAI started it, whether it ever showed a window, since when it has not responded,
-        /// and the start-up step an OutlookAI connection is in. Read without COM, so it answers for an
-        /// Outlook that is hung or still starting.
+        /// The start of the Outlook that runs, and what OutlookAI had to do with it. Outlook itself is not asked, so it
+        /// is there also when Outlook hangs or is starting.
         /// </summary>
         public OutlookStartHealthView? Start { get; set; }
 
         /// <summary>
-        /// The OutlookAI sessions attached to this Outlook, its hidden lifetime pin and whether OutlookAI had Word loaded
-        /// in it - as the per-user session registry records them (Q118 (a), Q208 B). Read from the
-        /// registry file, never through Outlook. Null when Outlook is not running and the registry holds nothing.
+        /// The servers of OutlookAI that use this Outlook, the hidden window that keeps it open, and whether OutlookAI
+        /// had Word loaded in it. It comes from the registry. Null when Outlook does not run.
         /// </summary>
         public OutlookSessionsHealthView? Sessions { get; set; }
     }
 
     /// <summary>
-    /// The start block of <c>outlook_health</c> (Q176 (c), Q178 (e), decided by the maintainer 2026-11-18).
-    /// Everything here comes from Windows, the registry and the start record - never from Outlook itself.
+    /// The start of Outlook in outlook_health. All of it comes from Windows, the registry and OutlookAI's own notes,
+    /// and nothing from Outlook.
     /// </summary>
     public sealed class OutlookStartHealthView
     {
         /// <summary>
-        /// The start policy's verdict: "not-running", "settling" (started recently, nothing is opened in it
-        /// yet), "ready", or "not-responding" (hung, or still starting past the limit).
+        /// "not-running", "settling" (it just started, and nothing is opened in it yet), "ready", or "not-responding"
+        /// (it hangs, or has been starting for too long).
         /// </summary>
         public string State { get; set; } = string.Empty;
 
-        /// <summary>Why, in words.</summary>
         public string? Detail { get; set; }
 
-        /// <summary>The OUTLOOK.EXE's process id - what to end in Task Manager if it has to be ended.</summary>
+        /// <summary>The process, to end in Task Manager when it has to be ended.</summary>
         public int? ProcessId { get; set; }
 
-        /// <summary>When it started (UTC).</summary>
         public DateTime? StartedUtc { get; set; }
 
         /// <summary>
-        /// "outlookai" when an OutlookAI connection started it; "unknown" when OutlookAI's record does not name it
-        /// - the user, another program, or an OutlookAI from before the record started it.
+        /// "outlookai" when OutlookAI started it; "unknown" when OutlookAI's notes do not say so, as when the user or
+        /// another program did.
         /// </summary>
         public string? StartedBy { get; set; }
 
-        /// <summary>The OutlookAI server process whose connection started it.</summary>
+        /// <summary>The server of OutlookAI that started it.</summary>
         public int? StartedByServerProcessId { get; set; }
 
-        /// <summary>Whether a window of it is on screen now - an Outlook started by a program has none.</summary>
+        /// <summary>Whether a window of it is on the screen now.</summary>
         public bool? HasWindow { get; set; }
 
-        /// <summary>Whether it was ever seen with a window, now or by an OutlookAI process before.</summary>
+        /// <summary>Whether a window of it was ever seen by OutlookAI.</summary>
         public bool? EverShowedWindow { get; set; }
 
-        /// <summary>When an OutlookAI process first saw it not responding (UTC); null while it responds.</summary>
+        /// <summary>Since when it does not respond, as OutlookAI first saw it; null while it does.</summary>
         public DateTime? NotRespondingSinceUtc { get; set; }
 
         /// <summary>
-        /// The start-up step of the last OutlookAI connection to this Outlook - "connected" when it finished,
-        /// "failed" when it gave up, a step's name while it is in it or when it died there.
+        /// How far the last connection of OutlookAI to this Outlook came: "connected", "failed", or the step it is in
+        /// or died in.
         /// </summary>
         public string? StartStep { get; set; }
 
-        /// <summary>Since when that connection has been in that step (UTC).</summary>
+        /// <summary>Since when it is in that step.</summary>
         public DateTime? StartStepSinceUtc { get; set; }
 
-        /// <summary>The server process that connection works for.</summary>
+        /// <summary>The server that this connection is for.</summary>
         public int? StartStepServerProcessId { get; set; }
 
-        /// <summary>Whether the OutlookAI add-in has finished starting inside it; null when no add-in is set to load.</summary>
+        /// <summary>Whether the add-in of OutlookAI in it is ready; null when none is set to load.</summary>
         public bool? AddInStarted { get; set; }
 
-        /// <summary>The start log, with no mail content - what a report about a hang needs.</summary>
+        /// <summary>The log of the starts, which holds nothing of any mail.</summary>
         public string LogPath { get; set; } = string.Empty;
     }
 
     /// <summary>
-    /// outlook_health's view of the session registry (Q118 (a)): who uses this Outlook, what keeps it up, and what
-    /// will end it. Process ids and times only - nothing from the mailbox.
+    /// Who uses this Outlook, what keeps it open and what will end it, in outlook_health. Process ids and times only.
     /// </summary>
     public sealed class OutlookSessionsHealthView
     {
-        /// <summary>The live OutlookAI sessions attached to the running Outlook, oldest first.</summary>
+        /// <summary>The servers of OutlookAI that use it, the oldest first.</summary>
         public IReadOnlyList<OutlookSessionHealthRow> Attached { get; set; } = Array.Empty<OutlookSessionHealthRow>();
 
         /// <summary>
-        /// True when the start record names the OutlookAI connection that started the running Outlook; null when it
-        /// names none. The same answer as the start block's <c>startedBy</c> ("outlookai" or "unknown"), from the same
-        /// note (227 (c)): the session list keeps no answer of its own.
+        /// True when OutlookAI's notes say that OutlookAI started this Outlook; null when they do not. It is from the
+        /// same note as <c>startedBy</c>.
         /// </summary>
         public bool? StartedByOutlookAI { get; set; }
 
-        /// <summary>The hidden lifetime pin's window handle (hex), or null when Outlook has none.</summary>
+        /// <summary>The hidden window that keeps Outlook open, as its handle in hex; null when there is none.</summary>
         public string? PinWindow { get; set; }
 
-        /// <summary>The process of the session that made the pin.</summary>
+        /// <summary>The process that made this window.</summary>
         public int? PinMadeByPid { get; set; }
 
-        /// <summary>Whether the session that made the pin is still attached; false means another session adopted it, or none is left.</summary>
+        /// <summary>
+        /// Whether that process still uses Outlook. False means that another one took the window over, or none is left.
+        /// </summary>
         public bool? PinMakerAttached { get; set; }
 
-        /// <summary>When the pin was made, UTC.</summary>
         public DateTime? PinSinceUtc { get; set; }
 
         /// <summary>
-        /// When OutlookAI first had Word loaded in this Outlook, for the drafts it makes while Outlook shows no window:
-        /// with nothing shown, or, where that gave no editor, by a compose window that shows for a moment (Q208 B, question
-        /// 223); null while it has not.
+        /// When OutlookAI had Word loaded in this Outlook, for drafts that are made while it shows no window; null when
+        /// it has not.
         /// </summary>
         public DateTime? PromotedUtc { get; set; }
 
-        /// <summary>True when a draft's editor was refused without a promotion, so the next draft promotes again.</summary>
+        /// <summary>
+        /// True when Outlook refused its editor for a draft, so that the next one has Word loaded again.
+        /// </summary>
         public bool? NextDraftPromotes { get; set; }
 
-        /// <summary>What keeps Outlook running and what will end it, in one sentence.</summary>
+        /// <summary>What keeps Outlook open and what will end it, as a sentence.</summary>
         public string WhatEndsOutlook { get; set; } = string.Empty;
     }
 
-    /// <summary>One OutlookAI session attached to Outlook.</summary>
+    /// <summary>One server of OutlookAI that uses Outlook.</summary>
     public sealed class OutlookSessionHealthRow
     {
-        /// <summary>The process the session lives in - an OutlookAI COM host, one per agent session.</summary>
+        /// <summary>Its helper process.</summary>
         public int Pid { get; set; }
 
-        /// <summary>When it attached, UTC.</summary>
         public DateTime SinceUtc { get; set; }
 
-        /// <summary>True when this session's process is the one whose connection started Outlook, as the start record names it.</summary>
+        /// <summary>True when it started Outlook.</summary>
         public bool StartedOutlook { get; set; }
 
-        /// <summary>True when it is this server's own COM host.</summary>
+        /// <summary>True when it is this server.</summary>
         public bool ThisServer { get; set; }
     }
 
-    /// <summary>Index block of the outlook_health report (Phase 7; per-store rows merged from index_status in D37).</summary>
+    /// <summary>The index in outlook_health.</summary>
     public sealed class IndexHealthView
     {
-        /// <summary>Active index provider ("OleDb"/"AdodbCom") or "unavailable: ..." when unreachable.</summary>
+        /// <summary>
+        /// How the index is asked ("OleDb" or "AdodbCom"), or "unavailable: ..." when it does not answer.
+        /// </summary>
         public string Provider { get; set; } = string.Empty;
 
-        /// <summary>Newest indexed mail timestamp across all stores (UTC).</summary>
         public DateTime? NewestIndexedUtc { get; set; }
 
-        /// <summary>Age of the newest indexed mail in minutes.</summary>
+        /// <summary>How old that is, in minutes.</summary>
         public double? AgeMinutes { get; set; }
 
-        /// <summary>Per-store newest-indexed timestamps (absent when the index is unreachable).</summary>
+        /// <summary>A row for each mailbox; null when the index does not answer.</summary>
         public IReadOnlyList<StoreStaleness>? PerStore { get; set; }
 
         /// <summary>
-        /// Stores the index holds that no store of this Outlook profile is tied to: stores
-        /// of the user's OTHER Outlook profiles (one Windows user has one index for all of them)
-        /// and stores moved or removed since their rows were pushed. Their segments,
-        /// <c>name($hash)</c>. No search gives anything of them. Null when no store map could
-        /// be built (Outlook not running).
+        /// Places in the index, as <c>name($hash)</c>, that belong to no mailbox of this profile: those of other
+        /// Outlook profiles of the user, because all share one index, and of mailboxes that were moved or removed. No
+        /// search gives anything of them. Null when there was no map, as when Outlook does not run.
         /// </summary>
         public IReadOnlyList<string>? StoresNotInProfile { get; set; }
 
-        /// <summary>WSearch service start mode from the registry: automatic|manual|disabled|unknown.</summary>
+        /// <summary>How the service of Windows Search starts: automatic, manual, disabled or unknown.</summary>
         public string WSearchStartMode { get; set; } = "unknown";
 
-        /// <summary>Whether SearchIndexer.exe is running (null when the probe failed).</summary>
+        /// <summary>Whether the indexer of Windows Search runs; null when that is not known.</summary>
         public bool? IndexerProcessRunning { get; set; }
     }
 
-    /// <summary>Audit-log block of the health report (Phase 7).</summary>
+    /// <summary>The audit log in outlook_health.</summary>
     public sealed class AuditHealthView
     {
-        /// <summary>Audit log file path.</summary>
         public string Path { get; set; } = string.Empty;
 
-        /// <summary>Whether an append handle could be opened (write ops fail-closed without it).</summary>
+        /// <summary>Whether it can be written. Without it the tools that change something refuse.</summary>
         public bool Writable { get; set; }
 
-        /// <summary>Content-free failure reason when not writable.</summary>
         public string? Error { get; set; }
 
         /// <summary>
-        /// Appends by THIS server process that waited the full writer-lock timeout and wrote without the
-        /// lock (Q117). Such a line is still whole - only its place in the order is not guaranteed - and
-        /// says so itself (lock="timeout"). Anything above 0 means another writer held the lock for
-        /// seconds, i.e. is stuck.
+        /// How often this server waited for the lock of the log until the time was up, and wrote without it. Such a
+        /// line is whole and says so itself (lock="timeout"); only its order is not certain. More than 0 means that
+        /// another writer held the lock for seconds.
         /// </summary>
         public long LockTimeouts { get; set; }
 
-        /// <summary>Appends by this process that could not create or open the writer lock at all (null when none).</summary>
+        /// <summary>How often this server could not open the lock at all; null for never.</summary>
         public long? LockUnavailable { get; set; }
 
-        /// <summary>Appends by this process that inherited the lock from a writer that died holding it (null when none).</summary>
+        /// <summary>How often this server got the lock from a writer that died with it; null for never.</summary>
         public long? LockAbandoned { get; set; }
     }
 
     /// <summary>
-    /// Tuning block of the health report (Phase 7): read straight from the
-    /// HKCU\Software\OutlookAI\Tuning registry state the add-in maintains - the server
-    /// stays decoupled from add-in code.
+    /// The Search tuning and the other tuning groups in outlook_health, from the registry values that the add-in keeps
+    /// (HKCU\Software\OutlookAI\Tuning).
     /// </summary>
     public sealed class TuningHealthView
     {
-        /// <summary>True when the add-in's tuning state exists in the registry (add-in installed and initialized).</summary>
+        /// <summary>True when the add-in has kept them, so it is installed and has run.</summary>
         public bool Managed { get; set; }
 
-        /// <summary>Master toggle.</summary>
+        /// <summary>Whether tuning is on at all.</summary>
         public bool? Enabled { get; set; }
 
-        /// <summary>Search-registry group toggle (D22 keys).</summary>
+        /// <summary>Whether the group for searching is on.</summary>
         public bool? SearchEnabled { get; set; }
 
-        /// <summary>Full-caching group toggle (D25 keys).</summary>
+        /// <summary>Whether the group for keeping all mail on this PC is on.</summary>
         public bool? CachingEnabled { get; set; }
 
-        /// <summary>OST-headroom group toggle (D25 caps).</summary>
+        /// <summary>Whether the group for the size of the data files is on.</summary>
         public bool? OstEnabled { get; set; }
 
-        /// <summary>True when a tuning change still needs an Outlook restart to take effect.</summary>
+        /// <summary>True when Outlook has to start again before a change counts.</summary>
         public bool? RestartNeeded { get; set; }
 
         /// <summary>
-        /// Tuning values the add-in's last reconcile left alone because a policy sets them -
-        /// Microsoft 365 Cloud Policy or Group Policy, an organization's or one an earlier OutlookAI
-        /// wrote (';'-joined entry ids; null when none).
+        /// The values that the add-in left alone because a policy sets them, as ids with ';' between them; null for
+        /// none.
         /// </summary>
         public string? PolicyConflicts { get; set; }
 
         /// <summary>
-        /// Tuning values whose write Windows refused the add-in's last reconcile for lack of rights
-        /// (';'-joined entry ids; null when none). The reconcile skips them and finishes. Since
-        /// Q145 (a) the add-in writes only the user's own settings and never asks for an
-        /// administrator, so this is normally null; under Q128 it listed the five Cached Mode values
-        /// the add-in then wrote under HKCU\Software\Policies.
+        /// The values that Windows did not let the add-in write, as ids with ';' between them; null for none. The
+        /// add-in writes only settings of the user, so normally there are none.
         /// </summary>
         public string? NeedsAdministrator { get; set; }
 
-        /// <summary>Last reconcile timestamp (ISO 8601) as recorded by the add-in.</summary>
+        /// <summary>When the add-in last set them.</summary>
         public string? LastReconcileUtc { get; set; }
 
         /// <summary>
-        /// EFFECTIVE Outlook UI search backend, read from the live registry - NOT from
-        /// desired state (D22/D35): "local" (DisableServerAssistedSearch in force; the
-        /// Outlook search box queries the same SystemIndex corpus agent search uses) or
-        /// "server-assisted" (value absent/0; UI results are server-capped and
-        /// differently ranked, so they can diverge from agent search). The policy hive
-        /// wins over the user hive when both carry the value.
+        /// Where Outlook's own search box searches now, from the registry: "local" in the same index as the search tool
+        /// (DisableServerAssistedSearch is set), or "server-assisted" on the mail server, which cuts the list short and
+        /// orders it in its own way. A value set by policy goes before that of the user.
         /// </summary>
         public string? UiSearchBackend { get; set; }
     }
 
-    /// <summary>outlook_health's registration block: the server that runs, and what every AI app holds.</summary>
+    /// <summary>How OutlookAI is registered in the AI apps, in outlook_health.</summary>
     public sealed class McpRegistrationHealthView
     {
-        /// <summary>Executable this process is actually running from.</summary>
+        /// <summary>The program this server runs from.</summary>
         public string? RunningFrom { get; set; }
 
         /// <summary>
-        /// What RegisterAI says every AI app it knows holds under OutlookAI's name, the apps a person
-        /// switched off, and each app's last check (Q246, Q250, Q252). The reading is at most ten minutes
-        /// old; outlook_health never runs RegisterAI.
+        /// What RegisterAI says that each app has, the apps that were switched off, and the last check of each. The
+        /// reading is at most ten minutes old; outlook_health never runs RegisterAI.
         /// </summary>
         public RegisterAiHealthView? RegisterAi { get; set; }
     }
 
-    /// <summary>
-    /// outlook_health's registration.registerAi block (Q246): RegisterAI's own reading of every app's
-    /// entry, judged by the install folder, and the record of the last pass in each.
-    /// </summary>
+    /// <summary>What RegisterAI says that each app has, and how the last check in each went.</summary>
     public sealed class RegisterAiHealthView
     {
-        /// <summary>The RegisterAI that was asked, <c>{install folder}\RegisterAI\RegisterAI.exe</c>; null when no install folder was found.</summary>
+        /// <summary>
+        /// The RegisterAI that is asked, <c>{install folder}\RegisterAI\RegisterAI.exe</c>; null when no install folder
+        /// was found.
+        /// </summary>
         public string? Path { get; set; }
 
-        /// <summary>The install folder an entry is judged OutlookAI's by (RegisterAI's <c>--owned-root</c>).</summary>
+        /// <summary>The install folder, by which an entry counts as OutlookAI's (<c>--owned-root</c>).</summary>
         public string? InstallDir { get; set; }
 
-        /// <summary>
-        /// When the reading was taken (ISO 8601 UTC), or null when there is none. The block shows one at
-        /// most ten minutes old (<c>McpClientStatusCache.MaxAge</c>); outlook_health never runs RegisterAI.
-        /// </summary>
+        /// <summary>When it was read; null when it never was.</summary>
         public string? ReadUtc { get; set; }
 
-        /// <summary>True while a new reading is being taken in the background; the next call shows it.</summary>
+        /// <summary>True while it is read again in the background; the next call shows that.</summary>
         public bool? Refreshing { get; set; }
 
         /// <summary>
-        /// Whether RegisterAI answered. False means nothing is known about any app - which is not
-        /// "nothing registered" - and <see cref="Problem"/> says why.
+        /// Whether RegisterAI answered. False means that nothing is known of any app, which is not "nothing
+        /// registered"; <see cref="Problem"/> says why.
         /// </summary>
         public bool Answered { get; set; }
 
-        /// <summary>Why RegisterAI was not asked or gave no answer, or null.</summary>
+        /// <summary>Why it was not asked or did not answer.</summary>
         public string? Problem { get; set; }
 
-        /// <summary>One row per app RegisterAI knows, in its order, one OutlookAI has never heard of included; null when it did not answer.</summary>
+        /// <summary>A row for each app that RegisterAI knows, in its order; null when it did not answer.</summary>
         public IReadOnlyList<RegisterAiClientHealthView>? Clients { get; set; }
 
         /// <summary>
-        /// The apps a person switched off in OutlookAI Settings, by RegisterAI's ids; null when none is.
-        /// OutlookAI registers itself in every other app.
+        /// The apps that were switched off in OutlookAI Settings, by RegisterAI's ids; null for none. OutlookAI
+        /// registers itself in all others.
         /// </summary>
         public IReadOnlyList<string>? SwitchedOff { get; set; }
 
         /// <summary>
-        /// Whether OutlookAI lets the apps run its tools without asking - one switch for every app:
-        /// <c>approve</c> where a person turned it on, <c>unset</c> where a person turned it off, and
-        /// <c>default</c> while nobody used it, which is on: RegisterAI approves where the entry says nothing of
-        /// it, and a line somebody wrote there stays.
+        /// Whether the apps may run OutlookAI's tools without asking, which is one switch for all: <c>approve</c> when
+        /// a person turned it on, <c>unset</c> when a person turned it off, and <c>default</c> when nobody touched it.
+        /// That is on: RegisterAI then approves where an app says nothing of it, and leaves what somebody wrote there.
         /// </summary>
         public string? ToolApproval { get; set; }
 
         /// <summary>
-        /// Each app's last check - setup's at install, update or uninstall, the add-in's at an Outlook start,
-        /// or OutlookAI Settings' - one row per app that has one; null when none was recorded.
+        /// The last check in each app, by setup, the add-in or OutlookAI Settings; null when there was none.
         /// </summary>
         public IReadOnlyList<RegisterAiPassHealthView>? LastPasses { get; set; }
 
-        /// <summary>What kept the last check from doing its work in any app - nothing to run, no answer, no app found - or null.</summary>
+        /// <summary>What kept the last check from being done at all; null when nothing did.</summary>
         public RegisterAiPassHealthView? LastProblem { get; set; }
     }
 
-    /// <summary>One app's entry under OutlookAI's name, as RegisterAI reads it.</summary>
+    /// <summary>The entry of OutlookAI in one app, as RegisterAI reads it.</summary>
     public sealed class RegisterAiClientHealthView
     {
-        /// <summary>RegisterAI's id for the app.</summary>
         public string Client { get; set; } = "";
 
-        /// <summary>The app's name, as RegisterAI gives it.</summary>
         public string Name { get; set; } = "";
 
         /// <summary>
-        /// RegisterAI's state word: <c>ours</c> (this install's entry, naming its mail server),
-        /// <c>ours-stale</c> (an entry of OutlookAI's naming a file that is gone or another one), <c>foreign</c> (an
-        /// entry OutlookAI did not write), <c>absent</c>, <c>unreadable</c>, <c>unknown</c> (the app was not
-        /// found), or a word a later RegisterAI adds.
+        /// RegisterAI's word: <c>ours</c> (the entry of this install), <c>ours-stale</c> (an entry of OutlookAI that
+        /// names a file that is gone, or another one), <c>foreign</c> (an entry somebody else wrote), <c>absent</c>,
+        /// <c>unreadable</c>, <c>unknown</c> (the app was not found), or a word that a later RegisterAI adds.
         /// </summary>
         public string State { get; set; } = "unknown";
 
-        /// <summary>The command the entry names, as written.</summary>
+        /// <summary>The command in the entry, as it is written.</summary>
         public string? Command { get; set; }
 
-        /// <summary>The file that command resolves to, as the app resolves it.</summary>
+        /// <summary>The file that the app finds by that command.</summary>
         public string? ResolvesTo { get; set; }
 
-        /// <summary>The app's program RegisterAI found, or null when the app is not on this PC.</summary>
+        /// <summary>The program of the app; null when it is not on this PC.</summary>
         public string? ClientPath { get; set; }
 
         /// <summary>
-        /// Whether the app runs the server's tools without asking, in RegisterAI's word: <c>approve</c> when it
-        /// does, <c>none</c> where the entry says nothing, or the app's own word; null where RegisterAI does not say.
+        /// Whether the app runs the tools without asking, in RegisterAI's word: <c>approve</c> when it does,
+        /// <c>none</c> where the entry says nothing, or the app's own word; null where RegisterAI does not say.
         /// </summary>
         public string? ToolApproval { get; set; }
 
-        /// <summary>What went wrong in this app, in RegisterAI's words, or null.</summary>
+        /// <summary>What went wrong, in RegisterAI's words.</summary>
         public string? Error { get; set; }
 
-        /// <summary>What a person still has to do or know, in RegisterAI's words, or null.</summary>
+        /// <summary>What a person has to do or know, in RegisterAI's words.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>The record of one registration pass, in one app or as a whole (HKCU\Software\OutlookAI\Mcp\Clients).</summary>
+    /// <summary>
+    /// One check of the registration, in one app or as a whole (HKCU\Software\OutlookAI\Mcp\Clients).
+    /// </summary>
     public sealed class RegisterAiPassHealthView
     {
-        /// <summary>RegisterAI's id for the app the check was about; null for the pass as a whole.</summary>
+        /// <summary>RegisterAI's id of the app; null for the check as a whole.</summary>
         public string? Client { get; set; }
 
-        /// <summary>The app's name, as RegisterAI gave it; null for the pass as a whole.</summary>
+        /// <summary>The name of the app; null for the check as a whole.</summary>
         public string? Name { get; set; }
 
         /// <summary><c>install</c>, <c>update</c>, <c>launch</c>, <c>settings</c> or <c>uninstall</c>.</summary>
@@ -2211,307 +2009,279 @@ namespace OutlookAI.Core.Services
         /// <summary>A word of McpClientPassReport, listed in McpServer/README.md.</summary>
         public string Outcome { get; set; } = "";
 
-        /// <summary>RegisterAI's own word for what it did, or null when it did not run or gave no answer.</summary>
+        /// <summary>RegisterAI's word for what it did; null when it did not run or did not answer.</summary>
         public string? Action { get; set; }
 
-        /// <summary>The sentences a person reads, with RegisterAI's error and advice.</summary>
+        /// <summary>What a person reads of it, with the error and the advice of RegisterAI.</summary>
         public string Detail { get; set; } = "";
 
-        /// <summary>The command the entry names afterwards, or null.</summary>
+        /// <summary>The command in the entry after it; null when there is none.</summary>
         public string? Command { get; set; }
 
-        /// <summary>When the pass ran, ISO 8601 UTC.</summary>
         public string? Utc { get; set; }
     }
 
-    /// <summary>
-    /// outlook_health tool outcome (Phase 7; index_status merged in D37): compact
-    /// self-check of everything the server depends on plus the index freshness report.
-    /// </summary>
+    /// <summary>What outlook_health answers: all that this server needs, and how far the index is.</summary>
     public sealed class HealthOutcome
     {
-        /// <summary>"ok" when everything the server needs is available, else "degraded" (see Problems).</summary>
+        /// <summary>"ok" when nothing is wrong, else "degraded".</summary>
         public string Status { get; set; } = "ok";
 
-        /// <summary>What is degraded, one compact line each (present only when Status != ok).</summary>
+        /// <summary>What is wrong, a line for each; null when nothing is.</summary>
         public IReadOnlyList<string>? Problems { get; set; }
 
-        /// <summary>Outlook process/COM state.</summary>
         public OutlookHealthView Outlook { get; set; } = new OutlookHealthView();
 
-        /// <summary>SystemIndex + WSearch state (incl. per-store freshness).</summary>
         public IndexHealthView Index { get; set; } = new IndexHealthView();
 
         /// <summary>
-        /// Whether a search can find every mail (question 260), per mailbox. It only reports:
-        /// <see cref="Status"/> does not follow it, and a search makes a check of its own. Null while Outlook does not run or does not answer.
+        /// Whether a search can find every mail, for each mailbox. <see cref="Status"/> does not follow it, and a
+        /// search makes a check of its own. Null when Outlook does not run or does not answer.
         /// </summary>
         public OutlookAI.Core.SearchCheck.SearchCheckView? SearchCheck { get; set; }
 
-        /// <summary>Audit log writability (write tools fail-closed without it).</summary>
         public AuditHealthView Audit { get; set; } = new AuditHealthView();
 
-        /// <summary>Outlook tuning state summary (registry read).</summary>
         public TuningHealthView Tuning { get; set; } = new TuningHealthView();
 
-        /// <summary>How OutlookAI is registered in the AI apps.</summary>
         public McpRegistrationHealthView Registration { get; set; } = new McpRegistrationHealthView();
 
-        /// <summary>Actionable freshness advice (distinct from Problems: guidance, not degradation).</summary>
+        /// <summary>What to know besides, which is no problem.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>One audit-log line, as audit_log returns it (Q93).</summary>
+    /// <summary>One line of the audit log, in audit_log.</summary>
     public sealed class AuditLogEntryView
     {
-        /// <summary>When the line was written (the line's ts), UTC.</summary>
+        /// <summary>When it was written.</summary>
         public DateTime Utc { get; set; }
 
-        /// <summary>The operation the line records (its op), e.g. new_draft, send_refused, move_mail.</summary>
+        /// <summary>What was done, such as new_draft, send_refused or move_mail.</summary>
         public string Operation { get; set; } = string.Empty;
 
         /// <summary>
-        /// The process that wrote the line - one per agent session's server, so lines with the same pid
-        /// come from the same session. Null on a line from before lines recorded it.
+        /// The server that wrote it. Each app session has its own, so lines with one pid are of one session. Null for a
+        /// line that does not say.
         /// </summary>
         public int? Pid { get; set; }
 
         /// <summary>
-        /// The line's fields, names exactly as written (entryId, store, account, reason...) and
-        /// values unescaped. Metadata only - the log never holds a subject or a body.
+        /// The fields of the line, by the names they are written with. The log never holds a subject or a text.
         /// </summary>
         public IReadOnlyDictionary<string, string> Fields { get; set; } = new Dictionary<string, string>();
     }
 
-    /// <summary>audit_log outcome (Q93): the newest matching entries of this machine's audit log.</summary>
+    /// <summary>What audit_log answers.</summary>
     public sealed class AuditLogOutcome
     {
-        /// <summary>The log that was read - the live one only, never a renamed or archived copy.</summary>
+        /// <summary>The log that was read, never a copy beside it.</summary>
         public string Path { get; set; } = string.Empty;
 
-        /// <summary>The newest matching entries, newest first.</summary>
+        /// <summary>The newest lines that fit the filters, the newest first.</summary>
         public IReadOnlyList<AuditLogEntryView> Entries { get; set; } = Array.Empty<AuditLogEntryView>();
 
-        /// <summary>How many entries are in <see cref="Entries"/>.</summary>
         public int Returned { get; set; }
 
-        /// <summary>How many entries matched in all; more than <see cref="Returned"/> exactly when <see cref="Truncated"/>.</summary>
+        /// <summary>How many lines fit in all.</summary>
         public int Matched { get; set; }
 
-        /// <summary>True when older matching entries remain beyond this page - exactly when <see cref="NextToken"/> is present.</summary>
+        /// <summary>True when older ones are left after this page (<see cref="NextToken"/>).</summary>
         public bool Truncated { get; set; }
 
-        /// <summary>How many matching entries are older than this page (null when none).</summary>
+        /// <summary>How many older ones are left; null for none.</summary>
         public long? OlderMatches { get; set; }
 
         /// <summary>
-        /// Pass back as resume_token, with the same filters, for the next older page (Q119). Absent on the
-        /// last page - the only signal that the listing is complete. Opaque, and it outlives this server
-        /// process: it names a byte position in the live log, checked against the file when it is used.
+        /// For the next page: the resume_token, with the same filters. Null on the last page. It names a place in the
+        /// log, so it is good also after this server has ended.
         /// </summary>
         public string? NextToken { get; set; }
 
-        /// <summary>Complete lines read from the log, malformed ones included.</summary>
+        /// <summary>How many lines were read, also those that could not be used.</summary>
         public long LinesScanned { get; set; }
 
-        /// <summary>Lines that are not in the format this server writes, skipped and never returned (null when none).</summary>
+        /// <summary>Lines that are not written as this server writes them, and were left out; null for none.</summary>
         public long? MalformedLines { get; set; }
 
-        /// <summary>Of the malformed lines, those in the writer's format whose checksum failed - damaged, not merely old (null when none).</summary>
+        /// <summary>Those of them whose checksum is wrong, so they are damaged; null for none.</summary>
         public long? DamagedLines { get; set; }
 
-        /// <summary>Lines missing by the writers' own per-file numbering - lost, not merely filtered out (null when none).</summary>
+        /// <summary>Lines that are missing by the numbers the writers give them; null for none.</summary>
         public long? MissingLines { get; set; }
 
-        /// <summary>Which writer's which numbers are missing, one run per string (null when none).</summary>
+        /// <summary>Which numbers are missing, and of which writer; null for none.</summary>
         public IReadOnlyList<string>? SequenceGaps { get; set; }
 
-        /// <summary>Lines from before lines carried a checksum, returned unverified (null when none).</summary>
+        /// <summary>Lines without a checksum, which are given unchecked; null for none.</summary>
         public long? UnverifiedLines { get; set; }
 
-        /// <summary>Lines written without the writers' lock - whole, but not guaranteed in order (null when none).</summary>
+        /// <summary>
+        /// Lines that were written without the lock. They are whole, but their order is not certain; null for none.
+        /// </summary>
         public long? LinesWithoutWriterLock { get; set; }
 
-        /// <summary>True when the last line was still being written as it was read and was left out (null otherwise).</summary>
+        /// <summary>True when the last line was still being written and was left out; null otherwise.</summary>
         public bool? IncompleteLastLine { get; set; }
 
-        /// <summary>True when there is no log file yet (null otherwise).</summary>
+        /// <summary>True when there is no log yet; null otherwise.</summary>
         public bool? LogMissing { get; set; }
 
-        /// <summary>What to know about this answer beyond its counters (null when nothing).</summary>
+        /// <summary>What to know besides; null for nothing.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>show_search_results outcome.</summary>
+    /// <summary>What show_search_results answers.</summary>
     public sealed class ShowSearchResultsOutcome
     {
-        /// <summary>The query now in Outlook's search box.</summary>
+        /// <summary>What stands in Outlook's search box now.</summary>
         public string Query { get; set; } = string.Empty;
 
-        /// <summary>Scope the search ran with ("current_folder"/"subfolders"/"all_folders"/"all_outlook").</summary>
+        /// <summary>Where it searches ("current_folder", "subfolders", "all_folders" or "all_outlook").</summary>
         public string Scope { get; set; } = string.Empty;
 
-        /// <summary>ActiveExplorer().CurrentFolder.FolderPath right after Search (the UI may swap to a results view asynchronously).</summary>
+        /// <summary>
+        /// Outlook's own path of the folder it shows, right after the search began. It can change to a view of results
+        /// later.
+        /// </summary>
         public string? ExplorerFolderPath { get; set; }
 
-        /// <summary>Explorer window caption right after Search.</summary>
+        /// <summary>The title of Outlook's window.</summary>
         public string? ExplorerCaption { get; set; }
 
-        /// <summary>Always true on success - the search UI is on screen and populating.</summary>
+        /// <summary>Always true: a failure is an error.</summary>
         public bool Displayed { get; set; }
 
         /// <summary>
-        /// Agent-facing advice (present when the displayed results may not match agent
-        /// search - e.g. the Outlook UI search backend is server-assisted, D22/D35).
+        /// What to know when the list on the screen can differ from what the search tool finds, because the mail server
+        /// does the search.
         /// </summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
     /// <summary>
-    /// Per-item result of move_mail/archive_mail (D39). A move CHANGES the item's
-    /// EntryID: <c>oldEntryId</c> is stale, <c>newEntryId</c> is the current identity,
-    /// and <c>fromFolder</c> is the undo address (move back = move_mail with
-    /// newEntryId and folder=fromFolder).
+    /// What became of one mail of a move_mail or archive_mail call. A move gives the mail a new EntryID, and move_mail
+    /// with <see cref="NewEntryId"/> and <see cref="FromFolderId"/> undoes it.
     /// </summary>
     public sealed class MoveItemView
     {
-        /// <summary>Echo of the input id (hit id or EntryID) this result belongs to.</summary>
+        /// <summary>The id as it was given.</summary>
         public string Id { get; set; } = string.Empty;
 
-        /// <summary>True when the item was moved AND its audit line was written.</summary>
-        /// <remarks>
-        /// Both halves matter, and that is exactly why <see cref="Ok"/> is not enough on its
-        /// own: a move that succeeded and could not be audited reports <c>Ok=false</c> over
-        /// an item that really did move. Read <see cref="Outcome"/> before concluding
-        /// anything from a false.
-        /// </remarks>
+        /// <summary>
+        /// True when the mail moved and the audit log has its line. False does not mean that it stayed:
+        /// <see cref="Outcome"/> says.
+        /// </summary>
         public bool Ok { get; set; }
 
-        /// <summary>Failure reason, present only when not ok.</summary>
-        /// <remarks>
-        /// This used to be documented as "nothing was moved for this item", which the
-        /// product contradicted in its own code twice over: the audit-failure message says
-        /// "The item WAS moved...", and the per-item timeout message says the outcome is
-        /// UNKNOWN. Both travelled through this field. The parenthesis is gone and
-        /// <see cref="Outcome"/> carries the answer.
-        /// </remarks>
+        /// <summary>
+        /// What went wrong; null when nothing did. Whether the mail moved is in <see cref="Outcome"/>.
+        /// </summary>
         public string? Error { get; set; }
 
         /// <summary>
-        /// What happened to this item, when it did not simply move: <c>unchanged</c> (it is
-        /// where it was), <c>applied</c> (it MOVED - the failure is downstream of the move,
-        /// and newEntryId/fromFolder are absent because the reporting step is what failed),
-        /// or <c>unknown</c> (the move may or may not have taken effect - find the item
-        /// before acting). Omitted when <see cref="Ok"/> is true, where it would only repeat
-        /// the boolean.
+        /// What happened to the mail when <see cref="Ok"/> is false: <c>unchanged</c> (it is where it was),
+        /// <c>applied</c> (it moved, and something after that failed, so the fields of the move are missing) or
+        /// <c>unknown</c> (find the mail before doing anything else). Null when <see cref="Ok"/> is true.
         /// </summary>
         public string? Outcome { get; set; }
 
-        /// <summary>Store the item lives in (moves are same-store).</summary>
         public string? Store { get; set; }
 
-        /// <summary>The store's ID (Q133).</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>Store-relative path the item came FROM - for reading only.</summary>
+        /// <summary>The path of the folder it was in, for reading.</summary>
         public string? FromFolder { get; set; }
 
-        /// <summary>
-        /// ID of the folder the item came FROM (Q131) - the undo address: move_mail with newEntryId and
-        /// this as folder_id puts it back.
-        /// </summary>
+        /// <summary>The ID of that folder. move_mail puts the mail back with this as folder_id.</summary>
         public string? FromFolderId { get; set; }
 
-        /// <summary>Store-relative path the item is in now - for reading only.</summary>
+        /// <summary>The path of the folder it is in now, for reading.</summary>
         public string? ToFolder { get; set; }
 
-        /// <summary>ID of the folder the item is in now (Q131).</summary>
+        /// <summary>The ID of that folder.</summary>
         public string? ToFolderId { get; set; }
 
-        /// <summary>EntryID before the move (stale after a successful move).</summary>
+        /// <summary>The EntryID it had, which opens nothing after a move.</summary>
         public string? OldEntryId { get; set; }
 
-        /// <summary>EntryID after the move - use this for follow-up read/open_in_outlook/undo.</summary>
+        /// <summary>The EntryID it has now.</summary>
         public string? NewEntryId { get; set; }
     }
 
-    /// <summary>move_mail outcome (D39): same-store, audited, reversible moves.</summary>
+    /// <summary>What move_mail answers.</summary>
     public sealed class MoveMailOutcome
     {
-        /// <summary>Number of ids requested.</summary>
+        /// <summary>How many ids were given.</summary>
         public int Requested { get; set; }
 
-        /// <summary>Number of items actually moved (audited).</summary>
+        /// <summary>How many mails moved.</summary>
         public int Moved { get; set; }
 
-        /// <summary>Number of items that failed (see each item's error).</summary>
+        /// <summary>How many did not go well; each says why.</summary>
         public int Failed { get; set; }
 
-        /// <summary>The target folder, as its names joined by '/' - for reading only.</summary>
+        /// <summary>The names of the target folder, joined by '/', for reading.</summary>
         public string TargetFolder { get; set; } = string.Empty;
 
-        /// <summary>The target folder's ID (Q131), as passed.</summary>
         public string? TargetFolderId { get; set; }
 
-        /// <summary>Display name of the target folder's store - the store every item had to be in.</summary>
+        /// <summary>The mailbox of that folder, which every mail had to be in.</summary>
         public string? TargetStore { get; set; }
 
-        /// <summary>The target folder's store's ID (Q133).</summary>
         public string? TargetStoreId { get; set; }
 
-        /// <summary>Per-item results, input order.</summary>
+        /// <summary>What became of each mail, in the order of the ids.</summary>
         public IReadOnlyList<MoveItemView> Items { get; set; } = Array.Empty<MoveItemView>();
 
-        /// <summary>Standing guidance (EntryID change/undo semantics), present when anything moved.</summary>
+        /// <summary>What to know about the new EntryIDs and how to undo a move; null when nothing moved.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
 
-    /// <summary>One store's designated Archive folder as archive_mail resolved it (D39).</summary>
+    /// <summary>The Archive folder of one mailbox, in archive_mail.</summary>
     public sealed class ArchiveFolderView
     {
-        /// <summary>Store display name.</summary>
         public string Store { get; set; } = string.Empty;
 
-        /// <summary>The store's ID (Q133).</summary>
         public string? StoreId { get; set; }
 
-        /// <summary>Store-relative path of the designated Archive folder (localized name - e.g. Archive/Archiveren).</summary>
+        /// <summary>Its path in the mailbox, in the language of the mailbox.</summary>
         public string Folder { get; set; } = string.Empty;
 
-        /// <summary>The Archive folder's ID (Q131).</summary>
         public string? FolderId { get; set; }
 
-        /// <summary>Resolution mechanism ("outlookDefaultFolder", "storeArchiveProperty", "inboxArchiveProperty", "inboxAdditionalRenEntryIdsEx" or "rootArchiveProperty").</summary>
+        /// <summary>
+        /// How it was found ("outlookDefaultFolder", "storeArchiveProperty", "inboxArchiveProperty",
+        /// "inboxAdditionalRenEntryIdsEx" or "rootArchiveProperty").
+        /// </summary>
         public string Via { get; set; } = string.Empty;
     }
 
-    /// <summary>archive_mail outcome (D39): one-click-archive semantics, audited, reversible.</summary>
+    /// <summary>What archive_mail answers.</summary>
     public sealed class ArchiveMailOutcome
     {
-        /// <summary>Number of ids requested.</summary>
+        /// <summary>How many ids were given.</summary>
         public int Requested { get; set; }
 
-        /// <summary>Number of items archived (audited).</summary>
+        /// <summary>How many mails were archived.</summary>
         public int Archived { get; set; }
 
-        /// <summary>Number of items that failed (see each item's error).</summary>
+        /// <summary>How many did not go well; each says why.</summary>
         public int Failed { get; set; }
 
-        /// <summary>The designated Archive folder per store involved (resolved, never guessed by name).</summary>
+        /// <summary>The Archive folder of each mailbox a mail was in.</summary>
         public IReadOnlyList<ArchiveFolderView>? ArchiveFolders { get; set; }
 
         /// <summary>
-        /// Archive folders this call CREATED, as <c>store/path</c>, when any: a store that had
-        /// no designated Archive folder (a POP/IMAP account, a data file) gets one when mail is
-        /// archived into it (Q84). Reported whether that store's items then moved or not - like
-        /// move_mail's createdFolders - because this server cannot delete folders.
+        /// The Archive folders this call made, as <c>mailbox/path</c>; null for none. A mailbox without one, such as a
+        /// POP account or a data file, gets one when mail is archived in it. They are named whether the mail then moved
+        /// or not, because this server cannot delete a folder.
         /// </summary>
         public IReadOnlyList<string>? CreatedFolders { get; set; }
 
-        /// <summary>Per-item results, input order (toFolder = the store's Archive folder).</summary>
+        /// <summary>What became of each mail, in the order of the ids.</summary>
         public IReadOnlyList<MoveItemView> Items { get; set; } = Array.Empty<MoveItemView>();
 
-        /// <summary>Standing guidance (EntryID change/undo semantics), present when anything moved.</summary>
+        /// <summary>What to know about the new EntryIDs and how to undo a move; null when nothing moved.</summary>
         public IReadOnlyList<string>? Advice { get; set; }
     }
 }

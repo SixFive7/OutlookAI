@@ -17,64 +17,54 @@ using OutlookAI.Core.SearchCheck;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Host-neutral orchestrator behind the MCP tools: index
-    /// search + always-on COM gap-sweep merge (D19/D34 - it is refused when COM is unavailable, question 260), lazy hit
-    /// location with caching (Phase-1 guidance: locate cost avg ~2 s - never locate
-    /// eagerly, always cache), EntryID-based reads, attachment saving, thread lookup,
-    /// account/folder listing and staleness self-reporting. No MCP types, no console
-    /// assumptions; per-process hit cache only (a server process lives for one agent
-    /// session).
+    /// What the MCP tools do, without any MCP type: searching, reading, drafts, sending, moving, accounts, folders and
+    /// health. Each method asks the index, and Outlook through <see cref="IComGateway"/>.
+    /// <para>
+    /// What is kept, such as the hits that were handed out, is kept for this process alone: a server serves one session
+    /// of an app.
+    /// </para>
     /// </summary>
     public sealed partial class MailService : IDisposable
     {
         /// <summary>
-        /// What a non-folder-scoped sweep covers, echoed in the sweep block so an agent
-        /// can see its freshness coverage (soak fix 13). Kept in sync with
-        /// <see cref="OutlookComSession.DefaultSweepFolderKinds"/>.
+        /// What the check of recent mail covers when no folder was named. It is
+        /// <see cref="OutlookComSession.DefaultSweepFolderKinds"/> in words.
         /// </summary>
         public const string DefaultSweepScopeDescription =
             "default folders (Inbox, Sent Items, Deleted Items, Junk Email, Outbox, Drafts)";
 
         /// <summary>
-        /// <see cref="SweepInfo.ScopeShape"/> when the sweep covered the arrival-path default
-        /// folders of the store(s) in scope, and NOT their subfolders (gap E2).
+        /// <see cref="SweepInfo.ScopeShape"/> when the check covered the default folders of each mailbox in scope,
+        /// without what is below them.
         /// </summary>
         public const string SweepScopeDefaultFolders = "default_folders";
 
         /// <summary>
-        /// <see cref="SweepInfo.ScopeShape"/> when the sweep followed a folder scope, subtree
-        /// included. Deliberately the token <c>SearchScopeInfo.Shape</c> already uses for the
-        /// same breadth, so an agent learns one vocabulary for "which folders".
+        /// <see cref="SweepInfo.ScopeShape"/> when the check followed a folder with what is below it. The same word as
+        /// in <c>SearchScopeInfo.Shape</c>.
         /// </summary>
         public const string SweepScopeFolder = "folder";
 
         /// <summary>
-        /// <see cref="SweepInfo.ScopeShape"/> when the sweep followed a folder scope with
-        /// <c>include_subfolders: false</c>. Same token as <c>SearchScopeInfo.Shape</c>'s.
+        /// <see cref="SweepInfo.ScopeShape"/> when the check followed a folder with <c>include_subfolders: false</c>.
+        /// The same word as in <c>SearchScopeInfo.Shape</c>.
         /// </summary>
         public const string SweepScopeFolderOnly = "folder_only";
 
         /// <summary>
-        /// Which folders a sweep set out to cover, as a token software can branch on (gap E2).
+        /// Which folders the check of recent mail set out to cover.
         /// <para>
-        /// The default set is the arrival-path folders of each store and does not descend, so mail a server-side rule files
-        /// into a subfolder BEFORE the indexer reaches it is not read here. The comparison of the numbers sees that mail
-        /// missing and refuses the search until the index has it (question 260); with <c>folder_id</c> the folder and what is
-        /// below it is read.
-        /// </para>
-        /// <para>
-        /// Pure, and the ONE source of both renderings: <see cref="DescribeSweepScope"/>
-        /// turns the token into the sentence, so the field and the prose cannot drift into
-        /// describing different breadths.
+        /// The default folders are read without what is below them, so mail that a rule on the server files in a
+        /// subfolder is not read here while the index lacks it. The comparison of the numbers sees it missing and
+        /// refuses the search until the index has it. With <c>folder_id</c> the folder and what is below it is read.
         /// </para>
         /// </summary>
         public static string ClassifySweepScope(bool folderScoped, bool includeSubfolders)
         {
             if (!folderScoped)
             {
-                // The flag is meaningless without a folder: the default set is shallow by
-                // construction (SweepFolder, not SweepScopedFolderById), so include_subfolders
-                // cannot widen it and must not be allowed to imply that it did.
+                // The default folders are read by SweepFolder, which does not go below them: include_subfolders changes
+                // nothing here.
                 return SweepScopeDefaultFolders;
             }
 
@@ -82,10 +72,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The human rendering of a <see cref="ClassifySweepScope"/> token - what
-        /// <see cref="SweepInfo.Scope"/> has always carried, now computed FROM the token
-        /// rather than beside it. Pure, so T1 pins that every token has a sentence and that
-        /// the sentences are the ones callers already read.
+        /// The sentence for a word of <see cref="ClassifySweepScope"/>, for <see cref="SweepInfo.Scope"/>.
         /// </summary>
         public static string DescribeSweepScope(string shape)
         {
@@ -95,204 +82,159 @@ namespace OutlookAI.Core.Services
                 SweepScopeFolderOnly => "folder (no subfolders)",
                 SweepScopeDefaultFolders => DefaultSweepScopeDescription,
 
-                // A token with no sentence would be a breadth the payload names and the prose
-                // cannot explain. T1 pins that every declared token is handled, so this is
-                // reachable only by a token added without its wording - say so rather than
-                // returning something that reads as a real scope.
+                // Only a word that was added without a sentence gets here, and it must not read as a real scope.
                 _ => "unknown sweep scope (" + shape + ")",
             };
         }
 
-        /// <summary>
-        /// Above this many swept folders the sweep block reports the count only - the
-        /// list exists to make a narrow scope legible, not to bloat every payload.
-        /// </summary>
+        /// <summary>With more folders than this the check says how many it read and leaves their names out.</summary>
         public const int SweptFolderListCap = 12;
 
         /// <summary>
-        /// Distinct item classes the "not ordinary mail" advice names before it trails off.
-        /// Small because the sentence is a heads-up, not an inventory: the per-hit
-        /// <c>itemClass</c> fields are the complete answer and are right there. Public so
-        /// T1 pins it with the other payload caps - a cap in prose is still a cap.
+        /// How many item classes the advice about hits that are no ordinary mail names. Each hit has its own
+        /// <c>itemClass</c>.
         /// </summary>
         public const int NonMailClassAdviceCap = 4;
 
         /// <summary>
-        /// Items ONE folder may contribute to a freshness sweep.
+        /// How many mails of one folder a check of recent mail reads.
         /// <para>
-        /// The sweep reads newest-first, so hitting this cap leaves the OLDEST not-yet-indexed mail in that folder to the
-        /// index (<see cref="SearchCheck.NewMailRead"/>): the numbers then tell whether it has it, and a search is refused
-        /// where it does not. Outlook can refuse to sort a folder's table (gap H2); what was read there is an arbitrary slice,
-        /// and nothing of it counts.
+        /// It reads the newest first, so beyond this number the oldest mail that the index may lack is left to the
+        /// index (<see cref="SearchCheck.NewMailRead"/>). The numbers then say whether the index has it, and a search
+        /// is refused where it does not. When Outlook refuses to sort the folder, what was read is an arbitrary part
+        /// and none of it counts.
         /// </para>
         /// <para>
-        /// Public so T1 pins it with every other payload cap: it was the one cap in this
-        /// file declared privately and pinned by nothing, so creep here was the single cap
-        /// change no test would have caught. The VALUE has no recorded measurement behind
-        /// it and is unchanged.
+        /// No measurement stands behind the value.
         /// </para>
         /// </summary>
         public const int SweepPerFolderCap = 200;
 
         /// <summary>
-        /// Age of the newest indexed mail above which <c>outlook_health</c> mentions the lag
-        /// at all (30 min). It names a normal condition and is no alarm. Sized above the ordinary quiet-mailbox gap - on the
-        /// dev profile the median index frontier age is ~6 min and p90 ~30 min (2026-08-18, 177 probes), so it is the p90 of
-        /// "nothing has arrived lately" and speaks up just past it. Public so T1 pins it.
+        /// How old the newest mail in the index has to be, in minutes, before <c>outlook_health</c> mentions it. It is
+        /// no alarm: in an ordinary mailbox the newest indexed mail was 6 minutes old in the middle case and about 30
+        /// in one of ten (177 measurements).
         /// </summary>
         public const double StaleIndexNoticeMinutes = 30;
 
         /// <summary>
-        /// Longest query <c>show_search_results</c> will put in Outlook's search box. Not our
-        /// limit - it is the box's - and the tool's own error message quotes this constant
-        /// rather than restating the number, which is the shape that went stale for the
-        /// subject cap (<see cref="SubjectCharsCap"/>). The tool description deliberately does
-        /// not repeat it: a query that long is an agent bug, not a thing to design around.
+        /// The longest text that <c>show_search_results</c> puts in Outlook's search box, which takes no more.
         /// </summary>
         public const int ShowSearchQueryCharsCap = 256;
 
         private static readonly TimeSpan SweepSafetyMargin = TimeSpan.FromMinutes(10);
 
-        /// <summary>
-        /// How far back the freshness sweep looks when there is no index frontier to open a
-        /// window from - the scope has no indexed mail at all, so there is nothing to be
-        /// "caught up to". Public so T1 pins it.
-        /// </summary>
+        /// <summary>How far back the check of recent mail looks in a mailbox of which the index has no mail.</summary>
         public static readonly TimeSpan EmptyIndexSweepWindow = TimeSpan.FromDays(7);
 
-        /// <summary>
-        /// How long Outlook's store list is reused before it is re-read over COM. Both
-        /// per-store caches share this one value - see <see cref="FolderPathCacheTtl"/>.
-        /// </summary>
+        /// <summary>How long Outlook's list of mailboxes is used before Outlook is asked again.</summary>
         private static readonly TimeSpan StoreDetailsCacheTtl = TimeSpan.FromMinutes(5);
 
         /// <summary>
-        /// How long a store list in which a store would not open is reused (question 243): what made it fail can clear
-        /// while this server runs - a server comes back, a permission is given back - so health and the refusals ask
-        /// again after half a minute instead of telling about a failure for five minutes after it is gone; and not on
-        /// every call, because each re-read fetches every store again, that one included. A choice, not a measurement:
-        /// no test machine has a store that will not open.
+        /// How long a list of mailboxes is used in which one would not open. The cause can go away while this server
+        /// runs: a server comes back, a permission is given back. So health and the refusals ask again after half a
+        /// minute. They do not ask at every call, because each reading opens every mailbox again, that one included.
+        /// Chosen, not measured: no test machine has a mailbox that does not open.
         /// </summary>
         private static readonly TimeSpan StoreListingWithUnopenedCacheTtl = TimeSpan.FromSeconds(30);
 
         /// <summary>
-        /// How long a store's COM folder-path list is reused. Only DELEGATE folder scopes
-        /// need it (the flat index namespace has to be mapped back onto the real tree), so
-        /// this keeps a per-search COM walk off the hot path.
-        /// <para>
-        /// It IS the store-details TTL, not a second copy of five minutes that a comment
-        /// claimed matched it. The two caches describe the same profile from two angles and
-        /// a search that mixes a fresh store list with a five-minute-old folder list (or the
-        /// reverse) sees a profile that never existed.
-        /// </para>
+        /// How long the list of a mailbox's folder paths is used. Only a folder in a delegate mailbox needs it, because
+        /// the index has its folders by bare name. It is as long as for the mailboxes, so that a search never mixes a
+        /// new list of the one with an old list of the other.
         /// </summary>
         private static readonly TimeSpan FolderPathCacheTtl = StoreDetailsCacheTtl;
 
         // ------------------------------------------------------------ payload caps
-        // Compact payloads, reviewed in Phase 7: every list a tool
-        // can return is capped, every cap has a has-more/truncated indicator, and the
-        // values are public constants so T1 tests pin them against accidental creep.
+        // Every list a tool returns has a cap, and the answer says so when more was left out. T1 pins the values, so
+        // that none grows unseen.
 
-        /// <summary>Hard cap on search hits per call (tool default <see cref="SearchTopDefault"/>).</summary>
+        /// <summary>The most hits one search gives.</summary>
         public const int SearchTopCap = 100;
 
-        /// <summary>Default search hit count - small on purpose: iterate instead.</summary>
+        /// <summary>
+        /// The hits a search gives when <c>top</c> is not set. Small, so that an app narrows its search and does not
+        /// read on.
+        /// </summary>
         public const int SearchTopDefault = 25;
 
-        /// <summary>Hard cap on per-hit snippet length.</summary>
+        /// <summary>The longest snippet of one hit.</summary>
         public const int SnippetCharsCap = 1000;
 
-        /// <summary>Default per-hit snippet length.</summary>
+        /// <summary>The length of a snippet when <c>snippet_chars</c> is not set.</summary>
         public const int SnippetCharsDefault = 200;
 
-        /// <summary>Hard cap on thread members per call.</summary>
+        /// <summary>The most mails of a conversation that one call gives.</summary>
         public const int ThreadTopCap = 200;
 
-        /// <summary>Default thread member count.</summary>
+        /// <summary>The mails of a conversation that a call gives when <c>top</c> is not set.</summary>
         public const int ThreadTopDefault = 50;
 
-        /// <summary>
-        /// Hard cap on audit_log entries per call. The same as search's: an entry is smaller than
-        /// a hit, but a draft's line carries some twenty fields, and the remedy for more is the
-        /// same - narrow the time window or the operation - rather than a bigger page.
-        /// </summary>
+        /// <summary>The most entries one audit_log call gives. For more, narrow the time or the operation.</summary>
         public const int AuditLogTopCap = 100;
 
-        /// <summary>Default audit_log entry count, newest first.</summary>
+        /// <summary>The entries audit_log gives when <c>top</c> is not set, the newest first.</summary>
         public const int AuditLogTopDefault = 25;
 
-        /// <summary>Hard cap on read body characters.</summary>
+        /// <summary>The most characters of a body that one read gives.</summary>
         public const int BodyCharsCap = 500_000;
 
-        /// <summary>Default read body cap.</summary>
+        /// <summary>The characters of a body that a read gives when nothing else is asked.</summary>
         public const int BodyCharsDefault = 20_000;
 
         /// <summary>
-        /// Default budget for the opt-in raw HTML (read include_html). It has its OWN
-        /// default rather than sharing the text body's: Outlook's compose boilerplate is
-        /// ~40 KB of stylesheet BEFORE any message content, so a 20 000-character window
-        /// would hand the agent nothing but CSS and defeat the point of the option
-        /// (measured live on this build, batch B). Still bounded and always reported via
-        /// bodyHtmlTotalChars / bodyHtmlTruncated; the hard ceiling stays BodyCharsCap.
+        /// The characters of the HTML that a read gives when nothing else is asked. More than for the text, because a
+        /// mail written in Outlook begins with about 40 KB of style sheet: the first 20,000 characters would hold no
+        /// word of the mail. The most is <see cref="BodyCharsCap"/>.
         /// </summary>
         public const int HtmlCharsDefault = 100_000;
 
-        /// <summary>Minimum header cap (headers are opt-in).</summary>
+        /// <summary>The least that can be asked of the headers.</summary>
         public const int HeaderCharsMin = 256;
 
-        /// <summary>Hard cap on returned transport headers.</summary>
+        /// <summary>The most characters of the headers that one read gives.</summary>
         public const int HeaderCharsCap = 65_536;
 
-        /// <summary>Default header cap (8 KB).</summary>
+        /// <summary>The characters of the headers that a read gives when nothing else is asked.</summary>
         public const int HeaderCharsDefault = 8_192;
 
-        /// <summary>Cap on recipients listed in read/draft/send payloads (flagged; operations always use ALL recipients).</summary>
+        /// <summary>
+        /// The most recipients an answer lists; it says so when there are more. What is done is always done for all.
+        /// </summary>
         public const int RecipientsCap = 100;
 
-        /// <summary>Cap on attachments listed in read payloads (flagged; higher indexes stay saveable).</summary>
+        /// <summary>
+        /// The most attachments a read lists; it says so when there are more, and those can be saved too.
+        /// </summary>
         public const int AttachmentsCap = 100;
 
-        /// <summary>Cap on unresolvable addresses echoed back by the draft tools (batch A, A2).</summary>
+        /// <summary>The most addresses an answer lists that Outlook could not find.</summary>
         public const int UnresolvedRecipientsCap = 20;
 
         /// <summary>
-        /// Longest subject the draft tools accept, in characters.
-        /// <para>
-        /// The VALUE is inherited and unchanged: it is what the draft paths have always
-        /// refused above, and no measurement or rationale was ever recorded for it. What is
-        /// fixed here is the DUPLICATION - it was three bare <c>255</c> literals (new,
-        /// derived, update) plus the number a FOURTH time as prose in the derived-subject
-        /// tool hint, which is the shape that goes stale unnoticed. The check now lives in
-        /// one place (<see cref="RequireSubjectWithinCap"/>) and T1
-        /// <c>BudgetCompositionTests</c> derives the hint's phrase from this constant, so a
-        /// changed cap fails the build instead of leaving the tool surface lying.
-        /// </para>
+        /// The longest subject the draft tools take. No measurement stands behind the value.
+        /// <see cref="RequireSubjectWithinCap"/> checks it, and T1 <c>BudgetCompositionTests</c> holds the texts of the
+        /// tools to it.
         /// </summary>
         public const int SubjectCharsCap = 255;
 
         /// <summary>
-        /// Shortest string accepted as a raw EntryID hex id, in hex characters. Two per byte
-        /// of <see cref="Mapi.EntryIdCodec.MessageEntryIdLength"/> - the shortest entry id
-        /// that can carry the flags, store UID and node id a MAPI entry id is made of.
+        /// The fewest hex digits that count as an EntryID: two for each byte of
+        /// <see cref="Mapi.EntryIdCodec.MessageEntryIdLength"/>, which the flags, the store's UID and the id of the
+        /// item take up.
         /// </summary>
         public const int MinRawEntryIdHexChars = Mapi.EntryIdCodec.MessageEntryIdLength * 2;
 
-        /// <summary>
-        /// Folders per list_folders page (a bound; real profiles fit
-        /// in one page - offset paging exists for the pathological rest). Raised
-        /// 500 -> 1000 (soak fix D38, user-ordered).
-        /// </summary>
+        /// <summary>The folders on one page of list_folders. An ordinary profile fits on one.</summary>
         public const int FoldersPerCallCap = 1000;
 
-        /// <summary>Absolute guard on the underlying COM folder walk (pathological stores).</summary>
+        /// <summary>Where a walk through a mailbox's folders stops.</summary>
         public const int FolderWalkAbsoluteCap = 10_000;
 
         /// <summary>
-        /// Advice appended to show_search_results whenever the EFFECTIVE registry state
-        /// says Outlook's UI search is server-assisted (DisableServerAssistedSearch
-        /// absent/0 - D22 coupling made self-documenting, D35). Deliberately strong: it
-        /// must convey BOTH the divergence and the recommendation, because the agent's
-        /// own search stays local/uncapped while the user-visible list silently differs.
+        /// What show_search_results adds when Outlook's own search asks the mail server (the registry value
+        /// DisableServerAssistedSearch is missing or 0). search stays on this PC and without the server's limit, so the
+        /// list a person sees can differ from what search found.
         /// </summary>
         public const string ServerAssistedUiSearchAdvice =
             "Outlook searches server-assisted now: the list it shows may diverge from what search finds, because the mail server cuts it "
@@ -311,8 +253,8 @@ namespace OutlookAI.Core.Services
             new ConcurrentDictionary<string, CachedHit>(StringComparer.Ordinal);
 
         /// <summary>
-        /// Guards the lists below, for as long as it takes to read or to store one. Nobody asks Outlook or the index while
-        /// holding it: outlook_health needs these lists too, and its 5 seconds do not cover a wait for a lock.
+        /// Guards the lists below, for as long as it takes to read or to store one. Nobody asks Outlook or the index
+        /// while holding it: outlook_health needs these lists too, and within its 5 seconds it cannot wait for a lock.
         /// </summary>
         private readonly object _catalogLock = new object();
         private Dictionary<string, (ComFolderPathList Paths, DateTime FetchedUtc)> _folderPaths = NoFolderPaths();
@@ -320,7 +262,9 @@ namespace OutlookAI.Core.Services
         private IReadOnlyList<StoreScopeInfo>? _catalog;
         private StoreIndexMap? _storeIndexMap;
 
-        /// <summary>When the last attempt at the store map began, and which <see cref="_listsForgotten"/> it was made under.</summary>
+        /// <summary>
+        /// When the last attempt at the store map began, and the <see cref="_listsForgotten"/> of that moment.
+        /// </summary>
         private DateTime _storeIndexMapAskedUtc = DateTime.MinValue;
         private int _storeIndexMapForgotten = -1;
         private DateTime _storeIndexMapFailedUtc = DateTime.MinValue;
@@ -345,16 +289,18 @@ namespace OutlookAI.Core.Services
         private int _listsForgotten;
         private int _nextHitId;
 
-        /// <summary>Creates the service; both the index client and the COM session attach lazily.</summary>
+        /// <summary>
+        /// Makes the service. Neither the index nor Outlook is touched before something is asked of it.
+        /// </summary>
         public MailService(IComGateway gateway)
             : this(gateway, null)
         {
         }
 
         /// <summary>
-        /// Creates the service with an explicit send history - what a repeated send reads about earlier
-        /// sends of a draft; null is the audit log (<see cref="SendHistory"/>). T1 passes its own for the
-        /// repeats a test cannot otherwise produce, such as a server that ended with a send in hand.
+        /// Makes the service with a <paramref name="sendHistory"/> of its own, which says what was sent of a draft
+        /// before. Null is the audit log (<see cref="SendHistory"/>). Tests pass one for a send that a server left in
+        /// the middle.
         /// </summary>
         public MailService(IComGateway gateway, ISendHistory? sendHistory)
             : this(gateway, sendHistory, null)
@@ -362,16 +308,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Creates the service over an explicit index client. The second test seam beside
-        /// <see cref="IComGateway"/>, and it exists for a defect that shipped BECAUSE it was
-        /// missing: every test until 2026-08-18 ran against an index that knew about every
-        /// store, so nothing exercised a profile whose store catalog is empty or short - the
-        /// ordinary shape of a PST-only machine, a fresh install, or one where indexing is
-        /// off or still building - and a store-scoped search failed outright on all of them.
-        /// <para>
-        /// <paramref name="indexClient"/> null keeps production behaviour: the real index, which
-        /// nothing touches until something is asked of it.
-        /// </para>
+        /// Makes the service over an <paramref name="indexClient"/> of its own; null is the real index. Tests use it
+        /// for an index that lacks a mailbox, as on a PC where indexing is off or not done yet.
         /// </summary>
         public MailService(IComGateway gateway, ISendHistory? sendHistory, IIndexClient? indexClient)
         {
@@ -382,212 +320,96 @@ namespace OutlookAI.Core.Services
             _gateway.OutlookGone += ForgetOutlook;
         }
 
-        /// <summary>Creates the default production instance (autostart per D17 enabled).</summary>
+        /// <summary>The service as the server uses it, which may start Outlook.</summary>
         public static MailService CreateDefault()
         {
             return new MailService(new ComGateway(allowStartingOutlook: true));
         }
 
         /// <summary>
-        /// Time budget for the freshness sweep.
+        /// How long the check of recent mail may take. The value and its reason stand at
+        /// <see cref="ComOperationBudgets.FreshnessSweepBudgetMs"/>.
         /// <para>
-        /// Shorter than an ordinary operation, because the sweep is an ENHANCEMENT: search
-        /// already has its indexed answer in hand before the sweep runs, and the tool's own
-        /// contract calls search "sub-second and cheap". Measured healthy on this machine at
-        /// 0.5-6 s; measured against a wedged Outlook it spent the full operation budget
-        /// before degrading, which made every search feel broken even though the answer was
-        /// already computed and waiting.
+        /// The time to connect comes on top (<c>allowConnectFloor</c>). Otherwise a first search would have to connect
+        /// to Outlook and read the mail within this time, and where connecting takes long it would never succeed.
         /// </para>
         /// <para>
-        /// It is a budget for the SWEEP, and the sweep call passes allowConnectFloor so the
-        /// COM host may still add its cold-start connect allowance on a fresh host. Without
-        /// that the very first search had to fit the COM attach AND the whole sweep into
-        /// this budget - on a machine where attaching to a large OST takes longer than that
-        /// (the reason ConnectDeadlineMs is what it is at all) the sweep could never
-        /// succeed: every attempt timed out, killed the host, bumped the restart count and
-        /// blamed the sweep.
-        /// </para>
-        /// <para>
-        /// RAISED FROM 30 000 TO 180 000 on 2026-08-19 against a measurement - one store's
-        /// sweep at ~12 s with the per-folder cap engaged, extrapolated to ~60 s over the
-        /// maintainer's five stores, times three for headroom. THAT MEASUREMENT NO LONGER
-        /// STANDS: it was taken while the sweep's sort was silently failing (fixed in
-        /// <c>234ccff</c>), so it describes broken behaviour doing different work, and a
-        /// budget derived from it describes nothing.
-        /// </para>
-        /// <para>
-        /// RAISED AGAIN TO 600 000 on 2026-08-24, and this one is a DECISION rather than a
-        /// measurement - a ceiling, to be narrowed once the sweep has been re-measured with
-        /// the sort working. The number and its rationale live in
-        /// <see cref="ComOperationBudgets.FreshnessSweepBudgetMs"/>, which is also where the
-        /// class it is judged against is declared; this is the same constant, not a second
-        /// copy of 600 000. What made the raise possible at all is that the sweep no longer
-        /// shares the ordinary hang detector: at 600 s under
-        /// <c>ComHostOperationClass.Operation</c> an ordinary slow sweep would have read as
-        /// a wedged Outlook and counted toward the circuit breaker.
-        /// </para>
-        /// <para>
-        /// Expiry is not fatal either way - the sweep stops at a folder boundary and returns
-        /// what it covered (<see cref="SweepWorkBudgetMs"/>), and an expiring caller budget
-        /// does not count as evidence that Outlook is unresponsive.
-        /// </para>
-        /// <para>
-        /// It is COUPLED to <c>OutlookComSession.SweepBodyBytesBudget</c>. The 432 KB frame
-        /// high-water previously measured on the real profile was bounded by the old 30 s
-        /// timeout, not by any item cap; the same corpus measured 10.2 MB from one store's
-        /// sweep once the sweep was allowed to finish. Giving the sweep time is what lets it
-        /// build frames large enough for the body budget to matter - and this raise gives it
-        /// more time again, so that budget is the thing to watch next.
+        /// More time means larger answers: the mail of one mailbox came to 10.2 MB.
+        /// <c>OutlookComSession.SweepBodyBytesBudget</c> is what bounds them.
         /// </para>
         /// </summary>
         public const int SweepBudgetMs = ComOperationBudgets.FreshnessSweepBudgetMs;
 
         /// <summary>
-        /// The sweep's INNER budget - the one the COM child measures against its own clock
-        /// and stops on gracefully. Derived from <see cref="SweepBudgetMs"/>, because
-        /// an inner budget equal to its outer one can never degrade, because the outer
-        /// watchdog fires while the inner walk is still serializing its answer.
+        /// How long the check may work inside the COM host. It looks at this time at every mailbox and every folder,
+        /// stops there, and gives back the folders it covered; the mail of the others counts as not read, and the
+        /// search is refused with the reason <c>newMailNotRead</c>.
         /// <para>
-        /// WHAT IT BUYS (maintainer decision (d), 2026-08-19). Before it, the whole-profile
-        /// sweep had no budget of its own at all - only the outer gateway deadline - so a
-        /// sweep that ran long produced a <c>TimeoutException</c>, the supervisor concluded
-        /// the host was wedged, the child was killed and replaced, and every folder the
-        /// sweep HAD covered was thrown away. Observed on the maintainer's real profile.
-        /// Now the walk checks this budget at each store and each folder boundary, stops,
-        /// and returns the folders it did cover. The mail of the others then counts as not
-        /// read, and the search is refused with the reason <c>newMailNotRead</c>.
-        /// </para>
-        /// <para>
-        /// The clock starts inside the COM child, after the session is connected, so a cold
-        /// start is paid out of the outer budget's headroom rather than out of this one.
+        /// It has to be shorter than <see cref="SweepBudgetMs"/>: at the end of that one the host is ended, and
+        /// everything that was read is lost. The clock starts after the connection is made.
         /// </para>
         /// </summary>
         public const int SweepWorkBudgetMs = ComOperationBudgets.FreshnessSweepWorkBudgetMs;
 
         /// <summary>
-        /// Time budget for health's COM probe. Short by design: outlook_health exists to
-        /// report an unresponsive Outlook, so it must never wait the ordinary operation
-        /// budget to discover one. Shared with the supervisor's own health-probe deadline
-        /// rather than declared as a second 5 000.
+        /// How long outlook_health waits for Outlook. Short, because an Outlook that does not answer is what it is
+        /// there to report.
         /// </summary>
         public const int HealthProbeBudgetMs = ComOperationBudgets.HealthProbeDeadlineMs;
 
-        /// <summary>Per-query index timeout used by health only.</summary>
+        /// <summary>How long one query of outlook_health to the index may take.</summary>
         public const int HealthIndexTimeoutSeconds = 4;
 
         /// <summary>
-        /// Overall budget for health's WHOLE index block: the global freshness probe, the
-        /// COM-assisted catalog enrichment and the per-store rows.
-        /// <para>
-        /// It used to cover only the per-store loop, so the two steps in front of it -
-        /// catalog discovery and the per-address enrichment searches - ran outside the
-        /// budget they were meant to be inside, on the 30 s default per query. A profile
-        /// with many stores multiplies even a short timeout. Reporting fewer rows is a fine
-        /// outcome; taking minutes to report all of them is not.
-        /// </para>
+        /// How long outlook_health takes over the index in all: the newest mail, the list of mailboxes and a query for
+        /// each mailbox. With many mailboxes even a short limit for each adds up, and rows that are missing are better
+        /// than minutes of waiting.
         /// </summary>
         public const int HealthPerStoreIndexBudgetMs = 8_000;
 
         /// <summary>
-        /// Per-query index timeout on the SEARCH path.
-        /// <para>
-        /// Search's own description promises "sub-second and cheap", and one search is
-        /// several index statements plus the freshness sweep. On
-        /// <see cref="OleDbIndexClient.DefaultCommandTimeoutSeconds"/> each of those
-        /// statements could take 30 s on its own, so the composed worst case had no relation
-        /// to what the tool advertises. Measured healthy on this machine at 60-550 ms, so
-        /// exceeding it means the indexer is saturated, and search then refuses and says so.
-        /// </para>
-        /// <para>
-        /// RAISED FROM 15 TO 60 on 2026-08-19. The measurement it was sized against is
-        /// unchanged and so is its meaning - what changed is the judgement about what to do
-        /// when it is exceeded. On a ~50 GB profile a saturated or still-building index is
-        /// an ordinary state rather than a fault, and a search that gives up after 15 s
-        /// hands back no answer; one that waits a minute hands back the real one. The headroom over the healthy measurement is
-        /// now ~110x, which is the point: this is a backstop against an indexer that has
-        /// stopped answering at all, not a service-level target.
-        /// </para>
+        /// How long one query of a search to the index may take. Healthy queries took 60 to 550 ms. On a PC with a
+        /// large mailbox an index that is busy or still being built is an ordinary state, and waiting for the real
+        /// answer is worth more than giving up. Past this the index counts as not answering, and the search is refused
+        /// and says so.
         /// </summary>
         public const int SearchIndexTimeoutSeconds = 60;
 
         /// <summary>
-        /// The tool-level wall-clock shape of one indexed search, stated as a relationship
-        /// rather than as an unrelated literal: index statement plus freshness sweep. Pinned
-        /// against the hard deadline of the class its COM half is dispatched under, so the
-        /// two cannot drift into a search that outlives the hang detector standing over its
-        /// own sweep.
-        /// <para>
-        /// THAT CLASS CHANGED ON 2026-08-24, and the pin moved with it. It used to be
-        /// <c>ComOperationBudgets.OperationDeadlineMs</c>, which is what tied the ordinary
-        /// hang detector - <c>read</c>'s, <c>move_mail</c>'s - to how long a sweep of a
-        /// 50 GB profile may take: raising the sweep raised the composed shape, and the
-        /// composed shape had to fit inside a deadline every other tool shared. It is now
-        /// <c>ComOperationBudgets.FreshnessSweepDeadlineMs</c>. This is a coherence claim
-        /// rather than a mechanism - nothing dispatches <see cref="SearchBudgetMs"/> itself,
-        /// the sweep dispatches <see cref="SweepBudgetMs"/> - and it is kept because it is
-        /// the check that caught the incoherence in the first place.
-        /// </para>
+        /// How long one search may take: a query to the index and the check of recent mail. Nothing is run with this
+        /// number. T1 holds it below <c>ComOperationBudgets.FreshnessSweepDeadlineMs</c>, so that a search cannot
+        /// outlast the deadline at which its own check counts as hanging.
         /// </summary>
         public const int SearchBudgetMs = (SearchIndexTimeoutSeconds * 1000) + SweepBudgetMs;
 
         /// <summary>
-        /// Aggregate budget for one move_mail / archive_mail batch.
+        /// Until when a move_mail or archive_mail call begins with another mail. What was not begun by then is reported
+        /// as not tried, and the EntryIDs of what was moved are given all the same.
         /// <para>
-        /// Each item is 2-3 gateway calls, each bounded on its own, and up to
-        /// <see cref="MoveIdsCap"/> items ran with no bound across the batch and no
-        /// cancellation checkpoint between them - a theoretical 150 round trips at a full
-        /// operation deadline each. Items still attempted after this elapses are reported as
-        /// not attempted, exactly like the audit-log short circuit beside it, so a partial
-        /// batch stays legible and every EntryID that did move is still returned.
+        /// Each mail takes two or three calls to Outlook. What is left of this time bounds the reading and the wait for
+        /// a turn, not the move itself: a move that Outlook has begun gets the whole deadline of an operation
+        /// (<c>ComHostPolicy.DeadlineAfterQueue</c>), because at a deadline the host is ended, whatever it is doing. So
+        /// only a move that hangs takes the call past this time.
         /// </para>
         /// <para>
-        /// IT USED TO EQUAL <c>ComOperationBudgets.OperationDeadlineMs</c>, and an aggregate
-        /// equal to its own unit of work is not an aggregate. The check runs BEFORE each
-        /// item, and each item was a fresh gateway call carrying a full operation deadline
-        /// of its own, so a batch sitting at 119.9 s could start one more item and run to
-        /// ~240 s. T1 pinned the equality, which meant the test enforced the flaw. Two
-        /// things fix it: the value is now strictly below the operation deadline, and each
-        /// item is dispatched with what is LEFT of this budget
-        /// (<see cref="MinimumItemBudgetMs"/> is the floor below which the item is reported
-        /// as not attempted instead).
-        /// </para>
-        /// <para>
-        /// WHAT IS LEFT BOUNDS THE READS AND THE WAIT FOR A TURN, NOT THE MOVE (2026-12-28). A move that Outlook
-        /// has runs to the whole operation deadline (<c>ComHostPolicy.DeadlineAfterQueue</c>), since the COM host is
-        /// ended at a deadline, and with a second left that was in the middle of a healthy move. So this number says
-        /// which items START, and only a move that hangs can take the batch past it, by one deadline. No agent waits
-        /// for that: the call answers within 45 s.
-        /// </para>
-        /// <para>
-        /// 240 000 is 80% of the operation deadline: a full 50-id batch stays comfortably
-        /// servable on a slow profile - the maintainer's instruction is that finishing
-        /// slowly beats giving up - while leaving the hang detector strictly above it, so
-        /// "the batch ran long" and "Outlook stopped answering" remain different events
-        /// with different reports.
+        /// It is below <see cref="ComOperationBudgets.OperationDeadlineMs"/>, so that a long batch and an Outlook that
+        /// hangs are told apart.
         /// </para>
         /// </summary>
         public const int MoveBatchBudgetMs = 240_000;
 
         /// <summary>
-        /// Least budget one move/archive item is dispatched with. Below this the item is
-        /// reported as not attempted rather than started: a sub-second deadline would be
-        /// refused by the COM host's own dispatch floor anyway, and the refusal would
-        /// surface as a bare timeout instead of as the legible per-item "re-issue the rest
-        /// as a smaller batch" the batch short circuit already produces.
-        /// <para>
-        /// Public so T1 pins it beside the budget it divides, exactly like every other value
-        /// in this block.
-        /// </para>
+        /// The least time a mail of a batch is begun with. With less it is reported as not tried, with the advice to
+        /// ask for the rest in a smaller batch. The COM host refuses a deadline shorter than this, which would come
+        /// back as a bare timeout.
         /// </summary>
         public const int MinimumItemBudgetMs = 1_000;
 
-        // ------------------------------------------------------------------ search
-
         /// <summary>
-        /// Runs one search: the index and the mail Outlook has that the index has not, merged and deduped. It answers only
-        /// when the index is shown to hold every other mail of the folders searched, and else it is refused with what is
-        /// wrong and what helps (<see cref="SearchRefusedException"/>, question 260; <c>MailService.SearchFrame.cs</c>). What comes by
-        /// itself it waits for first (<c>MailService.Waiting.cs</c>).
+        /// One search: what the index has and what Outlook has that the index lacks, each mail once. It answers only
+        /// when the index is shown to hold all other mail of the folders searched. Otherwise it is refused with what is
+        /// wrong and what helps (<see cref="SearchRefusedException"/>, <c>MailService.SearchFrame.cs</c>). What comes
+        /// by itself it first waits for (<c>MailService.Waiting.cs</c>).
         /// </summary>
         public SearchOutcome Search(SearchRequest request)
         {
@@ -614,19 +436,18 @@ namespace OutlookAI.Core.Services
             FolderScopeResolution? folderScope = ground.FolderScope;
             IndexQuery query = new IndexQuery
             {
-                // The very place that is counted. Without a scope a statement lists the kinds of item it asks for, to stay off the
+                // The very place that is counted. Without a scope the query names the kinds of item, to stay off the
                 // files on the disk, and an attachment of any other kind would match without being found.
                 Scope = ground.Scope,
 
-                // A list of folder names that is known to be short would leave mail out. Without it the whole mailbox is asked,
-                // and what stands in other folders is no hit (SearchedPlaces).
+                // A list of folder names that is known to be short would leave mail out. Without one the whole mailbox
+                // is asked, and what stands in other folders is no hit (SearchedPlaces).
                 FolderPathsAnyOf = folderScope == null || folderScope.FolderTreeTruncated ? null : folderScope.FolderPaths,
                 Words = words,
                 SearchIn = request.SearchIn,
-                // Message rows of EVERY item class in both message-bearing shapes (gap B3):
-                // meeting requests, NDRs, receipts and posts are mail a user asks about by
-                // name, and the freshness sweep beside this query has always returned them.
-                // An attachment's own row has the file's name for a subject, which no box and no agent means by it.
+                // Every item class: a person also looks for meeting requests, bounces, receipts and posts by name, and
+                // the check of recent mail gives them too. The row of an attachment has the file's name for a subject,
+                // which nobody means who searches subjects.
                 Kinds = request.IncludeAttachmentHits && request.SearchIn != SearchIn.SubjectOnly
                     ? KindFilter.MessagesAndAttachments
                     : KindFilter.MessagesOnly,
@@ -636,15 +457,15 @@ namespace OutlookAI.Core.Services
                 ReceivedBeforeUtc = request.BeforeUtc,
                 IsRead = request.UnreadOnly == true ? false : (bool?)null,
                 HasAttachments = request.HasAttachments,
-                // Over-fetch by ONE row: a full page then means "more matches EXIST",
-                // making the truncated flag definite.
+                // One row more than asked: when it comes, there are more matches.
                 Top = top + 1,
             };
 
             if (ground.IndexAddressable)
             {
-                // Before anything is counted: more words than Windows takes is wrong with the request itself. With a long list of
-                // folders it takes fewer, and then the whole mailbox is asked: what stands in other folders is no hit here either.
+                // Before anything is counted: more words than Windows takes is wrong with the request itself. With a
+                // long list of folders it takes fewer, and then the whole mailbox is asked: what stands in other
+                // folders is no hit here.
                 OrRefuse("the index", () =>
                 {
                     _index.MakeItFit(query);
@@ -684,8 +505,7 @@ namespace OutlookAI.Core.Services
                 sweep.Duplicates = duplicates;
             }
 
-            // Everything a hole was reported by is a refusal now (question 260). What is said here is true of an answer that
-            // is complete.
+            // A gap is a refusal. What is said here is about an answer that is complete.
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
             advice.AddRange(proven.AsTheyWere);
@@ -711,8 +531,7 @@ namespace OutlookAI.Core.Services
             AddTopClampAdvice(advice, request.Top, top);
             AddSnippetClampAdvice(advice, request.SnippetChars, snippetChars);
 
-            // After the list is sorted and trimmed: it describes what the caller GETS, not
-            // what the tiers passed through.
+            // After sorting and cutting, because it is about the hits that are given.
             string? nonMailAdvice = DescribeNonMailHits(summaries);
             if (nonMailAdvice != null)
             {
@@ -739,7 +558,7 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>What a search or a conversation is looked for in, and how far the index has come there.</summary>
+        /// <summary>What a search or a conversation is looked for in, and how far the index is there.</summary>
         private sealed class SearchGround
         {
             /// <summary>The mailbox or folder that was named; null for every mailbox.</summary>
@@ -756,16 +575,15 @@ namespace OutlookAI.Core.Services
             internal bool IndexAddressable { get; set; }
 
             /// <summary>
-            /// The places in the index that carry an open mailbox's name and are not its own, for the answer to name.
+            /// The places in the index that carry an open mailbox's name and are not its own, to name in the answer.
             /// <see cref="SearchedPlaces"/> is what keeps them out, with every other place no open mailbox is tied to.
             /// </summary>
             internal IReadOnlyList<StoreIndexCopies> CopiesLeftOut { get; set; } = Array.Empty<StoreIndexCopies>();
 
             /// <summary>
-            /// The newest mail the index has. It is measured over the SCOPE being searched, not over the profile
-            /// (StalenessScopeFor): it sets this search's sweep window, and a busy store's frontier would otherwise pin a
-            /// quiet store's window to the last few minutes while that store's own index lagged by hours. A mailbox the index
-            /// cannot address is not asked about: no rows is the truth, and gives it the widest window.
+            /// The newest mail the index has of the mailbox that is searched, or of all when none was named. It decides
+            /// how far back the check of recent mail looks. A mailbox the index has no place for is not asked about,
+            /// and gets the widest window.
             /// </summary>
             internal IndexStalenessReport Staleness { get; set; } = IndexStalenessReport.NoRows();
 
@@ -773,13 +591,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Resolves the IDs of <paramref name="request"/> and looks its mailboxes up in the index. It goes by no list from
-        /// before, because an answer says that it is complete: a mailbox opened a minute ago would be missing without a word.
+        /// Reads the IDs of <paramref name="request"/> and looks its mailboxes up in the index. It uses no list from
+        /// before, because an answer says that it is complete: a mailbox opened a minute ago would be missing without a
+        /// word.
         /// </summary>
         private SearchGround FindGround(SearchRequest request)
         {
-            // Q131-Q136: the scope arrives as IDs and is resolved below - never by a caller, so a reused
-            // request cannot carry an earlier search's store or folder into this one.
+            // The scope comes as IDs and is worked out below, so a request that is used twice carries nothing of its
+            // first search.
             request.ScopeStoreName = null;
             request.ScopeStoreEntryId = null;
             request.ScopeFolderPath = null;
@@ -805,29 +624,16 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The index SCOPE the freshness frontier is measured over: the STORE the search is
-        /// scoped to, or null (the whole profile) when it names no store.
+        /// Where in the index the newest mail is looked up: the mailbox of the search, or null for the whole profile.
         /// <para>
-        /// MEASURED 2026-08-18: the probe ran unscoped for every search, so five
-        /// store-scoped searches all reported the same frontier while outlook_health's
-        /// per-store probe reported three values spanning 45.4 hours. That frontier sets the
-        /// sweep window, so a busy store held a quiet store's window down to minutes and
-        /// recent mail in the quiet store fell outside it - and the result reported itself
-        /// fresh.
+        /// Not the whole profile for a search in one mailbox: a busy mailbox would give a quiet one that lags by hours
+        /// a window of minutes, and its recent mail would be in neither part of the answer. In one profile the
+        /// mailboxes were 45 hours apart.
         /// </para>
         /// <para>
-        /// STORE level, not folder level, even for a folder-scoped search. This number is an
-        /// INGESTION frontier, and it only approximates one where mail ARRIVES: a store
-        /// indexes as its own catalog subtree, so its newest indexed item tracks how far its
-        /// ingestion has got. A quiet Archive folder's newest item says nothing about
-        /// ingestion - it is old because nothing arrives there - so scoping the probe to a
-        /// folder would widen that search's sweep window to years and make it read hundreds
-        /// of already-indexed items per folder for nothing.
-        /// </para>
-        /// <para>
-        /// Pure, and public so T1 pins the choice: the alternatives (profile-wide, or the
-        /// folder URL) are both one field away, and neither is distinguishable from this one
-        /// at any call site.
+        /// Not the folder either, when one was named. The newest mail says how far indexing has come only where mail
+        /// arrives. In an archive folder it is old because nothing arrives there, and the check would read hundreds of
+        /// mails that the index has.
         /// </para>
         /// </summary>
         public static string? StalenessScopeFor(FolderScopeResolution? folderScope)
@@ -836,9 +642,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A caller <c>top</c> above <see cref="SearchTopCap"/> is clamped, not rejected -
-        /// but a silent clamp makes a 500-hit request look like a complete 100-hit answer.
-        /// So every cap is reported (soak fix 15).
+        /// A <c>top</c> above <see cref="SearchTopCap"/> is lowered, and the answer says so: who asked for 500 hits and
+        /// got 100 would take them for all.
         /// </summary>
         private static void AddTopClampAdvice(List<string> advice, int requestedTop, int effectiveTop)
         {
@@ -854,16 +659,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The same discipline for <c>snippet_chars</c>, which was the last silent clamp on
-        /// this surface. It is cosmetic - no hit is added or lost by it - and that is exactly
-        /// why it was left: but a caller who asked for 5000 characters of context and got 1000
-        /// has a TRUNCATED snippet that reads like a whole one, and deciding from it that a
-        /// mail is irrelevant is a decision made on text that was cut. Every other cap here is
-        /// reported; this one is now too.
-        /// <para>
-        /// Both directions, because both are silent: a negative value becomes 0, which turns
-        /// snippets off entirely rather than shortening them.
-        /// </para>
+        /// A <c>snippet_chars</c> outside the range is changed, and the answer says so: a text that was cut reads as a
+        /// whole one. A number below 0 becomes 0, which gives no snippets.
         /// </summary>
         private static void AddSnippetClampAdvice(List<string> advice, int requestedChars, int effectiveChars)
         {
@@ -881,28 +678,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// One sentence when a result set contains something other than ordinary mail, and
-        /// nothing at all when it does not.
+        /// One sentence when some of these hits are no ordinary mail; null when all are. A search finds bounces,
+        /// receipts, meeting requests and, in the index, items of a calendar or contacts folder. An app that says "4
+        /// mails about the invoice" while one is a receipt says something untrue.
         /// <para>
-        /// This is where the widening announces itself (gap B3). All three tiers now admit
-        /// every item class, so a search can return a bounce report, a read receipt, a
-        /// meeting request or - from the index tier, which has no folder-type column to
-        /// narrow by - a calendar or contact item. That is the answer being MORE complete,
-        /// not less; but an agent
-        /// relaying "you have 4 mails about the invoice" when one of them is a delivery
-        /// receipt is relaying something false, and nothing else in the payload would have
-        /// told it.
-        /// </para>
-        /// <para>
-        /// It is emitted from the hits themselves rather than from a counter, so it can
-        /// never disagree with the <c>itemClass</c> fields beside it, and it costs exactly
-        /// nothing on the ordinary search where every hit is mail. The tool description says
-        /// none of this: it is 1791 of its 2048 client-truncation units and this is a fact
-        /// about ONE answer, which is what advice is for.
-        /// </para>
-        /// <para>
-        /// Pure and public so T1 pins it - the states it describes need a mailbox holding
-        /// meeting requests and NDRs to produce naturally.
+        /// It is made from the hits, so that it agrees with their <c>itemClass</c>.
         /// </para>
         /// </summary>
         public static string? DescribeNonMailHits(IReadOnlyList<HitSummary>? hits)
@@ -928,10 +708,7 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                // The "..." has to mean something was actually left out. Deriving it from
-                // "the list is full" would make it fire on EXACTLY the cap, which is a
-                // has-more flag that lies - the shape this whole payload discipline exists
-                // to prevent.
+                // "..." only where something was left out, which a full list alone does not say.
                 if (classes.Count >= NonMailClassAdviceCap)
                 {
                     omitted = true;
@@ -954,15 +731,13 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Compact scope block: present for a folder-scoped search, and for a store whose
-        /// scope the index cannot address - the two cases where what was COVERED differs from
-        /// what was asked for.
+        /// What was covered, where that differs from what was asked: a search in a folder, and a mailbox that the index
+        /// has no place for.
         /// </summary>
         private static SearchScopeInfo? DescribeSearchScope(FolderScopeResolution? folderScope, SearchRequest request, string? folderFoundVia)
         {
-            // A store scope with no folder is ordinarily uninteresting - it covers exactly
-            // what was asked for - so it stays out of the payload. StoreNotIndexed does not:
-            // there no statement was sent, and the answer rests on the mailbox being empty.
+            // A whole mailbox is exactly what was asked, so nothing is said of it. Where the index has no place for it
+            // no query was sent, and the answer rests on the mailbox being empty.
             if (folderScope == null
                 || (folderScope.RequestedFolder == null && folderScope.Kind != FolderScopeKind.StoreNotIndexed))
             {
@@ -975,9 +750,8 @@ namespace OutlookAI.Core.Services
                 FolderScopeKind.PrimaryNonRecursive => "folder_only",
                 FolderScopeKind.DelegateFlat => "delegate_folders",
                 FolderScopeKind.DelegateWidened => "delegate_store_widened",
-                // Reported even when a folder WAS named: no index folder scope was built,
-                // so calling this "folder" or "folder_only" would describe a narrowing that
-                // never happened. The folder still bounds the sweep, and is still echoed.
+                // Also when a folder was named: no scope of that folder was built, and "folder" would name a narrowing
+                // that did not happen. The folder still bounds the check of recent mail, and is still named.
                 FolderScopeKind.StoreNotIndexed => "store_not_indexed",
                 _ => "store",
             };
@@ -1000,47 +774,31 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>
-        /// The sweep window(s) for one search: one start per store in scope, plus the fallback
-        /// a store with no index frontier gets, plus what could not be established at all.
-        /// </summary>
+        /// <summary>From when on the check of recent mail reads, for each mailbox.</summary>
         private sealed class SweepWindowPlan
         {
-            /// <summary>Window start for a store with no frontier of its own (unclamped).</summary>
+            /// <summary>
+            /// The start for a mailbox of which the index has no newest mail, before the safety margin.
+            /// </summary>
             internal DateTime FallbackBaseUtc { get; set; }
 
-            /// <summary>Per-store window starts (unclamped), by the store's entry id; empty for a store-scoped search.</summary>
+            /// <summary>
+            /// The start for each mailbox, by its entry id, before the safety margin; null when no mailbox has one of
+            /// its own.
+            /// </summary>
             internal Dictionary<string, DateTime>? PerStoreBaseUtc { get; set; }
         }
 
         /// <summary>
-        /// One sweep window PER STORE, each opened from that store's own index frontier.
+        /// For each mailbox its own window, from its own newest mail in the index. <paramref name="staleness"/> is the
+        /// newest mail of the mailbox that was named, or of the whole profile when none was.
         /// <para>
-        /// A store-scoped search already had this: its frontier probe is scoped to the store
-        /// (<see cref="StalenessScopeFor"/>), so <paramref name="staleness"/> IS that store's
-        /// window base and nothing more is probed. An UNSCOPED search did not - it opened one
-        /// window from the profile-wide frontier, which is the newest instant any store
-        /// ingested, so a store lagging by hours was swept back only as far as the busiest
-        /// store's clock and the rest of its gap sat in neither tier: not indexed yet, and
-        /// before the window. Half of the per-store fix landed and read like all of it.
+        /// One window for the whole profile would start at the newest mail of the busiest mailbox, and what a slower
+        /// one lacks before that would be missing without a word. Asking for each mailbox took 14 to 21 ms.
         /// </para>
         /// <para>
-        /// COST, measured rather than assumed (2026-08-18, this machine, OleDb over the live
-        /// SystemIndex): a scoped frontier probe is 14-21 ms, so two stores cost
-        /// 33-39 ms median per unscoped search. The same runs measured the
-        /// reason it is worth paying: the two stores' frontiers sat 11 min 19 s apart, so the
-        /// single profile-wide window was eleven minutes short for one of them, silently.
-        /// That is the cost of the completeness, stated so it is known, not so it can be
-        /// traded against - a store swept from another store's clock returns less than it
-        /// should and says nothing.
-        /// </para>
-        /// <para>
-        /// THE FALLBACK IS THE WIDEST WINDOW, NOT THE PROFILE FRONTIER. A store that is tied to
-        /// no place in the index is exactly the store whose frontier we could not measure, so
-        /// giving it the profile-wide value would hand the one store that needs a wide window
-        /// the narrowest one on the profile. It gets <see cref="EmptyIndexSweepWindow"/>
-        /// instead: over-covering costs sweep time and is bounded by the per-folder cap;
-        /// under-covering loses mail silently.
+        /// A mailbox without a place in the index gets the widest window, <see cref="EmptyIndexSweepWindow"/>: too wide
+        /// costs time, which the cap for each folder bounds, and too narrow loses mail.
         /// </para>
         /// </summary>
         private SweepWindowPlan ResolveSweepWindows(SearchRequest request, IndexStalenessReport staleness)
@@ -1050,7 +808,7 @@ namespace OutlookAI.Core.Services
 
             if (request.ScopeStoreName != null)
             {
-                // Scoped: the search's own probe was already scoped to this store. It is named as well, which says that the index has mail of it.
+                // This mailbox was asked about already. Its entry says that the index has mail of it.
                 plan.FallbackBaseUtc = staleness.NewestIndexedReceivedUtc ?? emptyIndexBase;
                 if (staleness.NewestIndexedReceivedUtc is DateTime newest && request.ScopeStoreEntryId is string scopedTo)
                 {
@@ -1060,19 +818,16 @@ namespace OutlookAI.Core.Services
                 return plan;
             }
 
-            // Unscoped: the fallback window is the widest one, off the wall clock.
             plan.FallbackBaseUtc = emptyIndexBase;
             if (!staleness.NewestIndexedReceivedUtc.HasValue)
             {
-                // The profile-wide probe found no mail ANYWHERE: an unindexed profile, which
-                // is the shape a local-PST-only Outlook takes when Windows Search never
-                // indexed it. No store has a frontier of its own then.
+                // No mail of any mailbox in the index, as on a PC where Windows Search never indexed Outlook.
                 return plan;
             }
 
             try
             {
-                // Each of the profile's stores by its OWN index store (Q92/Q99).
+                // Each mailbox by the place in the index that is its own.
                 StoreIndexMap? map = TryGetStoreIndexMap(SearchIndexTimeoutSeconds);
                 foreach ((string storeEntryId, string storePrefix) in StoreFrontierScopes(map))
                 {
@@ -1090,22 +845,22 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // A frontier probe is an optimisation of the WINDOW, never a precondition of
-                // the search: whatever was not probed keeps the widest window, which
-                // over-covers. Failing the search here would turn a slow indexer into no
-                // answer at all.
+                // What was not asked keeps the widest window, which reads more than it must. Failing here would make a
+                // slow index into no answer at all.
             }
 
             return plan;
         }
 
         /// <summary>
-        /// Reads from Outlook the mail that came in since the index last took something in, and says which of it the search
-        /// is after. Every search asks anew: a mail that came in since the last one is in no number of the index's, so an answer
-        /// by what Outlook gave some seconds ago would miss it and call itself complete. When it fails, the search refuses
-        /// (<see cref="NewMailCheck.Failure"/>). Of the mailboxes in <paramref name="leavingOut"/>, by entry id, nothing is read.
-        /// <paramref name="isMember"/> decides in place of the words and filters where the question
-        /// is which mails are of one conversation.
+        /// Reads from Outlook the mail that came in since the index last took something in, and says which of it the
+        /// search is after. Every search asks anew: a mail that came in since the last one is in no number of the
+        /// index, so what Outlook gave some seconds ago would miss it. When it fails, the search refuses
+        /// (<see cref="NewMailCheck.Failure"/>).
+        /// <para>
+        /// Of the mailboxes in <paramref name="leavingOut"/>, by entry id, nothing is read. <paramref name="isMember"/>
+        /// decides in place of the words and filters where the question is which mails are of one conversation.
+        /// </para>
         /// </summary>
         private NewMailCheck CheckNewMail(
             SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient, IndexStalenessReport staleness,
@@ -1127,33 +882,20 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            // The window is the whole span the index may lack, whatever period the search asks for: the numbers of a folder
-            // come out only with every mail the index lacks, and the period is a filter on the items below.
+            // All the time the index may lack, whatever period the search asks for: the numbers of a folder come out
+            // only with every mail the index lacks. The period is a filter on the mails below.
             DateTime plannedGapStart = WidestWindow(baseGapStart, perStoreBase);
             info.GapStartUtc = plannedGapStart;
 
-            // The sweep follows the SEARCH scope (soak fix 13): a folder-scoped search
-            // sweeps exactly that folder subtree (the index tier's SCOPE= is recursive,
-            // so the sweep is too), anything else sweeps the arrival-path default
-            // folders of the store(s) in scope. Before the fix every search swept
-            // Inbox + Sent Items only, so mail a server-side rule filed elsewhere on
-            // arrival was invisible until the index caught up.
-            //
-            // The mailbox goes by its entry id: two can carry one name, and the other one's mail is no answer. One without an id
-            // that reads is swept by nothing, and then the comparison of the numbers says what is missing. Whatever comes back is
-            // of that mailbox, or of the folder, alone.
+            // The folder that was named, with what is below it unless the caller said otherwise; else the default
+            // folders of the mailboxes in scope.
+            // The mailbox goes by its entry id, because two can have one name. One without a readable id is not read,
+            // and the comparison of the numbers then says what is missing.
             SweptStore? onlyStore = request.ScopeStoreName == null ? null : new SweptStore(request.ScopeStoreEntryId ?? string.Empty);
 
-            // The default folder set is shallow by construction (SweepFolder, not
-            // SweepScopedFolderById), so only a folder-scoped sweep can honor the flag.
             bool oneFolder = request.ScopeFolderEntryId != null;
             bool sweepRecursive = oneFolder && request.IncludeSubfolders;
 
-            // Gap E2. The token and the sentence are set in ONE statement from ONE classifier,
-            // so the branchable field and the prose describe the same breadth by construction.
-            // Both stay paired with the sweep that was PLANNED - a refused or failed sweep
-            // returns before this and carries neither, because "it covered the default
-            // folders" is a claim about coverage, and those paths covered nothing.
             info.ScopeShape = ClassifySweepScope(oneFolder, request.IncludeSubfolders);
             info.Scope = DescribeSweepScope(info.ScopeShape);
 
@@ -1161,11 +903,8 @@ namespace OutlookAI.Core.Services
             ComSweepResult sweepResult;
             try
             {
-                // Two budgets, one relationship. The inner one is what the walk itself
-                // measures and stops on gracefully; the outer one is the gateway
-                // deadline that reclaims a host which did not answer at all. The gap
-                // between them is the return trip, so a slow sweep always ends as
-                // partial coverage rather than as a timeout and a killed host.
+                // The inner time is shorter than the outer one by the way back, so a slow check ends with part of the
+                // folders and not with a host that is ended.
                 sweepResult = _gateway.Run(
                     s => s.SweepFoldersNewerThan(
                         baseGapStart, SweepPerFolderCap, includeBodies: true, onlyStore, sweepRecursive,
@@ -1175,7 +914,7 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Late-bound COM maps some HRESULTs to plain .NET exception types (e.g. E_INVALIDARG -> ArgumentException).
+                // Some failures of COM arrive as ordinary .NET exceptions, such as E_INVALIDARG as ArgumentException.
                 info.Performed = false;
                 info.Error = ComObjects.DescribeFailure(ex);
                 check.Failure = ex;
@@ -1190,10 +929,8 @@ namespace OutlookAI.Core.Services
             check.Read = NewMailRead.Of(sweepResult, store => WindowOf(store, perStoreBase, baseGapStart));
             check.DraftsNotRead.UnionWith(sweepResult.DraftsNotRead);
 
-            // What the sweep ACTUALLY looked back to, now that the stores it visited are
-            // known: the planned value has to assume the fallback window applies to someone,
-            // and on a fully catalogued profile it applies to no one. Reporting the plan
-            // would say "swept back 7 days" over a sweep that swept back eleven minutes.
+            // Of the mailboxes that were read. The planned start assumes that some mailbox needs the widest window, and
+            // the answer would say "7 days" of a check that looked eleven minutes back.
             info.GapStartUtc = WindowActuallyUsed(sweepResult, baseGapStart, perStoreBase) ?? plannedGapStart;
 
             SiftNewMail(request, words, sender, recipient, sweepResult.Items, check, isMember);
@@ -1207,8 +944,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Says of each of these mails whether the search is after it. <paramref name="isMember"/> decides for thread, which looks
-        /// for no words; null is that it cannot be said.
+        /// Says of each of these mails whether the search is after it. <paramref name="isMember"/> decides for thread,
+        /// which looks for no words; null is that it cannot be said.
         /// </summary>
         private static void SiftNewMail(
             SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient,
@@ -1220,8 +957,8 @@ namespace OutlookAI.Core.Services
                 info.ItemsSeen++;
                 check.Seen.Add(item);
 
-                // The COM layer bounds each body it reads so a frame too big to send cannot be built
-                // (OutlookComSession.SweepBodyCharsCap / SweepBodyBytesBudget).
+                // OutlookComSession cuts long texts, so that the answer fits in one frame (SweepBodyCharsCap,
+                // SweepBodyBytesBudget).
                 if (item.BodyTruncated == true && item.FolderKind != OutlookComSession.WholeSweptFolderKind)
                 {
                     info.ItemsBodyCapped = (info.ItemsBodyCapped ?? 0) + 1;
@@ -1242,8 +979,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether a search is after this mail; null when what was read of it does not say. What is certain goes first: a mail
-        /// that one thing asked for rules out is no hit, whatever could not be read of it.
+        /// Whether a search is after this mail; null when what was read of it does not say. A mail that one filter
+        /// rules out is no hit, whatever could not be read of it.
         /// </summary>
         private static bool? IsAsked(ComMailBrief item, SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient)
         {
@@ -1269,34 +1006,15 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The COM error token that means "the item could not be OPENED where we looked" -
-        /// set by every by-EntryID operation at its <c>GetItemFromID</c> and nowhere else, so
-        /// it is the one failure a second attempt against a different store can fix, and the
-        /// one that is guaranteed to have changed nothing yet.
-        /// <para>
-        /// Aliased from <see cref="ComErrorTokens.ItemNotFound"/> rather than spelt again:
-        /// the writer and the reader of this word sit in different namespaces, and while it
-        /// was written twice a COM path that stopped setting it broke a retry loop silently.
-        /// Now the two cannot disagree.
-        /// </para>
+        /// The item did not open where it was looked for (<see cref="ComErrorTokens.ItemNotFound"/>). It is the one
+        /// failure that another mailbox can repair, and nothing was changed yet.
         /// </summary>
         public const string ItemNotFoundToken = ComErrorTokens.ItemNotFound;
 
         /// <summary>
-        /// Whether a failed by-EntryID operation should be re-attempted store by store: only
-        /// for a bare EntryID (no store was known), and only when the item was not FOUND.
-        /// <para>
-        /// One rule in one place because the two loops that needed it had drifted apart in
-        /// opposite directions, each in a way its own author could not see. <c>reply_draft</c>
-        /// and friends retried on failure ALONE, so a compose or Save error fanned out across
-        /// every store on the profile - and creating a draft is not idempotent, so a run that
-        /// still ended in failure could leave an orphan per store, none of whose ids the
-        /// caller ever learns. <c>update_draft</c> and <c>discard_draft</c> asked for this
-        /// token, which their COM layer never produced, so their retry was dead code and a
-        /// draft in a non-default store answered with an opaque <c>COMException 0x...</c>
-        /// instead of being found.
-        /// </para>
-        /// <para>Pure, and public so T1 pins the rule without a mailbox.</para>
+        /// Whether a call for a bare EntryID is to be repeated in the other mailboxes: only when no mailbox was known
+        /// and the item did not open. After any other failure the call may have made a draft, and a repeat would leave
+        /// one in every mailbox.
         /// </summary>
         public static bool ShouldSearchOtherStores(string? storeId, bool succeeded, string? error)
         {
@@ -1304,11 +1022,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether the store-by-store loop should try the NEXT store. It stops the moment a
-        /// store answers - with the item, or with any refusal other than "not found". A store
-        /// that opened the item has answered the question the loop is asking, and trying the
-        /// rest would repeat work that is not free: an update re-applies attachments and
-        /// signatures, a derived draft leaves another orphan behind.
+        /// Whether the next mailbox is to be tried. It ends with the first one that answers, also with a refusal: past
+        /// the open a repeat would attach files again or leave another draft.
         /// </summary>
         public static bool KeepSearchingStores(bool succeeded, string? error)
         {
@@ -1316,7 +1031,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Puts the hits of the index and those of the new mail into one order: the newest first, and last what has no date.
+        /// Puts the hits of the index and those of the recent mail into one order: the newest first, and last what has
+        /// no date.
         /// </summary>
         public static void SortNewestFirst(List<HitSummary> summaries)
         {
@@ -1329,10 +1045,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The EARLIEST of a set of per-store window starts and the fallback every unnamed
-        /// store gets - i.e. the widest window the sweep opens. Pure, and public so T1 pins
-        /// the direction: taking the latest instead would report a sweep as covering less
-        /// than it did, which is the safe-looking error that hides a real one.
+        /// The earliest start of these windows, <paramref name="fallbackUtc"/> included, which is the widest the check
+        /// opens.
         /// </summary>
         public static DateTime WidestWindow(DateTime fallbackUtc, IReadOnlyDictionary<string, DateTime>? perStoreUtc)
         {
@@ -1352,8 +1066,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The widest window over the stores the sweep ACTUALLY read (<see cref="ComSweepResult.StoresRead"/>), or null when it
-        /// read none. Pure over the COM result, so T1 pins it without a mailbox.
+        /// The earliest start among the mailboxes that were read (<see cref="ComSweepResult.StoresRead"/>); null when
+        /// none was.
         /// </summary>
         public static DateTime? WindowActuallyUsed(
             ComSweepResult result,
@@ -1378,18 +1092,17 @@ namespace OutlookAI.Core.Services
             return widest;
         }
 
-        /// <summary>From when on a store was swept: its own start, by its entry id, or the one for every store without.</summary>
+        /// <summary>
+        /// From when on a mailbox was read: its own start, by its entry id, or the one for every mailbox without.
+        /// </summary>
         private static DateTime WindowOf(string? storeEntryId, IReadOnlyDictionary<string, DateTime>? perStoreUtc, DateTime fallbackUtc)
         {
             return storeEntryId != null && perStoreUtc != null && perStoreUtc.TryGetValue(storeEntryId, out DateTime since) ? since : fallbackUtc;
         }
 
-        // ------------------------------------------------------------------ read
-
         /// <summary>
-        /// Reads one item by hit id (from search/thread) or by a REAL EntryID hex
-        /// string. Index hits are located lazily (HitLocator) and the located EntryID is
-        /// cached for the rest of the process lifetime.
+        /// Reads one item, by the id of a hit of search or thread or by an EntryID. A hit of the index is looked up in
+        /// Outlook when it is first read, and its EntryID is kept as long as the server runs.
         /// </summary>
         public ReadOutcome Read(
             string id,
@@ -1415,10 +1128,8 @@ namespace OutlookAI.Core.Services
 
             (string entryId, string? storeId, string? locatedVia, long locateMs, string? hitId) = ResolveToEntryId(id);
 
-            // True body paging (D37): a continuation read (body_offset > 0) is served
-            // from the cached one-time extraction - the body is NOT re-transferred over
-            // COM. An offset-0 read always extracts fresh and refreshes the cache, so
-            // plain re-reads keep their always-fresh semantics.
+            // A read that goes on further into the body takes it from the cache and does not fetch it from Outlook
+            // again. A read from the start always asks Outlook.
             string cachedBody = string.Empty;
             string cachedOrigin = "none";
             bool haveCachedBody = bodyOffset > 0 && _bodies.TryGet(entryId, out cachedBody, out cachedOrigin);
@@ -1428,11 +1139,8 @@ namespace OutlookAI.Core.Services
                 ComItemDetail? d = s.TryReadItem(entryId, storeId, includeHeaders, includeBody: !haveCachedBody, out string? error, includeHtml);
                 if (ShouldSearchOtherStores(storeId, d != null, error))
                 {
-                    // Direct EntryID without a known store: retry across stores, and ONLY
-                    // when the item could not be OPENED. The guard used to be `d == null`
-                    // alone, which asked every store on the profile to re-open an item that
-                    // one of them had already opened and then failed to snapshot - a body
-                    // Outlook would not render reads the same as an id that is not there.
+                    // An EntryID without a known mailbox: try each one, and only while the item does not open. One that
+                    // opened but could not be read would fail in the same way again.
                     foreach (ComStoreDetail store in GetStoreDetails(s))
                     {
                         d = s.TryReadItem(entryId, store.StoreId, includeHeaders, includeBody: !haveCachedBody, out error, includeHtml);
@@ -1482,10 +1190,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<RecipientView> recipients = CapRecipients(detail.Recipients, out int recipientTotal, out bool recipientsTruncated);
             IReadOnlyList<AttachmentView> attachments = CapAttachments(detail.Attachments, out int attachmentTotal, out bool attachmentsTruncated);
 
-            // The raw HTML is bulky, so it obeys the payload discipline: one
-            // window from the START (no paging - the point is to inspect structure), with
-            // the true total size and a truncation flag always reported. Its budget is its
-            // own (HtmlCharsDefault), see that constant for why.
+            // The start of the HTML and no paging: it is for looking at how the mail is built.
             string? bodyHtml = null;
             long? bodyHtmlTotalChars = null;
             bool? bodyHtmlTruncated = null;
@@ -1535,7 +1240,10 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>What to do instead where this is no mail, or what of it Outlook did not give; null where there is nothing to say.</summary>
+        /// <summary>
+        /// What to do instead where this is no mail, or what of it Outlook did not give; null when there is nothing to
+        /// say.
+        /// </summary>
         private static string? ReadAdvice(ComItemDetail detail, string bodyOrigin, bool includeHtml)
         {
             if (detail.ItemClass == OutlookComSession.ContactWork.OlContact || detail.ItemClass == OutlookComSession.ContactWork.OlDistributionList)
@@ -1553,11 +1261,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// read's <c>folder</c>: the folder's names from the top of its store down, joined by <c>/</c> - the
-        /// way list_folders, find_folder, search and move_mail print a folder - from Outlook's own
-        /// <c>Folder.FolderPath</c> (<c>\\Store\Inbox\Projects</c>), whose store name, backslashes and
-        /// escapes it used to hand on as they were. The store is beside it as <c>store</c> and
-        /// <c>storeId</c>, the folder's address as <c>folderId</c>. Null when Outlook gave no path. Pure.
+        /// The folder a read names: the names from the top of its mailbox down, joined by <c>/</c> as the other tools
+        /// do, from Outlook's <c>\\Store\Inbox\Projects</c>. Null when Outlook gave no path.
         /// </summary>
         public static string? DescribeReadFolder(string? outlookFolderPath, string? storeDisplayName)
         {
@@ -1566,18 +1271,13 @@ namespace OutlookAI.Core.Services
                 : OutlookComSession.ToStoreRelativeFolderPath(outlookFolderPath, storeDisplayName);
         }
 
-        // ------------------------------------------------------------------ save_attachment
-
         /// <summary>
-        /// Saves one attachment of a hit/EntryID to disk and returns the absolute path - into
-        /// OutlookAI's download folder or a folder inside it, and nowhere else (Q198 (a);
-        /// <see cref="AttachmentFileWriter"/>).
+        /// Saves one attachment to disk and gives its full path. It goes into OutlookAI's download folder or a folder
+        /// inside it, and nowhere else (<see cref="AttachmentFileWriter"/>).
         /// </summary>
-        /// <param name="targetDirectory">
-        /// Null for the download folder itself; a relative path for a folder inside it; or a full path
-        /// that must lead into it. Anything else is refused with
-        /// <see cref="AttachmentFolderRefusedException"/> before Outlook is asked anything.
-        /// </param>
+        /// <param name="targetDirectory">Null is the download folder; a relative path is a folder inside it; a full
+        /// path has to lead into it. Anything else is refused with <see cref="AttachmentFolderRefusedException"/>
+        /// before Outlook is asked.</param>
         public SaveAttachmentOutcome SaveAttachment(string id, int attachmentIndex, string? targetDirectory = null)
         {
             if (string.IsNullOrWhiteSpace(id))
@@ -1590,10 +1290,9 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("attachment_index is 1-based.", nameof(attachmentIndex));
             }
 
-            // The folder is decided here, on the disk, before Outlook is started or asked anything; the
-            // COM host checks it again, and the writer once more right before the write, under its final
-            // path. What travels on is what was asked: the final path of a download folder on a network
-            // share is a path that is refused when a caller asks for it.
+            // The folder is checked here before Outlook is started, again by the COM host, and by the writer right
+            // before it writes. What is passed on is the folder as it was asked: the final path of a download folder on
+            // a network share would be refused.
             AttachmentFileWriter.CheckFolder(targetDirectory);
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
@@ -1603,13 +1302,9 @@ namespace OutlookAI.Core.Services
                     entryId, storeId, attachmentIndex, targetDirectory, out long sizeBytes, out string? left, out string? error);
                 if (ShouldSearchOtherStores(storeId, saved != null, error))
                 {
-                    // Direct EntryID without a known store, and ONLY when the item could not
-                    // be OPENED. This loop writes to disk, which is why save_attachment is
-                    // classified MUTATING (ComSessionOperations). Under the old `saved ==
-                    // null` guard, an attachment index that was out of range, or a save that
-                    // failed on permissions, re-ran the whole save against every store on
-                    // the profile - so a partially written or oddly named file could be left
-                    // behind per store while the call still reported failure.
+                    // Only while the item does not open. After that this writes to disk: an attachment number that does
+                    // not exist or a save that fails would be repeated in every mailbox, and could leave a file each
+                    // time.
                     foreach (ComStoreDetail store in GetStoreDetails(s))
                     {
                         saved = s.TrySaveAttachment(
@@ -1629,8 +1324,8 @@ namespace OutlookAI.Core.Services
                 return (saved, sizeBytes);
             });
 
-            // Write-op audit is load-bearing from Phase 4: a failure surfaces (with the
-            // saved path preserved in the message) instead of being swallowed.
+            // When the line for the audit log cannot be written, the call fails, and its message names the file that
+            // was saved.
             try
             {
                 Audit.AuditLog.Append(
@@ -1658,9 +1353,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A saved file's path as the audit log holds it, which never holds a subject. Outlook names the file of an
-        /// attached mail after that mail's subject, and so do other mail programs, so of a mail's file the log has the
-        /// folder and the kind, <c>*.msg</c>. The line's time and size tell which file there it is. Pure.
+        /// The path of a saved file as the audit log holds it. Outlook and other mail programs name the file of an
+        /// attached mail after its subject, which the log never holds, so of such a file it has the folder and the
+        /// kind, <c>*.msg</c>. The time and size in the line tell which file it is.
         /// </summary>
         internal static string PathForTheLog(string savedPath)
         {
@@ -1671,29 +1366,15 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What save_attachment answers when the write failed, and whether it may claim the
-        /// disk was left alone.
-        /// <para>
-        /// "Attachment could not be saved" was false in two directions at once. A
-        /// <c>SaveAsFile</c> that throws part-way leaves whatever it had already written, at
-        /// a path the caller was never told - and a clashing name gets a numeric suffix
-        /// chosen inside the COM layer, so the caller could not even guess it. The writer looks
-        /// for that file after the failure, and it is named here when it is there.
-        /// </para>
-        /// <para>
-        /// The other direction was worse and is fixed at its source: the size read that
-        /// followed the save sat inside the same <c>try</c>, so an IOException from
-        /// <c>FileInfo.Length</c> reported "could not be saved" over a file that was saved
-        /// in full. It is best-effort now, in
-        /// <c>OutlookComSession.TrySaveAttachment</c>.
-        /// </para>
+        /// What save_attachment answers when the write failed, and what may be on the disk. A <c>SaveAsFile</c> that
+        /// fails half way leaves what it had written, under a name the caller does not know because a number is added
+        /// when the name is taken. The writer looks for that file, and the answer names it.
         /// </summary>
         private static Exception BuildAttachmentSaveFailure(string? comError, string? leftPath)
         {
             if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.SaveFolderRefused, out string refusal))
             {
-                // Q198 (a), refused in the COM host - before the item was opened, or by the writer
-                // before it made or wrote anything - so nothing reached the disk.
+                // Refused before anything was written.
                 return new AttachmentFolderRefusedException(refusal);
             }
 
@@ -1716,12 +1397,7 @@ namespace OutlookAI.Core.Services
                 + "than replacing it, because this tool never overwrites.");
         }
 
-        // ------------------------------------------------------------------ show-me
-
-        /// <summary>
-        /// Opens a mail in a visible Outlook Inspector window (MailItem.Display) so the
-        /// user can see it. Accepts a hit id or a raw EntryID like read does.
-        /// </summary>
+        /// <summary>Opens a mail in a window of its own in Outlook, by the id of a hit or an EntryID.</summary>
         public OpenInOutlookOutcome OpenInOutlook(string id)
         {
             if (string.IsNullOrWhiteSpace(id))
@@ -1735,12 +1411,8 @@ namespace OutlookAI.Core.Services
                 ComOpenResult? d = s.TryDisplayItem(entryId, storeId, out string? error);
                 if (ShouldSearchOtherStores(storeId, d != null, error))
                 {
-                    // Direct EntryID without a known store, and ONLY when the item could not
-                    // be OPENED. open_in_outlook is classified MUTATING (ComSessionOperations)
-                    // because Display() puts a window on the user's screen and can mark the
-                    // mail read. Under the old `d == null` guard a failing Display was retried
-                    // against every store, so an item that WAS found could be displayed - or
-                    // marked read - once per store before the call reported failure.
+                    // Only while the item does not open. Display puts a window on the screen and can mark the mail as
+                    // read, and a repeat would do that once for every mailbox.
                     foreach (ComStoreDetail store in GetStoreDetails(s))
                     {
                         d = s.TryDisplayItem(entryId, store.StoreId, out error);
@@ -1754,7 +1426,7 @@ namespace OutlookAI.Core.Services
                 return d ?? throw BuildDisplayFailure(error);
             });
 
-            // open_in_outlook is a UI action, not a data write - audit stays best-effort.
+            // It changes no mail, so the call goes through also when the log cannot be written.
             try
             {
                 Audit.AuditLog.Append("open_in_outlook", ("entryId", displayed.EntryId));
@@ -1773,19 +1445,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What open_in_outlook answers when it failed, and whether it may claim the item
-        /// was left alone.
-        /// <para>
-        /// <c>Display()</c> is the LAST call in the sequence, so a failure reported over it
-        /// is precisely the case where the window may already be on screen and the mail may
-        /// already have been marked read. "Item could not be displayed" said the opposite.
-        /// </para>
+        /// What open_in_outlook answers when it failed. <c>Display()</c> is its last step, so after a failure there the
+        /// window can be on the screen and the mail marked as read.
         /// </summary>
         private static Exception BuildDisplayFailure(string? comError)
         {
             if (string.Equals(comError, Com.ComErrorTokens.ItemNotFound, StringComparison.Ordinal))
             {
-                // Set at the open and nowhere else: nothing was displayed and nothing read.
+                // Nothing was opened, so nothing was shown or marked as read.
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
                     "The item could not be opened, so nothing was displayed. Re-run search - it may have moved "
@@ -1799,11 +1466,7 @@ namespace OutlookAI.Core.Services
                 + "Ask the user what they can see rather than opening it again.");
         }
 
-        /// <summary>
-        /// Maps the tool-facing scope name to the OlSearchScope enum value
-        /// (feature-tested live in Phase 3: all four values accepted on this Outlook
-        /// build).
-        /// </summary>
+        /// <summary>The OlSearchScope value for a scope of show_search_results. Outlook takes all four.</summary>
         public static int MapSearchScope(string scope)
         {
             switch (NormalizeScopeName(scope))
@@ -1828,9 +1491,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Copies what the check of new mail did onto the answer. Whether it cost the answer anything is not told by these
-        /// counters: the numbers of mails are compared for that, and a search that lacks one is refused (question 260). They are
-        /// the check's own, which covers what the search covers and nothing else. Public and pure for T1.
+        /// Copies what the check of recent mail counted onto the answer. Whether the answer lacks a mail is not read
+        /// from these: for that the numbers of mails are compared, and a search that lacks one is refused.
         /// </summary>
         public static void ApplySweepCounters(SweepInfo info, ComSweepResult result)
         {
@@ -1858,19 +1520,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The subject-length gate for every draft path, in ONE place - and the only place
-        /// the number reaches an agent's eyes, so the message quotes
-        /// <see cref="SubjectCharsCap"/> rather than restating it. The cap is inclusive: a
-        /// subject of exactly <see cref="SubjectCharsCap"/> characters is accepted.
-        /// <para>
-        /// This limit is taught by the ERROR, not by the tool schema: an over-long subject
-        /// is rare, and spending description budget on it would cost every call to warn
-        /// about a mistake almost none of them make. That is only a fair trade while the
-        /// error is one a model can self-correct from without a second question, which is
-        /// what <see cref="BuildOverlongSubjectMessage"/> owes it - the same contract as
-        /// the writing-rules gate, send's confirm-code refusal and the fail-closed
-        /// attachment validation, and it is pinned in T1 and over the wire in T3.
-        /// </para>
+        /// Refuses a subject longer than <see cref="SubjectCharsCap"/>; one of exactly that length is fine. The tool
+        /// descriptions do not name the limit, because a longer subject is rare. So the message has to hold all an app
+        /// needs to do it right the second time.
         /// </summary>
         private static void RequireSubjectWithinCap(string? subject, string parameterName)
         {
@@ -1881,14 +1533,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What an agent is told when a subject exceeds <see cref="SubjectCharsCap"/>: the
-        /// limit as a number, what was actually supplied (its LENGTH, never the subject
-        /// itself), the fact that nothing was written, and the retry that works.
-        /// <para>
-        /// Public because T1 pins those four properties against a future edit that shortens
-        /// this back to "invalid subject". Every draft path shares it, so no two of them can
-        /// answer the same mistake differently.
-        /// </para>
+        /// What the refusal of a long subject says: the limit, the length that was given and not the subject itself,
+        /// that nothing was written, and how to call again. T1 holds it to all four.
         /// </summary>
         public static string BuildOverlongSubjectMessage(int suppliedLength)
         {
@@ -1899,9 +1545,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Creates a new draft in <paramref name="account"/>'s Drafts folder with that
-        /// account's identity and signature, optionally
-        /// displayed for the user (D4 default). Never sends. Audit-logged (load-bearing).
+        /// Makes a draft in the Drafts folder of <paramref name="account"/>, with the sender and the signature of that
+        /// account, and shows it unless told otherwise. It never sends.
         /// </summary>
         public DraftOutcome NewDraft(
             string account,
@@ -1950,12 +1595,9 @@ namespace OutlookAI.Core.Services
                     account, toList, subject!, draftBody, display, signatureOverride, options,
                     out string? savedEntryId, out string? error);
 
-                // REGISTERED BEFORE the call is judged, and that ordering is the fix. The
-                // draft is committed by Save() and four COM steps follow it; a failure in any
-                // of them used to end here with the id never learned, so the item sat in
-                // Drafts where discard_draft - which can only reach ids this registry holds -
-                // was structurally unable to touch it. Registering an id for a draft that
-                // then succeeded costs nothing: the success path registers the same id again.
+                // Before the failure is looked at: a draft is there as soon as it is saved, and steps follow that can
+                // fail. discard_draft takes only drafts that are registered here. For a draft that was made well this
+                // does no harm.
                 RegisterWritten(savedEntryId, draftBody);
                 return r ?? throw DraftNotAsAsked.OfACreatedDraft("new_draft", error, savedEntryId)
                     ?? BuildDraftCreationFailure(error, account, savedEntryId);
@@ -1967,19 +1609,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Re-reads a just-saved draft's attachments in a SEPARATE COM call and returns the
-        /// better of the two snapshots.
-        /// <para>
-        /// Soak fix 21, and it fixes a defect that was reported to us as data loss: the
-        /// snapshot taken INSIDE a compose call reports an attachment Outlook materialized
-        /// during that composition - a signature's inline logo - as ZERO bytes, and in the
-        /// HTMLBody-fallback shape does not see it at all. Nothing is wrong with the item;
-        /// the size is simply not committed while the composing call still holds the item
-        /// open, which is why <c>read</c> always reported it correctly and the draft tools
-        /// did not. A second, plain call answers the truth, so every draft tool now echoes
-        /// the same bytes the recipient will get. Failure here can never fail a draft: the
-        /// original snapshot is kept.
-        /// </para>
+        /// Reads the attachments of a draft that was just saved in a call of its own, and gives the better of the two
+        /// readings. Within the call that makes the draft, Outlook gives the size of a picture it just put in, such as
+        /// the logo of a signature, as 0 bytes, or does not list it at all. When this reading fails, the first one
+        /// stands.
         /// </summary>
         private IReadOnlyList<Com.ComAttachmentInfo> VerifiedAttachments(
             Com.ComDraftInfo draft,
@@ -1998,18 +1631,15 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception)
             {
-                // Reporting must never cost a caller their draft.
+                // The draft is made; a list of its attachments is no reason to fail.
                 return inHand;
             }
         }
 
         /// <summary>
-        /// Picks the ONE body form a draft call supplied and prepares it for the COM layer
-        /// (soak fix batch B - B1). Exactly one of <paramref name="body"/> (plain text, the
-        /// unchanged default) and <paramref name="bodyHtml"/> (HTML) must be present; the
-        /// HTML is put through <see cref="Text.HtmlFragmentNormalizer"/> here, PRE-COM, so a
-        /// hostile or malformed fragment is repaired (or rejected) before it can touch a
-        /// mailbox, and everything that changed is reported back to the caller.
+        /// Takes the one body a call gave: <paramref name="body"/> as plain text or <paramref name="bodyHtml"/>. HTML
+        /// goes through <see cref="Text.HtmlFragmentNormalizer"/> before Outlook is asked, and what was changed in it
+        /// is told to the caller.
         /// </summary>
         private static ComDraftBody ResolveDraftBody(string? body, string? bodyHtml, string placementHint, out IReadOnlyList<string> htmlAdjustments)
         {
@@ -2050,7 +1680,9 @@ namespace OutlookAI.Core.Services
             return ComDraftBody.FromHtml(normalized.Html);
         }
 
-        /// <summary>Registers a draft that holds <paramref name="written"/>, with the tables that came with it.</summary>
+        /// <summary>
+        /// Registers a draft made here that holds <paramref name="written"/>, with the tables that came with it.
+        /// </summary>
         private void RegisterWritten(string? entryId, ComDraftBody written)
         {
             _draftRegistry.Register(entryId);
@@ -2058,9 +1690,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Creates a reply (or reply-all) draft for a hit id / EntryID via COM
-        /// <c>Reply()</c>/<c>ReplyAll()</c> - threading and quoted history preserved,
-        /// agent text above the quote, saved to the source store's Drafts (D4). Never sends.
+        /// Makes a reply, or a reply to all, to a mail. Outlook keeps the conversation and the quoted text, and the new
+        /// text stands above it. The draft is saved in the Drafts folder of the mailbox the mail is in. It never sends.
         /// </summary>
         public DraftOutcome ReplyDraft(
             string id,
@@ -2097,9 +1728,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Creates a forward draft for a hit id / EntryID via COM <c>Forward()</c> -
-        /// quoted content and attachments preserved, agent text above the quote, saved to
-        /// the source store's Drafts (D4). Never sends.
+        /// Forwards a mail as a draft. Outlook keeps the quoted text and the attachments, and the new text stands above
+        /// them. The draft is saved in the Drafts folder of the mailbox the mail is in. It never sends.
         /// </summary>
         public DraftOutcome ForwardDraft(
             string id,
@@ -2153,8 +1783,8 @@ namespace OutlookAI.Core.Services
 
             RequireSubjectWithinCap(subject, nameof(subject));
 
-            // The sending account of a reply or forward is the one delivering to the source's store -
-            // known only in the COM host, which checks that account can use the signature (Q157 (a)).
+            // The account that sends a reply or forward is the one whose mailbox the mail is in. Only the COM host
+            // knows it, and checks there that it can use the signature.
             ComSignatureOverride? signatureOverride = ResolveSignatureOverride(signature, knownSendingAccount: null, replyOrForward: true);
             ComDraftOptions options = new(
                 Text.HtmlBodyComposer.SplitRecipients(cc),
@@ -2173,37 +1803,19 @@ namespace OutlookAI.Core.Services
                 RegisterWritten(savedEntryId, draftBody);
                 if (ShouldSearchOtherStores(storeId, r != null, error))
                 {
-                    // Direct EntryID without a known store: retry across stores (same
-                    // pattern as read/open_in_outlook), and ONLY when the source mail could
-                    // not be OPENED.
-                    //
-                    // The guard used to be `r == null` alone, so any failure fanned out
-                    // across every store on the profile. That is the one loop where a
-                    // needless retry is not free: TryCreateDerivedDraft is classified as
-                    // MUTATING for exactly this reason (ComSessionOperations) - a re-run
-                    // can leave a second draft behind, and the caller only ever learns the
-                    // id of the last one, so the earlier ones are orphaned where no cleanup
-                    // will find them. A compose or Save failure could therefore leave up to
-                    // one orphan per store and still report a failure.
-                    // "ItemNotFound" is set before any item is created, so a retry under it
-                    // repeats nothing. Every other failure now stops at the first attempt,
-                    // which is also what the sibling loops in update_draft/discard_draft/
-                    // move_mail do.
+                    // Only while the mail does not open. After any other failure a draft may have been saved, and a
+                    // repeat would leave another one in every mailbox.
                     foreach (ComStoreDetail store in GetStoreDetails(s))
                     {
                         r = s.TryCreateDerivedDraft(
                             entryId, store.StoreId, kind, toList, draftBody, display, signatureOverride, options,
                             out savedEntryId, out error);
 
-                        // Every attempt registers its own saved draft. The loop stops at the
-                        // first store that opened the item, so at most one orphan is possible
-                        // now - but "at most one" is still one, and it is reachable.
+                        // Also a draft that was saved before a failure is registered, so that discard_draft can take it
+                        // away.
                         RegisterWritten(savedEntryId, draftBody);
                         if (!KeepSearchingStores(r != null, error))
                         {
-                            // A store that opened the item and then failed answers the
-                            // question the loop is asking - the item is not missing - so
-                            // trying the rest would create drafts for nothing.
                             break;
                         }
                     }
@@ -2217,19 +1829,17 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Where the check of a <c>signature</c> argument reads this computer's signatures, policy and roaming
-        /// state. T1 puts one of its own here: a test may not depend on the machine it runs on.
+        /// Where the check of a <c>signature</c> argument reads the signatures, the policy and the roaming state of
+        /// this PC. A test puts one of its own here.
         /// </summary>
         internal Func<SignatureEnvironment> ReadSignatureEnvironment { get; set; } = () => SignatureEnvironment.ReadCurrent();
 
         /// <summary>
-        /// Validates the draft tools' <c>signature</c> argument BEFORE any COM work (Q157 (a)): left out
-        /// stays null - the sending account's effective default, decided in the COM host where the
-        /// account and the running profile are known (update_draft: keep the signature); "none" is no
-        /// signature (update_draft: remove it); a name must be installed, allowed by policy (Q156) and -
-        /// when the sending account is already known, as for new_draft - one that account can use. For the
-        /// other three it is the COM host that knows the account and checks this.
-        /// Refusals list what IS usable, so the agent can correct itself.
+        /// Checks the <c>signature</c> of a draft tool before Outlook is asked. Left out it gives null: the default of
+        /// the sending account, which the COM host works out, and for update_draft the signature that is there. "none"
+        /// is no signature. A name has to be installed and allowed by policy, and usable by
+        /// <paramref name="knownSendingAccount"/> where that is known; the other tools learn the account only in the
+        /// COM host, which checks it there. A refusal lists the signatures that can be used.
         /// </summary>
         private ComSignatureOverride? ResolveSignatureOverride(string? signature, string? knownSendingAccount, bool? replyOrForward)
         {
@@ -2247,10 +1857,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Validates the optional draft-tool importance BEFORE any COM work (batch A,
-        /// A4): null/blank = leave Outlook's default; "low"/"normal"/"high" map to
-        /// OlImportance 0/1/2; anything else is rejected with the allowed values so an
-        /// agent can self-correct.
+        /// Reads the <c>importance</c> of a draft tool before Outlook is asked: nothing leaves Outlook's default, and
+        /// "low", "normal" and "high" are 0, 1 and 2 of OlImportance. Anything else is refused with the values that are
+        /// allowed.
         /// </summary>
         public static int? ParseImportance(string? importance)
         {
@@ -2274,7 +1883,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>OlImportance value back to the wire vocabulary.</summary>
+        /// <summary>An OlImportance value as the word the tools use.</summary>
         private static string? ImportanceName(int? importance)
         {
             return importance switch
@@ -2287,27 +1896,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What new_draft answers when the create failed, and whether it may claim the
-        /// mailbox is untouched.
-        /// <para>
-        /// "The draft could not be created" was flatly wrong for the catch-all: <c>Save()</c>
-        /// commits the item and then four COM steps follow it - the hidden-inspector close,
-        /// the relocate into Drafts, the optional Display, and the snapshot reads - so a
-        /// failure in any of them is reported over a draft that EXISTS. Repeating the call
-        /// on that advice makes a second one.
-        /// </para>
-        /// <para>
-        /// The two named codes above it are decided before anything is created and keep
-        /// their wording, which is what earns them <c>unchanged</c>.
-        /// </para>
-        /// <para>
-        /// So are the two Q96 (iii) codes (2026-10-03), each raised before the compose - the
-        /// first step that can save a draft - and so each answers that NO draft exists, where
-        /// the catch-all used to say "a draft may have been saved": the Drafts lookup that
-        /// failed, and any other failure that early. Their outcome is <c>unchanged</c> in the
-        /// sense <c>archive_mail</c> and <c>move_mail</c> already give it: no mail was created or
-        /// changed.
-        /// </para>
+        /// What new_draft answers when it failed, and whether a draft can be there. <c>Save()</c> makes the draft, and
+        /// after it come closing the hidden window, moving it to Drafts, showing it and reading it back. After a
+        /// failure in one of those the draft exists, and a repeat would make a second one. Each failure that is named
+        /// here comes before anything that can save, so then no draft exists.
         /// </summary>
         private static Exception BuildDraftCreationFailure(string? error, string account, string? savedDraftEntryId)
         {
@@ -2340,7 +1932,7 @@ namespace OutlookAI.Core.Services
 
             if (Com.ComErrorTokens.TryRead(error, Com.ComErrorTokens.SignatureRefused, out string signatureRefusal))
             {
-                // Decided above the compose: no draft exists.
+                // Before anything was saved.
                 return new SignatureRefusedException("signature_not_usable", signatureRefusal + " No draft was created.");
             }
 
@@ -2348,10 +1940,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What new_draft answers when its Drafts lookup itself failed (Q96 (iii), 2026-10-03).
-        /// It used to share the catch-all's "a draft may have been saved", which cannot be true:
-        /// the lookup comes before Outlook is given anything to save, so what IS known is said
-        /// instead - no draft exists. Pure and public so T1 pins it.
+        /// What new_draft answers when the Drafts folder could not be opened. That comes before Outlook is given
+        /// anything to save, so no draft exists.
         /// </summary>
         public static string DescribeDraftsFolderFailure(string account, string? comError)
         {
@@ -2368,11 +1958,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What a draft tool answers when it failed before the compose - the first step that can
-        /// save a draft - for any reason other than its Drafts lookup (Q96 (iii)): Outlook would
-        /// not make the reply or forward, or would not take the account or the new item. No
-        /// draft exists, so the old "a draft may have been saved - check Drafts" is replaced by
-        /// what is known. Pure and public so T1 pins it.
+        /// What a draft tool answers when it failed before anything that can save a draft: Outlook would not make the
+        /// reply or forward, or would not take the account or the new item. No draft exists.
         /// </summary>
         public static string DescribeDraftNotStarted(string? comError)
         {
@@ -2388,30 +1975,29 @@ namespace OutlookAI.Core.Services
                 + RetryCannotDuplicateClause;
         }
 
-        /// <summary>The remedy for a draft failure that provably saved nothing: a retry cannot make a second draft.</summary>
+        /// <summary>What helps after a failure that left no draft.</summary>
         private const string RetryCannotDuplicateClause =
             " Retrying cannot leave a second draft; check outlook_health first if Outlook may be busy.";
 
-        /// <summary><see cref="RetryCannotDuplicateClause"/> after Outlook went away: it has to run again before anything else.</summary>
+        /// <summary>
+        /// <see cref="RetryCannotDuplicateClause"/> after Outlook went away, which has to run again first.
+        /// </summary>
         private const string RetryOnceOutlookRunsAgainClause =
             " Retrying cannot leave a second draft once Outlook runs again; check outlook_health first.";
 
-        /// <summary>What to check after Outlook went away and may have left a draft: the residue sentence says where, this says when.</summary>
+        /// <summary>
+        /// What to check after Outlook went away and may have left a draft. The sentence before it says where to look.
+        /// </summary>
         private const string CheckOnceOutlookRunsAgainClause = " Outlook has to run again first; check outlook_health.";
 
         /// <summary>
-        /// The plain opening of every draft failure whose call failed because Outlook went away under it, followed by the
-        /// failure as recorded, for whoever reads the call's record. Before, such a failure said only that the draft "could
-        /// not be created", and an agent had no word to pass on that Outlook itself had gone - which it does, now and then,
-        /// by crashing while a reply or a forward is made (runbook section 4.15). Telling the agent was decided on the
-        /// maintainer's behalf on 2026-11-30 (Q234 (b)). A failed call cannot tell a crash from a close, since both end
-        /// Outlook's process under it, so the chat decided on 2026-12-15, under his rule, that the sentence names both: it
-        /// is always true, and the agent's next step is the same either way.
+        /// The first sentence of a draft failure that came because Outlook went away, with the failure as it was
+        /// recorded. Outlook can crash while a reply or forward is made. A failed call cannot tell a crash from a
+        /// close, so the sentence names both.
         /// <para>
-        /// Both routes give it: the draft tools, when the failure reached them inside the call
-        /// (<see cref="Com.ComGateway.DescribesOutlookEnded"/>), and the server's tool layer, when the draft's session had
-        /// already been let go (<see cref="Com.ComSessionOperations.MakesADraft"/>,
-        /// <see cref="Com.ComGateway.IsDisconnectException"/>). Pure and public so T1 pins it and the server shares it.
+        /// It is used for a failure inside the call (<see cref="Com.ComGateway.DescribesOutlookEnded"/>) and, by the
+        /// tools of the server, for a draft whose connection was already let go
+        /// (<see cref="Com.ComSessionOperations.MakesADraft"/>, <see cref="Com.ComGateway.IsDisconnectException"/>).
         /// </para>
         /// </summary>
         public static string DescribeOutlookWentAway(string? failure)
@@ -2420,14 +2006,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The twin of <see cref="BuildDraftCreationFailure"/> for reply/replyall/forward,
-        /// which has the same shape and the same post-Save window.
+        /// What reply_draft, replyall_draft and forward_draft answer when they failed, as
+        /// <see cref="BuildDraftCreationFailure"/> does for new_draft.
         /// </summary>
         private static Exception BuildDerivedDraftFailure(string? error, string? savedDraftEntryId)
         {
             if (string.Equals(error, Com.ComErrorTokens.ItemNotFound, StringComparison.Ordinal))
             {
-                // Set at GetItemFromID and nowhere else, so nothing had been created yet.
+                // Nothing was made before the mail is open.
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
                     "The source mail could not be opened, so no draft was created. Re-run search - the item may have moved.");
@@ -2435,15 +2021,15 @@ namespace OutlookAI.Core.Services
 
             if (Com.ComErrorTokens.TryRead(error, Com.ComErrorTokens.SignatureRefused, out string signatureRefusal))
             {
-                // Q157 (a): the sending account - known only once the source's store was - cannot use the
-                // signature, or policy forbids it. Decided above the compose, so no draft exists.
+                // The account that sends cannot use the signature, or policy forbids it. This comes before anything was
+                // saved.
                 return new SignatureRefusedException("signature_not_usable", signatureRefusal + " No draft was created.");
             }
 
             if (Com.ComErrorTokens.TryRead(error, Com.ComErrorTokens.DraftNotStarted, out string earlyFailure))
             {
-                // Q96 (iii): Reply()/ReplyAll()/Forward(), or the account pin, failed - before the
-                // compose, so no draft exists. The same wording new_draft uses for the same moment.
+                // Outlook did not make the reply or forward, or did not take the account. This comes before anything
+                // was saved.
                 return new OperationOutcomeException(Com.MutationOutcome.Unchanged, DescribeDraftNotStarted(earlyFailure));
             }
 
@@ -2461,12 +2047,7 @@ namespace OutlookAI.Core.Services
                 + (error ?? "unknown") + "). " + DescribeSavedDraftResidue(savedDraftEntryId));
         }
 
-        /// <summary>
-        /// What a caller is told about a draft that may be sitting in Drafts after a failed
-        /// creation. Pure and public so T1 pins it: this is the sentence that decides whether
-        /// an agent goes looking, and it cannot be reached without a real Outlook failing
-        /// between two COM calls.
-        /// </summary>
+        /// <summary>What a draft tool answers when a draft may have been saved before the failure.</summary>
         public static string DescribeDraftCreationOutcomeUnknown(string? comError, string? savedDraftEntryId)
         {
             if (Com.ComGateway.DescribesOutlookEnded(comError))
@@ -2480,9 +2061,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The residue half of the two sentences above: what exists, and what to do about it.
-        /// Two cases, because they want different actions - a known id can be read or
-        /// discarded directly, an unknown one has to be looked for.
+        /// What is there after such a failure and what to do about it: a draft with a known id can be read and
+        /// discarded, any other has to be looked for.
         /// </summary>
         private static string DescribeSavedDraftResidue(string? savedDraftEntryId)
         {
@@ -2495,9 +2075,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Write-op audit (LIVE and load-bearing from Phase 4): the structured line is
-        /// appended for every created draft; a failure surfaces with the draft's EntryID
-        /// preserved in the message instead of being swallowed.
+        /// Writes a line to the audit log for a draft that was made. When that fails, the call fails, and its message
+        /// names the EntryID of the draft.
         /// </summary>
         private static void AuditDraft(
             string operation,
@@ -2525,9 +2104,7 @@ namespace OutlookAI.Core.Services
                     ("signatureSource", created.SignatureOutcome?.Source),
                     ("signatureProfile", created.SignatureOutcome?.Profile),
                     ("bodyPlacement", created.BodyPlacedViaWordEditor ? "wordEditor" : "html"),
-                    // D49: the compose surface is audited on EVERY draft - "promoted" is the
-                    // headless-but-fully-capable case, and a degraded composition names its
-                    // reason here as well as on the wire, so a lesser draft is never silent.
+                    // On every draft, with the reason when Outlook's editor was not used.
                     ("composeSurface", created.BodyPlacedViaWordEditor
                         ? (created.ComposeSurfacePromoted ? "wordEditorPromoted" : "wordEditor")
                         : "htmlFallback"),
@@ -2580,8 +2157,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string>? unresolved = CapUnresolvedRecipients(
                 created.UnresolvedRecipients, out int unresolvedTotal, out bool unresolvedTruncated);
 
-            // Attachments come from the SAVED item, never from the request (the A4
-            // round-trip discipline): what the agent is told is what Outlook holds.
+            // From the draft as it was saved and not from the request.
             IReadOnlyList<AttachmentView> attachmentViews = CapAttachments(
                 DraftAttachments.WithFileSizes(VerifiedAttachments(created.Draft, created.Attachments), attachments), out int _, out bool _);
             return new DraftOutcome
@@ -2631,10 +2207,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The draft result's <c>signatureReason</c>: the decision's sentence, plus - when the chosen
-        /// signature could not be inserted - that the draft has none and how to retry. Since the
-        /// 2026-10-04 crash fix nothing puts the default in its place, which the description used to
-        /// promise.
+        /// Why the draft has the signature it has. When the signature that was asked for could not be put in, it says
+        /// that there is none and how to try again.
         /// </summary>
         private static string? DescribeSignatureOutcome(ComDraftCreateResult created)
         {
@@ -2650,9 +2224,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// D49: what a caller is told when a draft could only be composed through the
-        /// HTMLBody fallback. It names every capability the fallback does NOT deliver,
-        /// because the D48 defect was precisely that this degradation was invisible.
+        /// What is told when a draft was written without Outlook's editor: everything that it lacks for that reason.
         /// </summary>
         internal const string ComposeSurfaceDegradedAdvice =
             "Outlook's editor did not open, or did not keep the text (EditNotKept), so this draft was written without it. The draft is "
@@ -2661,29 +2233,20 @@ namespace OutlookAI.Core.Services
             + "because the same call again makes a second draft, open an Outlook window with goto_folder, and make the draft while that "
             + "window is open.";
 
-        // ------------------------------------------------------------------ update / discard drafts (D46, soak fix 19)
-
         /// <summary>
-        /// Test/diagnostic view of the per-process registry of drafts THIS server created
-        /// or last updated - the allowlist <c>discard_draft</c> is gated on (D46/C2).
+        /// The drafts this server made or changed last, which are the ones <c>discard_draft</c> takes. For tests.
         /// </summary>
         public ServerDraftRegistry DraftRegistry => _draftRegistry;
 
         /// <summary>
-        /// update_draft: revises an existing UNSENT draft in place. Only
-        /// the parts supplied are touched; everything omitted is left exactly as it is.
+        /// Changes a draft that is there and was not sent. What is not given stays as it is.
         /// <para>
-        /// RECIPIENTS ARE REPLACE, NOT APPEND - deliberately the opposite of the draft
-        /// creators' cc/bcc append (batch A, A2). On creation "append" is the only sane
-        /// reading because Outlook has just filled the list itself; on a revision the
-        /// caller is stating the final list, and there would otherwise be no way to REMOVE
-        /// a recipient. Passing the full list is therefore how you add one.
+        /// Recipients that are given replace the ones of the draft, other than with the tools that make a draft: a
+        /// caller has to be able to take one out, and names the whole list for that.
         /// </para>
         /// <para>
-        /// ATTACHMENTS ARE ADD, plus an explicit <paramref name="removeAttachments"/> name
-        /// list - the simplest surface that can express add, remove and replace without a
-        /// mode flag: remove+add of the same name in one call IS a replace. The additions
-        /// run first; the removals then take only the copies the draft already had.
+        /// Attachments are added, and <paramref name="removeAttachments"/> names those to take out. To replace a file,
+        /// name it in both. Adding goes first, and only the copies the draft already had are taken out.
         /// </para>
         /// </summary>
         public UpdateDraftOutcome UpdateDraft(
@@ -2715,8 +2278,7 @@ namespace OutlookAI.Core.Services
                     "remove_objects holds an empty name. Name each object as the draft tools do, such as \"table:1\".", nameof(removeObjects));
             }
 
-            // A body is OPTIONAL here (unlike the creators), but the two forms stay
-            // mutually exclusive.
+            // A body is not needed here, but never both.
             ComDraftBody? draftBody = null;
             IReadOnlyList<string> htmlAdjustments = Array.Empty<string>();
             if (!string.IsNullOrWhiteSpace(body) || !string.IsNullOrWhiteSpace(bodyHtml))
@@ -2762,16 +2324,15 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<string> attachmentPaths = files.Select(f => f.Path).ToList();
             if (draftBody != null || objectsToRemove.Count > 0)
             {
-                // Only what this session put in with an earlier body is part of the text that is replaced, by a new body;
-                // whatever else the draft holds goes when the caller names it, and not otherwise.
+                // An earlier body of this server can have put tables in the draft. A new body replaces those with the
+                // text. Whatever else the draft holds goes only when the caller names it.
                 DraftWriteOptions options = new DraftWriteOptions(
                     objectsToRemove, draftBody == null ? Array.Empty<string>() : _draftRegistry.TablesOf(entryId));
                 draftBody = draftBody == null ? ComDraftBody.NoText(options) : draftBody.With(options);
             }
 
-            // THE IDEMPOTENCE KEY. Derived here, from the request as it will reach Outlook -
-            // never supplied by the caller (see DraftUpdateIntents.KeyFor). It is what makes
-            // a repeat identifiable as a repeat rather than as a second, identical edit.
+            // What tells a repeat of the same request from a new change. It is made from the request
+            // (DraftUpdateIntents.KeyFor).
             string intentKey = DraftUpdateIntents.KeyFor(
                 entryId, draftBody, subject?.Trim(), toList, ccList, bccList, parsedImportance,
                 requestReadReceipt, signatureOverride, attachmentPaths, removeNames, display);
@@ -2780,7 +2341,7 @@ namespace OutlookAI.Core.Services
             string? resolvedStoreId = storeId;
             if (resumed && draftBody is { IsHtml: true })
             {
-                // The attempt that did not answer may have written its tables already: then those are the ones to replace.
+                // The call that did not answer may have written its tables already: then those are the ones to replace.
                 draftBody = draftBody.With(new DraftWriteOptions(
                     objectsToRemove, draftBody.Options.OwnTables.Concat(TableContent.InHtml(draftBody.Html)).ToList()));
             }
@@ -2791,13 +2352,9 @@ namespace OutlookAI.Core.Services
             {
                 updated = _gateway.Run(s =>
                 {
-                    // Record the intent BEFORE the first mutating call, because the whole
-                    // point is that it outlives the process making that call. The pre-image
-                    // read is the same READ the resume needs, costs at most two round trips
-                    // on a ~20-call operation, and is skipped when nothing in the request is
-                    // something a blind repeat could get wrong.
-                    // A call that takes objects out is not recorded: they are named by their number, and once the first
-                    // attempt has taken one out the same number names another.
+                    // Kept before the first change, so that it is there when the process that makes the change is
+                    // ended. Nothing is kept of a call that takes objects out: they are named by their number, and
+                    // after the first try the same number names another object.
                     if (!resumed && objectsToRemove.Count == 0)
                     {
                         ComDraftUpdateResume? preImage = CapturePreImage(
@@ -2816,16 +2373,9 @@ namespace OutlookAI.Core.Services
 
                     if (ShouldSearchOtherStores(resolvedStoreId, r != null, error))
                     {
-                        // This loop was unreachable until the COM layer began setting
-                        // "ItemNotFound" on a failed open: TryUpdateDraft reported that failure
-                        // as a bare "COMException 0x...", so a direct EntryID naming a draft
-                        // outside the DEFAULT store never got its second attempt and the caller
-                        // saw an opaque COM code instead. Now that it runs, it stops the moment
-                        // a store OPENS the draft - update_draft appends attachments and can
-                        // re-apply a signature, so carrying on past a store that answered would
-                        // risk doing that twice. In practice the pre-image read above has
-                        // already resolved the store by READING, so this is now the fallback
-                        // for a draft no read could find rather than the ordinary path.
+                        // Only while the draft does not open. update_draft adds files and can put a signature in, and a
+                        // repeat would do that twice. The reading above has found the mailbox already unless no mailbox
+                        // could read the draft.
                         foreach (ComStoreDetail store in GetStoreDetails(s))
                         {
                             r = s.TryUpdateDraft(
@@ -2846,31 +2396,23 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception) when (string.Equals(lastComError, ComErrorTokens.ItemNotFound, StringComparison.Ordinal))
             {
-                // The draft was never OPENED - by any store - so nothing was applied and there
-                // is nothing to finish. It is the one failure outside DraftRefusedException
-                // that still proves the negative, and without this it would be swallowed by
-                // the unknown-outcome branch below and told to re-issue a call against an id
-                // that does not resolve.
+                // The draft opened in no mailbox, so nothing was changed and there is nothing to finish.
                 _updateIntents.Settle(intentKey);
                 throw;
             }
             catch (DraftRefusedException refusal) when (string.Equals(refusal.Reason, ComFailureRefusal, StringComparison.Ordinal))
             {
-                // The ONE refusal that does not prove the draft was left alone: it comes from
-                // the catch-all around the whole ~20-call sequence, so it can arrive after the
-                // body was committed through the inspector or after an attachment went. The
-                // intent therefore stays PENDING, and the refusal keeps its type - the tool
-                // layer branches on that - while gaining the advice that fits what is known.
+                // The one refusal that does not say that the draft was left alone: it can come after the body was saved
+                // or an attachment was taken out. So the record of this change stays, for the repeat that can finish
+                // it, and the message says what is known.
                 throw new DraftRefusedException(
                     refusal.Reason, AuditUpdateOutcomeUnknown(intentKey, entryId, hitId, resumed, refusal));
             }
             catch (DraftRefusedException refusal)
             {
-                // Every OTHER refusal is proof of the negative: each is decided before anything
-                // is written (BuildDraftRefusal), and the one that is not - a body replace that
-                // failed - discards its own inspector so the draft survives untouched. And a draft
-                // that read back differently (DraftNotAsAsked) went through every step. So the
-                // intent is settled: there is nothing left to complete.
+                // Every other refusal comes before anything is written, or after a body that could not be replaced was
+                // thrown away with its window (BuildDraftRefusal). A draft that reads back otherwise than asked
+                // (DraftNotAsAsked) went through every step. So nothing is left to finish.
                 _updateIntents.Settle(intentKey);
                 if (refusal.Reason == DraftNotAsAsked.Reason && draftBody is { LeavesText: false } saved)
                 {
@@ -2884,9 +2426,9 @@ namespace OutlookAI.Core.Services
                 ex is OutlookNotReadyException || ex is OutlookUnavailableException || ex is OperationCanceledException
                 || SaysNothingChanged(ex))
             {
-                // The update was never sent: Outlook was starting, stuck or busy with an earlier request, it is closed
-                // while OutlookAI is being updated, the COM host would not start, or the client cancelled before that. An
-                // intent this call recorded has nothing to finish; one from an earlier attempt still does.
+                // The change never reached Outlook: it was starting, stuck, busy or closed for an update of OutlookAI,
+                // or the client gave up first. A record this call made has nothing to finish; one of an earlier call
+                // still has.
                 if (!resumed)
                 {
                     _updateIntents.Settle(intentKey);
@@ -2896,19 +2438,15 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not ArgumentException)
             {
-                // Everything else - the deadline expiring and the COM host being killed, the
-                // pipe dying under a sibling request, an unclassified COM failure part-way
-                // through the sequence - leaves the intent PENDING on purpose. Nobody can
-                // state what was applied, so the record has to outlive the failure for the
-                // repeat that can finish it.
+                // Everything else, such as a deadline at which the COM host is ended, leaves the record. Nobody can say
+                // what was done, so it has to be there for the repeat that can finish it.
                 throw new OperationOutcomeException(
                     Com.MutationOutcome.Unknown, AuditUpdateOutcomeUnknown(intentKey, entryId, hitId, resumed, ex), ex);
             }
 
             _updateIntents.Settle(intentKey);
 
-            // EntryIDs are not stable - re-key the registry so a following discard_draft
-            // still recognises the draft this call just rewrote (D46/C2).
+            // An EntryID can change. The registry follows, so that discard_draft still knows this draft.
             _draftRegistry.Replace(entryId, updated.Draft.EntryId);
             ComDraftBody? written = draftBody is { LeavesText: false } ? draftBody : null;
             if (written != null)
@@ -2918,8 +2456,7 @@ namespace OutlookAI.Core.Services
 
             if (!string.Equals(entryId, updated.Draft.EntryId, StringComparison.OrdinalIgnoreCase))
             {
-                // A pre-image is addressed by EntryID, and a re-keyed draft is no longer at
-                // that address - keeping one would offer a resume over an id that is gone.
+                // The record goes by the EntryID, and the draft is no longer at the old one.
                 _updateIntents.Forget(entryId);
             }
 
@@ -2928,37 +2465,22 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The one refusal code that does NOT prove the draft was left alone: it is raised by
-        /// the catch-all around the whole COM sequence, not by a precondition checked before
-        /// the first write.
-        /// <para>
-        /// PUBLIC because the tool layer has to branch on it too. It attached one advice
-        /// string ("Nothing was changed or deleted.") to every reason code, so an interrupted
-        /// update_draft returned one payload whose message said the outcome was UNKNOWN and
-        /// whose advice said nothing had changed - undoing, one layer up, the fix that had
-        /// just shipped. A shared constant is what stops that being re-decided by hand.
-        /// </para>
+        /// The one refusal that does not say that the draft was left alone. It comes from anywhere in the steps of a
+        /// change, and not from a check before the first one. The tools read it too: every other refusal comes with the
+        /// advice that nothing was changed.
         /// </summary>
         public const string ComFailureRefusal = "com_failure";
 
         /// <summary>
-        /// Reads what a repeat of this update would otherwise be unable to know, BEFORE the
-        /// first attempt writes anything. Null means no pre-image could be taken, and no
-        /// intent is then recorded at all - a resume this server cannot vouch for is worse
-        /// than no resume.
+        /// Reads, before the first change, what a repeat of this call could not find out later. Null when it could not
+        /// be read; then no record is made.
         /// <para>
-        /// Both halves are conditional, because each is only needed by a step a blind repeat
-        /// would get wrong. The conversation index/topic matter only when the subject
-        /// changes, since assigning Subject is what makes Outlook regenerate the index. The
-        /// attachment names matter only when files are being attached, because that is the
-        /// one case where "is this file already on?" cannot be answered from the request
-        /// alone: by name, the copy the first attempt added and a copy the draft always had
-        /// are the same thing.
+        /// The index and the topic of the conversation are needed when the subject changes, because Outlook makes a new
+        /// index then. The names of the attachments are needed when files are added: by name, a copy from the first try
+        /// and one that was always there are the same.
         /// </para>
         /// <para>
-        /// It doubles as the store resolver. A bare EntryID whose draft lives outside the
-        /// default store is now found by a READ, so the mutating call goes straight to the
-        /// right store instead of being offered to each store in turn.
+        /// It also finds the mailbox of a draft, so that the change goes straight to the right one.
         /// </para>
         /// </summary>
         private ComDraftUpdateResume? CapturePreImage(
@@ -2970,8 +2492,7 @@ namespace OutlookAI.Core.Services
         {
             if (subject == null && attachmentPaths.Count == 0)
             {
-                // Nothing in this request is order-coupled or accumulating, so every step of
-                // it is safe to replay and an empty pre-image is the whole truth.
+                // Every step of this request can be repeated without harm, so there is nothing to keep.
                 return new ComDraftUpdateResume();
             }
 
@@ -3001,13 +2522,9 @@ namespace OutlookAI.Core.Services
 
             storeId ??= info.StoreId;
 
-            // An attachment snapshot that FAILED and one of a draft with no attachments are
-            // both an empty list - the contract has no error channel here. The consequence is
-            // bounded and it falls the safe way: only a RESUME reads this list (a first
-            // attempt uses what it sees on the live item), and an understated pre-image makes
-            // a resume attach too little rather than twice. That is visible in the attachment
-            // list the call returns and fixable by attaching again; the opposite mistake is a
-            // silent duplicate.
+            // An empty list can also mean that the attachments could not be read. Only a repeat uses this list, and
+            // with a name missing it leaves that file out, which the answer shows; the other mistake would be a file
+            // attached twice without a word.
             IReadOnlyList<string> attachmentNames = attachmentPaths.Count == 0
                 ? Array.Empty<string>()
                 : session.SnapshotAttachmentsById(info.EntryId, storeId)
@@ -3021,16 +2538,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Records an update whose outcome nobody can state, and builds the message the
-        /// caller gets. The same shape as the send path's <c>send_outcome_unknown</c> and
-        /// for the same reason: the audit ordering is mutate-then-record, so a kill leaves a
-        /// MISSING line rather than a wrong one, and a missing line is a gap nothing looks
-        /// for. This states it instead.
-        /// <para>
-        /// The append is best-effort, as it is for a send: the operation this line describes
-        /// has already happened or already failed, and replacing the one message the caller
-        /// needs with a message about a log file would be the wrong trade.
-        /// </para>
+        /// Writes down a change of which nobody can say what was done, and makes the message for it. The line in the
+        /// log for a change is written after it, so without this one a change that was cut off would leave no trace.
+        /// That the log cannot be written does not take the place of the message.
         /// </summary>
         private string AuditUpdateOutcomeUnknown(string intentKey, string entryId, string? hitId, bool wasResume, Exception cause)
         {
@@ -3047,24 +2557,16 @@ namespace OutlookAI.Core.Services
             }
             catch (InvalidOperationException)
             {
-                // outlook_health reports an unwritable audit log; this message must survive it.
+                // outlook_health reports a log that cannot be written.
             }
 
             return DescribeUpdateOutcomeUnknown(cause.Message, resumable);
         }
 
         /// <summary>
-        /// What a caller is told when an update did not answer. Pure and public so T1 pins
-        /// it: the words are the whole point, and the path cannot be exercised without a real
-        /// Outlook wedged mid-sequence.
-        /// <para>
-        /// The advice INVERTS when an intent was recorded, and that inversion is the whole of
-        /// the re-entrancy work as the caller experiences it. Without a record the honest
-        /// answer is the one every killed mutation gets - the outcome is unknown, look before
-        /// you act. With one, the identical call IS the remedy: it converges on the end state
-        /// the first attempt was aiming at instead of performing it again, so files it had
-        /// already removed are not lost and files it had already attached are not doubled.
-        /// </para>
+        /// What a caller is told when a change did not answer. With <paramref name="resumable"/> the same call again is
+        /// what helps: it finishes the first one, and no file is attached twice. Without it, the caller has to look at
+        /// the draft first.
         /// </summary>
         public static string DescribeUpdateOutcomeUnknown(string causeMessage, bool resumable)
         {
@@ -3080,18 +2582,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// discard_draft: SOFT-deletes a draft THIS
-        /// server created or last updated - <c>Delete()</c>, which moves it to Deleted
-        /// Items exactly like pressing Delete in Outlook. It is the only mail-deleting
-        /// tool in the product and it is narrow by construction:
-        /// <list type="bullet">
-        /// <item>the item must be in the session registry (this server authored it),</item>
-        /// <item>it must live in a Drafts folder,</item>
-        /// <item>it must be UNSENT.</item>
-        /// </list>
-        /// Never <c>PermanentlyDelete</c>, never empties anything, never touches Deleted
-        /// Items' existing contents. Every refusal is explicit and audited - there is no
-        /// silent no-op path.
+        /// Throws away a draft that this server made or changed last. It moves to Deleted Items, as with the Delete key
+        /// in Outlook. It has to stand in a Drafts folder and not be sent. Nothing is deleted for good, and nothing in
+        /// Deleted Items is touched. Every refusal is told and written to the audit log.
         /// </summary>
         public DiscardDraftOutcome DiscardDraft(string id)
         {
@@ -3103,9 +2596,8 @@ namespace OutlookAI.Core.Services
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
 
-            // THE GUARDRAIL, checked before any COM work: only drafts this server process
-            // produced are reachable. Both the raw argument and the resolved EntryID count,
-            // so a hit id pointing at our own draft works too.
+            // Only drafts of this server process, checked before Outlook is asked. The id as given counts as well as
+            // the EntryID, so the id of a hit for such a draft works too.
             if (!_draftRegistry.Contains(entryId) && !_draftRegistry.Contains(id))
             {
                 throw RefuseDraft(
@@ -3123,10 +2615,7 @@ namespace OutlookAI.Core.Services
                 ComDraftDiscardResult? r = s.TryDiscardDraft(entryId, storeId, out error);
                 if (ShouldSearchOtherStores(storeId, r != null, error))
                 {
-                    // Unreachable until the COM layer began setting "ItemNotFound" here too
-                    // (see update_draft above). It stops at the first store that opens the
-                    // draft: this is the one mail-deleting path in the product, and a store
-                    // that answered with a refusal has answered - the draft is not missing.
+                    // Only while the draft does not open. A mailbox that opened it and refused has answered.
                     foreach (ComStoreDetail store in GetStoreDetails(s))
                     {
                         r = s.TryDiscardDraft(entryId, store.StoreId, out error);
@@ -3143,9 +2632,7 @@ namespace OutlookAI.Core.Services
             AuditDiscard(discarded, hitId);
             _draftRegistry.Forget(entryId);
 
-            // The draft is in Deleted Items and its EntryID is dead, so any pre-image held for
-            // it describes an item at an address nothing will resolve. Dropping it here keeps
-            // the resume offer from outliving the thing it would complete.
+            // The draft is in Deleted Items under another EntryID, so a record of a change to it can finish nothing.
             _updateIntents.Forget(entryId);
             _draftRegistry.Register(discarded.NewEntryId);
             return new DiscardDraftOutcome
@@ -3170,18 +2657,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The refusal code for a discard that failed BEFORE its delete was issued (Q96 question 4
-        /// (b), 2026-10-03): the draft was NOT deleted. A NAMED code, so the tool layer answers
-        /// <c>outcome: unchanged</c> - where the catch-all's <see cref="ComFailureRefusal"/> has to
-        /// answer <c>unknown</c>, because it also covers a failure of the delete itself.
+        /// The refusal of a discard that failed before the delete was given to Outlook: the draft is still there.
+        /// <see cref="ComFailureRefusal"/> cannot say that, because it also stands for a delete that failed.
         /// </summary>
         public const string DiscardNotStartedRefusal = "outlook_failed_before_delete";
 
         /// <summary>
-        /// What discard_draft answers when Outlook failed before the delete was issued (Q96
-        /// question 4 (b)): reading the draft, its folder or its store. Nothing was deleted, so
-        /// the old "whether the draft was deleted is UNKNOWN - look in Deleted Items" is replaced
-        /// by what is known. Pure and public so T1 pins it.
+        /// What discard_draft answers when Outlook failed while the draft, its folder or its mailbox was read, before
+        /// the delete.
         /// </summary>
         public static string DescribeDiscardNotStarted(string? comError)
         {
@@ -3191,43 +2674,22 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Maps a COM-side refusal code from update/discard to the user-facing refusal.
+        /// The refusal for a code that the COM side gives update_draft or discard_draft. Every code that is named here
+        /// comes before the first change, so nothing was changed or deleted.
         /// <para>
-        /// This used to say "Every one of these means NOTHING was changed or deleted", which
-        /// the <c>default:</c> branch inside the method itself contradicts and has since
-        /// <c>db34923</c>. Every NAMED code is decided before the first write, so those do
-        /// prove the negative; the catch-all wraps the whole COM sequence and proves nothing.
-        /// </para>
-        /// <para>
-        /// For <c>discard_draft</c> the open route is <c>MailItem.Delete()</c> itself, which
-        /// sits bare inside <c>OutlookComSession.TryDiscardDraft</c>'s outer <c>try</c>.
-        /// Worth writing down because the obvious candidate is the wrong one: the best-effort
-        /// re-locate that follows the delete cannot reach this branch at all, since
-        /// <c>TryFindDiscardedCopy</c> has its own <c>catch when (IsComCallFailure(ex))</c>
-        /// covering every COM-failure type the session recognises. So the reachable failure is
-        /// the deletion call, whose family includes <c>RPC_S_CALL_FAILED</c> - documented as
-        /// MAY OR MAY NOT have executed on the server. One mutating call with that semantic is
-        /// enough to make "nothing was deleted" unassertable.
-        /// </para>
-        /// <para>
-        /// Unassertable from the delete ON, and only from there (Q96 question 4 (b),
-        /// 2026-10-03): a failure while the discard was still reading the draft, its folder and
-        /// its store arrives as <see cref="Com.ComErrorTokens.NotStarted"/> and is refused
-        /// as <see cref="DiscardNotStartedRefusal"/> - the draft was NOT deleted, outcome
-        /// <c>unchanged</c> - instead of sending the caller to look in Deleted Items.
+        /// The last one, for all else, cannot say that. With discard_draft the failure can be that of
+        /// <c>MailItem.Delete()</c>, and an error such as RPC_S_CALL_FAILED does not tell whether Outlook has done it.
         /// </para>
         /// </summary>
         private static Exception BuildDraftRefusal(string operation, string? comError, string entryId)
         {
             if (Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NotStarted, out string earlyFailure))
             {
-                // Q96 question 4 (b): set only by TryDiscardDraft, and only above its Delete().
+                // TryDiscardDraft gives this only before its Delete().
                 return RefuseDraft(DiscardNotStartedRefusal, operation, entryId, DescribeDiscardNotStarted(earlyFailure));
             }
 
-            // The editor's refusal carries its HRESULT since 2026-11-17 (NoWordEditor:<failure>, or
-            // ActivateFailed:<failure> when the promotion's Activate failed too - Q149); either is matched as a
-            // token and quoted whole, so the refusal says which failure it was.
+            // The code carries the failure of the editor behind it, and the refusal quotes it whole.
             string? refusal = Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.NoWordEditor, out _)
                 || Com.ComErrorTokens.TryRead(comError, Com.ComErrorTokens.ActivateFailed, out _)
                 ? Com.ComErrorTokens.NoWordEditor
@@ -3284,7 +2746,7 @@ namespace OutlookAI.Core.Services
                     return RefuseDraft("signature_file_missing", operation, entryId,
                         "The requested signature's file is missing on disk. The draft is unchanged; see list_signatures.");
                 case string refused when Com.ComErrorTokens.TryRead(refused, Com.ComErrorTokens.SignatureRefused, out string why):
-                    // Q157 (a): decided before the editor was touched, so the draft is as it was.
+                    // Before the editor was touched.
                     return RefuseDraft("signature_not_usable", operation, entryId, why + " The draft is unchanged.");
                 case string unsaved when Com.ComErrorTokens.TryRead(unsaved, Com.ComErrorTokens.RevisionNotSaved, out string cause):
                     return RefuseDraft("revision_not_applied", operation, entryId, DescribeRevisionNotSaved(cause));
@@ -3293,13 +2755,9 @@ namespace OutlookAI.Core.Services
                         "The draft could not be opened - it may have been deleted, moved or already sent. "
                         + "Re-check with read, or re-run search for a fresh id.");
                 default:
-                    // "Nothing was changed" is true of every NAMED refusal above and is not
-                    // true here: an unclassified COM failure is the one that can arrive
-                    // part-way through the sequence, after the body has been committed
-                    // through the inspector or after an attachment has gone. Each operation
-                    // says what IT knows, because the two sequences fail in different shapes
-                    // and want opposite remedies - update_draft points at the repeat that can
-                    // finish the job, discard_draft points at Deleted Items.
+                    // A failure without a name can come in the middle, after the body was saved or an attachment was
+                    // taken out. What helps differs: for update_draft the same call again, for discard_draft a look in
+                    // Deleted Items.
                     return RefuseDraft(ComFailureRefusal, operation, entryId,
                         operation == "discard_draft"
                             ? "Outlook failed while discarding the draft (" + (comError ?? "unknown")
@@ -3310,7 +2768,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>What update_draft says when its edit ended before anything was saved. Pure.</summary>
+        /// <summary>What update_draft says when its edit ended before anything was saved.</summary>
         public static string DescribeRevisionNotSaved(string cause)
         {
             string why = (cause ?? string.Empty).Trim().TrimEnd('.');
@@ -3319,8 +2777,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Audit-logs the refusal and builds the exception. It does NOT imply the draft was
-        /// left alone - see <see cref="BuildDraftRefusal"/>; the reason code is what says so.
+        /// Writes a refusal to the audit log and makes the exception. Whether the draft was left alone is in the reason
+        /// (<see cref="BuildDraftRefusal"/>).
         /// </summary>
         private static DraftRefusedException RefuseDraft(string reason, string operation, string? entryId, string message)
         {
@@ -3333,8 +2791,7 @@ namespace OutlookAI.Core.Services
             }
             catch (InvalidOperationException)
             {
-                // A refusal changed nothing; an unwritable audit log must not convert it
-                // into a different, more confusing error.
+                // Nothing was changed, so the refusal is what the caller has to see, also without its line.
             }
 
             return new DraftRefusedException(reason, message);
@@ -3477,9 +2934,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What a caller is told about the pictures, tables and other objects its update left in the draft: that they are
-        /// there on purpose, how to take one out, and which of its markers did nothing. Null when there is nothing to say.
-        /// Pure and public so T1 pins it.
+        /// What a caller is told about the pictures, tables and other objects its update left in the draft: that they
+        /// are there on purpose, how to take one out, and which of its markers did nothing. Null when there is nothing
+        /// to say.
         /// </summary>
         public static string? DescribeObjects(DraftWriteReport? objects)
         {
@@ -3513,40 +2970,29 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The remedy for a revision that lost an inline image (D47) - live-proven, not
-        /// guessed: re-supplying <c>signature</c> makes the update re-insert the signature
-        /// file, and the picture is then embedded as it goes in.
-        /// </summary>
-        /// <summary>
-        /// What a caller is told when this update FINISHED an earlier one rather than
-        /// performing a fresh revision. It matters because the two look identical in the
-        /// payload otherwise, and the difference decides what "changed" means: the fields
-        /// listed are the end state this call converged on, not necessarily the writes it
-        /// made itself.
+        /// What is told when this call finished an earlier one. Then "changed" lists how the draft is now, and not only
+        /// what this call wrote itself.
         /// </summary>
         internal const string ResumedUpdateAdvice =
             "This call FINISHED an earlier update_draft that never answered. The draft is now as that call asked for: nothing was "
             + "applied twice, no file was attached twice, and it is still in its conversation.";
 
+        /// <summary>
+        /// What helps when a change lost a picture in the text: with <c>signature</c> given, the file of the signature
+        /// is put in again, and its pictures are embedded with it.
+        /// </summary>
         internal const string InlineImagesDroppedAdvice =
             "The draft lost pictures in the text with this update. Mostly they belong to the signature: call update_draft again with "
             + "signature set, and it is put in anew with its pictures. A picture the user pasted does not come back that way: tell the "
             + "user, who has to paste it again.";
 
-        // ------------------------------------------------------------------ send (Q257)
-
         /// <summary>
-        /// How much of the mail's text a preview shows. The model shows it to the user before asking, so it
-        /// is the length of a mail and not of a thread: a longer text says so (bodyTruncated), and read gives
-        /// the rest.
+        /// How much of the text a preview shows: enough for a mail, not for a whole conversation. An answer with less
+        /// than all says so, and read gives the rest.
         /// </summary>
         public const int SendPreviewBodyChars = 4_000;
 
-        /// <summary>
-        /// What a preview tells the model (Q257). It names no way round the question: when the user has
-        /// told the AI up front to send without asking, the tool's text says what to do, and a preview the
-        /// model asked for anyway is sent with its code.
-        /// </summary>
+        /// <summary>What a preview tells the AI. It names no way around the question to the user.</summary>
         public const string SendPreviewWarning =
             "NOT SENT. Unless the user has already told you to send without asking, show them the recipients, the subject "
             + "and the text below, ask whether to send it, and wait for the answer. Then call send again with this id and "
@@ -3556,42 +3002,40 @@ namespace OutlookAI.Core.Services
         public const string SendPreviewBodyCutNote =
             " The text below is only the start of the mail (bodyTotalChars is its length): read the draft for the rest.";
 
-        /// <summary>What a code given for this draft, before it changed, is answered with.</summary>
+        /// <summary>What a call gets whose code was for this draft before it changed.</summary>
         internal const string DraftChangedSinceCodeMessage =
             "The draft has changed since this confirm_token was given, so it no longer fits. Nothing was sent. Call send "
             + "with only the id: that shows the mail as it is now, with a new confirm_token.";
 
-        /// <summary>What a code that was not given for this draft is answered with.</summary>
+        /// <summary>What a call gets whose code was not for this draft.</summary>
         internal const string WrongConfirmCodeMessage =
             "This confirm_token was not given for this draft. Nothing was sent. Call send with only the id: that shows the "
             + "mail with the confirm_token that fits it.";
 
         /// <summary>
-        /// Sends a saved, unsent draft, one of two ways (Q257, decided by the maintainer 2026-12-21, in his
-        /// words: "if the user gives explicit directions to the llm that it should mail something
-        /// autonomously upfront then it should never be blocked on something mechanical"):
-        /// <list type="number">
-        /// <item>Without <paramref name="confirmToken"/> and <paramref name="userDirection"/> nothing is sent:
-        /// the answer shows what would go out - recipients, subject, text, attachments - with the confirm
-        /// code that sends it (<see cref="SendApproval"/>). The code has no clock and nothing to use up; it
-        /// fits for as long as the draft is unchanged.</item>
-        /// <item>With <paramref name="userDirection"/> - the user's own words, telling the AI to send without
-        /// asking - one call sends, and the words go into the audit log. The words decide: a
-        /// <paramref name="confirmToken"/> passed beside them that no longer fits is set aside, not refused,
-        /// and the audit lines name why (<c>confirmTokenIgnored</c>).</item>
-        /// </list>
-        /// What protects the mail itself is the same either way: the sending account is the one delivering
-        /// into the draft's store, pinned and read back right before <c>Send()</c>; the content is hashed
-        /// again inside that same STA call; an item that reads as sent or submitted is never sent; and
-        /// <c>send_started</c> is written before Outlook is asked. A call repeated with the same id after an
-        /// answer that never came back finds the draft gone or reading as sent, and says so: it never sends
-        /// twice. Refusals throw <see cref="SendRefusedException"/>.
+        /// Sends a saved draft that was not sent yet.
         /// <para>
-        /// A draft in Deleted Items was thrown away once. The preview says so and who did it, and a call with the user's words is
-        /// held back once (<see cref="HeldBackOnce"/>), so that the AI finds out why before the mail goes, and goes through with
-        /// <paramref name="heldBackCode"/>, the code of that answer. A confirm code that fits needs no other: the preview it comes from said the
-        /// same, and the person's yes came after it. The preview does not give the held-back code, because it would then name the
-        /// way past its own question.
+        /// Without <paramref name="confirmToken"/> and <paramref name="userDirection"/> nothing is sent. The answer
+        /// shows the recipients, the subject, the text and the attachments, with the code that sends them
+        /// (<see cref="SendApproval"/>). The code fits for as long as the draft is unchanged.
+        /// </para>
+        /// <para>
+        /// With <paramref name="userDirection"/>, the user's own words to send without asking, one call sends, and the
+        /// words go into the audit log. A code beside them that does not fit is set aside and not refused
+        /// (<c>confirmTokenIgnored</c>).
+        /// </para>
+        /// <para>
+        /// Either way the account that sends is the one whose mailbox holds the draft, set and read back right before
+        /// <c>Send()</c>. The content is compared again in that same call to Outlook. An item that reads as sent is
+        /// never sent, and <c>send_started</c> is written before Outlook is asked. So a call that is repeated after an
+        /// answer was lost never sends twice. Refusals come as <see cref="SendRefusedException"/>.
+        /// </para>
+        /// <para>
+        /// A draft in Deleted Items was thrown away once. The preview says so, and who did it. A call with the user's
+        /// words is held back once (<see cref="HeldBackOnce"/>), so that the AI finds out why, and goes through with
+        /// <paramref name="heldBackCode"/> from that answer. A confirm code that fits needs no other: its preview said
+        /// the same, and the user said yes after it. The preview does not give the held-back code, which would be a way
+        /// past its own question.
         /// </para>
         /// </summary>
         public SendOutcome Send(
@@ -3609,8 +3053,7 @@ namespace OutlookAI.Core.Services
 
             (string entryId, string? storeId, string? _, long _, string? hitId) = ResolveToEntryId(id);
 
-            // Snapshot the draft's sendable state (across-store retry for direct
-            // EntryIDs, same pattern as read/reply).
+            // The state of the draft that is sent or shown.
             string? openError = null;
             string? windowNotSaved = null;
             bool heldUnsaved = false;
@@ -3620,11 +3063,8 @@ namespace OutlookAI.Core.Services
                 ComSendableDraftState? st = s.TryGetSendableDraftState(entryId, storeId, out error);
                 if (ShouldSearchOtherStores(storeId, st != null, error))
                 {
-                    // Direct EntryID without a known store, and ONLY when the draft could not
-                    // be OPENED. The read itself is harmless to repeat, but the answer is
-                    // not: "not a mail item" is a verdict about the draft that WAS found, and
-                    // re-asking it store by store used to end on whichever store failed last,
-                    // so the refusal the caller finally saw named the wrong reason.
+                    // Only while the draft does not open. "Not a mail item" is about the draft that was found, and
+                    // another mailbox would put "not found" in its place.
                     foreach (ComStoreDetail store in GetStoreDetails(s))
                     {
                         st = s.TryGetSendableDraftState(entryId, store.StoreId, out error);
@@ -3641,18 +3081,17 @@ namespace OutlookAI.Core.Services
                     return st;
                 }
 
-                // The person had the draft open with something in it that was not saved. It is saved now, and what is shown and
-                // sent is what stands in his window. That it differs from what was saved cannot be read off: Outlook gives the
-                // window's text of a draft opened by its id as well, before that is saved (LTSC 2024, 2026-12-29).
+                // The user had unsaved changes in the window of this draft. They are saved now, so what is shown and
+                // sent is what stands there. That it differs from what was saved cannot be found out: Outlook LTSC 2024
+                // gives the text of the window also for the draft opened by its id.
                 heldUnsaved = true;
                 AuditSavedWindow(st);
                 return s.TryGetSendableDraftState(st.EntryId, st.StoreId, out openError);
             });
 
-            // What earlier calls did with this draft, asked once and before anything else decides. A draft
-            // whose EntryID has a "send" line went out, whatever the item reads at this moment - so a call
-            // repeated after a lost answer cannot send it again, even in the instant before Outlook marks the
-            // item submitted. On Exchange a sent draft's EntryID stops resolving at all.
+            // Before anything else decides: a draft with a "send" line went out, whatever the item reads as now. So a
+            // repeat cannot send it again, not even before Outlook marks it as submitted. On Exchange the EntryID of a
+            // sent draft no longer opens at all.
             SendHistoryEntry? earlier = _sendHistory.Latest(found?.EntryId ?? entryId);
             if (earlier != null && earlier.WasSent)
             {
@@ -3675,8 +3114,8 @@ namespace OutlookAI.Core.Services
             ComSendableDraftState state = found;
             if (state.IsSent)
             {
-                // Sent, received, or waiting in the Outbox. When an earlier send of OURS handed this very
-                // draft to Outlook, that is the mail the caller is asking about: it went, once.
+                // When an earlier call gave this draft to Outlook, that is the mail the caller asks about, and it went
+                // once.
                 if (earlier != null)
                 {
                     return AlreadySent(state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp, state, hitId, earlier);
@@ -3715,11 +3154,8 @@ namespace OutlookAI.Core.Services
                 return PreviewSend(state, contentHash, hitId, sentOnBehalfOf, thrownAway, heldUnsaved);
             }
 
-            // A code that does not fit refuses the call only when it comes alone. Once the user's words are given,
-            // they decide (Q257, decided on the maintainer's behalf 2026-12-21, on his words that such a call "should
-            // never be blocked on something mechanical"): the words send the draft as it is now, and a code beside
-            // them that no longer fits - the draft changed since it was given, or it was never given for this draft -
-            // is set aside, and both audit lines say so with the reason.
+            // A code that does not fit refuses the call only when it comes alone. With the user's words beside it, they
+            // decide: the draft is sent as it is now, and both lines in the audit log say why the code was set aside.
             string? codeSetAside = null;
             if (code != null)
             {
@@ -3756,7 +3192,8 @@ namespace OutlookAI.Core.Services
                 }
                 catch (InvalidOperationException)
                 {
-                    // Nothing was sent, and the code to go on with stands in this answer alone: it must reach the agent.
+                    // Nothing was sent, and the code to go on with is in this answer alone, so the answer has to come
+                    // through.
                 }
 
                 throw new HeldBackException(
@@ -3769,8 +3206,7 @@ namespace OutlookAI.Core.Services
                 : "user_direction";
             AuditSendStarted(state, hitId, sentOnBehalfOf, approvedBy, direction, codeSetAside);
 
-            // Execute as ONE STA operation (re-verify content INSIDE, pin + hard-verify identity, then
-            // Send).
+            // One call to Outlook: compare the content, set and check the account, send.
             string? sendError = null;
             ComSendResult? sent;
             try
@@ -3779,19 +3215,14 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (IsSendRoundTripFailure(ex))
             {
-                // THE ONE PATH THAT MOST NEEDS THE OUTBOX WARNING. A deadline expiry kills the COM host
-                // somewhere between MailItem.Send() executing inside Outlook and the answer reaching us; a host
-                // that dies, or an answer that cannot be read, leaves the same doubt. The mail may already have
-                // been submitted. Until Q257 only a TimeoutException was caught here, and a lost host reached
-                // the agent as a generic COM-host failure that said nothing about the mail at all.
+                // The deadline can end the COM host after Outlook took the mail and before the answer came. A host that
+                // dies, or an answer that cannot be read, leaves the same doubt.
                 throw new OperationOutcomeException(
                     Com.MutationOutcome.Unknown, AuditSendOutcomeUnknown(state, hitId, ex.GetType().Name, ex.Message), ex);
             }
             catch (Exception)
             {
-                // Raised before anything reached Outlook - the gate in front of each request, a connection that is
-                // gone, a refusal of the arguments, a client that cancelled: once the send is with Outlook it is
-                // waited for, whoever has left. Nothing was sent; the line says so, so that a call repeated later
+                // It failed before Outlook was asked. Nothing was sent, and this line says so, so that a later call
                 // does not read the start above as a mail that may be on its way.
                 AuditSendNotDone(
                     state.EntryId, state.StoreDisplayName, state.ResolvedAccountSmtp, hitId, "send_not_dispatched", sendStarted: true);
@@ -3827,15 +3258,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What a caller is told when a send was handed to Outlook and its answer never came back - a
-        /// deadline, a lost COM host, an answer that could not be read. Pure and public so T1 pins it: the
-        /// whole point of this message is a set of words that must be present, and the path it belongs to
-        /// cannot be exercised without wedging a real Outlook mid-send.
-        /// <para>
-        /// Until Q257 it said "Do NOT simply send again" and "only re-create and re-send" if the mail was in
-        /// neither Sent Items nor the Outbox. A re-created mail is the one way a mail goes out twice; the
-        /// same id cannot, because a draft that went out reads as sent or is gone, and the call says so.
-        /// </para>
+        /// What a caller is told when a send was given to Outlook and no answer came back. It says to call with the
+        /// same id, which never sends twice, and never to write the mail again, which would.
         /// </summary>
         public static string DescribeSendOutcomeUnknown(string causeMessage)
         {
@@ -3847,9 +3271,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What a caller is told when Outlook answered <c>Send()</c> with an error and the draft still reads
-        /// as unsent (Q257). Public so T1 pins it: the causes it names are the ones that stop a mail the
-        /// user asked for, and only one of them is the agent's to fix.
+        /// What a caller is told when Outlook answered <c>Send()</c> with an error and the draft still reads as not
+        /// sent. It names the causes that can stop a mail the user asked for.
         /// </summary>
         public static string DescribeRefusedSendCall(string failure)
         {
@@ -3862,8 +3285,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What a repeated call is told when the draft is gone and an earlier send of it was handed to
-        /// Outlook without an outcome being recorded. Public so T1 pins it.
+        /// What a repeated call is told when the draft is gone and an earlier send of it never got its answer.
         /// </summary>
         public static string DescribeEarlierSendUnconfirmed(SendHistoryEntry earlier)
         {
@@ -3880,10 +3302,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether a failure of the send's round trip leaves its outcome unknown. Everything that reaches
-        /// here was raised after <c>send_started</c>, around the one call that sends; what is known to have
-        /// been decided BEFORE that call reached Outlook is left out - an Outlook being updated, one that was not
-        /// ready (<see cref="OutlookNotReadyException"/>), a refusal, the client's own cancellation.
+        /// Whether after this failure of the one call that sends nobody knows if the mail went. Left out is what is
+        /// decided before that call reaches Outlook: an update of OutlookAI, Outlook not ready
+        /// (<see cref="OutlookNotReadyException"/>), a refusal, a client that gave up.
         /// </summary>
         private static bool IsSendRoundTripFailure(Exception ex)
         {
@@ -3895,10 +3316,7 @@ namespace OutlookAI.Core.Services
                 || ex is ArgumentException);
         }
 
-        /// <summary>
-        /// Where a draft in Deleted Items lies and who put it there, as far as the audit log knows, for the preview and
-        /// for the call held back.
-        /// </summary>
+        /// <summary>Where a draft in Deleted Items lies and who put it there, as far as the audit log knows.</summary>
         private string DescribeDraftInDeletedItems(ComSendableDraftState state)
         {
             string who = !_sendHistory.TryFindDiscard(state.EntryId, out DateTime? discardedUtc) ? "."
@@ -3908,8 +3326,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What <see cref="HeldBackOnce"/> knows the send of a draft in Deleted Items by: the draft and its content as it is
-        /// now. The user's words are not part of it, so new words the user gave when asked go through with the same code.
+        /// What <see cref="HeldBackOnce"/> knows a send by: the draft and its content. The user's words are not part of
+        /// it, so the same code also goes with new words.
         /// </summary>
         private static string HeldBackAs(ComSendableDraftState state, string contentHash) => "send " + state.EntryId + " " + contentHash;
 
@@ -3930,7 +3348,7 @@ namespace OutlookAI.Core.Services
             }
             catch (InvalidOperationException ex)
             {
-                // No code without its audit line (D4 discipline).
+                // No code is given that the log does not have.
                 throw new InvalidOperationException(
                     "The send confirmation code could not be audit-logged and was NOT given: " + ex.Message, ex);
             }
@@ -3977,9 +3395,8 @@ namespace OutlookAI.Core.Services
         private static string UtcText(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
 
         /// <summary>
-        /// The answer to a call repeated after an earlier one sent the draft: nothing is sent, and the
-        /// answer says when the mail went - from the audit line, when it was recorded. Its own audit line is
-        /// best effort: nothing is sent either way.
+        /// The answer to a call for a draft that an earlier one sent: when it went, as the audit log has it. Nothing is
+        /// sent, so the call does not fail when its own line cannot be written.
         /// </summary>
         private static SendOutcome AlreadySent(
             string entryId, string? store, string? account, ComSendableDraftState? state, string? hitId, SendHistoryEntry earlier)
@@ -4010,9 +3427,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Audit-logs a refusal and builds the exception (nothing was sent). <paramref name="sendStarted"/> marks a
-        /// refusal after <c>send_started</c>: the COM layer stopped the send before Outlook was asked, which
-        /// <see cref="SendHistory"/> reads as the end of that start.
+        /// Writes a refusal to the audit log and makes the exception. Nothing was sent. <paramref name="sendStarted"/>
+        /// is for a refusal after <c>send_started</c>: the send was stopped before Outlook was asked, and
+        /// <see cref="SendHistory"/> reads it as the end of that start.
         /// </summary>
         private static SendRefusedException RefuseSend(
             string reason, string? entryId, string? store, string? account, string message, bool sendStarted = false)
@@ -4022,8 +3439,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The refusal of a draft Outlook did not give whole, in the preview and at the send itself: the user's yes,
-        /// or words given up front, cannot cover a recipient, a file or a text the read did not see.
+        /// The refusal of a draft Outlook did not give whole, in the preview and at the send itself: the user's yes, or
+        /// words given up front, cannot cover a recipient, a file or a text that was not read.
         /// </summary>
         private static SendRefusedException RefuseUnreadDraft(string unread, ComSendableDraftState state, bool sendStarted)
         {
@@ -4034,13 +3451,16 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What the preview and the answer of a send say when the draft stood in its window with changes not saved: the
-        /// user's, or those of the pane beside it.
+        /// What the preview and the answer of a send say when the window of the draft had unsaved changes, by the user
+        /// or by the pane beside it.
         /// </summary>
         internal const string WindowHeldChanges =
             "The user has this draft open in Outlook with changes that were not saved, so they were saved first. ";
 
-        /// <summary>The line of a draft that was saved in the user's window before it was shown or sent: best effort, for it is their own text.</summary>
+        /// <summary>
+        /// The line for a draft that was saved in the user's window before it was shown or sent. Without it the call
+        /// goes on.
+        /// </summary>
         private static void AuditSavedWindow(ComSendableDraftState state)
         {
             try
@@ -4049,12 +3469,12 @@ namespace OutlookAI.Core.Services
             }
             catch (InvalidOperationException)
             {
-                // No send goes on without a log it can write to, and says so itself.
+                // The send writes lines of its own and stops when it cannot.
             }
         }
 
         /// <summary>
-        /// The refusal of a draft whose open window holds what Outlook would not save: the text that is stored is not the one
+        /// The refusal when Outlook would not save what the window of the draft holds: the stored text is not the one
         /// the user sees.
         /// </summary>
         private static SendRefusedException RefuseUnsavedWindow(string reason, ComSendableDraftState state, bool sendStarted)
@@ -4067,7 +3487,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The line of a call that sent nothing, a refusal or not: best effort.
+        /// The line for a call that sent nothing. That it cannot be written does not fail the call.
         /// <paramref name="sendStarted"/> as for <see cref="RefuseSend"/>.
         /// </summary>
         private static void AuditSendNotDone(
@@ -4086,18 +3506,17 @@ namespace OutlookAI.Core.Services
             }
             catch (InvalidOperationException)
             {
-                // The answer says nothing was sent, which is true whether or not this line was written. An
-                // unwritable audit log is reported by outlook_health, and the next send refuses on it.
+                // That nothing was sent is true also without this line. outlook_health reports a log that cannot be
+                // written, and the next send refuses on it.
             }
         }
 
         /// <summary>
-        /// The line written BEFORE Outlook is asked to send (Q257): how the send was approved - the code, the
-        /// user's words, or both - and the words themselves. It is what a repeated call reads when the
-        /// answer to this one never comes back, and the record of why a mail went out without a question
-        /// to the user. <paramref name="codeSetAside"/> is the reason a code passed beside the words did not
-        /// fit and was set aside (<c>draft_changed</c> or <c>wrong_confirm_token</c>), written as
-        /// <c>confirmTokenIgnored</c>; null when no code came, or it fitted. Fail closed: no send without it.
+        /// The line before Outlook is asked to send; without it nothing is sent. It says how the send was approved, by
+        /// the code, the user's words or both, and holds the words. A repeated call reads it when the answer to this
+        /// one was lost. <paramref name="codeSetAside"/> is why a code beside the words did not fit
+        /// (<c>draft_changed</c> or <c>wrong_confirm_token</c>), written as <c>confirmTokenIgnored</c>; null when there
+        /// was none or it fitted.
         /// </summary>
         private static void AuditSendStarted(
             ComSendableDraftState state, string? hitId, string? sentOnBehalfOf, string approvedBy, string? direction,
@@ -4168,11 +3587,8 @@ namespace OutlookAI.Core.Services
 
             if (sendError == "SendIdentityVerificationFailed")
             {
-                // "Nothing was sent" is true and was never the misleading half. What was
-                // missing is that the abort is not a no-op on the DRAFT: SendUsingAccount is
-                // written to the item BEFORE the readback that failed, and no path restores
-                // it, so "the send was aborted" invited the reader to think the draft is as
-                // they left it.
+                // The account is written to the draft before it is read back, and nothing puts the old one back. So the
+                // draft can be changed although nothing was sent.
                 return RefuseSend("identity_verification_failed", entryId, store, account,
                     "Outlook did not take over the account this draft has to go out from, so the send was stopped before it could leave "
                     + "from another one. Nothing was sent. This attempt may have CHANGED the account the draft is sent from: open it "
@@ -4182,9 +3598,8 @@ namespace OutlookAI.Core.Services
 
             if (sendError != null && sendError.StartsWith(OutlookComSession.SendCallFailedDraftUnsentPrefix, StringComparison.Ordinal))
             {
-                // Outlook answered Send() with an error, and the draft still reads as neither sent nor
-                // submitted. That is what a refused send looks like, but it is not a proof, so the outcome
-                // stays unknown - and the same id again settles it either way.
+                // Outlook gave an error and the draft reads as not sent. That is how a refused send looks, but it is no
+                // proof. The same id again settles it.
                 string failure = sendError.Substring(OutlookComSession.SendCallFailedDraftUnsentPrefix.Length);
                 _ = AuditSendOutcomeUnknown(state, hitId, "SendCallFailed", failure);
                 return new OperationOutcomeException(Com.MutationOutcome.Unknown, DescribeRefusedSendCall(failure));
@@ -4201,11 +3616,8 @@ namespace OutlookAI.Core.Services
                     + "call says so and sends nothing. Do not write the mail again.");
             }
 
-            // "Could not be re-opened" named one step out of the whole sequence and named the
-            // wrong one: this is the catch-all, so the failure can be anywhere between the
-            // open and the moment before Send(). "Nothing was sent" survives the audit
-            // unchanged and is why the outcome is unchanged - Send() has its own catch above,
-            // which is what makes the negative provable here rather than hoped for.
+            // Any other failure, between opening the draft and <c>Send()</c>. That one is caught by itself, so nothing
+            // was sent.
             AuditSendNotDone(entryId, store, account, hitId, "send_abandoned", sendStarted: true);
             return new OperationOutcomeException(
                 Com.MutationOutcome.Unchanged,
@@ -4215,22 +3627,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Records a send whose outcome nobody can state, and builds the message the caller
-        /// gets. Both halves, in one place, because they are one fact.
-        /// <para>
-        /// The audit trail was one line away from being a real detector here. Its ordering
-        /// is mutate-then-record, so a kill produces a MISSING line, never a corrupt one;
-        /// <c>send_started</c> (Q257) now stands before the call, and <c>send_outcome_unknown</c>
-        /// turns the gap after it into a record: the same diagnosis, stated rather than
-        /// inferred, and what a repeated call reads.
-        /// </para>
-        /// <para>
-        /// The audit write is best-effort here, unlike everywhere else in the send path. A
-        /// failed append normally refuses the operation (D4: no send without its line), but
-        /// the operation this describes has ALREADY happened or already failed; throwing an
-        /// audit error over it would replace the one message the caller most needs with a
-        /// message about a log file.
-        /// </para>
+        /// Writes down a send of which nobody can say how it ended, and makes the message for it. Together with the
+        /// <c>send_started</c> before it, this is what a repeated call reads. That the log cannot be written does not
+        /// take the place of the message: the mail may have gone already.
         /// </summary>
         private static string AuditSendOutcomeUnknown(ComSendableDraftState state, string? hitId, string reason, string causeMessage)
         {
@@ -4247,16 +3646,15 @@ namespace OutlookAI.Core.Services
             }
             catch (InvalidOperationException)
             {
-                // The caller-facing message below is the important half and it is built
-                // regardless. An unwritable audit log is reported by outlook_health.
+                // outlook_health reports a log that cannot be written.
             }
 
             return DescribeSendOutcomeUnknown(causeMessage);
         }
 
         /// <summary>
-        /// Send audit (load-bearing, D4): a failure surfaces with the send already executed. Carries the same
-        /// <c>approvedBy</c>, <c>confirmTokenIgnored</c> and <c>userDirection</c> as its <c>send_started</c> line.
+        /// The line for a mail that was sent. When it cannot be written the call fails, and its message says that the
+        /// mail went.
         /// </summary>
         private static void AuditSend(ComSendResult sent, string? hitId, string approvedBy, string? direction, string? codeSetAside)
         {
@@ -4284,38 +3682,24 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        // ------------------------------------------------------------------ move + archive (D39, S1 v2)
-
-        /// <summary>
-        /// Per-item reason when the batch ran out of <see cref="MoveBatchBudgetMs"/>. Same
-        /// shape as the audit-log short circuit: nothing is silently dropped, the items that
-        /// did move still carry their new EntryIDs, and the remedy is a smaller batch.
-        /// </summary>
+        /// <summary>What an id of a batch gets that the time left no longer covers.</summary>
         internal const string BatchBudgetExhaustedMessage =
             "Not attempted: the batch ran out of its time budget. The items above were processed - re-issue the rest "
             + "as a smaller batch.";
 
-        /// <summary>Maximum ids per move_mail/archive_mail call (T1-pinned).</summary>
+        /// <summary>The most ids one move_mail or archive_mail call takes.</summary>
         public const int MoveIdsCap = 50;
 
-        /// <summary>
-        /// Standing advice attached whenever items moved (T1-pinned): the EntryID-change
-        /// and undo semantics agents must know.
-        /// </summary>
+        /// <summary>What an answer says when a mail was moved.</summary>
         public const string MoveEntryIdAdvice =
             "Each mail has a new EntryID now: use newEntryId from now on, not the old one. To undo a move, call move_mail with "
             + "newEntryId and folder_id = its fromFolderId.";
 
         /// <summary>
-        /// Archives 1-50 items (hit ids or EntryIDs): moves each to ITS OWN store's
-        /// DESIGNATED Archive folder - the folder Outlook's own Archive action
-        /// (Backspace/mobile swipe/OWA) uses, resolved per store
-        /// (localization-proof, never guessed by name; see
-        /// <see cref="ArchiveFolderResolution"/>). This is the one path allowed to CREATE
-        /// that folder (Q84 (c)): on a store that has none - a POP/IMAP account, a data file -
-        /// resolving it makes Outlook create one, and <see cref="ArchiveMailOutcome.CreatedFolders"/>
-        /// says so, as <see cref="MoveMail"/> reports the folders it makes. Same result, undo
-        /// and audit semantics as <see cref="MoveMail"/>.
+        /// Archives 1 to 50 mails, each to the Archive folder of its own mailbox: the one that Outlook's own Archive
+        /// button uses, whatever it is called (<see cref="ArchiveFolderResolution"/>). Where a mailbox has none, as
+        /// with a POP or IMAP account or a data file, Outlook makes one, and
+        /// <see cref="ArchiveMailOutcome.CreatedFolders"/> says so. The rest is as for <see cref="MoveMail"/>.
         /// </summary>
         public ArchiveMailOutcome ArchiveMail(IReadOnlyList<string>? ids)
         {
@@ -4342,7 +3726,7 @@ namespace OutlookAI.Core.Services
                 .OrderBy(v => v.Store, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            // Every folder a resolution CREATED, whether that store's items then moved or not.
+            // Every folder a resolution CREATED, whether that mailbox's mail then moved or not.
             List<string> created = archiveByStore.Values
                 .Where(v => v.Created != null)
                 .Select(v => v.Created!)
@@ -4362,23 +3746,23 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// How archive_mail names a folder it created: <c>store/path</c>, the form the sweep
-        /// block already uses for a folder in a named store. A batch can span stores, and a
-        /// bare <c>Archive</c> would not say which one gained it. Pure, public for T1.
+        /// How archive_mail names a folder it made: <c>mailbox/path</c>, because the mails of one call can be in
+        /// several mailboxes.
         /// </summary>
         public static string CreatedArchiveFolderLabel(string store, string storeRelativePath)
         {
             return store + "/" + storeRelativePath;
         }
 
-        /// <summary>One id of a move_mail or archive_mail batch moved: its result, and whether its audit write failed.</summary>
+        /// <summary>
+        /// Moves one mail of a batch: its result, and whether its line in the audit log could not be written.
+        /// </summary>
         private delegate MoveItemView MoveOneItem(string id, int itemBudgetMs, out bool auditFailed);
 
         /// <summary>
-        /// The batch move_mail and archive_mail both walk: each id in turn through <paramref name="moveOne"/>,
-        /// within the batch's time - an id the time left no longer covers is reported, not tried - and never
-        /// past a failed audit write, since every move must be audited: the rest are reported as not
-        /// attempted. The two tools wrote this walk out each until the code-sharing refactor's stage S6.
+        /// Goes through the ids of a move_mail or archive_mail call with <paramref name="moveOne"/>. An id that the
+        /// time left does not cover is reported and not tried. After a line that could not be written to the audit log
+        /// nothing more is moved, because every move has to be in it.
         /// </summary>
         private static List<MoveItemView> MoveBatch(IReadOnlyList<string> requestIds, MoveOneItem moveOne)
         {
@@ -4408,8 +3792,8 @@ namespace OutlookAI.Core.Services
                 }
                 catch (OutlookUnavailableException ex) when (items.Count > 0)
                 {
-                    // Outlook closed and setup began between two mails. This one never went out; the answer has to
-                    // keep what became of the ones before it.
+                    // Outlook closed and setup began between two mails. This one was not asked for, and the answer has
+                    // to keep what became of the ones before it.
                     item = FailedItem(id, ex.Message);
                 }
 
@@ -4420,15 +3804,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What is left of <see cref="MoveBatchBudgetMs"/>, which is the budget the NEXT
-        /// item is dispatched with.
-        /// <para>
-        /// Handing it to the item is what makes the batch budget an aggregate rather than a
-        /// label. Without it the check before each item was the only bound, and each item
-        /// then ran under a full operation deadline of its own - so a batch sitting one
-        /// millisecond inside the budget could start one more item and run to the budget
-        /// plus a whole extra deadline.
-        /// </para>
+        /// What is left of <see cref="MoveBatchBudgetMs"/>. The next mail is begun with it, so that it cannot take a
+        /// whole deadline of its own past the end of the batch.
         /// </summary>
         private static int RemainingBatchBudgetMs(Stopwatch batchClock)
         {
@@ -4437,10 +3814,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Per-item reason when an item's own budget expired mid-move. It is a MUTATION
-        /// whose outcome the caller cannot infer: the COM host was ended to reclaim the
-        /// call, so the move may or may not have happened, and re-issuing it blindly is how
-        /// a caller ends up hunting an item that already moved.
+        /// What an id gets whose time ran out while the mail was being moved. The COM host was ended, so nobody knows
+        /// whether the mail moved.
         /// </summary>
         internal static string BatchItemTimedOutMessage(string detail)
         {
@@ -4450,8 +3825,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The same when the time was up before the move was asked for: while the mail was read, or its mailbox's Archive folder
-        /// looked up, which is the one lookup that can make a folder.
+        /// What an id gets whose time ran out before the move: while the mail was read or the Archive folder was looked
+        /// up, which can make that folder.
         /// </summary>
         internal static string NotMovedInTimeMessage(string detail, bool archiveFolderAsked)
         {
@@ -4485,18 +3860,15 @@ namespace OutlookAI.Core.Services
             bool moveAsked = false;
             try
             {
-                // Learn the item's own store first (cross-store retry for bare EntryIDs),
-                // then resolve THAT store's designated archive folder (memoized per call).
+                // First the mailbox of the mail, then the Archive folder of that mailbox, which is looked up once for
+                // each call.
                 ComDraftInfo? info = _gateway.Run(
                     s =>
                 {
                     ComDraftInfo? r = s.TryGetMailInfo(entryId, storeId, out string? infoError);
                     if (ShouldSearchOtherStores(storeId, r != null, infoError))
                     {
-                        // Direct EntryID without a known store, and ONLY when the item could
-                        // not be OPENED - the same rule the move loop below already follows,
-                        // which matters because archive_mail runs both in sequence over the
-                        // same id and they disagreed about when to fan out.
+                        // Only while the item does not open.
                         foreach (ComStoreDetail candidate in GetStoreDetails(s))
                         {
                             r = s.TryGetMailInfo(entryId, candidate.StoreId, out infoError);
@@ -4524,8 +3896,7 @@ namespace OutlookAI.Core.Services
                         return FailedItem(id, BatchBudgetExhaustedMessage);
                     }
 
-                    // The create-allowed resolution (Q84 (c)): the one lookup that may make the
-                    // Archive folder, because this call is moving mail into it.
+                    // This may make the Archive folder, because mail is moved into it.
                     archiveFolderAsked = true;
                     string? madePath = null;
                     archive = _gateway.Run(
@@ -4595,14 +3966,14 @@ namespace OutlookAI.Core.Services
             }
             catch (OutlookNotReadyException ex)
             {
-                // Never sent: Outlook was starting, stuck, or busy with an earlier request until this item's time was up.
+                // Not asked for: Outlook was starting, stuck, or busy with an earlier request until this item's time
+                // was up.
                 return FailedItem(id, ex.Message);
             }
             catch (TimeoutException ex)
             {
-                // Per item, not per batch. The item's own budget is what expired, so the
-                // rest of the batch is still worth attempting - and the item is a mutation
-                // whose outcome nobody can now state, which the message has to say - once it was asked for.
+                // The time of this one mail ran out, so the rest is still worth trying. Once the move was asked for,
+                // nobody knows whether it was done.
                 return moveAsked
                     ? FailedItem(id, BatchItemTimedOutMessage(ex.Message), Com.MutationOutcome.Unknown)
                     : FailedItem(id, NotMovedInTimeMessage(ex.Message, archiveFolderAsked));
@@ -4615,12 +3986,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Post-move bookkeeping shared by move_mail/archive_mail: writes the
-        /// load-bearing audit line (op=move_mail/archive_mail with from-&gt;to), and
-        /// refreshes the hit cache so a moved hit id keeps resolving (to the NEW
-        /// EntryID) within this session. When the audit write fails the move HAS
-        /// happened - the item result says so and carries the new EntryID, and the
-        /// caller stops the batch.
+        /// After a move: writes its line to the audit log, and makes the id of a hit go on to the new EntryID. When the
+        /// line cannot be written the mail has moved all the same: the result says so and holds the new EntryID, and
+        /// the caller stops the batch.
         /// </summary>
         private MoveItemView CompleteMove(string operation, string id, string? hitId, ComMoveItemResult moved, out bool auditFailed)
         {
@@ -4642,10 +4010,7 @@ namespace OutlookAI.Core.Services
             {
                 auditFailed = true;
 
-                // Ok=false over an item that MOVED. This is the case that no wording could
-                // repair and that the outcome field exists for: the message has always said
-                // the move happened, while the field it travels in was documented as
-                // "nothing was moved for this item".
+                // The mail moved although Ok is false here; Outcome says so.
                 return FailedItem(
                     id,
                     "The item WAS moved (newEntryId " + moved.NewEntryId + ", fromFolder '" + moved.FromFolderPath
@@ -4675,9 +4040,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The EntryID, store and hit id one id of a move batch names - or, when it names no item or Outlook did not find it,
-        /// that id's failed result: nothing was asked to move yet, and the mails before it keep theirs. move_mail and archive_mail
-        /// start each item here, and finding the mail of a hit takes from the item's time.
+        /// Finds the mail an id of a batch names. Gives the failed result for this id when it names none or Outlook did
+        /// not find it: nothing was moved yet, and the mails before it keep their results. Looking for the mail of a
+        /// hit takes from the time of this item.
         /// </summary>
         private MoveItemView? ResolveMoveId(string id, int itemBudgetMs, out string entryId, out string? storeId, out string? hitId)
         {
@@ -4700,9 +4065,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A per-item failure. <paramref name="outcome"/> is what repairs the field
-        /// <c>Ok</c> could never carry: <c>Ok=false</c> spans "not moved", "moved but not
-        /// audited" and "nobody knows", and a boolean has room for two of those.
+        /// The result of a mail that did not go well. <c>Ok</c> is false as well for a mail that moved without its line
+        /// in the audit log, and for one of which nobody knows; <paramref name="outcome"/> tells these apart.
         /// </summary>
         private static MoveItemView FailedItem(string id, string error, string outcome = Com.MutationOutcome.Unchanged)
         {
@@ -4710,24 +4074,23 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The outcome a per-item catch-all may claim. An <see cref="OperationOutcomeException"/>
-        /// already knows; anything else reaching a catch-all around a move is by definition
-        /// not proof that the item stayed put, so it answers unknown rather than the
-        /// comfortable default.
+        /// What may be said of a mail after this failure. An <see cref="OperationOutcomeException"/> knows; after any
+        /// other, nobody does.
         /// </summary>
         private static string OutcomeOf(Exception ex)
         {
             return ex is OperationOutcomeException stated ? stated.Outcome : Com.MutationOutcome.Unknown;
         }
 
-        /// <summary>Whether a failure states itself that nothing was changed, as a COM host that would not start does.</summary>
+        /// <summary>
+        /// Whether a failure says itself that nothing was changed, as a COM host that would not start does.
+        /// </summary>
         private static bool SaysNothingChanged(Exception ex) => OutcomeOf(ex) == Com.MutationOutcome.Unchanged;
 
         /// <summary>
-        /// Whether a refused or failed move left the item where it was. Every NAMED code is
-        /// decided before <c>Move()</c> is called, or by a look at the mail after it
-        /// (<see cref="Com.ComErrorTokens.NotMoved"/>), so those are provably unchanged; the
-        /// catch-all is a move after which the mail was not found, and proves nothing.
+        /// Whether a move that failed left the mail where it was. That is so for every code named here: each comes
+        /// before <c>Move()</c>, or from a look at the mail after it (<see cref="Com.ComErrorTokens.NotMoved"/>). For
+        /// anything else nobody knows.
         /// </summary>
         public static string MoveFailureOutcome(string? comError)
         {
@@ -4763,9 +4126,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Validates the ids array of move_mail/archive_mail BEFORE any COM work
-        /// (1-<see cref="MoveIdsCap"/> non-blank unique entries). Pure; throws
-        /// ArgumentException with agent-actionable text.
+        /// Checks the ids of a move_mail or archive_mail call before Outlook is asked: 1 to <see cref="MoveIdsCap"/>,
+        /// none empty, none twice.
         /// </summary>
         public static IReadOnlyList<string> ValidateMoveIds(IReadOnlyList<string>? ids)
         {
@@ -4803,16 +4165,13 @@ namespace OutlookAI.Core.Services
             return cleaned;
         }
 
-        /// <summary>What a failed or refused move tells the caller, by the COM layer's refusal code. Pure; T1 pins it.</summary>
+        /// <summary>What a move that failed or was refused tells the caller, by the code of the COM side.</summary>
         public static string DescribeMoveFailure(string? comError, string targetFolder)
         {
             return DescribeMoveRefusal(comError, targetFolder);
         }
 
-        /// <summary>
-        /// The created-folder clause, empty when the call created none. Separate so the
-        /// refusal sentences below stay readable and so T1 can pin the clause on its own.
-        /// </summary>
+        /// <summary>What is added when the call had made folders before it failed; empty when it had not.</summary>
         private static string DescribeCreatedFolderResidue(IReadOnlyList<string>? createdFolderPaths)
         {
             if (createdFolderPaths == null || createdFolderPaths.Count == 0)
@@ -4883,11 +4242,8 @@ namespace OutlookAI.Core.Services
                 case "RootFolderUnavailable":
                     return "The item's store root could not be opened; retry when Outlook is responsive (see outlook_health).";
                 default:
-                    // Every case above is decided BEFORE Move() runs, or by a look at the mail after it.
-                    // This one is a move that failed and whose mail was then seen neither in its folder
-                    // nor in the target, so it can fire with the item already moved. "Check outlook_health
-                    // and retry" was therefore advice to re-run a move whose first attempt may have
-                    // succeeded, against an EntryID that a successful move has already invalidated.
+                    // The mail was seen neither in its old folder nor in the new one, so it may have moved. A plain
+                    // advice to try again would be wrong: after a move the old EntryID opens nothing.
                     return "The move failed (" + (comError ?? "unknown") + "). WHETHER THE MOVE TOOK EFFECT IS UNKNOWN - find the mail "
                         + "before you move it again (search for it), because a move that did happen has changed its EntryID. Check "
                         + "outlook_health too.";
@@ -4895,9 +4251,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Maps archive-resolution failures to agent-actionable per-item error text
-        /// (pure, public for T1 pinning). Every refusal named here happened before anything
-        /// was moved; a folder the resolution created on the way is appended by the caller.
+        /// What an id gets when the Archive folder of its mailbox was not had. Nothing was moved. The caller adds a
+        /// folder that was made on the way.
         /// </summary>
         public static string DescribeArchiveResolutionFailure(string store, string? resolveError)
         {
@@ -4944,10 +4299,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Maps recipients into the payload view capped at <see cref="RecipientsCap"/>
-        /// (caps with has-more indicators). Pure and public for T1 pinning.
-        /// The CAP is presentation-only - operations (send hash, identity checks,
-        /// transport) always use the full COM-side list.
+        /// The recipients for an answer, at most <see cref="RecipientsCap"/>. Only the answer is cut: sending and its
+        /// checks use all of them.
         /// </summary>
         public static IReadOnlyList<RecipientView> CapRecipients(
             IReadOnlyList<ComRecipientInfo> recipients, out int total, out bool truncated)
@@ -4966,27 +4319,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Caps the UNRESOLVABLE address list at <see cref="UnresolvedRecipientsCap"/> and
-        /// says what the cap hid - the has-more pair <see cref="CapRecipients"/> two
-        /// properties away has always carried and this list did not.
-        /// <para>
-        /// WHY IT MATTERS MORE HERE THAN ON THE RESOLVED LIST, which is what made a silent
-        /// <c>Take(20)</c> the wrong shape on the drafting surface. The resolved list is
-        /// context: the draft holds the recipients whether or not the payload lists them all,
-        /// and the operations that matter (the send hash, the identity checks, transport)
-        /// always read the full COM-side list. An UNRESOLVED address is the opposite - it is
-        /// a defect the agent is expected to ACT on, by asking the user about each one, and a
-        /// short list read as complete means the addresses past the cap are never mentioned
-        /// to anybody. The draft then goes out, or fails to, with a fault its own report
-        /// declared absent.
-        /// </para>
-        /// <para>
-        /// Returns null for an empty list, because that is what the payload wants: an absent
-        /// field for "nothing failed to resolve" rather than an empty array to be
-        /// interpreted. <paramref name="total"/> and <paramref name="truncated"/> are still
-        /// set, so a caller never has to infer either from the returned list's length - which
-        /// is exactly the inference this pair exists to remove.
-        /// </para>
+        /// The addresses for an answer that Outlook could not find, at most <see cref="UnresolvedRecipientsCap"/>; null
+        /// when there are none. <paramref name="total"/> says how many there are: each has to be put right, and a list
+        /// that is cut without a word would hide the rest.
         /// </summary>
         public static IReadOnlyList<string>? CapUnresolvedRecipients(
             IReadOnlyList<string>? unresolved, out int total, out bool truncated)
@@ -5002,14 +4337,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What a caller is told when the unresolvable-address list was cut, or null when it
-        /// was not. Pure, and it reads the SAME two values the payload fields are set from,
-        /// so the count in the sentence and the count in the field cannot disagree.
-        /// <para>
-        /// It quotes <see cref="UnresolvedRecipientsCap"/> rather than restating 20: a cap
-        /// named in prose beside a constant nothing compares it with is how the two drift
-        /// (the shape <c>SubjectCharsCap</c> was fixed into).
-        /// </para>
+        /// What is said when the list of addresses that Outlook could not find was cut; null when it was not.
         /// </summary>
         public static string? DescribeUnresolvedRecipientCap(int total, bool truncated)
         {
@@ -5030,18 +4358,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Maps attachments into the payload view capped at <see cref="AttachmentsCap"/>.
-        /// Original 1-based indexes are preserved, so attachments beyond the cap remain
-        /// saveable via save_attachment even though they are not listed.
-        /// </summary>
-        /// <summary>
-        /// Pure body-window math for read's body_offset paging (public for T1): returns
-        /// the effective window start (the requested offset clamped to the body length),
-        /// the window text of at most <paramref name="maxChars"/> characters, and
-        /// whether more body exists BEYOND the window (the bodyTruncated contract - text
-        /// before the window was skipped on request and does not count as truncation). A window
-        /// ends before an emoji that does not fit whole, except when it would then hold nothing:
-        /// the next one starts where this one ended, and has to get past it.
+        /// The part of a body that a read gives: at most <paramref name="maxChars"/> characters from
+        /// <paramref name="offset"/>, and whether more comes after it. It ends before an emoji that does not fit whole,
+        /// except when it would then be empty: the next part begins where this one ended, and has to get past it.
         /// </summary>
         public static (int Start, string Window, bool MoreBeyondWindow) ComputeBodyWindow(string fullBody, int offset, int maxChars)
         {
@@ -5050,7 +4369,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(fullBody));
             }
 
-            // The shared window (Q119): offset clamped into the body, a negative size read as 0.
+            // An offset past the end counts as the end, and a negative length as 0.
             PageWindow window = PageWindow.Of(fullBody.Length, offset, maxChars);
             string rest = fullBody.Substring(window.Start);
             string text = TextCut.Start(rest, window.Count);
@@ -5062,6 +4381,10 @@ namespace OutlookAI.Core.Services
             return (window.Start, text, text.Length < rest.Length);
         }
 
+        /// <summary>
+        /// The attachments for an answer, at most <see cref="AttachmentsCap"/>. Each keeps its number, so those that
+        /// are left out can still be saved.
+        /// </summary>
         public static IReadOnlyList<AttachmentView> CapAttachments(
             IReadOnlyList<ComAttachmentInfo> attachments, out int total, out bool truncated)
         {
@@ -5078,24 +4401,17 @@ namespace OutlookAI.Core.Services
                 .ToList();
         }
 
-        // ------------------------------------------------------------------ outlook_health (Phase 7; merged with index_status in soak fix D37)
-
-        /// <summary>Whether an Outlook runs, for <see cref="Health"/>; a test has one that is not there.</summary>
+        /// <summary>Whether Outlook runs, for <see cref="Health"/>; a test has one that is not there.</summary>
         internal Func<bool> OutlookRuns { get; set; } = ComGateway.IsOutlookRunning;
 
         /// <summary>What Windows says of that Outlook.</summary>
         internal Func<OutlookStartObservation> LookAtOutlook { get; set; } = () => OutlookStartObserver.Observe();
 
         /// <summary>
-        /// Compact server + environment self-check behind the <c>outlook_health</c> tool
-        /// (Phase 7, merged with the former index_status in soak fix D37): Outlook
-        /// process/version/headless, probed COM liveness, store reachability, index
-        /// freshness GLOBAL AND PER STORE with actionable freshness advice, WSearch
-        /// service state, audit-log writability, tuning state (registry read - decoupled
-        /// from the add-in) and the OutlookAISetup installer-mutex state. Read-only: COM
-        /// is touched only while Outlook is ALREADY running (attach), so this never
-        /// starts Outlook. Always returns a report; problems degrade the status instead
-        /// of throwing.
+        /// What outlook_health answers: Outlook and its mailboxes, the index as a whole and for each mailbox, the
+        /// service of Windows Search, the audit log, the tuning values in the registry, and a running setup of
+        /// OutlookAI. It asks Outlook only when Outlook runs, so it never starts it. It always answers; what is wrong
+        /// is in the answer.
         /// </summary>
         public HealthOutcome Health()
         {
@@ -5103,17 +4419,13 @@ namespace OutlookAI.Core.Services
             bool mutexHeld = ComGateway.IsInstallerMutexHeld();
             List<string> problems = new List<string>();
 
-            // Windows' own verdict on Outlook, obtained without COM. Costs microseconds,
-            // cannot block, and stays truthful when every COM-shaped thing is stuck - so
-            // health can state plainly what is wrong instead of inferring it from its own
-            // failures. Read through the start policy (Q175, Q176 (c)): an Outlook that has not
-            // settled since it started, or that has been starting for too long, is told apart
-            // from one that is up - and a hung one gets the report every other tool gives
-            // (Q178 (e)), which for an Outlook with no window is NOT "restart Outlook" or
-            // "clears by itself": the user can neither see nor close it.
+            // What Windows says of Outlook, without asking Outlook: it takes no time and is true also when Outlook
+            // hangs. OutlookStartPolicy tells an Outlook that is still starting, or has been for too long, from one
+            // that is up. A hung Outlook without a window gets a report of its own, because the user can neither see
+            // nor close it.
             OutlookStartObservation startObservation = LookAtOutlook();
 
-            // Who started the running Outlook, read once for the start block and the sessions block alike (227 (c)).
+            // Read once, for the start block and the sessions block.
             OutlookProcessNote? startedNote = OutlookStartRecord.ReadNote(OutlookStartRecord.StartedValueName);
             OutlookStartVerdict start = OutlookStartPolicy.Decide(startObservation.ToFacts());
             OutlookStartRecord.NoteWhatWasSeen(startObservation, start);
@@ -5134,36 +4446,35 @@ namespace OutlookAI.Core.Services
                 problems.Add(unsupported);
             }
 
-            // Outlook + stores (attach-only while running; never a cold start). Only once Outlook has
-            // settled: before that no connection may open its mailboxes (Q175 (a)), and an in-process
-            // gateway would wait out the settle inside this report.
+            // Only when Outlook has settled: before that nothing may open its mailboxes, and a connection in this
+            // process would wait for it inside this report.
             string? outlookBusy = null;
 
-            // Has a value once Outlook has answered. Without one nothing below asks it for its mailboxes again: not an Outlook
-            // that Windows reports as hung, nor one that is starting, nor one that did not answer here in its 5 seconds.
+            // Has a value once Outlook has answered. Without one nothing below asks for its mailboxes again: not an
+            // Outlook that Windows reports as hung, nor one that is starting, nor one that did not answer here in its 5
+            // seconds.
             int? storesReachable = null;
             List<string>? storeNames = null;
             IReadOnlyList<StoreNotOpenedView>? storesNotOpened = null;
 
-            // The stores the index has to cover - a second view of an indexed mailbox is covered through its kept entry
-            // (decision 207 (b)), so it is never named as a store the index holds nothing for.
+            // The mailboxes the index has to hold. A second view of a mailbox is covered by the other one, so it is
+            // never named as missing.
             List<string>? indexedStoreNames = null;
             if (outlookRunning && start.State == OutlookStartState.Ready)
             {
                 try
                 {
-                    // Bounded: health is asked precisely when Outlook may be unresponsive,
-                    // so it must report that quickly rather than join it. Exceeding the
-                    // budget degrades this block; it never fails the report.
+                    // With a short time: an Outlook that does not answer is what health has to report. Past it this
+                    // part of the report is missing, not the report.
                     IReadOnlyList<ComStoreDetail> listing = _gateway.Run(GetStoreListing, HealthProbeBudgetMs);
                     IReadOnlyList<ComStoreDetail> stores = StoreOpenFailures.Opened(listing);
                     storesReachable = stores.Count;
                     storeNames = stores.Select(s => s.DisplayName).ToList();
                     indexedStoreNames = WithoutSecondViews(stores).Select(s => s.DisplayName).ToList();
 
-                    // Question 243 (d): Outlook answered, and a store of it would not open. That is not Outlook failing
-                    // to answer, and it is said apart: which store, what it answered and - when it can be told -
-                    // whose mailbox it is. The accounts are asked for only then.
+                    // Outlook answered, and one of its mailboxes did not open. That is told by itself: which one, what
+                    // Outlook said and, when it can be found out, whose it is. The accounts are asked for only for
+                    // this.
                     if (stores.Count != listing.Count)
                     {
                         IReadOnlyList<ComAccountInfo>? accounts = TryGetAccounts(HealthProbeBudgetMs);
@@ -5182,17 +4493,14 @@ namespace OutlookAI.Core.Services
                 }
                 catch (Com.OutlookBusyException ex)
                 {
-                    // Outlook has an earlier call of this server in hand and was not asked. Not a failure to
-                    // answer, nothing further down may read it as "not connected", and no problem either: an Outlook at
-                    // work for this chat is a healthy one, and "degraded" would be relayed to the user.
+                    // Outlook is at work on an earlier call of this server and was not asked. That is no failure and no
+                    // problem: "degraded" would be passed on to the user for an Outlook that is well.
                     outlookBusy = DescribeStoreProbeFailure(ex, HealthProbeBudgetMs);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    // Only claim a wait when there actually was one. When the liveness
-                    // check above already found Outlook hung or starting, this call was
-                    // refused in microseconds - saying it "did not answer within 5s" would
-                    // be a second, contradictory account of the same fact.
+                    // An Outlook that Windows reports as hung or starting was not waited for, and is named above
+                    // already. "Did not answer within 5s" would be untrue.
                     if (liveness == OutlookLivenessState.Responsive || liveness == OutlookLivenessState.NotRunning)
                     {
                         problems.Add(DescribeStoreProbeFailure(ex, HealthProbeBudgetMs));
@@ -5200,9 +4508,8 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            // Supervision state, read AFTER the probe above: the probe may itself have
-            // replaced a faulted child, and reading first would report state=faulted in the
-            // same breath as a store list the new child just fetched.
+            // After the question to Outlook above, which may have started a new helper process. Read before it, this
+            // would call the helper faulted beside the mailboxes the new one just gave.
             ComHostDiagnostics comHost = _gateway.GetDiagnostics();
             if (comHost.RestartCount > 0)
             {
@@ -5218,10 +4525,7 @@ namespace OutlookAI.Core.Services
 
             if (comHost.FramesRefusedTooLarge > 0)
             {
-                // A refusal is a request that got no answer, so it belongs with the
-                // problems even though nothing is broken: the caller must ask for LESS,
-                // and a retry of the same request refuses again. The high-water mark
-                // beside it in the payload is a measurement and stays out of here.
+                // A problem although nothing is broken: the call got no answer and gets none when it is repeated.
                 problems.Add("An answer from Outlook was too large to pass on, "
                     + comHost.FramesRefusedTooLarge.Value.ToString(CultureInfo.InvariantCulture)
                     + " time(s) this session (limit "
@@ -5241,8 +4545,6 @@ namespace OutlookAI.Core.Services
                     + "done.");
             }
 
-            // Index freshness (global + per store) + WSearch service state + advice
-            // (the former index_status content, merged in soak fix D37).
             List<string> advice = new List<string>();
             string provider;
             DateTime? newestIndexed = null;
@@ -5253,27 +4555,19 @@ namespace OutlookAI.Core.Services
             {
                 IndexSearchService index = _index;
 
-                // ONE clock over the WHOLE index block, started before the first statement.
-                // It used to start after catalog discovery and the COM-assisted enrichment,
-                // so the two steps most able to run long were the two outside the budget
-                // that was supposed to bound them.
+                // One clock for all questions to the index, begun before the first.
                 System.Diagnostics.Stopwatch indexClock = System.Diagnostics.Stopwatch.StartNew();
 
-                // Short per-query timeout, for the same reason the COM probe has one: a
-                // saturated Windows Search indexer is precisely when health gets asked,
-                // and the default 30 s per query across a global probe plus one per store
-                // would let this block alone run into minutes.
+                // A short time for each: a busy index is what health is asked about, and with the usual 30 s this part
+                // could take minutes.
                 IndexStalenessReport staleness = index.GetStaleness(commandTimeoutSeconds: HealthIndexTimeoutSeconds);
                 provider = index.Provider.ToString();
                 newestIndexed = staleness.NewestIndexedReceivedUtc;
                 ageMinutes = staleness.Age?.TotalMinutes;
 
-                // EACH OF OUTLOOK'S STORES TIED TO ITS OWN INDEX STORE (Q92/Q99), when Outlook is
-                // already running and answered the probe above - never started here. One row per
-                // store of this profile, named as Outlook names it, saying how it was tied and
-                // whether anything lies below its root (a root alone is what a catalog reset or a
-                // rename leaves behind). The index's other stores - other profiles', renamed or
-                // moved ones - are listed apart, as information.
+                // Each of Outlook's mailboxes with its own place in the index, when Outlook answered above. A place can
+                // be there without mail, as after a rename. The other places in the index, of other profiles or of
+                // mailboxes that were renamed or moved, are listed apart.
                 StoreIndexMap? storeMap = storesReachable.HasValue
                     ? TryGetStoreIndexMap(HealthIndexTimeoutSeconds, HealthProbeBudgetMs)
                     : null;
@@ -5284,12 +4578,9 @@ namespace OutlookAI.Core.Services
                     storesNotInProfile = storeMap.Unclaimed.Select(r => r.StoreSegment).ToList();
                 }
 
-                // The unordered discovery sample misses tiny idle stores (Phase-1 fact
-                // 5); when Outlook is already running, its store list closes the gap via
-                // targeted per-address discovery. Never STARTS Outlook here.
-                // Skipped when Outlook gave the probe above no answer: this step is an ENRICHMENT
-                // whose result is optional. Asking again only costs the caller another full budget
-                // to learn what we just learned.
+                // Without that map: the sample by which the index is asked for its mailboxes misses small quiet ones,
+                // and Outlook's list fills them in. Left out when Outlook did not answer above, because asking again
+                // costs the same time again.
                 if (storeMap == null)
                 {
                     if (storesReachable.HasValue)
@@ -5300,7 +4591,7 @@ namespace OutlookAI.Core.Services
                         }
                         catch (Exception ex) when (ex is not OutOfMemoryException)
                         {
-                            // Best-effort enrichment only.
+                            // The list stays as the sample gave it.
                         }
                     }
 
@@ -5308,9 +4599,8 @@ namespace OutlookAI.Core.Services
                     perStore = new List<StoreStaleness>();
                     foreach (StoreScopeInfo scopeInfo in GetCatalog(HealthIndexTimeoutSeconds))
                     {
-                        // Overall budget as well as a per-query one: a profile with many
-                        // stores multiplies even a short timeout. Reporting fewer rows is a
-                        // fine outcome; taking minutes to report all of them is not.
+                        // With many mailboxes even a short time for each adds up, and fewer rows are better than
+                        // minutes.
                         if (indexClock.ElapsedMilliseconds > HealthPerStoreIndexBudgetMs)
                         {
                             perStoreComplete = false;
@@ -5326,17 +4616,13 @@ namespace OutlookAI.Core.Services
                             Store = scopeInfo.StoreDisplayName,
                             NewestIndexedUtc = scoped.NewestIndexedReceivedUtc,
 
-                            // In the catalog means the index has rows under this store's own
-                            // prefix. A missing timestamp beside it says those rows hold no mail.
+                            // It is in the list, so the index has rows of it. Without a time beside it, none of them is
+                            // mail.
                             InLocalIndex = true,
                         });
                     }
 
-                    // The two lists, compared. Until this ran, index.perStore was built from the
-                    // index-derived catalog and outlook.stores from COM, and a store present in
-                    // one and absent from the other was reported by neither - which is precisely
-                    // the store whose searches are refused, i.e. the condition an operator opens
-                    // this tool to find. Both lists were already in hand.
+                    // A mailbox that Outlook has and the index lacks is one whose searches are refused.
                     AddStoresMissingFromIndex(perStore, indexedStoreNames, perStoreComplete, indexClock, problems);
                 }
             }
@@ -5349,11 +4635,7 @@ namespace OutlookAI.Core.Services
             IndexCurrency currency = ClassifyIndexCurrency(provider, newestIndexed);
             if (currency == IndexCurrency.NoMailAtAll)
             {
-                // Nothing indexed ANYWHERE. Not a lag, not a quiet mailbox: every search over a
-                // mailbox with mail in it is refused. A PROBLEM, so status says degraded -
-                // this is the tool an operator opens to discover exactly this, and it used to
-                // answer "Index is current" over it, because a
-                // null age was read as "no lag" rather than as "no index".
+                // The index has no mail at all. That is no delay and no quiet mailbox, so the status is "degraded".
                 problems.Add("The local index holds NO mail at all, so a search is refused wherever there is mail - check that "
                     + "Windows Search indexes Outlook (WSearch running, Microsoft Outlook ticked in Indexing Options), and leave Outlook running until the index has "
                     + "caught up. When nothing comes in, this helps. " + SearchRefusalTexts.RestartFirst);
@@ -5370,10 +4652,7 @@ namespace OutlookAI.Core.Services
                     + " minutes old. That is no fault when no mail came in since: searchCheck says whether a mail is missing.");
             }
 
-            // "Current" is a claim about a MEASURED frontier, so it needs one. It used to be
-            // said on a null age too - i.e. over an index with no mail in it at all - which
-            // told the operator so over an index that cannot
-            // serve a search. Same decision as the problem above, read the other way round.
+            // Only when the newest mail is known. Without it the index may hold no mail at all.
             if (advice.Count == 0 && currency == IndexCurrency.Measured && ageMinutes.HasValue)
             {
                 advice.Add("Index is current (newest mail "
@@ -5392,15 +4671,15 @@ namespace OutlookAI.Core.Services
                 problems.Add("SearchIndexer.exe is not running - index updates are paused until the WSearch service runs.");
             }
 
-            // Audit log writability (write tools fail-closed without it).
+            // Without it, the tools that write refuse.
             AuditHealthView audit = DescribeAuditLog(out string? auditProblem);
             if (auditProblem != null)
             {
                 problems.Add(auditProblem);
             }
 
-            // Q118 (a): the OutlookAI sessions attached to this Outlook and its hidden lifetime pin, from the per-user
-            // session registry - a file read, never a call into Outlook, so it answers while Outlook is wedged.
+            // The servers of OutlookAI that use this Outlook, and the hidden window that keeps it open. This comes from
+            // the registry and not from Outlook, so it is there also when Outlook hangs.
             OutlookSessionsHealthView? sessions = null;
             if (outlookRunning)
             {
@@ -5424,7 +4703,7 @@ namespace OutlookAI.Core.Services
                 problems.Add(missingRuntime);
             }
 
-            // The apphost that was actually launched, and, through RegisterAI (Q246), what each app holds.
+            // The program that runs here, and what RegisterAI says each app has.
             string? runningFrom = Environment.ProcessPath;
             var registration = new McpRegistrationHealthView
             {
@@ -5439,20 +4718,18 @@ namespace OutlookAI.Core.Services
                 Outlook = new OutlookHealthView
                 {
                     Running = outlookRunning,
-                    // Headless probe AFTER the store attach above: window presence is
-                    // re-read here so a just-promoted Outlook reports false (SF-3).
+                    // After Outlook was asked above, because it can have got a window since.
                     Headless = outlookRunning ? HealthReporting.TryGetOutlookHeadless() : null,
                     Version = outlookVersion,
                     InstallerMutexHeld = mutexHeld,
-                    // PROBED liveness (SF-1 fix): never report a dead held session as
-                    // connected; the probe also releases a dead session's refs.
+                    // This asks the connection. One that is dead is let go and not reported as connected.
                     ComConnected = outlookBusy == null ? _gateway.ProbeConnected() : null,
                     Busy = outlookBusy,
                     Responding = liveness == OutlookLivenessState.NotRunning
                         ? (bool?)null
                         : liveness == OutlookLivenessState.Responsive && start.State != OutlookStartState.NotResponding,
-                    // An Outlook still without windows past the starting limit is stuck, not starting (Q176 (c)), and one
-                    // whose windows do not answer before it is starting, not stuck.
+                    // An Outlook still without windows past the starting limit is stuck. One whose windows do not
+                    // answer before that is starting.
                     State = OutlookLiveness.Describe(
                         start.State == OutlookStartState.NotResponding ? OutlookLivenessState.Hung
                         : liveness == OutlookLivenessState.Hung ? OutlookLivenessState.Starting
@@ -5483,10 +4760,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The start block of <c>outlook_health</c> (Q178 (e)): what one look at Outlook's start saw, with the
-        /// start record's notes - from Windows and the registry only, so it answers for a hung Outlook too.
-        /// <paramref name="startedNote"/> is the note of who started Outlook, which the caller reads once and hands
-        /// to the sessions block as well (227 (c)). Internal so T1 can build it from a look of its own.
+        /// What one look at Outlook's start saw, for outlook_health, with the notes that OutlookAI keeps of it. It
+        /// comes from Windows and the registry, so it is there also when Outlook hangs. <paramref name="startedNote"/>
+        /// says who started Outlook; the caller reads it once, for the sessions too.
         /// </summary>
         internal static OutlookStartHealthView DescribeStart(OutlookStartObservation observation, OutlookStartVerdict start, OutlookProcessNote? startedNote)
         {
@@ -5526,15 +4802,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The audit block of <c>outlook_health</c>, plus the problem line that goes with an
-        /// unwritable log (null when it is writable).
-        /// <para>
-        /// It probes and names the log THIS process appends to, <c>AuditLog.EffectiveDirectory</c>:
-        /// the real one in every shipped process, a throwaway one in a test process (Q86). It used
-        /// to name <c>DefaultDirectory</c> outright, which in a test process meant the health
-        /// report described - and its probe opened - the maintainer's real log while every line
-        /// the process wrote went elsewhere. Split out and internal so T1 pins that it does not.
-        /// </para>
+        /// The audit log in outlook_health, and the problem when it cannot be written, else null. It is the log this
+        /// process writes to, <c>AuditLog.EffectiveDirectory</c>: in a test process that is a folder of its own, and
+        /// the log of the user is not touched.
         /// </summary>
         internal static AuditHealthView DescribeAuditLog(out string? problem)
         {
@@ -5556,34 +4826,26 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        // ------------------------------------------------------------------ audit_log (Q93)
-
-        /// <summary>The kind <see cref="Paging"/> tokens of audit_log carry, so another tool's token is told apart.</summary>
+        /// <summary>
+        /// The kind in the <see cref="Paging"/> tokens of audit_log, which tells them from those of another tool.
+        /// </summary>
         internal const string AuditLogTokenKind = "audit_log";
 
-        /// <summary>How many of a scan's missing runs the payload spells out; missingLines counts them all.</summary>
+        /// <summary>How many gaps in the log the answer describes; missingLines counts all.</summary>
         internal const int AuditLogGapsShown = 10;
 
         /// <summary>
-        /// audit_log (Q93): the newest entries of the audit log this process appends to, filtered,
-        /// newest first, with what the read could not use reported beside them - and, since Q119, a
-        /// page at a time: <paramref name="resumeToken"/> continues from where the previous page
-        /// stopped, by byte position, so entries that share a millisecond are neither skipped nor
-        /// repeated (the after/before "paging" an agent had to improvise skipped 122 such lines over
-        /// the old log at page size 25).
+        /// What audit_log answers: the newest lines of the log that this process writes to, as filtered, and what could
+        /// not be read of it. <paramref name="resumeToken"/> goes on where the page before ended, by the place in the
+        /// file. By time it could skip or repeat lines that have the same millisecond.
         /// <para>
-        /// Read-only and Outlook-free, and STATIC on purpose: answering never builds the COM
-        /// gateway, so it works with Outlook closed, wedged or uninstalled. Every argument - the token
-        /// included - is validated before the log is opened, so a bad call costs no I/O at all.
+        /// It asks Outlook nothing and needs no service, so it works also when Outlook hangs or is not there. The
+        /// arguments are checked before the log is opened.
         /// </para>
         /// <para>
-        /// Only the live log is read - <c>AuditLog.EffectiveLogPath</c>, which is
-        /// <c>%LOCALAPPDATA%\OutlookAI\audit.log</c> in every shipped process. A renamed or archived
-        /// log beside it is never opened: the one archived when the log was cleaned up (Q86) is
-        /// mostly test noise, and an agent reading it would report the tests' drafts as the user's
-        /// (Q120 kept it that way). A token issued before the live log was archived is therefore
-        /// refused rather than followed into the archive.
-        /// The read never blocks the server's own appends (see <see cref="Audit.AuditLogReader"/>).
+        /// Only <c>AuditLog.EffectiveLogPath</c> is read. A token from before that file was moved away is refused, and
+        /// an older log beside it is never opened. Reading does not hold up what the server writes
+        /// (<see cref="Audit.AuditLogReader"/>).
         /// </para>
         /// </summary>
         public static AuditLogOutcome ReadAuditLog(
@@ -5623,10 +4885,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The arguments that decide WHICH entries an audit_log chain pages through, in the shared
-        /// presence-first form (<see cref="PagingFingerprint"/>), normalised the way the filter compares
-        /// them: operations case-insensitively and in any order, the EntryID case-insensitively, the
-        /// instants to the tick. <c>top</c> is left out - it may change from page to page.
+        /// The arguments that decide which lines a listing goes through (<see cref="PagingFingerprint"/>), written so
+        /// that what filters the same is the same: operations in any order and any case, the EntryID in any case, times
+        /// to the tick. <c>top</c> is not part of it, because it can change from page to page.
         /// </summary>
         internal static string AuditLogFingerprint(
             DateTime? afterUtc, DateTime? beforeUtc, IReadOnlyList<string>? operations, string? entryId)
@@ -5656,9 +4917,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The position a resume_token names, or an <see cref="ArgumentException"/> saying why it names
-        /// none - before anything is opened. The filters must be the ones the chain began with; top
-        /// may differ.
+        /// The place a resume_token stands for, or an <see cref="ArgumentException"/> that says why it stands for none.
+        /// The log is not opened for it. The filters have to be those of the first page; top can differ.
         /// </summary>
         internal static Audit.AuditLogPosition ResolveAuditResumeToken(string token, string fingerprint)
         {
@@ -5688,7 +4948,7 @@ namespace OutlookAI.Core.Services
                 + "out to start from the newest entry.");
         }
 
-        /// <summary>Why a well-formed resume_token could not be continued from (pure, T1-pinned).</summary>
+        /// <summary>Why a token that reads well has nothing to go on with.</summary>
         internal static string DescribeAuditResumeRefusal(Audit.AuditLogResumeStatus status)
         {
             const string StartAgain = " Leave resume_token out to read the live log again from its newest entry.";
@@ -5709,10 +4969,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The audit_log payload for one scan, advice included. Split out so T1 can pin every
-        /// branch - a missing log, a cut, a filter that matched nothing, malformed, damaged, missing
-        /// and incomplete lines - from a scan it builds, rather than from whatever state the run's
-        /// log is in.
+        /// What audit_log answers for one reading of the log, with the advice. It stands by itself so that a test can
+        /// give it a reading of every kind.
         /// </summary>
         internal static AuditLogOutcome DescribeAuditLogScan(
             string path, Audit.AuditLogScan scan, int requestedTop, bool operationFiltered, string? nextToken = null)
@@ -5802,8 +5060,7 @@ namespace OutlookAI.Core.Services
                 Dictionary<string, string> fields = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (KeyValuePair<string, string> field in entry.Fields)
                 {
-                    // First wins. The writer never repeats a key; if a line ever did, the list in
-                    // AuditLogEntry keeps both and entry_id matching sees both.
+                    // The first one counts. The server never writes a field twice in a line.
                     if (!fields.ContainsKey(field.Key))
                     {
                         fields.Add(field.Key, field.Value);
@@ -5842,8 +5099,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The missing runs in words, one per run - "pid 4242 run 0a1b2c3d: seq 17-19 (3 lines)" - at most
-        /// <see cref="AuditLogGapsShown"/> of them, and a last line saying when there are more. Null when none.
+        /// The gaps in words, such as "pid 4242 run 0a1b2c3d: seq 17-19 (3 lines)", at most
+        /// <see cref="AuditLogGapsShown"/>, and a last line when there are more. Null when there are none.
         /// </summary>
         internal static IReadOnlyList<string>? DescribeAuditGaps(Audit.AuditLogScan scan)
         {
@@ -5870,9 +5127,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// audit_log's <c>operation</c>: comma-separated names, each optionally ending in <c>*</c>
-        /// for a family. Null when absent. Refused when a name could never match a line, so a typo
-        /// in the syntax is told apart from an operation that simply has no entries.
+        /// Reads the <c>operation</c> of audit_log: names with commas between them, each with <c>*</c> at its end for a
+        /// family. Null when there is none. A name that no line can have is refused, so that a typing mistake is not
+        /// taken for an operation without lines.
         /// </summary>
         internal static IReadOnlyList<string>? ParseAuditOperations(string? operation)
         {
@@ -5909,9 +5166,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// audit_log's <c>entry_id</c>: a full EntryID in hex, or null when absent. A hit id is
-        /// refused rather than resolved: hit ids belong to one server session, and resolving one may
-        /// need Outlook, which this tool never touches.
+        /// Reads the <c>entry_id</c> of audit_log: a whole EntryID in hex, or null when there is none. The id of a hit
+        /// is refused: to follow it, Outlook can be needed, which this tool never asks.
         /// </summary>
         internal static string? ParseAuditEntryId(string? entryId)
         {
@@ -5940,9 +5196,7 @@ namespace OutlookAI.Core.Services
             return id;
         }
 
-        // ------------------------------------------------------------------ list_accounts / list_folders
-
-        /// <summary>Accounts + all stores with delegate and local-searchability flags (D22/D25).</summary>
+        /// <summary>The accounts, and every mailbox with whether it is shared and whether the index holds it.</summary>
         public AccountsOutcome ListAccounts()
         {
             (IReadOnlyList<ComAccountInfo> accounts, IReadOnlyList<ComStoreDetail> stores) = _gateway.Run(s =>
@@ -5972,8 +5226,8 @@ namespace OutlookAI.Core.Services
                 ComStoreDetail store = stores[position];
                 if (store.OpenFailure != null)
                 {
-                    // Question 243: a store that would not open is listed, so it can be told about - under its label,
-                    // with no ID, nothing to search, and what it answered.
+                    // A mailbox that did not open is listed too, so that it can be told about: by its label, without an
+                    // ID, and with what Outlook said.
                     storeViews.Add(new StoreView
                     {
                         DisplayName = store.DisplayName,
@@ -5985,11 +5239,9 @@ namespace OutlookAI.Core.Services
                     continue;
                 }
 
-                // Live-verified on this machine (Phase 2): delegate caches report
-                // OlExchangeStoreType 1 (olExchangeDelegateMailbox) and, despite being
-                // locally cached AND indexed, IsCachedExchange=false - so index
-                // presence, not the cached flag, is the searchability ground truth
-                // (D22/D25). Non-default account mailboxes report type 4.
+                // Outlook calls a shared mailbox type 1 and "not cached" also when its mail is on this PC and in the
+                // index. So whether the index has it says whether it can be searched, and not that flag. A mailbox of
+                // another account of the profile is type 4.
                 bool isDelegate = store.ExchangeStoreType == StoreTypes.DelegateMailbox && !deliveryStores.Contains(StoreIdOf(store));
 
                 bool? inLocalIndex = null;
@@ -5997,13 +5249,13 @@ namespace OutlookAI.Core.Services
                 {
                     try
                     {
-                        // A second view's mail is its mailbox's own entry's.
+                        // The mail of a second view is in the index under the mailbox itself.
                         StoreIndexMatch? match = MatchOf(keptEntryOf[position] >= 0 ? stores[keptEntryOf[position]] : store, map);
                         inLocalIndex = map == null ? false : match == null ? null : IsInIndex(match, map, stores, SearchIndexTimeoutSeconds);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
-                        // Index unavailable - flag unknown.
+                        // The index did not answer, so this stays unknown.
                     }
                 }
 
@@ -6015,9 +5267,7 @@ namespace OutlookAI.Core.Services
                     RootFolderId = OutlookIds.FolderIdFromEntryId(store.RootFolderEntryId),
                     DisplayName = store.DisplayName,
 
-                    // Gap G2: this tool is where an agent is told what the 'store' argument
-                    // may be, so a label printed here without the flag beside it would be
-                    // read as a usable store name - and it is the one name that is not.
+                    // The name here is only a label, and an app would read it as the name of the mailbox.
                     NameUnreadable = store.NameUnreadable ? true : (bool?)null,
                     IsDelegate = isDelegate,
                     IsCachedExchange = store.IsCachedExchange,
@@ -6027,8 +5277,8 @@ namespace OutlookAI.Core.Services
                     InLocalIndex = inLocalIndex,
                     LeftOutOfSearches = MarkIn(leftOut, store),
 
-                    // Decision 207 (b): a second view of an indexed mailbox says whose, and that it is not a store of
-                    // its own to search; its storeId is that mailbox's.
+                    // A second view says whose it is. It is no mailbox of its own to search, and its storeId is that of
+                    // the mailbox.
                     SecondViewOf = keptEntryOf[position] >= 0 ? stores[keptEntryOf[position]].DisplayName : null,
                 });
             }
@@ -6048,10 +5298,10 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// Whether a store is read from its server and not kept on this PC. A data file never is, nor a store Outlook
-        /// calls cached, though the index may hold nothing of either - a file without mail, a new account Windows Search
-        /// has yet to take in. Of the rest, a store the index holds is on this PC whatever Outlook says, because it says
-        /// "not cached" of a shared mailbox that is; and one of type 1 stays undecided, so not online only, while the
-        /// index does not answer. Pure.
+        /// calls cached, though the index may hold nothing of either - a file without mail, or a new account that
+        /// Windows Search has not taken in yet. Of the rest, a store the index holds is on this PC whatever Outlook
+        /// says, because it says "not cached" of a shared mailbox that is; and one of type 1 stays undecided, so not
+        /// online only, while the index does not answer.
         /// </summary>
         internal static bool IsOnlineOnly(int? exchangeStoreType, bool? isCachedExchange, bool? inLocalIndex)
         {
@@ -6064,12 +5314,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// list_signatures (soak fix D37; Q147, Q155 (c), Q159): every Outlook profile with its mail
-        /// accounts and their own and effective defaults, the signature folder Outlook uses, the
-        /// policy, roaming, and every signature with its renditions and pictures - or, with
-        /// <paramref name="name"/>, that one signature in full. Filesystem and registry, read fresh;
-        /// the one COM call is the running profile's name, made only when Outlook is ALREADY running
-        /// (attach, bounded like health) - this never starts Outlook.
+        /// What list_signatures answers: each Outlook profile with its accounts and their default signatures, the
+        /// folder of the signatures, the policy, roaming, and every signature with its formats and pictures, or with
+        /// <paramref name="name"/> that one in full. It comes from the disk and the registry. Outlook is asked only for
+        /// the name of its profile, and only when it runs.
         /// </summary>
         public SignaturesOutcome ListSignatures(string? name = null)
         {
@@ -6079,9 +5327,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The profile the running Outlook has open, or null with the reason - asked only of an Outlook
-        /// that is already running, within the health probe's budget, so a closed Outlook is never
-        /// started for it and a busy one never holds the answer up.
+        /// The profile that Outlook has open, or null and the reason. Outlook is asked only when it runs, and only for
+        /// a short time.
         /// </summary>
         private string? TryReadRunningProfile(out string? note)
         {
@@ -6107,18 +5354,17 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Signature management (manage_signature - soak fix D38; Q147, Q159): create, edit in place,
-        /// delete, set and clear defaults, with the ALWAYS-ON pre-modification backup and the policy and
-        /// roaming refusals. Pure filesystem + registry - no COM, never starts Outlook. The audit line is
-        /// load-bearing: a write that cannot be audited surfaces the failure (with the outcome preserved
-        /// in the message) instead of hiding it. A change that failed half-way has its line too.
+        /// What manage_signature does: makes, changes and deletes a signature and sets defaults, each after a backup
+        /// and where policy and roaming allow it. It uses the disk and the registry and never Outlook. When the line
+        /// for the audit log cannot be written the call fails, and its message says what was done. A change that
+        /// stopped half way has its line too.
         /// </summary>
         public ManageSignatureOutcome ManageSignature(ManageSignatureRequest request)
         {
             return ManageSignature(() => SignatureManager.Manage(request));
         }
 
-        /// <summary>The same with the change given: T1 has one that writes in a folder of its own.</summary>
+        /// <summary>The same for a change that is given, so that a test can write in a folder of its own.</summary>
         internal static ManageSignatureOutcome ManageSignature(Func<ManageSignatureOutcome> change)
         {
             ManageSignatureOutcome outcome;
@@ -6157,7 +5403,7 @@ namespace OutlookAI.Core.Services
             return outcome;
         }
 
-        /// <summary>The line of one change: what it did, and where it stopped when it did not get to its end.</summary>
+        /// <summary>The line for one change: what it did, and where it stopped when it did not end well.</summary>
         private static void AuditSignatureChange(ManageSignatureOutcome outcome, SignatureChangeException? stopped)
         {
             Audit.AuditLog.Append(
@@ -6190,9 +5436,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Pure paging step of list_folders (public for T1): slices the stable-order
-        /// flattened walk at [offset, offset + <see cref="FoldersPerCallCap"/>) and
-        /// derives the has-more contract (truncated + nextOffset + total).
+        /// One page of list_folders: the folders from <paramref name="offset"/> on, at most
+        /// <see cref="FoldersPerCallCap"/>, and whether more come after them.
         /// </summary>
         public static FoldersOutcome PageFolders(ComFolderTree tree, int offset, IReadOnlyList<ComStoreDetail>? stores = null)
         {
@@ -6206,7 +5451,6 @@ namespace OutlookAI.Core.Services
                 offset = 0;
             }
 
-            // The shared window (Q119): the same clamping and has-more rule read's body window uses.
             IReadOnlyList<ComFolderInfo> folders = tree.Folders;
             PageWindow window = PageWindow.Of(folders.Count, offset, FoldersPerCallCap);
             List<ComFolderInfo> page = new List<ComFolderInfo>(window.Count);
@@ -6215,8 +5459,7 @@ namespace OutlookAI.Core.Services
                 page.Add(folders[i]);
             }
 
-            // One block per STORE, told apart by identity (Q133): two stores may share a display name,
-            // and grouping by the name merged their folders into one block under one name.
+            // One block for each mailbox, by its id: two can have one name.
             List<StoreFoldersView> byStore = page
                 .GroupBy(f => (Name: f.StoreDisplayName, Id: StoreIdForWalkedFolder(f, tree, stores)))
                 .Select(g => new StoreFoldersView
@@ -6225,9 +5468,7 @@ namespace OutlookAI.Core.Services
                     RootFolderId = RootFolderIdForWalkedStore(g.First(), tree),
                     Store = g.Key.Name,
 
-                    // Gap G2: the label is in the payload, so what it IS has to be there
-                    // beside it - an agent that reads it as a store name will mistake it
-                    // for one.
+                    // The name here is only a label, and an app would read it as the name of the mailbox.
                     NameUnreadable = StoreNaming.IsUnnamedStoreLabel(g.Key.Name) ? true : (bool?)null,
                     Folders = g.Select(f => new FolderView
                     {
@@ -6239,9 +5480,8 @@ namespace OutlookAI.Core.Services
                 })
                 .ToList();
 
-            // Gap G3. This was `end < folders.Count` alone - computed against the list the
-            // WALK had already truncated, so the one truncation it could never see was the
-            // one that lost whole folders rather than merely deferring them to a later page.
+            // More pages is one reason for folders to be missing here. The walk itself can also have stopped early, and
+            // then no page holds the rest.
             bool morePages = window.HasMore;
             return new FoldersOutcome
             {
@@ -6250,9 +5490,7 @@ namespace OutlookAI.Core.Services
                 Offset = offset > 0 ? offset : (int?)null,
                 Truncated = morePages || tree.WalkCapReached || tree.NotRead.Count > 0,
 
-                // Only the pageable half gets a continuation: the next call re-walks and
-                // stops at the same cap, so offering an offset past a walk cut would be an
-                // instruction that cannot work.
+                // No next page for folders the walk did not reach: the next call would stop at the same place.
                 NextOffset = window.NextOffset,
                 WalkCapReached = tree.WalkCapReached ? true : (bool?)null,
                 FoldersNotRead = NotReadView.Of(tree.NotRead),
@@ -6263,7 +5501,9 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>Each store of <paramref name="unopened"/> as its label and what it answered; null for none. Pure.</summary>
+        /// <summary>
+        /// Each store of <paramref name="unopened"/> as its label and what it answered; null for none.
+        /// </summary>
         internal static IReadOnlyList<string>? UnopenedStoreLines(IReadOnlyList<ComStoreRoot>? unopened)
         {
             return unopened == null || unopened.Count == 0
@@ -6272,14 +5512,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The prose half of what <c>list_folders</c> could not deliver - one sentence per
-        /// fact, each naming the remedy, in the relationship to the flags beside it that
-        /// a code has to its sentence: the flags are what software branches on, these are what a person is told.
-        /// <para>
-        /// Pure and public so T1 pins the wording; reaching any of these states for real
-        /// needs a profile with 10 000 folders, a folder that does not open, or a store whose
-        /// DisplayName read fails - none of which a test machine has.
-        /// </para>
+        /// What list_folders says of folders it could not list: a sentence for each reason, with what helps.
         /// </summary>
         public static IReadOnlyList<string>? DescribeFolderListingCoverage(
             bool walkCapReached, int foldersNotRead, int storesUnnamed, IReadOnlyList<string>? storesUnopened = null)
@@ -6320,8 +5553,6 @@ namespace OutlookAI.Core.Services
             return advice.Count == 0 ? null : advice;
         }
 
-        // ------------------------------------------------------------------ hit cache + location
-
         private HitSummary RegisterIndexHit(IndexHit hit, int snippetChars)
         {
             string hitId = NextHitId();
@@ -6342,7 +5573,7 @@ namespace OutlookAI.Core.Services
                 ReceivedUtc = hit.DateReceivedUtc,
                 Store = FreshMerge.ResolveHitStore(hit),
 
-                // The id in the address of a shared mailbox's hit is made with its owner's.
+                // The EntryID in the address of a hit in a shared mailbox names the mailbox of its owner.
                 StoreId = hit.StoreType == 1 ? hit.StoreId : OutlookIds.StoreIdOfEntryId(hit.EntryIdHex),
                 Folder = DescribeHitFolder(hit),
                 Snippet = snippet,
@@ -6352,9 +5583,8 @@ namespace OutlookAI.Core.Services
                 IsAttachmentHit = hit.IsAttachmentHit,
                 AttachmentFileName = hit.AttachmentFileName,
                 ConversationId = hit.ConversationId,
-                // Present only when this row is not ordinary mail. The index never opens the
-                // item, so what it can say is the row's System.Kind, marked as such (gap B3
-                // widened this tier to admit message rows of every class).
+                // Only when this is no ordinary mail. The index does not open the item, so this is its kind
+                // (System.Kind), marked as such.
                 ItemClass = MailItemAdmission.DescribeIndexRowClass(hit.Kinds, hit.IsAttachmentHit),
             };
         }
@@ -6388,8 +5618,8 @@ namespace OutlookAI.Core.Services
                 Store = item.StoreDisplayName,
                 StoreId = OutlookIds.StoreIdOfEntryId(item.FolderEntryId ?? item.EntryId),
 
-                // The whole store-relative path, as an index hit, list_folders and read show it; the
-                // folder's own name only from a producer that did not know the path.
+                // The whole path in the mailbox, as for a hit of the index; the bare name only where the path is not
+                // known.
                 Folder = item.FolderPath ?? item.FolderName,
                 FolderId = OutlookIds.FolderIdFromEntryId(item.FolderEntryId),
                 FolderKind = item.FolderKind,
@@ -6399,9 +5629,7 @@ namespace OutlookAI.Core.Services
                 HasAttachments = item.HasAttachments,
                 IsAttachmentHit = false,
                 ConversationId = item.ConversationId,
-                // The real MAPI class, and only when it is not ordinary mail: this tier
-                // opened the item, so it can name a bounce report or a meeting request
-                // outright rather than guessing from a kind.
+                // Only when this is no ordinary mail. Outlook opened the item, so this is its real class.
                 ItemClass = MailItemAdmission.DescribeComItemClass(item.MessageClass),
             };
         }
@@ -6421,7 +5649,8 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Its own error, and not the index's: this runs inside a call to Outlook, which must not take it for an Outlook that went away.
+                // An error of its own: this runs inside a call to Outlook, which would take one of the index for an
+                // Outlook that went away.
                 throw new InvalidOperationException(
                     "The search index did not say which mail this attachment is in (" + ex.GetType().Name + "). Check outlook_health and retry.");
             }
@@ -6443,13 +5672,12 @@ namespace OutlookAI.Core.Services
             {
                 if (cached.LocatedEntryId != null)
                 {
-                    // Live hits and previously located hits resolve without any COM
-                    // probing; report how THIS call resolved (LocatedVia keeps the
-                    // original tier internally).
+                    // Outlook is not asked. What is reported is how this call found the mail; LocatedVia keeps how it
+                    // was found first.
                     return (cached.LocatedEntryId, cached.LocatedStoreId, "cached", 0, id);
                 }
 
-                // Lazy locate (Phase-1: avg ~2 s per hit - cache the result).
+                // Looked up only now, because it takes about 2 s for a hit.
                 IndexHit hit = cached.IndexHit
                     ?? throw new InvalidOperationException("Hit cache entry is unlocatable.");
                 Stopwatch stopwatch = Stopwatch.StartNew();
@@ -6460,14 +5688,13 @@ namespace OutlookAI.Core.Services
                 stopwatch.Stop();
                 if (location.EntryId == null)
                 {
-                    // The remedy depends on WHY: a stale row for a folder that no longer
-                    // exists cannot be fixed by re-running the search (it returns the same
-                    // orphan row), so say which case this is (soak fix 16).
+                    // What helps depends on the reason: for a folder that is gone, a new search gives the same hit
+                    // again.
                     throw new InvalidOperationException(LocateFailureAdvice.Describe(location.Error));
                 }
 
-                // The store the hit was just found in (question 243 (c)). Null when Outlook would not say, and a later
-                // open then searches the stores for the item as it does for a bare EntryID.
+                // The mailbox it was found in. Null when Outlook did not say; then a later call looks in each mailbox,
+                // as for a bare EntryID.
                 string? storeId = string.IsNullOrEmpty(location.StoreId) ? null : location.StoreId;
 
                 cached.LocatedEntryId = location.EntryId;
@@ -6482,14 +5709,8 @@ namespace OutlookAI.Core.Services
                 return (cached.LocatedEntryId, storeId, cached.LocatedVia, stopwatch.ElapsedMilliseconds, id);
             }
 
-            // Raw EntryID hex. The floor is DERIVED from the shortest structurally valid
-            // MAPI entry id rather than picked: EntryIdCodec.MessageEntryIdLength bytes
-            // (4 flag bytes + a 16-byte store UID + a 4-byte node id), two hex chars each.
-            // A real message EntryID is typically far longer - 70+ bytes, 140+ hex chars -
-            // but this is an ACCEPTANCE test, not a validation one: anything plausibly hex
-            // and longer than a hit id ("h7") is handed to Outlook, which is the authority
-            // on whether it opens. The comment used to claim 140 while the code said 48,
-            // three times looser than its own stated truth and with nothing pinning either.
+            // An EntryID. Anything of this length that is hex goes to Outlook, which says whether it opens. Most are
+            // far longer.
             if (id.Length >= MinRawEntryIdHexChars && id.Length % 2 == 0 && Hex.IsAllDigits(id))
             {
                 return (id, null, "directEntryId", 0, null);
@@ -6500,10 +5721,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Why health's question for Outlook's stores got no answer, in words (question 243 (d)): a wait it gave up on
-        /// is said as one, and anything else as what failed. Until 2026-11-30 every failure read "did not answer within
-        /// 5s ... may be busy" - also a store that would not open, which answered at once. Pure and public so T1 pins
-        /// the wording.
+        /// Why outlook_health did not get Outlook's list of mailboxes: that Outlook did not answer in time, or what
+        /// else went wrong.
         /// </summary>
         public static string DescribeStoreProbeFailure(Exception ex, int budgetMs)
         {
@@ -6529,7 +5748,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>The stores of <paramref name="listing"/> that would not open, for health's payload. Pure.</summary>
+        /// <summary>The stores of <paramref name="listing"/> that would not open, for outlook_health.</summary>
         internal static IReadOnlyList<StoreNotOpenedView>? DescribeStoresNotOpened(
             IReadOnlyList<ComStoreDetail> listing, IReadOnlyList<ComAccountInfo>? accounts)
         {
@@ -6563,52 +5782,22 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>
-        /// Enriches the index-derived store catalog from Outlook's own store list, to catch
-        /// tiny idle stores the unordered discovery sample misses.
-        /// <para>
-        /// Called ONLY from <see cref="Health"/>, and bounded by the same short probe
-        /// budget as the rest of it. It was unbounded until 2026-08-16, which quietly
-        /// undid health's whole non-blocking guarantee: against an unresponsive Outlook
-        /// this one best-effort ENRICHMENT step spent the full 120 s operation budget, and
-        /// health took 126 s to report - measured - while the store probe beside it
-        /// correctly gave up after 5 s. A step whose result is optional must never cost
-        /// more than the step whose result is the point.
-        /// </para>
-        /// <para>
-        /// Its INDEX half was still unbounded until the same rule was applied to it: two
-        /// searches plus a probe per '@'-named store, each falling through to the 30 s index
-        /// default. It now runs under health's index clock and stops the moment
-        /// <see cref="HealthPerStoreIndexBudgetMs"/> is spent - dropping an enrichment is
-        /// invisible in the report, where taking minutes is not.
-        /// </para>
-        /// </summary>
-        /// <summary>What the index freshness probe established about the index as a whole.</summary>
+        /// <summary>What is known of the index as a whole.</summary>
         public enum IndexCurrency
         {
-            /// <summary>A frontier was measured: the index holds mail and its age is known.</summary>
+            /// <summary>It holds mail, and how old the newest is.</summary>
             Measured = 0,
 
-            /// <summary>
-            /// The index is reachable and holds NO mail whatsoever. Not a lag and not a quiet
-            /// mailbox - a state in which the index tier cannot serve a single search.
-            /// </summary>
+            /// <summary>It answers and holds no mail at all, so it can serve no search.</summary>
             NoMailAtAll = 1,
 
-            /// <summary>The index could not be reached, so nothing about it was established.</summary>
+            /// <summary>It did not answer, so nothing is known.</summary>
             Unavailable = 2,
         }
 
         /// <summary>
-        /// The three things a freshness probe can establish about the index, told apart in one
-        /// pure place because two of them look identical in the data: an index with no mail and
-        /// an index that could not be read BOTH report a null frontier and a null age.
-        /// <para>
-        /// Reading the null alone is what made outlook_health say "Index is current; searches
-        /// run at index speed" over an index holding zero mail rows - the one report an
-        /// operator would open to discover exactly that, denying it. Public so T1 pins all
-        /// three without an index.
-        /// </para>
+        /// What is known of the index as a whole. An index without mail and one that did not answer both give no newest
+        /// mail, and have to be told apart: only the first one answers.
         /// </summary>
         public static IndexCurrency ClassifyIndexCurrency(string provider, DateTime? newestIndexedUtc)
         {
@@ -6621,20 +5810,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Which stores OUTLOOK reports the INDEX holds nothing for: the comparison the health
-        /// report never made. <paramref name="probe"/> answers per store - true indexed, false
-        /// not, null not established - and only a FALSE is reported.
+        /// The mailboxes of Outlook that the index holds nothing of. <paramref name="probe"/> says of one whether the
+        /// index holds it, with null for not known; only a plain no counts.
         /// <para>
-        /// Absence from <paramref name="indexKnownStores"/> is not evidence and must never be
-        /// treated as any: that list comes from an unordered 2000-row discovery sample which
-        /// misses small stores, and a delegate mailbox is indexed under its OWNER's subtree so
-        /// it never appears under its own name at all. Name-comparison alone would report every
-        /// shared mailbox on a delegate-heavy profile as unindexed, which is the failure mode
-        /// that makes a completeness flag worthless.
-        /// </para>
-        /// <para>
-        /// Pure over an injected probe, so T1 pins the rule - including the case that matters
-        /// most, a store the probe cannot settle - without a Windows Search index.
+        /// That a mailbox is not in <paramref name="indexKnownStores"/> says nothing. That list comes from a sample
+        /// that misses small mailboxes, and a shared mailbox is filed under its owner.
         /// </para>
         /// </summary>
         public static IReadOnlyList<string> StoresMissingFromIndex(
@@ -6676,21 +5856,13 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Adds one <see cref="StoreStaleness"/> row per store OUTLOOK reports that the index
-        /// does not know, and raises a problem naming them. The report held both lists and
-        /// compared neither, so the disagreement between them - a store of which the index can
-        /// say nothing - had no field anywhere.
+        /// Adds a row for each mailbox that Outlook has and the index holds nothing of, and a problem that names them.
+        /// This is for a report without a store map (<see cref="AddPerStoreFromMap"/> is for one with). A plain no is
+        /// then known in one case only: the index lists no mailbox of this user at all. Nothing is said when the list
+        /// did not read.
         /// <para>
-        /// This is the report without a store map (<see cref="AddPerStoreFromMap"/> is the one with), and then a "no" is
-        /// known of one case only: the index lists no mailbox of this user at all. Absence from the catalog is none: the
-        /// catalog comes from an unordered 2000-row sample that misses small stores, and a shared
-        /// mailbox is indexed under its OWNER's subtree so it never appears under its own name
-        /// at all. With a list that did not read, nothing is said either way.
-        /// </para>
-        /// <para>
-        /// Skipped when the per-store loop was cut short (<paramref name="perStoreComplete"/>)
-        /// or Outlook gave no store list: a comparison against half a list would invent
-        /// missing stores, and the truncation is already reported in its own words.
+        /// Left out when the rows are not complete (<paramref name="perStoreComplete"/>) or Outlook gave no list,
+        /// because mailboxes would then be called missing that are not.
         /// </para>
         /// </summary>
         private void AddStoresMissingFromIndex(
@@ -6736,7 +5908,7 @@ namespace OutlookAI.Core.Services
                 + "Until then show_search_results, which searches with Outlook itself, still finds its mail.";
         }
 
-        /// <summary>outlook_health's problem for stores the index cannot tell apart from another store (Q113 (a)).</summary>
+        /// <summary>The problem for mailboxes that the index cannot tell from another one.</summary>
         internal static string DescribeUnmatchableStores(IReadOnlyList<string> stores)
         {
             if (stores == null)
@@ -6753,7 +5925,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The index stores of <paramref name="copies"/>, one <c>name($hash)</c> each, capped at
-        /// <see cref="SweptFolderListCap"/>, or null when there are none. Pure.
+        /// <see cref="SweptFolderListCap"/>, or null when there are none.
         /// </summary>
         internal static IReadOnlyList<string>? CopySegments(IReadOnlyList<StoreIndexCopies> copies)
         {
@@ -6766,8 +5938,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// outlook_health's line for the index stores that carry the name of a store tied to another one of the name
-        /// (<see cref="StoreIndexCopies"/>). Pure.
+        /// What outlook_health says of the places in the index that carry the name of a mailbox which is tied to
+        /// another place (<see cref="StoreIndexCopies"/>).
         /// </summary>
         internal static string DescribeStoreCopiesLeftOut(IReadOnlyList<StoreIndexCopies> copies)
         {
@@ -6785,17 +5957,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The health rows when a store map could be built (Q92/Q99, Q113): one row per store of the
-        /// profile, under the name Outlook gives it, saying how it was tied to the index
-        /// (<see cref="StoreStaleness.MatchedBy"/>) and whether anything lies BELOW its index root.
-        /// A root alone is not content - it is what a catalog reset leaves for a profile not yet
-        /// reopened - so it reads as "not in the local index", like no root at all. A store the
-        /// index cannot tell apart from another (<see cref="StoreIndexMatchKind.Ambiguous"/>) is
-        /// neither in nor out - its row says so, and a problem names it.
+        /// The rows of outlook_health with a store map: one for each mailbox of the profile, by the name Outlook gives
+        /// it, with how it was tied to the index (<see cref="StoreStaleness.MatchedBy"/>) and whether its place holds
+        /// anything. A place can be there and hold nothing, and then the mailbox counts as not in the index. One that
+        /// the index cannot tell from another is neither in nor out, and a problem names it.
         /// <para>
-        /// Bounded like the catalog loop it replaces: past <see cref="HealthPerStoreIndexBudgetMs"/>
-        /// the remaining stores are left out and no store is called missing, because "not
-        /// established" must not become "not indexed".
+        /// After <see cref="HealthPerStoreIndexBudgetMs"/> the rest is left out, and then no mailbox is called missing.
         /// </para>
         /// </summary>
         private void AddPerStoreFromMap(
@@ -6823,13 +5990,13 @@ namespace OutlookAI.Core.Services
                 perStore.Add(row);
                 if (match.Kind == StoreIndexMatchKind.SecondView)
                 {
-                    // Not probed and never missing (decision 207 (b)): its mail is the kept entry's, whose row says
-                    // whether the index holds it.
+                    // Not looked up and never missing: its mail is in the index under the mailbox itself, whose row
+                    // says so.
                     secondViewRows.Add((row, match.Store.SecondViewOf));
                     continue;
                 }
 
-                // The other index stores of its name, which nothing ties to it.
+                // The other places of its name, which belong to no mailbox here.
                 row.StoreCopies = CopySegments(map.Copies.Where(c => ReferenceEquals(c.Store, match)).ToList());
                 if (match.Root != null)
                 {
@@ -6851,7 +6018,7 @@ namespace OutlookAI.Core.Services
                 problems.Add(DescribeUnmatchableStores(unmatchable));
             }
 
-            // A second view takes what the index holds from its kept entry's row.
+            // A second view has what the row of the mailbox says.
             foreach ((StoreStaleness viewRow, string? kept) in secondViewRows)
             {
                 viewRow.InLocalIndex = perStore.FirstOrDefault(r => r.MatchedBy != "secondView"
@@ -6865,7 +6032,7 @@ namespace OutlookAI.Core.Services
                     "'" + m.Store.DisplayName + "' is " + DescribeSecondView(m.Store.SecondViewOf) + ".")));
             }
 
-            // From the whole map, whatever the budget allowed above.
+            // Of all mailboxes, also of those the time was not enough for.
             if (map.Copies.Count > 0)
             {
                 advice.Add(DescribeStoreCopiesLeftOut(map.Copies));
@@ -6885,8 +6052,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether the index holds anything of a mailbox: at the place it is tied to, or below an account that opened it where
-        /// it is a shared one. Null when the index cannot tell its mail from another store's.
+        /// Whether the index holds anything of a mailbox: at the place it is tied to, or below an account that opened
+        /// it where it is a shared one. Null when the index cannot tell its mail from that of another mailbox.
         /// </summary>
         private bool? IsInIndex(StoreIndexMatch mailbox, StoreIndexMap map, IReadOnlyList<ComStoreDetail> open, int timeoutSeconds)
         {
@@ -6905,10 +6072,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The places in the index of a shared mailbox (Phase-1 fact 3): below its name in the store of each account of this
-        /// profile that opened it. An index store no mailbox here is tied to is another profile's, or an old copy, and what
-        /// stands below that is not this mailbox as it is now. Where another open mailbox has the name too, both sides are counted, as the
-        /// check of a search does; null when the numbers do not say whose it is.
+        /// Where the index has a shared mailbox: under its name, below each account of this profile that opened it. A
+        /// place that belongs to no mailbox here is of another profile or an old copy, and is left out. Where another
+        /// open mailbox has the same name, both are counted as the check of a search does; null when the numbers do not
+        /// say whose it is.
         /// </summary>
         private IReadOnlyList<string>? SharedPlacesOf(
             StoreIndexMatch mailbox, string sharedName, StoreIndexMap map, IReadOnlyList<ComStoreDetail> open, int timeoutSeconds)
@@ -6926,9 +6093,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// One outlook_health per-store row's MATCH fields (Q92/Q99, Q113) - how the store was tied to
-        /// the index, by what, to which index store, and why not when it was not - before the index is
-        /// asked anything about its content.
+        /// What a row of outlook_health says about how a mailbox was tied to the index, and why it was not. The index
+        /// is not asked.
         /// </summary>
         public static StoreStaleness DescribeStoreMatch(StoreIndexMatch match)
         {
@@ -6971,9 +6137,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What outlook_health says of a second view of an indexed mailbox (decision 207 (b), 2026-11-18): not a
-        /// degradation - the mailbox's mail is in the index through its kept entry, and searches cover it once,
-        /// through that entry. Pure.
+        /// What outlook_health says of a second view of a mailbox. It is no fault: the mail is in the index under the
+        /// mailbox itself, and searches cover it once.
         /// </summary>
         internal static string DescribeSecondView(string? keptEntry)
         {
@@ -6981,7 +6146,7 @@ namespace OutlookAI.Core.Services
                 + "mail in the index, and list_folders, find_folder, every ID and every search cover it once, through that store";
         }
 
-        /// <summary>The wire spelling of a <see cref="StoreHashInput"/> (<see cref="StoreStaleness.MatchedInput"/>).</summary>
+        /// <summary>The word for a <see cref="StoreHashInput"/> (<see cref="StoreStaleness.MatchedInput"/>).</summary>
         internal static string DescribeMatchInput(StoreHashInput input)
         {
             switch (input)
@@ -6997,6 +6162,11 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>
+        /// Adds to the mailboxes that the index was seen to have those that Outlook has, because the sample misses
+        /// small quiet ones. Only for outlook_health: Outlook is asked for a short time, and it stops when the time for
+        /// the index is used up.
+        /// </summary>
         private void EnsureCatalogCoverageFromCom(System.Diagnostics.Stopwatch indexClock)
         {
             IReadOnlyList<ComStoreDetail> stores = _gateway.Run(GetStoreDetails, HealthProbeBudgetMs);
@@ -7029,16 +6199,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The index scope of a delegate mailbox: its owner's store prefix, the delegate store
-        /// type <c>/1/</c>, and the delegate store's name spelled the way the index spells a
-        /// name (<see cref="MapiUrlSegment.Encode"/> - <c>% / \ * ?</c> percent-encoded, nothing
-        /// else). For a name without those characters this is the scope it always was.
-        /// <para>
-        /// The encoding of a NAME in a URL is documented by Microsoft for store and folder names
-        /// alike, and measured on test guests for a store and for folders; a delegate mailbox
-        /// is an Exchange shape no guest can have, so this half follows the documentation and
-        /// the measured primary-store spelling rather than a measurement of its own.
-        /// </para>
+        /// Where the index has a delegate mailbox: below the place of its owner, then the store type <c>/1/</c>, then
+        /// its name as the index writes a name (<see cref="MapiUrlSegment.Encode"/>).
         /// </summary>
         internal static string DelegateScope(StoreScopeInfo owner, string delegateDisplayName)
         {
@@ -7046,8 +6208,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The profile's stores less every second view of an indexed mailbox (<see cref="StoreTwins"/>, decision 207
-        /// (b)): the stores a search, the index and outlook_health have to cover, each mailbox once. Pure.
+        /// The mailboxes that a search, the index and outlook_health have to cover: all but the second views of a
+        /// mailbox (<see cref="StoreTwins"/>), so each one once.
         /// </summary>
         internal static IReadOnlyList<ComStoreDetail> WithoutSecondViews(IReadOnlyList<ComStoreDetail> stores)
         {
@@ -7056,16 +6218,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Store-relative folder paths of one store from COM, cached for
-        /// <see cref="FolderPathCacheTtl"/>. Returns null when Outlook cannot be reached -
-        /// the caller then widens rather than narrowing on a guess.
+        /// The folder paths of one mailbox from Outlook, kept for <see cref="FolderPathCacheTtl"/>. Null when Outlook
+        /// gave none; the caller then searches the whole mailbox.
         /// <para>
-        /// The walk's BOUNDS travel with the paths (gap G4). A delegate folder scope is an
-        /// OR of folder names taken from this list, so a list the walk cut short narrows the
-        /// search silently - and a bare list cannot say whether it ended because the mailbox
-        /// did. The truncation flag is cached with the paths for the same reason they are:
-        /// the next caller inside the TTL is answered from this entry and must be told the
-        /// same thing.
+        /// Whether the walk stopped early comes and is kept with them: a search in a delegate folder goes by the names
+        /// in this list, and a short list would leave mail out without a word.
         /// </para>
         /// </summary>
         private ComFolderPathList? TryGetFolderPaths(string store, string? storeEntryId)
@@ -7074,12 +6231,10 @@ namespace OutlookAI.Core.Services
             Dictionary<string, (ComFolderPathList Paths, DateTime FetchedUtc)> kept;
             lock (_catalogLock)
             {
-                // Outlook going away puts another in its place: what this Outlook answers is then kept nowhere.
+                // After Outlook went away another list stands here, so what this Outlook answers is then kept nowhere.
                 kept = _folderPaths;
 
-                // MonotonicClock: the stamp is only ever subtracted from a later reading of
-                // the same clock to get the entry's age, never compared with anything outside
-                // this process.
+                // MonotonicClock, because only the time between two readings counts.
                 if (kept.TryGetValue(key, out (ComFolderPathList Paths, DateTime FetchedUtc) cached)
                     && MonotonicClock.UtcNow - cached.FetchedUtc <= FolderPathCacheTtl)
                 {
@@ -7111,14 +6266,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The store catalog, discovered once per process and then reused.
-        /// <para>
-        /// <paramref name="commandTimeoutSeconds"/> bounds the discovery statements when
-        /// this is the call that performs it. Whichever caller gets there first supplies the
-        /// timeout, which is why the two that can - search and health - both pass their own
-        /// rather than letting it fall through to the 30 s index default underneath a budget
-        /// measured in single-digit seconds.
-        /// </para>
+        /// The mailboxes that the index was seen to have, asked for once in this process.
+        /// <paramref name="commandTimeoutSeconds"/> is for the call that asks; each caller gives its own, because the
+        /// usual 30 s is longer than outlook_health may take in all.
         /// </summary>
         private IReadOnlyList<StoreScopeInfo> GetCatalog(int? commandTimeoutSeconds)
         {
@@ -7138,21 +6288,15 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Each of the profile's stores tied to its own slice of the index (Q92/Q99, Q113), or null
-        /// when no map can be built (<see cref="NoStoreIndexMapBecause"/>) - Outlook has not listed its stores since this server
-        /// started or does not say which profile it runs with, or the index's store roots under this user's <c>mapi16</c> root
-        /// could not be read or were none. Built from the store list - the one Outlook gave last when it does not answer
-        /// now, because a store's id and own name do not change while it is attached - and ONE fresh
-        /// listing of the index's store roots (<see cref="IndexSearchService.ListStoreRoots"/>),
-        /// cached for <see cref="StoreDetailsCacheTtl"/> like the store list itself; a failed build
-        /// is not retried for <see cref="StoreIndexMapRetryInterval"/>, so a wedged Outlook or a slow
-        /// indexer costs one attempt a minute rather than one per call - unless the caller has to have the map and says
-        /// <paramref name="retryNow"/>, as the search check does, which decides nothing without one. <paramref name="comBudgetMs"/>
-        /// bounds the COM calls when the caller has a budget of its own - outlook_health, which
-        /// must report a slow Outlook rather than join it.
+        /// Each mailbox of the profile with its own place in the index (<see cref="StoreIndexMatcher"/>: by name and
+        /// hash, never by a guess). It is the one way a mailbox is found in the index. Null when there is no map
+        /// (<see cref="NoStoreIndexMapBecause"/>).
         /// <para>
-        /// THE RULE is <see cref="StoreIndexMatcher"/>'s (Q113 (a)): by name AND hash, never by a guess. It is the one way
-        /// anything here finds a mailbox's place in the index, and a store it does not tie is looked for nowhere else.
+        /// It is made from Outlook's list of mailboxes, the last one when Outlook does not answer now, and a new
+        /// listing of the index. It is kept for <see cref="StoreDetailsCacheTtl"/>. After a failure it is not tried
+        /// again for <see cref="StoreIndexMapRetryInterval"/>, so that an Outlook that hangs costs one try a minute,
+        /// unless <paramref name="retryNow"/> is set by a caller that can decide nothing without it.
+        /// <paramref name="comBudgetMs"/> is how long Outlook is waited for, when the caller has little time.
         /// </para>
         /// </summary>
         private StoreIndexMap? TryGetStoreIndexMap(int? commandTimeoutSeconds, int? comBudgetMs = null, bool retryNow = false)
@@ -7180,7 +6324,7 @@ namespace OutlookAI.Core.Services
             StoreIndexMap? map = BuildStoreIndexMap(commandTimeoutSeconds, comBudgetMs, out string? noMapBecause);
             lock (_catalogLock)
             {
-                // Two callers can build one at the same time: the one begun last is kept, whichever is ready first.
+                // Two callers can build one at the same time: the one that began last is kept.
                 if (askedUtc >= _storeIndexMapAskedUtc)
                 {
                     _storeIndexMap = map;
@@ -7209,9 +6353,8 @@ namespace OutlookAI.Core.Services
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Outlook did not answer. The stores it listed last are still the right input: a
-                // store's id and own name do not change while it stays attached, so the name-and-hash
-                // rule (Q113 (a)) holds for them with Outlook closed or wedged.
+                // Outlook did not answer. Its last list is still right: the id and the name of a mailbox do not change
+                // while it is open.
                 stores = LastKnownStoreDetails();
                 if (stores == null)
                 {
@@ -7241,8 +6384,8 @@ namespace OutlookAI.Core.Services
                     }
                 }
 
-                // Without it the hash of an Exchange mailbox is not known, and the map would say for minutes that the index
-                // does not hold one it holds.
+                // Without it the hash of an Exchange mailbox is not known, and the map would say for minutes that a
+                // mailbox is missing which the index has.
                 if (string.IsNullOrEmpty(profile))
                 {
                     noMapBecause = "Outlook did not say which profile it runs with, and where the index files an Exchange mailbox cannot be told without it";
@@ -7261,13 +6404,13 @@ namespace OutlookAI.Core.Services
                 return null;
             }
 
-            // Nothing listed: an index Outlook has never pushed to, which holds no store of this user.
+            // Outlook never gave the index anything, so it holds no mailbox of this user.
             if (roots.Count == 0)
             {
                 return null;
             }
 
-            // A second view of an indexed mailbox (decision 207 (b)) is matched as one: it claims nothing.
+            // A second view of a mailbox is matched as one, and takes no place of its own.
             int[] keptEntryOf = StoreTwins.KeptEntryOf(stores);
             return StoreIndexMatcher.Match(
                 stores.Select((d, i) => ToIndexIdentity(
@@ -7276,8 +6419,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The store list Outlook gave last - the <see cref="StoreDetailsCacheTtl"/> cache, read
-        /// whatever its age - or null when Outlook has not answered since this server started.
+        /// The mailboxes of Outlook's last list that opened, whatever its age, or null when Outlook has not answered
+        /// since this server started.
         /// </summary>
         private IReadOnlyList<ComStoreDetail>? LastKnownStoreDetails()
         {
@@ -7288,8 +6431,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The store list Outlook gave last with the stores that would not open in it (<see cref="GetStoreListing"/>),
-        /// or null when Outlook has not answered since this server started.
+        /// Outlook's last list, with the mailboxes that did not open (<see cref="GetStoreListing"/>), or null when
+        /// Outlook has not answered since this server started.
         /// </summary>
         private IReadOnlyList<ComStoreDetail>? LastKnownStoreListing()
         {
@@ -7300,10 +6443,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A store's hash candidates, from the inputs Microsoft documents
-        /// (<see cref="StoreHash.Candidates"/>): its StoreID for every store, and for an Exchange
-        /// store, or one whose kind would not read, also its mapping signature - from the store object, and from the profile
-        /// section Outlook keeps the account's copy in - and its offline-store path.
+        /// What the hash of a mailbox in the index can be made of, as Microsoft documents it
+        /// (<see cref="StoreHash.Candidates"/>): its StoreID for every store, and for an Exchange store, or one whose
+        /// kind would not read, also its mapping signature - from the store object, and from the profile section
+        /// Outlook keeps the account's copy in - and its offline-store path.
         /// </summary>
         internal static StoreIndexIdentity ToIndexIdentity(
             ComStoreDetail detail, string? profileName, string? secondViewOf = null, IReadOnlyList<string>? sharedNames = null)
@@ -7332,8 +6475,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The names a mailbox has in the index below an account that opened it: its own for a shared mailbox, and for an account
-        /// the profile lists as a shared mailbox as well the name it has there. Pure.
+        /// The names a mailbox has in the index below an account that opened it: its own when it is shared, and for an
+        /// account that the profile also lists as a shared mailbox the name it has there.
         /// </summary>
         internal static IReadOnlyList<string> SharedNamesOf(ComStoreDetail store, IReadOnlyList<ComStoreDetail> stores)
         {
@@ -7355,9 +6498,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The index scopes whose newest mail sets from when on an unscoped search reads a store from Outlook, each with the
-        /// entry id of the store it is for: every store tied to a place of its own. Any other keeps the widest window rather
-        /// than another store's clock. Pure.
+        /// The places in the index whose newest mail says from when on a search in all mailboxes reads each one from
+        /// Outlook, with the entry id of the mailbox. A mailbox without a place of its own is not in it, and keeps the
+        /// widest window.
         /// </summary>
         private static IEnumerable<(string StoreEntryId, string Prefix)> StoreFrontierScopes(StoreIndexMap? map)
         {
@@ -7367,17 +6510,13 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Rewrites each hit's store name from the INDEX's name for the store to the name Outlook
-        /// gives it, and gives the hit that store's ids, when the map ties the hit's
-        /// store prefix to a store. A shared mailbox's hit (store type 1) keeps its name, which is its first
-        /// folder segment: its prefix is its owner's, and <paramref name="searched"/> says whose mail that is.
+        /// Gives each hit the name and the ids that Outlook has for its mailbox. The index can have another name for
+        /// it: one that is set in the profile only, or one with <c>% * ?</c> in it. Under that name the hit would not
+        /// open, and the same mail read from Outlook would count as another one. Without a map the hits keep the names
+        /// of the index.
         /// <para>
-        /// Without this, a store whose own name differs from its profile name - named in a
-        /// profile only, an ANSI PST, a name with <c>% * ?</c> in it, which the index spells
-        /// <c>%25 %2A %3F</c> - surfaced in results under a name no tool accepts, its hits could
-        /// not be opened, and the freshness sweep's copy of the same mail was never recognised as
-        /// a duplicate. Only a map already built or cheap to build is used; without one the
-        /// hits keep the index's names.
+        /// A hit in a shared mailbox (store type 1) keeps its name, which is the first folder in its address;
+        /// <paramref name="searched"/> says whose mail it is.
         /// </para>
         /// </summary>
         private void UseOutlookStoreNames(IReadOnlyList<IndexHit> hits, IReadOnlyList<MailboxStanding>? searched)
@@ -7428,16 +6567,14 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// How long a store map that could not be built - Outlook never having answered, the index
-        /// not listing - is not asked for again by a caller that can do without: a wedged Outlook or a saturated indexer
-        /// costs one attempt a minute, not one per call.
+        /// How long a store map that could not be made is not tried again, so that an Outlook that hangs or a busy
+        /// index costs one try a minute and not one for each call.
         /// </summary>
         private static readonly TimeSpan StoreIndexMapRetryInterval = TimeSpan.FromSeconds(60);
 
         /// <summary>
-        /// Item URLs sampled to discover store scopes. The 2000-row pull measured 552 ms in
-        /// the first probes; a busy store dominates smaller samples, and the tiny idle
-        /// ones it still misses are found by targeted per-address discovery instead.
+        /// How many items are looked at to find the mailboxes in the index. 2000 took 552 ms; in a smaller sample a
+        /// busy mailbox hides the others.
         /// </summary>
         private const int StoreDiscoverySampleSize = 2000;
 
@@ -7461,9 +6598,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The profile's stores that OPENED, from the <see cref="StoreDetailsCacheTtl"/> cache - the list every reader
-        /// works with. A store that would not open is kept apart (<see cref="GetStoreListing"/>, question 243): it has no
-        /// ID to open or search anything with, and health, list_accounts and the store_id refusals are what tell about it.
+        /// The mailboxes of the profile that opened, kept for <see cref="StoreDetailsCacheTtl"/>. One that did not open
+        /// has no id to search or open anything with (<see cref="GetStoreListing"/>).
         /// </summary>
         private IReadOnlyList<ComStoreDetail> GetStoreDetails(IOutlookSession session)
         {
@@ -7471,8 +6607,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Every store of the profile in its order, a store that would not open included under its label with what it
-        /// answered (question 243) - from the same cache as <see cref="GetStoreDetails(IOutlookSession)"/>.
+        /// Every mailbox of the profile in its order, with those that did not open and what Outlook said of them. From
+        /// the same list as <see cref="GetStoreDetails(IOutlookSession)"/>.
         /// </summary>
         private IReadOnlyList<ComStoreDetail> GetStoreListing(IOutlookSession session)
         {
@@ -7480,9 +6616,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Has the next reader ask Outlook for its mailboxes and the index for its places again, for a search and for a repair
-        /// that looks for itself. The last lists stay known for when neither answers. It costs 2 to 3 ms a mailbox and 2 to 3 ms
-        /// for the index (measured).
+        /// Has the next reader ask Outlook for its mailboxes and the index for its places again, for a search and for a
+        /// repair that looks for itself. The last lists stay known for when neither answers. Asking again takes 2 to 3
+        /// ms for each mailbox, and as long for the index.
         /// </summary>
         private void ForgetMailboxLists()
         {
@@ -7493,8 +6629,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Outlook has gone, and the next one can run with another profile: what it said of its mailboxes and folders is asked
-        /// again. The old lists were used for up to five minutes.
+        /// Outlook has gone, and the next one can run with another profile: what it said of its mailboxes and folders
+        /// is asked again.
         /// </summary>
         private void ForgetOutlook()
         {
@@ -7526,10 +6662,7 @@ namespace OutlookAI.Core.Services
 
             internal IReadOnlyList<ComStoreDetail> Opened { get; }
 
-            /// <summary>
-            /// When it was asked for, on the <see cref="MonotonicClock"/>: the stamp is only ever subtracted from a later
-            /// reading of the same clock.
-            /// </summary>
+            /// <summary>When it was asked for, by the <see cref="MonotonicClock"/>.</summary>
             internal DateTime AskedUtc { get; }
 
             /// <summary>The <see cref="_listsForgotten"/> it was asked for under.</summary>
@@ -7539,8 +6672,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// How long a caller waits for a list that another one is reading before it asks itself. A list takes 2 to 3 ms a
-        /// mailbox, so one that is not there by now stands behind other work, or Outlook does not answer. T1 sets it.
+        /// How long a caller waits for a list that another one is reading before it asks itself. A list takes 2 to 3 ms
+        /// for each mailbox, so one that is not there by now waits for other work, or Outlook does not answer. A test
+        /// sets its own.
         /// </summary>
         internal int StoreListWaitMs { get; set; } = 1_000;
 
@@ -7622,8 +6756,6 @@ namespace OutlookAI.Core.Services
             return "h" + n.ToString(CultureInfo.InvariantCulture);
         }
 
-        // ------------------------------------------------------------------ helpers
-
         private static string? DescribeHitFolder(IndexHit hit)
         {
             if (hit.StoreType == 1 && hit.FolderSegments.Count > 1)
@@ -7642,8 +6774,8 @@ namespace OutlookAI.Core.Services
         private sealed class CachedHit
         {
             /// <summary>
-            /// The index's entry; null for a mail that was read from Outlook. Of that only what is below is kept: a hit stays for the life of
-            /// the chat, and the mail's text can be half a million characters.
+            /// The index's entry; null for a mail that was read from Outlook. Of that only what is below is kept: a hit
+            /// stays as long as the server runs, and the mail's text can be half a million characters.
             /// </summary>
             public IndexHit? IndexHit { get; set; }
 
@@ -7659,7 +6791,7 @@ namespace OutlookAI.Core.Services
             public string? LocatedVia { get; set; }
         }
 
-        /// <summary>Releases the COM gateway (Outlook itself keeps running - S7/D17).</summary>
+        /// <summary>Ends the connection to Outlook. Outlook itself keeps running.</summary>
         public void Dispose()
         {
             _looker.Dispose();
