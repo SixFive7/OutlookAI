@@ -337,9 +337,9 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Moves the item and returns what is known of it afterwards, with its new EntryID. When the move itself fails,
-        /// <see cref="FindAfterFailedMove"/> looks where the item is now; it is not moved a second time. A failure
-        /// before the move goes to the caller, for whom nothing was moved then. Runs on the STA thread; internal so
-        /// that a test can pass a stand-in.
+        /// <see cref="FindAfterFailedMove"/> looks where the item is now; it is not moved a second time. An item that Outlook
+        /// gave back was moved, also when it does not give its new EntryID. A failure before the move goes to the caller, for
+        /// whom nothing was moved then. Runs on the STA thread; internal so that a test can pass a stand-in.
         /// </summary>
         internal static ComMoveItemResult? ExecuteMove(
             object session, ref object? item, object targetFolderObject, string oldEntryId, MoveOrigin origin, out string? error)
@@ -349,12 +349,17 @@ namespace OutlookAI.Core.Com
             dynamic target = targetFolderObject;
             string toFolderPath = ToStoreRelativeFolderPath((string?)target.FolderPath, origin.StoreName);
             string? toFolderEntryId = TryReadFolderEntryId(targetFolderObject);
-            string? newEntryId;
+            string? newEntryId = null;
             object? moved = null;
             try
             {
                 moved = mail.Move(target);
                 newEntryId = (string)((dynamic)moved!).EntryID;
+            }
+            catch (Exception ex) when (moved != null && IsComCallFailure(ex))
+            {
+                object there = moved;
+                newEntryId = TryGetString(() => (string?)((dynamic)there).EntryID);
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {

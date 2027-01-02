@@ -29,7 +29,7 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// What happened to the mail when <see cref="Ok"/> is false: <c>unchanged</c> (it is where it was),
-        /// <c>applied</c> (it moved, and only its line in the audit log is missing) or <c>unknown</c> (find the mail before
+        /// <c>applied</c> (it moved, and only its line in the audit log or its new EntryID is missing) or <c>unknown</c> (find the mail before
         /// doing anything else). Null when <see cref="Ok"/> is true.
         /// </summary>
         public string? Outcome { get; set; }

@@ -1571,7 +1571,7 @@ namespace OutlookAI.Core.Com
     {
         public ComMoveItemResult(
             string oldEntryId,
-            string newEntryId,
+            string? newEntryId,
             string storeDisplayName,
             string fromFolderPath,
             string toFolderPath,
@@ -1589,10 +1589,11 @@ namespace OutlookAI.Core.Com
             CreatedFolderPaths = createdFolderPaths;
         }
 
-        /// <summary>It opens nothing any more.</summary>
+        /// <summary>It opens nothing any more, but that Exchange in cached mode can go on for a moment.</summary>
         public string OldEntryId { get; }
 
-        public string NewEntryId { get; }
+        /// <summary>Null when the mail was moved and did not give it.</summary>
+        public string? NewEntryId { get; }
 
         public string StoreDisplayName { get; }
 

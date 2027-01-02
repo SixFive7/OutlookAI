@@ -850,7 +850,11 @@ public sealed class SendWaysTests
         Draft draft = new Draft();
         using MailService service = draft.Service();
         FileStream? held = null;
-        draft.WhileSending = () => held = AuditIsolation.HoldTheLog();
+        draft.WhileSending = () =>
+        {
+            draft.WhileSending = null;
+            held = AuditIsolation.HoldTheLog();
+        };
         try
         {
             Assert.Equal(

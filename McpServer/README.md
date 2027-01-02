@@ -760,10 +760,13 @@ the rest.
 
 **A move that Outlook answers with an error is settled by a look at the mail** (`OutlookComSession.ExecuteMove`, for
 `move_mail`, `archive_mail` and the repair `move_unreadable_mail`; seen once, `0x80040119` on an Exchange mailbox). A
-mail that was moved does not open by its old EntryID any more. So one that still does, in its old folder, was not
-moved: `unchanged`, and the same call can be sent again (`NotMoved`). One that opens in the target folder was moved,
-and its result is that of any move. Only of a mail seen in neither is it `unknown`. OutlookAI never moves it a second
-time by itself.
+mail that was moved does not open by its old EntryID any more, but that an Exchange mailbox in cached mode can go on
+answering for a moment (fact 14). So one that still does, in its old folder, is taken as not moved: `unchanged`, and the
+same call can be sent again (`NotMoved`). One that opens in the target folder was moved, and its result is that of any
+move. Only of a mail seen in neither is it `unknown`. OutlookAI never moves it a second time by itself.
+
+A mail that Outlook did move but of which it does not give the new EntryID is `applied` with an error, and without
+`newEntryId`: it has to be searched for.
 
 **A batch starts no new mail once its 240 seconds are used up** (`MoveBatchBudgetMs`), in which finding a mail and
 waiting for another call count too; the mails left are answered as not attempted. A move that Outlook already has runs

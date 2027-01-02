@@ -319,12 +319,12 @@ namespace OutlookAI.Core.Services
         /// <summary>
         /// After a move: makes the id of a hit go on to the new EntryID, and writes the line of the move to the audit log.
         /// When that cannot be written the mail has moved all the same: the result says so beside all that undoes the
-        /// move, and the caller stops the batch.
+        /// move, and the caller stops the batch. Of a mail whose new EntryID did not read it says how to find it.
         /// </summary>
         private MoveItemView CompleteMove(string operation, string id, string? hitId, ComMoveItemResult moved, out bool auditFailed)
         {
             auditFailed = false;
-            if (hitId != null && _hits.TryGetValue(hitId, out CachedHit? cached))
+            if (moved.NewEntryId != null && hitId != null && _hits.TryGetValue(hitId, out CachedHit? cached))
             {
                 cached.LocatedEntryId = moved.NewEntryId;
                 cached.LocatedVia = "cached";
@@ -343,6 +343,11 @@ namespace OutlookAI.Core.Services
                 OldEntryId = moved.OldEntryId,
                 NewEntryId = moved.NewEntryId,
             };
+            if (item.NewEntryId == null)
+            {
+                MovedBut("Outlook did not give its new EntryID. Do not move it again: search for it when you need it.");
+            }
+
             try
             {
                 Audit.AuditLog.Append(
@@ -359,12 +364,17 @@ namespace OutlookAI.Core.Services
             catch (InvalidOperationException ex)
             {
                 auditFailed = true;
-                item.Ok = false;
-                item.Outcome = Com.MutationOutcome.Applied;
-                item.Error = "The item WAS moved, but the audit line could not be written: " + ex.Message;
+                MovedBut("the audit line could not be written: " + ex.Message);
             }
 
             return item;
+
+            void MovedBut(string what)
+            {
+                item.Ok = false;
+                item.Outcome = Com.MutationOutcome.Applied;
+                item.Error = item.Error == null ? "The item WAS moved, but " + what : item.Error + " And " + what;
+            }
         }
 
         /// <summary>
