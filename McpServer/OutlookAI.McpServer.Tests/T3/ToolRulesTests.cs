@@ -34,9 +34,11 @@ public sealed class ToolRulesTests
     [InlineData("move_mail", "this server cannot delete mail")]
     [InlineData("move_mail", "to undo, move newEntryId to fromFolderId")]
     [InlineData("move_mail", "REVERSIBLE, except out of Deleted Items, where only the user can put it back")]
+    [InlineData("move_mail", "CHANGES an item's EntryID: use newEntryId from then on, or re-run search")]
     [InlineData("archive_mail", "never guessed by name")]
     [InlineData("archive_mail", "REVERSIBLE like move_mail, except out of Deleted Items")]
     [InlineData("archive_mail", "to undo, move newEntryId to fromFolderId with move_mail")]
+    [InlineData("archive_mail", "The EntryID changes: use newEntryId from then on, or re-run search")]
     // A preview without the name the mail is to go out with shows another mail than the one that is sent.
     [InlineData("send", "Call send without confirm_token")]
     // What a change of a draft takes the place of: an AI that expects it to add drops recipients without knowing it.
@@ -63,6 +65,17 @@ public sealed class ToolRulesTests
         Assert.Contains(
             "Pass it in both calls",
             _server.Tool("send").GetProperty("inputSchema").GetProperty("properties").GetProperty("sent_on_behalf_of").GetProperty("description").GetString(),
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>A mail that came in just now is found, and an agent would take it for searched whole.</summary>
+    [Fact]
+    public void Search_SaysThatTheAttachmentsOfANewMailAreNotSearchedYet()
+    {
+        Assert.Contains(
+            "The text inside an attachment of a mail that came in just now is not searched yet; advice says so.",
+            _server.Tool("search").GetProperty("inputSchema").GetProperty("properties").GetProperty("include_attachment_hits")
+                .GetProperty("description").GetString(),
             StringComparison.Ordinal);
     }
 

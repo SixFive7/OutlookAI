@@ -1041,6 +1041,22 @@ public sealed class SendWaysTests
 
     // ---------------------------------------------------------------- the wire
 
+    /// <summary>An agent that is told of an error after the mail went out sends it again.</summary>
+    [Fact]
+    public async Task AMailThatWentOut_ReachesTheWire_AsNoError()
+    {
+        Draft draft = new Draft();
+        using MailService service = draft.Service();
+
+        CallToolResult result = await OutlookTools.GuardAsync(
+            CancellationToken.None, () => service.Send(draft.EntryId, userDirection: UserWords));
+
+        Assert.NotEqual(true, result.IsError);
+        using JsonDocument parsed = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Equal("sent", parsed.RootElement.GetProperty("status").GetString());
+        Assert.Equal(1, draft.SendCalls);
+    }
+
     [Fact]
     public async Task ARefusal_ReachesTheWire_AsUnchanged_AndAsksForNoFreshToken()
     {

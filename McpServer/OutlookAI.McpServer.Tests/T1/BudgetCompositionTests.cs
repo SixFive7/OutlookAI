@@ -3,6 +3,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 using OutlookAI.ComHost.Supervision;
 using OutlookAI.Core.AddIn;
@@ -96,9 +97,33 @@ public sealed class BudgetCompositionTests
             $"search's 'top' description must quote MailService.SearchTopCap ({MailService.SearchTopCap}) and "
             + $"SearchTopDefault ({MailService.SearchTopDefault}) as \"{expected}\", because those are the values "
             + $"the service actually clamps to. The description reads: \"{hint}\"");
+    }
 
-        // The default in the tool's schema is the same number.
-        Assert.Equal(MailService.SearchTopDefault, DefaultValue<int>(nameof(OutlookTools.Search), "top"));
+    /// <summary>
+    /// An argument that an agent leaves out has the value its description names, in every tool. Were it another, a search would
+    /// leave out the folders below one without a word.
+    /// </summary>
+    [Fact]
+    public void ADefaultThatADescriptionNames_IsTheValueOfAnArgumentLeftOut()
+    {
+        int named = 0;
+        foreach (MethodInfo tool in typeof(OutlookTools).GetMethods(BindingFlags.Public | BindingFlags.Static))
+        {
+            foreach (ParameterInfo argument in tool.GetParameters())
+            {
+                Match says = Regex.Match(
+                    argument.GetCustomAttribute<DescriptionAttribute>()?.Description ?? string.Empty, @"\b[Dd]efault (?<value>true|false|\d+)\b");
+                if (says.Success)
+                {
+                    named++;
+                    Assert.Equal(
+                        (tool.Name, argument.Name, says.Groups["value"].Value),
+                        (tool.Name, argument.Name, Convert.ToString(argument.DefaultValue, CultureInfo.InvariantCulture)!.ToLowerInvariant()));
+                }
+            }
+        }
+
+        Assert.True(named >= 15, "only " + named + " descriptions name a default");
     }
 
     /// <summary>
@@ -380,15 +405,6 @@ public sealed class BudgetCompositionTests
             ?? throw new System.InvalidOperationException($"OutlookTools.{methodName} not found");
         return method.GetCustomAttribute<DescriptionAttribute>()?.Description
             ?? throw new System.InvalidOperationException($"OutlookTools.{methodName} carries no [Description]");
-    }
-
-    private static T DefaultValue<T>(string methodName, string parameterName)
-    {
-        MethodInfo method = typeof(OutlookTools).GetMethod(methodName, BindingFlags.Public | BindingFlags.Static)
-            ?? throw new System.InvalidOperationException($"OutlookTools.{methodName} not found");
-        ParameterInfo parameter = method.GetParameters().FirstOrDefault(p => p.Name == parameterName)
-            ?? throw new System.InvalidOperationException($"OutlookTools.{methodName} has no '{parameterName}' parameter");
-        return (T)parameter.DefaultValue!;
     }
 
     /// <summary>
