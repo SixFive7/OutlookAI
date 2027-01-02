@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Text;
 
@@ -33,16 +34,19 @@ namespace OutlookAI.Core.Text
 
     /// <summary>
     /// Makes the <c>body_html</c> of a draft fit for a mail. An agent writes it, so nothing of it goes in as it is: a tag that is not closed
-    /// may not swallow the signature or the quoted mail, and nothing may load from the internet or pass for one of Outlook's own markers.
+    /// may not swallow the signature or the quoted mail, nothing may load from the internet or pass for one of Outlook's own markers, and no
+    /// text may hide from the person who checks the draft by looking at it.
     /// <list type="bullet">
-    /// <item>The elements in the list stay. Of any other the tag goes and its text stays.</item>
+    /// <item>The elements in the list stay. Of any other the tag goes and its text stays; a <c>section</c>, a <c>header</c> and other blocks
+    /// of a page become a <c>div</c>, so that their texts do not run together.</item>
     /// <item><c>script</c>, <c>style</c>, <c>iframe</c>, <c>object</c>, <c>link</c>, <c>meta</c> and their like go with what is in them: that
     /// is code or something to load, and no text.</item>
     /// <item><c>img</c> goes: its picture would have to be loaded or attached.</item>
-    /// <item><c>style</c> attributes stay, without the declarations that load or run something. <c>id</c>, <c>name</c>, <c>class</c> and every
-    /// <c>on*</c> go; <c>id</c> and <c>name</c> because <c>_MailAutoSig</c> and <c>_MailOriginal</c> mark where Outlook's signature and the
-    /// quoted mail begin.</item>
-    /// <item>An <c>href</c> stays when it is http, https, mailto or tel.</item>
+    /// <item>Of a <c>style</c> attribute stays what changes only how a text looks (<see cref="InlineStyle"/>). Text that hardly shows all the
+    /// same, white on white or a pixel high, gets a colour or a size that can be read. <c>id</c>, <c>name</c>, <c>class</c>, <c>title</c> and
+    /// every <c>on*</c> go; <c>id</c> and <c>name</c> because <c>_MailAutoSig</c> and <c>_MailOriginal</c> mark where Outlook's signature
+    /// and the quoted mail begin, <c>title</c> because its text shows only under the mouse.</item>
+    /// <item>An <c>href</c> stays when it is http, https, mailto or tel, or names no scheme and no other computer.</item>
     /// <item>Broken HTML is repaired and never refused: a loose <c>&lt;</c> is escaped, tags that are open are closed, end tags without a
     /// beginning go, and a loose <c>li</c>, <c>tr</c> or <c>td</c> gets the list or the table it needs.</item>
     /// </list>
@@ -55,19 +59,35 @@ namespace OutlookAI.Core.Text
         /// <summary>How many different changes are named; of the rest only the number.</summary>
         public const int MaxReportedAdjustments = 20;
 
-        private const int MaxStyleChars = 1024;
-
         // These stay.
         private static readonly HashSet<string> Allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "h1", "h2", "h3", "h4", "h5", "h6",
             "p", "div", "span", "br", "hr",
-            "strong", "b", "em", "i", "u", "s", "strike", "del", "ins", "sub", "sup", "small",
+            "strong", "b", "em", "i", "u", "s", "strike", "sub", "sup", "small",
             "code", "pre", "blockquote",
             "ol", "ul", "li", "dl", "dt", "dd",
             "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col",
             "a",
         };
+
+        // These go in under another name. Word writes the changes it tracks as del and ins, and a view of those can leave out what was deleted.
+        private static readonly Dictionary<string, string> Renamed = Renames();
+
+        private static Dictionary<string, string> Renames()
+        {
+            var renamed = new Dictionary<string, string>(StringComparer.Ordinal) { ["del"] = "s", ["ins"] = "u" };
+            foreach (string block in new[]
+            {
+                "section", "article", "header", "footer", "main", "aside", "nav", "address", "figure", "figcaption", "hgroup", "details",
+                "summary", "fieldset", "legend", "form", "center", "dialog",
+            })
+            {
+                renamed[block] = "div";
+            }
+
+            return renamed;
+        }
 
         // These go, with everything inside them.
         private static readonly HashSet<string> DropWithContent = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -75,6 +95,12 @@ namespace OutlookAI.Core.Text
             "script", "style", "iframe", "object", "embed", "applet", "frame", "frameset",
             "noframes", "noscript", "template", "svg", "math", "link", "meta", "base",
             "head", "title", "map", "area", "audio", "video", "source", "track", "canvas",
+        };
+
+        // Of those, the ones that never have an end tag.
+        private static readonly HashSet<string> WithoutEndTag = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "embed", "frame", "link", "meta", "base", "area", "source", "track",
         };
 
         // Of these the tag goes and what is in it stays, as of any element that is not known.
@@ -90,7 +116,7 @@ namespace OutlookAI.Core.Text
 
         private static readonly HashSet<string> GlobalAttributes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "style", "title", "dir", "lang",
+            "style", "dir", "lang",
         };
 
         private static readonly HashSet<string> TableAttributes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -104,9 +130,10 @@ namespace OutlookAI.Core.Text
             "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col",
         };
 
-        private static readonly HashSet<string> ListElements = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        // White space stands between the tags in these, and is no text.
+        private static readonly HashSet<string> WithoutText = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "ol", "ul", "dl",
+            "table", "thead", "tbody", "tfoot", "tr", "colgroup", "ol", "ul", "dl",
         };
 
         // An open <p> ends where one of these begins.
@@ -117,11 +144,6 @@ namespace OutlookAI.Core.Text
         };
 
         private static readonly string[] SafeUrlSchemes = { "http:", "https:", "mailto:", "tel:" };
-
-        private static readonly string[] DangerousStyleTokens =
-        {
-            "url(", "expression(", "javascript:", "vbscript:", "behavior", "-moz-binding", "@import", "position:fixed",
-        };
 
         /// <summary>The HTML as it can go into a draft. Broken HTML is repaired, and nothing but its length is refused.</summary>
         /// <exception cref="ArgumentException">It is longer than <see cref="MaxInputChars"/>.</exception>
@@ -139,7 +161,8 @@ namespace OutlookAI.Core.Text
 
             var notes = new AdjustmentLog();
             var output = new StringBuilder(html.Length + 64);
-            var open = new List<string>();
+            var open = new OpenElements();
+            var neverClosed = new HashSet<string>(StringComparer.Ordinal);
             bool sawVisible = false;
 
             int i = 0;
@@ -158,9 +181,19 @@ namespace OutlookAI.Core.Text
 
                 if (StartsWith(html, i, "<!--"))
                 {
-                    int close = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
-                    i = close < 0 ? html.Length : close + 3;
-                    notes.Add("removed an HTML comment");
+                    int close = neverClosed.Contains("!--") ? -1 : html.IndexOf("-->", i + 2, StringComparison.Ordinal);
+                    if (close >= 0)
+                    {
+                        i = close + 3;
+                        notes.Add("removed an HTML comment");
+                        continue;
+                    }
+
+                    // What stands behind it would be lost with it.
+                    neverClosed.Add("!--");
+                    close = html.IndexOf('>', i);
+                    i = close < 0 ? html.Length : close + 1;
+                    notes.Add("removed an HTML comment that is not closed, up to its first \">\"");
                     continue;
                 }
 
@@ -188,21 +221,33 @@ namespace OutlookAI.Core.Text
                 while (nameEnd < html.Length && IsNameChar(html[nameEnd])) nameEnd++;
                 string name = html.Substring(nameStart, nameEnd - nameStart).ToLowerInvariant();
 
-                int tagEnd = FindTagEnd(html, nameEnd);
+                int tagEnd = FindTagEnd(html, nameEnd, notes);
                 string rawAttributes = html.Substring(nameEnd, Math.Max(0, tagEnd - nameEnd));
                 int afterTag = tagEnd < html.Length ? tagEnd + 1 : html.Length;
 
-                if (isEnd)
+                if (isEnd && name != "br")
                 {
-                    CloseTag(name, output, open, notes);
+                    CloseTag(Renamed.TryGetValue(name, out string? closes) ? closes : name, output, open, notes);
                     i = afterTag;
                     continue;
                 }
 
+                // Every browser makes a line break of </br> too.
+                bool selfClosed = IsClosedByItself(rawAttributes);
                 if (DropWithContent.Contains(name))
                 {
-                    i = SkipElement(html, afterTag, name);
-                    notes.Add("removed <" + name + "> and its contents");
+                    int end = WithoutEndTag.Contains(name) || selfClosed || neverClosed.Contains(name) ? -1 : EndOfElement(html, afterTag, name);
+                    if (end < 0 && !WithoutEndTag.Contains(name) && !selfClosed)
+                    {
+                        neverClosed.Add(name);
+                        notes.Add("removed <" + name + ">, which is not closed; what stands behind it was kept");
+                    }
+                    else
+                    {
+                        notes.Add("removed <" + name + ">" + (end < 0 ? string.Empty : " and its contents"));
+                    }
+
+                    i = end < 0 ? afterTag : end;
                     continue;
                 }
 
@@ -215,6 +260,12 @@ namespace OutlookAI.Core.Text
                     continue;
                 }
 
+                if (Renamed.TryGetValue(name, out string? renamed))
+                {
+                    notes.Add("turned <" + name + "> into <" + renamed + ">");
+                    name = renamed;
+                }
+
                 if (!Allowed.Contains(name))
                 {
                     if (name == "html" || name == "body")
@@ -225,12 +276,11 @@ namespace OutlookAI.Core.Text
                     continue;
                 }
 
-                bool selfClosed = rawAttributes.EndsWith("/", StringComparison.Ordinal);
                 ApplyImplicitCloses(name, output, open, notes);
                 EnsureAncestors(name, output, open, notes);
 
                 output.Append('<').Append(name);
-                AppendAttributes(name, rawAttributes, output, notes);
+                TextLook look = AppendAttributes(name, rawAttributes, open, output, notes);
                 output.Append('>');
 
                 if (VoidElements.Contains(name))
@@ -239,7 +289,7 @@ namespace OutlookAI.Core.Text
                 }
                 else if (!selfClosed)
                 {
-                    open.Add(name);
+                    open.Add(name, look);
                     if (name == "table" || name == "td" || name == "th") sawVisible = true;
                 }
                 else
@@ -259,7 +309,15 @@ namespace OutlookAI.Core.Text
             return new HtmlNormalizationResult(output.ToString(), notes.ToList(), sawVisible);
         }
 
-        private static bool AppendText(string text, StringBuilder output, List<string> open, AdjustmentLog notes)
+        /// <summary>Whether a tag ends in a slash of its own, not in that of an address without quotes: <c>&lt;a href=https://example.com/&gt;</c>.</summary>
+        private static bool IsClosedByItself(string rawAttributes)
+        {
+            int slash = rawAttributes.Length - 1;
+            return slash >= 0 && rawAttributes[slash] == '/'
+                && (slash == 0 || char.IsWhiteSpace(rawAttributes[slash - 1]) || rawAttributes[slash - 1] == '"' || rawAttributes[slash - 1] == '\'');
+        }
+
+        private static bool AppendText(string text, StringBuilder output, OpenElements open, AdjustmentLog notes)
         {
             bool visible = false;
             for (int i = 0; i < text.Length; i++)
@@ -272,30 +330,76 @@ namespace OutlookAI.Core.Text
                 // Text cannot stand in a table or a list itself: it gets the cell or the item it needs.
                 EnsureAncestors("#text", output, open, notes);
             }
-            else if (open.Count > 0 && (TableElements.Contains(open[open.Count - 1]) || ListElements.Contains(open[open.Count - 1])))
+            else if (open.Count > 0 && WithoutText.Contains(open[open.Count - 1]))
             {
                 return false; // Word's import goes wrong on white space between these tags.
             }
 
-            AppendEscapedText(text, output);
+            string style = visible && ShowsNothing(open.Look) && HasLetters(text) ? StyleThatShows(open.Look, notes) : string.Empty;
+            output.Append(style.Length == 0 ? style : "<span style=\"" + style + "\">");
+            AppendEscapedText(text, output, notes);
+            output.Append(style.Length == 0 ? style : "</span>");
             return visible;
         }
 
-        private static void AppendEscapedText(string text, StringBuilder output)
+        private static bool ShowsNothing(TextLook look) => look.IsInvisible || look.IsTooSmall;
+
+        /// <summary>Whether there is something to read in a text, not only the space that keeps a row of a table apart.</summary>
+        private static bool HasLetters(string text)
         {
+            foreach (char c in WebUtility.HtmlDecode(text))
+            {
+                if (!char.IsWhiteSpace(c) && char.GetUnicodeCategory(c) is not (UnicodeCategory.Format or UnicodeCategory.NonSpacingMark))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>What a text needs to be seen that has the colour of its background, or letters nobody can read.</summary>
+        private static string StyleThatShows(TextLook look, AdjustmentLog notes)
+        {
+            string style = string.Empty;
+            if (look.IsInvisible)
+            {
+                style = "color:" + look.ReadableInk;
+                notes.Add("gave text in the colour of its background a colour that shows");
+            }
+
+            if (look.IsTooSmall)
+            {
+                style += (style.Length > 0 ? "; " : string.Empty) + "font-size:11pt";
+                notes.Add("gave text too small to read a size that can be read");
+            }
+
+            return style;
+        }
+
+        private static void AppendEscapedText(string text, StringBuilder output, AdjustmentLog notes)
+        {
+            string shown = UnseenCharacters.Without(text);
+            bool some = shown.Length != text.Length;
+            text = shown;
             for (int i = 0; i < text.Length; i++)
             {
                 char c = text[i];
                 if (c == '&')
                 {
                     int len = EntityLength(text, i);
-                    if (len > 0) { output.Append(text, i, len); i += len - 1; }
-                    else output.Append("&amp;");
+                    if (len == 0) { output.Append("&amp;"); continue; }
+                    string letter = WebUtility.HtmlDecode(text.Substring(i, len));
+                    if (UnseenCharacters.Without(letter).Length == letter.Length) output.Append(text, i, len);
+                    else some = true;
+                    i += len - 1;
                 }
                 else if (c == '<') output.Append("&lt;");
                 else if (c == '>') output.Append("&gt;");
                 else output.Append(c);
             }
+
+            if (some) notes.Add("removed characters that a mail does not show");
         }
 
         private static int EntityLength(string text, int start)
@@ -317,7 +421,7 @@ namespace OutlookAI.Core.Text
             return 0;
         }
 
-        private static void CloseTag(string name, StringBuilder output, List<string> open, AdjustmentLog notes)
+        private static void CloseTag(string name, StringBuilder output, OpenElements open, AdjustmentLog notes)
         {
             int at = open.LastIndexOf(name);
             if (at < 0)
@@ -337,7 +441,7 @@ namespace OutlookAI.Core.Text
             open.RemoveAt(at);
         }
 
-        private static void ApplyImplicitCloses(string name, StringBuilder output, List<string> open, AdjustmentLog notes)
+        private static void ApplyImplicitCloses(string name, StringBuilder output, OpenElements open, AdjustmentLog notes)
         {
             while (open.Count > 0)
             {
@@ -357,7 +461,7 @@ namespace OutlookAI.Core.Text
             }
         }
 
-        private static void EnsureAncestors(string name, StringBuilder output, List<string> open, AdjustmentLog notes)
+        private static void EnsureAncestors(string name, StringBuilder output, OpenElements open, AdjustmentLog notes)
         {
             string top = open.Count > 0 ? open[open.Count - 1] : string.Empty;
 
@@ -404,8 +508,37 @@ namespace OutlookAI.Core.Text
             }
         }
 
-        private static void AppendAttributes(string element, string raw, StringBuilder output, AdjustmentLog notes)
+        /// <summary>Writes the attributes that stay and returns how text in the element looks by them, which begins as the text around it does.</summary>
+        private static TextLook AppendAttributes(string element, string raw, OpenElements open, StringBuilder output, AdjustmentLog notes)
         {
+            TextLook around = open.Look;
+            TextLook look = element == "small" ? around.OfSize(around.Points / 1.2) : around;
+            string painted = element == "td" || element == "th" ? open.PaintOfTheRow() : string.Empty;
+
+            // A style's background goes before bgcolor, in whatever order they stand.
+            foreach ((string name, string value) in ReadAttributes(raw).OrderBy(a => a.Name == "bgcolor" ? 0 : 1))
+            {
+                string? emitted = SanitizeAttribute(element, name, value, around, ref look, notes);
+                if (emitted != null && name == "style" && painted.Length > 0 && look.HasPaperOf(around))
+                {
+                    emitted += "; " + painted;
+                    painted = string.Empty;
+                }
+
+                if (emitted != null)
+                {
+                    output.Append(' ').Append(name).Append("=\"").Append(emitted).Append('"');
+                }
+            }
+
+            output.Append(painted.Length > 0 && look.HasPaperOf(around) ? " style=\"" + painted + "\"" : string.Empty);
+            return look;
+        }
+
+        /// <summary>The attributes of a tag as they are written; of two with the same name the first, as in a browser.</summary>
+        private static List<(string Name, string Value)> ReadAttributes(string raw)
+        {
+            var attributes = new List<(string Name, string Value)>();
             int i = 0;
             while (i < raw.Length)
             {
@@ -439,15 +572,13 @@ namespace OutlookAI.Core.Text
                     }
                 }
 
-                string? emitted = SanitizeAttribute(element, name, value, notes);
-                if (emitted != null)
-                {
-                    output.Append(' ').Append(name).Append("=\"").Append(emitted).Append('"');
-                }
+                if (!attributes.Exists(a => a.Name == name)) attributes.Add((name, value));
             }
+
+            return attributes;
         }
 
-        private static string? SanitizeAttribute(string element, string name, string value, AdjustmentLog notes)
+        private static string? SanitizeAttribute(string element, string name, string value, TextLook around, ref TextLook look, AdjustmentLog notes)
         {
             // What the attribute says, not how it is written: otherwise the ampersand of ?a=1&amp;b=2 would be escaped twice, and the
             // checks below would not see an address or a style that is written in character codes.
@@ -468,7 +599,7 @@ namespace OutlookAI.Core.Text
 
             if (name == "style")
             {
-                string style = SanitizeStyle(value, notes);
+                string style = InlineStyle.Keep(value, around, ref look, notes.Add);
                 return style.Length == 0 ? null : EscapeAttribute(style);
             }
 
@@ -487,7 +618,15 @@ namespace OutlookAI.Core.Text
                 {
                     if (trimmed.StartsWith(SafeUrlSchemes[k], StringComparison.OrdinalIgnoreCase)) { safe = true; break; }
                 }
-                if (!safe && trimmed.IndexOf(':') < 0) safe = true; // An address without a scheme does no harm.
+
+                // "\\host\share" and "//host/share" are files on another computer, and Windows signs in there to open one.
+                if (!safe && trimmed.Length > 1 && trimmed[0] is '/' or '\\' && trimmed[1] is '/' or '\\')
+                {
+                    notes.Add("removed a link to another computer on the network");
+                    return null;
+                }
+
+                if (!safe && trimmed.IndexOf(':') < 0) safe = true; // Another address without a scheme does no harm.
                 if (!safe)
                 {
                     notes.Add("removed a link with an unsupported URL scheme");
@@ -498,49 +637,23 @@ namespace OutlookAI.Core.Text
 
             if (GlobalAttributes.Contains(name)) return EscapeAttribute(value);
 
-            if ((TableElements.Contains(element) || element == "img") && TableAttributes.Contains(name))
-                return EscapeAttribute(value);
+            if (name == "bgcolor" && TableElements.Contains(element))
+            {
+                string asRead = value.Trim().ToLowerInvariant();
+                string paper = asRead;
+                string? why = InlineStyle.ReadPaper(name, ref paper, around, ref look);
+                if (why == null) return EscapeAttribute(paper == asRead ? value : paper);
+                notes.Add(why);
+                return null;
+            }
+
+            if (TableElements.Contains(element) && TableAttributes.Contains(name)) return EscapeAttribute(value);
 
             if ((element == "ol" || element == "ul" || element == "li") && (name == "start" || name == "type" || name == "value"))
                 return EscapeAttribute(value);
 
             notes.Add("removed the unsupported attribute " + name);
             return null;
-        }
-
-        private static string SanitizeStyle(string value, AdjustmentLog notes)
-        {
-            var kept = new StringBuilder();
-            string[] declarations = value.Split(';');
-            for (int i = 0; i < declarations.Length; i++)
-            {
-                string declaration = declarations[i].Trim();
-                if (declaration.Length == 0) continue;
-                if (declaration.IndexOf(':') < 0) continue;
-
-                bool dangerous = false;
-                string lowered = declaration.ToLowerInvariant().Replace(" ", string.Empty);
-                for (int k = 0; k < DangerousStyleTokens.Length; k++)
-                {
-                    if (lowered.IndexOf(DangerousStyleTokens[k], StringComparison.Ordinal) >= 0) { dangerous = true; break; }
-                }
-                if (dangerous)
-                {
-                    notes.Add("removed a CSS declaration that loads or executes something");
-                    continue;
-                }
-
-                if (kept.Length + declaration.Length + 2 > MaxStyleChars)
-                {
-                    notes.Add("shortened an over-long style attribute");
-                    break;
-                }
-
-                if (kept.Length > 0) kept.Append("; ");
-                kept.Append(declaration);
-            }
-
-            return kept.ToString();
         }
 
         private static string EscapeAttribute(string value)
@@ -559,47 +672,62 @@ namespace OutlookAI.Core.Text
             return sb.ToString();
         }
 
-        private static int SkipElement(string html, int from, string name)
+        /// <summary>Where the element ends whose tag ends at <paramref name="from"/>, behind its end tag; -1 when it has none.</summary>
+        private static int EndOfElement(string html, int from, string name)
         {
             string closing = "</" + name;
-            int i = from;
-            while (i < html.Length)
+            int at = from;
+            while ((at = html.IndexOf(closing, at, StringComparison.OrdinalIgnoreCase)) >= 0)
             {
-                int at = html.IndexOf(closing, i, StringComparison.OrdinalIgnoreCase);
-                if (at < 0) return html.Length;
                 int after = at + closing.Length;
                 if (after >= html.Length || !IsNameChar(html[after]))
                 {
                     int close = html.IndexOf('>', at);
                     return close < 0 ? html.Length : close + 1;
                 }
-                i = after;
+
+                at = after;
             }
-            return html.Length;
+
+            return -1;
         }
 
-        private static int FindTagEnd(string html, int from)
+        /// <summary>Where a tag ends: at the first ">" that is not in the quotes of an attribute.</summary>
+        private static int FindTagEnd(string html, int from, AdjustmentLog notes)
         {
-            bool inQuote = false;
-            char quote = '"';
             for (int i = from; i < html.Length; i++)
             {
                 char c = html[i];
-                if (inQuote)
-                {
-                    if (c == quote) inQuote = false;
-                }
-                else if (c == '"' || c == '\'')
-                {
-                    inQuote = true;
-                    quote = c;
-                }
-                else if (c == '>')
+                if (c == '>')
                 {
                     return i;
                 }
+
+                if (c != '"' && c != '\'')
+                {
+                    continue;
+                }
+
+                int close = html.IndexOf(c, i + 1);
+                int end = html.IndexOf('>', i + 1, (close < 0 ? html.Length : close) - i - 1);
+                if (end >= 0 && (close < 0 || (close + 1 < html.Length && !EndsAValue(html[close + 1]))))
+                {
+                    // The quote that comes next is another one's: this one was never closed, and the text up to there is no attribute.
+                    notes.Add("repaired a tag with a quote that is not closed");
+                    return end;
+                }
+
+                if (close < 0)
+                {
+                    break;
+                }
+
+                i = close;
             }
+
             return html.Length;
+
+            static bool EndsAValue(char c) => char.IsWhiteSpace(c) || c == '>' || c == '/';
         }
 
         private static bool StartsWith(string s, int at, string value)
@@ -615,6 +743,48 @@ namespace OutlookAI.Core.Text
         private static bool IsNameChar(char c)
         {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        }
+
+        /// <summary>The elements that are open, outermost first, with how text looks in each.</summary>
+        private sealed class OpenElements
+        {
+            private readonly List<string> _names = new List<string>();
+            private readonly List<TextLook> _looks = new List<TextLook>();
+
+            internal int Count => _names.Count;
+
+            internal string this[int index] => _names[index];
+
+            /// <summary>How text looks that comes now.</summary>
+            internal TextLook Look => _looks.Count == 0 ? TextLook.OfAMail : _looks[_looks.Count - 1];
+
+            internal void Add(string name) => Add(name, Look);
+
+            internal void Add(string name, TextLook look)
+            {
+                _names.Add(name);
+                _looks.Add(look);
+            }
+
+            internal void RemoveAt(int index)
+            {
+                _names.RemoveAt(index);
+                _looks.RemoveAt(index);
+            }
+
+            /// <summary>
+            /// The background that a cell has from its row or from the head of its table, as a style for the cell itself: it has to be there
+            /// for a white text on it to show, and of a cell's own it is certain that Word paints it. Empty when there is none.
+            /// </summary>
+            internal string PaintOfTheRow()
+            {
+                int table = _names.LastIndexOf("table");
+                return table < 0 || _looks[table].HasPaperOf(Look) ? string.Empty : "background:" + Look.PaperCode;
+            }
+
+            internal bool Contains(string name) => _names.Contains(name);
+
+            internal int LastIndexOf(string name) => _names.LastIndexOf(name);
         }
 
         private sealed class AdjustmentLog

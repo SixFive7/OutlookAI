@@ -348,6 +348,20 @@ driven by `ComposeReopened` and `ReviseHeldDocument` in `OutlookComSession`:
 - **Plain text above a signature gets Word's Normal style.** Without that it takes the format of the signature's first
   paragraph.
 
+**What of `body_html` goes in** (`HtmlFragmentNormalizer`, `InlineStyle`). A person checks the draft by looking at it, so
+no word of it may hide, and nothing may load:
+
+- **An inline style keeps the properties that are on a list**, those that only change how a text looks. The list is of
+  what stays, not of what goes: Word reads styles of its own, such as `mso-field-code`, `mso-themecolor` and
+  `mso-list:Ignore`, and nobody can name them all. What hides text goes too, such as `display:none` or an indent of
+  -9999 pixels, and the text then shows.
+- **Text in the colour of its background, or smaller than 5 points, gets a colour or a size that can be read**
+  (`TextLook`). That is decided where the text stands, from all elements around it: white on a dark cell stays, and so
+  does a cell of 1 pixel with only a space in it. A cell gets the colour of its row as its own, because white text on
+  it is gone where Word paints the cell and not the row.
+- **Text never goes without a word about it.** `htmlAdjustments` names each kind of change. A tag, a comment or a quote
+  that is not closed goes alone, without the text behind it.
+
 **How it went** stands in the result as `bodyPlacement`: `wordEditor`, or `html` when that failed and the text went
 into `HTMLBody` instead. `composeSurfaceError` then says why, and the draft has no signature. The audit line has
 `bodyPlacement` too, and `composeSurface`: `wordEditor`, `wordEditorPromoted` (Outlook had no window, so the inspector
@@ -369,6 +383,11 @@ fall back: the text would go in twice.
   and a message of activation sent to Word's hidden windows crashes Outlook (5 of 5).
 
 ### Recipients, subject and options of a draft
+
+**A list of recipients is never guessed** (`RecipientList`). A name can hold a comma, as in
+`Jansen, Piet <piet@example.com>`, and cut there its first half is a name that Outlook looks up in the address book,
+where it can be somebody else. So a name with a comma and its address is one recipient. A comma that can be part of a
+name or stand between two recipients is refused, with the words that say how to write it, before a draft is made.
 
 The four tools that make a draft **add** `cc` and `bcc` to the recipients Outlook has put on it. An address that does
 not resolve stays on the draft and comes back in `unresolvedRecipients`, at most 20, with `unresolvedRecipientsTotal`
