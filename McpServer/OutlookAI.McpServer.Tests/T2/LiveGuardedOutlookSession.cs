@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Contacts;
 using OutlookAI.Core.IndexSearch;
@@ -77,10 +78,49 @@ public sealed class LiveRunItemCheck
                 + "carry both is one no sweep of this run may take back. Put the tag and the fixture's marker in it.";
     }
 
+    /// <summary>A reader of the product's session: the item in one store, or why it was not read.</summary>
+    /// <param name="storeId">The store, or null to ask without one.</param>
+    /// <param name="error">Why there is no answer.</param>
+    private delegate T? Reader<T>(string? storeId, out string? error)
+        where T : class;
+
+    /// <summary>
+    /// What <paramref name="read"/> gives for an item. An EntryID without its store opens in the default store, and that is not
+    /// the hub here: the real mailbox is the profile's first account. So one that does not open there is asked for in the hub
+    /// too, and an item of the hub is judged, not passed for want of a store.
+    /// </summary>
+    private T? Read<T>(IOutlookSession session, string? storeId, Reader<T> read, out string? error)
+        where T : class
+    {
+        T? item = read(storeId, out error);
+        return item == null && storeId == null && error == ComErrorTokens.ItemNotFound && HubStoreId(session) is { } hubStoreId
+            ? read(hubStoreId, out error)
+            : item;
+    }
+
+    /// <summary>
+    /// The refusal for an item that was not read, or null for one that does not open: the operation that follows cannot find it
+    /// either and fails by itself, which the tests that hand in a deleted or made-up id rely on. One that opens and cannot be read
+    /// could be anybody's.
+    /// </summary>
+    private static string? RefusalForUnread(string? error, string what, string operation)
+    {
+        return error == ComErrorTokens.ItemNotFound
+            ? null
+            : Refused + ": '" + operation + "' was handed " + what + " that could not be read (" + (error ?? "no reason given") + ").";
+    }
+
+    /// <summary>The addresses of an item's recipients. A list that Outlook did not give whole ends with one that is unreadable.</summary>
+    private static IEnumerable<string?> AddressesOf(IEnumerable<ComRecipientInfo> recipients, bool complete)
+    {
+        IEnumerable<string?> addresses = recipients.Select(r => r.Address);
+        return complete ? addresses : addresses.Append(null);
+    }
+
     /// <summary>
     /// The refusal for touching the item <paramref name="entryId"/>, or null. Read through the product's own reader; the
-    /// subject is matched and never shown. An item that cannot be read is let through: the operation that follows cannot
-    /// find it either and fails by itself, which the tests that hand in a deleted or made-up id rely on.
+    /// subject is matched and never shown. An item that does not open is let through, and one that cannot be read for any other
+    /// reason is refused (<see cref="RefusalForUnread"/>).
     /// </summary>
     /// <param name="session">The product's session.</param>
     /// <param name="entryId">The item.</param>
@@ -91,27 +131,54 @@ public sealed class LiveRunItemCheck
     public string? RefusalForItem(IOutlookSession session, string entryId, string? storeId, string operation, bool addressesMail)
     {
         ArgumentNullException.ThrowIfNull(session);
-        ComItemDetail? item = session.TryReadItem(entryId, storeId, false, false, out _);
-        if (item == null && storeId == null && HubStoreId(session) is { } hubStoreId)
+        ComItemDetail? item = Read(
+            session, storeId, (string? store, out string? why) => session.TryReadItem(entryId, store, false, false, out why), out string? error);
+        return item == null
+            ? RefusalForUnread(error, "an item", operation)
+            : RefusalForReading(
+                item.StoreDisplayName, item.Subject, item.SenderAddress, AddressesOf(item.Recipients, item.RecipientsComplete), operation, addressesMail);
+    }
+
+    /// <summary>
+    /// The refusal for sending the draft <paramref name="entryId"/>, or null. Read as the product reads it when it sends, so the
+    /// draft's own recipients decide and not what a test once asked for.
+    /// </summary>
+    public string? RefusalForSend(IOutlookSession session, string entryId, string? storeId)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        const string operation = "send";
+        ComSendableDraftState? draft = Read(
+            session, storeId, (string? store, out string? why) => session.TryGetSendableDraftState(entryId, store, out why), out string? error);
+        return draft == null
+            ? RefusalForUnread(error, "a draft", operation)
+            : RefusalForReading(
+                draft.StoreDisplayName, draft.Subject, draft.ResolvedAccountSmtp, AddressesOf(draft.Recipients, draft.RecipientsComplete), operation,
+                addressesMail: true);
+    }
+
+    /// <summary>
+    /// The refusal for a draft that was just made from another mail, or null: what Outlook put on it is read back, because a reply
+    /// takes its recipients from the mail it answers. A recipient that Outlook could not resolve has no address, only the name the
+    /// test gave, and a name that carries the run's marker resolves to nobody; the draft is judged again before any send.
+    /// </summary>
+    public string? RefusalForSavedDraft(IOutlookSession session, string entryId, string operation)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ComDraftInfo? draft = Read(
+            session, null, (string? store, out string? why) => session.TryGetMailInfo(entryId, store, out why), out string? error);
+        if (draft == null)
         {
-            // An EntryID without its store opens in the default store, and that is not the hub here: the real mailbox is
-            // the profile's first account. So the hub is asked as well, and an item of the hub is judged, not passed for
-            // want of a store.
-            item = session.TryReadItem(entryId, hubStoreId, false, false, out _);
+            return Refused + ": '" + operation + "' saved a draft that could not be read back (" + (error ?? "no reason given")
+                + "), so nothing here can say whom it is addressed to.";
         }
 
-        if (item == null)
-        {
-            return null;
-        }
-
-        string? refusal = RefusalForReading(
-            item.StoreDisplayName, item.Subject, item.SenderAddress, item.Recipients.Select(r => r.Address), operation, addressesMail);
-        return refusal;
+        IEnumerable<string?> recipients = draft.Recipients.Select(r => string.IsNullOrWhiteSpace(r.Address) ? r.Name : r.Address);
+        return Recipients.RefusalForItem(
+            draft.RecipientsComplete ? recipients : recipients.Append(null), operation + " (the saved draft)", allowMarkedNames: true);
     }
 
     /// <summary>The hub's StoreID, read off the profile's stores; null when the hub is not among them.</summary>
-    public string? HubStoreId(IOutlookSession session)
+    private string? HubStoreId(IOutlookSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         return session.GetStoreDetails()
@@ -166,30 +233,24 @@ public sealed class LiveRunItemCheck
     /// <summary>
     /// The refusal for touching the contact <paramref name="entryId"/>, or null: it must be in the hub, be this run's and
     /// have no birthday or anniversary, as it is and as <paramref name="changes"/> would leave it. A contact that does
-    /// not exist is let through, as <see cref="RefusalForItem"/> does; one that cannot be read for any other reason is
-    /// refused.
+    /// not open is let through, and one that cannot be read for any other reason is refused, as
+    /// <see cref="RefusalForItem"/> does.
     /// </summary>
     public string? RefusalForContactItem(
         IOutlookSession session, string entryId, string? storeId, IReadOnlyDictionary<string, string>? changes, string operation)
     {
         ArgumentNullException.ThrowIfNull(session);
-        ComContact? contact = session.TryReadContact(entryId, storeId, out string? error);
-        if (contact == null && storeId == null && HubStoreId(session) is { } hubStoreId)
-        {
-            contact = session.TryReadContact(entryId, hubStoreId, out error);
-        }
-
+        ComContact? contact = Read(
+            session, storeId, (string? store, out string? why) => session.TryReadContact(entryId, store, out why), out string? error);
         if (contact == null)
         {
-            return error == "ItemNotFound"
-                ? null
-                : Refused + ": '" + operation + "' was handed a contact that could not be read (" + (error ?? "no reason given") + ").";
+            return RefusalForUnread(error, "a contact", operation);
         }
 
         IReadOnlyDictionary<string, string> values = ContactValues(contact.Values, contact.Unread);
-        string? store = contact.Folder?.StoreDisplayName;
-        return RefusalForContact(store, values, operation)
-            ?? (changes == null ? null : RefusalForContact(store, AfterChange(values, changes), operation));
+        string? storeName = contact.Folder?.StoreDisplayName;
+        return RefusalForContact(storeName, values, operation)
+            ?? (changes == null ? null : RefusalForContact(storeName, AfterChange(values, changes), operation));
     }
 
     /// <summary>The decision over a contact's mailbox and values. It reads nothing itself, so T1 can drive it.</summary>
@@ -262,9 +323,9 @@ public sealed class LiveRunItemCheck
 /// The product's <see cref="IOutlookSession"/>, with every write it can make on the Exchange VM's test account checked
 /// first. A draft must be addressed to the hub and nobody else, carry the tag and the run's marker, and come from the
 /// hub's account. A reply or a reply-all answers only this run's own mail from the hub to the hub. An update, a discard,
-/// a move or a display touches only this run's own items. A send goes only when every recipient, read off the draft
-/// itself the moment before, is the hub. A contact is written only in the hub, with the tag and the marker and without a
-/// birthday or an anniversary. Every read passes straight through. A refusal throws
+/// a move or a display touches only this run's own items, and a move goes only to a folder of the hub. A send goes only when
+/// every recipient, read off the draft itself the moment before, is the hub. A contact is written only in the hub, with the tag
+/// and the marker and without a birthday or an anniversary. Every read passes straight through. A refusal throws
 /// <see cref="InvalidOperationException"/> before the write.
 /// <para>
 /// <see cref="LiveMailServices"/> puts it in place, and that is where the live fixtures get their
@@ -321,6 +382,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     }
 
     private const string ContactFolderRule = "a contact may be written only in the hub, and the folder";
+
+    private const string MoveFolderRule = "a mail may be moved only to a folder of the hub, and the folder";
 
     // ---------------------------------------------------------------- reads: straight through
 
@@ -527,6 +590,7 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         string entryIdHex, string? storeId, string targetFolderEntryId, out string? error, bool anyClass = false)
     {
         RefuseItem(entryIdHex, storeId, "move_mail", addressesMail: false);
+        RefuseFolderOutsideTheHub(targetFolderEntryId, MoveFolderRule);
         return _inner.TryMoveItemToFolder(entryIdHex, storeId, targetFolderEntryId, out error, anyClass);
     }
 
@@ -585,19 +649,10 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
         ComDraftCreateResult? created = _inner.TryCreateDerivedDraft(
             sourceEntryIdHex, sourceStoreId, kind, toRecipients, body, display, signatureOverride, options, out savedDraftEntryId, out error);
 
-        // What Outlook put on the draft, read back: the rule is about the draft, not the arguments.
+        // The rule is about the draft, not the arguments.
         if (savedDraftEntryId != null)
         {
-            ComDraftInfo? draft = _inner.TryGetMailInfo(savedDraftEntryId, null, out _);
-            if (draft != null)
-            {
-                // A recipient Outlook could not resolve has no address, only the name the test gave, and a name that
-                // carries the run's marker resolves to nobody. The draft is judged again before any send.
-                Refuse(_check.Recipients.RefusalForItem(
-                    draft.Recipients.Select(r => string.IsNullOrWhiteSpace(r.Address) ? r.Name : r.Address),
-                    operation + " (the saved draft)",
-                    allowMarkedNames: true));
-            }
+            Refuse(_check.RefusalForSavedDraft(_inner, savedDraftEntryId, operation));
         }
 
         return created;
@@ -650,19 +705,8 @@ public sealed class LiveGuardedOutlookSession : IOutlookSession
     /// <inheritdoc/>
     public ComSendResult? TrySendDraft(string entryIdHex, string? storeId, string expectedContentHash, string? sentOnBehalfOfName, out string? error)
     {
-        // The draft as it is now, the moment before it goes: its own recipients decide, not what a test once asked for.
-        ComSendableDraftState? state = _inner.TryGetSendableDraftState(entryIdHex, storeId, out _);
-        if (state == null && storeId == null && _check.HubStoreId(_inner) is { } hubStoreId)
-        {
-            state = _inner.TryGetSendableDraftState(entryIdHex, hubStoreId, out _);
-        }
-
-        if (state != null)
-        {
-            Refuse(_check.RefusalForReading(
-                state.StoreDisplayName, state.Subject, state.ResolvedAccountSmtp, state.Recipients.Select(r => r.Address), "send", addressesMail: true));
-        }
-
+        // The draft as it is now, the moment before it goes.
+        Refuse(_check.RefusalForSend(_inner, entryIdHex, storeId));
         if (sentOnBehalfOfName != null && !_check.Recipients.IsAllowed(sentOnBehalfOfName))
         {
             Refuse(RecipientAllowlist.Refused + ": send on behalf of '" + sentOnBehalfOfName + "' - on this machine mail goes from the hub alone.");

@@ -19,7 +19,8 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// <item><b>Subjects</b>: a subject that the call gives carries the tag and this run's marker.</item>
 /// <item><b>Targets</b>: the mail that a call names is this run's own, in the hub: a hit that a result of this client showed there
 /// with the tag and the marker, or an EntryID under which the product's own reader, in this process, finds such a mail. For a
-/// reply, a reply to all and a send, its sender and every recipient are the hub too (<see cref="LiveRunItemCheck"/>).</item>
+/// reply, a reply to all and a send, its sender and every recipient are the hub too (<see cref="LiveRunItemCheck"/>). A move goes
+/// to a folder of the hub.</item>
 /// <item><b>Signatures</b>: <c>manage_signature</c> is refused, whatever it would do: the Office LTSC 2024 there can copy a
 /// signature or a default into the mailbox, where no cleanup removes it. <c>list_signatures</c> only reads.</item>
 /// <item><b>Contacts</b>: <c>change_contacts</c> goes through when every entry is this run's own by
@@ -209,17 +210,10 @@ public sealed class StdioHubOnlyGate : IDisposable
                 return TargetRefusal(tool, StringArgument(arguments, "id"), addressesMail: true);
 
             case "move_mail":
-            case "archive_mail":
-                foreach (string? id in StringArrayArgument(arguments, "ids"))
-                {
-                    string? refusal = TargetRefusal(tool, id, addressesMail: false);
-                    if (refusal != null)
-                    {
-                        return refusal;
-                    }
-                }
+                return MailsRefusal(tool, arguments) ?? MoveFolderRefusal(tool, StringArgument(arguments, "folder_id"));
 
-                return null;
+            case "archive_mail":
+                return MailsRefusal(tool, arguments);
 
             default:
                 return Refused + ": '" + (tool ?? "(no tool name)") + "' is not a tool this gate knows, and on the Exchange VM's "
@@ -367,6 +361,12 @@ public sealed class StdioHubOnlyGate : IDisposable
         return subject == null ? null : _check.RefusalForNewSubject(subject, tool);
     }
 
+    /// <summary>The refusal for the first of the call's mails that is not this run's own in the hub, or null.</summary>
+    private string? MailsRefusal(string tool, JsonElement arguments)
+    {
+        return StringArrayArgument(arguments, "ids").Select(id => TargetRefusal(tool, id, addressesMail: false)).FirstOrDefault(r => r != null);
+    }
+
     /// <summary>The refusal for a mail that is not this run's own in the hub, or null.</summary>
     private string? TargetRefusal(string tool, string? id, bool addressesMail)
     {
@@ -429,6 +429,24 @@ public sealed class StdioHubOnlyGate : IDisposable
             : Refused + ": '" + tool + "' makes a folder only in the hub, and the parent named is in '" + store + "'.";
     }
 
+    /// <summary>
+    /// move_mail moves only to a folder of the hub: one in another mailbox, and one that cannot be opened here, is refused. The
+    /// server refuses a missing or malformed ID before it asks Outlook.
+    /// </summary>
+    private string? MoveFolderRefusal(string tool, string? folderId)
+    {
+        if (!OutlookAI.Core.Mapi.OutlookIds.TryDecodeFolderId(folderId, "folder_id", out string entryIdHex, out _))
+        {
+            return null;
+        }
+
+        string? store = (_folderStore ?? DescribeThroughTheProduct)(entryIdHex);
+        return string.Equals(store, _check.HubStoreDisplayName, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : Refused + ": '" + tool + "' moves mail only to a folder of the hub, and the folder named "
+                + (store == null ? "could not be opened." : "is in '" + store + "'.");
+    }
+
     private string? DescribeThroughTheProduct(string folderEntryIdHex)
     {
         IOutlookSession session;
@@ -452,23 +470,9 @@ public sealed class StdioHubOnlyGate : IDisposable
             session = _session ??= OutlookComSession.Connect(allowStartingOutlook: false);
         }
 
-        if (tool == "send")
-        {
-            // The draft as it stands, read as the product reads it when it sends.
-            ComSendableDraftState? state = session.TryGetSendableDraftState(entryId, null, out _);
-            if (state == null && _check.HubStoreId(session) is { } hubStoreId)
-            {
-                state = session.TryGetSendableDraftState(entryId, hubStoreId, out _);
-            }
-
-            if (state != null)
-            {
-                return _check.RefusalForReading(
-                    state.StoreDisplayName, state.Subject, state.ResolvedAccountSmtp, state.Recipients.Select(r => r.Address), tool, true);
-            }
-        }
-
-        return _check.RefusalForItem(session, entryId, null, tool, addressesMail);
+        return tool == "send"
+            ? _check.RefusalForSend(session, entryId, null)
+            : _check.RefusalForItem(session, entryId, null, tool, addressesMail);
     }
 
     private static string? StringArgument(JsonElement arguments, string name)

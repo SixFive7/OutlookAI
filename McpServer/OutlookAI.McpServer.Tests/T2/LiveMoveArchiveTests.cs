@@ -240,13 +240,15 @@ public sealed class LiveMoveArchiveTests
 
             // A target folder in another store is refused for each mail, and the mail stays where it is. The other
             // store is only read. It has to be a folder that a move could go to, because a refused target refuses the
-            // whole call before any mail is looked at. A data file need not have an Inbox.
+            // whole call before any mail is looked at. A data file need not have an Inbox. On the Exchange VM the other
+            // mailbox is a real one, and the guard of the live tests refuses the move before the product sees it.
             (string otherStore, string otherFolderId) = AFolderAMoveCouldTarget(
                 _fixture.Settings.ExpectedStoreDisplayNames.Where(s => !string.Equals(s, Hub, StringComparison.OrdinalIgnoreCase)));
             _output.WriteLine("cross-store target: a folder of '" + otherStore + "'");
             MoveMailOutcome cross = Service.MoveMail(new[] { currentEntryId }, otherFolderId);
             Assert.False(cross.Items[0].Ok);
-            Assert.Contains("only within its own store", cross.Items[0].Error, StringComparison.Ordinal);
+            Assert.Contains(
+                LiveRunItemCheck.Current == null ? "only within its own store" : LiveRunItemCheck.Refused, cross.Items[0].Error, StringComparison.Ordinal);
             Assert.NotNull(_fixture.VerifySession.TryOpenItem(currentEntryId, _fixture.GetStoreId(Hub), out _));
 
             // Deleted Items is refused as a target, so that a move cannot become a delete. The folder is checked before
