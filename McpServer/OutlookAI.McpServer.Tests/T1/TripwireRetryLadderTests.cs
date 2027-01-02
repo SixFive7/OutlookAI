@@ -285,43 +285,7 @@ public sealed class TripwireRetryLadderTests
             types: new[] { typeof(bool) },
             modifiers: null)!;
 
-        Assert.Contains(
-            MethodsCalledBy(verify),
-            called => called.DeclaringType == typeof(TripwireRetryLadder)
-                && called.Name == nameof(TripwireRetryLadder.Resolve));
-    }
-
-    /// <summary>
-    /// Every method that one method calls. <c>call</c> is 0x28 and <c>callvirt</c> 0x6F, each with a token of four
-    /// bytes after it. The token is looked up, so a byte that only looks like a call does not count.
-    /// </summary>
-    private static List<MethodBase> MethodsCalledBy(MethodInfo method)
-    {
-        byte[] il = method.GetMethodBody()!.GetILAsByteArray()!;
-        List<MethodBase> called = new();
-        for (int i = 0; i + 4 < il.Length; i++)
-        {
-            if (il[i] != 0x28 && il[i] != 0x6F)
-            {
-                continue;
-            }
-
-            int token = il[i + 1] | (il[i + 2] << 8) | (il[i + 3] << 16) | (il[i + 4] << 24);
-            try
-            {
-                MethodBase? resolved = method.Module.ResolveMethod(token);
-                if (resolved != null)
-                {
-                    called.Add(resolved);
-                }
-            }
-            catch (ArgumentException)
-            {
-                // No call: the bytes only looked like one.
-            }
-        }
-
-        return called;
+        Assert.True(IlReader.Calls(verify, typeof(TripwireRetryLadder), nameof(TripwireRetryLadder.Resolve)));
     }
 
     /// <summary>

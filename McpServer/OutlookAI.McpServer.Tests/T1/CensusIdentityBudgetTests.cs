@@ -138,42 +138,8 @@ public sealed class CensusIdentityBudgetTests
             BindingFlags.Public | BindingFlags.Static)!;
 
         Assert.Contains(
-            StaticFieldsReadBy(census),
-            field => field.Name == nameof(LiveOutlookTestMailer.CensusStaBudget)
-                && field.DeclaringType == typeof(LiveOutlookTestMailer));
-    }
-
-    /// <summary>
-    /// Every static field that a method loads, from its compiled code. <c>ldsfld</c> is 0x7E and a 4-byte token whose high
-    /// byte is 0x04, the table of fields. Asking for that byte and resolving the token keeps other bytes from being read as
-    /// one.
-    /// </summary>
-    private static List<FieldInfo> StaticFieldsReadBy(MethodInfo method)
-    {
-        byte[] il = method.GetMethodBody()!.GetILAsByteArray()!;
-        List<FieldInfo> loaded = new();
-        for (int i = 0; i + 4 < il.Length; i++)
-        {
-            if (il[i] != 0x7E || il[i + 4] != 0x04)
-            {
-                continue;
-            }
-
-            int token = il[i + 1] | (il[i + 2] << 8) | (il[i + 3] << 16) | (il[i + 4] << 24);
-            try
-            {
-                FieldInfo? field = method.Module.ResolveField(token);
-                if (field != null)
-                {
-                    loaded.Add(field);
-                }
-            }
-            catch (ArgumentException)
-            {
-                // The bytes only looked like an ldsfld.
-            }
-        }
-
-        return loaded;
+            IlReader.Read(census, withFields: true),
+            i => i.Field?.Name == nameof(LiveOutlookTestMailer.CensusStaBudget)
+                && i.Field.DeclaringType == typeof(LiveOutlookTestMailer));
     }
 }

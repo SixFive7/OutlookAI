@@ -2,6 +2,8 @@
 
 using System.Globalization;
 using System.Reflection;
+using System.Reflection.Emit;
+using OutlookAI.Build;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Audit;
 using OutlookAI.Core.Services;
@@ -224,52 +226,23 @@ public sealed class AuditLogIsolationTests
     {
         // Reads the compiled code of every type in this assembly, nested and generated ones included, because the bodies of
         // async methods and lambdas are there. It looks for every way to name the real log: the two properties of AuditLog,
-        // SharedState.Root, which they are built on, and the lookup of %LOCALAPPDATA%. An entry of the list that does not
-        // name the log fails as well, so that it cannot hide a later one.
+        // SharedState.Root, which they are built on, and %LOCALAPPDATA% by GetFolderPath or as an environment variable. An
+        // entry of the list that does not name the log fails as well, so that it cannot hide a later one.
         //
         // The refusal at run time covers what this process writes. This covers reads too, and paths handed to another
         // process.
-        MethodBase defaultDirectory = typeof(AuditLog).GetProperty(nameof(AuditLog.DefaultDirectory))!.GetMethod!;
-        MethodBase defaultLogPath = typeof(AuditLog).GetProperty(nameof(AuditLog.DefaultLogPath))!.GetMethod!;
-        MethodBase sharedRoot = typeof(SharedState).GetProperty(nameof(SharedState.Root))!.GetMethod!;
-        MethodBase getFolderPath = typeof(Environment).GetMethod(
-            nameof(Environment.GetFolderPath), new[] { typeof(Environment.SpecialFolder) })!;
-
         Dictionary<string, SortedSet<string>> mentions = new(StringComparer.Ordinal);
         int methodsScanned = 0;
         Assembly tests = typeof(AuditLogIsolationTests).Assembly;
         foreach (Type type in tests.GetTypes())
         {
-            foreach (MethodBase method in MethodsOf(type))
+            foreach (MethodBase method in IlReader.BodiesOf(type))
             {
-                byte[]? il = IlReader.SafeIl(method);
-                if (il == null)
+                IReadOnlyList<IlInstruction> body = IlReader.Read(method);
+                methodsScanned += body.Count > 0 ? 1 : 0;
+                for (int i = 0; i < body.Count; i++)
                 {
-                    continue;
-                }
-
-                methodsScanned++;
-                foreach ((int offset, MethodBase target) in CallTargets(type, method, il))
-                {
-                    string? what = null;
-                    if (SameMethod(target, defaultDirectory))
-                    {
-                        what = "AuditLog.DefaultDirectory";
-                    }
-                    else if (SameMethod(target, defaultLogPath))
-                    {
-                        what = "AuditLog.DefaultLogPath";
-                    }
-                    else if (SameMethod(target, sharedRoot))
-                    {
-                        what = "SharedState.Root";
-                    }
-                    else if (SameMethod(target, getFolderPath) && PushesLocalApplicationData(il, offset))
-                    {
-                        what = "Environment.GetFolderPath(LocalApplicationData)";
-                    }
-
-                    if (what != null)
+                    if (NameOfTheRealLog(method, body[i], i > 0 ? body[i - 1].Text : null) is string what)
                     {
                         string owner = OutermostType(type).FullName!;
                         if (!mentions.TryGetValue(owner, out SortedSet<string>? set))
@@ -331,75 +304,31 @@ public sealed class AuditLogIsolationTests
 
     // ------------------------------------------------------------------ helpers
 
-    private static IEnumerable<MethodBase> MethodsOf(Type type)
+    /// <summary>The way in which one instruction names the real log or the folder it stands in, or null when it does not.</summary>
+    private static string? NameOfTheRealLog(MethodBase method, IlInstruction instruction, string? textBefore)
     {
-        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic
-            | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        return type.GetMethods(all).Cast<MethodBase>().Concat(type.GetConstructors(all));
+        return (instruction.Method?.DeclaringType, instruction.Method?.Name) switch
+        {
+            (Type type, "get_" + nameof(AuditLog.DefaultDirectory)) when type == typeof(AuditLog) => "AuditLog.DefaultDirectory",
+            (Type type, "get_" + nameof(AuditLog.DefaultLogPath)) when type == typeof(AuditLog) => "AuditLog.DefaultLogPath",
+            (Type type, "get_" + nameof(SharedState.Root)) when type == typeof(SharedState) => "SharedState.Root",
+            (Type type, nameof(Environment.GetFolderPath)) when type == typeof(Environment)
+                && AsksForLocalApplicationData(method, instruction.Offset) => "Environment.GetFolderPath(LocalApplicationData)",
+            (Type type, nameof(Environment.GetEnvironmentVariable)) when type == typeof(Environment)
+                && textBefore == "LOCALAPPDATA" => "Environment.GetEnvironmentVariable(LOCALAPPDATA)",
+            _ => null,
+        };
     }
 
     /// <summary>
-    /// Every method that a body calls, virtually or not, or loads as a delegate, with the offset of the opcode. It walks the
-    /// bytes and decodes nothing: an operand that only looks like a call does not resolve, or resolves to a method nobody
-    /// looks for.
+    /// Whether the folder that a call of <see cref="Environment.GetFolderPath(Environment.SpecialFolder)"/> asks for is
+    /// <c>LocalApplicationData</c>. It is the argument right before the call, or the one before that when an option follows it.
     /// </summary>
-    private static IEnumerable<(int Offset, MethodBase Target)> CallTargets(Type type, MethodBase method, byte[] il)
+    private static bool AsksForLocalApplicationData(MethodBase method, int callOffset)
     {
-        Type[]? typeArguments = type.IsGenericType ? type.GetGenericArguments() : null;
-        Type[]? methodArguments = method.IsGenericMethod ? method.GetGenericArguments() : null;
-
-        for (int i = 0; i + 4 < il.Length; i++)
-        {
-            int operand;
-            if (il[i] == 0x28 || il[i] == 0x6F)
-            {
-                operand = i + 1;
-            }
-            else if (il[i] == 0xFE && (il[i + 1] == 0x06 || il[i + 1] == 0x07) && i + 5 < il.Length)
-            {
-                operand = i + 2;
-            }
-            else
-            {
-                continue;
-            }
-
-            int token = il[operand] | (il[operand + 1] << 8) | (il[operand + 2] << 16) | (il[operand + 3] << 24);
-            byte table = il[operand + 3];
-            if (table != 0x06 && table != 0x0A && table != 0x2B)
-            {
-                continue;
-            }
-
-            MethodBase? target;
-            try
-            {
-                target = type.Module.ResolveMethod(token, typeArguments, methodArguments);
-            }
-            catch (Exception ex) when (ex is ArgumentException || ex is BadImageFormatException
-                || ex is TypeLoadException || ex is MissingMethodException)
-            {
-                continue;
-            }
-
-            if (target != null)
-            {
-                yield return (i, target);
-            }
-        }
-    }
-
-    /// <summary>Whether <c>ldc.i4.s 28</c>, which is <c>LocalApplicationData</c>, stands right before the call.</summary>
-    private static bool PushesLocalApplicationData(byte[] il, int callOffset)
-    {
-        return callOffset >= 2
-            && il[callOffset - 2] == 0x1F
-            && il[callOffset - 1] == (byte)Environment.SpecialFolder.LocalApplicationData;
-    }
-
-    private static bool SameMethod(MethodBase candidate, MethodBase target)
-    {
-        return candidate.MetadataToken == target.MetadataToken && candidate.Module == target.Module;
+        byte[] il = IlReader.SafeIl(method)!;
+        return IlWalk.Steps(il).TakeWhile(step => step.Offset < callOffset).TakeLast(2)
+            .Any(step => step.Op == OpCodes.Ldc_I4_S && il[step.Operand] == (byte)Environment.SpecialFolder.LocalApplicationData);
     }
 
     private static Type OutermostType(Type type)

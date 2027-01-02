@@ -237,50 +237,16 @@ public sealed class StoreListSplitTests
 
     /// <summary>
     /// Every method of <paramref name="type"/>, its closures included, whose compiled code calls a <see cref="LiveTestSettings"/>
-    /// member named in <paramref name="members"/> (a property's getter or a method). Each call is resolved, so that bytes which
-    /// only look like one do not count.
+    /// member named in <paramref name="members"/> (a property's getter or a method).
     /// </summary>
     private static List<MethodBase> CallsTo(Type type, params string[] members)
     {
         var wanted = new HashSet<string>(members.SelectMany(m => new[] { m, "get_" + m }), StringComparer.Ordinal);
-        var found = new List<MethodBase>();
-        foreach (Type t in WithNested(type))
-        {
-            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-                | BindingFlags.Static | BindingFlags.DeclaredOnly;
-            foreach (MethodBase method in t.GetMethods(all).Cast<MethodBase>().Concat(t.GetConstructors(all)))
-            {
-                byte[]? il = method.GetMethodBody()?.GetILAsByteArray();
-                if (il == null)
-                {
-                    continue;
-                }
-
-                for (int i = 0; i + 4 < il.Length; i++)
-                {
-                    if (il[i] != 0x28 && il[i] != 0x6F)
-                    {
-                        continue;
-                    }
-
-                    int token = il[i + 1] | (il[i + 2] << 8) | (il[i + 3] << 16) | (il[i + 4] << 24);
-                    try
-                    {
-                        MethodBase? resolved = method.Module.ResolveMethod(token);
-                        if (resolved?.DeclaringType == typeof(LiveTestSettings) && wanted.Contains(resolved.Name))
-                        {
-                            found.Add(OwnerOf(method, type));
-                        }
-                    }
-                    catch (ArgumentException)
-                    {
-                        // Bytes that only look like a call.
-                    }
-                }
-            }
-        }
-
-        return found;
+        return IlReader.WithNestedTypes(type)
+            .SelectMany(IlReader.BodiesOf)
+            .Where(body => IlReader.CalleesOf(body).Any(called => called.DeclaringType == typeof(LiveTestSettings) && wanted.Contains(called.Name)))
+            .Select(body => OwnerOf(body, type))
+            .ToList();
     }
 
     /// <summary>
@@ -297,17 +263,5 @@ public sealed class StoreListSplitTests
         string owner = method.Name[1..method.Name.IndexOf('>')];
         return declaring.GetMethod(owner, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
             ?? method;
-    }
-
-    private static IEnumerable<Type> WithNested(Type type)
-    {
-        yield return type;
-        foreach (Type nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            foreach (Type inner in WithNested(nested))
-            {
-                yield return inner;
-            }
-        }
     }
 }

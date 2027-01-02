@@ -44,7 +44,7 @@ public sealed class SweepSortWiringTests
             Assert.All(
                 CallsTo(Walk(walk), nameof(OutlookComSession.AddSortRefusal)),
                 call => Assert.False(
-                    NegatedImmediatelyBefore(Il(call.Method), call.Offset),
+                    NegatedImmediatelyBefore(call.Method, call.Offset),
                     walk + " negates the sort-refusal flag before counting it."));
         }
     }
@@ -59,16 +59,16 @@ public sealed class SweepSortWiringTests
         MethodInfo plain = typeof(SweepSortWiringTests).GetMethod(
             nameof(ShippedShape_CountsTheFlagAsItIs), BindingFlags.NonPublic | BindingFlags.Static)!;
 
-        (MethodInfo _, int negatedOffset) = Assert.Single(
+        (MethodBase _, int negatedOffset) = Assert.Single(
             CallsTo(new[] { negated }, nameof(OutlookComSession.AddSortRefusal)));
         Assert.True(
-            NegatedImmediatelyBefore(Il(negated), negatedOffset),
+            NegatedImmediatelyBefore(negated, negatedOffset),
             "the detector no longer recognises a negated flag, so the two assertions above prove nothing.");
 
-        (MethodInfo _, int plainOffset) = Assert.Single(
+        (MethodBase _, int plainOffset) = Assert.Single(
             CallsTo(new[] { plain }, nameof(OutlookComSession.AddSortRefusal)));
         Assert.False(
-            NegatedImmediatelyBefore(Il(plain), plainOffset),
+            NegatedImmediatelyBefore(plain, plainOffset),
             "the detector fires on the SHIPPED shape, so it would fail whatever the walks did.");
     }
 
@@ -87,86 +87,36 @@ public sealed class SweepSortWiringTests
     // ------------------------------------------------------------- the IL reader
 
     /// <summary>
-    /// Every compiled method that holds statements of the method <paramref name="name"/>: itself, and those the
-    /// compiler made for the lambdas in it. The walks do their work in a lambda on Outlook's thread, so the method
+    /// The compiled bodies of the walk <paramref name="name"/>. It does its work in a lambda on Outlook's thread, so the method
     /// itself has no call to the counter.
     /// </summary>
-    private static IReadOnlyList<MethodInfo> Walk(string name)
+    private static IReadOnlyList<MethodBase> Walk(string name)
     {
-        const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic
-            | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        string lambdaMarker = "<" + name + ">";
-
-        List<MethodInfo> bodies = new();
-        foreach (Type type in new[] { typeof(OutlookComSession) }
-                     .Concat(typeof(OutlookComSession).GetNestedTypes(All)))
-        {
-            bodies.AddRange(type.GetMethods(All).Where(
-                m => string.Equals(m.Name, name, StringComparison.Ordinal)
-                    || m.Name.Contains(lambdaMarker, StringComparison.Ordinal)));
-        }
-
-        if (bodies.Count == 0)
-        {
-            throw new InvalidOperationException(
+        MethodInfo walk = typeof(OutlookComSession).GetMethod(
+            name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+            ?? throw new InvalidOperationException(
                 "OutlookComSession." + name + " is gone or renamed, and this pin no longer reaches it.");
-        }
-
-        return bodies;
-    }
-
-    private static byte[] Il(MethodInfo method)
-    {
-        return method.GetMethodBody()?.GetILAsByteArray()
-            ?? throw new InvalidOperationException(method.Name + " has no IL body to read.");
+        return IlReader.BodiesOf(walk).ToList();
     }
 
     /// <summary>
-    /// Every <c>call</c> (0x28) in <paramref name="bodies"/> to <paramref name="callee"/> of
-    /// <see cref="OutlookComSession"/>, with its place. The token after it is looked up, so a byte that only looks like
-    /// a call does not count.
+    /// Every call in <paramref name="bodies"/> to <paramref name="callee"/> of <see cref="OutlookComSession"/>, with its place.
     /// </summary>
-    private static List<(MethodInfo Method, int Offset)> CallsTo(
-        IReadOnlyList<MethodInfo> bodies, string callee)
+    private static List<(MethodBase Method, int Offset)> CallsTo(IReadOnlyList<MethodBase> bodies, string callee)
     {
-        List<(MethodInfo, int)> found = new();
-        foreach (MethodInfo method in bodies)
-        {
-            byte[] il = Il(method);
-            for (int i = 0; i + 4 < il.Length; i++)
-            {
-                if (il[i] != 0x28)
-                {
-                    continue;
-                }
-
-                int token = il[i + 1] | (il[i + 2] << 8) | (il[i + 3] << 16) | (il[i + 4] << 24);
-                try
-                {
-                    MethodBase? resolved = method.Module.ResolveMethod(token);
-                    if (resolved != null
-                        && resolved.DeclaringType == typeof(OutlookComSession)
-                        && string.Equals(resolved.Name, callee, StringComparison.Ordinal))
-                    {
-                        found.Add((method, i));
-                    }
-                }
-                catch (ArgumentException)
-                {
-                    // No call: the bytes only looked like one.
-                }
-            }
-        }
-
-        return found;
+        return bodies.SelectMany(body => IlReader.Read(body)
+                .Where(i => i.Method?.DeclaringType == typeof(OutlookComSession) && i.Method.Name == callee)
+                .Select(i => (body, i.Offset)))
+            .ToList();
     }
 
     /// <summary>
     /// Whether the three bytes before the call are <c>ldc.i4.0; ceq</c>, which is how C# compiles <c>!flag</c> right
     /// before a call. A value turned round further up, or in another method, is not seen.
     /// </summary>
-    private static bool NegatedImmediatelyBefore(byte[] il, int callOffset)
+    private static bool NegatedImmediatelyBefore(MethodBase method, int callOffset)
     {
+        byte[] il = IlReader.SafeIl(method)!;
         return callOffset >= 3
             && il[callOffset - 3] == 0x16
             && il[callOffset - 2] == 0xFE

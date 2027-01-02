@@ -87,12 +87,12 @@ public sealed class LatencyTargetTests
     public void TheMeasurement_ChoosesWithTheChooser_FromEveryStoresFolderWalk()
     {
         MethodInfo measure = typeof(LiveLatencyTarget).GetMethod(nameof(LiveLatencyTarget.Measure))!;
-        Assert.True(Calls(measure, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Largest)));
-        Assert.True(Calls(measure, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.SizeOf)));
-        Assert.True(Calls(measure, typeof(LiveTestSettings), nameof(LiveTestSettings.RequireIndexedStores)));
+        Assert.True(IlReader.Calls(measure, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Largest)));
+        Assert.True(IlReader.Calls(measure, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.SizeOf)));
+        Assert.True(IlReader.Calls(measure, typeof(LiveTestSettings), nameof(LiveTestSettings.RequireIndexedStores)));
 
         MethodInfo scope = typeof(LivePhase1Fixture).GetProperty(nameof(LivePhase1Fixture.LargestIndexedScope))!.GetGetMethod()!;
-        Assert.True(Calls(scope, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
+        Assert.True(IlReader.Calls(scope, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
     }
 
     [Theory]
@@ -102,22 +102,22 @@ public sealed class LatencyTargetTests
     {
         // Both time through the one helper that refuses any store but the largest, and have no limit of their own.
         MethodInfo method = typeof(LiveIndexSearchTests).GetMethod(test)!;
-        Assert.True(Calls(method, typeof(LiveIndexSearchTests), "AssertTimedOnTheLargestStore"));
-        Assert.True(Calls(method, typeof(LivePhase1Fixture), "get_" + nameof(LivePhase1Fixture.LargestIndexedScope)));
-        Assert.False(Calls(method, typeof(Assert), nameof(Assert.InRange)), $"{test} asserts a latency bound of its own");
+        Assert.True(IlReader.Calls(method, typeof(LiveIndexSearchTests), "AssertTimedOnTheLargestStore"));
+        Assert.True(IlReader.Calls(method, typeof(LivePhase1Fixture), "get_" + nameof(LivePhase1Fixture.LargestIndexedScope)));
+        Assert.False(IlReader.Calls(method, typeof(Assert), nameof(Assert.InRange)), $"{test} asserts a latency bound of its own");
 
         MethodInfo guard = typeof(LiveIndexSearchTests).GetMethod("AssertTimedOnTheLargestStore", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        Assert.True(Calls(guard, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
-        Assert.True(Calls(guard, typeof(Assert), nameof(Assert.InRange)));
+        Assert.True(IlReader.Calls(guard, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
+        Assert.True(IlReader.Calls(guard, typeof(Assert), nameof(Assert.InRange)));
     }
 
     [Fact]
     public void TheOrPairTest_TimesItsStoreScopedShapeOnTheLargestStore_NotOnTheProbesStore()
     {
         MethodInfo method = typeof(LiveSearchInTests).GetMethod(nameof(LiveSearchInTests.IndexTier_LookingEverywhere_StaysAsFastAsOneColumn))!;
-        Assert.True(Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
+        Assert.True(IlReader.Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
         Assert.False(
-            Calls(method, typeof(SubjectOnlyProbeSettings), "get_" + nameof(SubjectOnlyProbeSettings.StoreDisplayName)),
+            IlReader.Calls(method, typeof(SubjectOnlyProbeSettings), "get_" + nameof(SubjectOnlyProbeSettings.StoreDisplayName)),
             "the OR-pair test reads the probe's store, and its search of one store has to be timed on the largest store");
     }
 
@@ -125,9 +125,9 @@ public sealed class LatencyTargetTests
     public void TheCachedReRead_IsTimedOnAHitFromTheLargestStore_NotOnTheFirstHit()
     {
         MethodInfo method = typeof(LiveMailServiceTests).GetMethod(nameof(LiveMailServiceTests.RoundTrip_SearchThenRead_TenHitsAcrossStores))!;
-        Assert.True(Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
+        Assert.True(IlReader.Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
         Assert.False(
-            Calls(method, typeof(List<HitSummary>), "get_Item"),
+            IlReader.Calls(method, typeof(List<HitSummary>), "get_Item"),
             "the read test takes a hit by its place in the list: the first one is of the first indexed store, not of the largest");
     }
 
@@ -135,9 +135,9 @@ public sealed class LatencyTargetTests
     public void TheFrontierTest_ReadsTheHubPopulationAndFailsOnAStaleOne()
     {
         MethodInfo method = typeof(LiveIndexSearchTests).GetMethod(nameof(LiveIndexSearchTests.Staleness_SelfReportsPlausibleFrontier))!;
-        Assert.True(Calls(method, typeof(LiveTestSettings), "get_" + nameof(LiveTestSettings.HubPopulationManifestPath)));
-        Assert.True(Calls(method, typeof(LiveHubPopulationFreshness), nameof(LiveHubPopulationFreshness.Read)));
-        Assert.True(Calls(method, typeof(LiveHubPopulationFreshness), nameof(LiveHubPopulationFreshness.Decide)));
+        Assert.True(IlReader.Calls(method, typeof(LiveTestSettings), "get_" + nameof(LiveTestSettings.HubPopulationManifestPath)));
+        Assert.True(IlReader.Calls(method, typeof(LiveHubPopulationFreshness), nameof(LiveHubPopulationFreshness.Read)));
+        Assert.True(IlReader.Calls(method, typeof(LiveHubPopulationFreshness), nameof(LiveHubPopulationFreshness.Decide)));
     }
 
     // ================================================================ the hub's age
@@ -258,79 +258,5 @@ public sealed class LatencyTargetTests
         InvalidOperationException blank = Assert.Throws<InvalidOperationException>(
             () => LiveTestSettings.Parse(Base + """, "hubPopulationManifestPath": "  " }"""));
         Assert.Contains("hubPopulationManifestPath", blank.Message, StringComparison.Ordinal);
-    }
-
-    // ================================================================ reading compiled code
-
-    /// <summary>
-    /// Whether <paramref name="method"/>, or a closure of it, calls the member <paramref name="name"/> of
-    /// <paramref name="declaring"/>. What looks like a call is resolved, because the bytes of an operand can look the same.
-    /// </summary>
-    private static bool Calls(MethodBase method, Type declaring, string name)
-    {
-        foreach (MethodBase body in WithClosures(method))
-        {
-            byte[]? il = body.GetMethodBody()?.GetILAsByteArray();
-            if (il == null)
-            {
-                continue;
-            }
-
-            for (int i = 0; i + 4 < il.Length; i++)
-            {
-                if (il[i] != 0x28 && il[i] != 0x6F)
-                {
-                    continue;
-                }
-
-                int token = il[i + 1] | (il[i + 2] << 8) | (il[i + 3] << 16) | (il[i + 4] << 24);
-                try
-                {
-                    MethodBase? resolved = body.Module.ResolveMethod(
-                        token, body.DeclaringType?.GetGenericArguments(), body.IsGenericMethod ? body.GetGenericArguments() : null);
-                    Type? owner = resolved?.DeclaringType;
-                    bool typeMatches = owner == declaring
-                        || (owner != null && declaring.IsGenericType && owner.IsGenericType
-                            && owner.GetGenericTypeDefinition() == declaring.GetGenericTypeDefinition()
-                            && owner.GetGenericArguments().SequenceEqual(declaring.GetGenericArguments()));
-                    if (typeMatches && resolved!.Name == name)
-                    {
-                        return true;
-                    }
-                }
-                catch (ArgumentException)
-                {
-                    // No call: the bytes only looked like one.
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private static IEnumerable<MethodBase> WithClosures(MethodBase method)
-    {
-        yield return method;
-        Type? type = method.DeclaringType;
-        if (type == null)
-        {
-            yield break;
-        }
-
-        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-            | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        string marker = "<" + method.Name + ">";
-        foreach (Type nested in type.GetNestedTypes(BindingFlags.NonPublic))
-        {
-            foreach (MethodBase closure in nested.GetMethods(all).Where(m => m.Name.StartsWith(marker, StringComparison.Ordinal)))
-            {
-                yield return closure;
-            }
-        }
-
-        foreach (MethodBase local in type.GetMethods(all).Where(m => m.Name.StartsWith(marker, StringComparison.Ordinal)))
-        {
-            yield return local;
-        }
     }
 }

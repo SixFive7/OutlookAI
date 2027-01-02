@@ -12,7 +12,8 @@ namespace OutlookAI.McpServer.Tests;
 /// <param name="Text">The string an ldstr pushes; null otherwise.</param>
 /// <param name="Field">The field an ldfld, ldsfld, ldflda, ldsflda, stfld or stsfld names - only in a
 /// <see cref="IlReader.Read(MethodBase, bool)"/> that asked for fields; null otherwise.</param>
-internal readonly record struct IlInstruction(OpCode Op, MethodBase? Method, string? Text, FieldInfo? Field = null);
+/// <param name="Offset">Where the instruction starts in the method's bytes.</param>
+internal readonly record struct IlInstruction(OpCode Op, MethodBase? Method, string? Text, FieldInfo? Field = null, int Offset = 0);
 
 /// <summary>
 /// Reads compiled method bodies, for the T1 tests that hold what the code does: which methods it calls, which delegates it
@@ -77,7 +78,7 @@ internal static class IlReader
                     text = null;
                 }
 
-                found.Add(new IlInstruction(op, null, text));
+                found.Add(new IlInstruction(op, null, text, Offset: step.Offset));
             }
             else if (op.OperandType == OperandType.InlineMethod)
             {
@@ -91,7 +92,7 @@ internal static class IlReader
                     target = null;
                 }
 
-                found.Add(new IlInstruction(op, target, null));
+                found.Add(new IlInstruction(op, target, null, Offset: step.Offset));
             }
             else if (withFields && op.OperandType == OperandType.InlineField)
             {
@@ -107,7 +108,7 @@ internal static class IlReader
 
                 if (field != null)
                 {
-                    found.Add(new IlInstruction(op, null, null, field));
+                    found.Add(new IlInstruction(op, null, null, field, step.Offset));
                 }
             }
         }
@@ -124,6 +125,30 @@ internal static class IlReader
             .Where(i => i.Method != null && (i.Op == OpCodes.Call || i.Op == OpCodes.Callvirt || i.Op == OpCodes.Newobj))
             .Select(i => i.Method!)
             .ToList();
+    }
+
+    /// <summary>
+    /// Whether <paramref name="method"/> calls the member <paramref name="name"/> of <paramref name="declaring"/> anywhere in
+    /// what is written in it, its lambdas included.
+    /// </summary>
+    public static bool Calls(MethodBase method, Type declaring, string name)
+    {
+        return BodiesOf(method).SelectMany(CalleesOf).Any(called => called.DeclaringType == declaring && called.Name == name);
+    }
+
+    /// <summary>
+    /// Every compiled body that holds statements of <paramref name="method"/>: its own, and those the compiler made for the
+    /// lambdas and local functions in it and for an async method or an iterator. Their names carry its name between angle
+    /// brackets.
+    /// </summary>
+    public static IEnumerable<MethodBase> BodiesOf(MethodBase method)
+    {
+        string marker = "<" + method.Name + ">";
+        IEnumerable<MethodBase> made = WithNestedTypes(method.DeclaringType!)
+            .SelectMany(type => type.Name.Contains(marker, StringComparison.Ordinal)
+                ? BodiesOf(type)
+                : BodiesOf(type).Where(body => body.Name.Contains(marker, StringComparison.Ordinal)));
+        return made.Prepend(method);
     }
 
     /// <summary>A method body's raw IL, for a caller that reads it itself; null when the runtime gives none.</summary>
