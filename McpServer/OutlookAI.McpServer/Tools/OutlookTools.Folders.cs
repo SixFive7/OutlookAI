@@ -31,17 +31,15 @@ public static partial class OutlookTools
         + "make no difference. When several match, pick by store and path; if that does not settle it, ASK THE USER, never "
         + "guess. No match means Outlook lists no such folder, unless storesUnopened or foldersNotRead names what it could not open: "
         + "list_folders shows the whole tree, and create_folder makes a new one. " + MailService.OnlyOnItsServer)]
-    public static async Task<CallToolResult> FindFolder(
+    public static Task<CallToolResult> FindFolder(
         [Description("The folder's name, a part of it, or the end of its path ('2026', 'Projects/2026'). A space at either "
             + "end counts.")]
         string name,
         [Description("Look in this store only, which is quicker. Omit to look in every store. "
             + StoreIdRule)]
         string? store_id = null,
-        CancellationToken cancellationToken = default)
-    {
-        return await GuardAsync(cancellationToken, () => ServerRuntime.Service.FindFolder(name, store_id));
-    }
+        CancellationToken cancellationToken = default) =>
+        GuardAsync(cancellationToken, () => ServerRuntime.Service.FindFolder(name, store_id));
 
     [McpServerTool(Name = "create_folder")]
     [Description("Create ONE folder called 'name' in the folder parent_id, and get its folderId. In a contacts folder it "
@@ -52,11 +50,9 @@ public static partial class OutlookTools
         + "and when parent_id already has a folder of that name (capitals make no difference): the refusal gives its "
         + "folderId, use that. This server cannot rename or delete folders. Audit-logged."
         + OutcomeHint)]
-    public static async Task<CallToolResult> CreateFolder(
+    public static Task<CallToolResult> CreateFolder(
         [Description("The folder to make it in, or a store's rootFolderId. " + FolderIdRule)] string parent_id,
         [Description("The new folder's name. At most 255 characters, no line breaks or tabs.")] string name,
-        CancellationToken cancellationToken = default)
-    {
-        return await GuardAsync(cancellationToken, () => ServerRuntime.Service.CreateFolder(parent_id, name));
-    }
+        CancellationToken cancellationToken = default) =>
+        GuardAsync(cancellationToken, () => ServerRuntime.Service.CreateFolder(parent_id, name));
 }

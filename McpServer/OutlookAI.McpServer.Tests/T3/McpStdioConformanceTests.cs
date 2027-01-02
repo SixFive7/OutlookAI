@@ -66,8 +66,8 @@ public sealed class McpStdioConformanceTests
             Assert.Contains("list_signatures", names);
 
             // 4. tools/call, with list_signatures: what it answers is put together in OutlookAI.Core, so the call goes
-            // through the whole server, and it only reads the folder of signatures and the registry. It never reaches
-            // Outlook.
+            // through the whole server. It reads the folder of signatures and the registry, asks an Outlook that runs for
+            // its profile, and starts none.
             JsonElement call = await RoundTripAsync(server, id: 3, method: "tools/call", parameters: new
             {
                 name = "list_signatures",

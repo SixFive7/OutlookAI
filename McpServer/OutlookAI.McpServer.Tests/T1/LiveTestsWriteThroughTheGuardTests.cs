@@ -24,7 +24,7 @@ public sealed class LiveTestsWriteThroughTheGuardTests
     private static string? PastTheGuard(MethodBase body)
     {
         List<MethodBase> callees = IlReader.Read(body).Where(i => i.Method != null).Select(i => i.Method!).ToList();
-        bool makesAService = callees.Any(c => c.DeclaringType == typeof(MailService) && (c.IsConstructor || c.Name == nameof(MailService.CreateDefault)));
+        bool makesAService = callees.Any(c => c.DeclaringType == typeof(MailService) && c.IsConstructor);
         if (makesAService && !callees.Any(c => c.IsConstructor && c.DeclaringType!.Assembly == body.Module.Assembly && typeof(IComGateway).IsAssignableFrom(c.DeclaringType)))
         {
             return "makes a MailService of its own, and LiveMailServices.CreateDefault makes the guarded one";
@@ -74,15 +74,16 @@ public sealed class LiveTestsWriteThroughTheGuardTests
         Assert.Contains(nameof(IOutlookSession.TryCreateContact), Checked);
         Assert.DoesNotContain(nameof(IOutlookSession.TryReadItem), Checked);
 
+        // The constructor is the only way to a service, so that it is the only one to look for.
+        Assert.DoesNotContain(
+            typeof(MailService).GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic), m => m.ReturnType == typeof(MailService));
+
         string? Of(string control) => PastTheGuard(typeof(LiveTestsWriteThroughTheGuardTests).GetMethod(control, BindingFlags.Static | BindingFlags.NonPublic)!);
-        Assert.Contains("MailService of its own", Of(nameof(MakesTheProductsService)), StringComparison.Ordinal);
         Assert.Contains("MailService of its own", Of(nameof(MakesAServiceOverTheProductsGateway)), StringComparison.Ordinal);
         Assert.Contains("TryDiscardDraft", Of(nameof(WritesThroughItsOwnSession)), StringComparison.Ordinal);
         Assert.Null(Of(nameof(WritesThroughTheGuard)));
         Assert.Null(Of(nameof(ReadsThroughItsOwnSession)));
     }
-
-    private static MailService MakesTheProductsService() => MailService.CreateDefault();
 
     private static MailService MakesAServiceOverTheProductsGateway() => new(new ComGateway());
 

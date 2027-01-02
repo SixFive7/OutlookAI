@@ -35,7 +35,7 @@ public static partial class OutlookTools
         + "It does not promise a cure: search again to see. Refused, nothing was changed: the message says why, and "
         + "'instead' names another fix. Audit-logged."
         + OutcomeHint)]
-    public static async Task<CallToolResult> FixSearch(
+    public static Task<CallToolResult> FixSearch(
         [Description("move_unreadable_mail, restart_windows_search, keep_all_mail or leave_mailbox_out.")] string fix,
         [Description("The mailbox, for keep_all_mail and leave_mailbox_out: the storeId the refusal gives.")]
         string? store_id = null,
@@ -53,9 +53,8 @@ public static partial class OutlookTools
         [Description("For leave_mailbox_out: true lets a mailbox that was left out take part in searches again.")]
         bool undo = false,
         [Description(HeldBackCodeRule)] string? held_back_code = null,
-        CancellationToken cancellationToken = default)
-    {
-        return await GuardAsync(cancellationToken, () => ServerRuntime.Service.FixSearch(new SearchFixRequest
+        CancellationToken cancellationToken = default) =>
+        GuardAsync(cancellationToken, () => ServerRuntime.Service.FixSearch(new SearchFixRequest
         {
             Fix = fix,
             StoreId = store_id,
@@ -65,5 +64,4 @@ public static partial class OutlookTools
             Undo = undo,
             HeldBackCode = held_back_code,
         }));
-    }
 }

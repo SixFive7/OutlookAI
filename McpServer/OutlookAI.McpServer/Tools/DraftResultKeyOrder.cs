@@ -16,9 +16,26 @@ namespace OutlookAI.McpServer.Tools;
 /// </summary>
 internal static class DraftResultKeyOrder
 {
+    /// <summary>The keys from the conversation to the read receipt, which stand together in both results.</summary>
+    private static readonly string[] Recipients =
+    [
+        nameof(DraftOutcomeBase.ConversationId),
+        nameof(DraftOutcomeBase.Recipients),
+        nameof(DraftOutcomeBase.RecipientsTruncated),
+        nameof(DraftOutcomeBase.RecipientsTotal),
+        nameof(DraftOutcomeBase.RecipientsAdvice),
+        nameof(DraftOutcomeBase.UnresolvedRecipients),
+        nameof(DraftOutcomeBase.UnresolvedRecipientsTruncated),
+        nameof(DraftOutcomeBase.UnresolvedRecipientsTotal),
+        nameof(DraftOutcomeBase.UnresolvedRecipientsAdvice),
+        nameof(DraftOutcomeBase.ConversationTopicPreserved),
+        nameof(DraftOutcomeBase.Importance),
+        nameof(DraftOutcomeBase.ReadReceiptRequested),
+    ];
+
     /// <summary>new_draft's, reply_draft's, replyall_draft's and forward_draft's keys, in the order they are written.</summary>
     private static readonly string[] Draft =
-    {
+    [
         nameof(DraftOutcome.Kind),
         nameof(DraftOutcome.Id),
         nameof(DraftOutcome.SourceEntryId),
@@ -38,18 +55,7 @@ internal static class DraftResultKeyOrder
         nameof(DraftOutcome.SignatureApplied),
         nameof(DraftOutcome.SignatureError),
         nameof(DraftOutcome.Displayed),
-        nameof(DraftOutcome.ConversationId),
-        nameof(DraftOutcome.Recipients),
-        nameof(DraftOutcome.RecipientsTruncated),
-        nameof(DraftOutcome.RecipientsTotal),
-        nameof(DraftOutcome.RecipientsAdvice),
-        nameof(DraftOutcome.UnresolvedRecipients),
-        nameof(DraftOutcome.UnresolvedRecipientsTruncated),
-        nameof(DraftOutcome.UnresolvedRecipientsTotal),
-        nameof(DraftOutcome.UnresolvedRecipientsAdvice),
-        nameof(DraftOutcome.ConversationTopicPreserved),
-        nameof(DraftOutcome.Importance),
-        nameof(DraftOutcome.ReadReceiptRequested),
+        .. Recipients,
         nameof(DraftOutcome.BodyFormat),
         nameof(DraftOutcome.BodyPlacement),
         nameof(DraftOutcome.ComposeSurfacePromoted),
@@ -61,11 +67,11 @@ internal static class DraftResultKeyOrder
         nameof(DraftOutcome.AttachmentsRequested),
         nameof(DraftOutcome.ReplyToAdvice),
         nameof(DraftOutcome.LinkedPicturesAdvice),
-    };
+    ];
 
     /// <summary>update_draft's keys, in the order they are written.</summary>
     private static readonly string[] Update =
-    {
+    [
         nameof(UpdateDraftOutcome.Status),
         nameof(UpdateDraftOutcome.Resumed),
         nameof(UpdateDraftOutcome.ResumedAdvice),
@@ -78,18 +84,7 @@ internal static class DraftResultKeyOrder
         nameof(UpdateDraftOutcome.Changed),
         nameof(UpdateDraftOutcome.Displayed),
         nameof(UpdateDraftOutcome.WindowAdvice),
-        nameof(UpdateDraftOutcome.ConversationId),
-        nameof(UpdateDraftOutcome.Recipients),
-        nameof(UpdateDraftOutcome.RecipientsTruncated),
-        nameof(UpdateDraftOutcome.RecipientsTotal),
-        nameof(UpdateDraftOutcome.RecipientsAdvice),
-        nameof(UpdateDraftOutcome.UnresolvedRecipients),
-        nameof(UpdateDraftOutcome.UnresolvedRecipientsTruncated),
-        nameof(UpdateDraftOutcome.UnresolvedRecipientsTotal),
-        nameof(UpdateDraftOutcome.UnresolvedRecipientsAdvice),
-        nameof(UpdateDraftOutcome.ConversationTopicPreserved),
-        nameof(UpdateDraftOutcome.Importance),
-        nameof(UpdateDraftOutcome.ReadReceiptRequested),
+        .. Recipients,
         nameof(UpdateDraftOutcome.Signature),
         nameof(UpdateDraftOutcome.SignatureApplied),
         nameof(UpdateDraftOutcome.SignatureRemoved),
@@ -111,7 +106,7 @@ internal static class DraftResultKeyOrder
         nameof(UpdateDraftOutcome.ObjectsRemoved),
         nameof(UpdateDraftOutcome.ObjectsAdvice),
         nameof(UpdateDraftOutcome.LinkedPicturesAdvice),
-    };
+    ];
 
     /// <summary>
     /// Gives each property of a draft result its position in that result's order, and leaves every other type as the

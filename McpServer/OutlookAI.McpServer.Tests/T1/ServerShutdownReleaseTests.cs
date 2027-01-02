@@ -15,7 +15,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// <para>
 /// All of it is one test method: <c>ServerRuntime</c> is static state of the process and releases once, so a second method
 /// would test the second call in whichever order xunit runs them. For the first assertion to hold, no other test of this
-/// assembly may use <c>ServerRuntime.Service</c> or <c>ServerRuntime.Gateway</c>.
+/// assembly may use <c>ServerRuntime.Service</c>.
 /// </para>
 /// <para>
 /// That the shipped <c>Program</c> calls this is held by <c>T3/ComHostSupervisionTests</c>.

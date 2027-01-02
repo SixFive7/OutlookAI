@@ -325,12 +325,6 @@ namespace OutlookAI.Core.Services
             _gateway.OutlookGone += ForgetOutlook;
         }
 
-        /// <summary>The service as the server uses it, which may start Outlook.</summary>
-        public static MailService CreateDefault()
-        {
-            return new MailService(new ComGateway(allowStartingOutlook: true));
-        }
-
         /// <summary>
         /// How long the check of recent mail may take. The value and its reason stand at
         /// <see cref="ComOperationBudgets.FreshnessSweepBudgetMs"/>.
