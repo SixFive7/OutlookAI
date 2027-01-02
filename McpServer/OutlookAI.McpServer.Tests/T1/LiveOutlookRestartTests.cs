@@ -304,7 +304,7 @@ public sealed class LiveOutlookRestartTests
     private static int Index(string[] lines, string text)
     {
         int index = Array.FindIndex(lines, l => l.Contains(text, StringComparison.Ordinal));
-        Assert.True(index >= 0, "the shared stop no longer contains: " + text);
+        Assert.True(index >= 0, "the shared stop does not contain: " + text);
         return index;
     }
 

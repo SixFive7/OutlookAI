@@ -56,8 +56,8 @@ public sealed class McpToolWriteClassificationTests
             + nameof(McpToolWriteClassification) + ".Tools does not classify it. Add it there with a reason: "
             + nameof(McpToolEffect.ReadOnly) + " ONLY if it changes nothing outside the server process - no mail item or "
             + "folder, no signature, no registry value, no file, nothing on the user's screen - and "
-            + nameof(McpToolEffect.Writes) + " otherwise. Until then the read-only machine refuses it (Q74 layer 3).");
-        Assert.True(stale.Count == 0, "classified but no longer declared by the server: " + string.Join(", ", stale));
+            + nameof(McpToolEffect.Writes) + " otherwise. Until then it is refused where a live run may write nothing.");
+        Assert.True(stale.Count == 0, "classified but not declared by the server: " + string.Join(", ", stale));
 
         // A scan that finds nothing would pass both checks above.
         Assert.True(declared.Count >= 21, "found only " + declared.Count + " [McpServerTool] methods - the scan stopped working");
@@ -219,7 +219,7 @@ public sealed class McpToolWriteClassificationTests
             .SelectMany(IlReader.Read)
             .Any(i => i.Method?.DeclaringType == typeof(LiveWriteAccess)
                 && i.Method.Name == "get_" + nameof(LiveWriteAccess.CurrentStdioPosture));
-        Assert.True(readsThePosture, "McpStdioClient no longer reads LiveWriteAccess.CurrentStdioPosture");
+        Assert.True(readsThePosture, "McpStdioClient does not read LiveWriteAccess.CurrentStdioPosture");
     }
 
     [Fact]

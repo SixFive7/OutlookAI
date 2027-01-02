@@ -215,8 +215,8 @@ public sealed class LiveEarlyReturnGuardTests
         int found = body.Count(l => GuardCall.IsMatch(l));
         Assert.True(
             found == guards,
-            $"{type} {method} holds {found} guard call(s) where Q76/Q101 put {guards}. A guard removed is a test "
-            + "that can pass having proved nothing again; one added belongs in this table.");
+            $"{type} {method} holds {found} guard call(s), and this table says {guards}. Without its guard a test "
+            + "passes having proved nothing; a new guard belongs in this table.");
     }
 
     [Theory]

@@ -33,9 +33,9 @@ public sealed class LiveDeliveryGuardTests
         int census = body.IndexOf("Capture(WatchedStores(settings), \"baseline\"", StringComparison.Ordinal);
         int soundness = body.IndexOf("TripwireWatchSoundness.Require(", StringComparison.Ordinal);
 
-        Assert.True(freshness >= 0, "EnsureBaseline no longer arms the corpus freshness check");
-        Assert.True(sink >= 0, "EnsureBaseline no longer arms the mail-sink probe (and with it the delivery nudge)");
-        Assert.True(outbox >= 0, "EnsureBaseline no longer checks the Outbox is drained before anything sends");
+        Assert.True(freshness >= 0, "EnsureBaseline does not arm the corpus freshness check");
+        Assert.True(sink >= 0, "EnsureBaseline does not arm the mail-sink probe (and with it the delivery nudge)");
+        Assert.True(outbox >= 0, "EnsureBaseline does not check that the Outbox is empty before anything sends");
 
         // The check of the settings comes first and touches nothing of the machine, so the T1 tests of it can reach it.
         // The sink is probed before Outlook is connected. The Outbox is read once Outlook is, and before the census:

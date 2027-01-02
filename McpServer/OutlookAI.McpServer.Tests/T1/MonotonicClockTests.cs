@@ -158,9 +158,9 @@ public sealed class MonotonicClockTests
             name, BindingFlags.NonPublic | BindingFlags.Static);
         Assert.True(
             field != null,
-            $"MonotonicClock no longer has a static '{name}' field. If it was renamed, rename it here too; "
-            + "if the anchor-plus-stopwatch composition itself changed, this test is the record of why it "
-            + "was that way and has to be rewritten deliberately.");
+            $"MonotonicClock has no static '{name}' field. If it has another name now, give it here; if a "
+            + "reading is made in another way, rewrite this test: it holds that the system's clock is read once, "
+            + "because a clock that jumps would end or stretch every life span.");
         return field!;
     }
 }

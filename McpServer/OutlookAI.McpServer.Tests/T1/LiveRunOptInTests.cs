@@ -170,8 +170,8 @@ public sealed class LiveRunOptInTests
         int parse = calls.FindIndex(m => m != null && m.DeclaringType == typeof(LiveTestSettings) && m.Name == "Parse");
         int refuse = calls.FindIndex(m => m != null && m.DeclaringType == typeof(LiveTestSettings) && m.Name == "RefuseTheWorkstation");
 
-        Assert.True(parse >= 0, "LiveTestSettings.Load no longer parses the settings - this pin proves nothing.");
-        Assert.True(refuse > parse, "LiveTestSettings.Load must call RefuseTheWorkstation after Parse (Q116 (a))");
+        Assert.True(parse >= 0, "LiveTestSettings.Load does not parse the settings - this pin proves nothing.");
+        Assert.True(refuse > parse, "LiveTestSettings.Load must call RefuseTheWorkstation after Parse");
     }
 
     [Fact]

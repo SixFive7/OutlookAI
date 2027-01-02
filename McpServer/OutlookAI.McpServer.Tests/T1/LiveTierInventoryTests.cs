@@ -144,7 +144,7 @@ public sealed class LiveTierInventoryTests
             {
                 problems.Add(type.Name + ": class-level Requires='" + classLevel
                     + "'. Requires is declared per METHOD - on a class it reads as the union of "
-                    + "everything any one test in it needs, which is how the impossible set inflates.");
+                    + "everything any one test in it needs, and its tests seem tied to a machine they do not need.");
             }
 
             foreach (MethodInfo method in TestMethodsOf(type))
@@ -491,13 +491,13 @@ public sealed class LiveTierInventoryTests
             if (file.EndsWith(".ps1", StringComparison.Ordinal) && !quotedValues.SequenceEqual(new[] { LiveRunFilters.ExchangeTestAccount }, StringComparer.Ordinal))
             {
                 problems.Add(file + " must type the write-run filter " + LiveRunFilters.ExchangeTestAccount
-                    + " and nothing else since decision 206 (a); it quotes " + string.Join(", ", quotedValues));
+                    + " and nothing else; it quotes " + string.Join(", ", quotedValues));
             }
 
             // The Exchange VM has the add-in. A filter that leaves out AddInRegistry leaves out tests it can run.
             foreach (System.Text.RegularExpressions.Match stale in System.Text.RegularExpressions.Regex.Matches(text, @"Category=Live&Requires!=AddInRegistry[^\s`""']*"))
             {
-                problems.Add(file + " still quotes the Exchange VM's filter from before its add-in, '" + stale.Value + "'");
+                problems.Add(file + " quotes a filter for the Exchange VM that leaves out the add-in's tests, '" + stale.Value + "'");
             }
         }
 
