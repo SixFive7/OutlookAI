@@ -151,11 +151,27 @@ namespace OutlookAI.Core.AddIn
                 return text;
             var names = new List<KeyValuePair<int, string>>();
             int start = Regions.Of(document).QuoteStart;
+
+            // Up to where the mail was read, and how much of the text that is. Each picture needs only what is between it and the
+            // one before, or a long mail would be read from its start again for every picture.
+            int read = start;
+            int at = 0;
             foreach (Thing thing in Things(document).Where(thing => thing.Quoted && thing.Index > 0))
             {
-                string before = WordRange.RangeText(document, start, thing.End);
-                if (before.Length > 0 && before[before.Length - 1] == '/' && text.StartsWith(before, StringComparison.Ordinal))
-                    names.Add(new KeyValuePair<int, string>(before.Length - 1, thing.Name));
+                string piece = thing.Start < read ? "" : WordRange.RangeText(document, read, thing.End);
+                if (piece.Length == 0 || string.CompareOrdinal(text, at, piece, 0, piece.Length) != 0)
+                {
+                    // Word gives a piece that begins in a field or a table otherwise than in the whole.
+                    piece = WordRange.RangeText(document, start, thing.End);
+                    if (!text.StartsWith(piece, StringComparison.Ordinal))
+                        continue;
+                    at = 0;
+                }
+
+                read = thing.End;
+                at += piece.Length;
+                if (piece.Length > 0 && piece[piece.Length - 1] == '/')
+                    names.Add(new KeyValuePair<int, string>(at - 1, thing.Name));
             }
 
             return WithNames(text, names);
