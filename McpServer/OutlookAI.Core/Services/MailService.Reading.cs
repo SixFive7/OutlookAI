@@ -22,7 +22,6 @@ namespace OutlookAI.Core.Services
             string id,
             int maxBodyChars = BodyCharsDefault,
             bool includeHeaders = false,
-            int maxHeaderChars = HeaderCharsDefault,
             int bodyOffset = 0,
             bool includeHtml = false,
             int maxHtmlChars = HtmlCharsDefault)
@@ -34,7 +33,6 @@ namespace OutlookAI.Core.Services
 
             maxBodyChars = Math.Clamp(maxBodyChars, 0, BodyCharsCap);
             maxHtmlChars = Math.Clamp(maxHtmlChars, 0, BodyCharsCap);
-            maxHeaderChars = Math.Clamp(maxHeaderChars, HeaderCharsMin, HeaderCharsCap);
             if (bodyOffset < 0)
             {
                 bodyOffset = 0;
@@ -43,10 +41,11 @@ namespace OutlookAI.Core.Services
             (string entryId, string? storeId, string? locatedVia, long locateMs, string? hitId) = ResolveToEntryId(id);
 
             // A read that goes on further into the body takes it from the cache and does not fetch it from Outlook
-            // again. A read from the start always asks Outlook.
+            // again. A read from the start always asks Outlook, and so does one of the HTML, so that the text beside it
+            // is of the same moment.
             string cachedBody = string.Empty;
             string cachedOrigin = "none";
-            bool haveCachedBody = bodyOffset > 0 && _bodies.TryGet(entryId, out cachedBody, out cachedOrigin);
+            bool haveCachedBody = bodyOffset > 0 && !includeHtml && _bodies.TryGet(entryId, out cachedBody, out cachedOrigin);
 
             ComItemDetail detail = _gateway.Run(s =>
             {
@@ -81,12 +80,15 @@ namespace OutlookAI.Core.Services
             {
                 fullBody = detail.Body;
                 bodyOrigin = detail.BodyOrigin;
-                if (bodyOrigin != ComItemDetail.BodyUnreadable)
+                foreach (string key in new[] { detail.EntryId, entryId })
                 {
-                    _bodies.Put(detail.EntryId, fullBody, bodyOrigin);
-                    if (!string.Equals(detail.EntryId, entryId, StringComparison.OrdinalIgnoreCase))
+                    if (bodyOrigin == ComItemDetail.BodyUnreadable)
                     {
-                        _bodies.Put(entryId, fullBody, bodyOrigin);
+                        _bodies.Invalidate(key);
+                    }
+                    else
+                    {
+                        _bodies.Put(key, fullBody, bodyOrigin);
                     }
                 }
             }
@@ -97,8 +99,8 @@ namespace OutlookAI.Core.Services
             bool? headersTruncated = null;
             if (headers != null)
             {
-                headersTruncated = headers.Length > maxHeaderChars;
-                headers = TextCut.Start(headers, maxHeaderChars);
+                headersTruncated = headers.Length > HeaderCharsCap;
+                headers = TextCut.Start(headers, HeaderCharsCap);
             }
 
             // The start of the HTML and no paging: it is for looking at how the mail is built.
@@ -123,13 +125,14 @@ namespace OutlookAI.Core.Services
                 Subject = detail.Subject,
                 FromName = detail.SenderName,
                 FromAddress = detail.SenderAddress,
+                SentBy = detail.SentBy,
                 ReceivedUtc = detail.ReceivedTime,
                 SentUtc = detail.SentTime,
                 Recipients = CapRecipients(detail.Recipients, out _, out _),
                 RecipientsTruncated = detail.RecipientsComplete ? (bool?)null : true,
                 RecipientsTotal = detail.RecipientsTotal,
                 Body = window,
-                BodyOffset = windowStart > 0 || bodyOffset > 0 ? Math.Max(windowStart, 0) : (int?)null,
+                BodyOffset = windowStart > 0 || bodyOffset > 0 || moreBeyondWindow ? windowStart : (int?)null,
                 BodyTotalChars = fullBody.Length,
                 BodyTruncated = moreBeyondWindow,
                 BodyOrigin = bodyOrigin,
@@ -407,8 +410,9 @@ namespace OutlookAI.Core.Services
 
         /// <summary>
         /// The part of a body that a read gives: at most <paramref name="maxChars"/> characters from
-        /// <paramref name="offset"/>, and whether more comes after it. It ends before an emoji that does not fit whole,
-        /// except when it would then be empty: the next part begins where this one ended, and has to get past it.
+        /// <paramref name="offset"/>, and whether more comes after it. It begins before an emoji that the offset is in the
+        /// middle of, and ends before one that does not fit whole, except when it would then be empty: the next part begins
+        /// where this one ended, and has to get past it.
         /// </summary>
         public static (int Start, string Window, bool MoreBeyondWindow) ComputeBodyWindow(string fullBody, int offset, int maxChars)
         {
@@ -417,16 +421,23 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(fullBody));
             }
 
+            if (offset > 0 && offset < fullBody.Length && char.IsSurrogatePair(fullBody, offset - 1))
+            {
+                offset--;
+            }
+
             // An offset past the end counts as the end, and a negative length as 0.
             PageWindow window = PageWindow.Of(fullBody.Length, offset, maxChars);
-            string rest = fullBody.Substring(window.Start);
+
+            // With two more than asked, which an emoji at the end can need.
+            string rest = fullBody.Substring(window.Start, Math.Min(window.Count + 2, fullBody.Length - window.Start));
             string text = TextCut.Start(rest, window.Count);
             if (text.Length == 0 && window.Count > 0)
             {
                 text = TextCut.Start(rest, 2);
             }
 
-            return (window.Start, text, text.Length < rest.Length);
+            return (window.Start, text, window.Start + text.Length < fullBody.Length);
         }
 
         /// <summary>

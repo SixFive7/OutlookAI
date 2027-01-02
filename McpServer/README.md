@@ -335,12 +335,17 @@ them too, because it can be one of them, and says in `foldersNotRead` that it wa
 ### `read`
 
 `read` gives a long body in windows. A read from the start takes the body fresh from Outlook; one with `body_offset`
-cuts its window from that same copy, which `BodyCache` keeps for 15 minutes or until `update_draft` changes the draft.
-Its `folder` is written as every tool writes one: the names from the top of the store down, joined by `/`.
+cuts its window from that same copy. `BodyCache` keeps the copies of the last eight mails, each for at most 15 minutes
+and until `update_draft` is asked to change the draft; after that, and with `include_html`, the text is read anew. Its
+`folder` is written as every tool writes one: the names from the top of the store down, joined by `/`.
+
+**`fromName` and `fromAddress` are a mail's From**, in every tool, as the index has it. Somebody who sent it for that one,
+the mail's Sender, stands in `sentBy`. A false mail can have a known name there, so it is never given as who a mail is
+from.
 
 **A value Outlook does not give costs its own field and nothing else**, and a text it does not give is
-`bodyOrigin: "unreadable"`, with an `advice` that says so. HTML asked for with `include_html` is left out then, and
-the `advice` says that too. An Outlook that goes away in the middle of a read, or is too busy with a window of its own to
+`bodyOrigin: "unreadable"`, with an `advice` that says so. HTML that was asked for and not given is left out, and
+where the text is there the `advice` says so. An Outlook that goes away in the middle of a read, or is too busy with a window of its own to
 answer, is an error, and never a mail without a sender. `ComObjects.TryRead` knows the difference (`IsRefusal`, `IsBusy`), so
 write no `try` of your own around one value.
 
@@ -1074,7 +1079,7 @@ whoever looks for the cause.
 |---|---|---|
 | hits of `search`, members of `thread`, lines of `audit_log` | 25, 50 and 25; at most 100, 200 and 100 | `truncated`, in `audit_log` with `nextToken`; `advice` of `search` gives the `before` for the next page |
 | characters of a hit's text (`snippet_chars`) | 200, at most 1,000 | a sentence in `advice` when another number was asked |
-| the text, the HTML and the headers of `read` | 20,000, 100,000 and 8,192 characters; at most 500,000, 500,000 and 65,536 | `bodyTruncated` with `bodyTotalChars`, `bodyHtmlTruncated` with `bodyHtmlTotalChars`, `headersTruncated` |
+| the text, the HTML and the headers of `read` | 20,000, 100,000 and 8,192 characters, the first two at most 500,000 | `bodyTruncated` with `bodyTotalChars`, `bodyHtmlTruncated` with `bodyHtmlTotalChars`, `headersTruncated` |
 | recipients and attachments in an answer | 100 of each | `recipientsTruncated` with `recipientsTotal`, `attachmentsTruncated` with `attachmentsTotal`. Without a total Outlook did not give them all |
 | recipients that do not resolve | 20 | `unresolvedRecipientsTruncated` with `unresolvedRecipientsTotal` |
 | the text of a mail in the preview of `send` | 4,000 characters | `bodyTruncated` with `bodyTotalChars` |

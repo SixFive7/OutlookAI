@@ -30,10 +30,10 @@ namespace OutlookAI.Core.Com
         private static readonly object[] SearchFieldProperties =
         {
             FromNameColumn,
-            "http://schemas.microsoft.com/mapi/proptag/0x0065001F", // PR_SENT_REPRESENTING_EMAIL_ADDRESS
+            FromOwnAddressColumn,
             FromAddressColumn,
             SenderNameColumn,
-            "http://schemas.microsoft.com/mapi/proptag/0x0C1F001F", // PR_SENDER_EMAIL_ADDRESS
+            SenderOwnAddressColumn,
             SenderAddressColumn,
             ToColumn, // The names, with ; between them; so are the next two.
             CcColumn,

@@ -103,7 +103,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>A recipient as a person writes one.</summary>
-        private static string Written(ComRecipientInfo who) =>
+        internal static string Written(ComRecipientInfo who) =>
             who.Name == null || who.Address == null || string.Equals(who.Name, who.Address, StringComparison.OrdinalIgnoreCase)
                 ? who.Address ?? who.Name ?? "somebody Outlook does not name"
                 : who.Name + " <" + who.Address + ">";

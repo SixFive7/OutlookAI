@@ -53,9 +53,16 @@ namespace OutlookAI.Core.Services
 
         public string? Subject { get; set; }
 
+        /// <summary>Who it is from: its From, as in a hit of search.</summary>
         public string? FromName { get; set; }
 
         public string? FromAddress { get; set; }
+
+        /// <summary>
+        /// Who sent it for them, as a name and an address: its Sender, when that is somebody else. Outlook shows such a mail
+        /// as from this one on behalf of the other. Null for an ordinary mail.
+        /// </summary>
+        public string? SentBy { get; set; }
 
         public DateTime? ReceivedUtc { get; set; }
 
@@ -79,8 +86,8 @@ namespace OutlookAI.Core.Services
         public string Body { get; set; } = string.Empty;
 
         /// <summary>
-        /// Where in the whole text <see cref="Body"/> begins; null for the beginning. To go on, read with body_offset =
-        /// bodyOffset + the length of body while bodyTruncated is true.
+        /// Where in the whole text <see cref="Body"/> begins; null when it is the whole text. To go on, read with
+        /// body_offset = bodyOffset + the length of body while bodyTruncated is true.
         /// </summary>
         public int? BodyOffset { get; set; }
 

@@ -66,6 +66,10 @@ namespace OutlookAI.Core.Com
         private const string FromNameColumn = "http://schemas.microsoft.com/mapi/proptag/0x0042001F"; // PR_SENT_REPRESENTING_NAME_W
         internal const string FromAddressColumn = "http://schemas.microsoft.com/mapi/proptag/0x5D02001F"; // PR_SENT_REPRESENTING_SMTP_ADDRESS_W
 
+        // The same as Outlook has it, which for somebody in Exchange is no mail address. PR_SENDER_EMAIL_ADDRESS_W and PR_SENT_REPRESENTING_EMAIL_ADDRESS_W.
+        private const string SenderOwnAddressColumn = "http://schemas.microsoft.com/mapi/proptag/0x0C1F001F";
+        private const string FromOwnAddressColumn = "http://schemas.microsoft.com/mapi/proptag/0x0065001F";
+
         /// <summary>
         /// PR_BODY_W. Not by the name "Body": Outlook 16.0.17932 takes that column and then refuses every row with
         /// 0x80070057, though Microsoft's list of what a table supports names it.
@@ -289,6 +293,8 @@ namespace OutlookAI.Core.Com
                 DateTime? created = ComDateValue.FromTableValue(At(CreationTimeColumn));
                 string? senderName = At(SenderNameColumn) as string;
                 string? senderAddress = At(SenderAddressColumn) as string;
+                (string? Name, string? Address) fromOnly = (At(FromNameColumn) as string, At(FromAddressColumn) as string);
+                ComRecipientInfo from = FromOf(fromOnly, (senderName, senderAddress), out _);
                 List<string> recipients = shownRecipients.SelectMany(ShownNames).ToList();
                 mails.Add(new ComMailBrief(
                     entryId,
@@ -297,8 +303,8 @@ namespace OutlookAI.Core.Com
                     folderName,
                     folderKind,
                     At("Subject") as string,
-                    senderName,
-                    senderAddress,
+                    from.Name,
+                    from.Address,
                     folderKind == DraftsFolderKind ? ComDateValue.FromTableValue(At(DeliveryTimeColumn)) ?? created : changed,
                     isRead: true,
                     hasAttachments,
@@ -311,7 +317,7 @@ namespace OutlookAI.Core.Com
                     new ComSearchFields(
                         senderNames, senderAddresses.Where(MailRecipients.IsSmtpAddress).ToList(), recipients,
                         recipients.Where(MailRecipients.IsSmtpAddress).ToList(), others,
-                        AllHaveAnAddress((senderName, senderAddress, null), (At(FromNameColumn) as string, At(FromAddressColumn) as string, null)),
+                        AllHaveAnAddress((senderName, senderAddress, null), (fromOnly.Name, fromOnly.Address, null)),
                         recipientsRead, recipientAddressesKnown: recipients.All(MailRecipients.IsSmtpAddress), attachmentsComplete: hasAttachments == false, othersRead),
                     conversationId: IdText(At(WaitingMailConversation)),
                     createdTime: created,

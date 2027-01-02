@@ -57,7 +57,7 @@ public sealed class AnswerTextTests
         ComItemDetail mail = new(
             entryId: "00000000AA", storeDisplayName: "Work", folderPath: "\\\\Work\\Inbox", itemClass: 43, subject: "Order 4711",
             senderName: null, senderAddress: null, receivedTime: null, sentTime: null, recipients: Array.Empty<ComRecipientInfo>(),
-            body: text, bodyTotalChars: text.Length, bodyOrigin: "text", attachments: Array.Empty<ComAttachmentInfo>(),
+            body: text, bodyOrigin: "text", attachments: Array.Empty<ComAttachmentInfo>(),
             sizeBytes: null, isRead: true, conversationId: null, internetMessageId: null, headers: null);
         using MailService service = new(new DirectGateway(ForwardingSession.Create(
             (method, _) => method.Name == nameof(IOutlookSession.TryReadItem) ? mail : null, defaultsForTheRest: true)));

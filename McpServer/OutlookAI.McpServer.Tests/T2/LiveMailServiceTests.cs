@@ -197,7 +197,7 @@ public sealed class LiveMailServiceTests
         }
 
         Assert.True(full != null, "no mail with a >=120-char body found in the sampled hits");
-        string reference = full!.Body.Substring(0, 100);
+        string body = full!.Body;
 
         // read names its folder as list_folders does: the names from the top of the store down, joined by '/'.
         // Outlook's own FolderPath has the store's name, backslashes and escapes.
@@ -207,24 +207,25 @@ public sealed class LiveMailServiceTests
         Assert.Equal(listed!.Path, full.Folder);
         _output.WriteLine("read's folder is the path list_folders gives for its folderId (" + full.Folder!.Count(c => c == '/') + " separator(s))");
 
-        // The first 50 characters: more follows, and no offset is reported.
+        // The first 50 characters, or 49 before an emoji: more follows.
         ReadOutcome window1 = Service.Read(full.EntryId, maxBodyChars: 50);
-        Assert.Equal(reference.Substring(0, 50), window1.Body);
-        Assert.Null(window1.BodyOffset);
+        Assert.InRange(window1.Body.Length, 49, 50);
+        Assert.Equal(0, window1.BodyOffset);
         Assert.True(window1.BodyTruncated);
         Assert.Equal(full.BodyTotalChars, window1.BodyTotalChars);
 
         // The next 50, from the text read before.
-        ReadOutcome window2 = Service.Read(full.EntryId, maxBodyChars: 50, includeHeaders: false, maxHeaderChars: MailService.HeaderCharsDefault, bodyOffset: 50);
-        Assert.Equal(50, window2.BodyOffset);
-        Assert.Equal(reference.Substring(50, 50), window2.Body);
+        ReadOutcome window2 = Service.Read(full.EntryId, maxBodyChars: 50, bodyOffset: window1.Body.Length);
+        Assert.Equal(window1.Body.Length, window2.BodyOffset);
+        Assert.InRange(window2.Body.Length, 49, 50);
         Assert.Equal(full.BodyTotalChars, window2.BodyTotalChars);
-        Assert.Equal(window2.BodyTruncated, full.BodyTotalChars > 100);
+        string both = window1.Body + window2.Body;
+        Assert.Equal(window2.BodyTruncated, full.BodyTotalChars > both.Length);
 
-        Assert.Equal(reference, window1.Body + window2.Body);
+        Assert.Equal(body.Substring(0, both.Length), both);
 
         // An offset past the end: empty, and nothing follows.
-        ReadOutcome beyond = Service.Read(full.EntryId, maxBodyChars: 50, includeHeaders: false, maxHeaderChars: MailService.HeaderCharsDefault, bodyOffset: (int)full.BodyTotalChars + 10);
+        ReadOutcome beyond = Service.Read(full.EntryId, maxBodyChars: 50, bodyOffset: (int)full.BodyTotalChars + 10);
         Assert.Equal(string.Empty, beyond.Body);
         Assert.False(beyond.BodyTruncated);
         Assert.Equal((int?)full.BodyTotalChars, beyond.BodyOffset);

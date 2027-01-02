@@ -1145,7 +1145,6 @@ internal sealed class SearchWorld
             sentTime: mail.ReceivedUtc,
             recipients: Array.Empty<ComRecipientInfo>(),
             body: body,
-            bodyTotalChars: body.Length,
             bodyOrigin: "text",
             attachments: Array.Empty<ComAttachmentInfo>(),
             sizeBytes: mail.Size,

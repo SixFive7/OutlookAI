@@ -160,13 +160,58 @@ public sealed class BodyCacheTests
         Assert.Equal(new string('n', 100), service.Read(id, maxBodyChars: 200, bodyOffset: 200).Body);
     }
 
-    private static ComItemDetail Mail(string id, string text)
+    /// <summary>HTML of now beside a text of some minutes ago would be two versions of one mail in one answer.</summary>
+    [Fact]
+    public void ALaterPartWithTheHtml_IsOfTheSameTextAsTheHtml()
+    {
+        string id = new('A', 48);
+        string text = new('o', 300);
+        using MailService service = Reading(html => Mail(id, text, html: html ? "<p>" + text + "</p>" : null));
+
+        _ = service.Read(id, maxBodyChars: 200);
+        text = new string('n', 300);
+
+        ReadOutcome later = service.Read(id, maxBodyChars: 200, bodyOffset: 200, includeHtml: true);
+        Assert.Equal(("<p>" + text + "</p>", new string('n', 100)), (later.BodyHtml, later.Body));
+    }
+
+    [Fact]
+    public void OnceOutlookNoLongerGivesTheText_NoLaterPartComesFromWhatItGaveBefore()
+    {
+        string id = new('A', 48);
+        bool readable = true;
+        using MailService service = Reading(_ => Mail(id, readable ? new string('o', 300) : string.Empty, readable ? "text" : ComItemDetail.BodyUnreadable));
+
+        _ = service.Read(id, maxBodyChars: 200);
+        readable = false;
+        Assert.Equal(ComItemDetail.BodyUnreadable, service.Read(id, maxBodyChars: 200).BodyOrigin);
+
+        ReadOutcome later = service.Read(id, maxBodyChars: 200, bodyOffset: 200);
+        Assert.Equal((ComItemDetail.BodyUnreadable, string.Empty), (later.BodyOrigin, later.Body));
+    }
+
+    /// <summary>The next part is asked with bodyOffset and the length of body, so the first part has one too.</summary>
+    [Fact]
+    public void APartOfAText_SaysWhereItBegins_AndAWholeTextDoesNot()
+    {
+        string id = new('A', 48);
+        using MailService service = Reading(_ => Mail(id, new string('o', 300)));
+
+        Assert.Equal(((int?)0, true), (service.Read(id, maxBodyChars: 200).BodyOffset, service.Read(id, maxBodyChars: 200).BodyTruncated));
+        Assert.Equal(200, service.Read(id, maxBodyChars: 200, bodyOffset: 200).BodyOffset);
+        Assert.Null(service.Read(id, maxBodyChars: 300).BodyOffset);
+    }
+
+    private static MailService Reading(Func<bool, ComItemDetail> read) => new(new DirectGateway(ForwardingSession.Create(
+        (method, args) => method.Name == nameof(IOutlookSession.TryReadItem) ? read((bool)args![^1]!) : null, defaultsForTheRest: true)));
+
+    private static ComItemDetail Mail(string id, string text, string origin = "text", string? html = null)
     {
         return new ComItemDetail(
             entryId: id, storeDisplayName: "Work", folderPath: "\\\\Work\\Drafts", itemClass: 43, subject: "A subject",
             senderName: null, senderAddress: null, receivedTime: null, sentTime: null, recipients: Array.Empty<ComRecipientInfo>(),
-            body: text, bodyTotalChars: text.Length, bodyOrigin: "text", attachments: Array.Empty<ComAttachmentInfo>(),
-            sizeBytes: null, isRead: true, conversationId: null, internetMessageId: null, headers: null);
+            body: text, bodyOrigin: origin, attachments: Array.Empty<ComAttachmentInfo>(),
+            sizeBytes: null, isRead: true, conversationId: null, internetMessageId: null, headers: null, htmlBody: html);
     }
 
     private static ComDraftUpdateResult Updated(string id)
@@ -226,6 +271,24 @@ public sealed class BodyCacheTests
         }
 
         Assert.Equal(body, read);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(10)]
+    public void AWindowFromAnyOffset_BeginsWithAWholeEmoji_AndSaysWhere(int size)
+    {
+        const string body = "a\U0001F600b\U0001F601";
+        for (int offset = 0; offset < body.Length; offset++)
+        {
+            (int start, string window, bool more) = MailService.ComputeBodyWindow(body, offset, size);
+
+            Assert.Equal(offset is 2 or 5 ? offset - 1 : offset, start);
+            Assert.Equal(body.Substring(start, window.Length), window);
+            Assert.Equal(start + window.Length < body.Length, more);
+            Assert.False(window.Length > 0 && (char.IsLowSurrogate(window[0]) || char.IsHighSurrogate(window[^1])), $"a window of {size} at {offset} holds half an emoji");
+        }
     }
 
     [Fact]

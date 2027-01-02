@@ -109,7 +109,7 @@ public sealed class UnreadRecipientsTests
             entryId: "00000000AA", storeDisplayName: "Work", folderPath: "\\\\Work\\Inbox", itemClass: 43, subject: "Order 4711",
             senderName: null, senderAddress: null, receivedTime: null, sentTime: null,
             recipients: new[] { new ComRecipientInfo("to", "Ann", "ann@example.com") },
-            body: "text", bodyTotalChars: 4, bodyOrigin: "text",
+            body: "text", bodyOrigin: "text",
             attachments: new[] { new ComAttachmentInfo(1, "a.pdf", 1) },
             sizeBytes: null, isRead: true, conversationId: null, internetMessageId: null, headers: null,
             recipientsComplete: complete, attachmentsComplete: complete);
@@ -130,18 +130,28 @@ public sealed class UnreadRecipientsTests
         Assert.Null(read.AttachmentsTotal);
     }
 
-    /// <summary>A list of Outlook's that counts how often one of its members was opened.</summary>
+    /// <summary>A list of Outlook's that counts how often it was asked for its length, and how often one of its members was opened.</summary>
     public sealed class CountedList
     {
+        private readonly int _count;
         private readonly Func<int, object> _member;
 
         public CountedList(int count, Func<int, object> member)
         {
-            Count = count;
+            _count = count;
             _member = member;
         }
 
-        public int Count { get; }
+        public int Count
+        {
+            get
+            {
+                Counted++;
+                return _count;
+            }
+        }
+
+        internal int Counted { get; private set; }
 
         internal int Opened { get; private set; }
 
@@ -184,6 +194,7 @@ public sealed class UnreadRecipientsTests
         ReadOutcome read = service.Read(new string('A', 80));
 
         Assert.Equal((opened, opened), (mail.Recipients.Opened, mail.Attachments.Opened));
+        Assert.Equal((1, 1), (mail.Recipients.Counted, mail.Attachments.Counted));
         Assert.Equal((total, total), (read.RecipientsTotal, read.AttachmentsTotal));
         Assert.Equal(total != null, read.RecipientsTruncated ?? false);
         Assert.Equal(total != null, read.AttachmentsTruncated ?? false);

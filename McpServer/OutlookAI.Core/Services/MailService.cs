@@ -175,14 +175,8 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public const int HtmlCharsDefault = 100_000;
 
-        /// <summary>The least that can be asked of the headers.</summary>
-        public const int HeaderCharsMin = 256;
-
-        /// <summary>The most characters of the headers that one read gives.</summary>
-        public const int HeaderCharsCap = 65_536;
-
-        /// <summary>The characters of the headers that a read gives when nothing else is asked.</summary>
-        public const int HeaderCharsDefault = 8_192;
+        /// <summary>The most characters of the headers that a read gives.</summary>
+        public const int HeaderCharsCap = 8_192;
 
         /// <summary>
         /// The most recipients an answer lists; it says so when there are more. What is done is always done for all.

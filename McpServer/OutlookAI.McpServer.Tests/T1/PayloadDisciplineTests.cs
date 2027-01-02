@@ -31,9 +31,7 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(20_000, MailService.BodyCharsDefault);
         Assert.Equal(100_000, MailService.HtmlCharsDefault);
         Assert.True(MailService.HtmlCharsDefault <= MailService.BodyCharsCap, "the HTML budget may not exceed the hard body cap");
-        Assert.Equal(256, MailService.HeaderCharsMin);
-        Assert.Equal(65_536, MailService.HeaderCharsCap);
-        Assert.Equal(8_192, MailService.HeaderCharsDefault);
+        Assert.Equal(8_192, MailService.HeaderCharsCap);
 
         Assert.Equal(100, MailService.RecipientsCap);
         Assert.Equal(100, MailService.AttachmentsCap);
@@ -67,8 +65,7 @@ public sealed class PayloadDisciplineTests
         Assert.Equal(500_000, OutlookComSession.SweepBodyCharsCap);
         Assert.Equal(32L * 1024 * 1024, OutlookComSession.SweepBodyBytesBudget);
 
-        // No text of the check is longer than read gives of one mail. The two are constants of their own, so that the code that
-        // talks to Outlook does not depend on the services above it.
+        // No text of the check is longer than read gives of one mail.
         Assert.Equal(MailService.BodyCharsCap, OutlookComSession.SweepBodyCharsCap);
 
         Assert.Equal(255, MailService.SubjectCharsCap);

@@ -62,7 +62,7 @@ public sealed class LiveGuardedMailWriteTests
         IOutlookSession inner = StandInSession.Create(new[] { new ComStoreDetail(Hub, HubStoreId, 0, true) }, script: s =>
         {
             s.Answering(nameof(IOutlookSession.TryReadItem), Answer(4, store => new ComItemDetail(
-                EntryId, store, null, 43, Subject, "made up", Hub, null, null, recipients, string.Empty, 0, "text", Array.Empty<ComAttachmentInfo>(),
+                EntryId, store, null, 43, Subject, "made up", Hub, null, null, recipients, string.Empty, "text", Array.Empty<ComAttachmentInfo>(),
                 null, null, null, null, null, recipientsComplete: recipientsComplete)));
             s.Answering(nameof(IOutlookSession.TryGetSendableDraftState), Answer(2, store => new ComSendableDraftState(
                 EntryId, null, store, null, Subject, false, string.Empty, Hub, recipients, recipientsComplete: recipientsComplete)));

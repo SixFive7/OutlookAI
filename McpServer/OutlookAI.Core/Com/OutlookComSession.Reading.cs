@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using OutlookAI.Core.AddIn;
 
@@ -121,25 +122,21 @@ namespace OutlookAI.Core.Com
             string? subject = TryGetString(() => (string?)item.Subject);
             DateTime? received = ReceivedUtc(itemObject);
             DateTime? sent = MomentOf(itemObject, SubmitTimeProperty, () => (DateTime)item.SentOn);
-            string? senderName = TryGetString(() => (string?)item.SenderName);
-            string? senderAddress = TryGetSenderSmtp(item);
+            ComRecipientInfo from = ReadFrom(itemObject, out string? sentBy);
             string? conversationId = TryGetNonEmptyString(() => (string?)item.ConversationID);
             bool? isRead = ComObjects.TryGetValue(() => !(bool)item.UnRead);
             long? size = ComObjects.TryGetValue(() => (int)item.Size);
 
             string bodyOrigin = "none";
             string body = includeBody ? ReadText(itemObject, out bodyOrigin) : string.Empty;
-            long bodyTotal = body.Length;
 
             // On request only: the plain text does not show where a signature starts or a quote begins.
             string? htmlBody = includeHtml && ComObjects.TryRead(() => (string?)item.HTMLBody, out string? markup) ? markup ?? string.Empty : null;
 
             List<ComRecipientInfo> recipients = MailRecipients.Read(
-                itemObject, Services.MailService.RecipientsCap, out bool recipientsComplete, out _);
-            int? recipientsTotal = recipientsComplete ? null : CountAbove(Services.MailService.RecipientsCap, () => item.Recipients);
+                itemObject, Services.MailService.RecipientsCap, out bool recipientsComplete, out _, out int? recipientsTotal);
             IReadOnlyList<ComAttachmentInfo> attachmentInfos = SnapshotAttachments(
-                itemObject, out bool attachmentsComplete, Services.MailService.AttachmentsCap);
-            int? attachmentsTotal = attachmentsComplete ? null : CountAbove(Services.MailService.AttachmentsCap, () => item.Attachments);
+                itemObject, out bool attachmentsComplete, out int? attachmentsTotal, Services.MailService.AttachmentsCap);
 
             string? folderPath = null;
             string? folderEntryId = null;
@@ -180,13 +177,12 @@ namespace OutlookAI.Core.Com
                 folderPath,
                 itemClass,
                 subject,
-                senderName,
-                senderAddress,
+                from.Name,
+                from.Address,
                 received,
                 sent,
                 recipients,
                 body,
-                bodyTotal,
                 bodyOrigin,
                 attachmentInfos,
                 size,
@@ -199,29 +195,61 @@ namespace OutlookAI.Core.Com
                 recipientsComplete,
                 attachmentsComplete,
                 recipientsTotal,
-                attachmentsTotal);
+                attachmentsTotal,
+                sentBy);
         }
 
-        /// <summary>How many Outlook counts in a list of an item, when that is more than <paramref name="most"/>; else null.</summary>
-        private static int? CountAbove(int most, Func<object?> list)
-        {
-            object? collection = ComObjects.TryRead(list, out object? read) ? read : null;
-            int? count = collection == null ? null : ComObjects.TryGetValue(() => (int)((dynamic)collection).Count);
-            Release(collection);
-            return count > most ? count : null;
-        }
+        /// <summary>An attachment that is a path to a file elsewhere, by its number in <c>Attachment.Type</c>.</summary>
+        private const int OlByReference = 4;
 
-        private static string? TryGetSenderSmtp(dynamic item)
+        /// <summary>From and then Sender, each by its name, its address and its SMTP address.</summary>
+        private static readonly object[] FromAndSenderProperties =
         {
-            // PR_SENDER_SMTP_ADDRESS. For a sender in Exchange, SenderEmailAddress gives an X.500 name and no mail
-            // address.
-            string? smtp = TryGetPropertyString(item, "http://schemas.microsoft.com/mapi/proptag/0x5D01001F");
-            if (!string.IsNullOrEmpty(smtp))
+            FromNameColumn, FromOwnAddressColumn, FromAddressColumn, SenderNameColumn, SenderOwnAddressColumn, SenderAddressColumn,
+        };
+
+        /// <summary>
+        /// Who a mail is from: its From, as the index has it. <paramref name="sentBy"/> is its Sender when that is somebody
+        /// else, who sent it for them.
+        /// </summary>
+        private static ComRecipientInfo ReadFrom(object item, out string? sentBy)
+        {
+            string?[] given = new string?[FromAndSenderProperties.Length];
+            object? accessor = null;
+            try
             {
-                return smtp;
+                accessor = ((dynamic)item).PropertyAccessor;
+                Array values = (Array)((dynamic)accessor!).GetProperties(FromAndSenderProperties);
+                given = values.Length == given.Length ? values.Cast<object?>().Select(v => v is string { Length: > 0 } text ? text : null).ToArray() : given;
+            }
+            catch (Exception ex) when (IsRefusal(ex) && !ComObjects.IsBusy(ex))
+            {
+            }
+            finally
+            {
+                Release(accessor);
             }
 
-            return TryGetString(() => (string?)item.SenderEmailAddress);
+            // For somebody in Exchange the address is an X.500 name and no mail address, so the SMTP address goes first.
+            return FromOf(
+                (given[0], given[2] ?? given[1]),
+                (given[3] ?? TryGetString(() => (string?)((dynamic)item).SenderName), given[5] ?? given[4] ?? TryGetString(() => (string?)((dynamic)item).SenderEmailAddress)),
+                out sentBy);
+        }
+
+        /// <summary>
+        /// From, with what only Sender says where the two are one person. They are when they have one mail address, or one name
+        /// where not both have such an address. Pure.
+        /// </summary>
+        private static ComRecipientInfo FromOf((string? Name, string? Address) from, (string? Name, string? Address) sender, out string? sentBy)
+        {
+            bool byAddress = MailRecipients.IsSmtpAddress(from.Address) && MailRecipients.IsSmtpAddress(sender.Address);
+            bool isOne = (from.Name ?? from.Address) == null || (sender.Name ?? sender.Address) == null
+                || string.Equals(byAddress ? from.Address : from.Name, byAddress ? sender.Address : sender.Name, StringComparison.OrdinalIgnoreCase);
+            sentBy = isOne ? null : ComDraftDelivery.Written(new ComRecipientInfo("sender", sender.Name, sender.Address));
+            return isOne
+                ? new ComRecipientInfo("from", from.Name ?? sender.Name, MailRecipients.IsSmtpAddress(from.Address) ? from.Address : sender.Address ?? from.Address)
+                : new ComRecipientInfo("from", from.Name, from.Address);
         }
 
         /// <summary>
@@ -338,6 +366,13 @@ namespace OutlookAI.Core.Com
                 }
 
                 attachment = attachmentCollection[attachmentIndex];
+                if (ComObjects.TryGetValue(() => (int)((dynamic)attachment!).Type) == OlByReference)
+                {
+                    // The path in it is the sender's choice, and a save would copy what stands there.
+                    error = "it is a link to a file, and not a file in the mail";
+                    return null;
+                }
+
                 (string savedPath, long savedSize) = Services.AttachmentFileWriter.Save(attachment!, targetDirectory, leftBehind => left = leftBehind);
                 sizeBytes = savedSize;
                 return savedPath;
@@ -377,12 +412,17 @@ namespace OutlookAI.Core.Com
         /// <summary>
         /// The same, and in <paramref name="complete"/> whether these are all of them: Outlook gave the number, and of
         /// each at least a name or a size. Some attachments have no file name. One that does not read is left out, and
-        /// the others keep their position. No more than <paramref name="most"/> are read, and an item with more is not complete.
+        /// the others keep their position. No more than <c>most</c> are read, and an item with more is not complete.
         /// </summary>
-        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete, int most = int.MaxValue)
+        internal static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete) =>
+            SnapshotAttachments(itemObject, out complete, out _, int.MaxValue);
+
+        /// <param name="total">How many Outlook counted, when that is more than <paramref name="most"/>; else null.</param>
+        private static IReadOnlyList<ComAttachmentInfo> SnapshotAttachments(object itemObject, out bool complete, out int? total, int most)
         {
             List<ComAttachmentInfo> infos = new List<ComAttachmentInfo>();
             int unread = 0;
+            total = null;
             complete = false;
             object? attachments = null;
             try
@@ -390,6 +430,7 @@ namespace OutlookAI.Core.Com
                 attachments = ((dynamic)itemObject).Attachments;
                 dynamic collection = (dynamic)attachments!;
                 int count = collection.Count;
+                total = count > most ? count : null;
                 for (int i = 1; i <= Math.Min(count, most); i++)
                 {
                     object? attachment = null;

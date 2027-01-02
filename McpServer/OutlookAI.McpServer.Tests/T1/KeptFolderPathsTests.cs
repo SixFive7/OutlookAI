@@ -28,7 +28,7 @@ public sealed class KeptFolderPathsTests
         Dictionary<string, Mail> mails = Enumerable.Range(1, 5).ToDictionary(i => "invoice " + i, i => world.PutIndexed(orders, "invoice " + i, Noon.AddDays(-i)));
         world.ReadAs = (mail, _) => new ComItemDetail(
             entryId: mail.EntryId, storeDisplayName: "Sales", folderPath: null, itemClass: 43, subject: mail.Subject, senderName: null,
-            senderAddress: null, receivedTime: null, sentTime: null, recipients: Array.Empty<ComRecipientInfo>(), body: "text", bodyTotalChars: 4,
+            senderAddress: null, receivedTime: null, sentTime: null, recipients: Array.Empty<ComRecipientInfo>(), body: "text", 
             bodyOrigin: "text", attachments: Array.Empty<ComAttachmentInfo>(), sizeBytes: null, isRead: true, conversationId: null,
             internetMessageId: null, headers: null);
         using MailService service = world.Service();

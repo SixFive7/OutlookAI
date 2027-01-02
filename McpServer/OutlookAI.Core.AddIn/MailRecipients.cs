@@ -35,19 +35,24 @@ namespace OutlookAI.Core.AddIn
         /// gave no list to read that from, as of a bounce, which has none.
         /// </summary>
         internal static List<ComRecipientInfo> Read(object item, int most, out bool complete, out bool addressesKnown) =>
-            Read(item, mail => ((dynamic)mail).Recipients, haveKinds: true, most, out complete, out addressesKnown);
+            Read(item, most, out complete, out addressesKnown, out _);
+
+        /// <param name="total">How many Outlook counted, when that is more than <paramref name="most"/>; else null.</param>
+        internal static List<ComRecipientInfo> Read(object item, int most, out bool complete, out bool addressesKnown, out int? total) =>
+            Read(item, mail => ((dynamic)mail).Recipients, haveKinds: true, most, out complete, out addressesKnown, out total);
 
         /// <summary>
         /// Who gets the answers to a mail that asks for them elsewhere than at its sender; empty for one that does not. It is
         /// <paramref name="complete"/> when Outlook gave a name or an address for each; they are of no kind.
         /// </summary>
         internal static List<ComRecipientInfo> ReadReplyTo(object item, out bool complete) =>
-            Read(item, mail => ((dynamic)mail).ReplyRecipients, haveKinds: false, int.MaxValue, out complete, out _);
+            Read(item, mail => ((dynamic)mail).ReplyRecipients, haveKinds: false, int.MaxValue, out complete, out _, out _);
 
         private static List<ComRecipientInfo> Read(
-            object item, Func<object, object?> listOf, bool haveKinds, int most, out bool complete, out bool addressesKnown)
+            object item, Func<object, object?> listOf, bool haveKinds, int most, out bool complete, out bool addressesKnown, out int? total)
         {
             addressesKnown = true;
+            total = null;
             List<ComRecipientInfo> recipients = new List<ComRecipientInfo>();
             int unread = 0;
             complete = false;
@@ -57,6 +62,7 @@ namespace OutlookAI.Core.AddIn
                 recipientsObject = listOf(item);
                 dynamic collection = (dynamic)recipientsObject!;
                 int count = collection.Count;
+                total = count > most ? count : (int?)null;
                 for (int i = 1; i <= Math.Min(count, most); i++)
                 {
                     object? recipient = null;

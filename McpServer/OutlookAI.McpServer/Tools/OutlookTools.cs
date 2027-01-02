@@ -294,7 +294,7 @@ public static partial class OutlookTools
         CancellationToken cancellationToken = default)
     {
         return await GuardAsync(cancellationToken, () => ServerRuntime.Service.Read(
-            id, max_body_chars, include_headers, MailService.HeaderCharsDefault, body_offset, include_html, max_html_chars));
+            id, max_body_chars, include_headers, body_offset, include_html, max_html_chars));
     }
 
     // Where the file may go, why, what is refused and what to do instead stand in the description, so that an agent

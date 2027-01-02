@@ -71,7 +71,7 @@ public sealed class WaitingMailTests
     {
         ComMailBrief mail = Assert.Single(Page(Waiting("AB01", from: "Office Desk", categories: new[] { "Travel", "Later" })))!;
         Assert.Equal(
-            ("AB01", "Offer", "Alice", Store, "Outbox", "Outbox", 1234L),
+            ("AB01", "Offer", "Office Desk", Store, "Outbox", "Outbox", 1234L),
             (mail.EntryId, mail.Subject, mail.SenderName, mail.SenderAddress, mail.FolderPath, mail.FolderName, mail.SizeBytes));
         Assert.Equal((OutlookComSession.WholeSweptFolderKind, Outbox, "AA10"), (mail.FolderKind, mail.FolderEntryId, mail.StoreId));
         Assert.Equal(Noon, mail.ReceivedTime);

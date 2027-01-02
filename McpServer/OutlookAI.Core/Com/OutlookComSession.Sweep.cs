@@ -981,8 +981,7 @@ namespace OutlookAI.Core.Com
             // Tells a bounce or a meeting request from a mail. Null only when the item does not read at all.
             string? messageClass = TryGetString(() => (string?)item.MessageClass);
             bool subjectRead = ComObjects.TryRead(() => (string?)item.Subject, out string? subject);
-            string? senderName = TryGetString(() => (string?)item.SenderName);
-            string? senderAddress = TryGetSenderSmtp(item);
+            ComRecipientInfo from = ReadFrom(itemObject, out _);
             bool? isRead = ComObjects.TryGetValue(() => !(bool)item.UnRead);
             long? size = ComObjects.TryGetValue(() => (int)item.Size);
 
@@ -1079,8 +1078,8 @@ namespace OutlookAI.Core.Com
                 resolvedFolderName,
                 folderKind,
                 subject,
-                senderName,
-                senderAddress,
+                from.Name,
+                from.Address,
                 deliveredUtc ?? receivedHint ?? ReceivedUtc(itemObject),
                 isRead,
                 hasAttachments,

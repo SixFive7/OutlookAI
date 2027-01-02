@@ -61,7 +61,7 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// An opened item, for the <c>read</c> tool. Its text is cut at the length asked for; how long the whole is stands beside it.
+    /// An opened item, for the <c>read</c> tool, with its whole text.
     /// </summary>
     public sealed class ComItemDetail
     {
@@ -77,7 +77,6 @@ namespace OutlookAI.Core.Com
             DateTime? sentTime,
             IReadOnlyList<ComRecipientInfo> recipients,
             string body,
-            long bodyTotalChars,
             string bodyOrigin,
             IReadOnlyList<ComAttachmentInfo> attachments,
             long? sizeBytes,
@@ -90,8 +89,10 @@ namespace OutlookAI.Core.Com
             bool recipientsComplete = true,
             bool attachmentsComplete = true,
             int? recipientsTotal = null,
-            int? attachmentsTotal = null)
+            int? attachmentsTotal = null,
+            string? sentBy = null)
         {
+            SentBy = sentBy;
             HtmlBody = htmlBody;
             FolderEntryId = folderEntryId;
             RecipientsComplete = recipientsComplete;
@@ -109,7 +110,6 @@ namespace OutlookAI.Core.Com
             SentTime = sentTime;
             Recipients = recipients;
             Body = body;
-            BodyTotalChars = bodyTotalChars;
             BodyOrigin = bodyOrigin;
             Attachments = attachments;
             SizeBytes = sizeBytes;
@@ -137,10 +137,14 @@ namespace OutlookAI.Core.Com
 
         public string? Subject { get; }
 
+        /// <summary>Who it is from: its From, and not its Sender where that is somebody else.</summary>
         public string? SenderName { get; }
 
         /// <summary>The SMTP address, where Outlook can give it.</summary>
         public string? SenderAddress { get; }
+
+        /// <summary>Its Sender, as a name and an address, when that is somebody else; else null.</summary>
+        public string? SentBy { get; }
 
         /// <summary>When it came in, in UTC.</summary>
         public DateTime? ReceivedTime { get; }
@@ -152,9 +156,6 @@ namespace OutlookAI.Core.Com
         public IReadOnlyList<ComRecipientInfo> Recipients { get; }
 
         public string Body { get; }
-
-        /// <summary>The length of the whole text in characters.</summary>
-        public long BodyTotalChars { get; }
 
         /// <summary>"text" (native plain text), "html-converted", "none" for a mail without text, or <see cref="BodyUnreadable"/>.</summary>
         public string BodyOrigin { get; }
@@ -656,6 +657,7 @@ namespace OutlookAI.Core.Com
 
         public string? Subject { get; }
 
+        /// <summary>Who it is from: its From, and not its Sender where that is somebody else. <see cref="SearchFields"/> has both.</summary>
         public string? SenderName { get; }
 
         /// <summary>The SMTP address, where Outlook can give it.</summary>

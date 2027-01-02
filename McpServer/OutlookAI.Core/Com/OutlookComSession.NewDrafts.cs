@@ -285,7 +285,7 @@ namespace OutlookAI.Core.Com
                         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
                     };
                     dynamic draft = mail!;
-                    replyToAdvice = kind == ComDerivedDraftKind.Forward ? null : AnswersElsewhere.Advice(source!, TryGetSenderSmtp(sourceItem));
+                    replyToAdvice = kind == ComDerivedDraftKind.Forward ? null : AnswersElsewhere.Advice(source!, ReadFrom(source!, out _).Address);
 
                     // Outlook made the mail with the account the other one came in on. That one stays when it delivers
                     // into this mailbox. A shared mailbox has no account that does. Outlook then chooses the account,
